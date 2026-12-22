@@ -14,11 +14,15 @@ The account service's HTTP application (server plan Task 15; #20, server/DESIGN-
     POST /admin/keys/{id}/revoke    role admin: revoke anybody's key
     POST /logout                    forget the session
     GET  /health                    liveness, no data
+    GET  /language/{code}           the language switch: remember zh_TW or en in a cookie, back
+                                    to one of the pages in SWITCH_PAGES
 
     The desktop app's browser sign-in (#48, docs/superpowers/specs/2026-12-11-app-sign-in-design.md):
     GET  /app/authorize             the app opens it in the browser: checks the request and keeps
                                     it in the session cookie, then sign-in, then the consent page
     GET  /app/consent               "allow this app on <device> to get a key?" (needs sign-in)
+    GET  /app/sign-in               the sign-in choice of a waiting app sign-in, again (where the
+                                    language switch of that page leads)
     POST /app/authorize/confirm     Allow: issue a 60-second one-time code and send the browser
                                     back to the app's loopback address with it; Cancel: say so
 
@@ -32,6 +36,9 @@ who no longer passes it ends (#29, accounts/recheck.py). The cookie carries the 
 `generation` number, so ending somebody's sessions is adding one to it in the database.
 
 A page never echoes a claim, a query parameter or an error body from the provider.
+
+The pages are in zh_TW or English (#39, accounts/i18n.py): the cookie of the language switch, else
+Accept-Language, else English. The app's JSON endpoints, the log and the audit log stay English.
 """
 import contextlib
 import hmac
@@ -56,10 +63,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from accounts import app_codes as app_codes_mod
 from accounts import chart as chart_mod
 from accounts import config as config_mod
+from accounts import i18n
 from accounts import oidc as oidc_mod
 from accounts import recheck as recheck_mod
 from accounts import session as session_mod
 from accounts.admins import Admins
+from accounts.i18n import N_, _, ngettext
 from gateway import accounting as accounting_mod
 from gateway import keys as keys_mod
 from gateway import publicurl as publicurl_mod
@@ -72,6 +81,13 @@ log = logging.getLogger('whispernib.accounts')
 # no Domain attribute, so a sibling subdomain cannot plant or overwrite it. Secure stays on for a
 # loopback http public_url too: see _public_url_allowed().
 SESSION_COOKIE = '__Host-wn_session'
+# The language switch's cookie: one of i18n.LANGUAGES, not signed (anything else is ignored), not
+# part of the session and not needed to sign in.
+LANG_COOKIE = '__Host-wn_lang'
+LANG_COOKIE_AGE_S = 365 * 86400
+# Where the switch may lead back to: it takes a NAME from this table, never an address.
+SWITCH_PAGES = {'home': '/', 'keys': '/keys', 'admin': '/admin', 'consent': '/app/consent',
+                'app': '/app/sign-in'}
 LOGIN_TTL_S = 600
 MAX_NAME = 100
 MAX_EXPIRY_DAYS = 3650
@@ -79,7 +95,24 @@ AUDIT_ROWS_SHOWN = 50           # the admin page's recent events
 KEYS_SHOWN = 200                # the most keys either page lists (newest first)
 RANK_SHOWN = 50                 # the most users the admin page's usage ranking lists
 CHART_DAYS = 30                 # the daily chart, and the ranking and model tables' window
-PERIODS = (('Today', 1), ('Last 7 days', 7), ('Last 30 days', 30))
+PERIODS = ((N_('Today'), 1), (N_('Last 7 days'), 7), (N_('Last 30 days'), 30))
+# The usage tables' columns, (heading, right-aligned): the heading is also the label of each cell
+# when the table is stacked on a narrow screen (static/app/app.css).
+SUMMARY_COLUMNS = (
+    (N_('Period'), False), (N_('Requests'), True), (N_('Succeeded'), True),
+    (N_('Refused (401/403)'), True), (N_('Over limit (429)'), True), (N_('Busy (503)'), True),
+    (N_('Upstream error'), True), (N_('Invalid'), True), (N_('Audio (s)'), True),
+    (N_('Processing (s)'), True), (N_('Queue wait (s)'), True), (N_('Tokens (est.)'), True))
+MINE_COLUMNS = (
+    (N_('Period'), False), (N_('Requests'), True), (N_('Succeeded'), True), (N_('Failed'), True),
+    (N_('Audio (s)'), True), (N_('Processing (s)'), True), (N_('Tokens (est.)'), True))
+USER_COLUMNS = (
+    ('#', True), (N_('Owner'), False), (N_('Keys used'), True), (N_('Requests'), True),
+    (N_('Failed'), True), (N_('Audio (s)'), True), (N_('Processing (s)'), True),
+    (N_('Tokens (est.)'), True))
+MODEL_COLUMNS = (
+    (N_('Model'), False), (N_('Device'), False), (N_('Requests'), True), (N_('Audio (s)'), True),
+    (N_('Processing (s)'), True), (N_('Tokens (est.)'), True))
 COALESCE_S = 600                # a repeated refused sign-in is audited once per this long
 COALESCE_MAX = 4096             # and at most this many are remembered
 RATE_WINDOW_S = 60              # the app endpoints' fixed counting window (#48)
@@ -88,13 +121,15 @@ AUTHORIZE_PER_MINUTE = 30       # /app/authorize requests per client address per
 RATE_TABLE_MAX = 4096           # and at most this many (endpoint, address) counters are kept
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates')
 _STATUS_TEXT = {
-    400: ('Sign-in did not complete', 'Something was wrong with the request. Please start again.'),
-    403: ('Not allowed', 'You are not allowed to do that.'),
-    404: ('Not found', 'There is nothing here.'),
-    405: ('Not allowed', 'That is not how this page is used.'),
-    429: ('Too many requests', 'Please wait a minute and try again.'),
-    502: ('Identity provider problem', 'The identity provider did not answer properly. '
-                                       'Please try again later.')}
+    400: (N_('Sign-in did not complete'),
+          N_('Something was wrong with the request. Please start again.')),
+    403: (N_('Not allowed'), N_('You are not allowed to do that.')),
+    404: (N_('Not found'), N_('There is nothing here.')),
+    405: (N_('Not allowed'), N_('That is not how this page is used.')),
+    429: (N_('Too many requests'), N_('Please wait a minute and try again.')),
+    502: (N_('Identity provider problem'),
+          N_('The identity provider did not answer properly. Please try again later.'))}
+_UNKNOWN_STATUS = (N_('Error'), N_('Something went wrong.'))
 SECURITY_HEADERS = {
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
@@ -105,7 +140,7 @@ SECURITY_HEADERS = {
                                "img-src 'self'; form-action 'self'; frame-ancestors 'none'; "
                                "base-uri 'none'"}
 FOMANTIC_VERSION = '2.9.4'      # the vendored CSS; the link's ?v= changes with it (cache is safe)
-SHELL_VERSION = '3'           # static/app/app.css; bump it with every change (cache is immutable)
+SHELL_VERSION = '4'           # static/app/app.css; bump it with every change (cache is immutable)
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 STATIC_TYPES = {'.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2',
                 '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -131,45 +166,80 @@ class Raw(str):
     """Markup that is already safe: the output of render(). Everything else is escaped."""
 
 
-_templates = {}
+_templates = {}                                   # (template, language) -> string.Template
+MARKER = re.compile(r'\{\{(.+?)\}\}', re.S)       # {{English text}} in a template
+
+
+def message_id(text):
+    """A template marker's text as the catalogue's msgid: one line, single spaces."""
+    return ' '.join(text.split())
 
 
 def render(template, /, **values):
-    """Fill templates/<template> with `values`, HTML-escaping every value that is not Raw."""
-    if template not in _templates:
+    """Fill templates/<template> with `values`, HTML-escaping every value that is not Raw. The
+    {{marked}} texts are translated into the current language and escaped like any value; their
+    $placeholders are filled with the values."""
+    key = (template, i18n.language())
+    if key not in _templates:
         with open(os.path.join(TEMPLATES, template), encoding='utf-8') as f:
-            _templates[template] = string.Template(f.read())
-    return Raw(_templates[template].substitute(
+            source = f.read()
+        _templates[key] = string.Template(MARKER.sub(
+            lambda m: html.escape(_(message_id(m.group(1))), quote=True), source))
+    return Raw(_templates[key].substitute(
         {k: v if isinstance(v, Raw) else html.escape(str(v), quote=True)
          for k, v in values.items()}))
 
 
+def _tag(name, text):
+    """<name>text</name>, the text escaped: for a value inside a translated sentence."""
+    return Raw('<%s>%s</%s>' % (name, html.escape(str(text), quote=True), name))
+
+
 REVOKE_BUTTON = 'ui compact negative button'
 _STATUS_COLOUR = {'active': 'green', 'suspended': 'orange', 'revoked': 'red', 'expired': 'grey'}
+_STATUS_WORD = {'active': N_('active'), 'suspended': N_('suspended'), 'revoked': N_('revoked'),
+                'expired': N_('expired')}
 REVOCABLE = ('active', 'suspended')
 
 
 def _status_label(status):
     """A key's status as a Fomantic label (the colour comes from a fixed table, never input)."""
-    return render('status_label.html', colour=_STATUS_COLOUR.get(status, 'grey'), status=status)
+    word = _STATUS_WORD.get(status)
+    return render('status_label.html', colour=_STATUS_COLOUR.get(status, 'grey'),
+                  status=_(word) if word else status)
 
 
 def _seconds(value):
-    return '%.1f' % value
+    return i18n.number(value, 1)
 
 
-def _row(left, values, rank=None):
-    """A table row: an optional right-aligned `rank` cell, then `left` cells (a list,
-    left-aligned), then `values` (right-aligned numbers). Everything is escaped; the strings are
-    ours (counts, durations, a label), never raw input."""
-    cells = '' if rank is None else '<td class="right aligned">%d</td>' % rank
-    cells += ''.join('<td>%s</td>' % html.escape(str(c)) for c in left)
-    cells += ''.join('<td class="right aligned">%s</td>' % html.escape(str(v)) for v in values)
-    return '<tr>%s</tr>' % cells
+def _count(value):
+    return i18n.number(value)
+
+
+def _heading(text):
+    return _(text) if text != '#' else text
+
+
+def _head(columns):
+    """The header cells of a usage table."""
+    return Raw(''.join('<th%s>%s</th>' % (' class="right aligned"' if right else '',
+                                          html.escape(_heading(text)))
+                       for text, right in columns))
+
+
+def _row(columns, values):
+    """A usage table's row, one cell per column, each labelled with its heading (what the
+    stacked form on a narrow screen shows). Everything is escaped."""
+    return '<tr>%s</tr>' % ''.join(
+        '<td%s data-label="%s">%s</td>' % (' class="right aligned"' if right else '',
+                                           html.escape(_heading(text), quote=True),
+                                           html.escape(str(value)))
+        for (text, right), value in zip(columns, values, strict=True))
 
 
 def _label_or_none(text):
-    return text or '(none)'
+    return text or _('(none)')
 
 
 def _when(epoch):
@@ -213,7 +283,7 @@ _public_url_allowed = publicurl_mod.public_url_allowed
 _LOOPBACK_CALLBACK = re.compile(r'http://(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{3,4})/callback')
 _CHALLENGE = re.compile(r'[A-Za-z0-9_-]{43}')       # an S256 challenge: 32 bytes, base64url
 _STATE = re.compile(r'[\x21-\x7e]{16,128}')         # printable ASCII, no space
-DEFAULT_DEVICE = 'unknown device'
+DEFAULT_DEVICE = N_('unknown device')
 KEY_NAME_PREFIX = 'WhisperNib – '              # "WhisperNib – <device>"
 
 
@@ -268,7 +338,7 @@ def _proxy_entries(text):
 
 
 def _lifetime_text(days):
-    return '%d day%s' % (days, '' if days == 1 else 's')
+    return ngettext('{days} day', '{days} days', days).format(days=i18n.number(days))
 
 
 def create_app(settings, http_client=None, clock=None, providers=None, resolver=None,
@@ -348,7 +418,15 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
 
     @app.middleware('http')
     async def security_headers(request, call_next):
-        response = await call_next(request)
+        token = i18n.activate(i18n.choose(request.cookies.get(LANG_COOKIE),
+                                          request.headers.get('accept-language')))
+        try:
+            response = await call_next(request)
+            if response.headers.get('content-type', '').startswith('text/html'):
+                response.headers['Content-Language'] = i18n.HTML_LANG[i18n.language()]
+                response.headers['Vary'] = 'Accept-Language, Cookie'
+        finally:
+            i18n.reset(token)
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
         return response
@@ -358,25 +436,36 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
                       icon=icon, label=label,
                       current=Raw(' aria-current="page"' if active else ''))
 
-    def page(title, body, session=None, status=200, active=None):
-        """`active` names the menu item of this page ('keys' or 'admin'); a message has none."""
+    def _language_items(here):
+        """The switch: one menu item for each language that is not the current one."""
+        return [render('language_item.html', code=code, page=here, lang=i18n.HTML_LANG[code],
+                       label=i18n.NAMES[code])
+                for code in i18n.LANGUAGES if code != i18n.language()]
+
+    def page(title, body, session=None, status=200, active=None, here='home', switch=True):
+        """`active` names the menu item of this page ('keys' or 'admin'); a message has none.
+        `here` (a name in SWITCH_PAGES) is where the language switch leads back to; `switch=False`
+        leaves it out of a page that cannot be shown a second time."""
         user = _user_of(session or {})
+        language = _language_items(here) if switch else []
         if user is not None:
-            items = [_menu_item('/keys', 'key', 'Keys', active == 'keys')]
+            items = [_menu_item('/keys', 'key', _('Keys'), active == 'keys')]
             if admins.is_admin(*user):
-                items.append(_menu_item('/admin', 'admin', 'Admin', active == 'admin'))
-            items.append(_logout_form(session))
+                items.append(_menu_item('/admin', 'admin', _('Admin'), active == 'admin'))
+            items += language + [_logout_form(session)]
         else:
-            # signed out: the menu offers only the ways to sign in
-            items = [_menu_item('/login/' + pid, 'sign-in', 'Sign in with ' + pid, False)
-                     for pid in providers]
+            # signed out: the menu offers only the ways to sign in, and the language
+            items = [_menu_item('/login/' + pid, 'sign-in',
+                                _('Sign in with {provider}').format(provider=pid), False)
+                     for pid in providers] + language
         response = HTMLResponse(render('base.html', title=title, body=body,
+                                       lang=i18n.HTML_LANG[i18n.language()],
                                        nav=Raw(''.join(items)), fomantic=FOMANTIC_VERSION,
                                        shell=SHELL_VERSION), status_code=status)
         return response
 
     def message(status, session=None):
-        heading, text = _STATUS_TEXT.get(status, ('Error', 'Something went wrong.'))
+        heading, text = (_(part) for part in _STATUS_TEXT.get(status, _UNKNOWN_STATUS))
         return page(heading, render('message.html', heading=heading, message=text), session,
                     status)
 
@@ -459,15 +548,29 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
 
     def provider_links():
         return Raw(''.join(
-            '<p><a class="ui primary button" href="/login/%s">Sign in with %s</a></p>\n'
-            % (html.escape(pid, quote=True), html.escape(pid)) for pid in providers))
+            '<p><a class="ui primary button" href="/login/%s">%s</a></p>\n'
+            % (html.escape(pid, quote=True),
+               html.escape(_('Sign in with {provider}').format(provider=pid)))
+            for pid in providers))
+
+    @app.get('/language/{code}')
+    def set_language(code: str, request: Request):
+        """Remember a language and go back to a page of SWITCH_PAGES (anything else: the
+        start). Only a listed code is ever written into the cookie."""
+        if code not in i18n.LANGUAGES:
+            raise HTTPException(status_code=404)
+        response = RedirectResponse(SWITCH_PAGES.get(request.query_params.get('page'), '/'),
+                                    status_code=303)
+        response.set_cookie(LANG_COOKIE, code, max_age=LANG_COOKIE_AGE_S, httponly=True,
+                            secure=True, samesite='lax', path='/')
+        return response
 
     @app.get('/')
     def landing(request: Request):
         session = load_session(request)
         if _user_of(session) is not None:
             return RedirectResponse('/keys', status_code=303)
-        return page('Sign in', render('landing.html', providers=provider_links()))
+        return page(_('Sign in'), render('landing.html', providers=provider_links()))
 
     @app.get('/login/{provider_id}')
     def login(provider_id: str, request: Request):
@@ -655,20 +758,39 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
                           'replaced': app_txn(session) is not None}
         if _user_of(session) is not None:
             return send(RedirectResponse('/app/consent', status_code=303), session)
-        body = render('app_sign_in.html', device=session['app']['device'],
+        return send(app_sign_in_page(session['app']), session)
+
+    def _shown_device(device):
+        """The device name as a page shows it: the stand-in for none in the page's language."""
+        return _(DEFAULT_DEVICE) if device == DEFAULT_DEVICE else device
+
+    def app_sign_in_page(txn):
+        body = render('app_sign_in.html', device=_tag('strong', _shown_device(txn['device'])),
                       providers=provider_links())
-        return send(page('Sign in', body), session)
+        return page(_('Sign in'), body, here='app')
+
+    @app.get('/app/sign-in')
+    def app_sign_in(request: Request):
+        session = load_session(request)
+        txn = app_txn(session)
+        if _user_of(session) is not None:
+            return RedirectResponse('/app/consent' if txn else '/keys', status_code=303)
+        if txn is None:
+            return RedirectResponse('/', status_code=303)
+        return app_sign_in_page(txn)
 
     def consent_page(session, user, txn, notice=Raw(''), status=200):
         origin = txn['redirect_uri'][:-len('/callback')]
         if txn.get('replaced') is True:
-            notice = Raw('<div class="ui warning message"><p>This request replaced an earlier '
-                         'request from the WhisperNib app that was still waiting. Check the '
-                         'device name and address below.</p></div>' + notice)
-        body = render('app_consent.html', device=txn['device'], identity=_label(*user),
-                      notice=notice, origin=origin, csrf=session['csrf'], txn=txn['id'],
+            notice = Raw('<div class="ui warning message"><p>%s</p></div>' % html.escape(_(
+                'This request replaced an earlier request from the WhisperNib app that was still '
+                'waiting. Check the device name and address below.')) + notice)
+        device = _shown_device(txn['device'])
+        body = render('app_consent.html', device=_tag('strong', device), device_value=device,
+                      identity=_tag('code', _label(*user)), notice=notice,
+                      origin=_tag('code', origin), csrf=session['csrf'], txn=txn['id'],
                       lifetime=_lifetime_text(config_mod.app_key_lifetime_days(settings)))
-        response = page('Connect the WhisperNib app', body, session, status)
+        response = page(_('Connect the WhisperNib app'), body, session, status, here='consent')
         # The browser checks `form-action` against the redirect a form POST is answered with
         # (Chromium does), and the answer is a redirect to the app's loopback address: allow
         # exactly that origin on this page, and nothing else changes.
@@ -710,7 +832,8 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         device = txn['device'] if device_name is None else _device_name(device_name)
         if not device:
             return consent_page(session, user, txn, error_notice(
-                'Give the key a name of 1 to %d printable characters.' % MAX_NAME), 400)
+                _('Give the key a name of 1 to {max} printable characters.').format(
+                    max=MAX_NAME)), 400)
         session.pop('app')                    # the transaction is good for one decision
         code = codes.issue(user, txn['challenge'], txn['redirect_uri'], device)
         port = urlsplit(txn['redirect_uri']).port
@@ -797,9 +920,10 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         rows = []
         for label, days in PERIODS:
             t = ledger.usage_for(ledger.first_day(days), ids)
-            rows.append(_row([label], [t.requests, t.successes, t.failures, _seconds(t.audio_s),
-                                       _seconds(t.processing_s), t.tokens]))
-        return render('usage_mine.html', rows=Raw(''.join(rows)))
+            rows.append(_row(MINE_COLUMNS, [
+                _(label), _count(t.requests), _count(t.successes), _count(t.failures),
+                _seconds(t.audio_s), _seconds(t.processing_s), _count(t.tokens)]))
+        return render('usage_mine.html', head=_head(MINE_COLUMNS), rows=Raw(''.join(rows)))
 
     def admin_usage():
         """The server-wide summary (today, 7 and 30 days), the daily chart, the users ranked by
@@ -807,10 +931,11 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         summary = []
         for label, days in PERIODS:
             t = ledger.window(days)
-            summary.append(_row([label], [t.requests, t.successes, t.refused, t.limited, t.busy,
-                                          t.upstream, t.invalid, _seconds(t.audio_s),
-                                          _seconds(t.processing_s), _seconds(t.queue_s),
-                                          t.tokens]))
+            summary.append(_row(SUMMARY_COLUMNS, [
+                _(label), _count(t.requests), _count(t.successes), _count(t.refused),
+                _count(t.limited), _count(t.busy), _count(t.upstream), _count(t.invalid),
+                _seconds(t.audio_s), _seconds(t.processing_s), _seconds(t.queue_s),
+                _count(t.tokens)]))
         first = ledger.first_day(CHART_DAYS)
         by_key = ledger.usage_by_key(first)
         owners = store.owners(by_key)
@@ -823,28 +948,32 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
             -item[1][1].processing_s, -item[1][1].requests, _label(*item[0])))
         users = []
         for rank, (owner, (keys_used, t)) in enumerate(ranked[:RANK_SHOWN], 1):
-            users.append(_row([_label(*owner)], [keys_used, t.requests, t.failures,
-                                                 _seconds(t.audio_s), _seconds(t.processing_s),
-                                                 t.tokens], rank=rank))
-        note = 'Showing the top %d of %d users.' % (RANK_SHOWN, len(ranked)) \
-            if len(ranked) > RANK_SHOWN else ''
-        models = ''.join(_row([_label_or_none(model), _label_or_none(device)], [
-            t.requests, _seconds(t.audio_s), _seconds(t.processing_s), t.tokens])
+            users.append(_row(USER_COLUMNS, [
+                rank, _label(*owner), _count(keys_used), _count(t.requests), _count(t.failures),
+                _seconds(t.audio_s), _seconds(t.processing_s), _count(t.tokens)]))
+        note = _('Showing the top {shown} of {total} users.').format(
+            shown=RANK_SHOWN, total=_count(len(ranked))) if len(ranked) > RANK_SHOWN else ''
+        models = ''.join(_row(MODEL_COLUMNS, [
+            _label_or_none(model), _label_or_none(device), _count(t.requests),
+            _seconds(t.audio_s), _seconds(t.processing_s), _count(t.tokens)])
             for model, device, t in ledger.by_model_device(first))
         chart = chart_mod.requests_per_day(
-            ledger.daily_totals(CHART_DAYS), 'Requests per day, last %d days (UTC)' % CHART_DAYS)
-        return render('usage_admin.html', summary=Raw(''.join(summary)), chart=Raw(chart),
+            ledger.daily_totals(CHART_DAYS),
+            _('Requests per day, last {days} days (UTC)').format(days=CHART_DAYS))
+        return render('usage_admin.html', chart_days=CHART_DAYS, summary_head=_head(SUMMARY_COLUMNS),
+                      users_head=_head(USER_COLUMNS), models_head=_head(MODEL_COLUMNS),
+                      summary=Raw(''.join(summary)), chart=Raw(chart),
                       users=Raw(''.join(users)), users_note=note, models=Raw(models))
 
-    def keys_page(session, user, notice=Raw(''), status=200):
+    def keys_page(session, user, notice=Raw(''), status=200, switch=True):
         now = clock()
         rows = []
         for record in store.list(owner=user, limit=KEYS_SHOWN, newest_first=True):
             action = Raw('')
             if record.status(now) in REVOCABLE:
                 action = render('post_button.html', action='/keys/%d/revoke' % record.id,
-                                csrf=session['csrf'], label='Revoke', style=REVOKE_BUTTON)
-            rows.append(render('key_row.html', name=record.name, prefix=record.display_prefix,
+                                csrf=session['csrf'], label=_('Revoke'), style=REVOKE_BUTTON)
+            rows.append(render('key_row.html',name=record.name, prefix=record.display_prefix,
                                created=_when(record.created), expires=_when(record.expires),
                                status=_status_label(record.status(now)), action=action))
         deadline = rechecks.must_sign_in_by(user)
@@ -853,15 +982,19 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
                                 deadline=_when(deadline)) + notice)
         cap = config_mod.web_key_days(settings)
         limit = min(MAX_EXPIRY_DAYS, cap) if cap else None
+        note = _('Keys last at most {days} days.').format(days=cap) if cap else ''
+        if note and i18n.language() == 'en':        # English sentences are spaced, Chinese not
+            note = ' ' + note
         # with a limit the server refuses an empty expiry (parse_expiry), so the field is required
-        body = render('keys.html', identity=_label(*user), notice=notice, csrf=session['csrf'],
-                      rows=Raw(''.join(rows)), usage=own_usage(user),
-                      limit_note='Keys last at most %d days.' % cap if cap else '',
+        body = render('keys.html', identity=_tag('code', _label(*user)), notice=notice,
+                      csrf=session['csrf'], rows=Raw(''.join(rows)), usage=own_usage(user),
+                      limit_note=note,
                       expiry_field='required field' if limit else 'field',
-                      expiry_label='Expires after (days, 1–%d)' % limit if limit
-                      else 'Expires after (days, empty for never)',
+                      expiry_label=_('Expires after (days, 1–{max})').format(max=limit) if limit
+                      else _('Expires after (days, empty for never)'),
                       expiry_required=Raw(' required' if limit else ''))
-        return page('Your keys', body, session, status, active='keys')
+        return page(_('Your keys'), body, session, status, active='keys', here='keys',
+                    switch=switch)
 
     def error_notice(text):
         return Raw('<div class="ui negative message"><p>%s</p></div>' % html.escape(text))
@@ -871,14 +1004,15 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         text = text.strip()
         cap = config_mod.web_key_days(settings)
         if not text:
-            return (None, None) if not cap else (None, 'This server limits keys to %d days.' % cap)
+            return (None, None) if not cap else (
+                None, _('This server limits keys to {days} days.').format(days=cap))
         try:
             days = float(text)
         except ValueError:
-            return None, 'Expiry must be a number of days.'
+            return None, _('Expiry must be a number of days.')
         limit = min(MAX_EXPIRY_DAYS, cap) if cap else MAX_EXPIRY_DAYS
         if not math.isfinite(days) or days <= 0 or days > limit:
-            return None, 'Expiry must be between 0 and %d days.' % limit
+            return None, _('Expiry must be between 0 and {max} days.').format(max=limit)
         return clock() + days * 86400, None
 
     @app.get('/keys')
@@ -894,7 +1028,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         name = name.strip()
         if not name or len(name) > MAX_NAME or not name.isprintable():
             return keys_page(session, user, error_notice(
-                'Give the key a name of 1 to %d characters.' % MAX_NAME), 400)
+                _('Give the key a name of 1 to {max} characters.').format(max=MAX_NAME)), 400)
         expires, problem = parse_expiry(expires_days)
         if problem:
             return keys_page(session, user, error_notice(problem), 400)
@@ -905,14 +1039,15 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
             raise HTTPException(status_code=303, headers={'Location': '/'})
         except keys_mod.KeyLimitError:
             return keys_page(session, user, error_notice(
-                'You already hold the most active keys allowed (%d); revoke one first.'
-                % settings.max_keys_per_user), 400)
+                _('You already hold the most active keys allowed ({max}); revoke one first.')
+                .format(max=settings.max_keys_per_user)), 400)
         record = store.lookup(key)
         if record is None:                      # ... or just after it: the key is dead already
             raise HTTPException(status_code=303, headers={'Location': '/'})
         audit(_label(*user), 'key_issued', 'key:%d' % record.id, prefix=record.display_prefix)
         notice = render('new_key.html', name=name, key=key)
-        return keys_page(session, user, notice)
+        # no language switch here: following it would lose the key that is shown only now
+        return keys_page(session, user, notice, switch=False)
 
     def revoke(actor, record, **detail):
         if record.revoked is None:      # revoking twice keeps the first time, and one audit row
@@ -951,23 +1086,23 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
             if record.status(now) in REVOCABLE:
                 action = render('post_button.html',
                                 action='/admin/keys/%d/revoke' % record.id,
-                                csrf=session['csrf'], label='Revoke', style=REVOKE_BUTTON)
+                                csrf=session['csrf'], label=_('Revoke'), style=REVOKE_BUTTON)
             rows.append(render('admin_row.html', owner=_label(record.owner_provider,
                                                               record.owner_subject),
                                name=record.name, prefix=record.display_prefix,
-                               status=_status_label(record.status(now)), requests=requests,
-                               audio='%.1f' % audio, action=action))
+                               status=_status_label(record.status(now)),
+                               requests=_count(requests), audio=_seconds(audio), action=action))
         total = store.count()
         events = ledger.audit_rows(limit=AUDIT_ROWS_SHOWN, newest_first=True)
         trail = ''.join(render('audit_row.html', time=_when(e.ts), actor=e.actor,
                                action=e.action, target=e.target,
                                detail=json.dumps(e.detail, sort_keys=True)) for e in events)
-        note = 'Showing the newest %d of %d keys.' % (KEYS_SHOWN, total) \
-            if total > KEYS_SHOWN else ''
-        return page('Administration', render('admin.html', rows=Raw(''.join(rows)),
-                                             audit=Raw(trail), keys_note=note,
-                                             usage=admin_usage()), session,
-                    active='admin')
+        note = _('Showing the newest {shown} of {total} keys.').format(
+            shown=KEYS_SHOWN, total=_count(total)) if total > KEYS_SHOWN else ''
+        return page(_('Administration'), render('admin.html', rows=Raw(''.join(rows)),
+                                                audit=Raw(trail), keys_note=note,
+                                                usage=admin_usage()), session,
+                    active='admin', here='admin')
 
     @app.post('/admin/keys/{key_id}/revoke')
     def admin_revoke(key_id: str, request: Request, csrf: str = Form('')):

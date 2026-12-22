@@ -300,6 +300,14 @@ class AccountsImageTests(unittest.TestCase):
         self.assertIn('server/requirements.txt', self.copied())
         self.assertIn('server/requirements-accounts.txt', self.copied())
 
+    def test_it_carries_the_licence_of_the_unicode_data_babel_ships(self):
+        # not in a dist-info directory, so the sweep of the Python packages' licences misses it
+        text = ' '.join(rest for kw, rest in self.ins() if kw == 'RUN')
+        self.assertRegex(text, r'babel/locale-data/LICENSE\.unicode\s+/licenses/')
+        with open(os.path.join(REPO, 'server', 'requirements-accounts.txt'),
+                  encoding='utf-8') as f:
+            self.assertRegex(f.read(), r'(?m)^babel==\d')
+
     def test_every_module_the_service_takes_from_the_gateway_is_in_the_image(self):
         # a module the service imports and the image does not carry would fail at the first
         # request, not at the build: read the imports of server/accounts/*.py

@@ -46,6 +46,14 @@ html { font-size: 17.33px; }
 html, body { height: 100%; }
 body { font-size: 1rem; }
 body { background: #EFEFEF; }
+/* The pages' font (maintainer, 2026-12-10): the vendored Lato (Latin only), then the CJK fonts the
+   app uses; no CJK web font is shipped. !important: Fomantic names its own stack per component,
+   some with selectors of higher specificity. */
+body, h1, h2, h3, h4, h5, input, textarea, button,
+.ui.header, .ui.button, .ui.menu, .ui.message .header {
+  font-family: Lato, 'Noto Sans CJK TC', 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC',
+               sans-serif !important;
+}
 
 .app-shell {
   display: flex;
@@ -123,8 +131,11 @@ body { background: #EFEFEF; }
   border-top-left-radius: 0.28571429rem;
   border-bottom-left-radius: 0.28571429rem;
 }
-/* Sign out sits at the bottom of the column, like the app's buttons under its tabs */
+/* The language switch and Sign out sit at the bottom of the column, like the app's buttons under
+   its tabs */
+.ui.vertical.menu.app-menu > .app-language.item { margin-top: auto; }
 .app-menu > .app-signout { margin: auto 0 0; }
+.app-menu > .app-language + .app-signout { margin-top: 0; }
 
 .app-icon {
   flex: none;
@@ -148,6 +159,10 @@ body { background: #EFEFEF; }
   -webkit-mask-image: url(../icons/sign-out.svg);
   mask-image: url(../icons/sign-out.svg);
 }
+.app-icon.translate {
+  -webkit-mask-image: url(../icons/translate.svg);
+  mask-image: url(../icons/translate.svg);
+}
 
 /* ---- the pane ---------------------------------------------------------------------------- */
 .app-pane {
@@ -162,9 +177,33 @@ body { background: #EFEFEF; }
 .app-content { padding: 1.5em 2em 2em; }
 .app-content > :first-child { margin-top: 0; }
 /* a wide table scrolls inside its own box instead of stretching the page (Fomantic's stacked
-   form of a table on a narrow screen is switched off with `unstackable`) */
-.app-scroll { overflow-x: auto; margin: 1em 0; }
-.app-scroll > .ui.table { margin: 0; }
+   form of a table on a narrow screen is switched off with `unstackable`; below 768 px the pages'
+   own stacked form, `app-stack` at the end of this file, takes its place) */
+/* where a table is wider than its box, a shadow at the cut edge says so. CSS only: the two
+   white covers move with the content (`local`) and hide the shadows (`scroll`) of an end that is
+   already in view, so a table that fits shows neither. The table and its head are transparent
+   for the shadows to be seen. */
+.app-scroll {
+  overflow-x: auto;
+  margin: 1em 0;
+  background:
+    linear-gradient(to right, #FFFFFF 40%, rgba(255, 255, 255, 0)) left / 3em 100% no-repeat local,
+    linear-gradient(to left, #FFFFFF 40%, rgba(255, 255, 255, 0)) right / 3em 100% no-repeat local,
+    linear-gradient(to right, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0)) left / 1.5em 100% no-repeat scroll,
+    linear-gradient(to left, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0)) right / 1.5em 100% no-repeat scroll,
+    #FFFFFF;
+}
+.app-scroll > .ui.table { margin: 0; background: transparent; }
+.app-scroll > .ui.table > thead > tr > th { background: rgba(0, 0, 50, 0.025); }
+.app-pane .ui.label { white-space: nowrap; }
+/* the twelve columns of the server summary fit a 1280 px window */
+.app-scroll > #usage-summary th,
+.app-scroll > #usage-summary td { padding-left: 0.3em; padding-right: 0.3em; }
+/* a Chinese heading breaks between words, never into a column of single characters; the period
+   of a usage table stays on one line */
+.app-scroll > .ui.table th { word-break: keep-all; }
+.app-scroll > #usage-summary td:first-child,
+.app-scroll > #usage-mine td:first-child { white-space: nowrap; }
 
 /* ---- the admin page's daily chart (#46) -------------------------------------------------
    An inline SVG built by accounts/chart.py. Its coordinates are unitless numbers in its viewBox,
@@ -190,7 +229,9 @@ body { background: #EFEFEF; }
     align-items: stretch;
     width: 100%;
   }
-  .app-brand { flex: 1 0 100%; padding: 0.4em 0.5em 0.5em; }
+  .app-brand { flex: 1 0 100%; order: -2; padding: 0.4em 0.5em 0.5em; }
+  /* the language switch shares the brand's row, so the pages' items and Sign out keep theirs */
+  .app-brand:has(~ .app-language) { flex-basis: calc(100% - 10em); }
   .ui.vertical.menu.app-menu > .item,
   .ui.vertical.menu.app-menu > form > .item {
     width: auto;
@@ -203,8 +244,42 @@ body { background: #EFEFEF; }
     border-bottom-color: #FFFFFF;
     border-radius: 0.28571429rem 0.28571429rem 0 0;
   }
-  .app-menu > .app-signout { margin: 0 0 0 auto; }
+  .ui.vertical.menu.app-menu > .app-language.item {
+    order: -1;
+    align-self: center;
+    justify-content: flex-end;
+    width: 10em;
+    margin: 0;
+    border-bottom-color: transparent;
+  }
+  .app-menu > .app-signout,
+  .app-menu > .app-language + .app-signout { margin: 0 0 0 auto; }
   .app-pane { border: 1px solid #D4D4D5; border-radius: 0 0 0.28571429rem 0.28571429rem; }
   .app-content { padding: 1em; }
-  .app-scroll .ui.table th, .app-scroll .ui.table td { white-space: nowrap; }
+
+  /* ---- stacked tables: one block per row, every value beside its column's name (#39) ------ */
+  .ui.table.app-stack,
+  .ui.table.app-stack > tbody,
+  .ui.table.app-stack > tbody > tr { display: block; width: 100%; }
+  .ui.table.app-stack > thead { display: none; }
+  .ui.table.app-stack > tbody > tr { padding: 0.5em 0; border-top: 1px solid #D4D4D5; }
+  .ui.table.app-stack > tbody > tr:first-child { border-top: none; }
+  .ui.table.app-stack > tbody > tr > td {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75em;
+    width: auto;
+    padding: 0.2em 0.75em;
+    border: none;
+    overflow-wrap: anywhere;
+    text-align: left !important;   /* over Fomantic's `right aligned` of the number columns */
+    white-space: normal;
+  }
+  .ui.table.app-stack > tbody > tr > td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 8em;
+    font-weight: bold;
+  }
+  .ui.table.app-stack > tbody > tr > td > code { min-width: 0; }
+  .ui.table.app-stack > tbody > tr > td:empty { display: none; }
 }

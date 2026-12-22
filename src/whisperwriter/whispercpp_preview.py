@@ -1,0 +1,283 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The live preview on our whisper.cpp fork's server (#208): which files it needs, and why there is none.
+
+The fork's whisper-server started with `--stream-adapter FILE` (packaging/whisper.cpp/README.md)
+serves /stream/* beside /inference, from one loaded model. This module holds what the app has to know
+for that and nothing that runs: whispercpp_backend starts the server, whisper_stream_wcpp feeds it.
+
+- `plan()`: from the model in use to the files the server is started with. The adapter belongs to the
+  model's round (models.ADAPTER_ASSETS), and with the preview on the precision is a setting of its own
+  (model_options.whispercpp.stream_precision, q8_0 unless the user chose f16).
+- `StartupLog`: the `whispernib-stream:` lines of the server's start-up. They name the step a server
+  that died was in, so that running out of GPU memory, which may crash it, has a reason.
+- `State`: whether the preview is possible, with a reason code; `state()` answers for the whole
+  configuration, `text()` puts it in words for the Status page.
+
+A missing preview is never an error: dictation goes on without it.
+"""
+import re
+from collections.abc import Mapping
+from typing import NamedTuple, Optional
+
+from whisperwriter import models
+from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+
+DEFAULT_PRECISION = 'q8_0'
+LANGUAGE = 'zh'                 # what the adapters were trained on (zh-TW speech)
+MIN_API = 3                     # WHISPER_STREAM_API_VERSION: adapters arrived with 3
+
+# Why there is no preview. Of the configuration:
+OFF = 'off'                                 # the setting is off
+API_MODE = 'api_mode'                       # an API transcribes
+OTHER_BACKEND = 'other_backend'             # the local engine is not whisper.cpp
+OTHER_LANGUAGE = 'other_language'           # the dictation language is set to one that is not LANGUAGE
+NO_MODEL = 'no_model'
+NO_ADAPTER_FOR_MODEL = 'no_adapter_for_model'   # no adapter was made for this model
+MODEL_FILE_MISSING = 'model_file_missing'   # the round's file in the chosen precision (State.file)
+ADAPTER_MISSING = 'adapter_missing'         # the adapter's file (State.file)
+NO_GPU = 'no_gpu'
+NOT_LOADED = 'not_loaded'                   # every file is there; the engine was started without
+# Of a server that was started with the adapter:
+SERVER_UNSUPPORTED = 'server_unsupported'   # a stock or older whisper-server
+ADAPTER_REFUSED = 'adapter_refused'
+OUT_OF_MEMORY = 'out_of_memory'
+CRASHED = 'crashed'                         # the process died in State.step
+TIMED_OUT = 'timed_out'
+FAILED = 'failed'
+DIED_IN_USE = 'died_in_use'                 # it was ready, and the process died later
+# A smaller model may help against these, so f16 is followed by q8_0.
+MEMORY_REASONS = frozenset({OUT_OF_MEMORY, CRASHED, TIMED_OUT, FAILED})
+# No file can change these: the model the user selected is used, as without a preview.
+NEVER_POSSIBLE = frozenset({NO_GPU, SERVER_UNSUPPORTED})
+# No live Whisper preview at all, not the PyTorch one (whisper_stream.py) either: after a crash it
+# would take GPU memory again.
+NO_PREVIEW_AT_ALL = frozenset({OTHER_LANGUAGE, DIED_IN_USE})
+
+ERR_MEMORY, ERR_ADAPTER = -4, -7            # enum whisper_stream_status
+
+
+class State(NamedTuple):
+    """Whether the preview is possible. `ready` with `earlier` set: it runs, but as q8_0, because
+    the f16 one failed for the reason in `earlier`."""
+    ready: bool
+    reason: Optional[str] = None
+    precision: Optional[str] = None     # of the model the stream runs on, or was tried with
+    step: Optional[str] = None          # the server's start-up step that failed
+    code: Optional[int] = None          # enum whisper_stream_status, when the server gave one
+    file: Optional[str] = None          # the name of the file that is missing
+    earlier: Optional[tuple] = None     # the State of the f16 attempt before this one
+
+
+def leaves_it_to_pytorch(state):
+    """Whether the PyTorch preview (whisper_stream.py) may do the work, for a State of state()."""
+    return not state.ready and state.reason not in NO_PREVIEW_AT_ALL
+
+
+def fixed_language(language):
+    """The dictation language when the user set one; None when it is detected per recording."""
+    return None if language in (None, '', 'auto') else language
+
+
+# -- the files -------------------------------------------------------------------------------------
+
+class Plan(NamedTuple):
+    model: str                          # the model file to start the server with
+    adapter: Optional[str] = None       # None: no preview, for `reason`
+    fallback: Optional[str] = None      # the q8_0 file to go on with when an f16 stream fails
+    reason: Optional[str] = None
+    file: Optional[str] = None          # the name of the file that is missing
+
+
+def plan(selected, precision=DEFAULT_PRECISION, use_gpu=True, environ=None, language=None):
+    """The Plan for the model file `selected` (what models.resolve_model gave) with the preview on.
+    Without a preview the plan is `selected` itself, untouched. `language` is the dictation
+    language; with automatic detection the preview assumes LANGUAGE."""
+    if fixed_language(language) not in (None, LANGUAGE):
+        return Plan(selected, reason=OTHER_LANGUAGE)
+    if not use_gpu:
+        return Plan(selected, reason=NO_GPU)
+    asset = models.asset_of(selected)
+    adapter = models.adapter_asset(asset.round) if asset is not None else None
+    if adapter is None:
+        return Plan(selected, reason=NO_ADAPTER_FOR_MODEL)
+    specs = {a.variant: a for a in models.assets_of(asset.round)}
+
+    def file_of(variant):
+        if asset.variant == variant:
+            return selected
+        return models.find_model(specs[variant], near=selected, environ=environ)
+
+    model = file_of(precision)
+    if model is None:
+        return Plan(selected, reason=MODEL_FILE_MISSING, file=specs[precision].file)
+    path = models.find_adapter(adapter, environ)
+    if path is None:
+        return Plan(selected, reason=ADAPTER_MISSING, file=adapter.file)
+    return Plan(model, path, file_of('q8_0') if precision != 'q8_0' else None)
+
+
+def precision_of(path):
+    """'q8_0' / 'f16' of a catalogue model file, else None."""
+    asset = models.asset_of(path)
+    return asset.variant if asset is not None else None
+
+
+# -- the server's start-up ---------------------------------------------------------------------------
+
+_LINE = re.compile(r'^whispernib-stream: (?:(allocating|allocated) (\w+)|(ready)|failed (-?\d+) (\w+):)')
+_UNKNOWN_FLAG = re.compile(r'unknown argument: --stream-adapter')
+
+
+class StartupLog:
+    """What a server started with --stream-adapter said about its stream; fed one line at a time.
+
+    Attributes:
+        step (str | None): the step being allocated; None before the first and between two.
+        done (list[str]): the steps that were allocated.
+        failed (tuple[int, str] | None): (code, step) of the server's own failure line.
+        unsupported (bool): the server does not know the flag (it then exits, with status 0).
+    """
+
+    def __init__(self):
+        self.step = None
+        self.done = []
+        self.failed = None
+        self.unsupported = False
+
+    def feed(self, line):
+        if _UNKNOWN_FLAG.search(line):
+            self.unsupported = True
+            return
+        m = _LINE.match(line)
+        if m is None:
+            return
+        what, step, ready, code, failed_step = m.groups()
+        if what == 'allocating':
+            self.step = step
+        elif what == 'allocated':
+            self.step = None
+            self.done.append(step)
+        elif ready:
+            self.step = None
+        else:
+            self.failed = (int(code), failed_step)
+
+
+def _reported(code, step):
+    reason = {ERR_ADAPTER: ADAPTER_REFUSED, ERR_MEMORY: OUT_OF_MEMORY}.get(code, FAILED)
+    return State(False, reason, step=step, code=code)
+
+
+def state_of_death(log, timed_out=False):
+    """The State for a server that ended (or was stopped, `timed_out`) before it was ready."""
+    if log.unsupported:
+        return State(False, SERVER_UNSUPPORTED)
+    if log.failed is not None:
+        return _reported(*log.failed)
+    return State(False, TIMED_OUT if timed_out else CRASHED, step=log.step)
+
+
+def state_of_info(info):
+    """The State for the answer of GET /stream/info (WhisperCppServer.stream_info)."""
+    status, api = info.get('status'), info.get('api')
+    if status == 'ready' and isinstance(api, int) and api >= MIN_API:
+        return State(True)
+    if status == 'failed':
+        return _reported(info.get('code'), info.get('step'))
+    return State(False, SERVER_UNSUPPORTED)
+
+
+# -- for the interface -------------------------------------------------------------------------------
+
+def state(model_options, preview_on, engine=None, environ=None):
+    """The State of the preview for a configuration (its model_options section) and the running
+    engine. A few stat calls when the engine was not started for a preview."""
+    options = model_options or {}
+    if not preview_on:
+        return State(False, OFF)
+    if options.get('use_api'):
+        return State(False, API_MODE)
+    if (options.get('local') or {}).get('backend') != 'whispercpp':
+        return State(False, OTHER_BACKEND)
+    language = (options.get('common') or {}).get('language')
+    if fixed_language(language) not in (None, LANGUAGE):
+        return State(False, OTHER_LANGUAGE)     # also while an engine with the adapter still runs
+    opts = getattr(engine, 'opts', None)
+    if isinstance(opts, Mapping) and opts.get('stream_adapter'):
+        return engine.preview or State(False, NOT_LOADED)
+    section = options.get('whispercpp') or {}
+    selected = models.resolve_model(section.get('model_path'), environ).path
+    if selected is None:
+        return State(False, NO_MODEL)
+    got = plan(selected, section.get('stream_precision') or DEFAULT_PRECISION,
+               section.get('device') != 'cpu', environ)
+    return State(False, got.reason or NOT_LOADED, file=got.file)
+
+
+STEPS = {
+    'model': QT_TRANSLATE_NOOP('whispercpp_preview', 'loading the model'),
+    'inference': QT_TRANSLATE_NOOP('whispercpp_preview', 'reserving memory for transcription'),
+    'adapter': QT_TRANSLATE_NOOP('whispercpp_preview', 'loading the preview file'),
+    'stream': QT_TRANSLATE_NOOP('whispercpp_preview', 'reserving memory for the preview'),
+    'buffers': QT_TRANSLATE_NOOP('whispercpp_preview', 'reserving memory for the preview'),
+    'warmup': QT_TRANSLATE_NOOP('whispercpp_preview', 'testing the preview'),
+}
+UNKNOWN_STEP = QT_TRANSLATE_NOOP('whispercpp_preview', 'starting')
+
+REASONS = {
+    NO_ADAPTER_FOR_MODEL: QT_TRANSLATE_NOOP(
+        'whispercpp_preview', 'the selected model has no preview file'),
+    MODEL_FILE_MISSING: QT_TRANSLATE_NOOP(
+        'whispercpp_preview', 'it needs the model file {file}, which is not on this computer'),
+    ADAPTER_MISSING: QT_TRANSLATE_NOOP(
+        'whispercpp_preview', 'it needs the preview file {file}, which is not on this computer'),
+    OTHER_LANGUAGE: QT_TRANSLATE_NOOP(
+        'whispercpp_preview', 'it only works for Chinese, and the language is set to another one'),
+    NO_GPU: QT_TRANSLATE_NOOP('whispercpp_preview', 'whisper-server is not using a GPU'),
+    SERVER_UNSUPPORTED: QT_TRANSLATE_NOOP(
+        'whispercpp_preview', 'this whisper-server is a version without the preview'),
+    ADAPTER_REFUSED: QT_TRANSLATE_NOOP(
+        'whispercpp_preview', 'the preview file cannot be used with this model'),
+    OUT_OF_MEMORY: QT_TRANSLATE_NOOP('whispercpp_preview', 'there was not enough GPU memory'),
+    CRASHED: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'whisper-server stopped unexpectedly ({step}), probably for lack of GPU memory'),
+    DIED_IN_USE: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'whisper-server stopped unexpectedly while the preview was loaded, so it was started again '
+        'without it'),
+    TIMED_OUT: QT_TRANSLATE_NOOP(
+        'whispercpp_preview', 'whisper-server took too long to start ({step})'),
+    FAILED: QT_TRANSLATE_NOOP(
+        'whispercpp_preview', 'whisper-server reported an error ({step}, code {code})'),
+}
+
+
+def reason_text(state):
+    """The reason of a State in the interface language; '' for one that is no problem of the
+    preview (off, another engine, no model, not loaded yet)."""
+    source = REASONS.get(state.reason)
+    if source is None:
+        return ''
+    return translate('whispercpp_preview', source).format(
+        file=state.file, code=state.code,
+        step=translate('whispercpp_preview', STEPS.get(state.step, UNKNOWN_STEP)))
+
+
+def text(state):
+    """The sentence for the Status page, or '' when there is nothing to say."""
+    if state.ready:
+        if state.earlier is None:
+            return ''
+        return translate(
+            'whispercpp_preview',
+            'The live preview uses the q8_0 model instead of f16: {reason}.').format(
+                reason=reason_text(state.earlier))
+    reason = reason_text(state)
+    if not reason:
+        return ''
+    return translate(
+        'whispercpp_preview',
+        'No live preview: {reason}. Dictation works as usual.').format(reason=reason)

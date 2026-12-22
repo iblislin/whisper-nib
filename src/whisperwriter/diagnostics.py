@@ -244,6 +244,16 @@ def path_rows(config, environ, frozen=None):
     ] + whispercpp_file_rows(config, frozen)
 
 
+# What wayland.session.windows_on() answers, in words (docs/linux-appimage.md has the whole story).
+WINDOWS_ON = {
+    'xwayland': QT_TRANSLATE_NOOP(
+        'diagnostics', 'XWayland: other X11 programs can read what you type into them'),
+    'wayland': QT_TRANSLATE_NOOP(
+        'diagnostics', 'Wayland: other programs cannot read what you type into them, but the '
+                       'status label takes the focus, so a dictation may not be pasted'),
+}
+
+
 def environment_rows(environment, runtime):
     runtime = runtime or {}
     unknown = tr(UNKNOWN)
@@ -262,8 +272,12 @@ def environment_rows(environment, runtime):
         shown = unknown if devices is None else translate('diagnostics',
                                                           'No recording device found')
     capabilities = sorted(environment.capabilities) if environment else []
+    windows_on = WINDOWS_ON.get(runtime.get('windows_on'))
     return [
         (translate('diagnostics', 'Platform'), environment.platform if environment else unknown),
+        # only in a Wayland session (#236): elsewhere there is no choice to tell about
+        *([(translate('diagnostics', 'Windows of this program'), tr(windows_on))]
+          if windows_on else []),
         (translate('diagnostics', 'Detected capabilities'),
          separator.join(capabilities) or translate('diagnostics', '(none)')),
         (translate('diagnostics', 'Recognition'), get('mode')),

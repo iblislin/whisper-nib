@@ -412,6 +412,11 @@ class StatusPage(QWidget):
         self.path_message.setObjectName('status_path_hint')
         self.path_message.hide()
         layout.addWidget(self.path_message)
+        # #208: why the live preview does not run, or runs as q8_0 instead of f16
+        self.preview_message = Message(None, '', variant='warning')
+        self.preview_message.setObjectName('status_preview_hint')
+        self.preview_message.hide()
+        layout.addWidget(self.preview_message)
 
         # #53: the facts table has no use for a share column; the memory section (its own
         # heading and table) does. The item column takes only the width its labels need, the
@@ -629,6 +634,9 @@ class StatusPage(QWidget):
         problems = facts.get('path_problems') or []
         self.path_message.setText(' '.join(problems))
         self.path_message.setVisible(bool(problems))
+        preview = facts.get('preview_problem') or ''
+        self.preview_message.setText(preview)
+        self.preview_message.setVisible(bool(preview))
         self.set_engine_failure(facts.get('engine_failure'))
         self._set('device', facts.get('device') or DASH)
         timing = (facts.get('last_transcription_s'), facts.get('last_audio_s'),

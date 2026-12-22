@@ -20,6 +20,11 @@ Subcommands:
     install-bootloader SRC           the bootloaders `waf all` built in SRC, checked, over the
                                      installed PyInstaller's (same version as SRC required)
     check-no-comctl32 PATH...        none of the PE files imports COMCTL32.dll (#148)
+    bootloader-patch-digest          the digest of the bootloader patch, part of its cache key (#240)
+    keep-bootloader SRC OUT          what install-bootloader needs of a built SRC, and no more (#240)
+    handoff-list FILE...             `sha256  path` of the files the build job hands on (#240)
+    handoff-check                    the files of $HANDOFF (those lines) are here, unchanged, and
+                                     no other MSI or zip is beside them (#240)
     stage                            assemble app + whisper.cpp (+ the variant's model) into one
                                      folder; --variant app is the app-only package (no ggml model);
                                      --ffmpeg adds the decode-only FFmpeg as ffmpeg\\ (#14)
@@ -195,6 +200,43 @@ def verify_files(sums_path, files):
         if got != sums[name]:
             fail(f'{name}: sha256 {got} != {sums[name]}')
         ok(f'{name} sha256 {got} ({os.path.getsize(path)} bytes)')
+
+
+HANDOFF_PACKAGES = ('.msi', '.zip')
+
+
+def handoff_list(files):
+    """`sha256  path` of each file, the path relative with forward slashes: what the build job
+    hands the install tests and the release (#240)."""
+    return [f'{sha256(p)}  {p.replace(os.sep, "/")}' for p in files]
+
+
+def handoff_check(listing):
+    """Every file of `listing` (handoff_list lines) is here with that sha256, and none of the
+    folders they are in holds an MSI or zip that the listing does not name."""
+    want = parse_sums(listing)
+    if not want:
+        fail('HANDOFF names no files: the build job passed no digests')
+    for path, digest in want.items():
+        if not os.path.isfile(path):
+            fail(f'{path} is missing: it was not handed over')
+        got = sha256(path)
+        if got != digest:
+            fail(f'{path}: sha256 {got}, the build job made {digest}')
+        ok(f'{path} is the file the build job made ({digest})')
+    for folder in sorted({os.path.dirname(p) or '.' for p in want}):
+        for name in sorted(os.listdir(folder)):
+            path = name if folder == '.' else f'{folder}/{name}'
+            if name.lower().endswith(HANDOFF_PACKAGES) and path not in want:
+                fail(f'{path} is not one of the files the build job made')
+
+
+def cmd_handoff_list(args):
+    print('\n'.join(handoff_list(args.files)))
+
+
+def cmd_handoff_check(args):
+    handoff_check(os.environ.get('HANDOFF', ''))
 
 
 def cmd_verify_sha256(args):
@@ -970,6 +1012,33 @@ def install_bootloader(src, dest=None, installed_version=None):
     for path in built:
         shutil.copyfile(path, os.path.join(dest, os.path.basename(path)))
         ok(f'installed {os.path.basename(path)} ({os.path.getsize(path)} bytes) into {dest}')
+
+
+def bootloader_patch_digest():
+    """Changes with anything patch-bootloader does: the file, both blocks, the files built."""
+    what = '\0'.join((BOOTLOADER_SOURCE.replace(os.sep, '/'), BOOTLOADER_UNPATCHED, BOOTLOADER_PATCHED,
+                      *BOOTLOADER_EXES))
+    return hashlib.sha256(what.encode('utf-8')).hexdigest()
+
+
+def keep_bootloader(src, out):
+    """Copy to `out` the PKG-INFO and the built bootloaders of `src`, laid out as in `src`, so
+    install-bootloader reads `out` the same way: what the workflow caches."""
+    os.makedirs(os.path.join(out, BOOTLOADER_DIR), exist_ok=True)
+    for rel in ('PKG-INFO', *(os.path.join(BOOTLOADER_DIR, name) for name in BOOTLOADER_EXES)):
+        path = os.path.join(src, rel)
+        if not os.path.isfile(path):
+            fail(f'{path} is missing: waf built no bootloader?')
+        shutil.copyfile(path, os.path.join(out, rel))
+    ok(f'{out}: PKG-INFO and {len(BOOTLOADER_EXES)} bootloaders of {src}')
+
+
+def cmd_bootloader_patch_digest(args):
+    print(bootloader_patch_digest())
+
+
+def cmd_keep_bootloader(args):
+    keep_bootloader(args.src, args.out)
 
 
 def cmd_patch_bootloader(args):
@@ -3162,6 +3231,21 @@ def main(argv=None):
     p = sub.add_parser('check-no-comctl32')
     p.add_argument('paths', nargs='+', help='PE files that must not import COMCTL32.dll (#148)')
     p.set_defaults(func=cmd_check_no_comctl32)
+
+    p = sub.add_parser('bootloader-patch-digest')
+    p.set_defaults(func=cmd_bootloader_patch_digest)
+
+    p = sub.add_parser('keep-bootloader')
+    p.add_argument('src', help='the unpacked PyInstaller sdist, after `waf all`')
+    p.add_argument('out')
+    p.set_defaults(func=cmd_keep_bootloader)
+
+    p = sub.add_parser('handoff-list')
+    p.add_argument('files', nargs='+')
+    p.set_defaults(func=cmd_handoff_list)
+
+    p = sub.add_parser('handoff-check')
+    p.set_defaults(func=cmd_handoff_check)
 
     p = sub.add_parser('check-ffmpeg')
     p.add_argument('folder')

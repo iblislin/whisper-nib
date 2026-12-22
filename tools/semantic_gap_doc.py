@@ -155,17 +155,20 @@ def render(rows, scenes, raw_widgets, entries=ELEMENTS):
     w('## Source scan: raw Qt widgets created outside `src/whisperwriter/ui/widgets/`\n')
     w('Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by class. '
       'A raw widget is fine when the stylesheet styles its class; the column says which element '
-      'it becomes.\n')
-    by_class = collections.defaultdict(list)
-    for path, line, cls in raw_widgets:
-        by_class[cls].append(f'{path}:{line}')
+      'it becomes. Each place is the file and the class or function the call is in, not a line '
+      'number, so an edit elsewhere in a file leaves this section as it is; each place is listed '
+      'once, sorted, and the Calls column counts every call.\n')
+    by_class = collections.defaultdict(list)     # class -> one entry per call
+    for path, scope, cls in raw_widgets:
+        by_class[cls].append(f'{path} {scope}' if scope else path)
     w('| Qt class | Calls | Becomes (element) | Where |')
     w('|---|---|---|---|')
     for cls in sorted(by_class):
-        places = by_class[cls]
+        calls = by_class[cls]
+        places = sorted(set(calls))
         shown = ', '.join(places[:EXAMPLES]) + (f' and {len(places) - EXAMPLES} more' if len(places) > EXAMPLES else '')
         becomes = RAW_CLASS_ELEMENT.get(cls) or '(a layout widget, no look of its own)'
-        w(f'| `{cls}` | {len(places)} | {cell(becomes)} | {cell(shown)} |')
+        w(f'| `{cls}` | {len(calls)} | {cell(becomes)} | {cell(shown)} |')
     w('')
 
     w('## Deferred: needs a change outside the rc.5 item 2 fence\n')

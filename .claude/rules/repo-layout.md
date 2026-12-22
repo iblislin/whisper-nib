@@ -16,7 +16,7 @@ No `paths:` on purpose: this applies whenever a file is created, moved or delete
 | Plans, specs, ledgers, notes, ideas | `docs/` (rewrite specs under `docs/rewrite-specs/`) | the root |
 | Tests and fixtures | `tests/` (fixtures under `tests/fixtures/`) | next to the code |
 | Images, icons, fonts, sounds the app ships | `assets/` | |
-| Translations | `translations/` | |
+| Translations | `translations/`; the account service pages' gettext catalogue under `server/accounts/locale/` (#39: data read at run time, next to the code, and the accounts image ships `server/accounts`) | |
 | The remote transcription server's own code (gateway, key store) | `server/` | |
 | The agent skill that sets a server up, shipped with the app (`SKILL.md`, `scripts/`, `assets/`; #67). It is a folder an agent loads, so it is packaged whole | `server/skill/whisper-server-setup/` | `deploy/` (the Compose files it points at stay there) |
 | The agent skill that trains a personal model from the user's corrections, shipped with the app and offered on the 修正 page (`SKILL.md`, `scripts/`, `references/`; #68). It sits next to the training scripts it drives (the agent runs those from the release's source, not from this folder); packaged whole like the server one (`skill_export.TRAINING`, the Windows spec, `.gitattributes` LF) | `tools/gpu-train/skill/whisper-personal-training/` | `tools/gpu-train/` itself (a developer's scripts), `server/` |

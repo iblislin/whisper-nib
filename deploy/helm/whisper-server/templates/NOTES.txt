@@ -1,0 +1,27 @@
+WhisperNib server {{ .Chart.AppVersion }} ({{ .Values.image.variant }}).
+
+1. Wait until it is ready:
+     kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "ws.fullname" . }}-backend
+     kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "ws.fullname" . }}-gateway
+2. Issue a client key. On a new volume the key store is EMPTY: every request is refused with 401
+   until you issue one (printed once; capture it into a file only you can read):
+     ( umask 077; kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "ws.fullname" . }}-gateway -c gateway -- \
+         python -m gateway.keyctl issue --owner local:admin --name first-key > my-key )
+3. Reach the API{{ if .Values.ingress.enabled }} at https://{{ .Values.ingress.host }}/v1{{ else }}:
+     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ws.fullname" . }}-gateway 18180:{{ .Values.gateway.service.port }}
+   then http://127.0.0.1:18180/v1{{ end }}
+{{- if .Values.accounts.enabled }}
+
+Sign-in can be down while transcription works. To check it:
+     kubectl -n {{ .Release.Namespace }} get pods          # the gateway pod should be 2/2
+     kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "ws.fullname" . }}-gateway -c accounts
+{{- end }}
+{{- if .Values.backend.allowCpu }}
+
+WARNING: backend.allowCpu is set: the backend decodes on the CPU and asks for no GPU.
+{{- end }}
+{{- if not .Values.modelFetch.enabled }}
+
+The model is not downloaded by this release (modelFetch.enabled=false). The backend runs offline:
+until the model is in the cache, transcriptions fail. See deploy/helm/README.md.
+{{- end }}

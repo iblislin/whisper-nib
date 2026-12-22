@@ -541,7 +541,12 @@ The three checks are independent of each other:
 - path `recording_options.activation_key` present → `key_listener.update_activation_keys()` then
   `settings_window.show_activation_keys()`;
 - path `misc.status_indicator` present → `self.apply_status_indicator()`;
-- `level == 'reload_backend'` → `self.reload_backend()`.
+- `level == 'reload_backend'` → `self.reload_backend()`;
+- **added in #208**: `level == 'live'`, path `misc.whisper_stream_preview` present (or, with that
+  setting on, `model_options.common.language`: the preview is for Chinese only) and
+  `_preview_changes_engine(self)` → `self.reload_backend()`. The live preview's adapter is a start
+  flag of whisper-server, so there the setting restarts it: true only for the local whisper.cpp
+  engine, when its model file or adapter would be another one (or while an engine is being built).
 
 Nothing else happens for `'live'` or `'restart'` (the window itself offers the restart). Only
 the exact paths count (a longer path that merely starts the same does not).
@@ -627,14 +632,17 @@ fine, loading or rebuilding; after a failed build `{'text', 'redownload'}` — t
 error text until the failing model has been checked, then `model_check.failure_text()` of the
 checked model; `redownload` is true only for a catalogue model that is not known to be intact),
 `path_problems` (`diagnostics.whispercpp_problems({'model_options': options})`, 0.2.1 #59: the
-Status page's hint, [] when nothing is missing). Derivation of the rest, with
+Status page's hint, [] when nothing is missing), `preview_problem` (#208: why whisper-server gives
+no live preview, or that it runs as q8_0 instead of f16, in words; '' when there is nothing to
+say). Derivation of the rest, with
 `options = model_options section or {}`, `local = options.local or {}`, `engine = local_model`
 (missing → none):
 
 - API mode (`options.use_api` truthy): `model` = `options.api.model`; `device` = the translated
   `API_DEVICE`; `model_missing = False` (the engine's own device name is not used).
 - Otherwise, backend `whispercpp`: `path` = `engine.opts['model_path']` if the engine has an
-  `opts` mapping with a truthy value, else `models.resolve_model(models.configured_model_path(
+  `opts` mapping with a truthy value (`engine.running_model` in its place when that is a string,
+  #208: the q8_0 file after an f16 preview did not fit), else `models.resolve_model(models.configured_model_path(
   options)).path`; `model_missing = (path is None)`.
 - Otherwise (other backend): `path = local.model_path`; `model_missing = False`.
 - `model` = the last component of `path` split on both `/` and `\` (a Windows path is split
@@ -652,7 +660,9 @@ there is no backend or no listener attribute), `activation_keys` (the configured
 `default_input`; `gpu`: when the engine has a truthy `device_name` or `vendor`, the text
 `"<device_name or ?> (vendor <vendor or ?>)"`, else none; `mode`: `app_info.mode_text(x)` with
 `x = {'model_options': options}` when the options section is non-empty, **else the empty section
-itself passed through** (**[QUIRK]**: `mode_text` then receives `{}`/`None`, not a wrapper).
+itself passed through** (**[QUIRK]**: `mode_text` then receives `{}`/`None`, not a wrapper); `windows_on` (#236):
+`wayland.session.windows_on(QApplication.platformName())`, `'xwayland'` or `'wayland'` in a Wayland
+session, else none.
 
 ### 12.3 `note_status(status)`
 

@@ -291,6 +291,53 @@ off when missing.
   installed OpenCC. Known price: a Simplified measure word directly followed by a listed word
   (`一只有趣的猫`) keeps its `只`.
 
+#### 5.6.1 The same steps on the live preview (#238, `src/whisperwriter/preview_text.py`)
+
+The preview of a take goes through the same steps before it is shown, so that it looks like the
+text that will be pasted. `result_thread.start_preview` is the one place that does it, for all three
+previews (whisper-server's stream, PyTorch's, the partials), on the preview worker's thread.
+
+An engine gives a committed part, which only grows, and a provisional part. What is shown is the
+result for both together; of it, the characters that no later sound can change are drawn as settled
+and the rest in grey. A character shown as settled stays, always.
+
+| step | committed part | provisional part | what waits in grey |
+|---|---|---|---|
+| drop U+FFFD, strip | yes | yes | spaces at the end |
+| OpenCC with the keep lists | yes | yes | the last 4 Han characters since the last mark (a phrase may go on: 头 / 头发); an unfinished kept word |
+| numerals to digits | yes | yes | a numeral until 8 characters or a clause mark follow it (三天 / 三天到五天) |
+| replacements | yes | yes | an end that is the beginning of a rule's left side, wherever the engine's border cuts it |
+| full-width comma, exclamation to period, collapse | yes | yes | marks at the end |
+| CJK-Latin spacing | yes | yes | nothing: a space comes in front of the next character |
+| remove the trailing period | no | yes | the `.` at the end, left out while it is the last character |
+| add a trailing space | no | no | not shown: the box collapses spaces |
+| lower case | yes | yes | nothing |
+| a result of only punctuation is dropped (#231) | - | - | nothing is shown until there is a word |
+
+- When a dependency is longer than the wait (0.3 % of the phrases in OpenCC's dictionaries look
+  further ahead than 4 characters, long names mostly), the settled text stays as it was shown and
+  the text goes on after it; the final text corrects it.
+- The preview's passes log nothing and always use the OpenCC package, never the command line tool
+  (0.1 s a call, 0.3 s on a slow core). The two carry the same dictionaries only when their versions
+  agree, so a distribution's `opencc` of another version can make a rare word differ in the final text.
+- The work per update does not grow with the take: only a window of at most about 70 settled
+  characters and the unsettled end is processed; the text before it is kept. While a `（` is open the
+  window may grow to 256.
+- The partials have no committed part. The last 64 characters are processed; the label shows 16.
+
+Measured with `tools/preview_text_bench.py` (synthetic takes from public sentences, half of them in
+Simplified characters, 21,788 updates):
+
+| what is shown | updates that changed settled text | updates that differ from the pasted text of the same raw text |
+|---|---|---|
+| the engine's text (before #238) | 0 | 21,278 |
+| the pipeline on each part, without the waits | 1,248 | 0 |
+| `preview_text` | 0 | 0 |
+
+The price is grey text: 7.9 characters per update instead of 3.9. One update takes 0.2 to 0.4 ms
+(median) on one core limited to 30 %, for takes of 100 to 6,400 characters; without the window the
+last updates of the longest take need 11 ms.
+
 ### 5.7 Local engines
 
 `local_backend() -> str` — `model_options.local.backend`, or `'ctranslate2'` when falsy.

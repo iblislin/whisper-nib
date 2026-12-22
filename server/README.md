@@ -117,8 +117,16 @@ proxy in front of it. Its pages are Fomantic-UI 2.9.4 markup styled by CSS, font
 service serves itself (`accounts/static/`, nothing from a CDN, no JavaScript, a Content
 Security Policy that allows only its own styles, fonts and images), with a light left menu like
 the desktop app's. Run it with `PYTHONPATH=src:server python -m accounts.app` in a venv from
-`requirements.txt` plus `requirements-accounts.txt` (joserfc, PyYAML: kept out of the gateway's
-lock).
+`requirements.txt` plus `requirements-accounts.txt` (joserfc, PyYAML, Babel: kept out of the
+gateway's lock).
+
+The pages are in Traditional Chinese (Taiwan) and English (#39): the language switch in the menu
+(remembered in the `__Host-wn_lang` cookie), else the browser's `Accept-Language`, else English.
+The app's JSON endpoints, the logs and the audit log stay English. The source strings are English;
+the zh_TW catalogue is `accounts/locale/zh_TW/LC_MESSAGES/accounts.po` with its compiled
+`accounts.mo`. After changing a string run `python tools/update_accounts_translations.py`, fill the
+new `msgstr`, run it again and commit both files (`tests/test_accounts_i18n.py` fails otherwise).
+Below 768 px every table is stacked, each value beside its column's name.
 
 | Setting (`WHISPERNIB_ACCOUNTS_` prefix) | Default | Meaning |
 |---|---|---|
