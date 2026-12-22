@@ -121,6 +121,11 @@ def scenes(holder):
     modal.show_modal()
     keep.append(modal)
     yield 'modal / sign out', modal.window(), ()
+    from whisperwriter.ui.model_list import delete_dialog
+    modal, _toggle = delete_dialog(None, 'r6 q8_0', 874_000_000, True, ('r6', 47_000_000))
+    modal.show_modal()
+    keep.append(modal)
+    yield 'modal / delete a model', modal.window(), ()
 
 
 def reveal(widget, page):

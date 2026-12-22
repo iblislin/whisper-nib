@@ -1887,6 +1887,15 @@ class WhisperWriterApp(QObject):
         from whisperwriter import ct2_controller
         self.ct2_model_controller = ct2_controller.Ct2ModelController(
             updater.client_from_environment, self.notify, lambda path: None, parent=self)
+        # #232: what the program is using, which the lists do not delete
+        self.model_controller.held = self.ct2_model_controller.held = self.held_model_files
+
+    def held_model_files(self):
+        from whisperwriter import model_delete
+        return model_delete.in_use(
+            _model_options(),
+            ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True,
+            getattr(self, 'local_model', None))
 
     def on_model_installed(self, path):
         """A verified download arrived. The engine is rebuilt only when that file is now the
