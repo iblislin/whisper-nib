@@ -148,5 +148,27 @@ class NoNameHidesAnother(unittest.TestCase):
             self.assertEqual(hidden, self.QT_OVERRIDES, widget.__name__)
 
 
+class TheOverridesSurviveTheLayoutPass(unittest.TestCase):
+    """The containers built, resized and destroyed with the collector running inside the layout
+    passes (tests/fixtures/ink_room_stress.py; run it by hand with more rounds and `--window`)."""
+
+    def stress(self, *arguments):
+        return subprocess.run([sys.executable, os.path.join(REPO, 'tests', 'fixtures', 'ink_room_stress.py'),
+                               REPO, *arguments], capture_output=True, text=True, timeout=250)
+
+    def test_no_override_raises_and_none_loses_a_reference(self):
+        done = self.stress('4')
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        self.assertNotIn('Error calling Python override', done.stderr)
+        words = done.stdout.split()
+        result = dict(zip(words[-8::2], map(int, words[-7::2])))
+        self.assertGreater(result['overrides'], 1000, 'control: Qt did ask the overrides')
+        self.assertGreater(result['collected'], 10, 'control: the collector ran inside them')
+        self.assertEqual(result['lost'], 0)
+
+    def test_an_override_that_raises_does_not_pass(self):
+        self.assertNotEqual(self.stress('4', '--raise').returncode, 0)
+
+
 if __name__ == '__main__':
     unittest.main()
