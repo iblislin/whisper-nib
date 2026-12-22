@@ -267,9 +267,95 @@ class Workflow(unittest.TestCase):
 
     def test_only_a_v_tag_publishes(self):
         triggers = self.doc[True]       # YAML 1.1 reads the key `on` as a boolean
-        self.assertEqual(triggers['push'], {'tags': ['v*']})
-        self.assertIn("github.event_name == 'push'", self.doc['jobs']['release']['if'])
+        self.assertEqual(triggers['push']['tags'], ['v*'])
+        # the one branch that starts it (to fill the caches), and no release from it
+        self.assertEqual(triggers['push']['branches'], ['main'])
+        release = self.doc['jobs']['release']['if']
+        self.assertIn("github.event_name == 'push'", release)
+        self.assertIn("github.ref_type == 'tag'", release)
         self.assertEqual(self.doc['permissions'], {'contents': 'read'})
+
+    # #241: the caches
+
+    def steps(self, job, action):
+        return [s for s in self.doc['jobs'][job]['steps'] if s.get('uses', '').startswith(action + '@')]
+
+    def native_key_files(self):
+        keys = {s['with']['key'] for s in self.steps('build', 'actions/cache/restore')
+                if s['with']['key'].startswith('appimage-native-')}
+        self.assertEqual(len(keys), 1)
+        return re.findall(r"'([^']+)'", keys.pop())
+
+    def test_the_native_cache_key_covers_every_input_of_the_native_parts(self):
+        files = self.native_key_files()
+        # what build.sh hashes into the folder name of the native parts, and build.sh itself
+        hashed = re.search(r'cat "\$LINUX_DIR"/\{([^}]+)\}', read('packaging', 'linux', 'build.sh')).group(1)
+        wanted = {f'packaging/linux/{name}' for name in hashed.split(',') + ['pins.env', 'build.sh']}
+        wanted.add('packaging/whisper.cpp/patches/*.patch')
+        self.assertEqual(set(files), wanted)
+        # the base image is pinned by digest inside one of them
+        self.assertRegex(read('packaging', 'linux', 'Dockerfile'), r'(?m)^FROM \S+@sha256:[0-9a-f]{64}$')
+
+    def test_a_push_to_main_warms_the_cache_when_an_input_of_its_key_changes(self):
+        paths = self.doc[True]['push']['paths']
+        self.assertEqual(set(paths), set(self.native_key_files()) | {'.github/workflows/linux-appimage.yml'})
+        self.assertIn('schedule', self.doc[True])
+        self.assertIn('${{ github.event_name }}', self.doc['concurrency']['group'])
+
+    def test_a_tag_run_saves_no_cache(self):
+        saves = [s for job in self.doc['jobs'] for s in self.steps(job, 'actions/cache/save')]
+        self.assertEqual(len(saves), 2)
+        for step in saves:
+            self.assertIn("github.ref_type != 'tag'", step['if'], step['name'])
+        self.assertEqual([u for u in re.findall(r'uses: (actions/cache)@', self.text)], [])    # it saves too
+
+    # #241: one smoke job per distribution, and the gate
+
+    def distributions(self):
+        script = read('packaging', 'linux', 'smoke', 'run.sh')
+        return re.search(r'distros=\(([a-z][^)]*)\)', script).group(1).split()
+
+    def test_every_distribution_has_its_job_and_the_release_needs_them_all(self):
+        jobs = self.doc['jobs']
+        self.assertEqual(len(self.distributions()), 4)
+        self.assertEqual(jobs['smoke']['strategy']['matrix'], {'distro': self.distributions()})
+        self.assertIs(jobs['smoke']['strategy']['fail-fast'], False)
+        self.assertEqual(set(jobs['release']['needs']), {'build', 'smoke', 'smoke-gate'})
+        self.assertNotIn('continue-on-error', self.text)
+        run = [s['run'] for s in jobs['smoke']['steps'] if 'smoke/run.sh' in s.get('run', '')]
+        self.assertEqual(len(run), 1)
+        self.assertIn('"$DISTRO"', run[0])
+        for job in ('smoke', 'release'):
+            checked = [s for s in jobs[job]['steps'] if '"$SHA256  ' in s.get('run', '')]
+            self.assertEqual(len(checked), 1, job)
+            self.assertIn('sha256sum -c -', checked[0]['run'])
+            self.assertEqual(checked[0]['env']['SHA256'], '${{ needs.build.outputs.sha256 }}')
+
+    def test_the_gate_is_red_unless_every_distribution_passed_this_file(self):
+        """The gate's own script, over pass files of the test's."""
+        gate = self.doc['jobs']['smoke-gate']
+        self.assertIn('!cancelled()', gate['if'])      # it must run when a smoke job failed
+        script = gate['steps'][-1]['run']
+        every = self.distributions()
+
+        def run(passed, result='success', sha='abc'):
+            with tempfile.TemporaryDirectory() as tmp:
+                os.mkdir(os.path.join(tmp, 'passed'))
+                for distro, value in passed.items():
+                    with open(os.path.join(tmp, 'passed', distro), 'w') as f:
+                        f.write(value + '\n')
+                return subprocess.run(['bash', '-c', script], cwd=tmp, capture_output=True, text=True,
+                                      env={'PATH': '/usr/bin:/bin', 'SHA256': sha, 'SMOKE_RESULT': result})
+
+        good = dict.fromkeys(every, 'abc')
+        self.assertEqual(run(good).returncode, 0, run(good).stdout)
+        for distro in every:
+            done = run({d: v for d, v in good.items() if d != distro})
+            self.assertEqual(done.returncode, 1, distro)
+            self.assertIn(f'on {distro}', done.stdout)
+            self.assertEqual(run(dict(good, **{distro: 'another file'})).returncode, 1, distro)
+        self.assertEqual(run(good, result='failure').returncode, 1)
+        self.assertEqual(run(dict.fromkeys(every, ''), sha='').returncode, 1)
 
     def test_every_action_is_pinned_as_in_the_other_workflows(self):
         uses = re.findall(r'uses: (\S+@[0-9a-f]{40} # v\S+)', self.text)

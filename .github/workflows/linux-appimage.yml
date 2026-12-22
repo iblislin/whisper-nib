@@ -4,9 +4,13 @@
 # docs/linux-appimage.md.
 #
 # - workflow_dispatch: a test build. Builds, runs the file on clean Ubuntu 22.04 / 24.04, Debian 12
-#   and Fedora containers, keeps it as an artifact for a few days. Nothing is published. Run it on
-#   main after a change to packaging/linux/: a tag's run can only read the caches of main.
-# - tag vX.Y.Z (or vX.Y.Z-rc.N): the same, then attaches WhisperNib-<version>-x86_64.AppImage and
+#   and Fedora containers (one job each), keeps it as an artifact for a few days. Nothing is
+#   published.
+# - push to main that changes an input of the native parts, and twice a week: only fills the caches
+#   (the native parts with the build image, the smoke test's model). A tag's run can read the
+#   caches of its own tag and of main, nothing else, so tag runs save none and main has to have
+#   them (#241). GitHub drops a cache that nothing read for 7 days.
+# - tag vX.Y.Z (or vX.Y.Z-rc.N): as workflow_dispatch, then attaches WhisperNib-<version>-x86_64.AppImage and
 #   SHA256SUMS-linux.txt to the release of the tag. Not for win-v tags: that mirror serves only the
 #   old Windows updaters.
 #
@@ -29,9 +33,23 @@ on:
         default: ''
   push:
     tags: ['v*']
+    # only the caches are filled for these (the `paths` filter does not apply to tags). The list
+    # is the native cache's key below, and this file
+    branches: [main]
+    paths:
+      - packaging/linux/Dockerfile
+      - packaging/linux/pins.env
+      - packaging/linux/common.sh
+      - packaging/linux/build-native.sh
+      - packaging/linux/build.sh
+      - packaging/whisper.cpp/patches/*.patch
+      - .github/workflows/linux-appimage.yml
+  schedule:
+    - cron: '23 4 * * 1,4'     # Mondays and Thursdays: no gap reaches the 7 days
 
 concurrency:
-  group: linux-appimage-${{ github.ref }}
+  # a manual run of main and a push to main are different runs: one must not cancel the other
+  group: linux-appimage-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -67,6 +85,8 @@ jobs:
     timeout-minutes: 120
     outputs:
       version: ${{ steps.v.outputs.version }}
+      full: ${{ steps.v.outputs.full }}
+      sha256: ${{ steps.sum.outputs.sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,6 +99,7 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           IN_VERSION: ${{ inputs.version }}
+          EVENT: ${{ github.event_name }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
@@ -87,6 +108,9 @@ jobs:
             echo "version '$version' is not x.y.z or x.y.z-rc.N" >&2; exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # full: build, test and keep the AppImage. Else only the caches are filled
+          if [ "$EVENT" = workflow_dispatch ] || [ "$REF_TYPE" = tag ]; then full=true; else full=false; fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
 
       # whisper.cpp, FFmpeg, PortAudio and xdotool, and the build image itself: a release must not
       # depend on the Ubuntu snapshot server answering that day.
@@ -100,7 +124,7 @@ jobs:
           key: appimage-native-${{ hashFiles('packaging/linux/Dockerfile', 'packaging/linux/pins.env', 'packaging/linux/common.sh', 'packaging/linux/build-native.sh', 'packaging/linux/build.sh', 'packaging/whisper.cpp/patches/*.patch') }}
 
       - name: Load the cached build image
-        if: steps.native.outputs.cache-hit == 'true'
+        if: steps.native.outputs.cache-hit == 'true' && steps.v.outputs.full == 'true'
         run: zstd -dc appimage-cache/build-image.tar.zst | docker load
 
       - name: Build the native parts
@@ -112,7 +136,7 @@ jobs:
           docker save "$image" | zstd -T0 -q -o appimage-cache/build-image.tar.zst
 
       - name: Save the native parts and the build image
-        if: steps.native.outputs.cache-hit != 'true'
+        if: steps.native.outputs.cache-hit != 'true' && github.ref_type != 'tag'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -120,7 +144,38 @@ jobs:
             appimage-cache/build-image.tar.zst
           key: ${{ steps.native.outputs.cache-primary-key }}
 
+      - name: The smoke test's model
+        id: model
+        run: |
+          set -euo pipefail
+          . packaging/linux/pins.env
+          echo "sha256=$SMOKE_MODEL_SHA256" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the smoke test's model
+        id: modelcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: appimage-cache/downloads/ggml-base.bin
+          key: appimage-smoke-model-${{ steps.model.outputs.sha256 }}
+
+      - name: Download the smoke test's model
+        if: steps.modelcache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          . packaging/linux/pins.env
+          mkdir -p appimage-cache/downloads
+          curl -sSfL --retry 5 --retry-all-errors -o appimage-cache/downloads/ggml-base.bin "$SMOKE_MODEL_URL"
+          echo "$SMOKE_MODEL_SHA256  appimage-cache/downloads/ggml-base.bin" | sha256sum -c -
+
+      - name: Save the smoke test's model
+        if: steps.modelcache.outputs.cache-hit != 'true' && github.ref_type != 'tag'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: appimage-cache/downloads/ggml-base.bin
+          key: ${{ steps.modelcache.outputs.cache-primary-key }}
+
       - name: Build the AppImage
+        if: steps.v.outputs.full == 'true'
         env:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
@@ -130,19 +185,42 @@ jobs:
           # a release is built from the pinned snapshot, never from a moving mirror
           grep -E '^apt: https://snapshot\.ubuntu\.com/ubuntu/[0-9TZ]+$' out/build-manifest.txt
 
-      - name: Run it on clean distributions
+      # The SHA-256 of the file is an output of this job: the smoke test and the release refuse
+      # any other file
+      - name: Checksum
+        id: sum
+        if: steps.v.outputs.full == 'true'
         env:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
-          packaging/linux/smoke/run.sh --image "out/WhisperNib-$VERSION-x86_64.AppImage" \
-            --version "$VERSION" --native appimage-cache/native-* --cache appimage-cache --out smoke
+          set -euo pipefail
+          cd out
+          sha256sum "WhisperNib-$VERSION-x86_64.AppImage" | tee SHA256SUMS-linux.txt
+          echo "sha256=$(cut -d' ' -f1 SHA256SUMS-linux.txt)" >> "$GITHUB_OUTPUT"
 
-      - name: Checksum
-        env:
-          VERSION: ${{ steps.v.outputs.version }}
-        run: cd out && sha256sum "WhisperNib-$VERSION-x86_64.AppImage" | tee SHA256SUMS-linux.txt
+      # What smoke/run.sh needs beside the AppImage, as a tar file to keep the file modes: jfk.wav
+      # and whisper-server, the build image (it packs the update test's versions) and appimagetool
+      - name: Pack the smoke test's inputs
+        if: steps.v.outputs.full == 'true'
+        run: |
+          set -euo pipefail
+          tar -cf smoke-inputs.tar -C appimage-cache build-image.tar.zst \
+            downloads/appimagetool-x86_64.AppImage downloads/runtime-x86_64 \
+            $(cd appimage-cache && echo native-*/whisper.cpp)
+
+      - name: Upload the smoke test's inputs
+        if: steps.v.outputs.full == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-appimage-smoke-inputs-${{ github.run_number }}
+          path: smoke-inputs.tar
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
 
       - name: Upload the AppImage
+        if: steps.v.outputs.full == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-appimage-${{ github.run_number }}
@@ -152,23 +230,140 @@ jobs:
             out/build-manifest.txt
           retention-days: 3
           compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+
+  # One job per distribution of smoke/run.sh, on the file `build` made
+  smoke:
+    name: smoke (${{ matrix.distro }})
+    needs: build
+    if: needs.build.outputs.full == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [ubuntu-22.04, ubuntu-24.04, debian-12, fedora]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the AppImage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-appimage-${{ github.run_number }}
+          path: out
+
+      - name: Download the smoke test's inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-appimage-smoke-inputs-${{ github.run_number }}
+          path: .
+
+      - name: It is the file the build job made
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          echo "$SHA256  out/WhisperNib-$VERSION-x86_64.AppImage" | sha256sum -c -
+          chmod 755 "out/WhisperNib-$VERSION-x86_64.AppImage"
+          mkdir -p appimage-cache
+          tar -C appimage-cache -xf smoke-inputs.tar
+          rm smoke-inputs.tar
+          zstd -dc appimage-cache/build-image.tar.zst | docker load
+
+      - name: The smoke test's model
+        id: model
+        run: |
+          set -euo pipefail
+          . packaging/linux/pins.env
+          echo "sha256=$SMOKE_MODEL_SHA256" >> "$GITHUB_OUTPUT"
+
+      # On a miss run.sh downloads it; it checks the SHA-256 in both cases
+      - name: Restore the smoke test's model
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: appimage-cache/downloads/ggml-base.bin
+          key: appimage-smoke-model-${{ steps.model.outputs.sha256 }}
+
+      - name: Run it on a clean distribution
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          DISTRO: ${{ matrix.distro }}
+        run: |
+          packaging/linux/smoke/run.sh --image "out/WhisperNib-$VERSION-x86_64.AppImage" \
+            --version "$VERSION" --native appimage-cache/native-* --cache appimage-cache --out smoke \
+            "$DISTRO"
+
+      - name: Note the pass, with the file's SHA-256
+        env:
+          DISTRO: ${{ matrix.distro }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          mkdir -p passed
+          echo "$SHA256" > "passed/$DISTRO"
+
+      - name: Upload the pass
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-appimage-passed-${{ github.run_number }}-${{ matrix.distro }}
+          path: passed/
+          retention-days: 3
+          overwrite: true
           if-no-files-found: error
 
       - name: Upload the smoke test's logs and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: linux-appimage-smoke-${{ github.run_number }}
+          name: linux-appimage-smoke-${{ github.run_number }}-${{ matrix.distro }}
           path: smoke/
           retention-days: 7
+          overwrite: true
           if-no-files-found: ignore
+
+  # Red unless EVERY distribution of the list here passed with this very file: a matrix that lost
+  # an entry is green on its own.
+  smoke-gate:
+    needs: [build, smoke]
+    if: ${{ !cancelled() && needs.build.outputs.full == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Download the passes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: linux-appimage-passed-${{ github.run_number }}-*
+          path: passed
+          merge-multiple: true
+
+      - name: Every distribution passed
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          SMOKE_RESULT: ${{ needs.smoke.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          if [ "$SMOKE_RESULT" != success ]; then echo "FAILED: the smoke jobs: $SMOKE_RESULT"; failed=1; fi
+          if [ -z "$SHA256" ]; then echo 'FAILED: no SHA-256 of the file'; exit 1; fi
+          for distro in ubuntu-22.04 ubuntu-24.04 debian-12 fedora; do
+            if [ "$(cat "passed/$distro" 2>/dev/null)" = "$SHA256" ]; then
+              echo "ok: $distro"
+            else
+              echo "FAILED: no pass of this file on $distro"; failed=1
+            fi
+          done
+          exit "$failed"
 
   # Attach the file to the release the Windows or the server workflow makes (see the header). The
   # wait is long because the first of them may take that long; when it runs out, or that release
   # never appears, re-run this job alone.
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [build, smoke, smoke-gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     permissions:
@@ -185,10 +380,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.build.outputs.version }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
         run: |
           set -euo pipefail
           cd out
           image="WhisperNib-$VERSION-x86_64.AppImage"
+          echo "$SHA256  $image" | sha256sum -c -        # the file the smoke test ran
           sha256sum -c SHA256SUMS-linux.txt
           until gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json tagName > /dev/null 2>&1; do
             if [ "$SECONDS" -gt 16200 ]; then
@@ -203,7 +400,7 @@ jobs:
   # The last job: close the milestone of the version once the AppImage is attached. Closing is a
   # no-op for a closed or missing milestone, so the other release workflows may do it too.
   milestone-close:
-    needs: [milestone-gate, build, release]
+    needs: [milestone-gate, build, smoke, smoke-gate, release]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag'
       && needs.release.result == 'success'
