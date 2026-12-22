@@ -1,28 +1,34 @@
 #!/usr/bin/env python3
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-"""How often the right fix is among the correction popup's candidates (#242).
+"""How often the right fix is in the correction box's list of candidates (#242).
 
-Reads the user's labels (`<recordings>/corrections.jsonl`, the last strong row per clip whose action
-is "edit"), optionally only the clips that `decode.jsonl` says a given model decoded (#62 measured on
-r6), and lines the recognised text (`draft`) up with the correction character by character. Every
-replaced span that is Han on both sides, at most four characters long, with lengths within one of
-each other, and that SOUNDS like its fix (a same-length word of the same merged reading, or a
-one-syllable run-together of #229) is a homophone substitution. For each one the popup is asked as a
-user would ask it:
+Replays the user's labels (`<recordings>/corrections.jsonl`, the last strong row per clip, the
+records excluded from training left out) in the order they were made. The recognised text (`draft`)
+of each edit is lined up with the correction character by character. Every replaced span that is Han
+on both sides, at most four characters long, with lengths within one of each other, and that SOUNDS
+like its fix (a same-length word of the same merged reading, or a one-syllable run-together of #229)
+is a homophone substitution. For each one the list is asked for as a user would:
 
-  select   the wrong span exactly as it is;
-  click    a click on its first character (the popup then also looks at the two-character
-           windows around it).
+  word     a double click on the first wrong character: the engine finds the word;
+  select   the wrong span exactly as it is, selected with the mouse;
+  loose    the wrong span with the correct character on either side selected too.
 
-A hit at rank k means a suggestion whose replacement turns the draft into the draft with exactly
-that fix. Reported: top-1 / top-5 / top-9 hit rates, the reachable share (the fix is among ALL
-candidates, before the cut to nine), and the time per request.
+The engine learns only from the corrections made BEFORE the clip (`--no-learning`: from none), as it
+would have on that day. A hit at rank k means a suggestion that turns the draft into the draft with
+exactly that fix. Reported: top-1 / top-5 / top-9 hit rates, the reachable share (the fix is among
+ALL candidates, before the cut to nine), the time per list, and the estimated user actions (clicks
+and keys) per correction, `actions`:
+
+  typed    1 to select the wrong characters, KEYS_PER_HAN keys for each character of the fix, 1 to
+           take the input method's result;
+  list     2 when the fix is in the nine rows (double click, then a digit, Enter or a click); else
+           the double click and the typing of the word it selected.
 
 Only numbers are printed or written; no text of a label leaves the recordings folder.
 
-    python tools/candidate_hit_rate.py RECORDINGS --cedict FILE [--lm MODEL.klm] [--model r6]
-        [--json OUT]
+    python tools/candidate_hit_rate.py RECORDINGS --cedict FILE [--lm MODEL.klm] [--no-learning]
+        [--model r6] [--json OUT]
 """
 import argparse
 import difflib
@@ -34,36 +40,25 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
 from whisperwriter import homophone_candidates as hc  # noqa: E402
+from whisperwriter import learned_corrections  # noqa: E402
 
 TOPS = (1, 5, 9)
+MODES = ('word', 'select', 'loose')
+# A Zhuyin syllable is one to three symbols and mostly a tone key: an assumption, not measured.
+KEYS_PER_HAN = 3
 
 
-def labelled_pairs(recordings, model=None):
-    """(wav, draft, corrected) for the last strong label per clip, when it is an edit."""
-    last = {}
-    with open(os.path.join(recordings, 'corrections.jsonl'), encoding='utf-8') as f:
+def clips_of_model(recordings, model):
+    """The wav names decode.jsonl says `model` (the end of its folder name) decoded."""
+    models = {}
+    with open(os.path.join(recordings, 'decode.jsonl'), encoding='utf-8') as f:
         for line in f:
             try:
                 row = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if row.get('wav') and row.get('action'):
-                last[row['wav']] = row
-    models = {}
-    if model:
-        with open(os.path.join(recordings, 'decode.jsonl'), encoding='utf-8') as f:
-            for line in f:
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                models[row.get('wav')] = str(row.get('model') or '')
-    for wav, row in sorted(last.items()):
-        if row['action'] != 'edit' or not row.get('draft') or not row.get('corrected'):
-            continue
-        if model and not models.get(wav, '').rstrip('/').endswith(model):
-            continue
-        yield wav, row['draft'].strip(), row['corrected'].strip()
+            models[row.get('wav')] = str(row.get('model') or '')
+    return {wav for wav, name in models.items() if name.rstrip('/').endswith(model)}
 
 
 def substitutions(draft, corrected):
@@ -103,37 +98,61 @@ def rank_of(suggestions, draft, target):
     return None
 
 
-def measure(engine, pairs):
-    lexicon, _ranker = engine.ready()
+def typed_actions(characters):
+    return 1 + KEYS_PER_HAN * characters + 1
+
+
+def measure(rows, lexicon, ranker, learning=True, wanted=None):
+    """`rows`: strong labels in time order (learned_corrections.read_rows). `wanted`: the wavs to
+    measure (None: all); the others are still learned from."""
+    learned = learned_corrections.Learned()
+    engine = hc.CandidateEngine(lambda: lexicon, lambda: ranker,
+                                (lambda: learned) if learning else None)
+    engine.ready()
     stats = {'clips': 0, 'clips_with_homophone': 0, 'han_substitutions': 0,
              'homophone_substitutions': 0, 'same_length': 0, 'fused': 0}
-    hits = {mode: {k: 0 for k in TOPS} | {'reachable': 0} for mode in ('select', 'click')}
-    times = {'select': [], 'click': []}
-    for _wav, draft, corrected in pairs:
-        stats['clips'] += 1
-        found = False
-        for start, end, fix in substitutions(draft, corrected):
-            stats['han_substitutions'] += 1
-            relation = sound_relation(lexicon, draft[start:end], fix)
-            if relation is None:
-                continue
-            found = True
-            stats['homophone_substitutions'] += 1
-            stats['same_length' if relation == 'same' else 'fused'] += 1
-            target = draft[:start] + fix + draft[end:]
-            for mode, (a, b) in (('select', (start, end)), ('click', (start, start))):
-                out, ms = hc.timed_suggest(engine, draft, a, b, limit=10_000)
-                times[mode].append(ms)
-                rank = rank_of(out, draft, target)
-                if rank is not None:
-                    hits[mode]['reachable'] += 1
-                    for k in TOPS:
-                        if rank <= k:
-                            hits[mode][k] += 1
-        stats['clips_with_homophone'] += found
+    hits = {mode: {k: 0 for k in TOPS} | {'reachable': 0} for mode in MODES}
+    times = {mode: [] for mode in MODES}
+    typed, listed = [], []
+    for row in rows:
+        draft, corrected = (row.get('draft') or '').strip(), (row.get('corrected') or '').strip()
+        now = learned_corrections.timestamp(row.get('ts'))
+        if row['action'] == 'edit' and draft and corrected \
+                and (wanted is None or row['wav'] in wanted):
+            stats['clips'] += 1
+            found = False
+            for start, end, fix in substitutions(draft, corrected):
+                stats['han_substitutions'] += 1
+                relation = sound_relation(lexicon, draft[start:end], fix)
+                if relation is None:
+                    continue
+                found = True
+                stats['homophone_substitutions'] += 1
+                stats['same_length' if relation == 'same' else 'fused'] += 1
+                target = draft[:start] + fix + draft[end:]
+                for mode, (a, b) in (
+                        ('word', (start, start)), ('select', (start, end)),
+                        ('loose', (max(0, start - 1), min(len(draft), end + 1)))):
+                    out, ms = hc.timed_suggest(engine, draft, a, b, limit=10_000, now=now)
+                    times[mode].append(ms)
+                    rank = rank_of(out, draft, target)
+                    if rank is not None:
+                        hits[mode]['reachable'] += 1
+                        for k in TOPS:
+                            hits[mode][k] += rank <= k
+                    if mode == 'word':
+                        typed.append(typed_actions(len(fix)))
+                        word = max(len(fix), out[0].end - out[0].start) if out else len(fix)
+                        listed.append(2 if rank is not None and rank <= max(TOPS)
+                                      else typed_actions(word))
+            stats['clips_with_homophone'] += found
+        learned.add(row)
     n = stats['homophone_substitutions']
-    result = {'counts': stats, 'ranker': engine.source}
-    for mode in hits:
+    result = {'counts': stats, 'ranker': engine.source, 'learning': learning}
+    if n:
+        result['actions'] = {'typed': round(statistics.mean(typed), 2),
+                             'list': round(statistics.mean(listed), 2)}
+    for mode in MODES:
         result[mode] = {f'top{k}': round(hits[mode][k] / n, 3) if n else None for k in TOPS}
         result[mode]['reachable'] = round(hits[mode]['reachable'] / n, 3) if n else None
         result[mode]['hits'] = {str(k): hits[mode][k] for k in TOPS}
@@ -150,14 +169,15 @@ def main(argv=None):
     parser.add_argument('recordings')
     parser.add_argument('--cedict', required=True)
     parser.add_argument('--lm', help='a KenLM model (tools/build_candidate_lm.py); none: by sound')
+    parser.add_argument('--no-learning', action='store_true',
+                        help='do not learn from the earlier corrections')
     parser.add_argument('--model', help='only clips decode.jsonl says this model decoded '
                                         '(the model folder name, e.g. whisper-turbo-zhtw-r6)')
     parser.add_argument('--json', help='also write the result here')
     a = parser.parse_args(argv)
-    lexicon = hc.load_cedict(a.cedict)
-    ranker = (lambda: hc.KenLMRanker(a.lm)) if a.lm else hc.PriorRanker
-    engine = hc.CandidateEngine(lambda: lexicon, ranker)
-    result = measure(engine, list(labelled_pairs(a.recordings, a.model)))
+    result = measure(learned_corrections.read_rows(a.recordings), hc.load_cedict(a.cedict),
+                     hc.KenLMRanker(a.lm) if a.lm else hc.PriorRanker(), not a.no_learning,
+                     clips_of_model(a.recordings, a.model) if a.model else None)
     text = json.dumps(result, indent=1)
     print(text)
     if a.json:

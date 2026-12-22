@@ -1,25 +1,37 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Replacement candidates for a span of a dictation (#242, prototype): select a span in the
+Replacement candidates for a span of a dictation (#242, dev mode only): select a wrong word in the
 correction box, pick a word that SOUNDS like it instead of typing.
 
 Nothing here touches Qt; the correction panel calls `CandidateEngine.suggest` on a worker thread.
 
-Candidates come from a pronunciation dictionary (CC-CEDICT, CC BY-SA 4.0, read as it is published:
-`load_cedict`). A word is a candidate for a span when one of its readings has the same toneless
-syllables as one of the span's readings under the Taiwan-accent mergers of #62 (zh/z, ch/c, sh/s,
--ing/-in, -eng/-en; `accent_key`). #229 decided that the length may change by one syllable for
-two syllables run together, never free insertion: one character becomes a two-character word whose
-FUSED reading (first syllable's initial + second syllable's final, `fuse`) is the character's, and
-two characters become one character with their fused reading. So a click on 「醬」 can offer 「這樣」.
+**Where candidates come from.**
+- A pronunciation dictionary (CC-CEDICT, CC BY-SA 4.0, read as it is published: `load_cedict`). A
+  word is a candidate for a span when one of its readings has the same toneless syllables as one of
+  the span's readings under the Taiwan-accent mergers of #62 (zh/z, ch/c, sh/s, -ing/-in, -eng/-en;
+  `accent_key`). #229 decided that the length may change by one syllable for two syllables run
+  together, never free insertion: one character becomes a two-character word whose FUSED reading
+  (first syllable's initial + second syllable's final, `fuse`) is the character's, and two
+  characters become one character with their fused reading. So 「醬」 can become 「這樣」.
+- What the user replaced the same text with before (learned_corrections.py). Such a replacement
+  need not sound alike or be Han: it is how a Latin name written in Han characters gets fixed.
 
-Candidates are ranked by a `Ranker` that scores the whole sentence with the candidate in it (an
-n-gram model when one is configured, `KenLMRanker`), plus a small prior that prefers same-sound and
-same-length words (`PRIOR_*`). `PriorRanker` is the fallback with no language model: it ranks by
-the prior and then by how many dictionary entries the word has. Later rankers (#229: GRU, small
-Transformer, BERT-style) only have to implement `Ranker.score`.
+**What one list replaces.** All candidates of a list replace ONE span, the one the box then shows as
+selected, so typing over the selection and picking from the list change the same text
+(`CandidateEngine.suggest`). A double click finds the word itself (`CandidateEngine.word_at`):
+Qt's own takes the whole run of Han characters.
+
+**The order.** score = what the ranker gives the sentence with the candidate in it, over the
+sentence as it is + the prior (`PRIOR*`) + the user's own word use and corrections
+(`Learned.used`, `Learned.bonuses`; the weights are in learned_corrections.py).
+
+**A new language model** (#229) is a `Ranker`; its docstring is the contract: what it gets, what it
+returns, and the time it has. A KenLM file over the `ngram_tokens` units needs no code: name it in
+WHISPERNIB_CANDIDATE_LM (`default_ranker`). Without a model `PriorRanker` orders by the prior, the
+user's corrections and the number of dictionary entries.
 """
+import functools
 import gzip
 import itertools
 import math
@@ -48,6 +60,16 @@ def is_han(ch):
     return '\u4e00' <= ch <= '\u9fff' or '\u3400' <= ch <= '\u4dbf' or '\uf900' <= ch <= '\ufaff'
 
 
+# The functions of one or two syllables are cached: there are about 1,300 syllables, and reading
+# the dictionary asks for each of them hundreds of times.
+
+@functools.lru_cache(maxsize=None)
+def split_tone(syllable):
+    """(toneless lower-case syllable with ü as v, tone) of a numbered one; no number is tone 5."""
+    tone = int(syllable[-1]) if syllable and syllable[-1] in '12345' else 5
+    return re.sub(r'[1-5]$', '', syllable).lower().replace('u:', 'v'), tone
+
+
 def split_syllable(syllable):
     """(initial, final) of a toneless pinyin syllable, the final written in full: the y / w glides
     expanded (yang -> iang, wo -> uo, yu -> vu written v), ju / qu / xu read as jv / qv / xv, and
@@ -73,6 +95,7 @@ def split_syllable(syllable):
     return initial, _ABBREVIATED.get(final, final)
 
 
+@functools.lru_cache(maxsize=None)
 def accent_key(syllable, merge=True):
     """A syllable's key: 'initial|final'. With `merge` (the default) the Taiwan-accent strong
     mergers fold zh/ch/sh into z/c/s and -ing/-eng into -in/-en, so syllables that differ only by
@@ -85,6 +108,7 @@ def accent_key(syllable, merge=True):
     return f'{initial}|{final}'
 
 
+@functools.lru_cache(maxsize=None)
 def fuse(first, second):
     """The one syllable two syllables run together into (#229): the first one's initial and the
     second one's final, the initial made palatal before i / ü (zhe + yang -> jiang). Returns
@@ -98,6 +122,7 @@ def fuse(first, second):
     return f'{initial}|{final}'
 
 
+@functools.lru_cache(maxsize=None)
 def fusable(first, second):
     """Whether two syllables run together into one: only behind a consonant (這樣 -> 醬,
     知道 -> 造); a vowel-initial first syllable has no initial to keep."""
@@ -139,9 +164,7 @@ class Lexicon:
     def add(self, word, syllables, offered=True):
         """One dictionary line. A word every line of which is `offered=False` (an obsolete form)
         still gives its reading to the spans it is part of, but is never suggested."""
-        tones = tuple(int(s[-1]) if s and s[-1] in '12345' else 5 for s in syllables)
-        bare = tuple(re.sub(r'[1-5]$', '', s).lower().replace('u:', 'v') for s in syllables)
-        reading = Reading(bare, tones)
+        reading = Reading(*zip(*map(split_tone, syllables)))
         self.senses[word] += 1
         if offered:
             self.offered.add(word)
@@ -201,48 +224,70 @@ def load_cedict(path):
         return Lexicon(parse_cedict(f))
 
 
-# -- candidate spans ----------------------------------------------------------------------------
+# -- spans --------------------------------------------------------------------------------------
 
-Candidate = namedtuple('Candidate', 'start end text sound kind')
-# sound: 'homophone' (same toneless syllables), 'tw-near' (same under the accent mergers only),
-# 'fused' (a length change by run-together syllables). kind: 'same', 'merge' (2 -> 1), 'split'
-# (1 -> 2).
+MAX_SELECTION = 12      # characters: a longer selection is being deleted or copied, not corrected
+LATIN = re.compile(r'[A-Za-z0-9]')
 
 
 def snap_span(text, start, end):
-    """The Han-only span to look up for a selection [start, end) (trimmed of anything else at its
-    ends), or for a click (start == end): the character after the cursor, else the one before.
-    None when there is no Han character there or the selection is longer than the dictionary's
-    longest word."""
+    """The selection [start, end) without the spaces and marks at its ends; None when nothing is
+    left, it is longer than MAX_SELECTION, or it runs over a line end."""
     if start > end:
         start, end = end, start
-    if start == end:
-        if start < len(text) and is_han(text[start]):
-            return start, start + 1
-        if start > 0 and is_han(text[start - 1]):
-            return start - 1, start
-        return None
-    while start < end and not is_han(text[start]):
+
+    def outside(ch):
+        return not (is_han(ch) or LATIN.match(ch))
+    while start < end and outside(text[start]):
         start += 1
-    while end > start and not is_han(text[end - 1]):
+    while end > start and outside(text[end - 1]):
         end -= 1
-    if start == end or end - start > Lexicon.MAX_LENGTH:
-        return None
-    if not all(is_han(c) for c in text[start:end]):
+    if start == end or end - start > MAX_SELECTION or '\n' in text[start:end]:
         return None
     return start, end
 
 
-def click_spans(text, start, end):
-    """The spans a click on the character [start, end) looks at: the character, and the
-    two-character windows it is part of (#62: two thirds of the homophone errors are a whole word
-    chosen wrong). A selection is looked at as it is, without this."""
-    spans = [(start, end)]
-    if start > 0 and is_han(text[start - 1]):
-        spans.append((start - 1, end))
-    if end < len(text) and is_han(text[end]):
-        spans.append((start, end + 1))
-    return spans
+def unit_at(text, position):
+    """What a double click at `position` points at: the Han character there, or the whole run of
+    Latin letters and digits; the one before the position when nothing is after it; else None."""
+    for at in (position, position - 1):
+        if 0 <= at < len(text):
+            if is_han(text[at]):
+                return at, at + 1
+            if LATIN.match(text[at]):
+                start = end = at
+                while start > 0 and LATIN.match(text[start - 1]):
+                    start -= 1
+                while end < len(text) and LATIN.match(text[end]):
+                    end += 1
+                return start, end
+    return None
+
+
+def cuts_a_word(text, start, end):
+    """Whether [start, end) begins or ends inside a run of Latin letters and digits."""
+    return any(0 < at < len(text) and LATIN.match(text[at - 1]) and LATIN.match(text[at])
+               for at in (start, end))
+
+
+def windows_around(text, start, end, longest=MAX_SELECTION):
+    """Every span of at most `longest` characters that holds [start, end), stays on its line and
+    begins and ends with a character of a word, the shortest first."""
+    out = []
+    for length in range(end - start, longest + 1):
+        for a in range(max(0, end - length), min(start, len(text) - length) + 1):
+            if snap_span(text, a, a + length) == (a, a + length) \
+                    and not cuts_a_word(text, a, a + length):
+                out.append((a, a + length))
+    return out
+
+
+# -- candidates ---------------------------------------------------------------------------------
+
+Candidate = namedtuple('Candidate', 'start end text sound kind')
+# sound: 'homophone' (same toneless syllables), 'tw-near' (same under the accent mergers only),
+# 'fused' (a length change by run-together syllables), 'learned' (only the user's own replacement,
+# which need not sound alike). kind: 'same', 'merge' (2 -> 1), 'split' (1 -> 2), 'other'.
 
 
 def _sound(lexicon, word, readings):
@@ -256,8 +301,8 @@ def _sound(lexicon, word, readings):
 def span_candidates(lexicon, text, start, end, merges=True):
     """Every candidate for text[start:end]: same-length words of the same merged sound, and the
     one-syllable length changes of #229. `merges` False leaves out two characters becoming one:
-    a click looks at the two-character windows around it, and there a merge mostly offers a
-    shorter sentence the n-gram likes for being short (「再家」 -> 「家」)."""
+    where the user did not choose the span, a merge mostly offers a shorter sentence the n-gram
+    likes for being short (「再家」 -> 「家」)."""
     span = text[start:end]
     readings = lexicon.span_readings(span)
     out = {}
@@ -280,13 +325,17 @@ def span_candidates(lexicon, text, start, end, merges=True):
 
 # The prior, in nats, added to a ranker's score: a same-sound word and a same-length one are the
 # likelier fix.
-PRIOR_TW_NEAR = -1.0
-PRIOR_FUSED = -2.0
+PRIOR = {'homophone': 0.0, 'tw-near': -1.0, 'fused': -2.0}
 PRIOR_SAME_TONES = 0.5
+# Per doubling of (1 + how often the user's confirmed texts hold the word)
+PRIOR_USED = 0.3
+# With no language model a longer dictionary word is the better guess for what was meant: two
+# characters rarely sound like a word by chance.
+PRIOR_LENGTH = 2.0
 
 
 def prior(lexicon, candidate, span_readings):
-    p = {'homophone': 0.0, 'tw-near': PRIOR_TW_NEAR, 'fused': PRIOR_FUSED}[candidate.sound]
+    p = PRIOR[candidate.sound]
     if candidate.kind == 'same':
         tones = {r.tones for r in span_readings}
         if any(r.tones in tones for r in lexicon.readings.get(candidate.text, ())):
@@ -294,18 +343,57 @@ def prior(lexicon, candidate, span_readings):
     return p
 
 
+CONTEXT_REACH = 40      # characters on either side of the span
+MAX_CANDIDATES = 400    # replacements in one call of a ranker (and the text as it is)
+LIST_BUDGET_MS = 100    # everything between the selection and its list, on an old 4-core CPU
+
+
 class Ranker:
-    """Scores texts (higher is better, in nats); `name` goes into the correction record."""
+    """Orders the candidates of one list. This is the whole contract for a new model (#229).
+
+    `rank(left, right, candidates)` gets
+
+    - `left`, `right`: the sentence before and after the replaced span, at most CONTEXT_REACH
+      characters each, as written (punctuation, Latin words, digits), never past a sentence end or
+      a line end. Either may be ''.
+    - `candidates`: strings that could stand between them. The first is the text as it stands now;
+      at most MAX_CANDIDATES replacements follow. They may differ in length by one character, or
+      by more for a replacement the user made before (which may be Latin).
+
+    and returns one float per candidate, in the same order: the natural logarithm of how likely
+    left + candidate + right is; higher is better. Any one constant may be added to all scores of a
+    call, since only the difference to the first is used. The scale matters: the engine adds its
+    priors, which are in nats. A score must be finite, for characters the model has never seen too.
+
+    A model that scores whole sentences implements only `score(texts)`; the default `rank` builds
+    the sentences.
+
+    Time: LIST_BUDGET_MS for ALL the calls of one list on ONE core of an old 4-core CPU, with the
+    model loaded. A selection makes one call (typically 10 to 150 candidates); a double click makes
+    one more, short, for each span around the character that has candidates (typically 2 to 5).
+    A slower model still works, because the calls run on a worker thread and a late answer is dropped
+    when the text or the selection has changed; the user just waits for the list. #229 set no limit
+    for the accuracy measurements.
+
+    The constructor loads the model, once, on the same worker thread; an exception there means "no
+    model" and `PriorRanker` takes over. `name` goes into the correction records (`source`), so it
+    says which model ordered the list.
+    """
     name = 'none'
+    uses_context = True     # False: every candidate scores the same and the engine's priors decide
+
+    def rank(self, left, right, candidates):
+        return self.score([left + c + right for c in candidates])
 
     def score(self, texts):
         return [0.0] * len(texts)
 
 
 class PriorRanker(Ranker):
-    """No language model: every text scores the same, so the prior and then the number of
-    dictionary entries decide (`CandidateEngine.suggest`)."""
+    """No language model: the prior, the user's own corrections and words, and then the number of
+    dictionary entries decide."""
     name = 'prior'
+    uses_context = False
 
 
 SENTENCE_END = re.compile(r'[。！？!?\n]')
@@ -331,21 +419,43 @@ def ngram_tokens(text):
 
 
 class KenLMRanker(Ranker):
-    """A KenLM character n-gram (the `kenlm` module and a model file; neither is a dependency of
-    the app). Scores each text as one sentence, natural log."""
+    """A KenLM n-gram of any order over `ngram_tokens` units (the `kenlm` module and a model file,
+    binary or ARPA; neither is a dependency of the app). `rank` scores only what the candidate can
+    change: its own tokens and the `order - 1` after it, in the context of the `order - 1` before."""
     name = 'kenlm'
 
     def __init__(self, path):
         import kenlm
+        self._kenlm = kenlm
         self.model = kenlm.Model(path)
 
+    def _feed(self, state, tokens):
+        total = 0.0
+        for token in tokens:
+            after = self._kenlm.State()
+            total += self.model.BaseScore(state, token, after)
+            state = after
+        return total, state
+
+    def rank(self, left, right, candidates):
+        reach = self.model.order - 1
+        before, after = ngram_tokens(left), ngram_tokens(right)
+        state = self._kenlm.State()
+        if len(before) < reach:
+            self.model.BeginSentenceWrite(state)
+        else:
+            self.model.NullContextWrite(state)
+            before = before[len(before) - reach:]
+        _, state = self._feed(state, before)
+        tail = after[:reach] if len(after) >= reach else after + ['</s>']
+        return [self._feed(state, ngram_tokens(c) + tail)[0] * math.log(10) for c in candidates]
+
     def score(self, texts):
-        ln10 = math.log(10)
-        return [self.model.score(' '.join(ngram_tokens(t)), bos=True, eos=True) * ln10
+        return [self.model.score(' '.join(ngram_tokens(t)), bos=True, eos=True) * math.log(10)
                 for t in texts]
 
 
-def sentence_window(text, start, end, reach=40):
+def sentence_window(text, start, end, reach=CONTEXT_REACH):
     """[a, b) around the span: from the sentence end before it to the one after it, at most
     `reach` characters on either side."""
     a = max(0, start - reach)
@@ -358,26 +468,46 @@ def sentence_window(text, start, end, reach=40):
     return a, b
 
 
-Suggestion = namedtuple('Suggestion', 'start end text rank sound kind score')
+# -- the engine ---------------------------------------------------------------------------------
+
+Suggestion = namedtuple('Suggestion', 'start end text rank sound kind score learned')
+# text replaces [start, end). `sound` / `kind` describe the part of it that changes (Candidate);
+# `learned`: the user made this replacement before.
+
+Option = namedtuple('Option', 'text nats candidate learned')
 
 
 class CandidateEngine:
     """Loads the lexicon and the ranker once, on first use, and suggests replacements.
 
-    `lexicon_loader()` returns a Lexicon (or raises OSError); `ranker_loader()` a Ranker. Safe to
-    call from a worker thread; one lock keeps two first calls from loading twice."""
+    `lexicon_loader()` returns a Lexicon (or raises OSError); `ranker_loader()` a Ranker;
+    `learned()` the current learned_corrections.Learned (None: nothing to learn from).
+    `can_warm()` says whether `warm` may load the dictionary: opening a window must not start a
+    download. For a worker thread; one lock keeps two first calls from loading twice."""
 
-    def __init__(self, lexicon_loader, ranker_loader=PriorRanker):
+    RETRY_S = 60.0      # a dictionary that could not be had is asked for again after this
+
+    def __init__(self, lexicon_loader, ranker_loader=PriorRanker, learned=None,
+                 can_warm=lambda: True):
         self._lexicon_loader = lexicon_loader
         self._ranker_loader = ranker_loader
+        self._learned = learned
+        self._can_warm = can_warm
         self._lock = threading.Lock()
+        self._failed = None         # (when, the message) of the last failed load
         self.lexicon = None
         self.ranker = None
 
     def ready(self):
         with self._lock:
             if self.lexicon is None:
-                self.lexicon = self._lexicon_loader()
+                if self._failed and time.monotonic() - self._failed[0] < self.RETRY_S:
+                    raise OSError(self._failed[1])
+                try:
+                    self.lexicon = self._lexicon_loader()
+                except (OSError, EOFError) as error:
+                    self._failed = (time.monotonic(), str(error))
+                    raise
             if self.ranker is None:
                 try:
                     self.ranker = self._ranker_loader()
@@ -386,46 +516,117 @@ class CandidateEngine:
                     self.ranker = PriorRanker()
         return self.lexicon, self.ranker
 
+    def warm(self):
+        """Load everything before the first list is asked for, when that needs no download."""
+        if self._can_warm():
+            self.ready()
+            self._corrections()
+
+    def _corrections(self):
+        return self._learned() if self._learned is not None else None
+
     @property
     def source(self):
         return 'cedict+' + (self.ranker.name if self.ranker is not None else 'none')
 
-    def suggest(self, text, start, end, limit=9):
-        """At most `limit` Suggestions for a selection [start, end) of `text` (a click when equal),
-        best first; [] when there is nothing to look up."""
-        lexicon, ranker = self.ready()
-        snapped = snap_span(text, start, end)
-        if snapped is None:
-            return []
-        cands = []
-        for s, e in click_spans(text, *snapped) if start == end else [snapped]:
-            readings = lexicon.span_readings(text[s:e])
-            cands += [(c, prior(lexicon, c, readings))
-                      for c in span_candidates(lexicon, text, s, e, merges=start != end)]
-        if not cands:
-            return []
-        a, b = sentence_window(text, *snapped)
-        variants = [text[a:c.start] + c.text + text[c.end:b] for c, _ in cands]
-        scores = ranker.score(variants)
-        ranked = sorted(
-            zip(cands, scores, variants),
-            key=lambda x: (-(x[1] + x[0][1]), -lexicon.senses.get(x[0][0].text, 0), x[0][0].text))
-        out, seen = [], set()
-        for (c, p), score, variant in ranked:
-            if variant in seen:
-                continue
-            seen.add(variant)
-            out.append(Suggestion(c.start, c.end, c.text, len(out) + 1, c.sound, c.kind,
-                                  round(score + p, 3)))
-            if len(out) >= limit:
-                break
+    def _options(self, text, start, end, merges, learned, now):
+        """The Options for exactly text[start:end]: every prior is in `nats`, the ranker's score
+        is not."""
+        span = text[start:end]
+        out = {}
+        if len(span) <= Lexicon.MAX_LENGTH and all(is_han(c) for c in span):
+            readings = self.lexicon.span_readings(span)
+            for c in span_candidates(self.lexicon, text, start, end, merges):
+                nats = prior(self.lexicon, c, readings)
+                if learned is not None:
+                    nats += PRIOR_USED * math.log2(1 + learned.used(c.text))
+                out[c.text] = Option(c.text, nats, c, False)
+        if learned is not None:
+            for new, bonus in learned.bonuses(span, now).items():
+                if new in out:
+                    out[new] = out[new]._replace(nats=out[new].nats + bonus, learned=True)
+                elif new in self.lexicon.readings or not learned.only_widened(span, new):
+                    out[new] = Option(new, bonus, Candidate(start, end, new, 'learned', 'other'),
+                                      True)
+        return list(out.values())
+
+    def _gains(self, text, start, end, options):
+        """[(nats over the text as it is, Option)]: each Option's text put in place of
+        text[start:end]."""
+        a, b = sentence_window(text, start, end)
+        if len(options) > MAX_CANDIDATES:
+            options = sorted(options, key=lambda o: -o.nats)[:MAX_CANDIDATES]
+        as_it_is, *scores = self.ranker.rank(text[a:start], text[end:b],
+                                             [text[start:end]] + [o.text for o in options])
+        out = []
+        for option, score in zip(options, scores):
+            gain = score - as_it_is
+            if option.learned:
+                # The user has said it can be right, so a model only adds to that: an n-gram
+                # cannot judge a Latin word in the place of Han characters at all.
+                gain = max(gain, 0.0)
+            if not self.ranker.uses_context:
+                gain += PRIOR_LENGTH * (option.candidate.end - option.candidate.start - 1)
+            out.append((gain + option.nats, option))
         return out
 
+    def word_at(self, text, position, now=None):
+        """The span a double click at `position` means: of the character (or the Latin word) there
+        and the longer spans around it, the one whose best replacement gains the most; the
+        character itself when none has a replacement. None where there is no word."""
+        unit = unit_at(text, position)
+        if unit is None:
+            return None
+        self.ready()
+        learned = self._corrections()
+        best, best_gain = unit, None
+        for start, end in windows_around(text, *unit):
+            options = self._options(text, start, end, False, learned, now)
+            if options:
+                gain = max(g for g, _ in self._gains(text, start, end, options))
+                # A tie is mostly the same new sentence, reached by replacing one character or its
+                # whole word: the word is what the user means, and its list offers both.
+                if best_gain is None or gain >= best_gain:
+                    best, best_gain = (start, end), gain
+        return best
 
-def timed_suggest(engine, text, start, end, limit=9):
+    def suggest(self, text, start, end, limit=9, now=None):
+        """At most `limit` Suggestions, best first, for the selection [start, end) of `text`, or
+        for the word at `start` when start == end (`word_at`). All of them replace ONE span: that
+        word, or the selection without the marks at its ends. A replacement of a part of the span
+        is offered as the whole span with that part changed, so a selection that took in a correct
+        character never costs the user that character. [] when there is nothing to offer. `now`
+        (seconds since the epoch) is for replays."""
+        chosen = start != end
+        span = snap_span(text, start, end) if chosen else self.word_at(text, start, now)
+        if span is None:
+            return []
+        self.ready()
+        learned = self._corrections()
+        start, end = span
+        options = {}
+        for a, b in itertools.combinations(range(start, end + 1), 2):
+            if cuts_a_word(text, a, b):
+                continue
+            for option in self._options(text, a, b, chosen and (a, b) == span, learned, now):
+                new = text[start:a] + option.text + text[b:end]
+                if new not in options or option.nats > options[new].nats:
+                    options[new] = option._replace(text=new)
+        options.pop(text[start:end], None)
+        if not options:
+            return []
+        ranked = sorted(self._gains(text, start, end, list(options.values())),
+                        key=lambda x: (-x[0], -self.lexicon.senses.get(x[1].candidate.text, 0),
+                                       x[1].text))
+        return [Suggestion(start, end, o.text, rank, o.candidate.sound, o.candidate.kind,
+                           round(gain, 3), o.learned)
+                for rank, (gain, o) in enumerate(ranked[:limit], 1)]
+
+
+def timed_suggest(engine, text, start, end, limit=9, now=None):
     """(suggestions, milliseconds) of one `suggest` (the measurement of #242)."""
     t0 = time.perf_counter()
-    out = engine.suggest(text, start, end, limit)
+    out = engine.suggest(text, start, end, limit, now)
     return out, (time.perf_counter() - t0) * 1000.0
 
 
@@ -474,4 +675,10 @@ def default_ranker():
 
 
 def default_engine():
-    return CandidateEngine(lambda: load_cedict(ensure_cedict()), default_ranker)
+    """The app's engine: the downloaded dictionary, the model of WHISPERNIB_CANDIDATE_LM, and the
+    corrections in the recordings folder."""
+    from whisperwriter import app_paths, learned_corrections
+    return CandidateEngine(
+        lambda: load_cedict(ensure_cedict()), default_ranker,
+        learned_corrections.LearnedFile(app_paths.recordings_dir).get,
+        can_warm=lambda: os.path.exists(os.path.join(dictionary_dir(), CEDICT_FILE)))

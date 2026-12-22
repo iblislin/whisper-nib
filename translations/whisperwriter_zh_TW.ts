@@ -1997,6 +1997,18 @@ This cannot be undone.</source>
         <translation>合音</translation>
     </message>
     <message>
+        <source>corrected before</source>
+        <translation>改過</translation>
+    </message>
+    <message>
+        <source>Loading the pronunciation dictionary</source>
+        <translation>正在載入讀音字典</translation>
+    </message>
+    <message>
+        <source>No pronunciation dictionary: the download failed</source>
+        <translation>沒有讀音字典：下載失敗</translation>
+    </message>
+    <message>
         <source>Continuous {time} · 1 segment</source>
         <translation>連續錄音 {time} · 1 段</translation>
     </message>

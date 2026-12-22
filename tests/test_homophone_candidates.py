@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#242 prototype: the replacement candidates for a span (whisperwriter.homophone_candidates) and
+#242: the replacement candidates for a span (whisperwriter.homophone_candidates) and
 the hit-rate measurement over the labels (tools/candidate_hit_rate.py).
 
 The dictionary here is a handful of lines in CC-CEDICT's format written for these tests, and every
@@ -18,12 +18,14 @@ import json
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 
 from whisperwriter import homophone_candidates as hc  # noqa: E402
+from whisperwriter import learned_corrections  # noqa: E402
 import candidate_hit_rate as chr_tool  # noqa: E402
 
 CEDICT_LINES = """\
@@ -115,21 +117,24 @@ class Dictionary(unittest.TestCase):
 
 
 class Spans(unittest.TestCase):
-    def test_a_selection_is_trimmed_to_its_han_characters(self):
-        self.assertEqual(hc.snap_span('a 問提 b', 0, 6), (2, 4))
-        self.assertIsNone(hc.snap_span('hello', 0, 5))
-        self.assertIsNone(hc.snap_span('問題問題問', 0, 5), 'longer than any word')
-        self.assertIsNone(hc.snap_span('問a題', 0, 3), 'not one Han run')
+    def test_a_selection_loses_the_spaces_and_marks_at_its_ends(self):
+        self.assertEqual(hc.snap_span('，問提 。', 0, 5), (1, 3))
         self.assertEqual(hc.snap_span('問提', 2, 0), (0, 2), 'a selection made backwards')
+        self.assertIsNone(hc.snap_span('，。', 0, 2))
+        self.assertIsNone(hc.snap_span('問\n提', 0, 3), 'over a line end')
+        self.assertEqual(hc.snap_span('問' * 12, 0, 12), (0, 12))
+        self.assertIsNone(hc.snap_span('問' * 13, 0, 13), 'too long to be one word')
 
-    def test_a_click_takes_the_character_after_the_caret_else_the_one_before(self):
-        self.assertEqual(hc.snap_span('問提', 0, 0), (0, 1))
-        self.assertEqual(hc.snap_span('問提', 2, 2), (1, 2))
-        self.assertIsNone(hc.snap_span('ab', 1, 1))
+    def test_a_double_click_points_at_a_han_character_or_a_latin_word(self):
+        self.assertEqual(hc.unit_at('問提', 0), (0, 1))
+        self.assertEqual(hc.unit_at('問提', 2), (1, 2), 'past the last character')
+        self.assertEqual(hc.unit_at('用cloud很', 3), (1, 6))
+        self.assertIsNone(hc.unit_at('， ', 1))
 
-    def test_a_click_also_looks_at_the_two_character_windows(self):
-        self.assertEqual(hc.click_spans('我問提', 1, 2), [(1, 2), (0, 2), (1, 3)])
-        self.assertEqual(hc.click_spans('我問提', 0, 1), [(0, 1), (0, 2)])
+    def test_the_windows_around_a_character_never_cut_a_latin_word(self):
+        self.assertEqual(hc.windows_around('我問提', 1, 2, 2), [(1, 2), (0, 2), (1, 3)])
+        self.assertEqual(hc.windows_around('ab問', 2, 3, 3), [(2, 3), (0, 3)])
+        self.assertEqual(hc.windows_around('問，提', 0, 1, 2), [(0, 1)])
 
 
 class Candidates(unittest.TestCase):
@@ -175,15 +180,76 @@ class Engine(unittest.TestCase):
         out = self.engine(hc.PriorRanker()).suggest('醬', 0, 1)
         self.assertEqual([s.text for s in out], ['將', '這樣'])
 
-    def test_a_click_offers_words_of_the_window_around_it(self):
-        out = self.engine(FakeRanker(liked=('問題',))).suggest('我問提', 2, 2)
-        self.assertEqual((out[0].start, out[0].end, out[0].text), (1, 3, '問題'))
+    def test_a_double_click_finds_the_word_and_replaces_only_it(self):
+        for ranker in (FakeRanker(liked=('問題',)), hc.PriorRanker()):
+            for position in (3, 4):
+                out = self.engine(ranker).suggest('我覺得問提不好', position, position)
+                self.assertEqual({(s.start, s.end) for s in out}, {(3, 5)}, ranker.name)
+                self.assertIn('問題', [s.text for s in out])
+
+    def test_a_double_click_stays_on_the_character_when_that_is_the_better_fix(self):
+        out = self.engine(FakeRanker(liked=('是',))).suggest('我四好', 1, 1)
+        self.assertEqual((out[0].start, out[0].end, out[0].text), (1, 2, '是'))
+
+    def test_a_selection_with_a_correct_character_keeps_that_character(self):
+        # #242: the user must never have to replace a correct character and then repair it
+        out = self.engine(FakeRanker(liked=('問題',))).suggest('我覺得問提不好', 2, 6)
+        self.assertEqual((out[0].start, out[0].end, out[0].text), (2, 6, '得問題不'))
+        self.assertEqual((out[0].sound, out[0].kind), ('homophone', 'same'))
+        self.assertTrue(all(s.text != '得問提不' for s in out), 'never the text as it is')
+
+    def test_the_ranker_gets_the_sentence_on_both_sides_and_the_text_as_it_is_first(self):
+        seen = []
+
+        class Spy(hc.Ranker):
+            def rank(self, left, right, candidates):
+                seen.append((left, right, candidates))
+                return [0.0] * len(candidates)
+        self.engine(Spy()).suggest('好。我覺得問提不好！是', 5, 7)
+        ((left, right, candidates),) = seen
+        self.assertEqual((left, right), ('我覺得', '不好'))
+        self.assertEqual(candidates[0], '問提')
+        self.assertIn('問題', candidates[1:])
+
+    def test_a_ranker_gets_at_most_the_promised_number_of_candidates(self):
+        ranker = FakeRanker()
+        self.addCleanup(setattr, hc, 'MAX_CANDIDATES', hc.MAX_CANDIDATES)
+        hc.MAX_CANDIDATES = 1
+        self.assertEqual(len(self.engine(ranker).suggest('問提', 0, 2)), 1)
+        self.assertEqual(len(ranker.seen[0]), 2, 'the text as it is and one replacement')
+
+    def test_a_failed_dictionary_is_not_asked_for_again_at_once(self):
+        calls = []
+
+        def missing():
+            calls.append(1)
+            raise OSError('offline')
+        engine = hc.CandidateEngine(missing)
+        for _ in range(2):
+            with self.assertRaisesRegex(OSError, 'offline'):
+                engine.suggest('問提', 0, 2)
+        self.assertEqual(len(calls), 1)
+        engine.RETRY_S = 0.0
+        with self.assertRaises(OSError):
+            engine.suggest('問提', 0, 2)
+        self.assertEqual(len(calls), 2, 'control: asked again when the wait is over')
+
+    def test_warming_up_never_starts_a_download(self):
+        engine = hc.CandidateEngine(lexicon, can_warm=lambda: False)
+        engine.warm()
+        self.assertIsNone(engine.lexicon)
+        engine = hc.CandidateEngine(lexicon)
+        engine.warm()
+        self.assertIsNotNone(engine.lexicon, 'control')
 
     def test_a_click_never_merges_two_characters_into_one(self):
-        ranker = FakeRanker(liked=('醬',))
-        clicked = self.engine(ranker).suggest('這樣', 0, 0)
-        self.assertNotIn('醬', [s.text for s in clicked])
-        selected = self.engine(ranker).suggest('這樣', 0, 2)
+        lines = CEDICT_LINES + ['這恙 这恙 [zhe4 yang4] /made up/', '這 这 [zhe4] /this/',
+                                '樣 样 [yang4] /kind/']
+        engine = hc.CandidateEngine(lambda: hc.Lexicon(hc.parse_cedict(lines)),
+                                    lambda: FakeRanker(liked=('醬',)))
+        clicked = engine.suggest('這樣', 0, 0)
+        self.assertEqual([(s.start, s.end, s.text) for s in clicked], [(0, 2, '這恙')])
+        selected = engine.suggest('這樣', 0, 2)
         self.assertEqual(selected[0].text, '醬', 'control: a selection of the two does')
 
     def test_at_most_the_limit(self):
@@ -213,6 +279,55 @@ class Engine(unittest.TestCase):
 
     def test_ngram_tokens_are_62s_units(self):
         self.assertEqual(hc.ngram_tokens('我用 Qt 6，好。'), ['我', '用', 'qt', '<num>', ',', '好'])
+
+
+class FakeKenLM:
+    """The parts of the `kenlm` module the ranker uses: a trigram whose probabilities are made up
+    from the words themselves."""
+
+    class State:
+        words = ()
+
+    class Model:
+        order = 3
+
+        def __init__(self, path):
+            pass
+
+        def BeginSentenceWrite(self, state):
+            state.words = ('<s>',)
+
+        def NullContextWrite(self, state):
+            state.words = ()
+
+        def BaseScore(self, state, word, after):
+            seen = (state.words + (word,))[-self.order:]
+            after.words = seen[1 - self.order:]
+            mixed = sum((n + 1) * ord(ch) for n, w in enumerate(seen) for ch in w)
+            return -(mixed * mixed % 97) / 10.0
+
+        def score(self, text, bos, eos):
+            state, total = FakeKenLM.State(), 0.0
+            self.BeginSentenceWrite(state)
+            for word in text.split() + ['</s>']:
+                after = FakeKenLM.State()
+                total += self.BaseScore(state, word, after)
+                state = after
+            return total
+
+
+class KenLM(unittest.TestCase):
+    def test_scoring_only_what_changes_orders_as_the_whole_sentence_does(self):
+        with mock.patch.dict(sys.modules, kenlm=FakeKenLM):
+            ranker = hc.KenLMRanker('model')
+        candidates = ['問提', '問題', '文體', '這', 'Claude']
+        for left, right in (('我覺得這個', '真的不好，是'), ('我', '好'), ('', ''), ('', '不好是'),
+                            ('我用 Qt 6，', '')):
+            part = ranker.rank(left, right, candidates)
+            whole = ranker.score([left + c + right for c in candidates])
+            for i in range(1, len(candidates)):
+                self.assertAlmostEqual(part[i] - part[0], whole[i] - whole[0], places=6,
+                                       msg=(left, right, candidates[i]))
 
 
 class Download(unittest.TestCase):
@@ -276,19 +391,35 @@ class HitRate(unittest.TestCase):
         with open(os.path.join(tmp.name, 'decode.jsonl'), 'w', encoding='utf-8') as f:
             f.write(json.dumps({'wav': 'a.wav', 'model': '/m/model-r6'}) + '\n')
             f.write(json.dumps({'wav': 'b.wav', 'model': '/m/model-r5'}) + '\n')
-        engine = hc.CandidateEngine(lexicon, lambda: FakeRanker(liked=('問題', '這樣')))
-        result = chr_tool.measure(engine, list(chr_tool.labelled_pairs(tmp.name)))
+        labels = learned_corrections.read_rows(tmp.name)
+        result = chr_tool.measure(labels, lexicon(), FakeRanker(liked=('問題', '這樣')))
         self.assertEqual(result['counts']['clips'], 3)
         self.assertEqual(result['counts']['homophone_substitutions'], 2)
         self.assertEqual(result['counts']['fused'], 1)
-        self.assertEqual(result['select']['top1'], 1.0)
-        self.assertEqual(result['select']['reachable'], 1.0)
+        for mode in chr_tool.MODES:
+            self.assertEqual(result[mode]['top1'], 1.0, mode)
+            self.assertEqual(result[mode]['reachable'], 1.0)
         self.assertGreater(result['select']['ms_median'], 0)
-        only_r6 = list(chr_tool.labelled_pairs(tmp.name, 'model-r6'))
-        self.assertEqual([wav for wav, _d, _c in only_r6], ['a.wav'])
+        # one character typed: 1 + 3 + 1; two: 1 + 6 + 1; both picked from the list: 2
+        self.assertEqual(result['actions'], {'typed': 6.5, 'list': 2})
+        only_r6 = chr_tool.clips_of_model(tmp.name, 'model-r6')
+        self.assertEqual(only_r6, {'a.wav'})
+        result = chr_tool.measure(labels, lexicon(), FakeRanker(), wanted=only_r6)
+        self.assertEqual(result['counts']['clips'], 1)
+
+    def test_a_clip_is_never_measured_with_what_it_taught(self):
+        rows = [{'wav': f'{n}.wav', 'draft': '我問提好', 'corrected': '我文體好', 'action': 'edit',
+                 'ts': f'2026-12-0{n}T00:00:00+00:00'} for n in (1, 2)]
+        # without the first correction the two words are ordered by the prior: 問題 first
+        self.assertEqual(chr_tool.measure(rows[:1], lexicon(), hc.PriorRanker())['select']['top1'],
+                         0.0)
+        both = chr_tool.measure(rows, lexicon(), hc.PriorRanker())
+        self.assertEqual(both['select']['top1'], 0.5, 'the second clip learned from the first')
+        alone = chr_tool.measure(rows, lexicon(), hc.PriorRanker(), learning=False)
+        self.assertEqual(alone['select']['top1'], 0.0)
 
     def test_rank_of_compares_the_whole_text(self):
-        s = hc.Suggestion(1, 3, '問題', 2, 'homophone', 'same', 0.0)
+        s = hc.Suggestion(1, 3, '問題', 2, 'homophone', 'same', 0.0, False)
         self.assertEqual(chr_tool.rank_of([s], '我問提', '我問題'), 2)
         self.assertIsNone(chr_tool.rank_of([s], '我問提', '我文體'))
 

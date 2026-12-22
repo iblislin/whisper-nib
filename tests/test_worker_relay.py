@@ -405,6 +405,7 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
 
         class Engine:
             source = 'test'
+            lexicon = ()        # loaded
 
             def suggest(self, *args):
                 return []
@@ -428,6 +429,12 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
         self.assertEqual(len(qobjects), 1)
         self.assertIsInstance(qobjects[0], WorkerRelay)
         self.assertIsNone(qobjects[0].parent())
+        pool.reset_mock()
+        with mock.patch.object(cpn, '_candidate_pool', lambda: pool):
+            panel._warm_candidates()
+        (function, *args), _kwargs = pool.submit.call_args
+        self.assertIsInstance(function, type(lambda: None), 'a plain function, not a bound method')
+        self.assertFalse([a for a in args if isinstance(a, QObject)])
 
 
 class TheRecorderOutlivesItsCount(unittest.TestCase):
