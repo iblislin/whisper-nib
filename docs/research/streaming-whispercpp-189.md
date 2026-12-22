@@ -14,8 +14,8 @@
 
 ## TL;DR
 
-- **決定**（維護者，2026-12-20）：方案 A ＝ 一個 r6 模型檔＋一個可開關的 r6-blockcausal1 adapter（47 MB）。預設精度 f16；
-  顯示卡 4 GB 以下用 q8_0。理由是品質優先：最後的文字必須等於 r6 的輸出，而不是 block-causal encoder 的輸出。
+- **決定**（維護者，2026-12-20）：方案 A ＝ 一個 r6 模型檔＋一個可開關的 r6-blockcausal1 adapter（47 MB）。~~預設精度 f16；
+  顯示卡 4 GB 以下用 q8_0。~~（2026-12-20 稍後改為**所有人預設 q8_0、f16 手動**，見 §5 與 #208）方案 A 的理由是品質優先：最後的文字必須等於 r6 的輸出，而不是 block-causal encoder 的輸出。
 - **最後文字等於 r6**：adapter 關掉時，fork 的離線 pass 與原版 whisper.cpp v1.9.6 的 `whisper_full` 在 CV300 與聽寫集 50 段
   上，Vulkan／CUDA × f16／q8_0 四種組合都 **token 逐字相同**（見 §3.1）[M]。
 - **代價在預覽與放開後的等待**：adapter 讓 block encoder 每步變慢（GTX 1650 的 block 中位數 311 → 362 ms，+16 %；工作站
@@ -24,7 +24,8 @@
   在 0.5 s 以內（差 1 ms），q8_0 超過 24 ms [M]。
 - **記憶體是 4 GB 用 q8_0 的原因**：整張卡的峰值 f16 3.44–3.52 GiB（總共 4 GiB，其中桌面本來就用掉約 1.06 GiB）、q8_0
   2.69–2.76 GiB；兩個模型各一份的作法（arm c）f16 在 4 GB 卡上**配置失敗**（OOM）[M]。
-- **還沒有的**：app 端依顯示卡記憶體選 f16 或 q8_0 的程式（本分支沒有，見 §5）；把引擎接進 app（M4）。
+- **還沒有的**（本分支當時）：app 端依顯示卡記憶體選 f16 或 q8_0 的程式（見 §5）；把引擎接進 app（M4）。前者因規則改變不做了，
+  後者在 #208 完成。
 
 ## 背景：LoRA adapter 與 block causal（先讀這一節）
 
@@ -332,13 +333,20 @@ RTX 5060 Ti，同時有其他工作（load average 7–30，所以絕對值會�
 
 ## 5. 精度規則（維護者決定）
 
+**現行規則（2026-12-20 第二輪決定，[#208](https://github.com/iblislin/whisper-nib/issues/208)）：所有人預設 q8_0；f16 要手動選。**
+手動選的 f16 在啟動時配置不起來，就自動改用 q8_0，並在「狀態」頁說明原因；q8_0 也失敗才關掉預覽。不依顯示卡記憶體自動選。
+規則只在預覽開著時適用。程式見 `whispercpp_preview.py` 與 [`../whispercpp-backend.md`](../whispercpp-backend.md)。
+
+**以下是被取代的原規則，保留作紀錄（同一天稍早）：**
+
 - **預設 f16**：最後文字品質最好；GTX 1650 以外的卡沒有量（記憶體比它多的卡，f16 的餘裕自然比較大，但速度沒有量）。
 - **顯示卡記憶體 4 GB 以下用 q8_0**：f16 含離線 pass 在 GTX 1650 的峰值 3.44–3.52 GiB，加上 app 自己、其他程式與桌面就沒有餘裕；q8_0 是
   2.69–2.76 GiB。代價：每步 p90 524 ms 對 499 ms（超過 0.5 s 約 24 ms）、離線重算差不多快，CER 與 f16 的差在雜訊內
   （A：CV300 5.29 對 5.25、聽寫集 3.40 對 3.40）[M]。
 - **這個規則在本分支還沒有程式**：搜過 `src/whisperwriter/`（`models.py`、`model_recommendations.yaml`、`whispercpp_backend.py`、
   `whisper_stream_engine.py`），沒有依顯示卡記憶體選 f16 或 q8_0 的程式，也沒有載入 adapter 的程式（app 目前仍是 M3 以前的引擎，
-  M4 才接 fork 的串流 API）。要做的是 follow-up，不在這次的範圍。
+  M4 才接 fork 的串流 API）。要做的是 follow-up，不在這次的範圍。（這一條寫的是 #189 當時的狀態；#208 已加上
+  載入 adapter 與上面的現行規則。）
 
 ## 6. patch 與重現
 
