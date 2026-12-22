@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import hashlib
 import json
+import shutil
 import tempfile
 import threading
 import unittest
@@ -87,6 +88,29 @@ class TheNeed(twp.Files):
         self.put(ADAPTER)
         self.assertEqual(self.need(), (wp.NOT_LOADED, None))
         self.assertEqual(wp.need_text(wp.need(self.options, True)), '')
+
+    def test_a_fresh_install_of_a_full_package_is_missing_nothing(self):
+        # #208: the shipped default model path, and only what each full package brings
+        from whisperwriter import app_paths
+        program = os.path.join(self.tmp.name, 'program')
+        packaged = os.path.join(program, 'models')
+        os.makedirs(packaged)
+        patch = mock.patch.object(app_paths, 'install_dir', lambda *a, **k: program)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.options['whispercpp']['model_path'] = models.BUNDLED_RELATIVE
+        self.assertEqual(self.need()[0], wp.NO_MODEL)                   # control: nothing there
+        for name, data in ((models.BUNDLED_FILE, b'model'), (ADAPTER, b'GGUF'),
+                           ('variant.txt', b'portable\n')):
+            with open(os.path.join(packaged, name), 'wb') as f:
+                f.write(data)
+        for package in ('portable zip', 'MSI'):
+            if package == 'MSI':                    # it puts both into the models folder
+                shutil.rmtree(packaged)
+                self.put(Q8, ADAPTER)
+            with self.subTest(package=package):
+                self.assertEqual(self.need(), (wp.NOT_LOADED, None))
+                self.assertEqual(wp.need_text(wp.need(self.options, True)), '')
 
     def test_the_model_in_use_decides_which_adapter(self):
         self.put(R6_Q8)
@@ -400,6 +424,11 @@ class TheMessage(MessageCase):
         self.open(Q8)
         self.says('r7.1', '照常運作')
         self.assertEqual(self.button(), '下載預覽檔（47.2 MB）')
+
+    def test_with_the_model_and_the_adapter_a_package_brought_there_is_no_message(self):
+        # #208, what a fresh install of the full MSI leaves in the models folder; no path chosen
+        self.open(Q8, ADAPTER, selected=None)
+        self.gone()
 
     def test_showing_the_page_asks_github_nothing(self):
         self.open(Q8)
