@@ -3,7 +3,8 @@
 #
 # A headless GNOME on Wayland in a container (#49, steps 6-7): gnome-shell with a virtual monitor,
 # xdg-desktop-portal and its GNOME backend on the container's own session bus, XWayland for the
-# clipboard tools, and the program's Python dependencies. The checkout is mounted at run time
+# clipboard tools, and the program's Python dependencies. gnome-control-center holds the dialog of
+# the GlobalShortcuts portal (step 8). The checkout is mounted at run time
 # (tools/gnome-test/run.sh), so nothing of the program is baked in.
 #
 # Fedora 45: gnome-shell 51.2, xdg-desktop-portal 1.22.2, xdg-desktop-portal-gnome 51.0.
@@ -13,7 +14,7 @@ FROM ${BASE}
 ARG PIP_INDEX_URL=
 RUN set -eu; \
     dnf install -y --setopt=install_weak_deps=False --setopt=max_parallel_downloads=8 \
-        gnome-shell mutter xdg-desktop-portal xdg-desktop-portal-gnome \
+        gnome-shell mutter xdg-desktop-portal xdg-desktop-portal-gnome gnome-control-center \
         pipewire wireplumber dbus-daemon dbus-tools glib2 gsettings-desktop-schemas \
         xorg-x11-server-Xwayland xsel xclip xdotool flatpak \
         xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil \

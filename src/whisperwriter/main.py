@@ -104,10 +104,11 @@ from whisperwriter.correction_paste import paste_correction  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
 from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TargetWindowGone  # noqa: E402
-from whisperwriter.key_listener import KeyListener  # noqa: E402
+from whisperwriter.key_listener import InputEvent, KeyCode, KeyListener, parse_key_names  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
-from whisperwriter.transcription import create_local_model, opencc_uses_package, warm_opencc  # noqa: E402
+from whisperwriter.transcription import (create_local_model, finish_recordings,  # noqa: E402
+                                         opencc_uses_package, warm_opencc)
 from whisperwriter.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL,  # noqa: E402, F401
                   TRAY_STATES, Tray, message_tooltip, tray_tooltip)
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
@@ -139,6 +140,8 @@ RECORD_REPEAT_S = 0.7
 # finish first), so that its transcript is written as interrupted; after this the exit goes on
 # and the store reads such a transcript as interrupted at the next start anyway.
 TRANSCRIPT_STOP_WAIT_S = 10.0
+# #247: how long it waits for recordings that are still being written (normally a few ms)
+RECORDINGS_EXIT_WAIT_S = 5.0
 # #48 A6: how often a long-running app looks again at the app key's expiry (the reminder itself is
 # once a local day, key_health.remind_expiry)
 KEY_REMINDER_CHECK_MS = 6 * 60 * 60 * 1000
@@ -163,8 +166,8 @@ ENGINE_RELOADING = QT_TRANSLATE_NOOP(
 # The activation chord was pressed while the first engine of this run is still being built (#50).
 ENGINE_LOADING = QT_TRANSLATE_NOOP('main', 'The model is loading; please wait.')
 NEW_MODEL_NOT_STARTED = QT_TRANSLATE_NOOP(
-    'main', 'The new model was not downloaded (another download is running, or this build '
-            'cannot download models). Use the model list in Settings.')
+    'main', 'The new model was not downloaded (this build cannot download models). Use the model '
+            'list in Settings.')
 # The REC label's icon for that notice (assets/phosphor).
 ENGINE_LOADING_ICON = 'dots-three-circle'
 # The REC label's icon for the "the server is older than this app" notice (assets/phosphor).
@@ -260,6 +263,20 @@ def _transcripts_low_priority():
 
 def _recording_mode():
     return ConfigManager.get_config_value('recording_options', 'recording_mode')
+
+
+def _shortcut_state(host):
+    """'<state> (<reason>)' of the hotkey's portal for a problem report; None where there is none."""
+    keys = getattr(host, 'shortcut_keys', None)
+    if keys is None:
+        return None
+    status = keys.status
+    return f'{status.state} ({status.reason})' if status.reason else str(status.state)
+
+
+def _activation_chords():
+    return config_models.list_items(
+        ConfigManager.get_config_value('recording_options', 'activation_key'))
 
 
 def activation_grace_s(min_duration_ms):
@@ -1255,6 +1272,7 @@ class WhisperWriterApp(QObject):
         # Listening before the engine exists is deliberate: a chord pressed while it loads gets
         # the "model is loading" notice (on_activation) instead of nothing at all.
         self.key_listener.start()
+        self.start_shortcut_keys()
         steps.mark('key listener')
 
         self.rec_indicator = None
@@ -1430,6 +1448,9 @@ class WhisperWriterApp(QObject):
         _run_logged('the server version probe', _prefetch_server_version)
         if 'recording_options.activation_key' in changed:
             self.key_listener.update_activation_keys()
+            shortcut_keys = getattr(self, 'shortcut_keys', None)
+            if shortcut_keys is not None:
+                shortcut_keys.chords_changed(_activation_chords())
             self.settings_window.show_activation_keys()
         if 'misc.status_indicator' in changed:
             self.apply_status_indicator()
@@ -1713,6 +1734,7 @@ class WhisperWriterApp(QObject):
             # An empty section goes through as it is, not wrapped in a config-shaped dict.
             'mode': app_info.mode_text({'model_options': options} if options else options),
             'windows_on': wayland_session.windows_on(QApplication.platformName()),    # #236
+            'shortcut': _shortcut_state(self),      # #49 step 8
         }
 
     def note_transcription_timing(self, timing):
@@ -1881,12 +1903,16 @@ class WhisperWriterApp(QObject):
         from whisperwriter import update_ui
         from whisperwriter import updater
         # The client factory is handed over uncalled; the controller calls it when needed.
+        from whisperwriter.download_queue import DownloadQueue
+        self.download_queue = DownloadQueue()      # #246: one download at a time, of either list
         self.model_controller = update_ui.ModelController(
-            updater.client_from_environment, self.notify, self.on_model_installed, parent=self)
+            updater.client_from_environment, self.notify, self.on_model_installed, parent=self,
+            queue=self.download_queue)
         # #54: the CT2 backend's model list; a download only waits for 「使用」 and 套用
         from whisperwriter import ct2_controller
         self.ct2_model_controller = ct2_controller.Ct2ModelController(
-            updater.client_from_environment, self.notify, lambda path: None, parent=self)
+            updater.client_from_environment, self.notify, lambda path: None, parent=self,
+            queue=self.download_queue)
         # #232: what the program is using, which the lists do not delete
         self.model_controller.held = self.ct2_model_controller.held = self.held_model_files
 
@@ -2258,6 +2284,8 @@ class WhisperWriterApp(QObject):
         transcripts = getattr(self, 'transcripts_store', None)
         if transcripts is not None:
             _run_logged('the transcript store', transcripts.flush)
+        # #247: a recording still being written; an update ends the process without joining threads
+        _run_logged('the recordings', lambda: finish_recordings(RECORDINGS_EXIT_WAIT_S))
         ipc = getattr(self, 'ipc_server', None)
         if ipc:
             ipc.close()
@@ -2266,10 +2294,14 @@ class WhisperWriterApp(QObject):
             hotkey.unregister()
         if self.key_listener:
             self.key_listener.stop()
+        shortcut_keys = getattr(self, 'shortcut_keys', None)
+        if shortcut_keys is not None:
+            _run_logged('the global shortcuts', shortcut_keys.close)
         sampler = getattr(self, 'resource_sampler', None)
         if sampler:
             sampler.close()
         for worker in (getattr(self, 'typist', None), getattr(self, '_record_worker', None),
+                       getattr(self, '_shortcut_worker', None),
                        getattr(self, 'mic_noise', None)):
             if worker:
                 worker.close()
@@ -2278,6 +2310,11 @@ class WhisperWriterApp(QObject):
             error_log.remove_listener(listener)
         if self.input_simulator:
             self.input_simulator.cleanup()
+        # #246: a queued download never starts while the program is on its way out; the one that
+        # runs ends with the process, as before, and its partial file is swept by the next one
+        queue = getattr(self, 'download_queue', None)
+        if queue is not None:
+            queue.close()
         # The whisper.cpp backend owns a server process that must be gone before a restart.
         close = getattr(getattr(self, 'local_model', None), 'close', None)
         if callable(close):
@@ -2387,6 +2424,46 @@ class WhisperWriterApp(QObject):
             return      # no recording can have started (on_activation refused it)
         if _recording_mode() == 'hold_to_record' and _thread_running(self.result_thread):
             self.result_thread.stop_recording()
+
+    def start_shortcut_keys(self):
+        """#49 step 8: the hotkey through the desktop's GlobalShortcuts portal, in a Wayland session
+        on Linux. Anywhere else nothing of it is imported or made, and the key listener is alone."""
+        self.shortcut_keys = None
+        if sys.platform != 'linux' or getattr(self, 'guest', False) or not wayland_session.is_wayland():
+            return
+        from whisperwriter.key_listener import EvdevBackend
+        from whisperwriter.wayland import remote_keys, shortcut
+        listener = self.key_listener
+        # Presses run on a worker, in their order: starting a recording takes a moment, and the
+        # portal's thread must see a repeating key when it repeats.
+        worker = self._shortcut_worker = OrderedWorker('global-shortcut')
+        self.shortcut_keys = shortcut.start(
+            chords=_activation_chords(),
+            on_press=lambda chord: worker.submit(self.on_shortcut_pressed, chord),
+            on_release=lambda: worker.submit(self.on_deactivation),
+            on_held=listener.leave_to_desktop,
+            direct=lambda: (isinstance(listener.active_backend, EvdevBackend)
+                            and bool(listener.active_backend.devices)),
+            description=translate('main', 'Start or stop dictation'),
+            on_new_name=lambda: remote_keys.shared().ask_by_name())
+
+    def on_shortcut_pressed(self, chord):
+        """The desktop reported the hotkey. As the key listener's press, with one difference: GNOME
+        never reports that a modifier alone was let go, so in "hold" a press ends a recording that
+        is running."""
+        hook = self.key_listener.capture_hook
+        if hook is not None:
+            # The settings window is recording a key, and the desktop keeps this one from it.
+            keys = sorted(((key if isinstance(key, KeyCode) else min(key, key=lambda k: k.value))
+                           for key in parse_key_names(chord)[0]), key=lambda k: k.value)
+            for event in (InputEvent.KEY_PRESS, InputEvent.KEY_RELEASE):
+                for key in keys:
+                    hook(key, event)
+            return
+        if _recording_mode() == 'hold_to_record' and _thread_running(self.result_thread):
+            self.result_thread.stop_recording()
+        else:
+            self.on_activation()
 
     def request_recording(self, request):
         """One of RECORD_REQUESTS came from `--record` (#49), for desktops on which no program can

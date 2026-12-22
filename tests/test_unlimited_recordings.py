@@ -65,10 +65,13 @@ class Schema(unittest.TestCase):
             if 'unlimited' in meta:
                 self.assertTrue(meta.get('unlimited_text'), path)
 
-    def test_the_description_has_the_disk_estimate(self):
-        text = config_models.Misc.model_fields['save_recordings'].description
-        self.assertIn('32 KB', text)
-        self.assertIn('-1', text)
+    def test_the_description_says_minus_one_and_the_quality_has_the_disk_estimate(self):
+        fields = config_models.Misc.model_fields
+        self.assertIn('-1', fields['save_recordings'].description)
+        self.assertIn('Recording quality', fields['save_recordings'].description)
+        help_of = config_models.field_meta(('misc', 'recording_quality'))['option_help']     # #247
+        self.assertIn('145 to 190 MB per hour', help_of['original'])
+        self.assertIn('115 MB per hour', help_of['small'])
 
 
 def schema_entries():
@@ -121,6 +124,7 @@ class Transcribe(unittest.TestCase):
                 mock.patch.object(tr, 'transcribe_local', return_value='raw'), \
                 mock.patch.object(tr, 'post_process_transcription', return_value='raw'):
             tr.transcribe(AUDIO)
+            self.assertTrue(tr.finish_recordings(20))       # written by its own thread (#247)
         return save
 
     def test_minus_one_saves_every_dictation_without_a_limit(self):
