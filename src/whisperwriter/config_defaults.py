@@ -44,6 +44,13 @@ HISTORICAL_DEFAULTS = {
     'misc.transcript_typing_ms': (50, 30),
 }
 
+# Defaults that an upgrade step changed (setting -> the version it leads to), so they must NOT be in
+# the table above: the old default is a choice a user can make, and the table would undo it at every
+# load. The guard of tests/test_default_migration.py accepts a changed default from either place.
+CHANGED_BY_A_STEP = {
+    'misc.whisper_stream_preview': 6,       # #235: off until then, on once, then the user's word
+}
+
 
 class Migration(typing.NamedTuple):
     """One value moved from an old default to the current one."""

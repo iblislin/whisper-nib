@@ -137,7 +137,7 @@ model_options:
 
 ## 串流即時預覽（#208，0.4.0）
 
-錄音時，浮動視窗旁的文字框先顯示目前聽到的內容。預覽只給你看，貼上的文字仍然是錄音結束後的完整轉寫。預覽預設關閉（「設定 › 錄音 › 提示 › 錄音時即時預覽（Whisper）」，需要「顯示狀態視窗」開著）。程式在 `whispercpp_preview.py`（要哪些檔案、為什麼沒有預覽）、`whispercpp_backend.py`（啟動與備援）與 `whisper_stream_wcpp.py`（錄音時送聲音）。
+錄音時，浮動視窗旁的文字框先顯示目前聽到的內容。預覽只給你看，貼上的文字仍然是錄音結束後的完整轉寫。預覽**預設開啟**（「設定 › 錄音 › 提示 › 錄音時即時預覽（Whisper）」，需要「顯示狀態視窗」開著），但檔案要你按下按鈕才會下載（#235）。程式在 `whispercpp_preview.py`（要哪些檔案、為什麼沒有預覽）、`ui/preview_needs.py`（開關下方的訊息）、`whispercpp_backend.py`（啟動與備援）與 `whisper_stream_wcpp.py`（錄音時送聲音）。
 
 ### 一份模型，兩種用途
 
@@ -158,10 +158,11 @@ model_options:
 | 檔案 | 從哪裡取得 |
 |---|---|
 | 模型 `ggml-whisper-turbo-zhtw-<r7.1 或 r6>-q8_0.bin`（選 f16 時另外要 f16 檔） | 「設定 › 模型」清單下載 |
-| adapter `whisper-turbo-zhtw-<r7.1 或 r6>-blockcausal1-adapter.gguf`（約 47 MB） | release [`models-whisper-turbo-zhtw-r7.1-blockcausal1`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r7.1-blockcausal1) 或 [`…-r6-blockcausal1`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r6-blockcausal1) |
+| adapter `whisper-turbo-zhtw-<r7.1 或 r6>-blockcausal1-adapter.gguf`（47.2 MB） | 開關下方訊息的「下載預覽檔」，或「設定 › 模型」清單的「r7.1 即時預覽」「r6 即時預覽」；來源是 release [`models-whisper-turbo-zhtw-r7.1-blockcausal1`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r7.1-blockcausal1) 或 [`…-r6-blockcausal1`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r6-blockcausal1) |
 
 - adapter 要和選用模型同一輪。載入到別的模型會被拒絕。
-- **程式還不會替你下載 adapter**（#235）。自己下載後放進模型資料夾（「設定 › 模型」清單下方的「開啟資料夾」），可以用 release 的 `SHA256SUMS.txt` 核對，然後**重新啟動 WhisperNib**。模型資料夾裡沒有任何 adapter 時，這個開關不會出現（Linux 上有 PyTorch 預覽的檔案時除外）。
+- 下載用 release 的 `SHA256SUMS.txt` 核對，下載完引擎會自己重新載入，下一次錄音就有預覽，不必重新啟動程式。自己把檔案放進模型資料夾也可以，下次載入引擎時生效。
+- 從 0.3.x 更新的設定檔，開關會打開一次（設定檔版本 6）；之後你關掉就一直是關的。
 - 引擎必須是 whisper.cpp（`model_options.local.backend: whispercpp`；Windows 與 AppImage 本來就是，從原始碼執行的預設是 `ctranslate2`）、運算裝置是 GPU、語言是中文或自動偵測。
 - 原版 `whisper-server` 沒有預覽。要用本文下一節的 fork。
 
@@ -175,7 +176,8 @@ model_options:
 ### 你會看到什麼
 
 - 錄音滿約 4 秒出現第一段預覽，之後大約每 2 秒更新。
-- **沒有預覽時**，「狀態」頁寫原因（開關開著時），例如「目前沒有即時預覽：需要預覽檔 …，但這台電腦上沒有。聽寫功能照常運作。」其他原因有缺模型檔、這個模型沒有預覽檔、語言不是中文、沒有使用 GPU、server 版本沒有預覽功能、顯示記憶體不足。
+- **開著但不能用時**，開關下方有一則訊息，說明缺什麼，能一鍵解決的附一個按鈕：下載預覽檔、下載或改用支援的模型、開啟狀態視窗。API 模式、其他引擎、其他語言、沒有使用 GPU、原版 server 只有說明。解決後訊息就消失。開關永遠都在，也不會變灰。
+- **沒有預覽時**，「狀態」頁也寫原因（開關開著時），例如「目前沒有即時預覽：需要預覽檔 …，但這台電腦上沒有。聽寫功能照常運作。」其他原因有缺模型檔、這個模型沒有預覽檔、語言不是中文、沒有使用 GPU、server 版本沒有預覽功能、顯示記憶體不足。
 - **第一次（剛安裝，或更新顯示卡驅動後）可能停頓。** 顯示卡驅動要先編譯 shader。實測（RTX 5060 Ti、Vulkan、q8_0，驅動的快取是空的）：server 啟動到就緒 18.8 秒（快取有資料時 0.9 秒），第一段錄音裡最長卡 3.4 秒。
 - **連續模式**下，上一段的最後轉寫和下一段的預覽同時用顯示卡，最後轉寫會變慢。同一張卡上 50 段聽寫的中位數從 0.48 秒變 0.75 秒。
 - **預覽造成的當掉只讓你失去預覽**：見下面「在 GPU 上掛掉時改用 CPU」。
@@ -183,7 +185,8 @@ model_options:
 ### 還沒有的
 
 - GTX 1650（4 GB）上開著 app 的記憶體與速度還沒量（#189 的數字是關著 app 量的）。
-- app 內下載 adapter、「模型」頁的子列（#235）。
+- 完整版 MSI 還沒有內附 adapter。
+- API 模式的預覽：伺服器要能在錄音途中送回文字，目前沒有這種路由。
 
 ## 從原始碼建 fork 的 server（#168、#208）
 
