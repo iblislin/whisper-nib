@@ -57,7 +57,8 @@ Reading = namedtuple('Reading', 'syllables tones')
 
 
 def is_han(ch):
-    return '\u4e00' <= ch <= '\u9fff' or '\u3400' <= ch <= '\u4dbf' or '\uf900' <= ch <= '\ufaff'
+    code = ord(ch)
+    return 0x4e00 <= code <= 0x9fff or 0x3400 <= code <= 0x4dbf or 0xf900 <= code <= 0xfaff
 
 
 # The functions of one or two syllables are cached: there are about 1,300 syllables, and reading
