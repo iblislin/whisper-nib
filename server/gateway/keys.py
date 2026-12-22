@@ -80,19 +80,23 @@ CREATE INDEX IF NOT EXISTS keys_owner ON keys (owner_provider, owner_subject);
 """
 # What the account service knows about an owner as a whole (#29): `generation` counts how often
 # all web sessions of the owner were ended (a session cookie carries the number it was made
-# under), `valid_until` is the time their keys and sessions are good for, or NULL for no limit.
+# under), `valid_until` is the time their keys and sessions are good for, or NULL for no limit, and
+# `ask_sign_in` is 1 while only a new sign-in of the person can move that time forward.
 _OWNER_SCHEMA = """
 CREATE TABLE IF NOT EXISTS owner_access (
     provider    TEXT    NOT NULL,
     subject     TEXT    NOT NULL,
     generation  INTEGER NOT NULL DEFAULT 0,
     valid_until INTEGER,
+    ask_sign_in INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (provider, subject)
 );
 """
 _COLUMNS = ('id, prefix, owner_provider, owner_subject, name, created, expires, revoked, '
             'allowed_models, role, (SELECT valid_until FROM owner_access WHERE '
-            'provider = owner_provider AND subject = owner_subject)')
+            'provider = owner_provider AND subject = owner_subject), '
+            '(SELECT valid_until FROM owner_access WHERE provider = owner_provider AND '
+            'subject = owner_subject AND ask_sign_in = 1)')
 
 
 @dataclass(frozen=True)
@@ -109,6 +113,7 @@ class KeyRecord:
     allowed_models: tuple | None
     role: str
     valid_until: int | None = None      # the owner's (see the module docstring), not the key's
+    sign_in_by: int | None = None       # the same time when only a new sign-in can move it
 
     @property
     def display_prefix(self):
@@ -145,7 +150,8 @@ def _record(row):
     models = None if row[8] is None else tuple(json.loads(row[8]))
     return KeyRecord(id=row[0], prefix=row[1], owner_provider=row[2], owner_subject=row[3],
                      name=row[4], created=row[5], expires=row[6], revoked=row[7],
-                     allowed_models=models, role=row[9], valid_until=row[10])
+                     allowed_models=models, role=row[9], valid_until=row[10],
+                     sign_in_by=row[11])
 
 
 BUSY_TIMEOUT_S = 5.0
@@ -322,6 +328,14 @@ class KeyStore:
         with closing(self._connect()) as db:
             return _owner_access(db, owner)
 
+    def sign_in_by(self, owner):
+        """The time this owner's access ends unless they sign in again, or None when nothing is
+        asked of them."""
+        with closing(self._connect()) as db:
+            row = db.execute('SELECT valid_until FROM owner_access WHERE provider = ? AND '
+                             'subject = ? AND ask_sign_in = 1', tuple(owner)).fetchone()
+        return None if row is None else row[0]
+
     def key_ids(self, owner):
         """The ids of every key `owner` (provider, subject) ever had, revoked and expired
         included: a person's usage is the usage of all of them."""
@@ -377,8 +391,8 @@ class KeyStore:
                               (prefix,)).fetchall()
         found = None
         for row in rows:     # no early exit: the work does not depend on which row matched
-            if hmac.compare_digest(row[11], digest) and found is None:
-                found = _record(row[:11])
+            if hmac.compare_digest(row[12], digest) and found is None:
+                found = _record(row[:12])
         return found
 
 
@@ -391,6 +405,7 @@ class Principal:
     role: str
     allowed_models: tuple | None
     source: str      # 'store', 'file' or 'open'
+    sign_in_by: int | None = None       # the key stops then unless its owner signs in again
 
     def allows_model(self, model):
         if self.allowed_models is None:
@@ -441,7 +456,7 @@ class Authenticator:
             record = self.store.lookup(authorization[len('Bearer '):])
             if record is not None:
                 return Principal(record.id, record.name, record.role, record.allowed_models,
-                                 'store')
+                                 'store', record.sign_in_by)
         if self.file_keys and keyauth.key_matches(authorization, self.file_keys):
             return _FILE
         return None

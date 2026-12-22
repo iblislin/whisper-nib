@@ -192,8 +192,11 @@ re-checked provider), copied cookies included.
 
 An owner with usable keys and no sign-in since `recheck` was switched on has no refresh token. They
 get 14 days from the first start; the keys page asks them to sign in again and names the date; after
-it their keys are suspended (not revoked), and signing in resumes them. The desktop app does not show
-this message: tell people by other means when you switch it on. A key an administrator issued with
+it their keys are suspended (not revoked), and signing in resumes them. The gateway also puts the
+time in the `X-WhisperNib-Sign-In-By` header of every transcription (`docs/api/openapi.yaml`), and the
+desktop app shows a tray notice once a day, in the words of its expiry reminder. An older app ignores
+the header: tell people by other means too when you switch it on. The header (and the page's notice)
+is there only while a new sign-in would help, so not for group overage or a provider that is down. A key an administrator issued with
 `keyctl` for `<provider>:<subject>` counts as that person's; use an owner outside the provider list
 (for example `service:backup`) for keys that belong to no person.
 

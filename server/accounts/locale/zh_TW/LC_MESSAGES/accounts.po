@@ -234,6 +234,13 @@ msgstr "擁有者"
 msgid "Period"
 msgstr "期間"
 
+#: accounts/templates/sign_in_again.html
+msgid ""
+"Please sign in again before $deadline (UTC). This server checks regularly that you may still use "
+"it, and it needs a new sign-in for that. After that time your keys stop working until you sign "
+"in."
+msgstr "請在 $deadline（UTC）之前重新登入。這台伺服器會定期確認你仍可使用，需要你重新登入才能繼續確認。過了這個時間，你的金鑰會暫停，重新登入後就能恢復使用。"
+
 #: accounts/app.py
 msgid "Please wait a minute and try again."
 msgstr "請等一分鐘再試。"
@@ -284,6 +291,10 @@ msgstr "顯示前 {shown} 名使用者，共 {total} 名。"
 #: accounts/app.py
 msgid "Sign in"
 msgstr "登入"
+
+#: accounts/templates/sign_in_again.html
+msgid "Sign in again"
+msgstr "重新登入"
 
 #: accounts/templates/app_sign_in.html
 msgid "Sign in to connect the WhisperNib app"
@@ -450,6 +461,10 @@ msgstr "已撤銷"
 #: accounts/templates/usage_admin.html
 msgid "succeeded"
 msgstr "成功"
+
+#: accounts/app.py
+msgid "suspended"
+msgstr "已暫停"
 
 #: accounts/app.py
 msgid "unknown device"

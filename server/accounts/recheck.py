@@ -61,7 +61,8 @@ BACKOFF_MAX_S = 900             # ... up to this
 SESSION_SLACK_S = 120           # a consent just before a session ends is redeemed within 60 s
 
 # Why an owner's last check did not confirm them; `None`: it did. Those in SIGN_IN_HELPS go away
-# when the person signs in again, and the web page asks them to.
+# when the person signs in again (`owner_access.ask_sign_in`): the keys page asks them to, and the
+# gateway tells their app in the `X-WhisperNib-Sign-In-By` header of a transcription.
 SIGN_IN_HELPS = ('first_sign_in', 'no_token', 'token_outdated', 'token_unreadable', 'interaction',
                  'no_id_token', 'invalid_token')
 
@@ -180,7 +181,7 @@ class Rechecks:
                 'suspended = 0',
                 owner + (sealed, now, self._next_check(now), int(session_until),
                          None if sealed else 'no_token'))
-            generation = self._confirm(db, owner, now + self._grace)
+            generation = self._confirm(db, owner, now + self._grace, ask=sealed is None)
         self._store.forget_cached()
         return generation
 
@@ -199,15 +200,6 @@ class Rechecks:
         if self.covers(owner[0]):
             self._end(owner, 'gate_lost')
             self.flush_events()
-
-    def must_sign_in_by(self, owner):
-        """The time this owner's access ends unless they sign in again, or None when nothing is
-        asked of them."""
-        with closing(self._connect()) as db:
-            row = db.execute('SELECT r.reason, a.valid_until FROM owner_rechecks r '
-                             'JOIN owner_access a USING (provider, subject) WHERE' + _OWNER,
-                             owner).fetchone()
-        return row[1] if row is not None and row[0] in SIGN_IN_HELPS else None
 
     # ---- the worker ------------------------------------------------------------------------
 
@@ -342,9 +334,14 @@ class Rechecks:
 
     def _defer(self, claim, reason, in_flight=False):
         """No verdict about this owner: ask again after an interval, the confirmation runs on."""
-        self._update(claim, 'next_check = ?, reason = ?, in_flight = ?, lease = NULL, '
-                            'lease_until = 0',
-                     (self._next_check(self._now()), reason, int(in_flight)))
+        with closing(self._connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            if self._holds(db, claim):
+                db.execute('UPDATE owner_rechecks SET next_check = ?, reason = ?, in_flight = ?, '
+                           'lease = NULL, lease_until = 0 WHERE' + _OWNER,
+                           (self._next_check(self._now()), reason, int(in_flight)) + claim.owner)
+                db.execute('UPDATE owner_access SET ask_sign_in = ? WHERE' + _OWNER,
+                           (int(reason in SIGN_IN_HELPS),) + claim.owner)
 
     def _provider_failed(self, claim, in_flight):
         """No verdict about anybody: leave the provider alone for a while. The owner goes to the
@@ -365,7 +362,7 @@ class Rechecks:
                 db.execute('UPDATE owner_rechecks SET token = NULL, in_flight = 0, reason = ?, '
                            'lease = NULL, lease_until = 0 WHERE' + _OWNER,
                            (reason,) + claim.owner)
-                self._confirm(db, claim.owner, now)
+                self._confirm(db, claim.owner, now, ask=True)
         self._store.forget_cached()
 
     def _end(self, owner, reason, claim=None):
@@ -393,12 +390,13 @@ class Rechecks:
         log.info('access ended provider=%s reason=%s keys=%d', owner[0], reason, len(held))
 
     @staticmethod
-    def _confirm(db, owner, valid_until):
-        """Set the time the owner's access is good for; their generation is returned."""
-        db.execute('INSERT INTO owner_access (provider, subject, valid_until) VALUES (?, ?, ?) '
-                   'ON CONFLICT (provider, subject) DO UPDATE SET '
-                   'valid_until = excluded.valid_until',
-                   owner + (None if valid_until is None else int(valid_until),))
+    def _confirm(db, owner, valid_until, ask=False):
+        """Set the time the owner's access is good for, and whether they are asked to sign in
+        before it; their generation is returned."""
+        db.execute('INSERT INTO owner_access (provider, subject, valid_until, ask_sign_in) '
+                   'VALUES (?, ?, ?, ?) ON CONFLICT (provider, subject) DO UPDATE SET '
+                   'valid_until = excluded.valid_until, ask_sign_in = excluded.ask_sign_in',
+                   owner + (None if valid_until is None else int(valid_until), int(ask)))
         return db.execute('SELECT generation FROM owner_access WHERE' + _OWNER,
                           owner).fetchone()[0]
 
@@ -427,8 +425,8 @@ class Rechecks:
             db.execute('BEGIN IMMEDIATE')
             # providers that are no longer re-checked: no tokens, and no time limit
             db.execute('DELETE FROM owner_rechecks WHERE provider NOT IN (%s)' % marks, on)
-            db.execute('UPDATE owner_access SET valid_until = NULL WHERE valid_until IS NOT NULL '
-                       'AND provider NOT IN (%s)' % marks, on)
+            db.execute('UPDATE owner_access SET valid_until = NULL, ask_sign_in = 0 WHERE '
+                       'valid_until IS NOT NULL AND provider NOT IN (%s)' % marks, on)
             # owners with keys and no sign-in since the re-check was switched on
             for owner in db.execute(
                     'SELECT DISTINCT owner_provider, owner_subject FROM keys WHERE revoked IS '
@@ -439,7 +437,7 @@ class Rechecks:
                 db.execute('INSERT INTO owner_rechecks (provider, subject, token_stored, '
                            'next_check, session_until, reason) VALUES (?, ?, ?, 0, 0, '
                            "'first_sign_in')", owner + (now,))
-                self._confirm(db, owner, now + self._first)
+                self._confirm(db, owner, now + self._first, ask=True)
             for owner in db.execute('SELECT provider, subject FROM owner_rechecks WHERE '
                                     'session_until <= ?', (now - SESSION_SLACK_S,)).fetchall():
                 self._retire(db, owner)
@@ -448,7 +446,8 @@ class Rechecks:
         """Forget the token of an owner with no key and no session: it guards nothing."""
         if db.execute('SELECT 1 ' + _LIVE_KEYS, owner + (self._now(),)).fetchone() is None:
             db.execute('DELETE FROM owner_rechecks WHERE' + _OWNER, owner)
-            db.execute('UPDATE owner_access SET valid_until = NULL WHERE' + _OWNER, owner)
+            db.execute('UPDATE owner_access SET valid_until = NULL, ask_sign_in = 0 WHERE'
+                       + _OWNER, owner)
 
     def _note_suspended(self):
         """Write down, once, whose confirmation has run out. (It ran out by itself.)"""

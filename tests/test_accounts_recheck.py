@@ -38,7 +38,9 @@ MISSING = base.MISSING
 if not MISSING:
     from accounts import app as accounts_app
     from accounts import app_codes, config, oidc, recheck, tokenbox
-    from gateway import keyctl, keys
+    from gateway import app as gateway_app
+    from gateway import backends, keyctl, keys
+    from gateway import config as gateway_config
     from tests import accounts_fake_idp as fake
 
 MINUTE, HOUR, DAY = 60, 3600, 86400
@@ -686,10 +688,10 @@ class LifecycleTest(RecheckCase):
             limit = db.execute("SELECT valid_until FROM owner_access WHERE subject = 'alice'"
                                ).fetchone()[0]
         self.assertEqual(limit, int(self.clock() + FIRST))
-        self.assertEqual(self.rechecks.must_sign_in_by(ALICE), limit)
-        self.restart()                                  # the deadline does not move
+        self.assertEqual(self.store.sign_in_by(ALICE), limit)
+        self.restart()                                 # the deadline does not move
         self.tick_after(FIRST - 1)
-        self.assertEqual(self.rechecks.must_sign_in_by(ALICE), limit)
+        self.assertEqual(self.store.sign_in_by(ALICE), limit)
         self.assertTrue(self.works_fresh(key))
         self.tick_after(1)
         self.assertFalse(self.works_fresh(key))
@@ -711,6 +713,48 @@ class LifecycleTest(RecheckCase):
         self.restart()
         self.client.cookies.set(base.COOKIE, cookie, domain='accounts.example.test', path='/')
         self.assertIn('Please sign in again before', self.client.get('/keys').text)
+
+    def test_the_notice_and_a_suspended_key_in_zh_tw(self):
+        zh = {'accept-language': 'zh-TW'}
+        self.corp.scopes_supported = ['openid']                 # no refresh token: the notice
+        self.sign_in('corp')
+        self.new_key()
+        page = self.client.get('/keys', headers=zh).text
+        self.assertIn('請在 2027-01-18 12:00（UTC）之前重新登入。', page)
+        self.assertIn('>重新登入</a>', page)
+        admins_mod = base.admins_mod.Admins(self.db)
+        admins_mod.grant('entra', 'root')
+        self.later(GRACE)
+        admin = self.sign_in('entra', 'root', client=self.browser())
+        self.assertIn('已暫停', admin.get('/admin', headers=zh).text)
+
+    def test_the_gateway_tells_the_app_that_a_sign_in_is_wanted(self):
+        self.sign_in('corp')
+        key = self.new_key()
+        app = gateway_app.create_app(gateway_config.Settings(
+            _env_file=None, backend='fake', key_db=self.db,
+            key_file=os.path.join(self.tmp, 'absent')), backends.FakeBackend(), clock=self.clock)
+        client = base.TestClient(app)
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+
+        def header():
+            self.later(keys.CACHE_TTL_S)                        # past the gateway's key cache
+            reply = client.post('/v1/audio/transcriptions', files={'file': ('a.wav', b'RIFF')},
+                                headers={'Authorization': 'Bearer ' + key})
+            self.assertEqual(reply.status_code, 200, reply.text)
+            return reply.headers.get('x-whispernib-sign-in-by')
+        self.assertIsNone(header())                             # everything is well: no header
+        self.corp.refuses['alice'] = 'interaction_required'
+        self.tick_after(INTERVAL)
+        self.assertEqual(header(), '2027-01-18T12:00:00Z')
+        del self.corp.refuses['alice']
+        self.corp.people['alice'] = {'sub': 'alice', 'tid': base.TENANT, 'hasgroups': True}
+        self.tick_after(INTERVAL)
+        self.assertIsNone(header())                             # a sign-in would not help here
+        del self.corp.people['alice']
+        self.sign_in('corp')
+        self.assertIsNone(header())
 
     def test_a_provider_that_gives_no_refresh_token(self):
         self.corp.scopes_supported = ['openid']

@@ -124,6 +124,19 @@ accounts:
   trustedProxies: ""
   # The file name of a private CA inside config.existingSecret.
   caFile: ""
+  # Ask the provider again every hour whether each person may still have access, and end the access
+  # of who left the group (README, "Ending access when somebody leaves the group"). It works for
+  # the providers with `recheck: true` in providers.yaml; both switches are needed.
+  recheck:
+    enabled: false
+    # Required with recheck.enabled: an existing Secret with the key that encrypts the stored
+    # refresh tokens.
+    tokenKeySecret:
+      existingSecret: ""
+      key: accounts-token-keys
+    intervalMinutes: 60
+    graceHours: 72
+    firstSignInDays: 14
   port: 8002
   resources:
     requests: {cpu: 50m, memory: 128Mi}

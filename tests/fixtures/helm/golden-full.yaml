@@ -655,6 +655,16 @@ spec:
               value: "180"
             - name: WHISPERNIB_ACCOUNTS_TRUSTED_PROXIES
               value: ""
+            # Empty with accounts.recheck.enabled=false: a provider with `recheck: true` is then
+            # refused at start.
+            - name: WHISPERNIB_ACCOUNTS_TOKEN_KEY_FILE
+              value: /run/secrets/accounts-recheck/token_keys
+            - name: WHISPERNIB_ACCOUNTS_RECHECK_INTERVAL_MINUTES
+              value: "30"
+            - name: WHISPERNIB_ACCOUNTS_RECHECK_GRACE_HOURS
+              value: "72"
+            - name: WHISPERNIB_ACCOUNTS_RECHECK_FIRST_SIGN_IN_DAYS
+              value: "14"
             - name: SSL_CERT_FILE
               value: "/etc/whispernib/accounts/ca.pem"
           # These make the pod's status say when sign-in is down. They do not stop the gateway's
@@ -688,6 +698,9 @@ spec:
             - name: accounts-session
               mountPath: /run/secrets/accounts
               readOnly: true
+            - name: accounts-token-keys
+              mountPath: /run/secrets/accounts-recheck
+              readOnly: true
             - name: tmp
               mountPath: /tmp
           resources:
@@ -720,6 +733,14 @@ spec:
             items:
               - key: "accounts-session-secret"
                 path: accounts_session_secret
+        - name: accounts-token-keys
+          secret:
+            secretName: "whisper-accounts-token-keys"
+            optional: true
+            defaultMode: 0440
+            items:
+              - key: "accounts-token-keys"
+                path: token_keys
         - name: tmp
           emptyDir: {}
 ---

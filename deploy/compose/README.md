@@ -297,8 +297,9 @@ test first.
 3. In `secrets/accounts/providers.yaml`, add `recheck: true` to the provider (beside `gate`).
 4. `docker compose $FILES up -d --force-recreate accounts`.
 5. **Tell the people who already have keys to sign in once within 14 days**
-   (`ACCOUNTS_RECHECK_FIRST_SIGN_IN_DAYS`). The keys page says so; the app does not. After that their
-   keys are suspended until they sign in.
+   (`ACCOUNTS_RECHECK_FIRST_SIGN_IN_DAYS`). The keys page says so, and the server tells their app with
+   every transcription, which shows a notice once a day. **An app older than this server shows nothing**,
+   so tell people yourself too. After that time their keys are suspended until they sign in.
 
 What to know:
 

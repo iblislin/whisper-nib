@@ -152,6 +152,9 @@ class ChartFilesTests(unittest.TestCase):
             'ACCOUNTS_SESSION_HOURS': accounts['sessionHours'],
             'ACCOUNTS_MAX_KEYS_PER_USER': accounts['maxKeysPerUser'],
             'ACCOUNTS_APP_KEY_DAYS': accounts['appKeyDays'],
+            'ACCOUNTS_RECHECK_INTERVAL_MINUTES': accounts['recheck']['intervalMinutes'],
+            'ACCOUNTS_RECHECK_GRACE_HOURS': accounts['recheck']['graceHours'],
+            'ACCOUNTS_RECHECK_FIRST_SIGN_IN_DAYS': accounts['recheck']['firstSignInDays'],
             'OTEL_METRIC_EXPORT_INTERVAL': values['telemetry']['metricExportIntervalMillis'],
         }
         for name, value in pairs.items():
@@ -177,6 +180,8 @@ class ChartFilesTests(unittest.TestCase):
             'accounts.config.existingSecret', 'accounts.sessionSecret',
             'accounts.sessionSecret.existingSecret', 'accounts.sessionSecret.key',
             'accounts.maxKeysPerUser', 'accounts.maxKeyDays', 'accounts.appKeyDays',
+            'accounts.recheck.tokenKeySecret', 'accounts.recheck.tokenKeySecret.existingSecret',
+            'accounts.recheck.tokenKeySecret.key',
             'ingress.tlsSecretName', 'telemetry.existingConfigSecret']))
 
     def test_every_schema_object_refuses_unknown_keys(self):
@@ -324,7 +329,7 @@ class RenderedSecurityTests(unittest.TestCase):
                          golden('default')[('Service', 'whisper-server-gateway')]['spec'])
         volumes = {v['name']: v for v in objects[('Deployment', 'whisper-server-gateway')]
                    ['spec']['template']['spec']['volumes']}
-        for name in ('accounts-config', 'accounts-session'):
+        for name in ('accounts-config', 'accounts-session', 'accounts-token-keys'):
             self.assertIs(volumes[name]['secret']['optional'], True, name)
         self.assertNotIn('optional', volumes['backend-key']['secret'])
 
@@ -446,6 +451,8 @@ class HelmTests(unittest.TestCase):
                  ['accounts.config.existingSecret=']),
                 ('accounts.sessionSecret.existingSecret is required', 'full',
                  ['accounts.sessionSecret.existingSecret=']),
+                ('accounts.recheck.tokenKeySecret.existingSecret is required', 'full',
+                 ['accounts.recheck.tokenKeySecret.existingSecret=']),
                 ('ingress.host is required', 'full', ['ingress.host=']),
                 ('ingress.tlsSecretName is required', 'full', ['ingress.tlsSecretName=']),
                 ('telemetry.exportEndpoint is required', 'full', ['telemetry.exportEndpoint=']),
@@ -463,6 +470,35 @@ class HelmTests(unittest.TestCase):
                 ('vulkan.modelsClaim is required', 'vulkan', ['vulkan.modelsClaim='])):
             with self.subTest(refusal=message, settings=settings):
                 self.assert_refused(message, values, *settings)
+
+    def test_the_recheck_is_off_by_default_and_then_mounts_and_names_no_key(self):
+        # #29. On: the golden of `full`. The Secret is read by the account service alone.
+        def parts(*settings):
+            result = render('full', *settings)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            pod = next(d for d in yaml.safe_load_all(result.stdout) if d
+                       and d['kind'] == 'Deployment' and d['metadata']['name'].endswith('-gateway')
+                       )['spec']['template']['spec']
+            mounts = {c['name']: {m['name']: m['mountPath'] for m in c['volumeMounts']}
+                      for c in pod['containers']}
+            accounts = next(c for c in pod['containers'] if c['name'] == 'accounts')
+            return {v['name']: v for v in pod['volumes']}, mounts, env(accounts)
+
+        volumes, mounts, given = parts()
+        self.assertEqual(volumes['accounts-token-keys']['secret']['secretName'],
+                         'whisper-accounts-token-keys')
+        self.assertEqual([c for c in mounts if 'accounts-token-keys' in mounts[c]], ['accounts'])
+        folder = mounts['accounts']['accounts-token-keys']
+        path = volumes['accounts-token-keys']['secret']['items'][0]['path']
+        self.assertEqual(given['WHISPERNIB_ACCOUNTS_TOKEN_KEY_FILE'], f'{folder}/{path}')
+        self.assertEqual(given['WHISPERNIB_ACCOUNTS_RECHECK_INTERVAL_MINUTES'], '30')
+
+        values = yaml.safe_load(read(os.path.join(CHART, 'values.yaml')))
+        self.assertIs(values['accounts']['recheck']['enabled'], False)
+        volumes, mounts, given = parts('--set', 'accounts.recheck.enabled=false')
+        self.assertNotIn('accounts-token-keys', volumes)
+        self.assertNotIn('accounts-token-keys', mounts['accounts'])
+        self.assertEqual(given['WHISPERNIB_ACCOUNTS_TOKEN_KEY_FILE'], '')
 
     def test_a_plaintext_endpoint_can_be_allowed_on_purpose_and_loopback_needs_nothing(self):
         for settings in (['telemetry.exportEndpoint=http://otel.example.org:4318',

@@ -976,7 +976,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
             rows.append(render('key_row.html',name=record.name, prefix=record.display_prefix,
                                created=_when(record.created), expires=_when(record.expires),
                                status=_status_label(record.status(now)), action=action))
-        deadline = rechecks.must_sign_in_by(user)
+        deadline = store.sign_in_by(user)
         if deadline is not None:
             notice = Raw(render('sign_in_again.html', provider=user[0],
                                 deadline=_when(deadline)) + notice)

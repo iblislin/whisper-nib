@@ -148,6 +148,31 @@ accounts:
 name your ingress controller (a host name that resolves to its pods) if the per-client rate limit
 should count clients and not the controller.
 
+### Ending access when somebody leaves the group (optional)
+
+Off by default. What it does, whom to tell, and what to know about the 72 hours is in the
+[Compose README](../compose/README.md#ending-access-when-somebody-leaves-the-group-optional); it has
+**not been tried against a real provider yet**. Add `recheck: true` to the provider in
+`providers.yaml`, replace the config Secret, and make the key:
+
+```bash
+( umask 077; openssl rand -base64 32 > token-keys )
+kubectl -n whisper create secret generic whisper-accounts-token-keys \
+    --from-file=accounts-token-keys=token-keys && shred -u token-keys
+```
+
+```yaml
+accounts:
+  recheck:
+    enabled: true
+    tokenKeySecret: {existingSecret: whisper-accounts-token-keys}
+```
+
+The pod then needs HTTPS to the provider all the time, not only while somebody signs in: allow it if
+your cluster restricts egress. Do not keep a copy of this Secret beside a backup of the key store.
+To switch it off, take `recheck: true` out of `providers.yaml` first and let the account service start
+once (that lifts the time limits), then set `enabled: false`.
+
 ### Is sign-in down?
 
 Transcription keeps working when the account service does not, so look for it:
