@@ -413,9 +413,20 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - Closing a window never quits the app; only the tray **Exit** does
   (`app.setQuitOnLastWindowClosed(False)`).
 - Regular windows (settings, dialogs) use the **native frame**: movable, resizable, minimisable.
-  A frameless window (status, correction popup) must offer a **drag strip** that calls
+  A frameless window (status) must offer a **drag strip** that calls
   `windowHandle().startSystemMove()`, and should remember its position, clamped to the current
   screen.
+- **The correction window (Win+Q) has the system's frame with an X, without minimise and maximise**
+  (#258, maintainer 2026-12-23; it was frameless, and users found no X). The X does what Esc does.
+  **On Windows** it can be resized at every edge, and position and size are remembered when the USER
+  changed them; Ctrl+0 or the button beside 「標註」, there only while the size is not the default,
+  goes back. **Elsewhere** its size hints stay fixed (with the dialog type they make a tiling window
+  manager float it), it opens at the pointer at the default size every time, and nothing is
+  remembered (`correction_popup.FREE_SIZE`). On every system the content follows the size it gets:
+  the key table and the timeline keep their height; a higher window gives half to the history list,
+  in whole rows, and half to the two equal text boxes. After a change to its flags, size or
+  placement run `tools/wm-test/run.sh` (awesome, i3, openbox in a container): offscreen tests have
+  no window manager. Guarded by `tests/test_correction_window.py`.
 - Size windows against `QScreen.availableGeometry()` so they fit at 125–150 % Windows scaling; put
   long content in a `QScrollArea` so the bottom buttons stay visible.
 - Keyboard: Esc closes dialogs; a dialog with unsaved changes asks before discarding, a clean one

@@ -10,7 +10,7 @@ persisting a submission); `CorrectionState` is its dictation implementation, and
 here that writes the two files below. `CorrectionState` is the one history / label / draft
 state both views render and write to (live sync: a label set in one view is in the other at
 once, an edit typed in one shows in the other, a new dictation lands in both). `CorrectionPanel` is the widget; the popup
-(ui/correction_popup.py) adds the frameless window, its position and its hotkey, and pastes
+(ui/correction_popup.py) adds the window, its position and size and its hotkey, and pastes
 what the panel submits.
 
 Two files are written, and the split matters:
@@ -80,7 +80,7 @@ BOX_EXTRA_EM = 0.7
 COMMITTED_LINES = 2
 EDIT_LINES = 3
 # The two boxes share one minimum, the mean of the two above, and their size hint is that
-# minimum: they can then be equal at every size, and the popup's fixed height still fits them (#96).
+# minimum: they can then be equal at every size, and the popup's default height still fits them (#96).
 BOX_MIN_LINES = (COMMITTED_LINES + EDIT_LINES) / 2
 
 # Colours and lengths are theme tokens (sources in ui/tokens.py, docs/ui-theme.md):
@@ -1274,7 +1274,7 @@ class CorrectionPanel(QWidget):
         self.verify_button.setToolTip(translate('correction_popup',
                                                 'Label only: no paste, the window stays open'))
         self.verify_button.setFocusPolicy(Qt.NoFocus)
-        recording = QHBoxLayout()
+        self.recording_row = recording = QHBoxLayout()      # (the popup adds a button to it)
         recording.setSpacing(theme.px(0.5, base))
         recording.addWidget(self.timeline, 1)
         recording.addWidget(self.verify_button)

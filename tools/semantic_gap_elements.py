@@ -371,9 +371,6 @@ ELEMENTS = [
             S(), 'none',
             deferred='ui/correction_panel.py builds this table by hand; the app table '
                      '(ui/widgets/table.py) would give it the header, stripes and hover'),
-    element('Popup title strip', ['_TitleStrip'], 'elements/header: ui top attached primary header',
-            STYLED, None, S(), 'none',
-            deferred='ui/correction_popup.py styles it with its own stylesheet'),
     # -- containers (no look of their own) -------------------------------------------------------
     element('Pages, windows and composites',
             ['AboutPage', 'ActivityHeatmap', 'ApiAccountPanel', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',

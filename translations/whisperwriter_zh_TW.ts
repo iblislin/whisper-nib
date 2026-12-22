@@ -1948,8 +1948,8 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>修正最近的口述</translation>
     </message>
     <message>
-        <source>Drag to move the window</source>
-        <translation>按住拖曳可以移動視窗</translation>
+        <source>Default window size (Ctrl+0)</source>
+        <translation>回到預設的視窗大小（Ctrl+0）</translation>
     </message>
     <message>
         <source>This recording&apos;s audio file was not found</source>
