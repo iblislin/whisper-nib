@@ -12,9 +12,12 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
+import io
 import re
 import unittest
 import xml.etree.ElementTree as ET
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WINDOWS = os.path.join(REPO, 'packaging', 'windows')
@@ -490,6 +493,31 @@ class Checks(unittest.TestCase):
             with self.subTest(window=window):
                 self.assertEqual(fi.closing_dialogs(timeline), set())
                 self.assertIsNotNone(fi.only_progress_problem(self.settled(timeline), text))
+
+    def test_a_page_still_being_built_is_not_answered(self):
+        # #240: on a fresh runner the last page was caught with one button that had no caption
+        # yet, and the Enter meant for an unknown dialog closed it before it was read
+        window = msi_ui.Window(1, 2, fi.MSI_DIALOG, 'WhisperNib')
+
+        def control(cls, text):
+            return msi_ui.Control(3, cls, text, True)
+
+        samples = iter([[control('Button', '')], [control('Button', 'Done'), control('Button', '')],
+                        [control('Button', 'Done')], []])
+        current = []
+
+        class Proc:
+            def poll(self):
+                current[:] = next(samples)
+                return None if current else 0
+
+        answered = []
+        with mock.patch.object(msi_ui, 'windows', lambda: [window] if current else []), \
+                mock.patch.object(msi_ui, 'controls', lambda hwnd: list(current)), \
+                mock.patch.object(msi_ui, 'screenshot'), mock.patch.object(msi_ui.time, 'sleep'), \
+                contextlib.redirect_stdout(io.StringIO()):
+            msi_ui.watch(Proc(), lambda w, buttons: answered.append(buttons), 'shots', 'x')
+        self.assertEqual(answered, [['Done']])
 
     def test_built_in_fonts(self):
         line = 'MSI (c) (88:A8) [09:06:08:914]: Font created.  Charset: Req={0}, Ret={1}, Font: Req={2}, Ret={2}'

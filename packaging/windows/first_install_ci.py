@@ -576,6 +576,14 @@ def start_program():
     return program
 
 
+def print_holders(when, program):
+    """For the log: whether the program started here still runs, and who has files of the install
+    folder open (the Restart Manager's answer, which is what msiexec asks)."""
+    holders = install_files.programs_using(install_files.files_in(ci.install_dir()))
+    state = 'none started' if program is None else f'pid {program.pid}, exit code {program.poll()}'
+    print(f'{when}: program {state}; files in use by {holders}', flush=True)
+
+
 def check_previous_by_hand(args, previous_msi, new_msi, running):
     """This build's MSI opened by hand over the previous public release (ci.py
     previous-upgrade-test): no page, our progress window, nothing on the desktop. With that
@@ -590,9 +598,13 @@ def check_previous_by_hand(args, previous_msi, new_msi, running):
     def queued():
         return install_files.queued_here(install_files.read_operations(), ci.install_dir())
     before = queued()
+    if running:
+        print_holders('before msiexec', program)
     page = PageDriver()
     code, seen = run_by_hand(new_msi, name, shots, page)
     if code != 0:
+        print_holders('after msiexec', program)
+        print(f"the program's log:\n{ci.app_log_tail()}", flush=True)
         fail(f'the update by hand from the previous release ended with {code}; said {page.said}')
     ci.product_version_of(ci.APP_VARIANT, ci.numeric_version(args.version))
     text = PROGRESS_UPDATING.format(version=ci.numeric_version(args.version))
