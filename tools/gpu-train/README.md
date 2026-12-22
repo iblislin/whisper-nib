@@ -23,6 +23,10 @@ repository.
 | `build_train_mix_r7.py`, `verify_nonspeech_r7.py` | the r7 mixes from r6's (minus the NTUML rows that share a text with NTUML300; r7 adds non-speech rows) and the gate on their empty rows |
 | `pipeline_r7.sh`, `launch_r7.sh` | r7 (#177): the mixes and their gates, arm r7-noaug (r6's recipe), arm r7 (+ noise) and r7.1 (r7 with the licence-clean pool), smoke runs; GPU 1 only |
 | `test_noise_mix.py`, `test_build_train_mix_r7.py` | CPU tests of the above (the trainer wiring is in `test_train_main_cpu.py`) |
+| `short_window.py` | `--short-window-share`: a share of the micro-batches is computed on encoder windows cut to each clip's length plus a margin instead of 30 s (#145). Imported by `train_lora_r32.py`; see "Short encoder windows" |
+| `short_window_eval.py` | decodes evaluation sets with the encoder window really cut (`audio_ctx`) at several margins and floors, times the encoder, and counts the non-speech clips with output |
+| `pipeline_r8.sh`, `launch_r8.sh` | the short-window runs (#145) on r7.1's data and recipe: `probe` and `control` from r7.1's weights, `full` from the base model; GPU 1 only, under the shared `gpu1.lock` |
+| `test_short_window.py` | CPU tests of the above: a clip in a mixed batch gets the states and logits it gets when it is cut alone (the trainer wiring is in `test_train_main_cpu.py`) |
 | `merge_adapter.py` | the merge step of `merge_and_convert.sh`: LoRA into the base model, saved as plain Hugging Face weights, never with a CTC head; `--best-dev` merges the best-dev adapter |
 | `test_resumable_train.py`, `test_train_main_cpu.py` | CPU tests of the above, including the "resumed run equals uninterrupted run" proof (see "Checks") |
 | `test_ctc_aux.py`, `test_ctc_export.py` | CPU tests of the CTC loss (against stock `ctc_loss` and brute-force path enumeration), the gradients, and the export |
@@ -293,6 +297,22 @@ bash train/r71/launch_r7.sh r71          # run r7.1: r7 exactly, with that pool 
 r7.1 runs from a copy of this directory (`train/r71`), so r7's own copy is never touched; the pipeline
 takes its helper scripts from the directory it was started from.
 
+## Short encoder windows (#145)
+
+`--short-window-share P` computes a share P of the micro-batches on short encoder windows (default 0 = off:
+the run and its fingerprint are what they were). In a short micro-batch every clip has its own window, its
+length plus a drawn margin (U(0, 5) s for 3 clips in 4, up to the full 30 s for the 4th), and gets exactly
+the encoder states it gets when the input is cut to that window (`audio_ctx` in whisper.cpp). The position
+table is not changed: a window uses its first rows. The CTC term keeps the weight it has on 30 s. With
+`--dev-manifest` the dev loss is also computed on short windows (`dev_ce_short`: clip + 2 s, at least 5 s) and
+`--keep-best-dev` compares the mean of both. Not together with `--distill-weight`. Results:
+`docs/research/short-window-training.md`.
+
+```
+bash r8-shortwin/repo/tools/gpu-train/launch_r8.sh probe --smoke 4   # below $GPU_TRAIN_DIR
+bash r8-shortwin/repo/tools/gpu-train/launch_r8.sh probe             # detached; the same command resumes it
+```
+
 ## Checks
 
 ```
@@ -316,6 +336,7 @@ cd tools/gpu-train
 /tmp/resume-venv/bin/python -m unittest -v test_best_dev test_spec_augment test_merge_best_dev   # seconds
 /tmp/resume-venv/bin/python -m unittest -v test_distill test_build_train_mix_r6                  # seconds
 /tmp/resume-venv/bin/python -m unittest -v test_noise_mix test_build_train_mix_r7                # seconds
+/tmp/resume-venv/bin/python -m unittest -v test_short_window                                     # seconds
 RESUME_SMOKE_PROCESSOR=/path/to/dir-with-large-v3-tokenizer \
   /tmp/resume-venv/bin/python -m unittest -v test_train_main_cpu         # some minutes; "skipped" = no tokenizer found
 ```
