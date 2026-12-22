@@ -1136,6 +1136,31 @@ def _candidate_pool():
     return _CANDIDATE_POOL[0]
 
 
+# A FLAC bigger than this is decoded on a worker thread (#247). About 20 s of speech: a shorter one
+# takes some 10 ms here, a take of five minutes 140 ms, and a slow computer several times that. A WAV
+# of any length is only copied.
+LONG_CLIP_BYTES = 1_000_000
+# How long a deletion waits for a decode in progress: Windows does not delete an open file.
+CLIP_READ_WAIT_S = 2.0
+_CLIP_POOL = []
+
+
+def _clip_pool():
+    """One worker thread for the long clips of every panel."""
+    if not _CLIP_POOL:
+        from concurrent.futures import ThreadPoolExecutor
+        _CLIP_POOL.append(ThreadPoolExecutor(1, thread_name_prefix='clips'))
+    return _CLIP_POOL[0]
+
+
+def is_long_clip(path):
+    """Whether decoding `path` would be felt on the GUI thread. Only the size is looked at."""
+    try:
+        return path.lower().endswith('.flac') and os.path.getsize(path) > LONG_CLIP_BYTES
+    except OSError:
+        return False        # the player will say what is wrong with it
+
+
 class CorrectionPanel(QWidget):
     """The correction view: history list, what was recognised, the text box (a draft is
     kept per row), the recording's waveform and the key table.
@@ -1173,6 +1198,12 @@ class CorrectionPanel(QWidget):
         self._empty = False
         self._shown_wav = None      # the key of the row whose text the box holds
         self._audio_token = 0       # which load_audio request may still answer (see _load_audio)
+        # #247: a long clip is decoded by a worker (_read_long_clip). `_clip_wanted` holds the token
+        # of the newest one, so that the worker leaves out the rows the user has already left.
+        self._clip_wanted = [0]
+        self._clip_reading = None
+        self._clip_relay = WorkerRelay()
+        self._clip_relay.ready.connect(self._clip_ready)
         self._loading = False       # the box is being filled by code, not typed in
         self._stale = False         # the state changed while this view was hidden
         # The list's rows: session_layout(); a continuous session adds a header row, so a list
@@ -1562,7 +1593,7 @@ class CorrectionPanel(QWidget):
         Only the latest request may answer: a source can call back after the user has moved to
         another row (or back to this one), and that answer is dropped."""
         self._audio_token += 1
-        token = self._audio_token
+        token = self._clip_wanted[0] = self._audio_token
         self.state.load_audio(
             self.state.entries[row][0],
             lambda key, data, message: self._audio_ready(token, key, data, message))
@@ -1573,8 +1604,16 @@ class CorrectionPanel(QWidget):
             return
         if data is None:
             self.player.clearSource()
+        elif isinstance(data, str) and is_long_clip(data):
+            # until it is decoded there is nothing to play: never the row before
+            self.player.clearSource()
+            self.timeline.setPeaks([])
+            self.timeline.setMessage('')
+            self._clip_reading = _clip_pool().submit(
+                CorrectionPanel._read_long_clip, data, token, self._clip_wanted, self._clip_relay)
+            return
         elif isinstance(data, str):
-            message = '' if self.player.setSource(data) else tr(UNREADABLE_AUDIO)
+            message ='' if self.player.setSource(data) else tr(UNREADABLE_AUDIO)
         else:
             samples, rate = data if isinstance(data, audio_clip.Original) else (None, PCM_RATE)
             self.player.setPcm(bytes(data) if samples is None else samples.tobytes(), rate,
@@ -1582,6 +1621,31 @@ class CorrectionPanel(QWidget):
             message = message or ''
         self.timeline.setPeaks(waveform_peaks(self.player.samples()))
         self.timeline.setMessage(message)
+
+    @staticmethod
+    def _read_long_clip(path, token, wanted, relay):
+        """Worker thread: it holds no widget (pyside-pitfalls.md rule 3). Everything that grows with
+        the clip's length is done here."""
+        if wanted[0] != token:
+            return              # the user has moved on while this one waited its turn
+        try:
+            samples, rate = audio_clip.read_original(path)
+            clip = samples.tobytes(), rate, samples.shape[1], waveform_peaks(samples[:, 0])
+        except Exception as error:      # unreadable, or a bug: the row says so, the thread lives on
+            print(f'correction popup: {error}')
+            clip = None
+        relay.deliver((token, path, clip))
+
+    def _clip_ready(self, answer):
+        token, path, clip = answer
+        if token != self._audio_token or self._shown_wav is None:
+            return              # the newest row wins, and a deleted one shows nothing
+        if clip is None:
+            self.timeline.setMessage(tr(UNREADABLE_AUDIO))
+            return
+        pcm, rate, channels, peaks = clip
+        self.player.setPcm(pcm, rate, channels, label=path)
+        self.timeline.setPeaks(peaks)
 
     def _on_player_error(self, error):
         print(f'correction popup: {error}')
@@ -1773,6 +1837,10 @@ class CorrectionPanel(QWidget):
         if self._shown_wav == key:
             self.player.clearSource()
             self._shown_wav = None
+            self._clip_wanted[0] = 0
+            if self._clip_reading is not None:      # #247: the worker may have the file open
+                from concurrent.futures import wait
+                wait([self._clip_reading], CLIP_READ_WAIT_S)
 
     def selected_keys(self):
         """The keys of the selected rows, in list order (headers are never selected). One key
