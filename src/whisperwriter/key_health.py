@@ -11,7 +11,7 @@ about the key. Only when it answers does the app make one authenticated `GET <ba
 when that is a 401 as well is the key marked invalid (app_sign_in.mark_invalid, persisted) and the
 tray told, once per invalidation. The key of the environment variable `OPENAI_API_KEY` is not the
 store's to mark, and the OpenAI API is not ours to judge. Nothing here opens the browser: signing in
-again is the user's click on 「登入…」 in Settings > API. At most one check runs per server at a
+again is the user's click on 「登入」 in Settings > API. At most one check runs per server at a
 time, and one per RECHECK_INTERVAL_S.
 
 **An app key's end** (decision 7: `APP_KEY_DAYS`, 180 days by default): within EXPIRY_WARNING_DAYS

@@ -9,7 +9,7 @@ restart on the CPU after the server dies on a GPU; that Intel + q8_0 raises no
 notification; and whisper-server.log (rotation, and no dictation text in it).
 
 Run:  QT_QPA_PLATFORM=offscreen \
-          ~/venv/whisper-writer/bin/python -m unittest tests.test_whispercpp_intel
+          ~/venv/whisper-nib-314/bin/python -m unittest tests.test_whispercpp_intel
 
 The lifecycle tests reuse tests/fake_whisper_server.py (see FakeServerCase), so no
 whisper.cpp, model or GPU is needed.

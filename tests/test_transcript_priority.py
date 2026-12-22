@@ -7,7 +7,7 @@ Fakes only: the exact flags and calls are asserted, no test depends on a real sc
 priority. The thread's call is checked in test_transcript_queue, the job's pass-through in
 test_transcript_job, the child's preexec in test_pdeathsig.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcript_priority -v
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcript_priority -v
 """
 import os
 import sys

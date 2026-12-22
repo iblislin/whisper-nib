@@ -11,7 +11,7 @@ grows with the app font, it holds zh-TW text, and its margins are header.css's.
 fomantic-qt's em size is process-wide and frozen by the first widget, so the font test runs in
 interpreters of its own (as tests/test_fomantic_theme.py does).
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_header
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_widgets_header
 """
 import os
 import sys

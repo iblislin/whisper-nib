@@ -4,7 +4,7 @@
 rc.5 item 17: the zh-TW word for the hotwords setting is 「自訂詞彙（hotwords）」 everywhere the
 user reads it (the translation catalogue and the docs), not the earlier 「熱詞」.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_rc5_wording
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_rc5_wording
 """
 import os
 import sys

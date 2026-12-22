@@ -4,7 +4,7 @@
 The Semantic UI theme (src/whisperwriter/ui/theme.py): it applies app-wide, the settings window and the
 correction popup share one base font size, and the bigger font still fits a small screen.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_theme
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_theme
 """
 import os
 import sys

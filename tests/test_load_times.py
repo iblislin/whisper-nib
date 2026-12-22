@@ -4,7 +4,7 @@
 load_times: how long the engine took to load, per model path (rc.5 item 23: the overlay's
 「上次約 N 秒」). A small JSON in the app's data dir, never in config.yaml.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_load_times
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_load_times
 """
 import os
 import sys

@@ -4,7 +4,7 @@
 Draw the images the Qt stylesheet in src/whisperwriter/ui/theme.py needs (the checkbox tick), as
 PNG files in assets/.
 
-    QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tools/make_theme_icons.py
+    QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tools/make_theme_icons.py
 
 Why PNG drawn here rather than SVG or a data: URI (measured 2026-12-05, PySide6 6.12.1):
 - a Qt stylesheet `image: url("data:...")` loads nothing -- the indicator stayed blank;

@@ -8,7 +8,7 @@
   BEFORE the recording mode, which then sits next to the silence / minimum durations it governs;
 - #35 `ui(row=...)`: consecutive fields of one tab with the same row name share one row.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_settings_recording_tab
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_settings_recording_tab
 """
 import os
 import sys

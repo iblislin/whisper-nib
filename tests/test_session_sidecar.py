@@ -8,7 +8,7 @@ One line per saved segment of a continuous session, `wav \\t session id \\t segm
 byte-for-byte what it was. A WAV that is not in the sidecar (a single take, an older recording)
 is a single take to every reader.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_session_sidecar
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_session_sidecar
 """
 import os
 import sys

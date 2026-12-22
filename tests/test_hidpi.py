@@ -9,7 +9,7 @@ The scan fails on `setFixedSize(120, ...)`, `setFixedHeight(96)`, `setFixedWidth
 `resize(640, ...)` anywhere under src/. Files that another track rewrites in this release
 are on ALLOWED, each with the wave that fixes it -- an entry is removed when that wave lands.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_hidpi
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_hidpi
 """
 import os
 import sys

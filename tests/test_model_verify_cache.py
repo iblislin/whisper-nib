@@ -17,7 +17,7 @@
 
 The GitHub side is test_models.FakeModelsRelease on 127.0.0.1: nothing real is fetched.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_verify_cache
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_model_verify_cache
 """
 import os
 import sys
@@ -429,8 +429,12 @@ class Controller(ControllerBase):
                 return real.release_by_tag(tag, **kw)
         ctl = self.make(lambda: (Slow(), 'enabled'))
         ctl.ensure_listing()
-        assert_within(self, lambda: ctl.digests.known(os.path.join(self.dir, Q8)),
-                      'the digest while the listing is held')
+        # the digest is in the cache a moment before the GUI thread hears that the hash ended:
+        # wait for the row's own end of the hash (it leaves the hashing queue), then it can only
+        # be waiting for the sums, which the held listing keeps from coming
+        assert_within(self, lambda: ctl.digests.known(os.path.join(self.dir, Q8))
+                      and 'q8_0' not in ctl._waiting, 'the hash done while the listing is held')
+        self.assertIsNone(ctl.listing)
         self.assertEqual(ctl.check('q8_0'), update_ui.VERIFYING, 'waits for the sums')
         gate.set()
         assert_within(self, lambda: self.state(ctl, 'q8_0') == 'verified', 'compared on arrival')

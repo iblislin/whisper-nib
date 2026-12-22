@@ -9,7 +9,7 @@ rc.5 item 3, the app's side: main.WhisperWriterApp acts on what the settings win
                   at once, or after the recording that is running
   restart         nothing here: the window's Message offers 「立即重新啟動」
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_apply_dispatch
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_apply_dispatch
 """
 import os
 import sys

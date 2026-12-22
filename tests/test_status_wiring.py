@@ -5,7 +5,7 @@ rc.5 item 21 and the follow-ups of items 3/4, the app's side: what main.WhisperW
 the 「狀態」 page (the cheap facts, a resource sampler), the last transcription's duration, and
 the engine rebuild that must NOT run on the GUI thread (the window froze for the model load).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_status_wiring
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_status_wiring
 """
 import os
 import sys

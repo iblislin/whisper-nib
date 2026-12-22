@@ -3,7 +3,7 @@
 """
 rc.4 wave D, the settings window side (docs/rc4-waveD-ledger.md).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_settings_rc4d.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_settings_rc4d.py
 """
 import os
 import sys

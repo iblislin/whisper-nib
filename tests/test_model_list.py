@@ -16,7 +16,7 @@ under the whisper.cpp model path (ui/model_list.py), driven by update_ui.ModelCo
 The GitHub side is test_models.FakeModelsRelease on 127.0.0.1 (a fake token): nothing real is
 ever downloaded, and every folder is a temporary one.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_list
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_model_list
 """
 import os
 import sys
@@ -338,7 +338,8 @@ class Download(ControllerCase):
 class Names(unittest.TestCase):
     def test_a_short_name_per_catalogue_model(self):
         self.assertEqual([models.short_name(s) for s in models.MODEL_ASSETS],
-                         ['r6 q8_0', 'r6 f16', 'r4 q8_0', 'r4 f16', 'r3.2 q8_0', 'r3.2 f16'])
+                         ['r7.1 q8_0', 'r7.1 f16', 'r6 q8_0', 'r6 f16', 'r4 q8_0', 'r4 f16', 'r3.2 q8_0',
+                          'r3.2 f16'])
 
     def test_the_catalogue_key_of_a_path(self):
         self.assertEqual(models.catalogue_key(os.path.join('x', Q8)), 'q8_0')
@@ -508,10 +509,12 @@ class States(ListCase):
         self.assertEqual(self.list.fold_title, '舊版')
         self.assertEqual(table.cell(self.list.fold_row, 0), '舊版')
         self.assertEqual(table.groups(), [self.list.fold_row])
-        self.assertEqual(self.list.group_members[self.list.group_rows[0]], ['r6-q8_0', 'r6-f16'])
-        self.assertEqual(self.list.fold_keys, ['r4-q8_0', 'r4-f16', 'q8_0', 'f16'])
-        # r6 on top, then r4, then r3.2: the older rounds under 「舊版」 in order, newest first
-        newest = [self.list.row_of[k] for k in ('r6-q8_0', 'r6-f16')]
+        self.assertEqual(self.list.group_members[self.list.group_rows[0]],
+                         ['r7.1-q8_0', 'r7.1-f16'])
+        self.assertEqual(self.list.fold_keys,
+                         ['r6-q8_0', 'r6-f16', 'r4-q8_0', 'r4-f16', 'q8_0', 'f16'])
+        # r7.1 on top, then r6, r4 and r3.2: the older rounds under 「舊版」 in order, newest first
+        newest = [self.list.row_of[k] for k in ('r7.1-q8_0', 'r7.1-f16')]
         older = [self.list.row_of[k] for k in self.list.fold_keys]
         self.assertEqual(newest, sorted(newest))
         self.assertEqual(older, sorted(older))
@@ -554,7 +557,7 @@ class States(ListCase):
         from whisperwriter.ui import theme
         primary = {k for k in self.list.keys()
                    if self.list.button(k).kind == theme.PRIMARY_VARIANT}
-        self.assertEqual(primary, {'r6-q8_0'})
+        self.assertEqual(primary, {'r7.1-q8_0'})
 
     def test_a_downloaded_model_not_in_use_offers_use(self):
         self.put(Q8, self.gh.model)
@@ -653,7 +656,7 @@ class FoldedOlder(ControllerCase):
     the newest round (#16 F8: fomantic-qt's collapsible row), closed until something the user
     works with is inside."""
 
-    NEWEST = 'ggml-whisper-turbo-zhtw-r6-q8_0.bin'
+    NEWEST = 'ggml-whisper-turbo-zhtw-r7.1-q8_0.bin'
     OLDER = 'ggml-whisper-turbo-zhtw-r4-q8_0.bin'
 
     def make(self, path=None):
@@ -689,19 +692,20 @@ class FoldedOlder(ControllerCase):
         self.assertEqual(self.phase(panel), 'closed')
         self.assertFalse(panel.folded_open())
         self.assertEqual(table.focusPolicy(), Qt.TabFocus)
-        # one table: 「最新」, its two rows, 「舊版」 and its four rows
-        self.assertEqual(table.row_count(), 1 + 2 + 1 + 4)
-        self.assertEqual(len(table.group_rows(panel.fold_row)), 4)
+        # one table: 「最新」, its two rows, 「舊版」 and its six rows
+        self.assertEqual(table.row_count(), 1 + 2 + 1 + 6)
+        self.assertEqual(len(table.group_rows(panel.fold_row)), 6)
         panel.show()
         self.assertFalse(panel.button('q8_0').isVisible())
-        self.assertTrue(panel.button('r6-q8_0').isVisible())
+        self.assertTrue(panel.button('r7.1-q8_0').isVisible())
 
     def test_the_header_and_the_newest_rows_are_as_they_were(self):
         panel = self.make()
         self.assertEqual(list(panel.table.headers), ['模型', '大小', '狀態', '動作'])
         self.assertEqual([panel.cell(k, 0) for k in panel.keys()],
-                         ['r6 q8_0', 'r6 f16', 'r4 q8_0', 'r4 f16', 'r3.2 q8_0', 'r3.2 f16'])
-        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 6)
+                         ['r7.1 q8_0', 'r7.1 f16', 'r6 q8_0', 'r6 f16', 'r4 q8_0', 'r4 f16', 'r3.2 q8_0',
+                          'r3.2 f16'])
+        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 8)
 
     def test_the_folded_rows_line_up_with_the_ones_above(self):
         # the newest model is in use and an older one is downloaded: its 「使用」 button is wider
@@ -715,16 +719,16 @@ class FoldedOlder(ControllerCase):
         closed = list(panel.table.layout().col_w)
         panel.table.open_group(panel.fold_row, animate=False)
         self.assertEqual(panel.button('r4-q8_0').text(), '使用')
-        self.assertEqual(panel.button('r6-f16').text(), '')
+        self.assertEqual(panel.button('r7.1-f16').text(), '')
         for _ in range(5):
             APP.processEvents()
         self.assertEqual(panel.table.layout().col_w, closed)
-        a, b = panel.button('r6-f16'), panel.button('r4-q8_0')
+        a, b = panel.button('r7.1-f16'), panel.button('r4-q8_0')
         self.assertTrue(a.isVisible() and b.isVisible())        # control: both are laid out
         self.assertEqual(a.mapTo(panel, a.rect().topLeft()).x(),
                          b.mapTo(panel, b.rect().topLeft()).x())
         for column in range(4):
-            self.assertEqual(panel.table.cell_rect(panel.row_of['r6-f16'], column).left(),
+            self.assertEqual(panel.table.cell_rect(panel.row_of['r7.1-f16'], column).left(),
                              panel.table.cell_rect(panel.row_of['q8_0'], column).left())
 
     def test_the_ct2_list_folds_its_openai_sizes_only(self):
@@ -748,7 +752,7 @@ class FoldedOlder(ControllerCase):
         self.put(self.OLDER, b'older')
         os.utime(os.path.join(self.dir, self.OLDER), (1, 1))
         panel = self.make()
-        self.assertEqual(panel.row_state('r6-q8_0'), 'in_use')
+        self.assertEqual(panel.row_state('r7.1-q8_0'), 'in_use')
         self.assertEqual(panel.row_state('r4-q8_0'), 'downloaded')
         self.assertEqual(self.phase(panel), 'closed', 'downloaded is not worked with')
 
@@ -785,7 +789,7 @@ class FoldedOlder(ControllerCase):
         panel.table.open_group(panel.fold_row, animate=False)
         self.put(self.NEWEST, b'newest')                # the model in use moves to the newest round
         panel.refresh()
-        self.assertEqual(panel.row_state('r6-q8_0'), 'in_use')
+        self.assertEqual(panel.row_state('r7.1-q8_0'), 'in_use')
         self.assertEqual(self.phase(panel), 'open')
         self.put(self.OLDER, b'older')
         panel.field['path'] = os.path.join(self.dir, self.OLDER)
@@ -807,31 +811,31 @@ class FoldedOlder(ControllerCase):
     # -- the summary ---------------------------------------------------------------------
     def test_the_summary_counts_the_models_and_the_downloaded_ones(self):
         panel = self.make()
-        self.assertEqual(self.title_summary(panel), '4 個模型，0 個已下載')
+        self.assertEqual(self.title_summary(panel), '6 個模型，0 個已下載')
         self.put(self.OLDER, b'older')
         self.put(F16, b'f' * 10)
         panel.refresh()
-        self.assertEqual(self.title_summary(panel), '4 個模型，2 個已下載')
+        self.assertEqual(self.title_summary(panel), '6 個模型，2 個已下載')
 
     def test_a_model_in_the_newest_round_is_not_counted(self):
         self.put(self.NEWEST, b'newest')
         panel = self.make()
-        self.assertEqual(self.title_summary(panel), '4 個模型，0 個已下載')
+        self.assertEqual(self.title_summary(panel), '6 個模型，0 個已下載')
 
     def test_the_summary_follows_a_finished_download_and_a_deleted_model(self):
         panel = self.make()
         panel.set_controller(self.ctl)
         panel.show()
         self.assertTrue(pump(lambda: self.ctl.listing is not None))
-        self.assertEqual(self.title_summary(panel), '4 個模型，0 個已下載')
+        self.assertEqual(self.title_summary(panel), '6 個模型，0 個已下載')
         panel.button('q8_0').click()
         self.assertTrue(pump(lambda: self.installed))
-        assert_within(self, lambda: self.title_summary(panel) == '4 個模型，1 個已下載',
+        assert_within(self, lambda: self.title_summary(panel) == '6 個模型，1 個已下載',
                       'the summary to count the finished download')
         os.remove(os.path.join(self.dir, Q8))               # deleted outside the program
         self.ctl.start_checks()
         panel.refresh()
-        self.assertEqual(self.title_summary(panel), '4 個模型，0 個已下載')
+        self.assertEqual(self.title_summary(panel), '6 個模型，0 個已下載')
 
     def test_the_summary_in_english_reads_a_singular_and_a_plural(self):
         from whisperwriter import i18n

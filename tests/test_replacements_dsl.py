@@ -4,7 +4,7 @@
 Tests for the `post_processing.replacements` DSL (spec: docs/replacements-dsl.md).
 
 Run:  QT_QPA_PLATFORM=offscreen \
-          ~/venv/whisper-writer/bin/python -m unittest tests.test_replacements_dsl
+          ~/venv/whisper-nib-314/bin/python -m unittest tests.test_replacements_dsl
 
 Every case in tests/replacements_dsl_cases.json is run through apply_replacements. That
 file is shared byte-for-byte with the iOS implementations, so it holds synthetic text

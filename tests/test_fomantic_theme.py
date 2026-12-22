@@ -9,7 +9,7 @@ test that builds a fomantic widget runs in its own interpreter: it cannot freeze
 configuration of the shard that happens to run it, and it observes the real order (theme first,
 widget second) from a clean state.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_fomantic_theme
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_fomantic_theme
 """
 import os
 import sys

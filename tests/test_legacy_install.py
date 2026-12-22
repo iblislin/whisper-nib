@@ -6,7 +6,7 @@ old exe paths (HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences) to the ne
 overwriting, never deleting, at most once per old value. A dictionary stands in for the
 registry.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_legacy_install
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_legacy_install
 """
 import os
 import sys

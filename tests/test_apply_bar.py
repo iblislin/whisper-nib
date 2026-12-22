@@ -11,7 +11,7 @@ live -> nothing, reload_backend -> the backend is rebuilt in place (main.py), re
 Message with 「立即重新啟動」. Only edits made after the last Apply are unapplied: closing with
 them asks 套用並關閉 / 放棄修改 / 繼續編輯.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_apply_bar
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_apply_bar
 """
 import os
 import sys

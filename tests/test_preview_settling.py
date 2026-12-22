@@ -71,9 +71,55 @@ class A_RecordedSequences(unittest.TestCase):
         self.assertGreater(metrics['new'], 0, 'nothing appeared: the replay did not run')
         self.assertEqual(metrics['lost_settled'], 0, metrics)
         self.assertEqual(metrics['retyped'], 0, metrics)
-        self.assertEqual(metrics['emptied'], 0, metrics)
-        self.assertTrue(replay.states[-1].visible)
+        # round 3: the box closes once, at the end; animated, after the take's final text is whole
+        # and settled (with less motion there is nothing to animate and it closes at once)
+        ending = replay.ending()
+        self.assertEqual(metrics['emptied'], 1, metrics)
+        self.assertEqual(ending['closings'], [ending['states'] - 1], ending)
+        self.assertTrue(ending['final'])
+        if not kwargs.get('less_motion'):
+            self.assertEqual(ending['last'].text, ending['final'])
+            self.assertTrue(all(ending['last'].settled), ending['last'])
         return metrics, replay
+
+    def test_every_fixture_ends_its_take(self):
+        for path in FIXTURES:
+            with self.subTest(os.path.basename(path)):
+                kinds = [e['kind'] for e in preview_replay.load(path)['events']]
+                self.assertIn('status', kinds)
+                self.assertTrue({'result', 'session_end'} & set(kinds), kinds)
+
+    def test_the_maintainers_case_one_piece_no_cut_hotkey_right_away(self):
+        # #234 round 3 repro: one quick sentence, no pause for the VAD to cut, the hotkey at once.
+        # Before: the take end's 'transcribing' dropped the only preview piece (the box closed at
+        # 4.30 s) and the final text was typed again from the first character.
+        for name in ('quick_take.json', 'quick_continuous.json'):
+            with self.subTest(name):
+                path = os.path.join(REPO, 'tests', 'fixtures', 'preview_emits', name)
+                events = preview_replay.load(path)['events']
+                self.assertEqual(sum(e['kind'] == 'preview' and bool(e['provisional'] or e['final'])
+                                     for e in events), 1, 'one preview piece')
+                self.assertFalse([e for e in events if e['kind'] == 'preview'
+                                  and not (e['provisional'] or e['final'])], 'no VAD cut')
+                metrics, replay = self.check(path)
+                self.assertEqual(metrics['retyped'], 0, metrics)
+                end_ms = min(e['t'] for e in events if e['kind'] == 'status') * 1000
+                shown = [s.text for s in replay.states if s.ms >= end_ms and s.visible]
+                self.assertTrue(shown and shown[0].startswith('出席人員可否增加為一百二十人'), shown[:1])
+
+    def test_the_take_end_is_one_more_update(self):
+        # the last preview on screen turns into the final text by steps, never via an empty box
+        for path in FIXTURES:
+            with self.subTest(os.path.basename(path)):
+                _metrics, replay = self.check(path)
+                events = preview_replay.load(path)['events']
+                end_ms = min(e['t'] for e in events if e['kind'] == 'status') * 1000
+                before = [s for s in replay.states if s.ms < end_ms]
+                after = [s for s in replay.states if s.ms >= end_ms]
+                self.assertTrue(before[-1].text, 'text on screen when the take ends')
+                # every screen from the take's end to the closing one shows text
+                self.assertTrue(all(s.text for s in after[:-1]), after)
+                self.assertFalse(after[-1].visible)
 
     def test_replace_then_insert_and_nothing_else_moves_at_any_step(self):
         for path in FIXTURES:
@@ -229,6 +275,75 @@ class E_OneTakeNeverEmpties(Indicator):
         self.assertEqual(self.box.text(), '今天')
         self.assertFalse(self.badge._held_check.isActive())     # no session text: kept for the take
         self.badge.updateStatus('transcribing')
+        self.assertTrue(self.box.isVisible())                    # round 3: kept for the result too
+        self.badge.updateStatus('error')                         # a failed pass ends it
+        self.assertFalse(self.box.isVisible())
+
+
+class G_TheEndOfATakeIsOneMoreUpdate(Indicator):
+    """#234 round 3: the preview on screen when a take ends stays, with the spinner, while the full
+    pass runs, then becomes the final text by the same steps, settles, and the box closes."""
+
+    def end_take(self, final, provisional):
+        self.badge.set_preview(self.take, final, provisional)
+        self.type_all()
+        self.badge.updateStatus('transcribing')
+        self.badge.updateStatus('idle')         # ResultThread: 'idle', then the result
+
+    def test_one_take_the_preview_becomes_the_result_and_never_empties(self):
+        self.end_take('今天天氣', '很好嗎')
+        self.assertTrue(self.box.isVisible())
+        self.assertTrue(self.box.recognising())
+        self.assertEqual(self.box.shown_text(), '今天天氣很好嗎')
+        self.badge.take_result('今天天氣真好嗎？')
+        self.assertFalse(self.box.recognising())
+        frames = self.frames()
+        self.assertFalse(self.box.isVisible())          # closed after its last step
+        texts = [text for text, _mask in frames]
+        self.assertEqual(texts[0], '今天天氣很好嗎')
+        self.assertTrue(all(text for text in texts))    # never empty on the way
+        self.assertEqual(frames[-1], ('今天天氣真好嗎？', [True] * 8))
+        self.assertIn('今天天氣真好嗎', texts)              # 很 overtyped by 真 in place, ？ inserted
+        self.assertNotIn('', texts)
+
+    def test_the_settling_goes_left_to_right_one_character_a_step(self):
+        self.end_take('', '好的')
+        self.badge.take_result('好的')
+        self.assertEqual(self.frames(), [('好的', [False, False]), ('好的', [True, False]),
+                                         ('好的', [True, True])])
+        self.assertFalse(self.box.isVisible())
+
+    def test_a_take_with_no_preview_shows_nothing_at_its_end(self):
+        self.badge.updateStatus('transcribing')
+        self.badge.updateStatus('idle')
+        self.badge.take_result('好的')
+        self.assertFalse(self.box.isVisible())
+
+    def test_a_cancelled_take_closes_the_box(self):
+        self.end_take('', '好的')
+        self.badge.end_session_text()               # main.stop_result_thread
+        self.assertFalse(self.box.isVisible())
+
+    def test_a_new_take_during_the_settling_starts_clean(self):
+        self.end_take('', '好的')
+        self.badge.take_result('好的')
+        self.badge.updateStatus('recording')
+        self.assertFalse(self.box.isVisible())
+        self.assertFalse(self.badge.finishing())
+
+    def test_a_session_ends_with_its_last_segment_settling_then_closes(self):
+        self.badge.set_session_text('第一句')
+        self.type_all()
+        self.badge.set_recognising(True)
+        self.end_take('', '第二句')                 # the hotkey: the last segment is in flight
+        self.assertEqual(self.box.shown_text(), '第一句第二句')
+        self.badge.set_session_text('第一句第二句')
+        self.badge.set_recognising(False)
+        self.badge.end_session_text()               # the paste
+        self.assertEqual(self.badge.session_text(), '')
+        self.assertTrue(self.box.isVisible())
+        frames = self.frames()
+        self.assertEqual(frames[-1], ('第一句第二句', [True] * 6))
         self.assertFalse(self.box.isVisible())
 
 

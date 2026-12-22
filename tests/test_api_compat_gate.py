@@ -3,7 +3,7 @@
 """
 Tests for tools/api_compat_gate.py (the oasdiff gate, issue #22, server plan Task 21).
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_api_compat_gate -v
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_api_compat_gate -v
 
 The unit tests never need the oasdiff binary: they use a fake runner and a throw-away git
 repository. ONE integration test runs the real binary; it is skipped with a printed reason when

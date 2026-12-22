@@ -6,7 +6,7 @@ transcripts.job: the worker-thread pipeline of the offline transcriber (#14, pla
 FFmpeg is tests/fake_ffmpeg.py handing out synthetic tone bursts; the engine is a fake
 `transcribe`; the gate is a real EngineGate. Nothing here needs FFmpeg or a model.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcript_job -v
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcript_job -v
 """
 import os
 import sys

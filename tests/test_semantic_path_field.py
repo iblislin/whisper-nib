@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The path field (acceptance criterion, user 2026-12-05): NO typed paths. A read-only display
-of the chosen path (or 「預設（目前：…）」 when null), 「瀏覽…」 opens the NATIVE picker,
+of the chosen path (or 「預設（目前：…）」 when null), 「瀏覽」 opens the NATIVE picker,
 「清除」 goes back to the default -- Fomantic's `ui action file input`.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_path_field
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_semantic_path_field
 """
 import os
 import sys
@@ -86,7 +86,7 @@ class Display(Base):
     def test_action_input_look(self):
         f = self.field()
         self.assertEqual(f.display.property(ROLE), 'action-input-control')
-        self.assertEqual(f.browse_button.text(), '瀏覽…')
+        self.assertEqual(f.browse_button.text(), '瀏覽')
         self.assertEqual(f.clear_button.text(), '清除')
         self.assertEqual(f.browse_button.corners, (False, False, False, False))
         self.assertEqual(f.clear_button.corners, (False, True, True, False))
@@ -142,7 +142,7 @@ class Browse(Base):
 
 
 class StartFolder(Base):
-    """0.2.1 #63: where 「瀏覽…」 opens. Never the working directory (a frozen build's is
+    """0.2.1 #63: where 「瀏覽」 opens. Never the working directory (a frozen build's is
     `_internal`), always an absolute path:
     1. the value is an existing file -> its folder;
     2. the value's folder exists but the file does not -> that folder;

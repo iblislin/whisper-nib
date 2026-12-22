@@ -7,7 +7,7 @@ Write the default value of every setting, as a git revision defined it, to a JSO
 tests/fixtures/defaults-*.json: a default that changed since a snapshot must have its old value
 listed in config_defaults.HISTORICAL_DEFAULTS.
 
-    ~/venv/whisper-writer/bin/python tools/snapshot_defaults.py win-v0.2.1-rc.2 \
+    ~/venv/whisper-nib-314/bin/python tools/snapshot_defaults.py win-v0.2.1-rc.2 \
         tests/fixtures/defaults-0.2.1-rc.2.json
 
 AT RELEASE TIME (the release checklist): once the release tag exists, run the command above for

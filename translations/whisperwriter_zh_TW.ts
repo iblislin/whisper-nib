@@ -135,10 +135,6 @@ no dictation</source>
         <translation>尚未登入。</translation>
     </message>
     <message>
-        <source>Or enter an API key by hand above.</source>
-        <translation>或在上方手動輸入 API key。</translation>
-    </message>
-    <message>
         <source>The sign-in page of {host} is open in your browser; when you finish there you are brought back here.</source>
         <translation>已在瀏覽器開啟 {host} 的登入頁面，完成後會自動回到這裡。</translation>
     </message>
@@ -191,20 +187,12 @@ no dictation</source>
         <translation>無法從認證儲存區移除金鑰。</translation>
     </message>
     <message>
-        <source>Sign in…</source>
-        <translation>登入…</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
         <source>Copy sign-in link</source>
         <translation>複製登入連結</translation>
-    </message>
-    <message>
-        <source>Sign out…</source>
-        <translation>登出…</translation>
     </message>
     <message>
         <source>Manage my keys on the web</source>
@@ -217,6 +205,14 @@ no dictation</source>
     <message>
         <source>Sign out</source>
         <translation>登出</translation>
+    </message>
+    <message>
+        <source>You can also enter an API key by hand in the field above.</source>
+        <translation>也可以在上方的欄位手動輸入 API key。</translation>
+    </message>
+    <message>
+        <source>Sign in</source>
+        <translation>登入</translation>
     </message>
     <message>
         <source>Sign out?</source>
@@ -3711,8 +3707,8 @@ Every start then shows the Windows UAC prompt. A standard account needs an admin
 <context>
     <name>setting_actions:import_connection</name>
     <message>
-        <source>Import connection…</source>
-        <translation>匯入連線設定…</translation>
+        <source>Import connection</source>
+        <translation>匯入連線設定</translation>
     </message>
     <message>
         <source>Read the connection file that the server setup skill wrote (whispernib-connection.json) and fill in the Base URL from it. The file never holds a key, and nothing is saved until you press Apply.</source>
@@ -3771,8 +3767,8 @@ Every start then shows the Windows UAC prompt. A standard account needs an admin
         <translation>已匯入 {name}：「API 網址」現在是 {url}。按「套用」或「確定」才會儲存。</translation>
     </message>
     <message>
-        <source>This server has sign-in: use &quot;Sign in…&quot; under Account after you apply.</source>
-        <translation>這個伺服器支援登入：套用之後，用「帳號」底下的「登入…」。</translation>
+        <source>This server has sign-in: use &quot;Sign in&quot; under Account after you apply.</source>
+        <translation>這個伺服器支援登入：套用之後，用「帳號」底下的「登入」。</translation>
     </message>
     <message>
         <source>This server has no sign-in: enter an API key below if it asks for one; a server of your own without authentication needs none, so leave it empty.</source>
@@ -4188,10 +4184,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>錄製</translation>
     </message>
     <message>
-        <source>Press the keys… (click again to cancel)</source>
-        <translation>按下按鍵…（再按一下取消）</translation>
-    </message>
-    <message>
         <source>This key combination is already listed</source>
         <translation>這組按鍵已經在清單裡</translation>
     </message>
@@ -4211,10 +4203,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>、</translation>
     </message>
     <message>
-        <source>Windows Explorer holds Win+{letter} by default{purpose}. &quot;Make Win+{letter} available…&quot; adds {letter} to DisabledHotkeys in the registry key {registry} (the letters already there are kept; no administrator rights needed), then reloads Explorer (the Windows desktop and taskbar). This is not a restart: the taskbar and desktop icons disappear for a second or two and come back, other programs are not affected, and only open Explorer folder windows are closed.</source>
-        <translation>Windows 的檔案總管預設佔用 Win+{letter}{purpose}。按下「讓 Win+{letter} 可以使用…」會在登錄檔 {registry} 的 DisabledHotkeys 加入 {letter}（原有的字母會保留，不需要系統管理員權限），再重新載入「檔案總管」（Windows 的桌面和工作列）。這不是重新開機：工作列和桌面圖示會消失一兩秒再出現，其他程式不受影響，只有已開啟的檔案總管資料夾視窗會被關閉。</translation>
-    </message>
-    <message>
         <source> (it opens Search; use Win+S for Search afterwards)</source>
         <translation>（開啟搜尋；之後搜尋請改用 Win+S）</translation>
     </message>
@@ -4227,8 +4215,12 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>還原</translation>
     </message>
     <message>
-        <source>Make Win+{letter} available…</source>
-        <translation>讓 Win+{letter} 可以使用…</translation>
+        <source>Press the keys (click again to cancel)</source>
+        <translation>按下按鍵（再按一下取消）</translation>
+    </message>
+    <message>
+        <source>Windows Explorer holds Win+{letter} by default{purpose}. &quot;Make Win+{letter} available&quot; adds {letter} to DisabledHotkeys in the registry key {registry} (the letters already there are kept; no administrator rights needed), then reloads Explorer (the Windows desktop and taskbar). This is not a restart: the taskbar and desktop icons disappear for a second or two and come back, other programs are not affected, and only open Explorer folder windows are closed.</source>
+        <translation>Windows 的檔案總管預設佔用 Win+{letter}{purpose}。按下「讓 Win+{letter} 可以使用」會在登錄檔 {registry} 的 DisabledHotkeys 加入 {letter}（原有的字母會保留，不需要系統管理員權限），再重新載入「檔案總管」（Windows 的桌面和工作列）。這不是重新開機：工作列和桌面圖示會消失一兩秒再出現，其他程式不受影響，只有已開啟的檔案總管資料夾視窗會被關閉。</translation>
     </message>
     <message>
         <source>Make Win+{letter} available</source>
@@ -4362,14 +4354,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>匯出會把你的偏好設定與各模型的值寫成一個檔案，不含資料夾、模型路徑、裝置與 API key。匯入時會先列出每一項差異，確認後才會變更。</translation>
     </message>
     <message>
-        <source>Export…</source>
-        <translation>匯出…</translation>
-    </message>
-    <message>
-        <source>Import…</source>
-        <translation>匯入…</translation>
-    </message>
-    <message>
         <source>Export settings</source>
         <translation>匯出設定</translation>
     </message>
@@ -4468,6 +4452,14 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>有些修改還沒有套用，要怎麼處理？</translation>
     </message>
     <message>
+        <source>Export</source>
+        <translation>匯出</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>匯入</translation>
+    </message>
+    <message>
         <source>Apply and close</source>
         <translation>套用並關閉</translation>
     </message>
@@ -4511,8 +4503,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>這台伺服器的登入網址不安全（必須是 https），不能從 App 登入；請到網頁建立金鑰後手動輸入。</translation>
     </message>
     <message>
-        <source>Sign-in was not completed: the server refused the request. Press &apos;Sign in…&apos; again.</source>
-        <translation>登入沒有完成：伺服器拒絕了這次要求。請再按一次「登入…」。</translation>
+        <source>Sign-in was not completed: the server refused the request. Press &apos;Sign in&apos; again.</source>
+        <translation>登入沒有完成：伺服器拒絕了這次要求。請再按一次「登入」。</translation>
     </message>
     <message>
         <source>Sign-in was not allowed in the browser.</source>
@@ -4845,14 +4837,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>時間與原始檔相同；TXT 不含時間。</translation>
     </message>
     <message>
-        <source>Export subtitles…</source>
-        <translation>匯出字幕…</translation>
-    </message>
-    <message>
-        <source>Export audio…</source>
-        <translation>匯出音訊…</translation>
-    </message>
-    <message>
         <source>Write the audio of each line as its own file, cut from the recording by the times of the subtitles.</source>
         <translation>把每一句的音訊依字幕的時間從錄音檔切出來，各存成一個檔案。</translation>
     </message>
@@ -4899,6 +4883,14 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Large</source>
         <translation>大</translation>
+    </message>
+    <message>
+        <source>Export subtitles</source>
+        <translation>匯出字幕</translation>
+    </message>
+    <message>
+        <source>Export audio</source>
+        <translation>匯出音訊</translation>
     </message>
     <message>
         <source>Exporting audio… {done} / {total}</source>
@@ -5257,8 +5249,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>文字都還在，但在重新指定錄音檔之前無法播放聲音。</translation>
     </message>
     <message>
-        <source>Choose the file again…</source>
-        <translation>重新指定位置…</translation>
+        <source>Choose the file again</source>
+        <translation>重新指定位置</translation>
     </message>
     <message>
         <source>Choose the recording</source>
@@ -5688,8 +5680,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>所有檔案 (*)</translation>
     </message>
     <message>
-        <source>Browse…</source>
-        <translation>瀏覽…</translation>
+        <source>Browse</source>
+        <translation>瀏覽</translation>
     </message>
     <message>
         <source>Clear</source>

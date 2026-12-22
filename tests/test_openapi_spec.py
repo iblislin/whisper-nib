@@ -8,7 +8,7 @@ promises (docs/superpowers/plans/2026-12-09-server-0.3.0.md, Task 2) and tie it 
 that must agree with it (config_models.PostProcessing, pyproject's version, the fields
 transcribe_api sends). Request/response validation against the spec is Task 4's job.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_openapi_spec -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_openapi_spec -v
 """
 import os
 import sys

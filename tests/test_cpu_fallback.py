@@ -13,7 +13,7 @@ up on, as `CpuRetryFailed`.
 No real GPU is touched: faster-whisper is a fake whose "card" model raises what the CUDA runtime
 raised, and the same errors are made by `simulate.fire` (the dev switch) at the same place.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_cpu_fallback
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_cpu_fallback
 """
 import os
 import sys

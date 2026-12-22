@@ -6,7 +6,7 @@ controller (registration, the reason a hotkey is not in use, freeing / restoring
 in DisabledHotkeys) and its block in the settings window, on Linux with fakes for user32,
 winreg, Explorer and the timer.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_winq_settings.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_winq_settings.py
 """
 import os
 import sys
@@ -134,7 +134,7 @@ class Panel(unittest.TestCase):
         panel = w.win_hotkey_panel
         self.assertEqual(panel.message.header_text(), '目前使用 Ctrl+Alt+Q：Win+Q 被檔案總管佔用')
         self.assertFalse(panel.free_button.isHidden())
-        self.assertEqual(panel.free_button.text(), '讓 Win+Q 可以使用…')
+        self.assertEqual(panel.free_button.text(), '讓 Win+Q 可以使用')
         self.assertIn('不是重新開機', panel.message.text())
         self.assertTrue(panel.restore_button.isHidden())
 
@@ -147,7 +147,7 @@ class Panel(unittest.TestCase):
     def test_any_letter(self):
         c, *_ = controller(taken=('win+w',), configured='win+w')
         panel = settings(self, WIN, c, **{'correction_popup.hotkey': 'win+w'}).win_hotkey_panel
-        self.assertEqual(panel.free_button.text(), '讓 Win+W 可以使用…')
+        self.assertEqual(panel.free_button.text(), '讓 Win+W 可以使用')
 
     def test_not_a_win_letter_no_button(self):
         c, *_ = controller(taken=('ctrl+alt+f9',), configured='ctrl+alt+f9')

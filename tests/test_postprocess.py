@@ -4,7 +4,7 @@
 Tests for src/whisperwriter/postprocess.py: the content steps of the post-processing pipeline,
 shared by the app and by a server that post-processes for its clients (#19).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_postprocess
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_postprocess
 
 The module must stay importable on its own: no Qt, no ConfigManager, no pydantic. The
 behaviour of the passes themselves is pinned by tests/test_replacements_dsl.py,

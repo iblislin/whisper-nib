@@ -4,7 +4,7 @@
 """
 Render a picture of every scene of the app, for before/after comparisons (#16, Task A0).
 
-    QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tools/window_screenshots.py \
+    QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tools/window_screenshots.py \
         --scale 1.5 --out build/screens/baseline [--scene 'modal / confirm' ...]
 
 writes `<out>/<scene>@<scale>.png`, one per scene of tools/semantic_gap.py `Scenes` and, for a
@@ -33,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -88,11 +89,34 @@ def render(scale, out, scenes=None, language='zh_TW'):
         shutil.rmtree(root, ignore_errors=True)
 
 
-def _settle(app, widgets):
-    """Let the animations of `widgets` reach their end: a finite one is set to its last frame,
-    an endless one (a spinner, the recording pulse) to its first, so the picture is the same
-    every time."""
+READY_LIMIT_S = 20.0     # far above what a window needs to load synthetic data
+
+
+def _wait_until_ready(app, widgets, limit_s=READY_LIMIT_S):
+    """Wait until every window that loads its data off the GUI thread has it.
+
+    Such a window (the evalset's listen window reads its queue on a thread) sets `is_ready` and
+    changes its text, so its height, when the result arrives. Without the wait the picture is of
+    whichever state the race caught: on a CI runner the 1.5 picture of the listen scene was 548
+    px high (the loading state, 365 logical px) instead of 628 (the finished one, 419), while the
+    1.0 picture had caught the finished one (#239). A window that never gets ready is an error,
+    not a picture of half a window."""
+    deadline = time.monotonic() + limit_s
+    for top in widgets:
+        while not getattr(top, 'is_ready', True):
+            if time.monotonic() > deadline:
+                raise RuntimeError(f'{type(top).__name__} was not ready after {limit_s:.0f} s')
+            app.processEvents()
+            time.sleep(0.005)
+
+
+def _settle(app, widgets, ready_limit_s=READY_LIMIT_S):
+    """Let `widgets` finish loading, then let their animations reach their end: a finite one is
+    set to its last frame, an endless one (a spinner, the recording pulse) to its first, so the
+    picture is the same every time."""
     from PySide6.QtCore import QAbstractAnimation
+    app.processEvents()
+    _wait_until_ready(app, widgets, ready_limit_s)
     app.processEvents()
     for top in widgets:
         for animation in top.findChildren(QAbstractAnimation):

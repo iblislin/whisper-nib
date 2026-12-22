@@ -12,7 +12,7 @@
 - a source scan keeps `QEasingCurve.InOutQuad` / `InOutCubic` literals out of src/, with a
   mutation proof that the scan really fires.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_easing
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_easing
 """
 import os
 import sys

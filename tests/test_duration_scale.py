@@ -5,7 +5,7 @@ rc.5 item 18: WhisperWriter's own animation durations come from one scale, and t
 written down where the next contributor looks (the UI rules and the theme doc). Item 17's
 scroll rule is pinned here too.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_duration_scale
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_duration_scale
 """
 import os
 import sys

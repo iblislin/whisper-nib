@@ -5,7 +5,7 @@
 floating label in its recording look at the position selected NOW (applied or not) for 3 s and
 then hides it. Changing the selection never shows it, and the stored value is never touched.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_status_preview
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_status_preview
 """
 import os
 import sys

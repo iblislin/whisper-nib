@@ -534,7 +534,7 @@ class Hosting(Case):
 
 class OpenFolderButton(Case):
     """#122: no notice of an export; an icon-only button joins the export buttons in one
-    `ui buttons` group (#123: 「匯出字幕…」 and 「匯出音訊…」, then the folder button)."""
+    `ui buttons` group (#123: 「匯出字幕」 and 「匯出音訊」, then the folder button)."""
 
     def test_the_button_is_in_the_same_group_as_export_and_hidden_until_something_is_exported(self):
         box = self.toolbox(show=True)
@@ -561,7 +561,7 @@ class OpenFolderButton(Case):
         button = box.open_folder_button
         self.assertEqual(button.text(), '')
         self.assertEqual(button.icon_name(), 'folder-open')
-        self.assertEqual(button.kind, 'primary', 'the colour of 「匯出字幕…」')
+        self.assertEqual(button.kind, 'primary', 'the colour of 「匯出字幕」')
         self.assertIsNotNone(button.icon_rect())
         use_language('zh_TW')
         try:
@@ -806,7 +806,7 @@ class AdvancedToggle(Case):
 
 
 class AudioExport(Case):
-    """#123: 「匯出音訊…」 beside 「匯出字幕…」; the audio format (WAV, or FLAC) behind 「進階」."""
+    """#123: 「匯出音訊」 beside 「匯出字幕」; the audio format (WAV, or FLAC) behind 「進階」."""
 
     def numbered(self, selected_numbers, selected=(), **kwargs):
         box = ExportToolbox()
@@ -895,13 +895,13 @@ class AudioExport(Case):
         box.exportAudioRequested.connect(lambda: asked.append(1))
         box.export_audio_button.click()
         self.assertEqual(asked, [1])
-        self.assertEqual(box.export_audio_button.text(), 'Export audio…')
-        self.assertEqual(box.export_button.text(), 'Export subtitles…')
+        self.assertEqual(box.export_audio_button.text(), 'Export audio')
+        self.assertEqual(box.export_button.text(), 'Export subtitles')
         use_language('zh_TW')
         try:
             other = self.toolbox()
-            self.assertEqual(other.export_audio_button.text(), '匯出音訊…')
-            self.assertEqual(other.export_button.text(), '匯出字幕…')
+            self.assertEqual(other.export_audio_button.text(), '匯出音訊')
+            self.assertEqual(other.export_button.text(), '匯出字幕')
         finally:
             back_to_source()
 

@@ -1,0 +1,113 @@
+---
+license: apache-2.0
+language:
+- zh
+- en
+base_model: iblislin/whisper-turbo-zhtw-ggml
+base_model_relation: adapter
+pipeline_tag: automatic-speech-recognition
+library_name: whisper.cpp
+tags:
+- automatic-speech-recognition
+- whisper
+- lora
+- adapter
+- streaming
+- block-causal
+- zh-TW
+- taiwan-mandarin
+- whisper.cpp
+---
+
+# whisper-turbo-zhtw 的即時預覽 adapter（blockcausal1）
+
+## 這是什麼
+
+兩個小檔案（各約 47 MB），讓 whisper-turbo-zhtw **一邊錄音一邊顯示文字**。它們是加在 encoder 上的 LoRA adapter，**不是模型，不能單獨使用**：
+
+| 檔案 | 只能配這個模型 |
+|---|---|
+| `whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf` | whisper-turbo-zhtw **r7.1**（ggml f16 或 q8_0） |
+| `whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf` | whisper-turbo-zhtw **r6**（ggml f16 或 q8_0） |
+
+檔案裡記著底模的指紋，載入到別的模型會被拒絕。
+
+- **誰會用到**：WhisperNib 0.4.0 起的即時預覽。**0.3.x 用不到，不需要下載。**
+- **只影響預覽**：錄音中 adapter 打開；放開按鍵後 adapter 關掉，由原本的模型重算整段。adapter 關掉時，輸出與原本的模型逐字相同
+  （r6、r7.1 各以 Common Voice 300 段與維護者聽寫 50 段核對）。
+- **需要 WhisperNib 的 whisper.cpp 分支**：block-causal 的運算在 `packaging/whisper.cpp/patches/` 的 patch 裡，原版 whisper.cpp、
+  faster-whisper 與 transformers 都不能直接使用這兩個檔案。
+
+## 怎麼用
+
+一般使用者：在 WhisperNib 0.4.0 打開即時預覽。
+
+直接使用分支的伺服器（建置方式見 [`packaging/whisper.cpp/README.md`](../../packaging/whisper.cpp/README.md)）：
+
+```
+whisper-server -m ggml-whisper-turbo-zhtw-r7.1-q8_0.bin --stream-adapter whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf
+```
+
+## 評估
+
+串流時**最後文字**的 CER（%），越低越好。兩邊先做 OpenCC `s2twp`，只算字母與數字。區間是逐段配對 bootstrap（10,000 次）的 95 % 信賴區間，差是百分點。
+這些數字是預覽自己的準確度；貼進視窗的文字來自原本的模型。
+
+| 評估集（段數） | r7.1 離線 | **r7.1 預覽** | 差 | r6 離線 | **r6 預覽** | 差 |
+|---|---|---|---|---|---|---|
+| 維護者聽寫（50，私人） | 3.59 | 4.19 | +0.60 [−0.29, +1.71] | 3.91 | 3.87 | −0.03 [−1.52, +1.36] |
+| Common Voice 17 zh-TW test（300） | 5.08 | 5.25 | +0.17 [−0.48, +0.79] | 5.33 | 5.33 | +0.00 [−0.59, +0.62] |
+| formosaspeech（前 20 段，30 秒以內） | 9.61 | 10.35 | +0.73 [+0.00, +1.66] | 8.54 | 10.81 | **+2.27 [+0.82, +3.88]** |
+| Common Voice 接成的長輸入（43） | 6.95 | 5.88 | −1.06 [−2.25, +0.00] | 7.12 | 6.11 | −1.02 [−2.14, +0.09] |
+
+兩個 adapter 互相比較，四組的區間都含 0，看不出差異。
+
+## 訓練
+
+- 只在 encoder 加 LoRA（rank 32、alpha 64；q、k、v、out、fc1、fc2），decoder 凍結；23.6 M 參數，fp16。
+- 老師是同一個 encoder 關掉 LoRA、看得到整段聲音的輸出；損失是交叉熵加知識蒸餾加 encoder 輸出的距離。每批隨機抽 block 大小，五批中有一批用完整範圍。
+- 兩個 adapter 的資料、配方與時間上限相同（1 張 V100，約 2 小時；r6 1,210 步、r7.1 1,232 步），只差起點。單次訓練、單一種子。
+
+## 訓練資料
+
+72,681 列真人語音，與 r6 的訓練資料相同但**去掉維護者本人的錄音**；沒有合成語音，也沒有背景噪音錄音。
+
+| 來源 | 授權 |
+|---|---|
+| Common Voice 17.0 zh-TW | CC0 1.0 |
+| Common Voice 25.0 zh-TW，標籤由模型產生（兩個模型輸出一致的片段） | 鏡像標示 CC0 1.0；來源頁的條款沒有讀到 |
+| NTUML2021（`ky552/ML2021_ASR_ST`） | 上傳者寫 MIT，未向權利人確認 |
+
+後兩項有沒能確認的地方；維護者在 2026-12-17 知道這些狀況後決定照用並公開 r6，r7.1 與這兩個 adapter 沿用這個決定。
+細節見 [`train-data-licences.md`](../train-data-licences.md)。底模 r6 與 r7.1 本身的訓練資料包含維護者的錄音，見各自的 model card。
+
+## 限制
+
+- 只針對繁體中文（台灣華語）與中英夾雜；其他語言沒有評估。
+- 聽寫 50 段只有維護者一位說話者。
+- 預覽的文字會在錄音中修改，不要當成最後結果。
+
+如果訓練資料裡有你的句子、聲音或作品，請到 <https://github.com/iblislin/whisper-nib/issues> 開 issue；之後的訓練會移除那些列，
+但已經訓練好的檔案無法只拿掉某幾列。
+
+## 授權
+
+**Apache-2.0**（與 r6、r7.1 相同）；基底模型 `openai/whisper-large-v3-turbo` 的 MIT 著作權聲明（Copyright (c) 2022 OpenAI）一併保留。
+
+---
+
+# English summary
+
+Two small LoRA adapters (about 47 MB each) that make whisper-turbo-zhtw show text **while you speak**. They are not models: each one
+works only with its own round (r7.1 or r6; ggml f16 or q8_0), and the loader refuses it on any other model by fingerprint. They are for the
+live preview of WhisperNib 0.4.0 and later; 0.3.x does not use them. They need WhisperNib's whisper.cpp patches
+(`packaging/whisper.cpp/`); stock whisper.cpp, faster-whisper and transformers cannot load them.
+
+The adapter is on while recording and off for the final pass, so the pasted text is exactly the base model's (checked: identical on 300
+Common Voice and 50 dictation clips for each round). Preview accuracy (CER of the last streamed text) against the base model offline: no
+measurable difference on dictation, Common Voice and long inputs; on formosaspeech the r6 preview is worse by 2.27 points
+[0.82, 3.88] and the r7.1 preview is at the edge (+0.73 [0.00, 1.66]).
+
+Training: encoder-only LoRA (rank 32, alpha 64), 72,681 rows of real speech (Common Voice 17 and 25 zh-TW, NTUML2021), without the
+maintainer's own recordings. The labels of Common Voice 25 are model outputs, and the terms of that release and of NTUML2021 could not be
+fully confirmed; see `docs/train-data-licences.md`. Licence: **Apache-2.0**, base model MIT notice kept.

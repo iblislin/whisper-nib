@@ -12,7 +12,7 @@ Issue #70: the floating label's Transcribing text is a random playful phrase.
 - the setting `misc.playful_status_text`: a live bool, default on, greyed while the status
   window is off.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_status_phrases.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_status_phrases.py
 """
 import os
 import sys

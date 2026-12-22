@@ -8,7 +8,7 @@ comes from `prompt_budget.count_tokens` with the tokenizer of the configured mod
 thread and debounced; colour and words follow the level (normal / warning / error); a missing
 tokenizer says why instead of showing a number.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_settings_token_counters.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_settings_token_counters.py
 """
 import os
 import sys

@@ -5,7 +5,7 @@ rc.6 item 4: the C2-high engraved logo, 96 px logical, centred at the top of the
 pages. It is rendered from assets/logo/logo.svg with the engraving that makes the .ico entries
 (assets/logo/make_logo.py), for the physical size of the screen it is on -- never a scaled bitmap.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_logo_banner
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_logo_banner
 """
 import os
 import sys

@@ -12,7 +12,7 @@ floating popup (one CorrectionPanel over one shared CorrectionState):
 The deeper file checks (every copy of the text, every exporter) are in
 tests/test_training_exclusion.py.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_correction_record_menu
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_correction_record_menu
 """
 import os
 import sys

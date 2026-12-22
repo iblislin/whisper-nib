@@ -14,7 +14,7 @@ the stylesheet text alone):
 - the modal dimmer (dimmer.css): rgba(0,0,0,.85), faded in over 0.5 s behind a modal;
 - the palette's text colour is Semantic's rgba(0,0,0,.87), not pure black.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_states
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_semantic_states
 """
 import os
 import sys

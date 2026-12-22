@@ -5,6 +5,7 @@
 
     compare_models.py evalset-manifest --recordings DIR [--evalset-dir DIR ...] --out FILE
     compare_models.py cv-test-manifest --tsv test.tsv --tar T.tar [...] --audio-dir DIR --out FILE
+    compare_models.py noisy-manifest --manifest FILE --noise WAV --snr DB --release SRC --audio-dir DIR --out FILE
     compare_models.py decode --model CT2_DIR --manifest FILE --out HYPS [--device cuda] [--hotwords TEXT]
     compare_models.py score --manifest FILE --hyps-a HYPS --hyps-b HYPS --src REPO/src [--fillers]
 
@@ -16,6 +17,13 @@
   sorted names) of the Common Voice 17.0 zh-TW TEST split (CC0; its speakers and sentences are
   kept out of the public training data), written from the split's tar file(s) by bare file name
   only, never by a path inside the tar.
+* `noisy-manifest` copies a manifest with background noise mixed into every clip at one SNR (dB),
+  with the release's own mixer (`tools/gpu-train/noise_mix.py`, `--release` is the cloned source),
+  so the same `decode` and `score` lines then measure the noisy-speech result of both models. The
+  clips and the noise file must be 16 kHz (the app's evaluation set is); the noise offset is the
+  same for every clip, so both models hear the same mix. Needs numpy and soundfile (the training
+  environment has them). The noisy clips hold the user's voice: private, mode 600, shredded
+  afterwards.
 * `decode` transcribes every clip of a manifest with faster-whisper as the model cards measured:
   beam 5, language zh, no VAD (`--hotwords` adds the user's hotwords, as the app does). It writes
   {"id", "hyp"} per line, mode 600.
@@ -35,6 +43,7 @@ import sys
 
 RESAMPLES = 2000
 SEED = 0
+OFFSET = 0.0            # where in the noise file every clip's noise starts (fraction of its length)
 
 
 def _write_private(path, rows):
@@ -137,6 +146,41 @@ def cmd_cv_test_manifest(args):
     _write_private(args.out, rows)
     print(f'cv-test-manifest: {len(rows)} of {len(chosen)} sampled clips '
           f'({len(sentences)} in the split)')
+    return 0
+
+
+# -- noisy-manifest ---------------------------------------------------------------------------
+
+def cmd_noisy_manifest(args):
+    import numpy as np          # the training environment has both; the other subcommands need neither
+    import soundfile as sf
+    sys.path.insert(0, os.path.join(args.release, 'tools', 'gpu-train'))
+    from noise_mix import SR, mix_at_snr
+    noise, rate = sf.read(args.noise, dtype='float32', always_2d=True)
+    if rate != SR:
+        print(f'noisy-manifest: the noise file is {rate} Hz, not {SR}', file=sys.stderr)
+        return 2
+    noise = noise[:, 0]
+    os.makedirs(args.audio_dir, mode=0o700, exist_ok=True)
+    rows = []
+    for item in _read_jsonl(args.manifest):
+        speech, rate = sf.read(item['audio'], dtype='float32', always_2d=True)
+        if rate != SR:
+            print(f'noisy-manifest: clip {item["id"]} is {rate} Hz, not {SR}', file=sys.stderr)
+            return 2
+        mixed, added = mix_at_snr(speech[:, 0], noise, args.snr, OFFSET)
+        if added is None:
+            print(f'noisy-manifest: clip {item["id"]} or the noise has no energy', file=sys.stderr)
+            return 2
+        dest = os.path.join(args.audio_dir, f'{len(rows):05d}.wav')
+        sf.write(dest, np.asarray(mixed, dtype=np.float32), SR, subtype='PCM_16')
+        os.chmod(dest, 0o600)
+        rows.append({**item, 'audio': os.path.abspath(dest)})
+    if not rows:
+        print('noisy-manifest: the manifest has no clip', file=sys.stderr)
+        return 2
+    _write_private(args.out, rows)
+    print(f'noisy-manifest: {len(rows)} clips at {args.snr:g} dB')
     return 0
 
 
@@ -252,6 +296,13 @@ def main(argv=None):
     p.add_argument('--n', type=int, default=300)
     p.add_argument('--audio-dir', required=True, help='where the sampled clips are written')
     p.add_argument('--out', required=True)
+    p = sub.add_parser('noisy-manifest')
+    p.add_argument('--manifest', required=True)
+    p.add_argument('--noise', required=True, help='a 16 kHz recording of background noise without speech')
+    p.add_argument('--snr', required=True, type=float, help='speech-to-noise ratio in dB, e.g. 0 or 5')
+    p.add_argument('--release', required=True, help="the release's source folder (step 4 of SKILL.md)")
+    p.add_argument('--audio-dir', required=True, help='where the noisy clips are written')
+    p.add_argument('--out', required=True)
     p = sub.add_parser('decode')
     p.add_argument('--model', required=True)
     p.add_argument('--manifest', required=True)
@@ -267,7 +318,7 @@ def main(argv=None):
     p.add_argument('--fillers', action='store_true', help='remove filler words (the evaluation set)')
     args = ap.parse_args(argv)
     return {'evalset-manifest': cmd_evalset_manifest, 'cv-test-manifest': cmd_cv_test_manifest,
-            'decode': cmd_decode, 'score': cmd_score}[args.cmd](args)
+            'noisy-manifest': cmd_noisy_manifest, 'decode': cmd_decode, 'score': cmd_score}[args.cmd](args)
 
 
 if __name__ == '__main__':

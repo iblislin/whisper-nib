@@ -8,7 +8,7 @@
   configuration by itself; the status page offers 「重新下載這個模型」 and 「開啟設定」;
 - update_ui.ModelController.redownload replaces the failing file in place (.part, then rename).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_failure
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_model_failure
 
 Temp directories only; the GitHub side is test_models.FakeModelsRelease on 127.0.0.1; the engine
 failure is a raised error, no whisper-server is started.

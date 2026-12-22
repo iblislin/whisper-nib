@@ -13,7 +13,7 @@ Two halves:
   (tests/fixtures/defaults-*.json, written by tools/snapshot_defaults.py) must have its old value
   listed in config_defaults.HISTORICAL_DEFAULTS.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_default_migration
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_default_migration
 """
 import os
 import sys

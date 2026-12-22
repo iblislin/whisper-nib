@@ -10,7 +10,7 @@ The crash takes a GC pass at the wrong moment, and the moment exists once per pr
 tests/fixtures/all_widgets_gc_probe.py), so each attempt is a fresh child process that
 schedules the pass inside the walk: a SIGSEGV there fails this test instead of killing the shard.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_all_widgets_gc
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_all_widgets_gc
 """
 import os
 import sys

@@ -8,7 +8,7 @@ a local one stands in). No network, no GPU, no real recording:
 
     python -m unittest -v test_data_scripts            (in tools/gpu-train)
 
-The last tests run the real mix builder with the notebook's own command line over the extracted
+The last tests run the real mix builder over the extracted
 package, which proves the hosted layout and the fetched NTUML layout fit the recipe, and that the
 real-speech mix is the real rows of the round-3.2/round-4 builder (build_train_mix_r4.py), row for
 row.
@@ -28,7 +28,6 @@ import soundfile as sf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import colab_helpers as ch  # noqa: E402
 import fetch_ntuml_subset as fn  # noqa: E402
 import package_dataset as pk  # noqa: E402
 
@@ -121,7 +120,7 @@ def make_old_synth(root):
 
 
 def extract_all(package_dir, target_root):
-    """What the notebook does after downloading: untar every shard next to its manifest."""
+    """What a user of the package does after downloading: untar every shard next to its manifest."""
     subs = [os.path.join("cv-zhtw", n) for n in ("train", "dev", "dev-extra", "other")
             if os.path.isdir(os.path.join(package_dir, "cv-zhtw", n))]
     for sub in subs:
@@ -456,7 +455,7 @@ def run(cmd):
 
 @unittest.skipIf(pa is None, "pyarrow is required")
 class RealMixTests(unittest.TestCase):
-    """build_train_mix_real.py: the real rows of the old builder, and the notebook's command over the package."""
+    """build_train_mix_real.py: the real rows of the old builder, and the builder over the package."""
 
     def test_the_real_mix_is_the_real_rows_of_the_round_3_2_and_round_4_builder_row_for_row(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -497,7 +496,7 @@ class RealMixTests(unittest.TestCase):
             self.assertFalse(any("！！" in r["text"] for r in new_mix))        # normalised, as before
             self.assertTrue(any(r["text"].startswith("我的第0句 test") for r in new_mix))
 
-    def test_the_notebook_command_builds_a_mix_from_the_extracted_package(self):
+    def test_the_builder_makes_a_mix_from_the_extracted_package(self):
         with tempfile.TemporaryDirectory() as tmp:
             src_root = os.path.join(tmp, "src")
             make_source_tree(src_root, extras=True)
@@ -509,16 +508,22 @@ class RealMixTests(unittest.TestCase):
                           "--cv-other-manifest", os.path.join(src_root, "cv-zhtw", "other", "manifest.jsonl"),
                           "--out", package])
             self.assertEqual(rc, 0)
-            paths = ch.plan_paths("local", "e2e", home=os.path.join(tmp, "home"))
-            paths.make_dirs()
-            extract_all(package, paths.data)
+            data, out = os.path.join(tmp, "data"), os.path.join(tmp, "mix")
+            os.makedirs(out)
+            extract_all(package, data)
             shards = os.path.join(tmp, "shards")
             make_ntuml_parquet(shards, [4, 4])
-            fn.fetch(fn.LocalSource(shards), os.path.join(paths.data, "ntuml2021", "train"), 5, 0,
+            fn.fetch(fn.LocalSource(shards), os.path.join(data, "ntuml2021", "train"), 5, 0,
                      log=lambda *_: None)
-            cmd = ch.mix_command(HERE, paths, python=sys.executable)
+            cmd = [sys.executable, os.path.join(HERE, "build_train_mix_real.py"), "--clean-cjk-labels", "--normalise-labels",
+                   "--ntuml-train-manifest", os.path.join(data, "ntuml2021", "train", "manifest.jsonl"),
+                   "--ntuml-audio-root", os.path.join(data, "ntuml2021", "train"), "--ntuml-sample-n", "3000",
+                   "--cv-train-manifest", *[os.path.join(data, "cv-zhtw", n, "manifest.jsonl") for n in ("train", "dev-extra", "other")],
+                   "--dev-manifest", os.path.join(data, "cv-zhtw", "dev", "manifest.jsonl"), "--dev-sample-n", "300", "--seed", "0",
+                   "--out-mix", os.path.join(out, "train_mix.jsonl"), "--out-dev", os.path.join(out, "dev.jsonl"),
+                   "--out-summary", os.path.join(out, "mix_summary.json")]
             self.assertEqual(run(cmd), (0, ""))
-            summary = jload(os.path.join(paths.mix_work, "mix_summary.json"))
+            summary = jload(os.path.join(out, "mix_summary.json"))
             self.assertEqual(summary["n_cv_train"], 5 + 3 + 3)          # train 6-1, dev-extra 3, other 4-1 (personal-data rows out)
             self.assertEqual({k: v["n"] for k, v in summary["cv_per_manifest"].items()},
                              {"train": 5, "dev-extra": 3, "other": 3})
@@ -526,19 +531,19 @@ class RealMixTests(unittest.TestCase):
             self.assertEqual(summary["n_user_in_mix"], 0)
             self.assertEqual(summary["n_total_training_samples"], 16)
             self.assertEqual(summary["n_dev_rows_written"], 9)          # --dev-sample-n 300 > 9 dev rows
-            for row in jlines(os.path.join(paths.mix_work, "train_mix.jsonl")):
+            for row in jlines(os.path.join(out, "train_mix.jsonl")):
                 self.assertTrue(os.path.isfile(row["audio"]))
             # the mix is deterministic: building it again gives the same bytes
-            first = ch.file_sha256(os.path.join(paths.mix_work, "train_mix.jsonl"))
+            first = slurp(os.path.join(out, "train_mix.jsonl"))
             self.assertEqual(run(cmd), (0, ""))
-            self.assertEqual(ch.file_sha256(os.path.join(paths.mix_work, "train_mix.jsonl")), first)
+            self.assertEqual(slurp(os.path.join(out, "train_mix.jsonl")), first)
             # a user who skips NTUML hands the builder an empty manifest: it still works
-            touch(os.path.join(paths.data, "ntuml2021", "train", "manifest.jsonl"))
+            touch(os.path.join(data, "ntuml2021", "train", "manifest.jsonl"))
             self.assertEqual(run(cmd), (0, ""))
-            self.assertEqual(jload(os.path.join(paths.mix_work, "mix_summary.json"))["n_ntuml_after_sample"], 0)
+            self.assertEqual(jload(os.path.join(out, "mix_summary.json"))["n_ntuml_after_sample"], 0)
             # and an empty Common Voice manifest is refused, not silently trained on NTUML alone
             for name in ("train", "dev-extra", "other"):
-                touch(os.path.join(paths.data, "cv-zhtw", name, "manifest.jsonl"))
+                touch(os.path.join(data, "cv-zhtw", name, "manifest.jsonl"))
             code, err = run(cmd)
             self.assertNotEqual(code, 0)
             self.assertIn("Common Voice train manifest is empty", err)

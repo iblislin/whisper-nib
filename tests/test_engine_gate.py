@@ -8,7 +8,7 @@ Ordering is pinned with events and with ``state()`` (a waiter is registered befo
 never with sleeps. The only sleeps are the short NEGATIVE checks ("did NOT enter"), which can
 only produce a false pass, never a false failure.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_engine_gate -v
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_engine_gate -v
 """
 import os
 import sys

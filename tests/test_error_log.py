@@ -8,7 +8,7 @@ dev-only simulate switch (`--simulate-error`) every other test of the feature in
 The two messages of the real incident (2026-12-11) are the classifier's fixtures: the CUDA
 runtime's `out of memory` and `cudaErrorInvalidDevice: invalid device ordinal`.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_error_log
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_error_log
 """
 import os
 import sys

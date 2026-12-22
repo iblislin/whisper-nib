@@ -4,7 +4,7 @@
 The settings window shows the whispercpp section only for backend 'whispercpp', and hides
 faster-whisper's CUDA-centric local options while it is selected.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_settings_visibility
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_settings_visibility
 """
 import os
 import sys

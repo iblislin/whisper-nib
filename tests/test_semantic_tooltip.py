@@ -7,7 +7,7 @@ padding, measured 2026-12-05: a one-line tooltip came out 92 px tall instead of 
 paragraph margins, the wrap width measured with the tooltip's own font, and the same result for
 a plain-text tooltip as for a rich one.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_tooltip
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_semantic_tooltip
 """
 import os
 import sys

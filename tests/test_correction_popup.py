@@ -3,7 +3,7 @@
 """
 Headless tests for the correction popup and its IPC path.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tests/test_correction_popup.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tests/test_correction_popup.py
 
 Every test points WHISPER_RECORDINGS_DIR at a temp dir holding synthetic text, so the
 real recordings/ (the user's voice and dictation) is never read or written. DISPLAY must

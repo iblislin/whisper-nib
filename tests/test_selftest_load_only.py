@@ -8,7 +8,7 @@ costs the same on a 1 s clip as on an 11 s one (the Windows runner: 46-49 s). Th
 sends none: no transcription, and since #49 no prompt-token probe either (the count comes from
 the model file), so the hotwords stay and the report says where the count came from.
 
-Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_selftest_load_only
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_selftest_load_only
 """
 import os
 import sys

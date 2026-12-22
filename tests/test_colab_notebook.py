@@ -94,12 +94,12 @@ class NotebookStructure(unittest.TestCase):
                     self.assertFalse(line.lstrip().startswith(('!', '%')), line)
         self.assertGreaterEqual(n, 11)
 
-    def test_the_steps_are_in_order_one_to_eleven(self):
+    def test_the_steps_are_in_order_one_to_twelve(self):
         titles = [re.match(r'#@title (\d+)\.', source(c)) for c in self.cells if c['cell_type'] == 'code']
-        self.assertEqual([int(m.group(1)) for m in titles], list(range(1, 12)))
+        self.assertEqual([int(m.group(1)) for m in titles], list(range(1, 13)))
         headings = re.findall(r'^## 第 (\d+) 步', '\n'.join(source(c) for c in self.cells if c['cell_type'] == 'markdown'),
                               re.M)
-        self.assertEqual([int(h) for h in headings], list(range(1, 12)))
+        self.assertEqual([int(h) for h in headings], list(range(1, 13)))
 
     def test_the_open_in_colab_badge_points_at_main(self):
         first = source(self.cells[0])
@@ -126,8 +126,7 @@ class NotebookStructure(unittest.TestCase):
     def test_every_script_the_notebook_runs_is_in_the_repository(self):
         text = '\n'.join(source(c) for c in self.cells if c['cell_type'] == 'code')
         scripts = set(re.findall(r'"([a-z0-9_]+\.(?:py|sh))"', text))
-        self.assertTrue({'fetch_ntuml_subset.py', 'merge_and_convert.sh', 'clean_labels.py',
-                         'label_norm_r31.py'} <= scripts, scripts)
+        self.assertTrue({'clean_labels.py', 'label_norm_r31.py'} <= scripts, scripts)
         for s in scripts:
             self.assertTrue(os.path.isfile(os.path.join(TOOLS, s)), s)
 
@@ -165,7 +164,7 @@ class NotebookStructure(unittest.TestCase):
         helpers = load('colab_helpers')
         provided = {'ch', 'PLATFORM', 'TOOLS', 'paths', 'store'} | set(helpers.SETTING_NAMES)
         cells = self.code_cells()
-        for step in (3, 5, 6, 7, 8, 9, 10, 11):
+        for step in (3, 5, 6, 7, 8, 9, 10, 11, 12):
             src = cells[step]
             lines = src.splitlines()
             self.assertTrue(lines[0].startswith('#@title'))
@@ -194,7 +193,6 @@ class NotebookStructure(unittest.TestCase):
         form = set()
         for step in (2, 3):
             form |= set(re.findall(r'^([A-Z][A-Z0-9_]+) = .*  #@param', cells[step], re.M))
-        form.add('CAP_TOTAL')                         # step 3 derives it from SMOKE_TEST
         self.assertEqual(set(helpers.SETTING_NAMES), form)
         for step in (2, 3):
             self.assertIn('ch.save_settings(globals())', cells[step])
@@ -228,8 +226,56 @@ class NotebookStructure(unittest.TestCase):
         self.assertNotIn('os.remove', text)
 
 
+class TheBaseIsTheNewestRound(unittest.TestCase):
+    """#68: the notebook fine-tunes the newest recommended round; no cell names a base of its own."""
+
+    def setUp(self):
+        self.cells = notebook()['cells']
+        self.code = {}
+        for c in self.cells:
+            m = re.match(r'#@title (\d+)\.', source(c)) if c['cell_type'] == 'code' else None
+            if m:
+                self.code[int(m.group(1))] = source(c)
+
+    def test_training_and_merging_take_the_base_from_the_lookup(self):
+        for step, use in ((5, 'info, base_dir = ch.fetch_round(TOOLS, paths)'), (8, 'ch.train_command(TOOLS, paths, base_dir,'),
+                          (9, 'ch.merge_command(TOOLS, paths, base_dir,'), (11, 'ch.fetch_round(TOOLS, paths, kind="ct2")')):
+            self.assertIn(use, self.code[step], step)
+        for step in (8, 9):
+            body = self.code[step]
+            self.assertIn('info, base_dir = ch.fetch_round(TOOLS, paths)', body, step)
+            self.assertLess(body.index('ch.fetch_round('), body.index('base_dir,'), step)
+
+    def test_no_cell_names_a_base_model_or_a_round(self):
+        code = '\n'.join(self.code.values())
+        self.assertGreater(len(code), 10000)                       # control: the cells were read
+        for pattern in (r'large-v3', r'openai/whisper', r'BASE_MODEL', r'--base-model', r'zhtw-r\d', r'"r\d'):
+            self.assertIsNone(re.search(pattern, code), pattern)
+        text = '\n'.join(source(c) for c in self.cells)
+        self.assertNotIn('whisper-large-v3', text)                 # the explanations do not say so either
+        helpers = read(os.path.join(TOOLS, 'colab_helpers.py'))
+        self.assertNotIn('openai/whisper-', helpers)
+
+    def test_the_lookup_the_mix_and_the_scoring_are_not_copied(self):
+        """The logic lives in the training skill's scripts; colab_helpers only calls them."""
+        helpers = read(os.path.join(TOOLS, 'colab_helpers.py'))
+        for name in ('newest_round', 'build_personal_mix', 'compare_models', 'check_data'):
+            self.assertIn(f'"{name}"', helpers)
+        for copied in ('ct2_catalogue.json', 'browser_download_url', 'def dev_split', 'def schedule', 'def paired_bootstrap'):
+            self.assertNotIn(copied, helpers)
+
+    def test_the_new_model_is_compared_before_it_is_installed(self):
+        self.assertIn('ch.judge_comparison(', self.code[11])
+        self.assertIn('ch.judge_comparison(', self.code[12])
+
+    def test_the_upload_is_said_in_the_first_cell_in_both_languages(self):
+        first = source(self.cells[0])
+        self.assertIn('把你的錄音和文字上傳到 Google（Colab 與雲端硬碟）或 Kaggle', first)
+        self.assertIn('UPLOADS your recordings and their text to Google (Colab and Drive) or Kaggle', first)
+
+
 class ConversionWithoutGpu(unittest.TestCase):
-    """Steps 9 to 11 run without a GPU once training has finished, so the free GPU quota goes to training only (#74)."""
+    """Steps 9 to 12 run without a GPU once training has finished, so the free GPU quota goes to training only (#74)."""
 
     def setUp(self):
         self.code = {}

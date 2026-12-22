@@ -7,7 +7,7 @@ Meta+Q. The real client runs as a child process against throwaway sockets: the n
 under a temporary passwd home (the module's own test seam), the legacy bare name resolves under
 the child's $TMPDIR. The real socket of the running service is never touched.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_correction_legacy_ipc
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_correction_legacy_ipc
 """
 import os
 import sys

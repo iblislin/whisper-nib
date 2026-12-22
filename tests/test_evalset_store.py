@@ -3,7 +3,7 @@
 """
 Tests for the eval-set store and blind sampler.
 
-Run:  ~/venv/whisper-writer/bin/python tests/test_evalset_store.py -v
+Run:  ~/venv/whisper-nib-314/bin/python tests/test_evalset_store.py -v
 
 Every test builds a synthetic recordings dir under a TemporaryDirectory, so the real
 recordings/ (the user's voice and dictation) is never read or written.

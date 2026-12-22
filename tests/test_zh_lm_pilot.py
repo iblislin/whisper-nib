@@ -5,7 +5,7 @@ The parts of tools/zh_lm_pilot.py that need no model and no pinyin library: the 
 syllable mergers, the common-character filter, the convention pairs that are never made into
 items, and the Wilson interval.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_zh_lm_pilot
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_zh_lm_pilot
 """
 import os
 import sys

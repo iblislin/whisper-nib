@@ -16,7 +16,7 @@ Issue #71: the floating label is set in a subset of the Iansui-derived Light fon
 fontTools is a dev dependency (the `test` group of pyproject.toml); the cmap tests skip, saying so,
 only when it is not installed.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_label_font.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_label_font.py
 """
 import os
 import sys

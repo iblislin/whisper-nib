@@ -4,7 +4,7 @@
 Tests for src/whisperwriter/whispercpp_tokens.py (#49): the prompt token count whisper.cpp would report,
 computed from the ggml model file instead of by a whisper-server request.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_whispercpp_tokens
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_whispercpp_tokens
 
 The golden counts in tests/fixtures/whispercpp_token_counts.json were produced by calling
 whisper_tokenize() of a real whisper.cpp v1.9.6 build on the multilingual vocabulary. The

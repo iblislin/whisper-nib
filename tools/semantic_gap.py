@@ -19,8 +19,8 @@ it has. This tool refuses to finish while a widget it walked has no registry ent
 widget cannot slip in unclassified; `--doc` writes docs/semantic-gap.md from walk + scan +
 registry.
 
-    QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tools/semantic_gap.py --walk
-    QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tools/semantic_gap.py --doc docs/semantic-gap.md
+    QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tools/semantic_gap.py --walk
+    QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tools/semantic_gap.py --doc docs/semantic-gap.md
 
 The scenes use synthetic data in a temporary directory; nothing of the user's recordings or
 configuration is read or written.

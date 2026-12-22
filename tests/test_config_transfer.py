@@ -8,7 +8,7 @@ setting, a secret or `model_reviews` (answer 11). Import runs the same upgrade c
 shared review rows; machine settings keep this computer's values and a secret is never read.
 Temp dirs only.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_config_transfer
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_config_transfer
 """
 import os
 import sys

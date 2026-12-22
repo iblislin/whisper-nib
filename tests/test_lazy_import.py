@@ -3,7 +3,7 @@
 """
 faster-whisper / CTranslate2 are optional: the MSI build ships without them.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_lazy_import
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_lazy_import
 
 Each case runs in a fresh interpreter in which `import faster_whisper` and
 `import ctranslate2` fail (sys.modules entries set to None), which is what the frozen

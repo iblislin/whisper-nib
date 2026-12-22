@@ -3,7 +3,7 @@
 """
 Config and install-path resolution for the development layout and the frozen Windows build.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_app_paths
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_app_paths
 
 Nothing here touches the real src/config.yaml or %APPDATA%: every path is a temp dir or is
 passed explicitly (frozen=, executable=, environ=).

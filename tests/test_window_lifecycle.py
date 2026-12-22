@@ -8,7 +8,7 @@ way to be closed or minimised that did not kill the app -- the main window's clo
 quit, and with the main window hidden after Start, closing the settings window closed the
 last visible window, which quits a Qt application by default.
 
-Run: DISPLAY=${DISPLAY:-:0} QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_window_lifecycle
+Run: DISPLAY=${DISPLAY:-:0} QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_window_lifecycle
 """
 import os
 import sys

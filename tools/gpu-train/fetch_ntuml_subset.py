@@ -5,7 +5,7 @@
 
 NTUML2021 (ky552/ML2021_ASR_ST, recordings of the 2021 Machine Learning course at National Taiwan
 University) is the one source of the recipe that the project does not redistribute (see
-docs/train-data-licences.md), so the training notebook downloads it from Hugging Face itself with
+docs/train-data-licences.md), so whoever trains on the public mix downloads it from Hugging Face with
 this script.
 
 Round 3.2 used 3,000 of the 17,779 training clips: build_train_mix_r31.py shuffles and samples
@@ -26,7 +26,7 @@ Output, in the layout build_train_mix_r4.py reads (`--ntuml-train-manifest` / `-
 Labels are kept exactly as published (they are character-spaced, "好 各 位"); the mix builder's
 --clean-cjk-labels removes that. Nothing is printed except counts.
 
-Needs: pyarrow, huggingface_hub, soundfile (Colab and Kaggle have them; the notebook installs them).
+Needs: pyarrow, huggingface_hub, soundfile (Colab and Kaggle have them).
 """
 import argparse
 import io

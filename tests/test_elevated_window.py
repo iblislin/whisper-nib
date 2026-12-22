@@ -11,7 +11,7 @@ low-level keyboard hook of a non-elevated process saw 0 of 3 right-Ctrl presses,
 Windows is a fake here: the foreground window, its process's elevation and the errors Windows gives
 are what the tests set; the notifier records its calls.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_elevated_window -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_elevated_window -v
 """
 import os
 import sys

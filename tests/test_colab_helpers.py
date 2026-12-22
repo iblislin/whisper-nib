@@ -13,6 +13,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import ast
+import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -20,11 +22,13 @@ import os
 import re
 import shlex
 import shutil
-import tarfile
 import tempfile
 import traceback
 import unittest
 import unittest.mock
+import urllib.error
+import urllib.request
+import wave
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.join(REPO, 'tools', 'gpu-train')
@@ -69,7 +73,7 @@ class PlatformAndPaths(unittest.TestCase):
         self.assertEqual(p.persist, '/content/drive/MyDrive/whisper-nib-train/r32-v3')
         for kept in (p.checkpoint_dir, p.models_dir, p.mix_dir, p.vocab_dir, p.outputs_dir, p.logs_dir):
             self.assertTrue(kept.startswith(p.persist + '/'), kept)
-        for scratch in (p.data, p.mix_work, p.merge_work):
+        for scratch in (p.base_dir, p.mix_work, p.merge_work, p.compare_work):
             self.assertTrue(scratch.startswith('/content/work/'), scratch)
             self.assertFalse(scratch.startswith(p.persist), scratch)
         self.assertEqual(p.progress_file, p.persist + '/checkpoints/progress.json')
@@ -90,7 +94,7 @@ class PlatformAndPaths(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = ch.plan_paths('local', 'x', home=tmp)
             p.make_dirs()
-            for d in (p.data, p.checkpoint_dir, p.vocab_dir, p.outputs_dir):
+            for d in (p.base_dir, p.checkpoint_dir, p.vocab_dir, p.outputs_dir):
                 self.assertTrue(os.path.isdir(d))
             self.assertGreater(ch.free_gb(os.path.join(tmp, 'does', 'not', 'exist')), 0)
 
@@ -131,9 +135,9 @@ class GpuCheck(unittest.TestCase):
         v, zh, en = ch.judge_gpu([{'name': 'Tesla T4', 'mib': 15360}])
         self.assertEqual(v, 'ok')
         self.assertIn('Tesla T4', zh)
-        v, zh, en = ch.judge_gpu([{'name': 'Tesla K80', 'mib': 11441}])
+        v, zh, en = ch.judge_gpu([{'name': 'GTX 1650', 'mib': 4096}])
         self.assertEqual(v, 'low_memory')
-        self.assertIn('15 GB', zh)
+        self.assertIn('估計至少需要 7.5 GB', zh)
         v, zh, en = ch.judge_gpu([])
         self.assertEqual(v, 'none')
         self.assertIn('T4 GPU', zh)                 # the menu path is spelled out for a first-time user
@@ -145,10 +149,10 @@ class GpuCheck(unittest.TestCase):
 
     def test_no_gpu_says_training_is_impossible_but_conversion_is_not(self):
         # #74: the conversion steps run without a GPU, and step 1 says so instead of only refusing
-        for gpus in ([], [{'name': 'Tesla K80', 'mib': 11441}]):
+        for gpus in ([], [{'name': 'GTX 1650', 'mib': 4096}]):
             _, zh, en = ch.judge_gpu(gpus)
             self.assertIn('無法訓練', zh)
-            self.assertIn('第 9 到 11 步', zh)
+            self.assertIn('第 9 到 12 步', zh)
             self.assertIn('training is not possible', en)
             self.assertIn('conversion steps', en)
 
@@ -166,11 +170,19 @@ class GpuCheck(unittest.TestCase):
                 self.assertIn('has not finished', en)
 
 
+SKILL = os.path.join(TOOLS, 'skill', 'whisper-personal-training')
+NUMBERS = {'clips': 312, 'train_clips': 281, 'dev_clips': 31, 'copies': 4, 'rows': 1124,
+           'steps': 53, 'warmup': 5, 'ctc_warmup': 5, 'every': 6}
+
+
 class CommandsMatchTheRecipe(unittest.TestCase):
-    """The notebook's command lines are the recipe of pipeline_r4.sh and the trainer's real flags."""
+    """The notebook's command lines are the training skill's local route and the trainer's real flags (#68)."""
 
     def setUp(self):
         self.paths = ch.plan_paths('colab', 'r32-v3')
+
+    def train(self, **kw):
+        return ch.train_command(TOOLS, self.paths, '/content/work/base/r9-hf', NUMBERS, **kw)
 
     def flags_of(self, script):
         return set(re.findall(r'add_argument\(\s*"(--[a-z0-9-]+)"', read(os.path.join(TOOLS, script))))
@@ -188,110 +200,231 @@ class CommandsMatchTheRecipe(unittest.TestCase):
         return out
 
     def test_every_flag_exists_in_the_scripts(self):
-        train = self.pairs(ch.train_command(TOOLS, self.paths))
-        self.assertLessEqual(set(train), self.flags_of('train_lora_r32.py') | {'--gradient-checkpointing'})
-        mix = self.pairs(ch.mix_command(TOOLS, self.paths, user_manifest='/m', user_audio_root='/w'))
-        self.assertLessEqual(set(mix), self.flags_of('build_train_mix_real.py'))
+        self.assertLessEqual(set(self.pairs(self.train())), self.flags_of('train_lora_r32.py'))
+        mix = self.pairs(ch.mix_command(TOOLS, self.paths, '/m', '/w'))
+        script = read(os.path.join(SKILL, 'scripts', 'build_personal_mix.py'))
+        self.assertLessEqual(set(mix), set(re.findall(r"add_argument\('(--[a-z0-9-]+)'", script)))
 
-    def test_train_command_has_the_round_3_2_hyperparameters(self):
-        t = self.pairs(ch.train_command(TOOLS, self.paths))
-        pipeline = read(os.path.join(TOOLS, 'pipeline_r4.sh'))
-        self.assertEqual(t['--lora-r'], ['32'])
-        self.assertEqual(t['--lora-alpha'], ['64'])
-        self.assertEqual(t['--lora-dropout'], ['0.05'])
-        self.assertEqual(t['--lr'], ['1e-4'])
-        self.assertEqual(t['--seed'], ['0'])
-        self.assertEqual(t['--timestamp-fraction'], ['0.5'])
-        self.assertEqual(t['--prompt-fraction'], ['0.5'])
-        # the default is the number of steps that makes the SAME 3.6 passes round 3.2 made (1,793 steps
-        # of 32 over 15,931 rows) over the real-speech mix
-        rows = sum(ch.MIX_ROWS.values())
-        self.assertEqual(t['--max-steps'], [str(ch.steps_for(rows))])
-        self.assertAlmostEqual(ch.RECIPE['max_steps'] * 32 / rows, 1793 * 32 / 15931, delta=0.02)
-        self.assertAlmostEqual(ch.steps_for(15931), 1793, delta=1)      # the control: the formula gives r3.2's own number
-        self.assertEqual(ch.MIX_ROWS['cv_train'] + ch.MIX_ROWS['ntuml'], 10113)     # the real rows of r3.2's mix
-        self.assertEqual(t['--warmup-steps'], ['200'])
-        self.assertEqual(t['--dev-loss-every'], ['250'])
-        # ... as the pipeline that trained r3.2 / r4 states them
-        for needle in ('--lr 1e-4', '--lora-r 32 --lora-alpha 64 --lora-dropout 0.05', '--seed 0',
-                       '--timestamp-fraction 0.5', '--prompt-fraction 0.5',
-                       'WARMUP_STEPS=200', 'DEV_LOSS_EVERY=250'):
-            self.assertIn(needle, pipeline)
+    def test_the_training_flags_are_the_ones_of_the_skills_local_route(self):
+        """references/training-run.md step 6, flag by flag; only paths, the batch and the schedule are variables there."""
+        text = read(os.path.join(SKILL, 'references', 'training-run.md'))
+        block = text.split('train_lora_r32.py" \\\n', 1)[1].split('>> "$W/logs', 1)[0].replace('\\\n', ' ')
+        theirs = self.pairs(['x', 'x'] + shlex.split(block))
+        ours = self.pairs(self.train())
+        self.assertGreater(len(theirs), 30)                       # control: the block was found and parsed
+        self.assertEqual(set(ours), set(theirs))
+        fixed = {k: v for k, v in theirs.items() if not any('$' in x for x in v)}
+        self.assertGreater(len(fixed), 20)
+        self.assertEqual({k: ours[k] for k in fixed}, fixed)
+
+    def test_the_recipe_is_the_newest_pipelines_without_its_noise(self):
+        rounds = [int(m.group(1)) for m in (re.match(r'pipeline_r(\d+)\.sh$', n) for n in os.listdir(TOOLS)) if m]
+        pipeline = read(os.path.join(TOOLS, f'pipeline_r{max(rounds)}.sh'))
+        block = pipeline.split('train_lora_r32.py" \\\n', 1)[1].split('>> "$LOG_DIR', 1)[0].replace('\\\n', ' ')
+        theirs = self.pairs(['x', 'x'] + shlex.split(block))
+        ours = self.pairs(list(('x', 'x') + ch.RECIPE_FLAGS))
+        self.assertGreater(len(ours), 20)
+        for flag, value in ours.items():
+            self.assertEqual(theirs.get(flag), value, flag)
+        self.assertNotIn('--noise', ' '.join(self.train()))
+
+    def test_the_schedule_and_the_base_come_from_the_caller(self):
+        t = self.pairs(self.train())
+        self.assertEqual(t['--base-model'], ['/content/work/base/r9-hf'])
+        self.assertEqual((t['--max-steps'], t['--warmup-steps'], t['--ctc-warmup-steps']), (['53'], ['5'], ['5']))
+        self.assertEqual((t['--dev-loss-every'], t['--checkpoint-every']), (['6'], ['6']))
+        self.assertEqual((t['--batch-size'], t['--grad-accum']), (['16'], ['2']))
 
     def test_train_command_resumes_into_the_drive_checkpoint_dir(self):
-        t = self.pairs(ch.train_command(TOOLS, self.paths))
+        t = self.pairs(self.train())
         self.assertEqual(t['--resume'], ['auto'])
         self.assertEqual(t['--checkpoint-dir'], [self.paths.checkpoint_dir])
         self.assertTrue(t['--models-dir'][0].startswith(self.paths.persist))
         self.assertTrue(t['--log-dir'][0].startswith(self.paths.persist))
         self.assertTrue(t['--hotwords-file'][0].startswith(self.paths.persist))
-        self.assertEqual(t['--base-model'], ['openai/whisper-large-v3'])
 
     def test_the_effective_batch_is_always_32(self):
         for b, a in ((4, 8), (8, 4), (16, 2), (2, 16)):
-            ch.train_command(TOOLS, self.paths, batch_size=b, grad_accum=a)
+            self.train(batch_size=b, grad_accum=a)
         for b, a in ((4, 4), (8, 8), (1, 1)):
             with self.assertRaises(ValueError):
-                ch.train_command(TOOLS, self.paths, batch_size=b, grad_accum=a)
+                self.train(batch_size=b, grad_accum=a)
 
-    def test_ctc_weight_is_off_by_default_and_adds_exactly_its_two_flags(self):
-        plain = ch.train_command(TOOLS, self.paths)
-        self.assertNotIn('--ctc-weight', plain)
-        self.assertEqual(ch.train_command(TOOLS, self.paths, ctc_weight=0), plain)
-        with_ctc = ch.train_command(TOOLS, self.paths, ctc_weight=0.3)
-        self.assertEqual(with_ctc[:len(plain)], plain)
-        t = self.pairs(with_ctc)
-        self.assertEqual((t['--ctc-weight'], t['--ctc-targets']), (['0.3'], ['chars']))
-        self.assertLessEqual(set(t), self.flags_of('train_lora_r32.py') | {'--gradient-checkpointing'})
-        for bad in (-0.1, 1.5):
-            with self.assertRaises(ValueError):
-                ch.train_command(TOOLS, self.paths, ctc_weight=bad)
+    def test_the_best_dev_adapter_is_merged_into_the_given_base(self):
+        cmd = ch.merge_command(TOOLS, self.paths, '/base/r9-hf', '/m', '/c')
+        self.assertEqual(cmd[2:], ['--best-dev', self.paths.checkpoint_dir, '/m', '/c', '/base/r9-hf'])
+        self.assertTrue(os.path.isfile(cmd[1]))
 
-    def test_a_short_test_run_gets_a_short_warmup(self):
-        t = self.pairs(ch.train_command(TOOLS, self.paths, max_steps=20))
-        self.assertEqual(t['--warmup-steps'], ['2'])
+    def test_the_mix_is_the_users_clips_four_times_and_nothing_else(self):
+        cmd = ch.mix_command(TOOLS, self.paths, '/m/user_set.jsonl', '/m/wav')
+        t = self.pairs(cmd)
+        self.assertEqual(cmd[1], os.path.join(SKILL, 'scripts', 'build_personal_mix.py'))
+        self.assertEqual((t['--copies'], t['--release']), (['4'], [REPO]))
+        self.assertEqual((t['--user-manifest'], t['--audio-root']), (['/m/user_set.jsonl'], ['/m/wav']))
+        self.assertIn('--copies 4', read(os.path.join(SKILL, 'references', 'training-run.md')))
+        for public in ('cv-zhtw', 'ntuml', 'synth'):
+            self.assertNotIn(public, ' '.join(cmd))
 
-    def test_mix_command_keeps_the_real_rows_sampling_of_pipeline_r4s_build_step(self):
-        """The sampling and label flags both builders share are the same as in pipeline_r4.sh; the
-        flags that only shaped the synthetic pool are gone (build_train_mix_real.py has none)."""
-        pipeline = read(os.path.join(TOOLS, 'pipeline_r4.sh'))
-        block = pipeline.split('python3 /work/train/build_train_mix_r4.py', 1)[1].split('"${USER_ARGS[@]}"', 1)[0]
-        block = block.replace('\\\n', ' ')
-        theirs = self.pairs(['x', 'x'] + shlex.split(block))
-        ours = self.pairs(ch.mix_command(TOOLS, self.paths))
-        compared = 0
-        for flag in ('--clean-cjk-labels', '--normalise-labels', '--ntuml-sample-n', '--dev-sample-n', '--seed'):
-            self.assertIn(flag, ours, flag)
-            self.assertEqual(ours[flag], theirs[flag], flag)
-            compared += 1
-        self.assertEqual(compared, 5)
-        for gone in ('--no-oversample', '--multi-fraction', '--dedupe-synth-by-text', '--synth-manifests-drop-source',
-                     '--multi-wav-dir'):
-            self.assertIn(gone, theirs, f'control: pipeline_r4.sh does use {gone}')
-            self.assertNotIn(gone, ours, gone)
-        self.assertNotIn('synth', ' '.join(ch.mix_command(TOOLS, self.paths)))
+    def test_the_memory_limit_is_the_skills(self):
+        self.assertEqual(ch.MIN_GPU_MIB, ch.load_skill(TOOLS, 'detect_gpu').MIN_GB * 1024)
 
-    def test_nothing_of_the_hosted_or_fetched_data_is_synthetic(self):
-        self.assertEqual(ch.DEFAULT_DATASET_REPO, 'iblislin/whisper-zhtw-train-real')
-        text = read(os.path.join(TOOLS, 'package_dataset.py'))
-        self.assertNotIn('--synth', text)                     # no option to package it
-        self.assertNotIn('select_synth', text)
-        self.assertNotIn('"license: odc-by"', text)
+    def test_the_numbers_of_the_real_mix_builder_are_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = ch.plan_paths('local', 'x', home=tmp)
+            p.make_dirs()
+            rows = []
+            for i in range(40):
+                write(os.path.join(tmp, 'mine', 'wav', f'c{i}.wav'), 'x')
+                rows.append(json.dumps({'audio': f'c{i}.wav', 'text': f'{SECRET}{i}', 'duration': 3.0}, ensure_ascii=False))
+            write(os.path.join(tmp, 'mine', 'user_set.jsonl'), '\n'.join(rows) + '\n')
+            code, tail = ch.run_logged(ch.mix_command(TOOLS, p, *ch.user_set_paths(os.path.join(tmp, 'mine')), python=sys.executable),
+                                       os.path.join(tmp, 'mix.log'), tail=8)
+            self.assertEqual(code, 0, tail)
+            self.assertNotIn(SECRET, read(os.path.join(tmp, 'mix.log')))
+            numbers = ch.parse_numbers(tail)
+            self.assertEqual(numbers, {'clips': 40, 'train_clips': 36, 'dev_clips': 4, 'copies': 4, 'rows': 144,
+                                       'steps': 7, 'warmup': 1, 'ctc_warmup': 1, 'every': 1})
+            with self.assertRaises(RuntimeError):
+                ch.read_numbers(p)                                  # step 7 has not saved them yet
+            ch.save_numbers(p, numbers)
+            self.assertEqual(ch.read_numbers(p), numbers)
 
-    def test_the_user_slot_and_the_cap_are_opt_in(self):
-        plain = ch.mix_command(TOOLS, self.paths)
-        self.assertNotIn('--user-manifest', plain)
-        self.assertNotIn('--cap-total', plain)
-        with_user = ch.mix_command(TOOLS, self.paths, user_manifest='/m/user_set.jsonl',
-                                   user_audio_root='/m/wav', user_copies=4, cap_total=400)
-        self.assertEqual(with_user[with_user.index('--user-copies') + 1], '4')
-        self.assertEqual(with_user[with_user.index('--cap-total') + 1], '400')
+    def test_missing_numbers_stop_and_the_smoke_test_is_capped(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            ch.parse_numbers(['rows=4', 'steps=2'])
+        self.assertIn('warmup', str(ctx.exception))
+        small = ch.smoke_numbers(NUMBERS)
+        self.assertEqual((small['steps'], small['warmup'], small['ctc_warmup'], small['every']), (20, 2, 2, 10))
+        tiny = ch.smoke_numbers(dict(NUMBERS, steps=1))
+        self.assertEqual((tiny['steps'], tiny['warmup'], tiny['every']), (1, 1, 1))
 
     def test_pinned_versions_are_the_ones_of_the_training_image(self):
         plan = read(os.path.join(REPO, 'docs', 'PLAN-breeze-turbo-pilot.md'))
         for pkg, ver in (('transformers', '4.57.6'), ('peft', '0.21.0'), ('ctranslate2', '4.8.2')):
             self.assertIn(f'{pkg}=={ver}', ch.PINNED_PACKAGES)
             self.assertIn(f'{pkg} {ver}', plan)
+
+
+class FakeGitHub:
+    """urllib.request.urlopen for one release: the API answer, SHA256SUMS.txt and the assets."""
+
+    def __init__(self, info, hf=True, bad_digest=False, error=None):
+        self.info, self.error, self.urls = info, error, []
+        self.files = {info['prefix'] + 'model.bin': b'ct2 weights', info['prefix'] + 'config.json': b'{}'}
+        if hf:
+            self.files.update({info['hf_prefix'] + 'model.safetensors': b'hf weights', info['hf_prefix'] + 'config.json': b'{}'})
+        sums = {n: hashlib.sha256(d).hexdigest() for n, d in self.files.items()}
+        if bad_digest:
+            sums[info['hf_prefix'] + 'model.safetensors'] = '0' * 64
+        self.files['SHA256SUMS.txt'] = ''.join(f'{d}  {n}\n' for n, d in sums.items()).encode()
+
+    def __call__(self, request, timeout=None):
+        self.urls.append(request.full_url)
+        if self.error:
+            raise self.error
+        name = request.full_url.rsplit('/', 1)[1]
+        body = json.dumps({'assets': [{'name': n, 'browser_download_url': 'https://dl/' + n} for n in self.files]}).encode() \
+            if request.full_url.endswith('/releases/tags/' + self.info['tag']) else self.files[name]
+        return contextlib.closing(io.BytesIO(body))
+
+
+def round_entry(label):
+    return {'key': f'whisper-turbo-zhtw-{label}', 'name': f'whisper-turbo-zhtw {label}',
+            'tag': f'models-whisper-turbo-zhtw-{label}', 'prefix': f'ct2-whisper-turbo-zhtw-{label}-'}
+
+
+class TheBaseIsTheNewestRound(unittest.TestCase):
+    """#68: the base comes from the model list at run time, is digest-checked, and has no fallback."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.logs = []
+        self.repo = os.path.join(tmp.name, 'repo')                 # a clone whose model list the test decides
+        self.tools = os.path.join(self.repo, 'tools', 'gpu-train')
+        shutil.copytree(os.path.join(SKILL, 'scripts'), os.path.join(self.tools, ch.SKILL_SCRIPTS))
+        self.publish('r9', 'r7.1')
+        self.paths = ch.plan_paths('local', 'mine', home=os.path.join(tmp.name, 'home'))
+        self.paths.make_dirs()
+
+    def publish(self, *labels):
+        write(os.path.join(self.repo, 'src', 'whisperwriter', 'ct2_catalogue.json'),
+              json.dumps({'own': [round_entry(label) for label in labels]}))
+        self.info = ch.load_skill(self.tools, 'newest_round').newest(self.repo)
+
+    def fetch(self, net, kind='hf'):
+        with unittest.mock.patch.object(urllib.request, 'urlopen', net):
+            return ch.fetch_round(self.tools, self.paths, kind, log=self.logs.append)
+
+    def test_the_first_round_of_the_list_is_fetched_whatever_its_name(self):
+        for label in ('r9', 'r12'):
+            with self.subTest(label=label):
+                self.publish(label, 'r7.1')
+                info, folder = self.fetch(FakeGitHub(self.info))
+                self.assertEqual((info['round'], os.path.basename(folder)), (label, f'{label}-hf'))
+                self.assertEqual(read(os.path.join(folder, 'model.safetensors')), 'hf weights')
+
+    def test_the_real_list_gives_the_round_the_app_recommends(self):
+        info = ch.base_round(TOOLS, self.paths, log=self.logs.append)
+        own = json.loads(read(os.path.join(REPO, 'src', 'whisperwriter', 'ct2_catalogue.json')))['own'][0]
+        self.assertEqual((info['key'], info['tag']), (own['key'], own['tag']))
+
+    def test_a_round_without_hf_weights_stops_and_downloads_nothing(self):
+        net = FakeGitHub(self.info, hf=False)
+        with self.assertRaises(RuntimeError) as ctx:
+            self.fetch(net)
+        self.assertIn('不會改用更舊的一輪或原版 Whisper', str(ctx.exception))
+        self.assertIn('publishes no hf weights', str(ctx.exception))
+        self.assertEqual([u for u in net.urls if u.endswith(('.safetensors', '.bin'))], [])
+        self.assertEqual(os.listdir(self.paths.base_dir), [])
+
+    def test_a_wrong_digest_stops_and_is_not_taken_for_a_finished_download(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            self.fetch(FakeGitHub(self.info, bad_digest=True))
+        self.assertIn('SHA-256', str(ctx.exception))
+        net = FakeGitHub(self.info)
+        self.fetch(net)
+        self.assertTrue(net.urls)                                   # downloaded again, not skipped
+
+    def test_a_network_failure_is_explained(self):
+        limited = urllib.error.HTTPError('https://api', 403, 'rate limit exceeded', {}, None)
+        self.addCleanup(limited.close)
+        for error in (limited, urllib.error.URLError('no route')):
+            with self.assertRaises(RuntimeError) as ctx:
+                self.fetch(FakeGitHub(self.info, error=error))
+            self.assertIn('GitHub', str(ctx.exception))
+
+    def test_a_second_call_downloads_nothing_and_ct2_is_a_folder_of_its_own(self):
+        _, first = self.fetch(FakeGitHub(self.info))
+        net = FakeGitHub(self.info)
+        self.assertEqual(self.fetch(net)[1], first)
+        self.assertEqual(net.urls, [])
+        _, ct2 = self.fetch(net, kind='ct2')
+        self.assertEqual(sorted(os.listdir(ct2)), ['config.json', 'model.bin'])
+        self.assertNotEqual(ct2, first)
+
+    def test_a_run_that_started_keeps_its_round_and_a_fresh_one_takes_the_newer(self):
+        """A LoRA fits only the weights it was trained on: resuming or merging on a newer round would corrupt it silently."""
+        self.assertEqual(ch.base_round(self.tools, self.paths, self.logs.append)['round'], 'r9')
+        self.publish('r10', 'r9')
+        self.assertEqual(ch.base_round(self.tools, self.paths, self.logs.append)['round'], 'r10')     # nothing trained yet
+        make_checkpoint(self.paths.checkpoint_dir, 6)
+        self.publish('r11', 'r10')
+        self.assertEqual(ch.base_round(self.tools, self.paths, self.logs.append)['round'], 'r10')
+        self.assertTrue(any('r11' in line and 'RUN_NAME' in line for line in self.logs))
+        other = ch.plan_paths('local', 'other', home=os.path.dirname(os.path.dirname(self.paths.persist)))
+        self.assertEqual(ch.base_round(self.tools, other, self.logs.append)['round'], 'r11')
+
+    def test_progress_without_a_recorded_round_is_refused(self):
+        make_checkpoint(self.paths.checkpoint_dir, 100)             # e.g. a run of the older large-v3 notebook
+        with self.assertRaises(RuntimeError) as ctx:
+            ch.base_round(self.tools, self.paths, self.logs.append)
+        self.assertIn('RUN_NAME', str(ctx.exception))
+
+    def test_the_recorded_round_travels_with_the_mix(self):
+        """mix/ is what the Hugging Face store and the Kaggle restore copy, so the record survives a disconnect there too."""
+        self.assertEqual(os.path.dirname(self.paths.round_file), self.paths.mix_dir)
+        self.assertIn('mix', ch.HF_SYNC_DIRS)
 
 
 class Checkpoints(unittest.TestCase):
@@ -450,25 +583,6 @@ class RunAndWatch(unittest.TestCase):
 
 
 class Integrity(unittest.TestCase):
-    def make_tree(self, tmp):
-        write(os.path.join(tmp, 'a', 'one.txt'), 'one')
-        write(os.path.join(tmp, 'two.txt'), 'two')
-        sums = ''.join(f'{ch.file_sha256(os.path.join(tmp, rel))}  {rel}\n' for rel in ('a/one.txt', 'two.txt'))
-        write(os.path.join(tmp, 'SHA256SUMS'), sums)
-
-    def test_verify_sha256sums(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            self.make_tree(tmp)
-            self.assertEqual(ch.verify_sha256sums(tmp), (2, []))
-            write(os.path.join(tmp, 'two.txt'), 'TWO')
-            n, problems = ch.verify_sha256sums(tmp)
-            self.assertEqual((n, problems), (1, ['checksum differs: two.txt']))
-            os.remove(os.path.join(tmp, 'a', 'one.txt'))
-            self.assertIn('missing: a/one.txt', ch.verify_sha256sums(tmp)[1])
-            self.assertEqual(ch.verify_sha256sums(os.path.join(tmp, 'a'))[0], 0)
-            write(os.path.join(tmp, 'SHA256SUMS'), 'garbage\n')
-            self.assertTrue(ch.verify_sha256sums(tmp)[1][0].startswith('unreadable'))
-
     def test_check_user_set_reports_counts_never_labels(self):
         with tempfile.TemporaryDirectory() as tmp:
             rows = [{'audio': 'ok.wav', 'text': SECRET, 'duration': 3.0},
@@ -492,6 +606,43 @@ class Integrity(unittest.TestCase):
             self.assertIn('not found', ch.check_user_set(os.path.join(tmp, 'wav'))[1][0])
             self.assertEqual(ch.check_user_set(tmp)[0], 1)
 
+    def make_recordings(self, tmp, shared_audio=False, shared_name=False):
+        """A user folder with two training clips and two evaluation clips."""
+        def wav(path, value):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with wave.open(path, 'wb') as w:
+                w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+                w.writeframes(bytes([value, 0]) * 160)
+        for i in (0, 1):
+            wav(os.path.join(tmp, 'wav', f't{i}.wav'), 10 + i)
+            wav(os.path.join(tmp, 'evalset', f'e{i}.wav'), 10 if shared_audio and i == 0 else 20 + i)
+        write(os.path.join(tmp, 'user_set.jsonl'), ''.join(
+            json.dumps({'audio': f't{i}.wav', 'text': SECRET, 'duration': 90.0}) + '\n' for i in (0, 1)))
+        write(os.path.join(tmp, 'evalset', 'evalset.jsonl'), ''.join(
+            json.dumps({'id': str(i), 'wav': f'e{i}.wav', 'ref': SECRET,
+                        'source_wav': 't1.wav' if shared_name and i else f's{i}.wav'}) + '\n' for i in (0, 1)))
+
+    def test_the_evaluation_set_is_required_and_must_not_overlap(self):
+        for kw, problem in (({}, None), ({'shared_audio': True}, '1 training clips'), ({'shared_name': True}, '1 training clips')):
+            with self.subTest(**kw), tempfile.TemporaryDirectory() as tmp:
+                self.make_recordings(tmp, **kw)
+                n, problems = ch.check_eval_set(tmp, TOOLS)
+                self.assertEqual(n, 2)
+                self.assertEqual(len(problems), 1 if problem else 0, problems)
+                if problem:
+                    self.assertIn(problem, problems[0])
+                self.assertNotIn(SECRET, ' '.join(problems))
+                self.assertEqual(ch.user_minutes(tmp), 3.0)
+                shutil.rmtree(os.path.join(tmp, 'evalset'))
+                n, problems = ch.check_eval_set(tmp, TOOLS)
+                self.assertEqual(n, 0)
+                self.assertIn('no held-out evaluation set', problems[0])
+
+    def test_the_amount_of_data_is_judged_as_the_skill_does(self):
+        self.assertIn('too little', ch.data_advice(5, TOOLS)[1])
+        self.assertIn('borderline', ch.data_advice(20, TOOLS)[1])
+        self.assertIn('enough', ch.data_advice(40, TOOLS)[1])
+
     def test_compare_mix(self):
         with tempfile.TemporaryDirectory() as tmp:
             kept, rebuilt = os.path.join(tmp, 'kept'), os.path.join(tmp, 'rebuilt')
@@ -505,66 +656,45 @@ class Integrity(unittest.TestCase):
             self.assertEqual(ch.compare_mix(kept, rebuilt), 'different')
 
 
-def make_tar(path, members):
-    """members: [(name, bytes | None for a directory | ('link', target))]"""
-    with tarfile.open(path, 'w') as t:
-        for name, payload in members:
-            info = tarfile.TarInfo(name)
-            if payload is None:
-                info.type = tarfile.DIRTYPE
-                t.addfile(info)
-            elif isinstance(payload, tuple):
-                info.type, info.linkname = tarfile.SYMTYPE, payload[1]
-                t.addfile(info)
-            else:
-                info.size = len(payload)
-                t.addfile(info, io.BytesIO(payload))
+def score(verdict, diff=0.0):
+    return {'clips': 50, 'cer_a': 5.0, 'cer_b': 5.0 + diff, 'diff': diff, 'ci95': [diff - 1, diff + 1], 'verdict': verdict}
 
 
-class Archives(unittest.TestCase):
-    def test_safe_extract_refuses_anything_that_escapes_or_is_not_a_plain_file(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            dest = os.path.join(tmp, 'dest')
-            os.makedirs(dest)
-            for bad in ('../evil.txt', '/abs/evil.txt', 'a/../../evil.txt'):
-                tar = os.path.join(tmp, 'bad.tar')
-                make_tar(tar, [(bad, b'x')])
-                with self.assertRaises(ValueError, msg=bad):
-                    ch.safe_extract(tar, dest)
-            make_tar(os.path.join(tmp, 'link.tar'), [('l', ('x', '/etc/passwd'))])
-            with self.assertRaises(ValueError):
-                ch.safe_extract(os.path.join(tmp, 'link.tar'), dest)
-            self.assertEqual(os.listdir(dest), [])
-            self.assertFalse(os.path.exists(os.path.join(tmp, 'evil.txt')))
-            # the control: a well-formed archive extracts
-            make_tar(os.path.join(tmp, 'ok.tar'), [('wav', None), ('wav/a.flac', b'abc')])
-            self.assertEqual(ch.safe_extract(os.path.join(tmp, 'ok.tar'), dest), 2)
-            self.assertEqual(read(os.path.join(dest, 'wav', 'a.flac')), 'abc')
+SAME, BETTER, WORSE = 'no proven difference', 'B better', 'B WORSE'
 
-    def test_extract_shards_runs_once(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            make_tar(os.path.join(tmp, 'wav-00000.tar'), [('wav/a.flac', b'a')])
-            make_tar(os.path.join(tmp, 'wav-00001.tar'), [('wav/b.flac', b'b')])
-            make_tar(os.path.join(tmp, 'other.tar'), [('wav/c.flac', b'c')])      # not a shard name
-            self.assertEqual(ch.extract_shards(tmp), 2)
-            self.assertEqual(sorted(os.listdir(os.path.join(tmp, 'wav'))), ['a.flac', 'b.flac'])
-            os.remove(os.path.join(tmp, 'wav', 'a.flac'))
-            self.assertEqual(ch.extract_shards(tmp), 0)        # the marker: not extracted again
 
-    def test_pack_dir_round_trip_leaves_no_partial_file(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            src = os.path.join(tmp, 'src')
-            write(os.path.join(src, 'wavs', 'x.wav'), 'w')
-            write(os.path.join(src, 'manifest.jsonl'), 'm')
-            tar = os.path.join(tmp, 'cache', 'ntuml.tar')
-            ch.pack_dir(src, tar)
-            self.assertEqual(os.listdir(os.path.join(tmp, 'cache')), ['ntuml.tar'])
-            dst = os.path.join(tmp, 'dst')
-            os.makedirs(dst)
-            ch.safe_extract(tar, dst)
-            self.assertEqual(read(os.path.join(dst, 'wavs', 'x.wav')), 'w')
-            self.assertEqual(read(os.path.join(dst, 'manifest.jsonl')), 'm')
-            self.assertAlmostEqual(ch.dir_size_gb(src), 2e-9)
+class KeepOrReject(unittest.TestCase):
+    """The advice of the training skill's step 6, from the scores of compare_models.py."""
+
+    def judge(self, own, cv, *noisy):
+        return ch.judge_comparison({'own': own, 'cv': cv, **{f'noisy{db}': r for db, r in zip((0, 5), noisy)}})
+
+    def test_only_a_proven_improvement_is_a_reason_to_switch(self):
+        self.assertEqual(self.judge(score(BETTER, -2), score(SAME))['keep'], 'new')
+        self.assertEqual(self.judge(score(SAME, -1), score(BETTER, -1))['keep'], 'base')
+        self.assertEqual(self.judge(score(WORSE, 2), score(SAME))['keep'], 'base')
+
+    def test_a_larger_loss_in_noise_outweighs_the_gain(self):
+        self.assertEqual(self.judge(score(BETTER, -2), score(SAME), score(WORSE, 3), score(SAME))['keep'], 'base')
+        kept = self.judge(score(BETTER, -4), score(SAME), score(WORSE, 3), score(SAME))
+        self.assertEqual(kept['keep'], 'new')
+        self.assertTrue(any('less robust' in line for line in kept['en']))         # the trade is still named
+
+    def test_a_worse_public_set_and_an_unmeasured_noise_check_are_said_plainly(self):
+        out = self.judge(score(BETTER, -2), score(WORSE, 1))
+        self.assertTrue(any('less general' in line for line in out['en']))
+        self.assertTrue(any('NOT measured' in line for line in out['en']))
+        self.assertFalse(any('NOT measured' in line for line in self.judge(score(BETTER, -2), score(SAME), score(SAME))['en']))
+
+    def test_the_verdict_words_are_the_scripts_own(self):
+        cm = ch.load_skill(TOOLS, 'compare_models')
+        self.assertEqual((cm.verdict(-2, -1), cm.verdict(1, 2), cm.verdict(-1, 1)), (BETTER, WORSE, SAME))
+
+    def test_the_table_names_every_set(self):
+        lines = ch.format_comparison({'own': score(BETTER, -2), 'cv': score(SAME), 'noisy5': score(SAME)})
+        self.assertEqual(len(lines), 3)
+        self.assertIn('5.00 % → 3.00 %, -2.00 [-3.00, -1.00], B better', lines[0])
+        self.assertIn('5 dB', lines[2])
 
 
 class AfterTraining(unittest.TestCase):
@@ -588,7 +718,7 @@ class AfterTraining(unittest.TestCase):
 
     def test_install_text_covers_both_platforms_and_both_languages(self):
         p = ch.plan_paths('colab', 'My Run'.replace(' ', '-'))
-        text = ch.install_text(p, 'openai/whisper-large-v3', '/content/drive/x/ct2',
+        text = ch.install_text(p, 'whisper-turbo-zhtw r9', '/content/drive/x/ct2',
                                ['/content/drive/x/ggml-a-q8_0.bin'])
         self.assertIn('%LOCALAPPDATA%\\WhisperNib\\models', text)
         self.assertIn('ggml-a-q8_0.bin', text)
@@ -597,12 +727,14 @@ class AfterTraining(unittest.TestCase):
         self.assertIn('Windows', text)
         self.assertIn('Linux', text)
         self.assertIn('NEWEST', text)
-        self.assertIn('沒有 GPU', text)
+        self.assertIn('4 層 decoder', text)
+        self.assertIn('LoRA fine-tune of whisper-turbo-zhtw r9', text)
+        self.assertNotIn('large-v3 (', text)
         self.assertIn('no ggml file', ch.install_text(p, 'b', '/x', []))
 
     def test_profile_yaml_has_the_shape_of_the_shipped_profile(self):
         import yaml
-        mine = yaml.safe_load(ch.profile_yaml('x', 'models/x-ct2', 'openai/whisper-large-v3'))
+        mine = yaml.safe_load(ch.profile_yaml('x', 'models/x-ct2', 'whisper-turbo-zhtw r9'))
         shipped = yaml.safe_load(read(os.path.join(REPO, 'profiles', 'whisper-turbo-zhtw-r3.2.yaml')))
         self.assertEqual(set(mine), set(shipped))
         self.assertEqual(set(mine['model_options']), set(shipped['model_options']))
@@ -1027,8 +1159,8 @@ class RuntimeRestart(unittest.TestCase):
         self.hub = fake_hf_hub.FakeHub()
 
     def settings(self, **extra):
-        return dict({'CHECKPOINT_STORE': 'drive', 'HF_CHECKPOINT_REPO': '', 'RUN_NAME': 'r1', 'MAX_STEPS': 7,
-                     'CTC_WEIGHT': 0.1, 'CAP_TOTAL': None, 'USE_NTUML': False}, **extra)
+        return dict({'CHECKPOINT_STORE': 'drive', 'HF_CHECKPOINT_REPO': '', 'RUN_NAME': 'r1', 'BATCH_SIZE': 8,
+                     'GRAD_ACCUM': 4, 'SMOKE_TEST': None, 'MAKE_GGML_Q8': False}, **extra)
 
     def save(self, platform='local', **extra):
         return ch.save_settings(self.settings(PLATFORM=platform, **extra), home=self.home, log=self.logs.append)
@@ -1044,13 +1176,13 @@ class RuntimeRestart(unittest.TestCase):
         path = self.save(HF_TOKEN='hf_NOPE0123456789', store=object(), paths=object(), ch=object())
         saved = json.loads(read(path))
         self.assertEqual(set(saved), set(self.settings()))                      # no PLATFORM, no token, no objects
-        self.assertEqual(saved['CTC_WEIGHT'], 0.1)
+        self.assertEqual(saved['GRAD_ACCUM'], 4)
         self.assertNotIn('hf_NOPE', read(path))
 
     def test_settings_are_merged_step_by_step_and_a_broken_file_is_ignored(self):
         ch.save_settings({'CHECKPOINT_STORE': 'huggingface', 'PLATFORM': 'local'}, home=self.home)          # step 2
-        ch.save_settings({'RUN_NAME': 'r9', 'MAX_STEPS': 5, 'PLATFORM': 'local'}, home=self.home)           # step 3
-        self.assertEqual(ch.load_settings('local', self.home), {'CHECKPOINT_STORE': 'huggingface', 'RUN_NAME': 'r9', 'MAX_STEPS': 5})
+        ch.save_settings({'RUN_NAME': 'r9', 'BATCH_SIZE': 5, 'PLATFORM': 'local'}, home=self.home)           # step 3
+        self.assertEqual(ch.load_settings('local', self.home), {'CHECKPOINT_STORE': 'huggingface', 'RUN_NAME': 'r9', 'BATCH_SIZE': 5})
         write(ch.settings_file('local', self.home), '{not json')
         self.assertEqual(ch.load_settings('local', self.home), {})
         write(ch.settings_file('local', self.home), json.dumps({'RUN_NAME': 'x', 'sneaky': 1}))
@@ -1067,8 +1199,8 @@ class RuntimeRestart(unittest.TestCase):
         self.save()
         ns = {}
         s = self.session(ns)
-        self.assertEqual((ns['PLATFORM'], ns['RUN_NAME'], ns['MAX_STEPS'], ns['CTC_WEIGHT'], ns['USE_NTUML']), ('local', 'r1', 7, 0.1, False))
-        self.assertIsNone(ns['CAP_TOTAL'])                                                    # a saved None is still "set"
+        self.assertEqual((ns['PLATFORM'], ns['RUN_NAME'], ns['BATCH_SIZE'], ns['GRAD_ACCUM'], ns['MAKE_GGML_Q8']), ('local', 'r1', 8, 4, False))
+        self.assertIsNone(ns['SMOKE_TEST'])                                                    # a saved None is still "set"
         self.assertEqual(ns['TOOLS'], TOOLS)
         self.assertIsInstance(ns['store'], ch.FolderStore)
         self.assertEqual(ns['paths'].persist, ch.plan_paths('local', 'r1', home=self.home).persist)
@@ -1077,10 +1209,10 @@ class RuntimeRestart(unittest.TestCase):
     def test_a_runtime_that_was_not_restarted_is_left_exactly_as_it_is(self):
         self.save(RUN_NAME='from-the-file')
         store, paths = object(), object()
-        ns = {'PLATFORM': 'local', 'TOOLS': '/t', 'store': store, 'paths': paths, 'RUN_NAME': 'from-the-form', 'MAX_STEPS': 1}
+        ns = {'PLATFORM': 'local', 'TOOLS': '/t', 'store': store, 'paths': paths, 'RUN_NAME': 'from-the-form', 'BATCH_SIZE': 1}
         self.session(ns)
-        self.assertEqual((ns['store'], ns['paths'], ns['RUN_NAME'], ns['MAX_STEPS'], ns['TOOLS']), (store, paths, 'from-the-form', 1, '/t'))
-        self.assertEqual(ns['CTC_WEIGHT'], 0.1)                                               # only the missing ones come from the file
+        self.assertEqual((ns['store'], ns['paths'], ns['RUN_NAME'], ns['BATCH_SIZE'], ns['TOOLS']), (store, paths, 'from-the-form', 1, '/t'))
+        self.assertEqual(ns['GRAD_ACCUM'], 4)                                               # only the missing ones come from the file
 
     def test_step_3_asks_for_no_paths_because_it_plans_its_own(self):
         self.save()
@@ -1168,7 +1300,7 @@ class WatchingAndTexts(unittest.TestCase):
     def test_the_install_text_points_at_the_repo_when_the_results_are_there(self):
         p = ch.plan_paths('colab', 'r1', store='huggingface')
         store, _ = hub_store()
-        text = ch.install_text(p, 'openai/whisper-large-v3', p.persist + '/outputs/r1-ct2', [], store=store)
+        text = ch.install_text(p, 'whisper-turbo-zhtw r9', p.persist + '/outputs/r1-ct2', [], store=store)
         self.assertIn(f'{REPO_ID}', text)
         self.assertIn('r1/outputs/', text)
         self.assertNotIn('from Google Drive', text)

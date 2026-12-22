@@ -13,7 +13,7 @@ What the app does when the key it holds stops working (#48 A6, key_health.py):
 The server is an httpx.MockTransport, the clock is injected, the notifier records its calls; keys
 are sentinels and no message, log line or exception may contain one.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_key_health -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_key_health -v
 """
 import os
 import sys

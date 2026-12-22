@@ -7,7 +7,7 @@ logon task, and the restart that keeps (or drops) the elevation.
 All of it runs on Linux: winreg, subprocess.run / Popen and the Win32 calls are fakes. The real
 calls were checked on the Windows test machine (the measurements are in the module and the issue).
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_run_as_admin -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_run_as_admin -v
 """
 import os
 import sys

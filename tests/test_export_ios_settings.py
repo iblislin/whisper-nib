@@ -3,7 +3,7 @@
 """
 Tests for tools/export_ios_settings.py.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_export_ios_settings
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_export_ios_settings
 
 Everything runs in temporary directories: a fake config.yaml, a throwaway source repo
 for source_commit, and a throwaway "iOS repo" with a bare origin, so publishing and the

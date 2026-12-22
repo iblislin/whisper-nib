@@ -4,7 +4,7 @@
 Resolution-independent fallback icons (Phosphor's line geometry painted by QPainter) and the
 weight rule: Thin at >= 24 physical px, Regular below (ui-design.md, decided 2026-12-05).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_icons
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_semantic_icons
 """
 import os
 import sys

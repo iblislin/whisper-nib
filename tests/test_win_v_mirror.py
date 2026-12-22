@@ -18,7 +18,7 @@ What is pinned:
   - the stop: the mirror ends at 0.4.0, and these tests fail once pyproject.toml reaches it while
     the mirror is still wired in.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_win_v_mirror
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_win_v_mirror
 """
 import os
 import sys

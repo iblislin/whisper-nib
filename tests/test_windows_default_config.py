@@ -3,7 +3,7 @@
 """
 The MSI's default config (tools/make_windows_default_config.py) and the OpenCC it relies on.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_windows_default_config
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_windows_default_config
 
 The frozen Windows app has no OpenCC command-line tool and converts with the PyPI `opencc`
 package instead (transcription.convert_with_opencc). The parity tests run the same text

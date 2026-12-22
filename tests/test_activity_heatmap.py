@@ -6,7 +6,7 @@ columns, quartile levels, a metric button group, the tooltip, and a data read th
 worker thread and only while the widget is visible.
 
 Synthetic data only. Run:
-  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_activity_heatmap
+  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_activity_heatmap
 """
 import os
 import sys

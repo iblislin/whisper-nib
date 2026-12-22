@@ -14,7 +14,7 @@ Dockerfiles under deploy/images/ and need no Docker. What they pin:
   - the CUDA image's entrypoint wrapper turns a key file into the backend's API_KEY and never
     prints it.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_images_static
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_images_static
 """
 import os
 import sys

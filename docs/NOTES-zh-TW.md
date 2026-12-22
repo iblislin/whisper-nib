@@ -18,7 +18,7 @@ shares no history to cherry-pick from.
 | Input method | fcitx5 + rime |
 | GPU | RTX 5060 Ti, Blackwell (sm_120), 8 GB, driver 610.43.03 |
 | Audio | PipeWire 1.6.8 + WirePlumber, Bluetooth headset microphone (HFP) |
-| Python | 3.12, venv at `~/venv/whisper-writer` |
+| Python | 3.14, venv at `~/venv/whisper-nib-314` |
 
 ## Why upstream's dependency pins had to be replaced
 

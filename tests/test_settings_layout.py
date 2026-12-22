@@ -4,7 +4,7 @@
 rc.5 items 7 and 8: the Post processing tab's sections and order (`section` metadata rendered
 as `ui dividing header`s) and the recording mode as a button group with a live description.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_settings_layout.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_settings_layout.py
 """
 import os
 import sys

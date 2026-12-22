@@ -5,7 +5,7 @@
 server takes its -m / -vm arguments as UTF-8 (activeCodePage), and the build checks the staged
 exe the same way. These tests build tiny PE images (tests/pe_fixture.py).
 
-Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_pe_resources
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_pe_resources
 """
 import os
 import sys

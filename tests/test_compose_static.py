@@ -19,7 +19,7 @@ asks `docker compose config` when it is installed). What they pin:
   - the workflow's `compose-smoke` job validates, brings up, contract-checks and tears down the
     project, with every action pinned by commit SHA.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_compose_static
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_compose_static
 """
 import os
 import sys
@@ -1264,6 +1264,10 @@ class ComposeConfigTests(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != 'WHISPERNIB_VERSION'}
         env['BACKEND_KEY_FILE'] = '/dev/null'
         env['MODEL_ID'] = 'example/model'
+        # Compose names the missing variables in no fixed order (in 25 local runs, 25 of the 100
+        # error lines named the model revision and 75 the version; a CI run failed on that, #239):
+        # with the revision set, the version is the only one missing and every message names it.
+        env['MODEL_REVISION'] = '0123456789abcdef0123456789abcdef01234567'
         done = subprocess.run(['docker', 'compose', '-f', path('compose.yaml'), 'config', '-q'],
                               capture_output=True, text=True, timeout=60, env=env)
         self.assertNotEqual(done.returncode, 0)

@@ -4,7 +4,7 @@
 The Job Object that kills whisper-server.exe with the app (src/whisperwriter/win_job.py), and its use in
 WhisperCppServer.start.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_win_job
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_win_job
 
 kernel32 is a fake; the real behaviour (kill the app, the server dies) is checked by the
 Windows MSI workflow's smoke test.

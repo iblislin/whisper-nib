@@ -5,7 +5,7 @@
 of a model's recommendations, the settings window's per-model scope line under each model-scoped
 setting, and the 「設定檔」 export / import block. Synthetic data and temp files only.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_review_dialog
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_review_dialog
 """
 import os
 import sys
@@ -323,6 +323,42 @@ class TheSettingsWindow(unittest.TestCase):
         self.assertIs(page.findChild(type(self.w.export_button), 'transfer_export_button'),
                       self.w.export_button)
         self.assertIsNotNone(page.findChild(type(self.w.import_button), 'transfer_import_button'))
+
+    def test_the_transfer_block_is_one_field_over_an_icon_button_group(self):
+        """#237: 「設定檔」 is the title of ONE field whose control is a `ui buttons` group of
+        匯出 and 匯入 with Phosphor tray icons; no dividing header, no hint line, and the hint is
+        the tooltip of the title and of both buttons."""
+        from whisperwriter.ui.widgets.buttons import Buttons
+        from whisperwriter.ui.widgets.form import Field
+        from whisperwriter.ui.widgets.header import DividingHeader
+        from whisperwriter.ui.settings_window import TRANSFER_HINT, TRANSFER_TITLE
+        from whisperwriter.i18n import translate
+        page = self.w.tab_pages['misc'].widget()
+        field = page.findChild(Field, 'transfer_block')
+        self.assertIs(field, self.w.transfer_field)
+        self.assertEqual(field.label_text(), '設定檔')       # this module runs in zh-TW
+        self.assertEqual(translate('settings_window', TRANSFER_TITLE), '設定檔')
+        group = field.control
+        self.assertIsInstance(group, Buttons)
+        self.assertEqual(group.buttons, [self.w.export_button, self.w.import_button])
+        self.assertEqual(self.w.export_button.icon_name(), 'tray-arrow-up')
+        self.assertEqual(self.w.import_button.icon_name(), 'tray-arrow-down')
+        for stem in ('tray-arrow-up', 'tray-arrow-down'):
+            for weight in (stem, f'{stem}-thin'):
+                self.assertTrue(os.path.isfile(os.path.join(
+                    REPO, 'assets', 'phosphor', f'{weight}.svg')), weight)
+        self.assertEqual((self.w.export_button.text(), self.w.import_button.text()),
+                         ('匯出', '匯入'))
+        hint = translate('settings_window', TRANSFER_HINT)
+        self.assertEqual(field.description(), hint)
+        for widget in (field.form, group, self.w.export_button, self.w.import_button):
+            self.assertEqual(widget.toolTip(), hint)
+        self.assertFalse(field.hint_label.isVisibleTo(page), 'the hint is no line of text')
+        # the first thing of the page is this field: nothing in front of it makes the settings
+        # under it look like part of the file, and its title is the only one of the block
+        self.assertIs(page.layout().itemAt(0).widget(), field)
+        self.assertEqual([h for h in page.findChildren(DividingHeader)
+                          if h.text() == translate('settings_window', TRANSFER_TITLE)], [])
 
     def test_import_reviews_then_applies_the_ticked_rows(self):
         other = os.path.join(self.tmp, 'other.yaml')

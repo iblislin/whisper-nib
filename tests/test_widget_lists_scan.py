@@ -17,7 +17,7 @@ under QApplication::setStyle), so they go through `set_style` / `set_style_sheet
 own `setStyleSheet` is not that call, so these two names count only on an application receiver
 (`app`, `APP`, `QApplication`, `qApp`, `QApplication.instance()`).
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_widget_lists_scan
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_widget_lists_scan
 """
 import os
 import sys

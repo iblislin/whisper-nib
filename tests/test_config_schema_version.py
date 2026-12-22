@@ -7,7 +7,7 @@ is kept before an upgrade rewrites the file; a file NEWER than the program is lo
 overwritten; the questions of an upgrade are asked once and never again. Every test works on
 temp copies, never on the user's real src/config.yaml.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_config_schema_version
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_config_schema_version
 """
 import os
 import sys

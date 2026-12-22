@@ -214,6 +214,40 @@ class Manifests(unittest.TestCase):
                 self.assertEqual(compare.main(['evalset-manifest', '--recordings', rec, '--out', out]), 0)
             self.assertEqual(os.stat(out).st_mode & 0o777, 0o600)
 
+    def test_the_noisy_manifest_mixes_at_the_asked_snr_and_keeps_text_and_ids(self):
+        import numpy as np
+        import soundfile as sf
+        rng = np.random.default_rng(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            speech = (0.1 * rng.standard_normal(16000)).astype(np.float32)     # no peak near 1: no rescale
+            noise = (0.05 * rng.standard_normal(32000)).astype(np.float32)
+            sf.write(os.path.join(tmp, 's.wav'), speech, 16000, subtype='PCM_16')
+            sf.write(os.path.join(tmp, 'n.wav'), noise, 16000, subtype='PCM_16')
+            manifest = os.path.join(tmp, 'own.jsonl')
+            with open(manifest, 'w', encoding='utf-8') as f:
+                f.write(json.dumps({'id': '0:e1', 'audio': os.path.join(tmp, 's.wav'), 'text': '句子'},
+                                   ensure_ascii=False) + '\n')
+            out = os.path.join(tmp, 'noisy0.jsonl')
+            args = ['noisy-manifest', '--manifest', manifest, '--noise', os.path.join(tmp, 'n.wav'),
+                    '--snr', '0', '--release', REPO, '--audio-dir', os.path.join(tmp, 'noisy'), '--out', out]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(compare.main(args), 0)
+            row = compare._read_jsonl(out)[0]
+            self.assertEqual((row['id'], row['text']), ('0:e1', '句子'))
+            self.assertNotEqual(row['audio'], os.path.join(tmp, 's.wav'))      # the original is untouched
+            mixed, rate = sf.read(row['audio'], dtype='float32')
+            self.assertEqual((rate, len(mixed)), (16000, len(speech)))
+            added = mixed - speech
+            measured = 20 * np.log10(np.sqrt(np.mean(speech ** 2)) / np.sqrt(np.mean(added ** 2)))
+            self.assertAlmostEqual(float(measured), 0.0, delta=0.5)            # 16-bit rounding only
+            self.assertEqual(os.stat(out).st_mode & 0o777, 0o600)
+            self.assertEqual(os.stat(row['audio']).st_mode & 0o777, 0o600)
+            # a noise file at another rate is refused, not resampled silently
+            sf.write(os.path.join(tmp, 'n8.wav'), noise[:8000], 8000, subtype='PCM_16')
+            bad = args[:4] + [os.path.join(tmp, 'n8.wav')] + args[5:]
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(compare.main(bad), 2)
+
     def test_the_common_voice_sample_is_deterministic_and_reads_bare_names_only(self):
         names = [f'common_voice_zh-TW_{i}.mp3' for i in range(50)]
         first = compare.sample_names(names, 10)

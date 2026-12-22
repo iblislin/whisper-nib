@@ -4,7 +4,7 @@
 """
 Sheet of the tray icons as they ship (#77, #124). It changes nothing in the app.
 
-    QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tools/tray_icon_sketches.py \
+    QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tools/tray_icon_sketches.py \
         --out build/tray-sketches
 
 writes `<out>/tray-sketches.png` (the whole sheet) and `<out>/tray-sketches-16px.png` (the 16 px

@@ -9,7 +9,7 @@ Every test runs against an in-memory fake keyring backend (`FakeKeyring`) or the
 nothing here touches the real credential store of the machine the tests run on. A key in a test
 is a sentinel string, and the module must never log or print one.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_credentials -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_credentials -v
 """
 import os
 import sys

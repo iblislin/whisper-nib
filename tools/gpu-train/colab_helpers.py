@@ -11,15 +11,19 @@ What is here
     which directory is on the fast local disk (the data) and which survives a disconnect (the
     checkpoints, the mix, the results);
   * the GPU check and its verdict;
-  * the exact command lines of the data mix and of train_lora_r32.py, so the recipe lives in one
-    place (the round 3.2 hyper-parameters of tools/gpu-train/pipeline_r4.sh on a REAL-speech mix:
-    no BreezyVoice speech, see build_train_mix_real.py; with an optional user-recordings slot);
+  * the base (#68): the newest recommended round's published Hugging Face weights, found and
+    digest-checked by the training skill's own newest_round.py, and pinned per run (`fetch_round`);
+  * the exact command lines of the personal mix (the skill's build_personal_mix.py) and of
+    train_lora_r32.py: the same data, recipe and schedule as the skill's local route
+    (skill/whisper-personal-training/references/training-run.md, step 6);
+  * the comparison of the new model with its base round (the skill's compare_models.py) and the
+    keep-or-reject advice drawn from it;
   * where progress is kept (#113): the default is the Google Drive folder, the least-privilege option is a
     PRIVATE Hugging Face repo reached with a fine-grained token (`FolderStore`, `HubStore`);
   * `session()` and the saved form values: every cell from step 3 on rebuilds what a runtime restart forgets (#113);
   * resume status and progress.json formatting, and `run_and_watch`, which runs the trainer and
     prints a progress line while it works;
-  * integrity checks (SHA256SUMS of the hosted dataset, the layout of a user's recordings folder,
+  * integrity checks (the layout of the user's recordings folder and its held-out evaluation set,
     whether the rebuilt mix equals the one the checkpoints were trained on);
   * the text that tells the user how to install the finished model in WhisperNib;
   * step 4's package fix-up: removing the preinstalled torchao that the pinned peft refuses
@@ -28,27 +32,26 @@ What is here
 Nothing here prints a label or a transcript: counts and file names only.
 """
 import hashlib
+import http.client
 import importlib
 import importlib.metadata
+import importlib.util
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import time
 import types
 
 # ---------------------------------------------------------------------------------------------
-# What the recipe is (round 3.2's hyper-parameters, pipeline_r4.sh, on real speech) and what it is pinned to
+# What the recipe is (the newest round's, as the training skill runs it) and what it is pinned to
 # ---------------------------------------------------------------------------------------------
 
-DEFAULT_BASE_MODEL = "openai/whisper-large-v3"
-# Common Voice zh-TW only (CC0): the synthetic speech of earlier rounds is not used any more
-DEFAULT_DATASET_REPO = "iblislin/whisper-zhtw-train-real"
 DEFAULT_REPO_URL = "https://github.com/iblislin/whisper-nib"
-NTUML_REPO = "ky552/ML2021_ASR_ST"
+# The training skill's scripts: the notebook imports or runs them, it has no copy of their logic (#68)
+SKILL_SCRIPTS = os.path.join("skill", "whisper-personal-training", "scripts")
 
 # The versions the r3.2 / r5t training image ran with (docs/PLAN-breeze-turbo-pilot.md, P2 row:
 # transformers 4.57.6, peft 0.21.0, ctranslate2 4.8.2) and the faster-whisper that
@@ -60,7 +63,8 @@ PINNED_PACKAGES = (
     "ctranslate2==4.8.2",
     "faster-whisper==1.2.1",
 )
-OTHER_PACKAGES = ("soundfile", "librosa", "pyarrow", "huggingface_hub")
+# opencc: compare_models.py applies s2twp to both sides, as the model cards do (the app's own pin)
+OTHER_PACKAGES = ("soundfile", "librosa", "pyarrow", "huggingface_hub", "numpy", "opencc==1.4.2")
 # The pinned peft raises ImportError for an installed torchao older than this, instead of treating
 # it as absent. Colab preinstalls an older torchao, so step 4 calls remove_old_torchao() (#74).
 TORCHAO_MIN = (0, 16)
@@ -69,54 +73,45 @@ WHISPER_CPP_TAG = "v1.9.6"  # the converter the shipped r3.2 ggml files were mad
 WHISPER_CPP_URL = "https://github.com/ggml-org/whisper.cpp"
 OPENAI_WHISPER_URL = "https://github.com/openai/whisper"  # only for assets/mel_filters.npz
 
-# A fingerprint field of resumable_train.COMPAT_KEYS: change any of these after the first start and
-# the trainer refuses to resume, so the notebook shows them once and then leaves them alone.
-RECIPE = {
-    "lr": "1e-4",
-    "warmup_steps": 200,
-    "lora_r": 32,
-    "lora_alpha": 64,
-    "lora_dropout": 0.05,
-    "seed": 0,
-    "timestamp_fraction": 0.5,
-    "prompt_fraction": 0.5,
-    "dev_loss_every": 250,
-    "max_steps": None,       # filled below from the size of the mix (steps_for)
-}
-# Common Voice zh-TW subsets of the real-speech mix, in the order the notebook passes them to
-# build_train_mix_real.py (cv_extra.py makes the last two).
-CV_SUBSETS = ("train", "dev-extra", "other")
+# The fixed training flags: references/training-run.md step 6 of the training skill, which are the
+# newest round's own pipeline script (pipeline_r7.sh) without the noise options (the base already
+# learnt noise). tests/test_colab_helpers.py compares this list with both files.
+RECIPE_FLAGS = (
+    "--lr", "1e-4", "--lr-decay", "cosine",
+    "--resume", "auto", "--keep-checkpoints", "2", "--keep-best-dev",
+    "--lora-r", "32", "--lora-alpha", "64", "--lora-dropout", "0.1", "--weight-decay", "0.05",
+    "--ctc-weight", "0.1", "--ctc-targets", "chars", "--ctc-norm", "frames",
+    "--max-grad-norm", "1.0",
+    "--spec-augment", "--freq-mask-param", "15", "--num-freq-masks", "2", "--time-mask-param", "50", "--num-time-masks", "2",
+    "--gradient-checkpointing", "--seed", "0", "--timestamp-fraction", "0.5", "--prompt-fraction", "0.5",
+)
+USER_COPIES = 4     # the user's clips in the mix, as in every round that had them
 
-# Rows of the real-speech mix (counted 2026-12-12 with cv_extra.py, docs/train-data-licences.md):
-# Common Voice train, the NTUML2021 sample, the dev clips beyond the 300 loss-logging ones, and the
-# unvalidated "other" clips that passed the read-back check.
-MIX_ROWS = {"cv_train": 7113, "ntuml": 3000, "dev_extra": 4682, "other": 29302}
-PASSES = 3.6        # round 3.2: 1,793 steps x 32 over 15,931 rows
-DATASET_GB = 2.0    # size of the hosted Common Voice dataset (FLAC), measured with package_dataset.py
+# Seconds per step at 16 x 2: about 9 on a V100 (measured, the r6 round). The T4 range is an ESTIMATE
+# (the V100 figure times 1.8 to 3.2); nobody measured a T4.
+V100_SECONDS_PER_STEP = 9
+SECONDS_PER_STEP = (16, 29)
 
 
-def steps_for(rows, passes=PASSES, batch=32):
-    """Optimizer steps for `passes` passes over `rows` training rows at an effective batch of `batch`."""
-    return round(passes * rows / batch)
+def train_minutes(steps, seconds=SECONDS_PER_STEP):
+    """(low, high) minutes for `steps` optimizer steps at the ESTIMATED seconds per step."""
+    return steps * seconds[0] / 60.0, steps * seconds[1] / 60.0
 
 
-RECIPE["max_steps"] = steps_for(sum(MIX_ROWS.values()))
-
-SECONDS_PER_STEP = (20, 35)     # estimated for a T4 from the V100's ~11 s (16 x 2 on Breeze); not measured on a T4
-
-
-def train_hours(steps, seconds=SECONDS_PER_STEP):
-    """(low, high) hours for `steps` optimizer steps at the estimated seconds per step."""
-    return steps * seconds[0] / 3600.0, steps * seconds[1] / 3600.0
-
-# Round 3.2's effective batch is 32 sequences per optimizer step. 4 x 8 is the default that is
-# expected to fit a 15 GB T4 with the 32-layer large-v3 decoder; it is an estimate, not a
-# measurement on a T4 (the V100 runs used 16 x 2 on a different base).
+# The recipe's effective batch is 32 sequences per optimizer step, run as 16 x 2 (peak 6.64 GB on a
+# 16 GB V100, measured in the r6 round; not measured on a T4 or a P100).
 EFFECTIVE_BATCH = 32
-DEFAULT_BATCH_SIZE = 4
-DEFAULT_GRAD_ACCUM = 8
+DEFAULT_BATCH_SIZE = 16
+DEFAULT_GRAD_ACCUM = 2
 
-MIN_GPU_MIB = 14000  # a 16 GB card reports 15360 (T4) or 16384 (P100); smaller will not fit
+MIN_GPU_MIB = 7680   # detect_gpu.py's MIN_GB (7.5): the measured peak plus some room, an estimate
+
+# Free space the run needs, added up from file sizes (the released r7.1 files and the size of the
+# adapter), not measured on a run. Kept: the results (CTranslate2 1.6 GB, q8_0 0.9 GB, optional f16
+# 1.6 GB) and at most three checkpoints and two adapters (about 1.3 GB). Scratch: the base in two
+# formats, the merged model, the CTranslate2 and ggml files.
+KEEP_GB = 6
+SCRATCH_GB = 12
 
 
 # ---------------------------------------------------------------------------------------------
@@ -138,7 +133,7 @@ def detect_platform(environ=None, modules=None, isdir=os.path.isdir):
 class Paths:
     """Every directory the notebook uses.
 
-    `work` is the fast local disk of the runtime: the downloaded data and the merge/convert scratch.
+    `work` is the fast local disk of the runtime: the base round and the merge/convert/compare scratch.
     It is empty again after a disconnect and is rebuilt (the mix is deterministic).
     `persist` survives: Google Drive on Colab, /kaggle/working on Kaggle (until the session ends;
     see docs/colab-training.md for resuming a Kaggle run in a new session).
@@ -149,7 +144,8 @@ class Paths:
         self.run_name = run_name
         self.work = work
         self.persist = persist
-        self.data = os.path.join(work, "data")
+        self.base_dir = os.path.join(work, "base")
+        self.compare_work = os.path.join(work, "compare")
         self.mix_work = os.path.join(work, "mix")
         self.merge_work = os.path.join(work, "merge")
         self.checkpoint_dir = os.path.join(persist, "checkpoints")
@@ -157,12 +153,16 @@ class Paths:
         self.logs_dir = os.path.join(persist, "logs")
         self.mix_dir = os.path.join(persist, "mix")
         self.vocab_dir = os.path.join(persist, "vocab")
-        self.cache_dir = os.path.join(persist, "cache")
         self.outputs_dir = os.path.join(persist, "outputs")
 
     @property
     def progress_file(self):
         return os.path.join(self.checkpoint_dir, "progress.json")
+
+    @property
+    def round_file(self):
+        """Which round this run is based on. In mix/, so every place that keeps the mix keeps it too."""
+        return os.path.join(self.mix_dir, "base_round.json")
 
     @property
     def final_adapter(self):
@@ -177,9 +177,8 @@ class Paths:
         return os.path.join(self.vocab_dir, "terms.txt")
 
     def make_dirs(self):
-        for d in (self.work, self.data, self.mix_work, self.persist, self.checkpoint_dir,
-                  self.models_dir, self.logs_dir, self.mix_dir, self.vocab_dir, self.cache_dir,
-                  self.outputs_dir):
+        for d in (self.work, self.base_dir, self.mix_work, self.persist, self.checkpoint_dir,
+                  self.models_dir, self.logs_dir, self.mix_dir, self.vocab_dir, self.outputs_dir):
             os.makedirs(d, exist_ok=True)
 
 
@@ -233,7 +232,7 @@ def restore_previous_output(previous_dir, paths, log=print):
         if not os.path.isdir(src):
             src = previous_dir
         if os.path.isdir(os.path.join(src, "checkpoints")):
-            for sub in ("checkpoints", "models", "mix", "vocab", "cache"):
+            for sub in ("checkpoints", "models", "mix", "vocab"):
                 s = os.path.join(src, sub)
                 if os.path.isdir(s):
                     shutil.copytree(s, os.path.join(paths.persist, sub), dirs_exist_ok=True)
@@ -519,10 +518,8 @@ class HubStore:
 
 SETTING_NAMES = (
     "CHECKPOINT_STORE", "HF_CHECKPOINT_REPO",                                         # the form of step 2
-    "RUN_NAME", "SMOKE_TEST", "BASE_MODEL", "MAX_STEPS", "BATCH_SIZE", "GRAD_ACCUM",   # the form of step 3
-    "CHECKPOINT_EVERY", "CTC_WEIGHT", "DATASET_REPO", "USE_NTUML", "USER_RECORDINGS_DIR", "USER_COPIES",
+    "RUN_NAME", "SMOKE_TEST", "BATCH_SIZE", "GRAD_ACCUM", "USER_RECORDINGS_DIR",       # the form of step 3
     "MAKE_GGML_Q8", "MAKE_GGML_F16", "KAGGLE_PREVIOUS_OUTPUT", "DOWNLOAD_Q8_IN_BROWSER",
-    "CAP_TOTAL",                                                                       # step 3's smoke-test cap
 )
 
 
@@ -569,7 +566,7 @@ def save_settings(ns, platform=None, home=None, log=print):
 
 
 def user_set_paths(folder):
-    """(manifest, audio root) of the optional folder of the user's own recordings, or (None, None) when it is not used."""
+    """(manifest, audio root) of the folder of the user's own recordings, or (None, None) when it is not set."""
     folder = (folder or "").strip()
     if not folder:
         return None, None
@@ -656,10 +653,10 @@ def judge_gpu(gpus, platform="colab"):
             how_zh = "這台電腦沒有可用的 NVIDIA GPU（nvidia-smi 沒有回應）。"
             how_en = "This machine has no usable NVIDIA GPU (nvidia-smi did not answer)."
         return ("none",
-                "沒有 GPU：無法訓練，但訓練完成後的轉檔步驟（第 9 到 11 步）仍可以執行。"
+                "沒有 GPU：無法訓練，但訓練完成後的轉檔步驟（第 9 到 12 步）仍可以執行。"
                 "若還要訓練：" + how_zh +
                 "若選單裡的 GPU 是灰色的，代表目前免費額度用完了：請等一天，或見 docs/colab-training.md 的「常見問題」。",
-                "No GPU: training is not possible, the conversion steps (9 to 11) still are, once training has finished. "
+                "No GPU: training is not possible, the conversion steps (9 to 12) still are, once training has finished. "
                 "To train: " + how_en +
                 " If the GPU options are greyed out, the free quota is used up for now: wait a day, "
                 "or see the FAQ in docs/colab-training.md.")
@@ -667,25 +664,25 @@ def judge_gpu(gpus, platform="colab"):
     names = ", ".join(f"{g['name']} ({g['mib'] / 1024:.0f} GB)" for g in gpus)
     if best["mib"] < MIN_GPU_MIB:
         return ("low_memory",
-                f"偵測到 {names}，但記憶體不足（至少需要約 15 GB）：large-v3 放不下，無法訓練；"
-                "訓練完成後的轉檔步驟（第 9 到 11 步）仍可以執行。若還要訓練，請改用 T4 或更大的 GPU。",
-                f"Found {names}, but the memory is too small (about 15 GB needed): large-v3 will not fit, so training "
-                "is not possible; the conversion steps (9 to 11) still are, once training has finished. "
+                f"偵測到 {names}，但記憶體不足（估計至少需要 7.5 GB），無法訓練；"
+                "訓練完成後的轉檔步驟（第 9 到 12 步）仍可以執行。若還要訓練，請改用 T4 或更大的 GPU。",
+                f"Found {names}, but the memory is too small (an estimated 7.5 GB is needed), so training "
+                "is not possible; the conversion steps (9 to 12) still are, once training has finished. "
                 "To train, use a T4 or a larger GPU.")
     return ("ok", f"已取得 GPU：{names}。可以繼續。", f"GPU found: {names}. You can continue.")
 
 
 def no_gpu_gate(verdict, status_kind):
     """Whether the notebook may go on without a usable GPU (#74). The free GPU quota is for training only:
-    merging and converting (steps 9 to 11) run on the CPU, so a runtime without a GPU may go on once the
+    merging and converting (steps 9 to 12) run on the CPU, so a runtime without a GPU may go on once the
     training has finished. `verdict` is judge_gpu's, `status_kind` resume_status's.
     -> None to go on, or (zh, en): why to stop."""
     if verdict == "ok" or status_kind == "finished":
         return None
     return ("這個執行階段沒有可用的 GPU，而訓練還沒完成：無法在這裡訓練。請照第 1 步的說明切換到 T4 GPU，"
-            "再從第 1 步重新執行；訓練完成後，轉檔（第 9 到 11 步）就可以在沒有 GPU 的執行階段做。",
+            "再從第 1 步重新執行；訓練完成後，轉檔（第 9 到 12 步）就可以在沒有 GPU 的執行階段做。",
             "No usable GPU on this runtime and the training has not finished: it cannot train here. Switch to a T4 GPU "
-            "as step 1 explains and run again from step 1; once training has finished, the conversion (steps 9 to 11) "
+            "as step 1 explains and run again from step 1; once training has finished, the conversion (steps 9 to 12) "
             "can run on a runtime without a GPU.")
 
 
@@ -736,47 +733,156 @@ def remove_old_torchao(lookup=None, run=None, log=print):
 # Commands
 # ---------------------------------------------------------------------------------------------
 
-def mix_command(repo_tools, paths, python="python3", user_manifest=None, user_audio_root=None,
-                user_copies=1, cap_total=None, cv_subsets=CV_SUBSETS):
-    """build_train_mix_real.py: the REAL rows of round 3.2's mix (no synthetic speech), with its
-    sampling and label treatment, plus the extra Common Voice subsets (`cv_subsets`: train, and
-    since 2026-12-12 dev-extra and other, see cv_extra.py). No label is printed.
-
-    The builder always wants an NTUML2021 manifest; a user who skips that download gets an EMPTY
-    manifest file (a valid input: the slice is then simply absent)."""
-    d = paths.data
-    cmd = [python, os.path.join(repo_tools, "build_train_mix_real.py"),
-           "--clean-cjk-labels", "--normalise-labels",
-           "--ntuml-train-manifest", os.path.join(d, "ntuml2021", "train", "manifest.jsonl"),
-           "--ntuml-audio-root", os.path.join(d, "ntuml2021", "train"),
-           "--ntuml-sample-n", "3000",
-           "--cv-train-manifest", *[os.path.join(d, "cv-zhtw", s, "manifest.jsonl") for s in cv_subsets],
-           "--dev-manifest", os.path.join(d, "cv-zhtw", "dev", "manifest.jsonl"),
-           "--dev-sample-n", "300", "--seed", "0",
-           "--out-mix", os.path.join(paths.mix_work, "train_mix.jsonl"),
-           "--out-dev", os.path.join(paths.mix_work, "dev.jsonl"),
-           "--out-summary", os.path.join(paths.mix_work, "mix_summary.json")]
-    if user_manifest:
-        cmd += ["--user-manifest", user_manifest, "--user-audio-root", user_audio_root,
-                "--user-copies", str(int(user_copies))]
-    if cap_total:
-        cmd += ["--cap-total", str(int(cap_total)), "--cap-seed", "0"]
-    return cmd
+def repo_root(repo_tools):
+    """The repository's root, given its tools/gpu-train."""
+    return os.path.dirname(os.path.dirname(os.path.abspath(repo_tools)))
 
 
-def train_command(repo_tools, paths, *, base_model=DEFAULT_BASE_MODEL, max_steps=RECIPE["max_steps"],
-                  batch_size=DEFAULT_BATCH_SIZE, grad_accum=DEFAULT_GRAD_ACCUM,
-                  checkpoint_every=100, python="python3", warmup_steps=None, ctc_weight=0.0):
-    """train_lora_r32.py, round 3.2's hyper-parameters, resumable (`--resume auto`).
-    `ctc_weight` > 0 adds the CTC auxiliary loss (#91); 0 leaves the command line as it always was."""
+def skill_script(repo_tools, name):
+    return os.path.join(repo_tools, SKILL_SCRIPTS, name + ".py")
+
+
+def load_skill(repo_tools, name):
+    """A script of the training skill as a module (standard library only, like this file)."""
+    spec = importlib.util.spec_from_file_location("personal_training_" + name, skill_script(repo_tools, name))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# --- the base: the newest recommended round (#68) ----------------------------------------------
+
+ROUND_FIELDS = ("round", "key", "name", "tag", "prefix", "hf_prefix")
+
+
+def training_started(paths):
+    """Whether this run already has an adapter that belongs to one particular base."""
+    return bool(list_checkpoints(paths.checkpoint_dir)) or find_final_adapter(paths) is not None
+
+
+def base_round(repo_tools, paths, log=print):
+    """Which round this run is based on: the newest recommended one of the app's model list
+    (newest_round.newest), written to `paths.round_file` when the run starts. A LoRA only fits the
+    weights it was trained on, so a run that has started KEEPS its round when a newer one is
+    published in between (a new RUN_NAME starts on the newer one). -> newest_round's info dict"""
+    finder = load_skill(repo_tools, "newest_round")
+    try:
+        newest = finder.newest(repo_root(repo_tools))
+    except finder.RoundError as exc:
+        raise RuntimeError(f"找不到最新一輪的模型：{exc}。 Cannot find the newest model round: {exc}.") from None
+    if training_started(paths):
+        try:
+            with open(paths.round_file, encoding="utf-8") as f:
+                pinned = json.load(f)
+        except (OSError, ValueError):
+            pinned = None
+        if not isinstance(pinned, dict) or not all(isinstance(pinned.get(k), str) for k in ROUND_FIELDS):
+            raise RuntimeError("這個 RUN_NAME 已有訓練進度，但沒有記錄起點是哪一輪模型（可能是舊版 notebook 訓練的，起點不同）。"
+                               "請在第 3 步用新的 RUN_NAME 重新開始。 This RUN_NAME has training progress but no record of the round it "
+                               "started from (an older notebook, with another base?): choose a new RUN_NAME in step 3.")
+        if pinned["round"] != newest["round"]:
+            log(f"這次訓練從 {pinned['round']} 開始，會用同一輪做完；現在最新的是 {newest['round']}，想改用它請換新的 RUN_NAME。 "
+                f"This run started from {pinned['round']} and keeps it; the newest round is now {newest['round']}: use a new "
+                "RUN_NAME to start from that one.")
+        return pinned
+    os.makedirs(os.path.dirname(paths.round_file), exist_ok=True)
+    tmp = paths.round_file + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(newest, f)
+    os.replace(tmp, paths.round_file)
+    return newest
+
+
+def fetch_round(repo_tools, paths, kind="hf", log=print):
+    """The files of the run's base round on this disk, downloaded once: `kind` "hf" is what the
+    training starts from, "ct2" what the result is compared with. newest_round.fetch checks every
+    file against the release's SHA256SUMS.txt. There is no fallback: a round without these files
+    stops the notebook. -> (info, folder)"""
+    info = base_round(repo_tools, paths, log)
+    finder = load_skill(repo_tools, "newest_round")
+    folder = os.path.join(paths.base_dir, f"{info['round']}-{kind}")
+    verified = folder + ".verified"        # written after the last file, so a broken download is not taken for a whole one
+    if os.path.isfile(verified) and os.path.isfile(os.path.join(folder, finder.WEIGHTS[kind])):
+        return info, folder
+    log(f"下載 {info['name']}（{kind}，約 1.6 GB）並核對 SHA-256 … Downloading {info['name']} and checking its SHA-256 ...")
+    try:
+        names = finder.fetch(info, folder, kind)
+    except finder.RoundError as exc:
+        raise RuntimeError(f"無法使用最新一輪模型 {info['round']}，在這裡停止（不會改用更舊的一輪或原版 Whisper）：{exc}。"
+                           "請到 GitHub issue 回報。 "
+                           f"The newest round {info['round']} cannot be used, so the notebook stops here (it never falls back to "
+                           f"an older round or to a stock model): {exc}. Please report it in a GitHub issue.") from None
+    except (OSError, http.client.HTTPException, ValueError) as exc:     # HTTPError and URLError are OSErrors
+        raise RuntimeError(f"從 GitHub 下載 {info['round']} 失敗（{type(exc).__name__}：{exc}）。請過幾分鐘再執行一次這一格；"
+                           "403 或 429 代表 GitHub 暫時限制了這個網路位址的查詢次數，請等一小時。 "
+                           f"Downloading {info['round']} from GitHub failed ({type(exc).__name__}: {exc}). Run this cell again in a "
+                           "few minutes; 403 or 429 means GitHub's rate limit for this address: wait an hour.") from None
+    with open(verified, "w", encoding="utf-8") as f:
+        f.write("\n".join(names) + "\n")
+    log(f"{len(names)} 個檔案的檢查碼全部相符。 All {len(names)} checksums match.")
+    return info, folder
+
+
+# --- the mix and its schedule ---------------------------------------------------------------------
+
+NUMBERS_FILE = "numbers.json"
+NUMBER_NAMES = ("clips", "train_clips", "dev_clips", "copies", "rows", "steps", "warmup", "ctc_warmup", "every")
+
+
+def mix_command(repo_tools, paths, user_manifest, user_audio_root, python="python3"):
+    """build_personal_mix.py of the training skill: the user's clips and nothing else, a tenth held
+    out as the dev set, the rest USER_COPIES times. It prints counts, never a label."""
+    return [python, skill_script(repo_tools, "build_personal_mix"),
+            "--release", repo_root(repo_tools),
+            "--user-manifest", user_manifest, "--audio-root", user_audio_root,
+            "--copies", str(USER_COPIES),
+            "--out-mix", os.path.join(paths.mix_work, "train_mix.jsonl"),
+            "--out-dev", os.path.join(paths.mix_work, "dev.jsonl")]
+
+
+def parse_numbers(lines):
+    """The key=value words build_personal_mix.py prints -> {name: int}; the last run in the log wins."""
+    numbers = {}
+    for line in lines:
+        for key, value in re.findall(r"\b([a-z_]+)=(\d+)\b", line):
+            if key in NUMBER_NAMES:
+                numbers[key] = int(value)
+    missing = [n for n in NUMBER_NAMES if n not in numbers]
+    if missing:
+        raise RuntimeError(f"build_personal_mix.py did not print: {', '.join(missing)}")
+    return numbers
+
+
+def smoke_numbers(numbers):
+    """At most 20 steps, to test the whole chain; the warm-ups are cut the way build_personal_mix.py cuts them."""
+    steps = min(20, numbers["steps"])
+    return dict(numbers, steps=steps, warmup=max(1, steps // 10), ctc_warmup=max(1, steps // 10), every=max(1, steps // 2))
+
+
+def save_numbers(paths, numbers):
+    with open(os.path.join(paths.mix_work, NUMBERS_FILE), "w", encoding="utf-8") as f:
+        json.dump(numbers, f)
+
+
+def read_numbers(paths):
+    try:
+        with open(os.path.join(paths.mix_work, NUMBERS_FILE), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        raise RuntimeError("找不到訓練資料：請先執行第 5 到 7 步。 The training data is missing: run steps 5 to 7 first.") from None
+
+
+def check_batch(batch_size, grad_accum):
     if batch_size * grad_accum != EFFECTIVE_BATCH:
-        raise ValueError(f"BATCH_SIZE x GRAD_ACCUM must be {EFFECTIVE_BATCH} (round 3.2's effective "
+        raise ValueError(f"BATCH_SIZE x GRAD_ACCUM must be {EFFECTIVE_BATCH} (the recipe's effective "
                          f"batch), got {batch_size} x {grad_accum} = {batch_size * grad_accum}")
-    if not 0 <= ctc_weight <= 1:
-        raise ValueError(f"CTC_WEIGHT must be between 0 and 1, got {ctc_weight}")
-    if warmup_steps is None:
-        warmup_steps = RECIPE["warmup_steps"] if max_steps >= 400 else max(1, max_steps // 10)
-    ctc_args = ["--ctc-weight", f"{ctc_weight:g}", "--ctc-targets", "chars"] if ctc_weight else []
+
+
+def train_command(repo_tools, paths, base_model, numbers, *, batch_size=DEFAULT_BATCH_SIZE,
+                  grad_accum=DEFAULT_GRAD_ACCUM, python="python3"):
+    """train_lora_r32.py as the training skill runs it: the recipe's flags, the schedule of the
+    personal mix (`numbers`) and `base_model`, the folder fetch_round() returned. Resumable."""
+    check_batch(batch_size, grad_accum)
     return [python, os.path.join(repo_tools, "train_lora_r32.py"),
             "--manifests", os.path.join(paths.mix_work, "train_mix.jsonl"),
             "--dev-manifest", os.path.join(paths.mix_work, "dev.jsonl"),
@@ -785,22 +891,18 @@ def train_command(repo_tools, paths, *, base_model=DEFAULT_BASE_MODEL, max_steps
             "--models-dir", paths.models_dir,
             "--log-dir", paths.logs_dir,
             "--checkpoint-dir", paths.checkpoint_dir,
-            "--resume", "auto",
-            "--keep-checkpoints", "2",
-            "--checkpoint-every", str(int(checkpoint_every)),
             "--batch-size", str(batch_size), "--grad-accum", str(grad_accum),
-            "--lr", RECIPE["lr"],
-            "--warmup-steps", str(warmup_steps),
-            "--dev-loss-every", str(RECIPE["dev_loss_every"]),
-            "--max-steps", str(int(max_steps)),
-            "--lora-r", str(RECIPE["lora_r"]), "--lora-alpha", str(RECIPE["lora_alpha"]),
-            "--lora-dropout", str(RECIPE["lora_dropout"]),
-            "--gradient-checkpointing",
-            "--seed", str(RECIPE["seed"]),
-            "--timestamp-fraction", str(RECIPE["timestamp_fraction"]),
-            "--prompt-fraction", str(RECIPE["prompt_fraction"]),
+            "--max-steps", str(numbers["steps"]),
+            "--warmup-steps", str(numbers["warmup"]), "--ctc-warmup-steps", str(numbers["ctc_warmup"]),
+            "--dev-loss-every", str(numbers["every"]), "--checkpoint-every", str(numbers["every"]),
             "--hotwords-file", paths.hotwords_file,
-            "--terms-file", paths.terms_file] + ctc_args
+            "--terms-file", paths.terms_file, *RECIPE_FLAGS]
+
+
+def merge_command(repo_tools, paths, base_model, merged, ct2):
+    """merge_and_convert.sh with the adapter of the lowest dev loss, as the local route merges it."""
+    return ["bash", os.path.join(repo_tools, "merge_and_convert.sh"), "--best-dev", paths.checkpoint_dir,
+            merged, ct2, base_model]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -968,34 +1070,8 @@ def file_sha256(path, chunk=1 << 20):
     return h.hexdigest()
 
 
-def verify_sha256sums(root, sums_name="SHA256SUMS"):
-    """Check `root/SHA256SUMS` ("<hex>  <relative path>" per line). -> (n_ok, [problems])."""
-    sums = os.path.join(root, sums_name)
-    if not os.path.isfile(sums):
-        return 0, [f"{sums_name} is missing in {root}"]
-    ok, problems = 0, []
-    with open(sums, encoding="utf-8") as f:
-        for line in f:
-            line = line.rstrip("\n")
-            if not line:
-                continue
-            m = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
-            if not m:
-                problems.append(f"unreadable line in {sums_name}: {line[:60]!r}")
-                continue
-            digest, rel = m.groups()
-            p = os.path.join(root, rel)
-            if not os.path.isfile(p):
-                problems.append(f"missing: {rel}")
-            elif file_sha256(p) != digest:
-                problems.append(f"checksum differs: {rel}")
-            else:
-                ok += 1
-    return ok, problems
-
-
 def check_user_set(folder, max_seconds=30.0):
-    """The optional folder of the user's OWN recordings (build_train_mix_r4.py's --user-manifest):
+    """The folder of the user's OWN recordings (what build_personal_mix.py reads):
     `user_set.jsonl` with one {"audio": "<bare wav name>", "text": ..., "duration": <s>} per
     line and the wavs in `wav/`. -> (n_rows, [problems]). Counts only: never a label."""
     manifest = os.path.join(folder, "user_set.jsonl")
@@ -1037,6 +1113,45 @@ def check_user_set(folder, max_seconds=30.0):
     return rows, problems
 
 
+def user_minutes(folder):
+    """Minutes of audio in user_set.jsonl (its `duration` fields; check_user_set has checked them)."""
+    with open(os.path.join(folder, "user_set.jsonl"), encoding="utf-8") as f:
+        return sum(json.loads(line)["duration"] for line in f if line.strip()) / 60.0
+
+
+def data_advice(minutes, repo_tools):
+    """(zh, en): the training skill's reading of the amount of data (check_data.py's reference points)."""
+    cd = load_skill(repo_tools, "check_data")
+    if minutes < cd.TOO_LITTLE_MINUTES:
+        return (f"{minutes:.0f} 分鐘：太少。{cd.R4_MINUTES} 分鐘以下沒有量過，重複幾分鐘的錄音大多只是讓模型背下那些句子。",
+                f"{minutes:.0f} minutes: too little. Nothing below {cd.R4_MINUTES} minutes was measured.")
+    if minutes < cd.R4_MINUTES:
+        return (f"{minutes:.0f} 分鐘：偏少，可能有幫助，但有多少幫助沒有量過（量過的最少是 {cd.R4_MINUTES} 分鐘，只有一位說話者）。",
+                f"{minutes:.0f} minutes: borderline; it may help, how much was not measured.")
+    return (f"{minutes:.0f} 分鐘：足夠（量過的參考點是一位說話者的 {cd.R4_MINUTES} 分鐘；那是一個人的結果，不是保證）。",
+            f"{minutes:.0f} minutes: enough (the reference point is one speaker's {cd.R4_MINUTES} minutes, not a guarantee).")
+
+
+def check_eval_set(folder, repo_tools):
+    """The held-out evaluation set `folder`/evalset/ (evalset.jsonl and its WAV files, as the app
+    records it). Without one nobody can tell whether the new model is better, so, as in the training
+    skill, it is required, and no clip may be in both sets, by name or by audio.
+    -> (n_clips, [problems]). Counts only."""
+    cd = load_skill(repo_tools, "check_data")
+    evalset = os.path.join(folder, "evalset")
+    if not os.path.isfile(os.path.join(evalset, "evalset.jsonl")):
+        return 0, [f"no held-out evaluation set: evalset/evalset.jsonl not found in {folder}"]
+    clips, names, hashes = cd.read_eval_set(evalset)
+    n = sum(os.path.isfile(os.path.join(evalset, wav)) for wav, text in clips if text)
+    problems = [] if n else ["the evaluation set has no usable clip"]
+    with open(os.path.join(folder, "user_set.jsonl"), encoding="utf-8") as f:
+        wavs = {json.loads(line)["audio"] for line in f if line.strip()}
+    shared = sum(w in names or file_sha256(os.path.join(folder, "wav", w)) in hashes for w in wavs)
+    if shared:
+        problems.append(f"{shared} training clips are also in the evaluation set: remove them from user_set.jsonl")
+    return n, problems
+
+
 def compare_mix(persisted_dir, rebuilt_dir):
     """After a disconnect the mix is rebuilt on the fresh disk. The trainer refuses to resume when
     its sha256 differs from the one the checkpoints were made with, so say so BEFORE two hours of
@@ -1050,54 +1165,10 @@ def compare_mix(persisted_dir, rebuilt_dir):
 
 def persist_mix(rebuilt_dir, persisted_dir):
     os.makedirs(persisted_dir, exist_ok=True)
-    for name in ("train_mix.jsonl", "dev.jsonl", "mix_summary.json"):
+    for name in ("train_mix.jsonl", "dev.jsonl", NUMBERS_FILE):
         src = os.path.join(rebuilt_dir, name)
         if os.path.isfile(src):
             shutil.copy2(src, os.path.join(persisted_dir, name))
-
-
-# ---------------------------------------------------------------------------------------------
-# Archives (the hosted dataset's shards, the cached NTUML slice)
-# ---------------------------------------------------------------------------------------------
-
-def safe_extract(tar_path, dest):
-    """Extract a tar after checking that no member escapes `dest` and that all are plain files or
-    directories (a downloaded archive is untrusted data)."""
-    with tarfile.open(tar_path) as t:
-        members = t.getmembers()
-        for m in members:
-            parts = m.name.replace("\\", "/").split("/")
-            if m.name.startswith("/") or ".." in parts or not (m.isfile() or m.isdir()):
-                raise ValueError(f"unsafe member {m.name!r} in {tar_path}")
-        try:
-            t.extractall(dest, members=members, filter="data")
-        except TypeError:   # Python without extraction filters: the members were checked above
-            t.extractall(dest, members=members)
-    return len(members)
-
-
-def extract_shards(folder):
-    """Extract every wav-*.tar of `folder` into `folder` once (a `.extracted` marker records it)."""
-    marker = os.path.join(folder, ".extracted")
-    if os.path.isfile(marker):
-        return 0
-    n = 0
-    for name in sorted(os.listdir(folder)):
-        if re.fullmatch(r"wav-\d{5}\.tar", name):
-            n += safe_extract(os.path.join(folder, name), folder)
-    with open(marker, "w", encoding="utf-8") as f:
-        f.write(f"{n} members\n")
-    return n
-
-
-def pack_dir(src_dir, tar_path):
-    """tar `src_dir` (members relative to it) to `tar_path`, atomically: a disconnect in the middle
-    leaves no half-written cache that a later run would trust."""
-    os.makedirs(os.path.dirname(os.path.abspath(tar_path)), exist_ok=True)
-    tmp = tar_path + ".part"
-    with tarfile.open(tmp, "w") as t:
-        t.add(src_dir, arcname=".")
-    os.replace(tmp, tar_path)
 
 
 def dir_size_gb(path):
@@ -1109,6 +1180,117 @@ def dir_size_gb(path):
             except OSError:
                 pass
     return total / 1e9
+
+
+# ---------------------------------------------------------------------------------------------
+# Keep or reject: the new model against its base round (the training skill's step 6)
+# ---------------------------------------------------------------------------------------------
+
+CV_TEST_REPO = "fsicoli/common_voice_17_0"     # the public check set: CC0, scored only, never trained on
+CV_TEST_FILES = ("audio/zh-TW/test/*", "transcript/zh-TW/test.tsv")
+NOISE_FILE = "noise.wav"                       # optional, in the user's folder: background noise without speech
+NOISE_LEVELS = (0, 5)                          # dB
+COMPARISON_FILE = "comparison.json"
+
+
+def compare_with_base(repo_tools, paths, user_dir, base_ct2, new_ct2, device, python="python3", log=print):
+    """Decode the user's evaluation set, 300 public clips and (when `user_dir`/noise.wav is there)
+    noisy copies of the evaluation set with both models, and score them in pairs. All of it is
+    compare_models.py; the manifests and transcripts stay on the scratch disk, only numbers are
+    kept (outputs/comparison.json). -> {set: score}, A = the base round, B = the new model"""
+    script, root, work = skill_script(repo_tools, "compare_models"), repo_root(repo_tools), paths.compare_work
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work, mode=0o700)
+
+    def run(*args):
+        code, tail = run_logged([python, script, *args], os.path.join(paths.logs_dir, "compare.log"), tail=12)
+        if code != 0:
+            raise RuntimeError("比較失敗（完整紀錄：logs/compare.log）。 The comparison failed:\n" + "\n".join(tail))
+        return tail
+
+    def at(name):
+        return os.path.join(work, name)
+
+    run("evalset-manifest", "--recordings", user_dir, "--out", at("own.jsonl"))
+    cv = at("cv17-test")
+    try:
+        importlib.import_module("huggingface_hub").snapshot_download(
+            repo_id=CV_TEST_REPO, repo_type="dataset", local_dir=cv, allow_patterns=list(CV_TEST_FILES))
+    except Exception as e:  # noqa: BLE001 - every failure of the hub library means the same here
+        raise RuntimeError(f"下載公開測試集失敗（{type(e).__name__}）：請確認網路後再執行一次這一格。 "
+                           f"Downloading the public test set failed ({type(e).__name__}): run this cell again.") from None
+    tar_dir = os.path.join(cv, "audio", "zh-TW", "test")
+    tars = sorted(os.path.join(tar_dir, n) for n in os.listdir(tar_dir) if n.endswith(".tar"))
+    run("cv-test-manifest", "--tsv", os.path.join(cv, "transcript", "zh-TW", "test.tsv"), "--tar", *tars,
+        "--audio-dir", at("cv-test"), "--out", at("cv.jsonl"))
+    sets = ["own", "cv"]
+    noise = os.path.join(user_dir, NOISE_FILE)
+    if os.path.isfile(noise):
+        for db in NOISE_LEVELS:
+            run("noisy-manifest", "--manifest", at("own.jsonl"), "--noise", noise, "--snr", str(db), "--release", root,
+                "--audio-dir", at(f"own-noisy{db}"), "--out", at(f"noisy{db}.jsonl"))
+            sets.append(f"noisy{db}")
+    results = {}
+    for name in sets:
+        for side, model in (("a", base_ct2), ("b", new_ct2)):
+            log(f"  {name}: {'起點模型 base' if side == 'a' else '新模型 new'} …")
+            run("decode", "--model", model, "--manifest", at(name + ".jsonl"), "--out", at(f"{name}-{side}.jsonl"),
+                "--device", device)
+        fillers = [] if name == "cv" else ["--fillers"]        # the user's own speech: filler words removed
+        tail = run("score", "--manifest", at(name + ".jsonl"), "--hyps-a", at(name + "-a.jsonl"),
+                   "--hyps-b", at(name + "-b.jsonl"), "--src", os.path.join(root, "src"), *fillers)
+        results[name] = json.loads([line for line in tail if line.startswith("{")][-1])
+    with open(os.path.join(paths.outputs_dir, COMPARISON_FILE), "w", encoding="utf-8") as f:
+        json.dump(results, f, indent=1)
+    return results
+
+
+def read_comparison(paths):
+    """The numbers of step 11, or None when it has not run."""
+    return read_progress(os.path.join(paths.outputs_dir, COMPARISON_FILE))
+
+
+def judge_comparison(results):
+    """The training skill's advice (SKILL.md step 6) from the scores of compare_with_base.
+    -> {'keep': 'new' | 'base', 'zh': [lines], 'en': [lines]}. The user decides; this only advises."""
+    own, cv = results["own"], results["cv"]
+    noisy = [results[k] for k in results if k.startswith("noisy")]
+    worse_in_noise = [r["diff"] for r in noisy if r["verdict"] == "B WORSE"]
+    keep, zh, en = "new", [], []
+    if own["verdict"] != "B better":
+        keep = "base"
+        zh.append("你自己的評估集沒有證實變好：建議保留起點那一輪的模型。")
+        en.append("Your own evaluation set shows no proven improvement: keep the round you started from.")
+    elif worse_in_noise and -own["diff"] < max(worse_in_noise):
+        keep = "base"
+        zh.append("你自己的評估集變好了，但在噪音裡退步得更多：建議保留起點那一輪的模型。")
+        en.append("Your own set improved, but it lost more in noise than it gained: keep the round you started from.")
+    else:
+        zh.append("你自己的評估集變好了：可以改用新模型。")
+        en.append("Your own evaluation set improved: the new model is worth using.")
+    if cv["verdict"] == "B WORSE":
+        zh.append("公開測試集變差了：新模型更貼近你，但對一般語音比較不準。")
+        en.append("The public set got WORSE: the new model is more personal and less general.")
+    if worse_in_noise:
+        zh.append("噪音裡變差了：新模型比較不耐背景噪音。")
+        en.append("Noisy speech got WORSE: the new model is less robust to background noise.")
+    if not noisy:
+        zh.append(f"噪音下的表現沒有量（你的資料夾裡沒有 {NOISE_FILE}）。")
+        en.append(f"Noisy speech was NOT measured (no {NOISE_FILE} in your folder).")
+    zh.append("「no proven difference」是看不出差異，不是證明沒有退步：評估集只有幾十段，只看得出大的差別。")
+    en.append("'no proven difference' is not proof of no loss: with a few dozen clips only a large loss shows.")
+    return {"keep": keep, "zh": zh, "en": en}
+
+
+def format_comparison(results):
+    """One line per set: both error rates, the difference, its 95 % interval and the verdict."""
+    names = {"own": "你的評估集 own", "cv": "公開測試集 public"}
+    lines = []
+    for key, r in results.items():
+        name = names.get(key) or f"你的評估集＋噪音 own + noise {key[len('noisy'):]} dB"
+        lines.append(f"{name}（{r['clips']}）: CER {r['cer_a']:.2f} % → {r['cer_b']:.2f} %, {r['diff']:+.2f} "
+                     f"[{r['ci95'][0]:+.2f}, {r['ci95'][1]:+.2f}], {r['verdict']}")
+    return lines
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1184,8 +1366,11 @@ def install_text(paths, base_model, ct2_dir, ggml_files, store=None):
     ]
     lines += ["      " + ln for ln in profile_yaml(slug, f"models/{slug}-ct2", base_model).splitlines()]
     lines += ["", f"   3. 執行 / Run:   whisper-profile {slug}", "",
-              "注意 / Note: 這是 large-v3（32 層 decoder），比 turbo 慢很多；沒有 GPU 的電腦會很慢。",
-              "This is large-v3 (a 32-layer decoder): much slower than turbo, and slow without a GPU."]
+              "注意 / Note: 架構和起點那一輪相同（whisper-large-v3-turbo，4 層 decoder），檔案大小也一樣。要換回原本的模型：",
+              "Windows 把新檔案移出那個資料夾再重新啟動；Linux 執行 whisper-profile none。",
+              "Same architecture (whisper-large-v3-turbo, a 4-layer decoder) and file size as the round it started from. To go "
+              "back: on Windows move the new file out of that folder and restart; on Linux run whisper-profile none.",
+              "這個模型可能記住你說過的句子，請不要公開。 It may have memorised sentences you said: do not publish it."]
     return "\n".join(lines)
 
 

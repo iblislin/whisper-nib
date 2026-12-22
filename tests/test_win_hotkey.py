@@ -4,7 +4,7 @@
 Correction-popup hotkey on Windows: parsing, Win+Q -> Ctrl+Alt+Q fallback, and the
 DisabledHotkeys registry merge behind the tray action 「啟用 Win+Q」.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_win_hotkey
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_win_hotkey
 
 All of it runs on Linux: winreg, user32 and subprocess are fakes, so nothing touches a
 registry, a real hotkey or Explorer.

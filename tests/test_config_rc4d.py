@@ -5,7 +5,7 @@ rc.4 wave D, the model side (docs/rc4-waveD-ledger.md): explicit field titles, t
 16 kHz sample rate, platform / capability applicability with an injected Environment, the
 recordings and log folder settings, and the load-time hotkey conflict that warns.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_config_rc4d.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_config_rc4d.py
 """
 import os
 import sys

@@ -6,7 +6,7 @@
 Every signal is synthetic: a 440 Hz tone at -20 dBFS stands for speech, Gaussian noise at
 -70 dBFS for silence. No recording is read.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcript_segmenter
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcript_segmenter
 """
 import os
 import sys

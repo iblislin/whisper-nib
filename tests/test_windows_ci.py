@@ -3,7 +3,7 @@
 """
 The platform-neutral steps of packaging/windows/ci.py (checksums, staging, notes, size).
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_windows_ci
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_windows_ci
 
 The Windows-only steps (whisper-server, --selftest, msiexec) run in the workflow itself.
 """
@@ -79,7 +79,7 @@ class Staging(unittest.TestCase):
         write(os.path.join(t, 'wcpp', 'ggml-vulkan.dll'))
         write(os.path.join(t, 'wcpp', 'LICENSE'), b'MIT')
         write(os.path.join(t, 'wcpp', 'samples', 'jfk.wav'))
-        for name in ('ggml-whisper-turbo-zhtw-r6-q8_0.bin', 'ggml-whisper-turbo-zhtw-r6-f16.bin',
+        for name in ('ggml-whisper-turbo-zhtw-r7.1-q8_0.bin', 'ggml-whisper-turbo-zhtw-r7.1-f16.bin',
                      'ggml-silero-v6.2.0.bin'):
             write(os.path.join(t, 'models', name), name.encode())
 
@@ -97,7 +97,7 @@ class Staging(unittest.TestCase):
         for rel in (mk.SERVER_FILE, mk.MODEL_FILE, mk.VAD_MODEL_FILE):
             self.assertTrue(os.path.isfile(os.path.join(out, *rel.split('/'))), rel)
         with open(os.path.join(out, 'models', 'ggml-whisper-turbo-zhtw.bin'), 'rb') as f:
-            self.assertEqual(f.read(), b'ggml-whisper-turbo-zhtw-r6-f16.bin', 'the chosen variant')
+            self.assertEqual(f.read(), b'ggml-whisper-turbo-zhtw-r7.1-f16.bin', 'the chosen variant')
         with open(os.path.join(out, 'models', 'variant.txt'), encoding='utf-8') as f:
             self.assertEqual(f.read().strip(), 'f16')
         self.assertTrue(os.path.isfile(os.path.join(out, 'licenses', 'whisper.cpp-LICENSE.txt')))
@@ -300,7 +300,7 @@ class Licences(unittest.TestCase):
             write(os.path.join(t, 'app', 'WhisperNib.exe'))
             write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
             fake_wcpp_fork.write_marker(os.path.join(t, 'wcpp'))
-            for name in ('ggml-whisper-turbo-zhtw-r6-q8_0.bin', 'ggml-silero-v6.2.0.bin'):
+            for name in ('ggml-whisper-turbo-zhtw-r7.1-q8_0.bin', 'ggml-silero-v6.2.0.bin'):
                 write(os.path.join(t, 'models', name))
             write(os.path.join(t, 'NOTICES.txt'), b'third party')
             out = os.path.join(t, 'stage')

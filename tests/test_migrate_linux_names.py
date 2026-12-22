@@ -6,7 +6,7 @@ tools/migrate-linux-names.sh, run against a fake HOME with a fake `systemctl` on
 records every call and keeps its links in the fake unit directory. Nothing outside the temp
 directory is read or written.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_migrate_linux_names
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_migrate_linux_names
 """
 import os
 import sys

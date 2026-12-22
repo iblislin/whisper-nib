@@ -6,7 +6,7 @@ program's `Modal(title, text, parent)` / `exec()` / `confirm()` / `message()` ca
 parent's window with a dimmer or, with no window to be in, in a frameless window of its own. The
 adapter uses fomantic-qt's public API only; the last class pins that.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_modal
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_widgets_modal
 """
 import os
 import sys

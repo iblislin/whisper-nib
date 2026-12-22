@@ -13,7 +13,7 @@
   maximum must be longer than the minimum, otherwise both fields are in error and Apply / OK
   are disabled (config_models.conflicts, the loader's rule too).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_max_duration
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_max_duration
 """
 import os
 import sys

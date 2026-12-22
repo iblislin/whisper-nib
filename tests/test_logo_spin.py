@@ -13,7 +13,7 @@ the turn (full at 0 and 180, nothing at 90 and 270) and never leaves its own hor
 the microphone stays, the turn ends exactly at rest, a click during a turn is ignored, only the
 狀態 page spins, and the system's reduced-motion setting wins.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_logo_spin
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_logo_spin
 """
 import os
 import sys

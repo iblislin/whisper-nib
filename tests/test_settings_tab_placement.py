@@ -9,7 +9,7 @@ file; the window never names the setting.
   right after 「清單顯示筆數」;
 - item 13: 「完成時提示音」 and 「顯示狀態視窗」 show at the end of the 錄音 tab under 「提示」.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_settings_tab_placement.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_settings_tab_placement.py
 """
 import os
 import sys

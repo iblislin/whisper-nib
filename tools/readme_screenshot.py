@@ -5,9 +5,9 @@
 Render the screenshot of the main window's Status page that sits above the table of contents of
 README.md and README.en.md. Regenerate both images (from the repository root) with:
 
-    ~/venv/whisper-writer/bin/python tools/readme_screenshot.py --lang zh_TW --scale 2.0 \
+    ~/venv/whisper-nib-314/bin/python tools/readme_screenshot.py --lang zh_TW --scale 2.0 \
         --out docs/images/main-window.zh-TW.png
-    ~/venv/whisper-writer/bin/python tools/readme_screenshot.py --lang en --scale 2.0 \
+    ~/venv/whisper-nib-314/bin/python tools/readme_screenshot.py --lang en --scale 2.0 \
         --out docs/images/main-window.en.png
 
 then shrink them with a PNG optimiser if one is installed (the committed ones were optimised
@@ -42,7 +42,7 @@ VIRTUAL_SCREEN = (1600, 1100)       # logical px; the window is its own default 
 
 # What the page shows. Plain, generic values: a healthy local whisper.cpp setup.
 # The newest round, as the app's model list names it (models.ROUNDS[0].name; a test keeps them equal).
-MODEL_NAME = 'whisper-turbo-zhtw r6'
+MODEL_NAME = 'whisper-turbo-zhtw r7.1'
 DEVICE_NAME = 'GPU (Vulkan)'
 ACTIVATION_KEY = 'ctrl_right'     # the config format; 'right ctrl' showed as an invalid key
 LAST_TRANSCRIPTION_S = 0.8

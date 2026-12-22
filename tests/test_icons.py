@@ -4,7 +4,7 @@
 src/whisperwriter/icons.py: Phosphor icons rendered from SVG at the device pixel ratio, with the weight
 picked by PHYSICAL size (.claude/rules/ui-design.md: Thin at >= 24 px, Regular below).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_icons
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_icons
 """
 import os
 import sys

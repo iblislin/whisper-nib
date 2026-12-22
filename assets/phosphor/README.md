@@ -28,7 +28,7 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `question` | correction popup list: weak label (grey) |
 | `x` | close button of a frameless window (status window; `src/whisperwriter/ui/window_base.py`) |
 | `gear-six` | tray menu: 設定 (opens the window) |
-| `folder-open` | tray menu: 開啟記錄資料夾; 逐字稿 page: the icon-only button joined to 「匯出…」 that opens the export folder (#122) |
+| `folder-open` | tray menu: 開啟記錄資料夾; 逐字稿 page: the icon-only button joined to 「匯出字幕」 that opens the export folder (#122) |
 | `download-simple` | tray menu: 下載並更新 (shown once an update is found) |
 | `power` | tray menu: 結束 |
 | `pencil-simple` / `arrows-clockwise` (again) | tray menu: 修正最近的口述 / 檢查更新 |
@@ -46,6 +46,8 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `eye` | settings: the 「預覽」 button beside the status window position (0.2.1 #34) |
 | `microphone` (again) | settings: the label before the sound-device dropdown (0.2.1 #33) |
 | `file-arrow-up` | 逐字稿 page: the drop zone's large icon (#98) |
+| `tray-arrow-up` | Settings > 其他: the 「匯出」 button of the 「設定檔」 field (#237) |
+| `tray-arrow-down` | Settings > 其他: the 「匯入」 button of the 「設定檔」 field (#237) |
 | `plus` | 逐字稿 page: the 「加入檔案」 button of the add / delete group (#103) |
 | `trash` | 逐字稿 page: the red 「刪除」 button of the add / delete group (#103) |
 | `pencil-simple` (again) | 修正 page toolbar: the 修正過 stat's icon, the list's edit icon in the same blue (#105) |

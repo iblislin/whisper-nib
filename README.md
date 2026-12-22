@@ -40,7 +40,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
    | 檔案 | 說明 |
    |---|---|
    | `WhisperNib-<版本>-app.msi` | **只有程式本體**，檔案最小。裝好後到「設定 › 模型」的「可用的模型」按「下載」取得辨識模型（「狀態」頁會帶你過去）；只用 API 模式的話不需要模型 |
-   | `WhisperNib-<版本>-q8_0.msi` | 程式加上 whisper-turbo-zhtw r6 的 q8_0 模型（約 0.84 GiB），裝好就能用，適合網路慢或不方便下載的情況。0.3.4 起內附的是 r6（之前是 r4，更早是 r3.2）；程式內更新不會換掉你正在用的模型 |
+   | `WhisperNib-<版本>-q8_0.msi` | 程式加上 whisper-turbo-zhtw r7.1 的 q8_0 模型（約 0.84 GiB），裝好就能用，適合網路慢或不方便下載的情況。0.3.6 起內附的是 r7.1（0.3.4、0.3.5 是 r6，之前是 r4，更早是 r3.2）；程式內更新不會換掉你正在用的模型 |
    | `WhisperWriter-zhTW-<版本>-f16.msi` | 程式加上 f16 模型（約 1.47 GiB）。只在 0.2.0 系列提供，讓舊版 f16 安裝收得到更新（沿用舊檔名）；0.2.1 起改成在程式裡下載 f16 模型 |
 
    0.2.2 起的檔名從 `WhisperWriter-zhTW-<版本>-…` 改成 `WhisperNib-<版本>-…`。為了讓已安裝的舊版程式還找得到更新，Release 裡另外附一份**內容完全相同**的 `WhisperWriter-zhTW-<版本>-app.msi`（`SHA256SUMS.txt` 兩個檔名都列），第一次安裝請用 `WhisperNib-` 開頭的檔案。
@@ -126,13 +126,13 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 
 - **語言**：Whisper 沒有 zh-TW 這個選項，繁體中文請選「中文（zh）」，由微調模型加上 OpenCC 產生繁體字。第一項「自動偵測」會讓 Whisper 每段錄音自己判斷。
 - **運算裝置**：選 CPU 就完全用處理器。Flash attention 預設 `auto`（在 Intel 內顯上關閉，其他開啟）；執行緒數、VAD 過濾（把沒人說話的部分切掉，避免長停頓讓模型編出字）、抑制非語音標記，通常不用動。
-- **可用的模型**：「模型路徑」下方的清單把每一輪的 whisper-turbo-zhtw 列在一起，最新的一輪（目前是 **r6**，q8_0 為建議）在「最新」，舊的輪次（r4、r3.2）在「舊版」；每一列都有自己的下載、狀態與「使用」。舊版不會被移除：已下載的 r4、r3.2（包括舊名 `ggml-breeze-turbo-r32-*.bin`）照常可用，也不會重複下載。每個檔案下載後都會用它所屬 release 的 `SHA256SUMS.txt` 核對。各輪的差異與數字見 model card：[r6](docs/models/whisper-turbo-zhtw-r6.md)、[r4](docs/models/whisper-turbo-zhtw-r4.md)、[r3.2](docs/models/whisper-turbo-zhtw-r3.2.md)。
-- **新模型通知**：目前使用的是舊一輪的模型（例如 r4 或 r3.2）、而且更新的一輪還沒有下載時，程式會**只提醒一次**：「有新的模型 whisper-turbo-zhtw r6」，附 model card 連結，可選［下載］或［稍後］。按哪一個都不會再提醒同一輪；［下載］會開啟上面的清單並開始下載建議的檔案。**程式不會替你換模型**：下載完成後，在清單按該列的「使用」再按「套用」才會切換（模型路徑留空的人，清單的「使用中」是資料夾裡最新的那個檔案，下載完成後就會是新的那個）。API 模式與 CTranslate2 後端不會收到這個通知。
+- **可用的模型**：「模型路徑」下方的清單把每一輪的 whisper-turbo-zhtw 列在一起，最新的一輪（目前是 **r7.1**，q8_0 為建議）在「最新」，舊的輪次（r6、r4、r3.2）在「舊版」；每一列都有自己的下載、狀態與「使用」。舊版不會被移除：已下載的 r6、r4、r3.2（包括舊名 `ggml-breeze-turbo-r32-*.bin`）照常可用，也不會重複下載。每個檔案下載後都會用它所屬 release 的 `SHA256SUMS.txt` 核對。各輪的差異與數字見 model card：[r7.1](docs/models/whisper-turbo-zhtw-r7.1.md)、[r6](docs/models/whisper-turbo-zhtw-r6.md)、[r4](docs/models/whisper-turbo-zhtw-r4.md)、[r3.2](docs/models/whisper-turbo-zhtw-r3.2.md)。
+- **新模型通知**：目前使用的是舊一輪的模型（例如 r6 或 r4）、而且更新的一輪還沒有下載時，程式會**只提醒一次**：「有新的模型 whisper-turbo-zhtw r7.1」，附 model card 連結，可選［下載］或［稍後］。按哪一個都不會再提醒同一輪；［下載］會開啟上面的清單並開始下載建議的檔案。**程式不會替你換模型**：下載完成後，在清單按該列的「使用」再按「套用」才會切換（模型路徑留空的人，清單的「使用中」是資料夾裡最新的那個檔案，下載完成後就會是新的那個）。API 模式與 CTranslate2 後端不會收到這個通知。
 - **模型路徑**：預設（留空或維持預設值）時程式自己找模型：先找 `%LOCALAPPDATA%\WhisperNib\models`（升級的電腦是 `%LOCALAPPDATA%\WhisperWriter\models`；完整版內附的模型與程式內下載的模型都在這裡），再找 rc.5 完整版留在安裝資料夾 `models\` 的檔案；想換自己的 ggml 模型才需要改。
 
-**API 模式**（開啟「使用 API」）：錄音會**送到你設定的伺服器**，不再留在本機。「API 網址」預設留白，代表 OpenAI（欄位以提示文字顯示 `https://api.openai.com/v1`），也可以填自己的相容伺服器；「模型」可以選 OpenAI 的名稱，或輸入你的伺服器要的名稱；「API 金鑰」存放在作業系統的認證儲存區（Windows 認證管理員、Linux 的 Secret Service；兩者都沒有時才存成只有你的帳號能讀的檔案），不寫進設定檔，儲存後也不會再顯示；每個伺服器各存一把。伺服器支援時，設定頁的「登入…」會開啟瀏覽器登入，金鑰直接進儲存區，不經過剪貼簿。自己設定環境變數 `OPENAI_API_KEY` 時，它只用於 OpenAI（`https://api.openai.com`），並優先於儲存區的金鑰；其他伺服器永遠不會收到它，只用在「設定 › API」為那個伺服器輸入的金鑰，沒有就不送金鑰。自訂詞彙（hotwords）會送給 `api.openai.com` 以外的伺服器，OpenAI 的 API 沒有這個欄位，不會收到。本機專用的設定在 API 模式下不會顯示；兩邊的設定都會保留，來回切換不會遺失。
+**API 模式**（開啟「使用 API」）：錄音會**送到你設定的伺服器**，不再留在本機。「API 網址」預設留白，代表 OpenAI（欄位以提示文字顯示 `https://api.openai.com/v1`），也可以填自己的相容伺服器；「模型」可以選 OpenAI 的名稱，或輸入你的伺服器要的名稱；「API 金鑰」存放在作業系統的認證儲存區（Windows 認證管理員、Linux 的 Secret Service；兩者都沒有時才存成只有你的帳號能讀的檔案），不寫進設定檔，儲存後也不會再顯示；每個伺服器各存一把。伺服器支援時，設定頁的「登入」會開啟瀏覽器登入，金鑰直接進儲存區，不經過剪貼簿。自己設定環境變數 `OPENAI_API_KEY` 時，它只用於 OpenAI（`https://api.openai.com`），並優先於儲存區的金鑰；其他伺服器永遠不會收到它，只用在「設定 › API」為那個伺服器輸入的金鑰，沒有就不送金鑰。自訂詞彙（hotwords）會送給 `api.openai.com` 以外的伺服器，OpenAI 的 API 沒有這個欄位，不會收到。本機專用的設定在 API 模式下不會顯示；兩邊的設定都會保留，來回切換不會遺失。
 
-下圖是 API 模式的設定（網址是範例）：「API 網址」旁邊的「下載伺服器架設 skill」按鈕把「架設 WhisperNib 伺服器」的 agent skill 存成 zip（不需要網路），交給你自己的 coding agent 就能照著架好伺服器；伺服器支援登入時，「帳號」底下有「登入…」按鈕。用 Claude Code 的人可以按「安裝到 Claude Code」，直接把這個 skill 裝進 `~/.claude/skills/`；裝好之後同一個按鈕會顯示已安裝的版本（「已安裝 0.3.1（最新）」），有新版時變成「更新 skill（0.3.0 → 0.3.1）」，旁邊的紅色垃圾桶按鈕可以把它從 Claude Code 移除（執行中的伺服器、它的設定與金鑰不受影響）；你改過 skill 的檔案時，更新與移除都會列出改過的檔案，並把舊的資料夾留在 `~/.claude/whispernib-skill-backups/`，不會直接刪掉；skill 架好伺服器之後會寫出一個不含金鑰的 `whispernib-connection.json`，按「匯入連線設定…」選它就能把「API 網址」填好（格式見 [docs/server-connection-file.md](docs/server-connection-file.md)）。
+下圖是 API 模式的設定（網址是範例）：「API 網址」旁邊的「下載伺服器架設 skill」按鈕把「架設 WhisperNib 伺服器」的 agent skill 存成 zip（不需要網路），交給你自己的 coding agent 就能照著架好伺服器；伺服器支援登入時，「帳號」底下有「登入」按鈕。用 Claude Code 的人可以按「安裝到 Claude Code」，直接把這個 skill 裝進 `~/.claude/skills/`；裝好之後同一個按鈕會顯示已安裝的版本（「已安裝 0.3.1（最新）」），有新版時變成「更新 skill（0.3.0 → 0.3.1）」，旁邊的紅色垃圾桶按鈕可以把它從 Claude Code 移除（執行中的伺服器、它的設定與金鑰不受影響）；你改過 skill 的檔案時，更新與移除都會列出改過的檔案，並把舊的資料夾留在 `~/.claude/whispernib-skill-backups/`，不會直接刪掉；skill 架好伺服器之後會寫出一個不含金鑰的 `whispernib-connection.json`，按「匯入連線設定」選它就能把「API 網址」填好（格式見 [docs/server-connection-file.md](docs/server-connection-file.md)）。
 
 ![設定的 API 模式：登入與下載伺服器架設 skill](docs/images/zh-TW-api.png)
 
@@ -165,7 +165,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 
 **用自己的修正訓練個人模型**：存下的修正不會馬上改變目前的模型，而是留作標註。累積夠多之後，可以交給你自己的 coding agent 訓練一個更貼近你的聲音與用詞的模型。「修正」頁最上面「浮動視窗」旁邊的「下載訓練 skill」把這個 agent skill 存成 zip（不需要網路），用 Claude Code 的人也可以按「安裝到 Claude Code」直接裝進 `~/.claude/skills/`（版本顯示、更新與紅色垃圾桶移除，都和伺服器架設 skill 一樣）。skill 會先檢查標註夠不夠（例如維護者本人約 40 分鐘的標註錄音，讓他自己的評估集字元錯誤率從 5.98 % 降到 4.07 %；這只是一個人的結果，不是保證），以及有沒有另外錄的評估集；再檢查顯示卡（NVIDIA 是經過測試的路線），然後**問你要在哪裡訓練**：這台電腦、你自己的遠端主機，或 Colab／Kaggle notebook。錄音和標註只留在你自己的電腦或主機上（選 notebook 才會上傳，而且會先告訴你）。訓練好的模型會跟目前的模型比較，裝好但不會自動切換，在「設定 › 模型 › 模型路徑」自己選才會用，也可以隨時切回來。
 
-**Win+Q 與 Windows 搜尋**：Windows 預設把 Win+Q 給「搜尋」，所以多數電腦第一次會註冊失敗，程式自動改用 **Ctrl+Alt+Q**，並用通知告訴你現在用的是哪一組。想改用 Win+Q：到「設定 → 修正」，按「讓 Win+Q 可以使用…」。它會在登錄檔 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` 的 `DisabledHotkeys` 加入 `Q`（原有的字母保留，不需要系統管理員權限），再重新載入「檔案總管」（Windows 的桌面和工作列）。**這不是重新開機**：工作列和桌面圖示會消失一兩秒再出現，只有已開啟的檔案總管資料夾視窗會被關閉，其他程式不受影響。之後 Windows 搜尋請改用 Win+S。同一個地方的「還原」可以把 Win+Q 還給 Windows。解除安裝本程式不會動這個登錄值。
+**Win+Q 與 Windows 搜尋**：Windows 預設把 Win+Q 給「搜尋」，所以多數電腦第一次會註冊失敗，程式自動改用 **Ctrl+Alt+Q**，並用通知告訴你現在用的是哪一組。想改用 Win+Q：到「設定 → 修正」，按「讓 Win+Q 可以使用」。它會在登錄檔 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` 的 `DisabledHotkeys` 加入 `Q`（原有的字母保留，不需要系統管理員權限），再重新載入「檔案總管」（Windows 的桌面和工作列）。**這不是重新開機**：工作列和桌面圖示會消失一兩秒再出現，只有已開啟的檔案總管資料夾視窗會被關閉，其他程式不受影響。之後 Windows 搜尋請改用 Win+S。同一個地方的「還原」可以把 Win+Q 還給 Windows。解除安裝本程式不會動這個登錄值。
 
 ## 逐字稿：把會議錄影轉成帶時間軸的文字
 
@@ -176,8 +176,8 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 - **加入檔案**：把影音檔拖到頁面上方的虛線框（拖曳經過時框會變色、改為實線，並寫著「放開以加入佇列」），或按框裡的「選擇檔案」、清單上方的「＋」按鈕（滑鼠停在上面會顯示「加入檔案」），可以一次排好幾個；不是影音檔的會顯示「不支援這種檔案」。佇列有檔案時，虛線框縮成一條細長的版本，整頁仍可拖放。視窗顯示每個檔案的進度與預估剩餘時間，可以取消。關閉視窗不會中斷，系統匣的提示顯示進度，完成時通知。
 - **只用本機模型**：用你「模型」頁設定的本機引擎，檔案與文字都不離開這台電腦。「使用 API」開著或還沒有模型時，視窗仍開得起來，但「開始」停用，並告訴你怎麼切回本機或下載模型。
 - **口述優先**：逐字稿與口述共用同一個引擎。你按口述快捷鍵時，逐字稿會讓路，口述在逐字稿的下一句之前先轉寫；正在算的那一句不中斷，所以口述最多多等一句。
-- **檢視與修改**：點一條字幕可以改字、看波形、播放那一段（從原檔即時解碼，程式不存音訊）；Shift+點選取一個範圍。原始檔被搬走時只看得到文字，可以「重新指定位置…」。在逐字稿裡改的字不會進入修正功能的記錄（`corrections.jsonl`）。
-- **匯出**：打開一份逐字稿後，匯出工具區在字幕清單的下方：選格式與範圍，再按「匯出字幕…」才會寫檔，位置由存檔對話框決定（旁邊的「匯出音訊…」是另一件事：把每一句的音訊各存成一個檔案，見 [docs/transcript-audio-export.md](docs/transcript-audio-export.md)）。寫完後不會跳出通知，「匯出字幕…」旁會接上一個資料夾圖示按鈕，按下去就打開匯出的資料夾，把滑鼠停在上面會列出資料夾與匯出的檔名；只有這份逐字稿匯出過才會出現。格式有 SRT、WebVTT、ASS 與 TXT，可以匯出全部或選取的範圍；字幕的時間是原檔的絕對時間，可以直接配原影片，TXT 沒有時間。每條字幕最長 7 秒、最多兩行。打開工具區的「進階」開關（預設關閉，會記住）就能設定字幕樣式：文字顏色、底色、底色透明度與字級（會記住上次的設定），下方有即時預覽。各格式能寫入的程度不同，寫不進去的選項會停用並說明原因：ASS 與 WebVTT 四項都能寫，SRT 只有文字顏色（部分播放器會忽略），TXT 沒有樣式。
+- **檢視與修改**：點一條字幕可以改字、看波形、播放那一段（從原檔即時解碼，程式不存音訊）；Shift+點選取一個範圍。原始檔被搬走時只看得到文字，可以「重新指定位置」。在逐字稿裡改的字不會進入修正功能的記錄（`corrections.jsonl`）。
+- **匯出**：打開一份逐字稿後，匯出工具區在字幕清單的下方：選格式與範圍，再按「匯出字幕」才會寫檔，位置由存檔對話框決定（旁邊的「匯出音訊」是另一件事：把每一句的音訊各存成一個檔案，見 [docs/transcript-audio-export.md](docs/transcript-audio-export.md)）。寫完後不會跳出通知，「匯出字幕」旁會接上一個資料夾圖示按鈕，按下去就打開匯出的資料夾，把滑鼠停在上面會列出資料夾與匯出的檔名；只有這份逐字稿匯出過才會出現。格式有 SRT、WebVTT、ASS 與 TXT，可以匯出全部或選取的範圍；字幕的時間是原檔的絕對時間，可以直接配原影片，TXT 沒有時間。每條字幕最長 7 秒、最多兩行。打開工具區的「進階」開關（預設關閉，會記住）就能設定字幕樣式：文字顏色、底色、底色透明度與字級（會記住上次的設定），下方有即時預覽。各格式能寫入的程度不同，寫不進去的選項會停用並說明原因：ASS 與 WebVTT 四項都能寫，SRT 只有文字顏色（部分播放器會忽略），TXT 沒有樣式。
 - **中斷後繼續**：程式結束或當掉時，做到一半的逐字稿下次啟動會列為「已中斷」，已完成的部分仍可看，按「繼續」從最後完成的句子接著做。
 - **FFmpeg**：Windows 版隨附只能解碼的 FFmpeg（LGPL，授權與原始碼位置見「關於」頁）；Linux 的 AppImage 也隨附同樣的版本，從原始碼安裝的用系統的 `ffmpeg`，或用環境變數 `WHISPERNIB_FFMPEG` 指定檔案。
 
@@ -213,7 +213,7 @@ Windows 安裝版與 Linux 的 AppImage 有程式內更新（Windows 的免安�
 
 1. **安裝時 Windows 說「已保護您的電腦」**：安裝檔沒有數位簽章。按「其他資訊」→「仍要執行」。
 2. **關掉視窗後程式不見了**：它還在系統匣聽你的快捷鍵（可能收在「顯示隱藏的圖示」裡）。按一下圖示開啟視窗；真的要結束，從系統匣選「結束」。
-3. **按 Win+Q 開的是 Windows 搜尋**：Explorer 佔著 Win+Q，修正視窗改用了 Ctrl+Alt+Q。要用回 Win+Q，見[上面](#修正頁面與-winq-修正視窗)的「讓 Win+Q 可以使用…」。
+3. **按 Win+Q 開的是 Windows 搜尋**：Explorer 佔著 Win+Q，修正視窗改用了 Ctrl+Alt+Q。要用回 Win+Q，見[上面](#修正頁面與-winq-修正視窗)的「讓 Win+Q 可以使用」。
 4. **按了快捷鍵沒反應**：先看「狀態」頁「正在監聽」是不是你要的那個鍵；錄音短於「最短錄音長度」會被丟掉；「狀態」頁若寫著「正在重新載入引擎…」，等它載完再試；錄音快捷鍵與修正視窗的快捷鍵不能是同一組，設定時會標紅提醒。只有某個程式在前面時沒反應（WhisperNib 會在系統匣跳出通知「快捷鍵在 … 裡沒有作用」），見下面的[前面的程式以系統管理員權限執行時](#前面的程式以系統管理員權限執行時快捷鍵沒反應)。
 5. **跳出「GPU 發生錯誤，已改用 CPU（較慢）」，或啟動時載入模型就失敗**：語音辨識程式在顯示卡上出錯時，程式會改用處理器重轉剛才那段，之後到程式重新開啟前都用處理器（比較慢）；處理器也失敗就會顯示「轉寫失敗」。想直接用處理器：「模型」頁把「運算裝置」選成 CPU。如果在剛開啟、載入模型時顯示卡就出錯，程式不會自動退回處理器，會開不起來，這時請用記事本打開 `%APPDATA%\WhisperNib\config.yaml`（升級的電腦是 `%APPDATA%\WhisperWriter\config.yaml`），把 `model_options` 底下 `whispercpp:` 的 `device` 改成 `cpu`，並把 `logs` 資料夾傳回來。
 6. **某張顯示卡上轉寫出亂碼**：先確認是用 q8_0 還是 f16；可以試著設定環境變數 `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1`，並把 `logs` 傳回來。Intel 內建顯示晶片上，Flash attention 預設自動關閉（它是這類晶片上當機的主要嫌疑，而且比較慢），不必手動調整。
@@ -233,7 +233,7 @@ Windows 安裝版與 Linux 的 AppImage 有程式內更新（Windows 的免安�
    1. 開始功能表搜尋「工作排程器」並開啟，在右側按「建立工作…」（不是「建立基本工作」）。
    2. 「一般」分頁：名稱填 `WhisperNib`；選「只在使用者登入時執行」（Run only when user is logged on），並勾選「以最高權限執行」（Run with highest privileges）。
    3. 「觸發程序」分頁 → 「新增…」→「開始工作」選「登入時」，「特定使用者」是你自己 → 確定。
-   4. 「動作」分頁 → 「新增…」→「啟動程式」，用「瀏覽…」選 `%LOCALAPPDATA%\Programs\WhisperNib\WhisperNib.exe` → 確定。
+   4. 「動作」分頁 → 「新增…」→「啟動程式」，用「瀏覽」選 `%LOCALAPPDATA%\Programs\WhisperNib\WhisperNib.exe` → 確定。
    5. 「條件」分頁：筆電請取消「只有在電腦使用 AC 電源時才啟動工作」（Start the task only if the computer is on AC power）。
    6. 「設定」分頁：取消「如果工作執行超過下列時間，便停止工作」（Stop the task if it runs longer than），否則預設 3 天後會被停掉。
    7. 按「確定」。
@@ -253,6 +253,6 @@ Windows 安裝版與 Linux 的 AppImage 有程式內更新（Windows 的免安�
 ## 授權與致謝
 
 - **從 0.2.0-rc.8 起，整個程式以 [Apache-2.0](LICENSE) 授權**，每個程式檔開頭都有 `SPDX-License-Identifier: Apache-2.0` 兩行標頭。上游專案的最後幾個檔案在 rc.8 之前都已移除或從零重寫，檢查的方法與結果在 [`docs/provenance.md`](docs/provenance.md)，規則與第三方清單在 [`LICENSING.md`](LICENSING.md)。**0.2.0-rc.8 之前已經發佈的版本仍然是 GPL-3.0**，那些版本的授權不會改變。git 歷史裡改授權之前的 commit（合併 commit `67dc235`、標籤 `win-v0.2.0-rc.8` 之前）也是 GPL-3.0（源自上游 savbell/whisper-writer），即使其中有些檔案已經帶著 Apache-2.0 的 SPDX 標頭；目前的程式碼才是 Apache-2.0，細節見 [`LICENSING.md`](LICENSING.md) 與 [`docs/provenance.md`](docs/provenance.md)。
-- 第三方元件各依自己的授權；安裝資料夾的 `licenses\` 與「關於」頁都有全文與清單。模型權重不是程式碼，授權另計（基底 Whisper large-v3-turbo 為 MIT）；內附模型（r6，只用真人語音訓練，沒有合成語音）的來源、訓練資料與授權見 model card [`docs/models/whisper-turbo-zhtw-r6.md`](docs/models/whisper-turbo-zhtw-r6.md)；上一輪 r4 的見 [`docs/models/whisper-turbo-zhtw-r4.md`](docs/models/whisper-turbo-zhtw-r4.md)，r3.2 的見 [`docs/models/whisper-turbo-zhtw-r3.2.md`](docs/models/whisper-turbo-zhtw-r3.2.md)。
+- 第三方元件各依自己的授權；安裝資料夾的 `licenses\` 與「關於」頁都有全文與清單。模型權重不是程式碼，授權另計（基底 Whisper large-v3-turbo 為 MIT）；內附模型（r7.1，只用真人語音訓練，沒有合成語音；背景雜訊來自公眾領域、CC0 與 CC BY 的錄音，作者列在模型 release 的 `ATTRIBUTION.txt`）的來源、訓練資料與授權見 model card [`docs/models/whisper-turbo-zhtw-r7.1.md`](docs/models/whisper-turbo-zhtw-r7.1.md)；上一輪 r6 的見 [`docs/models/whisper-turbo-zhtw-r6.md`](docs/models/whisper-turbo-zhtw-r6.md)，r4 的見 [`docs/models/whisper-turbo-zhtw-r4.md`](docs/models/whisper-turbo-zhtw-r4.md)，r3.2 的見 [`docs/models/whisper-turbo-zhtw-r3.2.md`](docs/models/whisper-turbo-zhtw-r3.2.md)。
 - whisper-turbo-zhtw r3.2 的舊名是 breeze-turbo r3.2（改名原因見 #42；舊檔名的模型照常可用，不必重新下載）。舊名裡的「breeze」指的是訓練資料的做法（用 MediaTek 的 BreezyVoice 合成語音），**這個模型不是 MediaTek 的 Breeze-ASR-25，也不是由它衍生**，與 MediaTek 沒有關係；Breeze-ASR-25 只在評估時當比較基準。
 - 本專案起初是 Sav Bell 的 [WhisperWriter](https://github.com/savbell/whisper-writer)（GPL-3.0）的分支，感謝原作者；這個版本不含它的程式碼，詳見 [`NOTICE`](NOTICE)。

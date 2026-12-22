@@ -1,0 +1,109 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# The environment of a test job of .github/workflows/tests.yml (#239): Python 3.14, the system
+# libraries Qt needs to start offscreen, the tools some tests run (FFmpeg), an X server for
+# pynput, and the dependencies of poetry.lock in ./.venv. The repository must be checked out first.
+name: test-env
+description: Python, system libraries and the locked dependencies for the app's test suite
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      id: py
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.14'
+
+    # Qt's xcb and EGL plugins load these at start-up even with QT_QPA_PLATFORM=offscreen
+    # (PySide6 imports QtGui); PortAudio and libsndfile are what sounddevice and soundfile load;
+    # xvfb is only for pynput, which connects to $DISPLAY when it is imported. The OpenCC command
+    # line tool is not installed: the distribution's one converts differently from the pinned
+    # Python package (tests/test_windows_default_config.py compares them), so the tests that need
+    # the tool skip, as on a machine without it.
+    #
+    # Fonts: several tests measure text (a badge is 80 px high in Noto Sans and 82 in DejaVu Sans,
+    # the default of this image), so Noto Sans, which the maintainer's machine resolves `sans` to,
+    # is made the first choice for the sans-serif family, and CJK has a fallback.
+    #
+    # The downloaded .deb files (the fonts are most of them) are cached by the runner image
+    # version and the content of this file, which holds the package list; the install itself
+    # still runs, from the cached archives.
+    - name: Name the runner image
+      id: image
+      shell: bash
+      run: echo "version=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the downloaded system packages
+      id: apt
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/apt-archives
+        key: tests-apt-v2-${{ runner.os }}-${{ steps.image.outputs.version }}-${{ hashFiles('.github/actions/test-env/action.yml') }}
+
+    - name: Install the system packages
+      shell: bash
+      run: |
+        mkdir -p ~/apt-archives/partial
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends -o Dir::Cache::archives="$HOME/apt-archives" \
+          ffmpeg xvfb xauth fonts-noto-core fonts-noto-cjk \
+          libportaudio2 libsndfile1 libegl1 libgl1 libglib2.0-0t64 libdbus-1-3 libfontconfig1 libxkbcommon0 \
+          libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+          libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+        # apt's own lock file and download directory are root-only and are not what is cached
+        sudo rm -rf ~/apt-archives/lock ~/apt-archives/partial
+        ls ~/apt-archives | wc -l
+        sudo tee /etc/fonts/conf.d/99-test-fonts.conf >/dev/null <<'XML'
+        <?xml version="1.0"?>
+        <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+        <fontconfig>
+          <alias><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias>
+        </fontconfig>
+        XML
+        fc-cache -f
+        echo "sans -> $(fc-match sans-serif)"
+
+    - name: Restore the virtual environment
+      id: venv
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .venv
+        key: tests-venv-v2-${{ runner.os }}-${{ steps.py.outputs.python-version }}-poetry${{ env.POETRY_VERSION }}-${{ env.POETRY_EXPORT_VERSION }}-${{ hashFiles('poetry.lock', 'pyproject.toml') }}
+
+    # pyproject.toml / poetry.lock are the one lock (#17): the `main`, `linux` and `test` groups, as
+    # `poetry install --only main,linux,test` would install them (docs/dev-setup.md), exported with
+    # their hashes and installed with pip. Only the three CUDA runtime packages are left out (about
+    # 1.5 GB, and no test needs a GPU); faster-whisper and CTranslate2 import without them.
+    - name: Install the locked dependencies
+      if: steps.venv.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        python -m pip install "poetry==$POETRY_VERSION" "poetry-plugin-export==$POETRY_EXPORT_VERSION"
+        poetry export --only main,linux,test -o "$RUNNER_TEMP/requirements.txt"
+        python - "$RUNNER_TEMP/requirements.txt" <<'PY'
+        import re, sys
+        path = sys.argv[1]
+        text = open(path, encoding='utf-8').read()
+        # one entry per requirement: its line and the hash lines that continue it
+        entries = re.split(r'\n(?=\S)', text.strip())
+        kept = [e for e in entries if not re.match(r'nvidia-(cublas|cudnn|cuda-nvrtc)-cu12==', e)]
+        print(f'{len(entries)} requirements, {len(entries) - len(kept)} left out (CUDA runtime)')
+        assert len(entries) - len(kept) == 3, 'expected exactly the cuBLAS, cuDNN and NVRTC packages'
+        open(path, 'w', encoding='utf-8').write('\n'.join(kept) + '\n')
+        PY
+        python -m venv .venv
+        .venv/bin/python -m pip install --require-hashes --no-deps -r "$RUNNER_TEMP/requirements.txt"
+        .venv/bin/python -c 'import sys, importlib.metadata as m; print(sys.version); print("PySide6", m.version("PySide6-Essentials"), "fomantic-qt", m.version("fomantic-qt"), "faster-whisper", m.version("faster-whisper"))'
+
+    # What was cached, in the log and in the job summary (the durations the shards are split by
+    # are a committed file, and the Python is the runner image's tool cache: neither is downloaded).
+    - name: Report the caches
+      shell: bash
+      env:
+        VENV_HIT: ${{ steps.venv.outputs.cache-hit }}
+        APT_HIT: ${{ steps.apt.outputs.cache-hit }}
+      run: |
+        line="caches: venv hit=${VENV_HIT:-false}, apt archives hit=${APT_HIT:-false}, python ${{ steps.py.outputs.python-version }} from the runner tool cache"
+        echo "$line"
+        echo "$line" >> "$GITHUB_STEP_SUMMARY"

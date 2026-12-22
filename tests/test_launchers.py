@@ -3,10 +3,11 @@
 """
 #44 / #43: the Python commands in bin/ name no one's home directory. Each is a launcher and a
 Python program in one file: `#!/bin/sh`, then a line that execs the venv's Python on the file
-itself ($WHISPERWRITER_PYTHON, else $HOME/venv/whisper-writer/bin/python), which Python reads as
-a string that does nothing.
+itself, which Python reads as a string that does nothing. The interpreter is $WHISPERWRITER_PYTHON,
+else the python of the venv $WHISPERNIB_VENV names, else of $HOME/venv/whisper-nib-314 (the venv
+of bin/whispernib).
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_launchers
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_launchers
 
 The commands are run with a throwaway HOME and a fake "python" that only prints what it was
 given: nothing of the real home, the real service or the real recordings is touched.
@@ -28,7 +29,8 @@ sys.dont_write_bytecode = True
 
 LAUNCHERS = ('whisper-correct', 'whisper-evalset', 'whisper-evalset-score', 'whisper-review',
              'whisper-review-web')
-EXEC_LINE = '"exec" "${WHISPERWRITER_PYTHON:-$HOME/venv/whisper-writer/bin/python}" "$0" "$@"'
+EXEC_LINE = ('"exec" "${WHISPERWRITER_PYTHON:-${WHISPERNIB_VENV:-$HOME/venv/whisper-nib-314}/bin/python}" '
+             '"$0" "$@"')
 
 
 def path_of(name):
@@ -124,6 +126,42 @@ class ToolScripts(unittest.TestCase):
         self.assertEqual(done.stdout.strip(), f'{python}|{self.tool("dictation_stats.py")}|--x')
 
 
+class Interpreter(unittest.TestCase):
+    """Which python each command picks: WHISPERWRITER_PYTHON, then WHISPERNIB_VENV, then the
+    default venv under HOME. All three stubs exist in every case, so the order is what decides."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = os.path.join(self.tmp.name, 'home')
+        self.default = fake_python(os.path.join(self.home, 'venv', 'whisper-nib-314', 'bin'))
+        self.venv = os.path.join(self.tmp.name, 'named venv')
+        self.named = fake_python(os.path.join(self.venv, 'bin'))
+        self.override = fake_python(os.path.join(self.tmp.name, 'elsewhere'))
+
+    def commands(self):
+        return ([path_of(n) for n in LAUNCHERS]
+                + [os.path.join(REPO, 'tools', n) for n in TOOL_LAUNCHERS])
+
+    def check(self, env, python):
+        for path in self.commands():
+            with self.subTest(os.path.basename(path)):
+                done = subprocess.run([path, '--x'], capture_output=True, text=True, timeout=30,
+                                      env={'PATH': '/usr/bin:/bin', 'HOME': self.home, **env})
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(done.stdout.strip(), f'{python}|{path}|--x')
+
+    def test_the_python_variable_wins_over_the_venv_variable_and_the_default(self):
+        self.check({'WHISPERWRITER_PYTHON': self.override, 'WHISPERNIB_VENV': self.venv},
+                   self.override)
+
+    def test_the_venv_variable_wins_over_the_default(self):
+        self.check({'WHISPERNIB_VENV': self.venv}, self.named)
+
+    def test_with_neither_variable_it_is_the_default_venv_under_home(self):
+        self.check({}, self.default)
+
+
 class Running(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -145,12 +183,12 @@ class Running(unittest.TestCase):
                 self.assertEqual(done.stdout.strip(), f'{python}|{path_of(name)}|open|two words')
 
     def test_without_the_variable_it_is_the_venv_under_home(self):
-        python = fake_python(os.path.join(self.home, 'venv', 'whisper-writer', 'bin'))
+        python = fake_python(os.path.join(self.home, 'venv', 'whisper-nib-314', 'bin'))
         done = self.run_launcher('whisper-correct', 'toggle')
         self.assertEqual(done.stdout.strip(), f'{python}|{path_of("whisper-correct")}|toggle')
 
     def test_a_symlink_into_a_bin_directory_hands_python_the_symlink_path(self):
-        python = fake_python(os.path.join(self.home, 'venv', 'whisper-writer', 'bin'))
+        python = fake_python(os.path.join(self.home, 'venv', 'whisper-nib-314', 'bin'))
         link = os.path.join(self.home, 'bin', 'whisper-correct')
         os.makedirs(os.path.dirname(link))
         os.symlink(path_of('whisper-correct'), link)

@@ -7,7 +7,7 @@ A real TranscriptStore over a temp folder, the real job pipeline over tests/fake
 synthetic audio, a fake engine, a real EngineGate. `gui_thread.strict` is on, so a store write
 from the worker thread would raise instead of passing quietly (single writer, Review Focus 1).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcript_queue -v
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcript_queue -v
 """
 import os
 import sys

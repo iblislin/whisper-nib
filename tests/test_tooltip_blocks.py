@@ -11,7 +11,7 @@
 paragraph exactly as before (the library's text popup) and any other as a `Popup` holding a
 `TipBody`, a stack of paragraphs and lists, in Fomantic's `wide` width.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_tooltip_blocks
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_tooltip_blocks
 """
 import os
 import sys

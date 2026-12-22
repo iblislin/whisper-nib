@@ -13,7 +13,7 @@ sentinel strings, and none of them may appear in a log, on stderr, in an excepti
 request that should not carry it. The PKCE vectors are copied as constants: the app must not
 import server code.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_app_sign_in -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_app_sign_in -v
 """
 import os
 import sys

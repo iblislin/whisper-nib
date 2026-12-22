@@ -57,7 +57,7 @@ not by the first `</g>`.
 After editing either SVG, or the colours in `make_logo.py`, regenerate:
 
 ```sh
-~/venv/whisper-writer/bin/python assets/logo/make_logo.py --sheet /some/dir   # needs PySide6 and magick
+~/venv/whisper-nib-314/bin/python assets/logo/make_logo.py --sheet /some/dir   # needs PySide6 and magick
 ```
 
 `--sheet` also writes `logo-ico-sheet.png`: every ICO entry at 100 % and as a 150 % display
