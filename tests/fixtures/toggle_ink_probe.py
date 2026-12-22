@@ -7,9 +7,9 @@ edge of its knob. Prints one JSON line.
 
     QT_SCALE_FACTOR=1.5 python tests/fixtures/toggle_ink_probe.py <repo> [<output dir>]
 
-The windows are the scenes of tools/semantic_gap.py with the full synthetic data of
-tools/tab_switch_probe.py (the transcripts page exists only with it), plus the Windows-only
-section of the Misc page and the sign-out modal. A toggle that is hidden now (the scope line of a
+The windows are the scenes of tools/semantic_gap.py with a transcripts page (three synthetic files;
+the page exists only with a queue), plus the Windows-only section of the Misc page and the sign-out
+modal. A toggle that is hidden now (the scope line of a
 setting, the transcript's export toolbox) is shown first.
 
   toggles     one record each: scene, name, `site` (the file and line of the `Toggle(...)` call),
@@ -40,6 +40,7 @@ sys.path[:0] = [SRC, os.path.join(repo, 'tools')]
 import tab_switch_probe as probe  # noqa: E402
 
 root = tempfile.mkdtemp(prefix='toggle-ink-')
+tempfile.tempdir = root     # what the scenes make goes with it: os._exit cleans nothing up
 probe.shared.isolate_environment(root)
 os.environ['QT_QPA_PLATFORM'] = probe.shared.offscreen_platform(scale, root)
 os.environ['QT_SCALE_FACTOR'] = str(scale)
@@ -56,6 +57,7 @@ from whisperwriter.ui.widgets import toggle as toggle_module  # noqa: E402
 import semantic_gap as gap  # noqa: E402
 
 Toggle = toggle_module.Toggle
+SETTLE = 5      # passes of the event loop: the layouts need them, no timer or thread is waited for
 
 
 def call_sites():
@@ -66,7 +68,10 @@ def call_sites():
             if name.endswith('.py'):
                 path = os.path.join(folder, name)
                 with open(path, encoding='utf-8') as f:
-                    tree = ast.parse(f.read())
+                    source = f.read()
+                if 'Toggle' not in source:
+                    continue            # parsing all of the package takes a second or two
+                tree = ast.parse(source)
                 found += [f'{os.path.relpath(path, SRC)}:{node.lineno}' for node in ast.walk(tree)
                           if isinstance(node, ast.Call)
                           and getattr(node.func, 'id', getattr(node.func, 'attr', '')) == 'Toggle']
@@ -97,14 +102,21 @@ Toggle.__init__ = recording_init
 
 def scenes(holder):
     from whisperwriter.ui.api_account import SignOutModal
+    from whisperwriter.ui.transcripts_view import TranscriptsView
     for name, window, _extra, pages in holder.build():
         if pages:
             window.resize(1100, 800)
-            keep.append(probe.apply_full_data(app, window, holder, root))
+            store, queue = probe.synthetic_transcripts(root, past=2, queued=1)
+            view = TranscriptsView(queue, store, lambda: None, lambda: None, lambda: None,
+                                   ffmpeg=lambda: None)
+            window.transcriptsRequested.connect(lambda: window.set_transcripts_view(view))
+            keep.extend((store, queue, view))
             # the section of the Misc page that only Windows shows
             window.environment = window.environment._replace(platform='win32')
             window.build_run_as_admin_block(system=mock.MagicMock())
         yield name, window, pages
+        if scale != 1.0 and not out:
+            break       # the other windows have no toggle: that is checked once, at 1.0
     modal = SignOutModal()
     modal.show_modal()
     keep.append(modal)
@@ -209,11 +221,13 @@ for name, window, pages in scenes(holder):
         if pages:
             window.tabs.setCurrentIndex(index)
             page = window.tabs.widget(index).widget()
-        probe.settle(app)
+        probe.settle(app, SETTLE)
         toggles = page.findChildren(Toggle)
+        if not toggles and not out:
+            continue
         for toggle in toggles:
             reveal(toggle, page)
-        probe.settle(app)
+        probe.settle(app, SETTLE)
         for toggle in toggles:
             finish(toggle)
         scene = f'{name} / {title}' if title else name

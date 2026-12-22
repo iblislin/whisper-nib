@@ -14,6 +14,8 @@ for that and nothing that runs: whispercpp_backend starts the server, whisper_st
   that died was in, so that running out of GPU memory, which may crash it, has a reason.
 - `State`: whether the preview is possible, with a reason code; `state()` answers for the whole
   configuration, `text()` puts it in words for the Status page.
+- `need()`: the same for the settings window (#235), with the one click that would help;
+  `need_text()` says it in plain words (ui/preview_needs.py shows both).
 
 A missing preview is never an error: dictation goes on without it.
 """
@@ -30,6 +32,7 @@ MIN_API = 3                     # WHISPER_STREAM_API_VERSION: adapters arrived w
 
 # Why there is no preview. Of the configuration:
 OFF = 'off'                                 # the setting is off
+LABEL_OFF = 'label_off'                     # the status window, beside which it is drawn, is off
 API_MODE = 'api_mode'                       # an API transcribes
 OTHER_BACKEND = 'other_backend'             # the local engine is not whisper.cpp
 OTHER_LANGUAGE = 'other_language'           # the dictation language is set to one that is not LANGUAGE
@@ -49,6 +52,8 @@ FAILED = 'failed'
 DIED_IN_USE = 'died_in_use'                 # it was ready, and the process died later
 # A smaller model may help against these, so f16 is followed by q8_0.
 MEMORY_REASONS = frozenset({OUT_OF_MEMORY, CRASHED, TIMED_OUT, FAILED})
+# Everything was there and the server failed: an error, not something that is missing (#235).
+TRIED_AND_FAILED = MEMORY_REASONS | {ADAPTER_REFUSED, DIED_IN_USE}
 # No file can change these: the model the user selected is used, as without a preview.
 NEVER_POSSIBLE = frozenset({NO_GPU, SERVER_UNSUPPORTED})
 # No live Whisper preview at all, not the PyTorch one (whisper_stream.py) either: after a crash it
@@ -189,11 +194,62 @@ def state_of_info(info):
     return State(False, SERVER_UNSUPPORTED)
 
 
+def serves_preview(info):
+    """Whether a server started WITHOUT an adapter could make the preview with one, from the same
+    answer: our fork says 'off' and its API version, a stock server has no such route. None when
+    the server could not be asked."""
+    status, api = info.get('status'), info.get('api')
+    if status == 'failed':
+        return None
+    return status == 'off' and isinstance(api, int) and api >= MIN_API
+
+
 # -- for the interface -------------------------------------------------------------------------------
 
-def state(model_options, preview_on, engine=None, environ=None):
+class EngineFacts(NamedTuple):
+    """What state() and need() read of a WhisperCppBackend, so that a worker thread can be given
+    them instead of the engine. The names are the engine's own."""
+    opts: Mapping
+    preview: Optional[State] = None
+    vendor: Optional[str] = None
+    serves_preview: Optional[bool] = None
+
+
+def engine_facts(engine):
+    """The EngineFacts of the running engine, or None when it is not whisper.cpp's (or none)."""
+    opts = getattr(engine, 'opts', None)
+    if not isinstance(opts, Mapping):
+        return None
+    return EngineFacts(dict(opts), getattr(engine, 'preview', None), getattr(engine, 'vendor', None),
+                       getattr(engine, 'serves_preview', None))
+
+
+def _choice(options, environ):
+    """(selected model file or None, precision, whether on the GPU) of a model_options section."""
+    section = options.get('whispercpp') or {}
+    return (models.resolve_model(section.get('model_path'), environ).path,
+            section.get('stream_precision') or DEFAULT_PRECISION, section.get('device') != 'cpu')
+
+
+def _never_with(engine):
+    """The State that no file can change, learnt from the running engine: it computes on the CPU
+    although the GPU was asked for, or its server is no build of ours. Else None."""
+    preview = engine.preview
+    if preview is not None and preview.reason in NEVER_POSSIBLE:
+        return State(False, preview.reason)
+    if engine.vendor == 'cpu' and engine.opts.get('use_gpu'):
+        return State(False, NO_GPU)
+    if engine.serves_preview is False:
+        return State(False, SERVER_UNSUPPORTED)
+    return None
+
+
+def state(model_options, preview_on, engine=None, environ=None, edited=False):
     """The State of the preview for a configuration (its model_options section) and the running
-    engine. A few stat calls when the engine was not started for a preview."""
+    engine. A few stat calls when the engine was not started for a preview.
+
+    `edited`: the section is what the settings window shows, perhaps not applied yet, so the engine
+    speaks only for the model, precision and device it was started with."""
     options = model_options or {}
     if not preview_on:
         return State(False, OFF)
@@ -204,16 +260,73 @@ def state(model_options, preview_on, engine=None, environ=None):
     language = (options.get('common') or {}).get('language')
     if fixed_language(language) not in (None, LANGUAGE):
         return State(False, OTHER_LANGUAGE)     # also while an engine with the adapter still runs
-    opts = getattr(engine, 'opts', None)
-    if isinstance(opts, Mapping) and opts.get('stream_adapter'):
-        return engine.preview or State(False, NOT_LOADED)
-    section = options.get('whispercpp') or {}
-    selected = models.resolve_model(section.get('model_path'), environ).path
+    facts = engine_facts(engine)
+    asked = facts is not None and bool(facts.opts.get('stream_adapter'))
+    if asked and not edited:
+        return facts.preview or State(False, NOT_LOADED)
+    selected, precision, use_gpu = _choice(options, environ)
+    if asked and (selected, precision, use_gpu) == (
+            facts.opts.get('selected_model'), precision_of(facts.opts.get('model_path')),
+            bool(facts.opts.get('use_gpu'))):
+        return facts.preview or State(False, NOT_LOADED)
+    if facts is not None and use_gpu:
+        never = _never_with(facts)
+        if never is not None:
+            return never
     if selected is None:
         return State(False, NO_MODEL)
-    got = plan(selected, section.get('stream_precision') or DEFAULT_PRECISION,
-               section.get('device') != 'cpu', environ)
+    got = plan(selected, precision, use_gpu, environ)
     return State(False, got.reason or NOT_LOADED, file=got.file)
+
+
+# What the settings window offers to click (Fix.kind).
+FIX_DOWNLOAD = 'download'           # the file of the catalogue with the key Fix.key
+FIX_USE = 'use'                     # select the model Fix.key, which is on this computer at Fix.path
+FIX_LABEL = 'label'                 # switch the status window on
+
+
+class Fix(NamedTuple):
+    kind: str
+    key: Optional[str] = None       # a models.asset_by_key key
+    path: Optional[str] = None
+
+
+class Need(NamedTuple):
+    """What the setting's message says (#235): the State, the one click that helps (None: only
+    words can), and the round of the model in use, for the words."""
+    state: State
+    fix: Optional[Fix] = None
+    round: Optional[str] = None
+
+
+def need(model_options, preview_on, label_on=True, engine=None, environ=None):
+    """THE answer to "the preview is on: can it run, why not, and what would help" for the settings
+    window: the Need for the values the window shows. `label_on`: the status window, beside which
+    the preview is drawn. Both previews count: where the PyTorch one (whisper_stream.py) does the
+    work nothing is missing. Reads the disk: for a worker thread."""
+    from whisperwriter import whisper_stream
+    options = model_options or {}
+    if not preview_on:
+        return Need(State(False, OFF))
+    if not label_on:
+        return Need(State(False, LABEL_OFF), Fix(FIX_LABEL))
+    got = state(options, True, engine, environ, edited=True)
+    if leaves_it_to_pytorch(got) and whisper_stream.available(environ):
+        return Need(State(True))
+    selected, precision, _gpu = _choice(options, environ)
+    asset = models.asset_of(selected)
+    fix = None
+    if got.reason in (ADAPTER_MISSING, ADAPTER_REFUSED) and asset is not None:
+        fix = Fix(FIX_DOWNLOAD, models.adapter_asset(asset.round).key)
+    elif got.reason == MODEL_FILE_MISSING:
+        fix = Fix(FIX_DOWNLOAD, next(a.key for a in models.assets_of(asset.round)
+                                     if a.variant == precision))
+    elif got.reason in (NO_MODEL, NO_ADAPTER_FOR_MODEL):
+        newest = models.ADAPTER_ASSETS[0].round
+        wanted = next(a for a in models.assets_of(newest) if a.variant == precision)
+        path = models.find_model(wanted, near=selected, environ=environ)
+        fix = Fix(FIX_USE, wanted.key, path) if path else Fix(FIX_DOWNLOAD, wanted.key)
+    return Need(got, fix, asset.round if asset is not None else None)
 
 
 STEPS = {
@@ -281,3 +394,69 @@ def text(state):
     return translate(
         'whispercpp_preview',
         'No live preview: {reason}. Dictation works as usual.').format(reason=reason)
+
+
+# The settings window's message: what is missing and what to do about it, for somebody who never
+# asked for the preview (it is on by default). A reason that is not here is one of a server that
+# tried, and reads as on the Status page.
+NEEDS = {
+    LABEL_OFF: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'The text is shown beside the recording label, and "Show status window" is off.'),
+    API_MODE: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'With an API there is no live preview: the server would have to send text back while you '
+        'are still speaking, and the servers this program works with cannot do that yet. A local '
+        'model can.'),
+    OTHER_BACKEND: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'The live preview needs the engine whispercpp: choose it on the Model page, under Backend.'),
+    OTHER_LANGUAGE: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'The live preview only works for Chinese, and Language on the Model page is set to '
+        'another one.'),
+    NO_MODEL: QT_TRANSLATE_NOOP(
+        'whispercpp_preview', 'There is no speech model on this computer yet.'),
+    NO_ADAPTER_FOR_MODEL: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'The live preview was not made for the selected model. It works with {newest}.'),
+    MODEL_FILE_MISSING: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'With the live preview, {round} runs in the precision {precision}, and that file is not on '
+        'this computer.'),
+    ADAPTER_MISSING: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'The live preview needs one more file for the model {round}. It is not on this computer '
+        'yet.'),
+    NO_GPU: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'The live preview needs a graphics card. whisper-server is computing on the processor, '
+        'which is too slow for it.'),
+    SERVER_UNSUPPORTED: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'This whisper-server was built without the live preview. WhisperNib\'s own build has it: '
+        'the Windows installer and the AppImage bring it along; when you run from source, build it '
+        'with tools/build-whispercpp-fork.sh.'),
+    ADAPTER_REFUSED: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'whisper-server does not accept the preview file of {round}. It may be damaged: download '
+        'it again.'),
+}
+WORKS_ANYWAY = QT_TRANSLATE_NOOP('whispercpp_preview', 'Dictation works as usual.')
+
+
+def need_text(needed):
+    """The text of the settings window's message for a Need; '' when it has nothing to say: the
+    preview is off, it runs, or it will once the engine is loaded."""
+    got = needed.state
+    source = NEEDS.get(got.reason) if not got.ready else None
+    if source is None:
+        return '' if got.ready else text(got)
+    asset = models.asset_by_key(needed.fix.key) if needed.fix is not None else None
+    said = translate('whispercpp_preview', source).format(
+        round=needed.round, newest=models.ADAPTER_ASSETS[0].round,
+        precision=asset.variant if asset is not None else '')
+    if got.reason == NO_MODEL:          # then dictation does not work either
+        return said
+    return translate('whispercpp_preview', '{text} {more}').format(
+        text=said, more=translate('whispercpp_preview', WORKS_ANYWAY))

@@ -1277,7 +1277,9 @@ class Rounds(unittest.TestCase):
     def test_the_listing_has_every_round_newest_first(self):
         client = self.client()
         listing = models.fetch_listing(client)
-        self.assertEqual(client.asked, [R71_TAG, R6_TAG, R4_TAG, R32_TAG])
+        self.assertEqual(client.asked, [R71_TAG, R6_TAG, R4_TAG, R32_TAG,
+                                        R71_TAG + '-blockcausal1', R6_TAG + '-blockcausal1'])
+        self.assertEqual(listing.adapters, (), 'these releases are not published here')
         self.assertEqual([m.file for m in listing.models],
                          [R71_Q8, R71_F16, R6_Q8, R6_F16, R4_Q8, R4_F16, Q8, F16])
         self.assertEqual([m.key for m in listing.models],
@@ -1288,6 +1290,27 @@ class Rounds(unittest.TestCase):
         # every model carries the sums of ITS release; the listing's is the newest round's
         self.assertEqual([m.sums['id'] for m in listing.models], [71, 71, 61, 61, 41, 41, 32, 32])
         self.assertEqual(listing.sums['id'], 71)
+
+    def test_the_preview_adapters_are_listed_with_their_own_release_and_sums(self):
+        # #235: names, tags and sizes as published on 2026-12-22
+        self.assertEqual([(a.key, a.round, a.tag, a.file, a.size) for a in models.ADAPTER_ASSETS], [
+            (f'{r}-preview', r, f'models-whisper-turbo-zhtw-{r}-blockcausal1',
+             f'whisper-turbo-zhtw-{r}-blockcausal1-adapter.gguf', 47217376) for r in ('r7.1', 'r6')])
+        releases = {}
+        for n, spec in enumerate(models.ADAPTER_ASSETS):
+            releases[spec.tag] = {'tag_name': spec.tag, 'assets': [
+                {'id': 80 + n, 'name': spec.file, 'size': 40 + n, 'state': 'uploaded'},
+                {'id': 90 + n, 'name': 'SHA256SUMS.txt', 'size': 3, 'state': 'uploaded'}]}
+        client = self.client(**releases)
+        listing = models.fetch_listing(client)
+        self.assertEqual([(m.key, m.size, m.sums['id']) for m in listing.adapters],
+                         [('r7.1-preview', 40, 90), ('r6-preview', 41, 91)])
+        self.assertEqual(len(listing.models), 8)
+        self.assertEqual(listing.files, [*listing.models, *listing.adapters])
+        client.sums_text = {i: '' for i in (71, 61, 41, 32)}
+        client.sums_text.update({90: f'{"a" * 64}  {models.ADAPTER_ASSETS[0].file}\n', 91: ''})
+        self.assertEqual(models.fetch_expected(client, listing),
+                         {models.ADAPTER_ASSETS[0].file: 'a' * 64})
 
     def test_r6_and_r4_are_older_rounds_that_stay_downloadable_and_say_which_is_newer(self):
         # #152: r4 was the newest and recommended; #177: so was r6. Each keeps its release, files

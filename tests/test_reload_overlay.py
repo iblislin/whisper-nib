@@ -288,6 +288,10 @@ class WiringBase(unittest.TestCase):
         self.store = load_times.LoadTimes(os.path.join(tmp.name, 'load-times.json'))
         self.window = shown(self)
         self.cm = patched_config(self)      # after the window: the config main.py reads
+        # and what the window's Apply writes into it: no preview worker for the status page (#235,
+        # see patched_config)
+        self.window.settings['misc.whisper_stream_preview'].set_value(False)
+        self.window.mark_clean()
         self.clock = FakeClock()
         self.window.reload_overlay.clock = self.clock
         self.host = build_app(self, self.window)

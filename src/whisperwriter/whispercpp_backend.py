@@ -1147,6 +1147,9 @@ class WhisperCppBackend:
             an f16 preview did not fit, where opts['model_path'] is what was asked for.
         preview (whispercpp_preview.State | None): whether the live preview is possible on the
             running server; None when no adapter was asked for.
+        serves_preview (bool | None): whether a server started without an adapter is a build that
+            could make the preview with one, so that nobody is told to download a file which a
+            stock whisper-server cannot use (#235); None when it was not asked or did not say.
         cpu_fallback (bool): the GPU failed once this session; the server now runs on the
             CPU until the app restarts.
     """
@@ -1188,7 +1191,8 @@ class WhisperCppBackend:
         self.flash_attn = None
         self.running_model = None
         self.preview = None
-        self._settled = None        # (_stream_key(), model, adapter, State) of the last good start
+        self.serves_preview = None
+        self._settled = None       # (_stream_key(), model, adapter, State) of the last good start
         self._lost_with_preview = None  # the State after a server died in use with the adapter
         # An Event the preview's worker sets once the server answered its cancel; the next request
         # waits for it, at most STREAM_CANCEL_WAIT_S (whisper_stream_wcpp).
@@ -1305,6 +1309,8 @@ class WhisperCppBackend:
                         f'{"" if adapter else ", without the live preview"}')
         self._settled = (self._stream_key(), model, adapter, state)
         self.running_model, self.preview = model, state
+        if state is None and self.vendor != 'cpu':
+            self.serves_preview = whispercpp_preview.serves_preview(server.stream_info())
         self._count_prompt_for(server)
 
     def _start_server(self, model, adapter):

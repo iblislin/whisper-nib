@@ -1875,10 +1875,6 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>需要 sherpa-onnx，以及模型資料夾裡的串流模型。</translation>
     </message>
     <message>
-        <source>Needs the preview file of a model in the models folder.</source>
-        <translation>需要模型資料夾裡有模型的預覽檔。</translation>
-    </message>
-    <message>
         <source>Only has an effect on {platforms}.</source>
         <translation>只在 {platforms} 上有作用。</translation>
     </message>
@@ -3297,6 +3293,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <source>Older</source>
         <translation>舊版</translation>
     </message>
+    <message>
+        <source>{round} live preview</source>
+        <translation>{round} 即時預覽</translation>
+    </message>
+    <message>
+        <source>An extra file that lets the program show text while you are still speaking. It is not a model: it works only together with {round} (q8_0 or f16).</source>
+        <translation>讓程式在你還在說話時就顯示文字的額外檔案。它不是模型，只能和 {round}（q8_0 或 f16）一起使用。</translation>
+    </message>
     <message numerus="yes">
         <source>%n model(s), {downloaded} downloaded</source>
         <translation>
@@ -3357,6 +3361,49 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Could not copy the model to {folder} ({reason})</source>
         <translation>無法把模型複製到 {folder}（{reason}）</translation>
+    </message>
+</context>
+<context>
+    <name>preview_needs</name>
+    <message>
+        <source>The live preview cannot run at the moment</source>
+        <translation>即時預覽目前不能用</translation>
+    </message>
+    <message>
+        <source>Download the preview file ({size})</source>
+        <translation>下載預覽檔（{size}）</translation>
+    </message>
+    <message>
+        <source>Download it again ({size})</source>
+        <translation>重新下載預覽檔（{size}）</translation>
+    </message>
+    <message>
+        <source>Download {model}</source>
+        <translation>下載 {model}</translation>
+    </message>
+    <message>
+        <source>Download {model} ({size})</source>
+        <translation>下載 {model}（{size}）</translation>
+    </message>
+    <message>
+        <source>Switch to {model}</source>
+        <translation>改用 {model}</translation>
+    </message>
+    <message>
+        <source>Put this model into Model path on the Model page; it is used once you apply the settings</source>
+        <translation>把這個模型填進「模型」頁的「模型路徑」，套用設定後就會使用</translation>
+    </message>
+    <message>
+        <source>Show the status window</source>
+        <translation>開啟狀態視窗</translation>
+    </message>
+    <message>
+        <source>Switch on &quot;Show status window&quot;; it is used once you apply the settings</source>
+        <translation>開啟「顯示狀態視窗」，套用設定後就會生效</translation>
+    </message>
+    <message>
+        <source>Another file is being downloaded. Try again when it has finished.</source>
+        <translation>正在下載另一個檔案，等它下載完再試。</translation>
     </message>
 </context>
 <context>
@@ -5763,6 +5810,58 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>No live preview: {reason}. Dictation works as usual.</source>
         <translation>目前沒有即時預覽：{reason}。聽寫功能照常運作。</translation>
+    </message>
+    <message>
+        <source>The text is shown beside the recording label, and &quot;Show status window&quot; is off.</source>
+        <translation>預覽的文字顯示在錄音標籤旁邊，但「顯示狀態視窗」是關閉的。</translation>
+    </message>
+    <message>
+        <source>With an API there is no live preview: the server would have to send text back while you are still speaking, and the servers this program works with cannot do that yet. A local model can.</source>
+        <translation>使用 API 時沒有即時預覽：伺服器必須在你還在說話時就送回文字，本程式支援的伺服器目前都還做不到。改用本機模型就可以。</translation>
+    </message>
+    <message>
+        <source>The live preview needs the engine whispercpp: choose it on the Model page, under Backend.</source>
+        <translation>即時預覽需要 whispercpp 引擎：請到「模型」頁的「後端」選擇它。</translation>
+    </message>
+    <message>
+        <source>The live preview only works for Chinese, and Language on the Model page is set to another one.</source>
+        <translation>即時預覽只支援中文，而「模型」頁的「語言」設定成另一種。</translation>
+    </message>
+    <message>
+        <source>There is no speech model on this computer yet.</source>
+        <translation>這台電腦上還沒有語音模型。</translation>
+    </message>
+    <message>
+        <source>The live preview was not made for the selected model. It works with {newest}.</source>
+        <translation>選用的模型不支援即時預覽，支援的是 {newest}。</translation>
+    </message>
+    <message>
+        <source>With the live preview, {round} runs in the precision {precision}, and that file is not on this computer.</source>
+        <translation>開著即時預覽時，{round} 會使用 {precision} 精度的檔案，但這台電腦上沒有這個檔案。</translation>
+    </message>
+    <message>
+        <source>The live preview needs one more file for the model {round}. It is not on this computer yet.</source>
+        <translation>即時預覽還需要模型 {round} 的一個額外檔案，這台電腦上還沒有。</translation>
+    </message>
+    <message>
+        <source>The live preview needs a graphics card. whisper-server is computing on the processor, which is too slow for it.</source>
+        <translation>即時預覽需要顯示卡（GPU）。whisper-server 目前用處理器運算，速度跟不上。</translation>
+    </message>
+    <message>
+        <source>This whisper-server was built without the live preview. WhisperNib&apos;s own build has it: the Windows installer and the AppImage bring it along; when you run from source, build it with tools/build-whispercpp-fork.sh.</source>
+        <translation>這個 whisper-server 是沒有即時預覽的版本，需要 WhisperNib 自己建置的版本：Windows 安裝檔和 AppImage 都已內含；從原始碼執行時，請用 tools/build-whispercpp-fork.sh 建置。</translation>
+    </message>
+    <message>
+        <source>whisper-server does not accept the preview file of {round}. It may be damaged: download it again.</source>
+        <translation>whisper-server 無法使用 {round} 的預覽檔，檔案可能已經損壞，請重新下載。</translation>
+    </message>
+    <message>
+        <source>Dictation works as usual.</source>
+        <translation>聽寫功能照常運作。</translation>
+    </message>
+    <message>
+        <source>{text} {more}</source>
+        <translation>{text}{more}</translation>
     </message>
 </context>
 <context>

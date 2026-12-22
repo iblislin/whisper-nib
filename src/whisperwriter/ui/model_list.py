@@ -28,6 +28,11 @@ first:
     downloaded   「已下載」                                    「使用」
     absent       「未下載」                                    「下載」
 
+After the models of a round comes the live preview's file of that round (#235, models.ADAPTER_ASSETS):
+「r7.1 即時預覽」. It belongs to the round, not to one precision, so it is a row of its own and not a
+part of a model's row. It has the same states and the same 「下載」 / 「取消」, but no 「使用」: the
+program takes it by itself together with its model.
+
 A file that did not change since it was last checked shows its verdict at once (#233: the digests
 and the checksums are kept between runs); 「重新檢查」 under the list checks every file anew.
 
@@ -113,6 +118,11 @@ DASH = '—'
 # a group's title is one bold cell across the whole row (Span): it takes no width of its columns
 GROUP_NEWEST = QT_TRANSLATE_NOOP('model_list', 'Newest')
 GROUP_OLDER = QT_TRANSLATE_NOOP('model_list', 'Older')
+# #235: the live preview's file of a round, a row after the round's models
+PREVIEW_ROW = QT_TRANSLATE_NOOP('model_list', '{round} live preview')
+PREVIEW_TIP = QT_TRANSLATE_NOOP(
+    'model_list', 'An extra file that lets the program show text while you are still speaking. It '
+                  'is not a model: it works only together with {round} (q8_0 or f16).')
 # states whose file is on this computer: what 「N 個已下載」 counts on the folded group's title
 HAVE_FILE = ('downloaded', 'in_use', 'verifying', 'queued', 'mismatch')
 
@@ -319,8 +329,8 @@ class ModelList(QWidget):
     folded_groups = (GROUP_OLDER,)
 
     def catalogue(self):
-        """The rows, in order."""
-        return list(models.MODEL_ASSETS)
+        """The rows, in order: each round's models, then the live preview's file for them (#235)."""
+        return models.downloadable_assets()
 
     def collapsing_columns(self):
         """The columns whose cells never wrap and that take no extra width: the size and the
@@ -344,9 +354,13 @@ class ModelList(QWidget):
         return [(tr(GROUP_NEWEST), newest), (tr(GROUP_OLDER), older)]
 
     def row_name(self, spec):
+        if models.is_adapter(spec):
+            return tr(PREVIEW_ROW).format(round=spec.round)
         return models.short_name(spec)
 
     def row_tip(self, spec):
+        if models.is_adapter(spec):
+            return f'{spec.file}\n\n' + tr(PREVIEW_TIP).format(round=spec.round)
         return spec.file
 
     def local_files(self, spec):
@@ -449,11 +463,13 @@ class ModelList(QWidget):
         counts only with a copy on this computer: a CT2 stock size named by the settings file is
         in use before it is downloaded (#205)."""
         specs = {s.key: s for s in self.specs}
-        have = sum(1 for key in self.fold_keys if self._states.get(key) in HAVE_FILE
+        # a preview file (#235) is not a model
+        keys = [key for key in self.fold_keys if not models.is_adapter(specs[key])]
+        have = sum(1 for key in keys if self._states.get(key) in HAVE_FILE
                    and (self._states.get(key) != 'in_use' or self.local_files(specs[key])))
         # a literal context and text, with a count: that is what lupdate reads as a plural text
         return translate('model_list', '%n model(s), {downloaded} downloaded', '',
-                         len(self.fold_keys)).format(downloaded=have)
+                         len(keys)).format(downloaded=have)
 
     @property
     def title_rows(self):
@@ -617,7 +633,9 @@ class ModelList(QWidget):
         button = self._buttons[spec.key]
         # the download arrow belongs to the states that offer a download
         button.set_icon('download-simple' if state in ('absent', 'mismatch', 'failed') else None)
-        if state == 'in_use':
+        # a preview file (#235) is used with its model by itself: nothing to choose once it is here
+        if state == 'in_use' or (models.is_adapter(spec)
+                                 and state in ('downloaded', 'verifying', 'queued')):
             button.hide()
             return
         button.show()
@@ -655,7 +673,7 @@ class ModelList(QWidget):
         elif state in ('absent', 'mismatch', 'failed'):
             if self.controller is not None:
                 self.controller.download(key)
-        elif state == 'downloaded':
+        elif state == 'downloaded' and not models.is_adapter(spec):
             path = self.local_path(spec)
             if path:
                 self.useRequested.emit(path)
@@ -798,8 +816,14 @@ def attach_api_account(setting):
     return api_account.attach(setting)
 
 
+def attach_preview_needs(setting):
+    """What the live preview still needs, under its switch (#235)."""
+    from whisperwriter.ui import preview_needs
+    return preview_needs.attach(setting)
+
+
 PANELS = {'model_list': attach_model_list, 'ct2_model_list': attach_ct2_model_list,
-          'api_account': attach_api_account}
+          'api_account': attach_api_account, 'preview_needs': attach_preview_needs}
 
 
 def attach(name, setting):
