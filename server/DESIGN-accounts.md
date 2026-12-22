@@ -85,9 +85,15 @@ transcription. Blue outline: the external identity provider (not ours).
 
 ## What the sign-in gate does and does not guarantee
 
-The gate (tenant, group, ...) is evaluated **once, when a person signs in**. Nothing re-asks the
-identity provider afterwards, so removing someone from the gated group does not by itself end
-their access. The windows that remain, from the moment of removal:
+**With the re-check** (`recheck: true` for the provider, #29, off by default) the gate is evaluated
+again every hour with a refresh token, and losing it revokes the owner's keys and ends their
+sessions. The windows are then about one hour, or 72 hours when the provider cannot be asked; the
+table of answers, the bounds, the threat notes and what still needs a live test are in
+[`docs/research/accounts-refresh-recheck.md`](../docs/research/accounts-refresh-recheck.md).
+
+**Without it** the gate (tenant, group, ...) is evaluated **once, when a person signs in**. Nothing
+re-asks the identity provider afterwards, so removing someone from the gated group does not by itself
+end their access. The windows that remain, from the moment of removal:
 
 | What they still hold | For how long | How to close it sooner |
 |---|---|---|

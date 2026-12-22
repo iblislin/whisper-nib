@@ -130,6 +130,8 @@ lock).
 | `SESSION_HOURS`, `MAX_KEYS_PER_USER`, `MAX_KEY_DAYS` | `8`, `20`, unset (web form: 90) | session length, most active keys per person (counted and inserted in one transaction), longest expiry a person may pick on the web page; the form must name an expiry within it, and `0` allows keys that never expire. Unset (or empty) is not the same as writing `90`: only an explicitly set, non-zero value also caps the app keys below |
 | `TRUSTED_PROXIES` | empty | proxies (host names or addresses, comma-separated, no `*`) whose `X-Forwarded-For` the per-client rate limit of the app endpoints believes; see below |
 | `APP_KEY_DAYS` | `180` | lifetime of a key the app obtains through its browser sign-in (at least 1); the smaller of this and an explicit non-zero `MAX_KEY_DAYS` applies, and `MAX_KEY_DAYS=0` leaves it at this value |
+| `TOKEN_KEY_FILE` | unset | file with the key(s) that encrypt the stored refresh tokens, one per line, newest first, each made with `openssl rand -base64 32`; required when a provider has `recheck: true` |
+| `RECHECK_INTERVAL_MINUTES`, `RECHECK_GRACE_HOURS`, `RECHECK_FIRST_SIGN_IN_DAYS` | `60`, `72`, `14` | the re-check (below): the longest time between two checks of a person (1 to 1440); how long access lasts after the last good check when the provider cannot be asked (at least two intervals); how long people who already hold keys have to sign in once after it was switched on |
 | `HOST`, `PORT` | `127.0.0.1`, `8002` | bind address |
 
 The provider list is a mounted YAML list; a provider without a `gate` is refused at start-up, and
@@ -143,6 +145,7 @@ the client secret is a file, never a value:
   gate:                        # every entry must hold
     - {claim: tid, equals: <tenant-id>}
     - {claim: groups, contains_any: [<group-object-id>]}     # optional
+  recheck: true                # optional (#29), default false: see "The re-check"
 - id: gitlab
   issuer_url: https://<gitlab-host>
   client_id: <client-id>
@@ -154,10 +157,24 @@ A gate that cannot be evaluated denies: a missing claim, or a `groups` claim tha
 replaced with an overage pointer (Entra does that for users in very many groups), is "not a
 member". Sessions are stateless cookies, so signing out clears the browser's cookie but a copy of
 the cookie stays valid until it expires (`SESSION_HOURS`); a revoked key, by contrast, stops
-working at the gateway within 30 seconds. The gate is checked only at sign-in: to cut off someone
-who has left the group, run `python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT` (every
-active key, one audit row each); otherwise their keys live out their expiry (`MAX_KEY_DAYS`, or
-`APP_KEY_DAYS` for a key the app obtained).
+working at the gateway within 30 seconds. Without the re-check the gate is checked only at sign-in:
+to cut off someone who has left the group, run `python -m gateway.keyctl revoke --owner
+PROVIDER:SUBJECT` (every active key, one audit row each); otherwise their keys live out their expiry
+(`MAX_KEY_DAYS`, or `APP_KEY_DAYS` for a key the app obtained).
+
+**The re-check** (#29; evidence, bounds, attack side and a live test script in
+[`docs/research/accounts-refresh-recheck.md`](../docs/research/accounts-refresh-recheck.md)). **Not
+yet tried against a real provider.** With `recheck: true` the service also asks for
+`offline_access` (where the provider lists that scope), keeps the refresh token encrypted, and uses
+it once an hour to get a new ID token. Gate lost, or the provider refuses the token: every key of
+the owner is revoked (audit: `key_revoked` per key and `access_ended`, actor `recheck`, detail
+`reason`) and their web sessions end, about an hour after the removal at the latest. Provider not
+reachable, our client secret expired, too many groups, or the person must sign in again: nothing
+happens for 72 hours after the last good check, then the owner's keys are **suspended**, which a
+later good check or a sign-in lifts (`access_suspended`, `access_resumed`). The gateway enforces
+that time itself, so access also ends when the account service is not running. Signing out ends all
+web sessions of the person. To switch it off, remove `recheck: true` and **start the service once**:
+that lifts the time limits.
 
 **The app's browser sign-in** (#48; design in `docs/superpowers/specs/2026-12-11-app-sign-in-design.md`).
 The desktop app opens `GET /app/authorize` in the browser with its `redirect_uri`

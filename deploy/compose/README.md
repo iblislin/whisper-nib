@@ -257,7 +257,8 @@ server's address in Settings › API and press 「登入」 ("Sign in"): the bro
 `PUBLIC_URL`, they sign in and press Allow, and the key goes straight into the operating system's
 credential store without being shown or copied (signing out in the app revokes it here). **On the
 web page**, they open `PUBLIC_URL`, sign in, press "Create key" (the key is shown once) and put it
-into WhisperNib by hand. The gate is checked at sign-in only; to cut someone off at once run
+into WhisperNib by hand. The gate is checked at sign-in only, unless you switch the re-check on
+(next section); to cut someone off at once run
 `python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT`. Otherwise a web key lives at most
 `ACCOUNTS_MAX_KEY_DAYS` days (leave it unset for the default of 90; `0` allows keys that never
 expire), and a key the WhisperNib app obtains by signing in lives `ACCOUNTS_APP_KEY_DAYS` days
@@ -274,6 +275,51 @@ services set the mode on every connection they open; it is stored in the file, s
 move or delete `keys.db` alone while a service runs; see the restore steps below). WAL needs a
 local file system on one host, which a named Docker volume is; do not put `keydb` on NFS. The
 gateway honours a key the page issued, or a revocation, within its 30 second lookup cache.
+
+### Ending access when somebody leaves the group (optional)
+
+By default the gate is checked when a person signs in and never again. With the re-check the
+account service asks the identity provider once an hour whether each person may still have access.
+Who left the group, or whose account was disabled, loses every key and is signed out, about an hour
+later at the latest. **This has not been tried against a real provider yet**: the live test script, the
+bounds and the threat notes are in
+[`docs/research/accounts-refresh-recheck.md`](../../docs/research/accounts-refresh-recheck.md). Do that
+test first.
+
+1. Make the key that encrypts the stored refresh tokens. It is a secret of its own, apart from the
+   database; do not keep it in the same backup.
+
+   ```bash
+   ( umask 022; openssl rand -base64 32 > secrets/accounts/token-keys )
+   ```
+
+2. In `.env`: `ACCOUNTS_TOKEN_KEY_FILE=/etc/whispernib/accounts/token-keys`.
+3. In `secrets/accounts/providers.yaml`, add `recheck: true` to the provider (beside `gate`).
+4. `docker compose $FILES up -d --force-recreate accounts`.
+5. **Tell the people who already have keys to sign in once within 14 days**
+   (`ACCOUNTS_RECHECK_FIRST_SIGN_IN_DAYS`). The keys page says so; the app does not. After that their
+   keys are suspended until they sign in.
+
+What to know:
+
+- When the provider cannot be asked (an outage, an expired client secret, a person in more than 200
+  Entra groups), nothing happens for 72 hours after the last good check (`ACCOUNTS_RECHECK_GRACE_HOURS`);
+  then the keys are suspended, not revoked, and work again after the next good check or sign-in. The
+  log line to watch for is `re-check provider=<id>: ...`; `refresh_client_refused` usually means the
+  client secret expired.
+- **The gateway enforces those 72 hours itself.** If the account service is not running, everybody
+  it re-checks is suspended after that time.
+- Entra: in the app registration choose "Groups assigned to the application" for the groups claim, so
+  nobody runs into the limit of 200 groups (nested groups then do not count). A Conditional Access
+  *sign-in frequency* policy on this application makes Entra refuse the refresh token, which revokes the
+  person's keys: exclude the application from such a policy, or leave the re-check off.
+- Signing out on the web page ends all web sessions of that person. Their keys stay.
+- Keys you make with `keyctl` for `<provider>:<subject>` count as that person's. Give a key that
+  belongs to no person an owner outside `providers.yaml`, for example `service:backup`.
+- To change the key: put a new line above the old one, recreate `accounts` (it encrypts every token
+  again), remove the old line, recreate it once more.
+- To switch it off: remove `recheck: true` and recreate `accounts` **once, and let it start**. That
+  deletes the tokens and lifts the time limits; only stopping the service does not.
 
 ## 6. Start
 
@@ -435,7 +481,7 @@ What is worth keeping, and what is not:
 
 | What | Where | Back it up? |
 |---|---|---|
-| The key store: key hashes, accounts, administrators, usage, and the audit log | `keys.db` on the `keydb` volume (these files configure no separate accounting database, so the usage and audit tables are in the same file; if you add `WHISPERNIB_ACCOUNTING_DB` to both services, back that file up too) | **Yes** |
+| The key store: key hashes, accounts, administrators, usage, the audit log, and with the re-check the encrypted refresh tokens | `keys.db` on the `keydb` volume (these files configure no separate accounting database, so the usage and audit tables are in the same file; if you add `WHISPERNIB_ACCOUNTING_DB` to both services, back that file up too) | **Yes** |
 | Your secrets: `secrets/` (the backend key, the account service's directory, certificates) | the host | **Yes**, like any credential store: encrypted |
 | The ACME account and certificates | `acme` volume | Optional: they are issued again |
 | The model cache | `models` volume | No: `model-fetch` downloads it again |
@@ -456,7 +502,10 @@ src.backup(dst); dst.close(); src.close()" && cat /tmp/keys-backup.db && rm -f /
 ```
 
 The copy is keyed hashes and audit rows, never a key and never what anyone said; still keep it
-private. To restore, stop the services that use the file, copy the backup over it, start again:
+private. With the re-check on it also holds refresh tokens, encrypted with `secrets/accounts/token-keys`:
+keep that file in another place than the copy. After a restore a provider that replaces refresh tokens
+on every use (GitLab) refuses the old ones; those people's keys are suspended until they sign in again.
+To restore, stop the services that use the file, copy the backup over it, start again:
 
 ```bash
 docker compose $FILES stop gateway accounts

@@ -17,9 +17,9 @@ actor `keyctl`, target `key:<id>`, detail the visible prefix; never the key), th
 account service writes. It lives in the key database, or in --accounting-db / $WHISPERNIB_ACCOUNTING_DB
 (the gateway's accounting_db setting) when the gateway keeps its records in a file of its own.
 A revocation of a key that is already revoked, or of an unknown id, writes nothing.
-`revoke --owner` revokes every active key of that owner (one audit row per key): the way to cut
-off somebody who has left the group a sign-in gate checks, since the gate is evaluated only when
-they sign in.
+`revoke --owner` revokes every active or suspended key of that owner (one audit row per key): the
+way to cut off at once somebody who has left the group a sign-in gate checks. Without the account
+service's re-check (`recheck: true`, #29) the gate is evaluated only when they sign in.
 
 `issue` prints the key on stdout, alone on one line, and a notice on stderr that it will not be
 shown again: `key=$(python -m gateway.keyctl issue ...)` captures only the key. The key is
@@ -137,7 +137,7 @@ def main(argv=None):
             store = keys.KeyStore(args.db, create=False)
             if owner is not None:
                 now = time.time()
-                active = [r for r in store.list(owner=owner) if r.status(now) == 'active']
+                active = [r for r in store.list(owner=owner) if r.status(now) in ('active', 'suspended')]
                 if not active:
                     sys.stderr.write('no active key for %s:%s\n' % owner)
                     return 1
