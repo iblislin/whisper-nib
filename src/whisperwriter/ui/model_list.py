@@ -325,7 +325,7 @@ class ModelList(QWidget):
         self.title.setProperty(ROLE, 'field-label')
         layout.addWidget(self.title)
         # #251: no `collapsing` column: fomantic-qt's minimum width of a table leaves those out,
-        # so a page believed it fitted while its last button was cut
+        # so a page believed it fitted while its last button was cut (fomantic-qt #65)
         headers = [tr(HEADER_MODEL), tr(HEADER_SIZE), tr(HEADER_STATE), tr(HEADER_ACTION)]
         self.table = Table(headers)
         self.table.setObjectName('model_list_table')

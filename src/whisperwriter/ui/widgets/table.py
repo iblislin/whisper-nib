@@ -200,7 +200,9 @@ class Table(fomantic_table.Table):
         may resize the table at once, and the resize fixes the height again from inside this
         call; the outer call then put its older maximum under the newer minimum. The layout
         placed the table by the smaller one, over the line under the model list. The last height
-        asked for wins."""
+        asked for wins.
+
+        A workaround for fomantic-qt #64: remove it with the pin of a release that repairs it."""
         self._asked_height = height
         super().setFixedHeight(height)
         if self._asked_height != height:
