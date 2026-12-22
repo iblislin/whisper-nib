@@ -117,6 +117,9 @@ class H1WidgetsByRule(unittest.TestCase):
                             'model_options.whispercpp.stream_precision',    # #208
                             'misc.transcript_font',    # #89
                             'misc.transcript_typing_ms',    # 2026-12-14
+                            'misc.status_style', 'misc.status_style_custom',    # #255
+                            'misc.status_waveform', 'misc.status_ripples',
+                            'misc.status_ripple_waves', 'misc.status_ripples_follow_voice',
                             'post_processing.fullwidth_comma',    # postproc, 2026-12-10
                             'post_processing.numerals_to_digits',    # #5, 2026-12-18
                             'post_processing.paste_key_hold_ms',    # #184, 2026-12-20
@@ -248,6 +251,9 @@ CONTROLLERS = {
     'misc.status_indicator': (True, False),      # rc.8 item 4: greys the status window position
     'model_options.local.model_path': (None, '/models/r3.2'),   # greys the Model size
     'misc.whisper_stream_preview': (False, True),       # #208: hides the preview's model precision
+    'misc.status_style': ('bar', 'ring'),               # #255: which parts a style has
+    'misc.status_style_custom': (False, True),          # #255: hides the parts
+    'misc.status_ripples': (True, False),               # #255: greys what shapes them
 }
 
 
@@ -260,13 +266,20 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
         w = window(self)
         # #208: with the preview on, only the settings that share a dependent with it are varied: a
         # whole second product doubled this test to several minutes on the shared runner
-        preview = list(CONTROLLERS).index('misc.whisper_stream_preview')
-        shares = {'misc.whisper_stream_preview', 'misc.status_indicator', 'model_options.use_api',
-                  'model_options.local.backend', 'model_options.whispercpp.device'}
-        combos = [combo for combo in itertools.product(*CONTROLLERS.values())
-                  if not combo[preview] or all(
-                      value == values[0] for (path, values), value in zip(CONTROLLERS.items(), combo)
-                      if path not in shares)]
+        # (#255: the same for the style of the status window and its parts)
+        alone = [
+            ({'misc.whisper_stream_preview'},
+             {'misc.status_indicator', 'model_options.use_api', 'model_options.local.backend',
+              'model_options.whispercpp.device'}),
+            ({'misc.status_style', 'misc.status_style_custom', 'misc.status_ripples'},
+             {'misc.status_indicator'})]
+
+        def wanted(combo):
+            varied = {path for (path, values), value in zip(CONTROLLERS.items(), combo)
+                      if value != values[0]}
+            return all(not varied & group or varied <= group | shares for group, shares in alone)
+
+        combos = [combo for combo in itertools.product(*CONTROLLERS.values()) if wanted(combo)]
         for combo in combos:
             for path, value in zip(CONTROLLERS, combo):
                 w.settings[path].set_value(value)      # live, as the user would
@@ -277,7 +290,7 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
                 self.assertEqual(setting.field.isHidden(), expected.hidden, where)
                 if not expected.hidden:
                     self.assertEqual(setting.field.control.isEnabled(), expected.applies, where)
-        self.assertEqual(len(combos), 512 + 16)
+        self.assertEqual(len(combos), 512 + 16 + 14)
 
 
 def ui_error(w, path):

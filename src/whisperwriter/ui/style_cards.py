@@ -112,6 +112,7 @@ class StyleCards(QWidget):
         """options: (value, title, description) triples, the values names of STYLES."""
         super().__init__(parent)
         self._options = list(options)
+        self.compositor = compositor    # False: the pictures show what a label without ripples does
         self._custom = None             # the parts the user combined, shown in the chosen card
         self._frames = 0                # the pictures' own time: it stands still while they do
         self._cards = []                # where each card is
@@ -140,6 +141,10 @@ class StyleCards(QWidget):
     def value(self):
         return self._options[self._index][0]
 
+    def title(self):
+        """The name of the chosen style, as its card says it."""
+        return self._options[self._index][1]
+
     def set_value(self, value):
         self._select(value)
 
@@ -157,6 +162,7 @@ class StyleCards(QWidget):
         if index == self._index:
             return
         self._index = index
+        self._custom = None             # what was combined belonged to the card before
         _value, title, text = self._options[index]
         self.setAccessibleDescription(f'{title}. {text}')
         self._restyle()

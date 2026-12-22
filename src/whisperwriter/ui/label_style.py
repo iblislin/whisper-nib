@@ -33,3 +33,45 @@ DEFAULT_STYLE = 'bar'
 def style_named(name):
     """The style called `name`; the bar for anything unknown."""
     return STYLES.get(name, BAR)
+
+
+# -- from the settings and back --------------------------------------------------------------------
+
+STYLE, CUSTOM = 'misc.status_style', 'misc.status_style_custom'
+WAVEFORM, RIPPLES = 'misc.status_waveform', 'misc.status_ripples'
+WAVES, FOLLOW = 'misc.status_ripple_waves', 'misc.status_ripples_follow_voice'
+PARTS = (WAVEFORM, RIPPLES, WAVES, FOLLOW)
+NO_WAVEFORM, TIME = 'none', 'time'
+
+
+def style_from(value):
+    """The LabelStyle of the settings that `value(path)` answers: the chosen style, or with the
+    advanced part on the parts the user combined. The bar always has its waveform, and nothing of
+    the ripples."""
+    preset = style_named(value(STYLE))
+    if not value(CUSTOM):
+        return preset
+    waveform = value(WAVEFORM)
+    if not preset.round:
+        return preset
+    ripples = bool(value(RIPPLES))
+    waves = value(WAVES)
+    waves = waves if isinstance(waves, (int, float)) and not isinstance(waves, bool) else 0
+    return LabelStyle(round=True, wave=waveform != NO_WAVEFORM, ripples=ripples,
+                      irregularity=min(100, max(0, waves)) / 100 if ripples else 0.0,
+                      follows_voice=bool(value(FOLLOW)) and ripples)
+
+
+def parts_of(style):
+    """{path: value} of the advanced settings that make up `style`."""
+    return {WAVEFORM: TIME if style.wave else NO_WAVEFORM, RIPPLES: style.ripples,
+            WAVES: round(100 * style.irregularity), FOLLOW: style.follows_voice}
+
+
+def configured_style():
+    """The style the configuration asks for; the bar when none is loaded (a bare widget in a test)."""
+    from whisperwriter.utils import ConfigManager       # not at import time: the model layer is heavy
+    try:
+        return style_from(lambda path: ConfigManager.get_config_value(*path.split('.')))
+    except RuntimeError:
+        return BAR

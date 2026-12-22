@@ -46,6 +46,7 @@ from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
 from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
+from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -125,10 +126,12 @@ class WidgetByRule(unittest.TestCase):
             'hotkey': widgets.WinHotkeyInput, 'path': widgets.SettingPathField,
             'sound_device': widgets.SoundDeviceInput, 'line_edit': TextInput,
             'slider': LabeledSlider,      # #10
+            'style_cards': StyleCards,    # #255
         }
         self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
         from whisperwriter.ui.widgets.chip_editor import ChipEditor
         for path, s in w.settings.items():
+            self.assertEqual(s.kind == 'style_cards', path == 'misc.status_style')
             want = expected[s.kind]
             # rc.4 wave D: single-value lists are chip grids
             if s.kind == 'list' and s.meta['list'] != 'replacements':

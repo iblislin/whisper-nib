@@ -109,7 +109,7 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion
 from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
 from whisperwriter.ui.label_scale import label_scale
-from whisperwriter.ui.label_style import BAR
+from whisperwriter.ui.label_style import BAR, configured_style
 from whisperwriter.ui.round_label import (
     DIAMETER_EM, RoundFace, centre_of, lay_out, text_room,
 )
@@ -329,6 +329,12 @@ def x11_compositor_running():
         return True
 
 
+def composited():
+    """Whether a label shown now can fade to nothing at its edges, as the ripples need (#255)."""
+    platform = QGuiApplication.platformName()
+    return not needs_mask(platform, x11_compositor_running() if platform == 'xcb' else True)
+
+
 def _collapsed_preview(final, provisional):
     """(final, provisional) with whitespace collapsed as in the session text, keeping one space
     where the two meet when either side had one there."""
@@ -371,7 +377,8 @@ class RecIndicator(QWidget):
         a callable returning TRANSCRIPT_FONTS' choice for the transcript box (default: the
         `misc.transcript_font` setting); transcript_typing_source: a callable returning the box's
         typing step in ms per character (default: the `misc.transcript_typing_ms` setting);
-        style_source: a callable returning the LabelStyle (ui/label_style.py) of the next label shown."""
+        style_source: a callable returning the LabelStyle (ui/label_style.py) of the next label shown
+        (default: the `misc.status_style` setting and its parts)."""
         super().__init__(None)
         platform_name = platform_name or QGuiApplication.platformName()
         self.masked = needs_mask(platform_name, compositor_probe() if platform_name == 'xcb' else True)
@@ -428,7 +435,7 @@ class RecIndicator(QWidget):
         self._opacity_source = opacity_source or self._configured_opacity
         self._cursor_source = cursor_source or QCursor.pos
         self._clock = clock or time.monotonic
-        self._style_source = style_source or self._configured_style
+        self._style_source = style_source or configured_style
         self._face = RoundFace(self._clock)     # draws the round styles; keeps the voice it learnt
         self._today_source = today_source or seasonal.today
         self._random_source = random_source or random.random
@@ -1298,10 +1305,6 @@ class RecIndicator(QWidget):
     def face(self):
         """What draws the round styles (round_label.RoundFace)."""
         return self._face
-
-    @staticmethod
-    def _configured_style():
-        return BAR
 
     def _disc_radius(self):
         return DIAMETER_EM * self._base_px() / 2

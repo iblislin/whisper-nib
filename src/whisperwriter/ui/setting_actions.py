@@ -98,7 +98,8 @@ from whisperwriter.ui.tokens import ACTION_GAP_EM, BADGE_BACKGROUND_OPACITY_DEFA
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
 from whisperwriter.ui import skill_buttons
-from whisperwriter.ui.preview_wave import speech_like_stream
+from whisperwriter.ui.label_style import BAR, configured_style, style_from
+from whisperwriter.ui.preview_wave import speech_like_stream, stressed_speech_stream
 from whisperwriter.ui.rec_indicator import WAVE_PEAK_MS, WAVE_PEAKS, RecIndicator
 
 CONTEXT = 'setting_actions'
@@ -154,8 +155,10 @@ class StatusPreview:
     def __init__(self, duration_ms=STATUS_PREVIEW_MS):
         self.position = None
         self.opacity = BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
+        self.style = BAR
         self.indicator = RecIndicator(position_source=lambda: self.position,
-                                      opacity_source=lambda: self.opacity)
+                                      opacity_source=lambda: self.opacity,
+                                      style_source=lambda: self.style)
         self.timer = QTimer()
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.hide)     # the end of the preview stops the wave too
@@ -165,14 +168,17 @@ class StatusPreview:
         self.wave_timer.timeout.connect(self._push_next_level)
         self._levels = None                       # the simulated levels; None when not shown
 
-    def show(self, position, opacity=BADGE_BACKGROUND_OPACITY_DEFAULT_PCT):
+    def show(self, position, opacity=BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, style=BAR):
         """Show the label at `position` (a rec_indicator.POSITIONS value) with its background
-        `opacity` percent (#10) and (re)start the timer that hides it. The wave starts again from
-        its first level."""
+        `opacity` percent (#10), in `style` (a LabelStyle, #255), and (re)start the timer that hides
+        it. The wave starts again from its first level."""
         self.position = position
         self.opacity = opacity
+        self.style = style
         self.indicator.updateStatus('recording')
-        self._levels = speech_like_stream(PREVIEW_WAVE_SEED, WAVE_PEAK_MS / 1000)
+        # a round style's ripples follow the stresses of a voice, which the bar's even wave has not
+        self._levels = (stressed_speech_stream(PREVIEW_WAVE_SEED) if style.round
+                        else speech_like_stream(PREVIEW_WAVE_SEED, WAVE_PEAK_MS / 1000))
         for _ in range(WAVE_PEAKS):               # fill the whole buffer before the first tick
             self._push_next_level()
         self.wave_timer.start()
@@ -210,7 +216,14 @@ def _selected(field, path, fallback):
 def _preview_status(field, position, opacity):
     status_preview().show(
         position if position is not None else _selected(field, POSITION_PATH, RecIndicator._configured_position),
-        opacity if opacity is not None else _selected(field, OPACITY_PATH, RecIndicator._configured_opacity))
+        opacity if opacity is not None else _selected(field, OPACITY_PATH, RecIndicator._configured_opacity),
+        _shown_style(field))
+
+
+def _shown_style(field):
+    """The LabelStyle the settings window shows now (applied or not), else the configured one."""
+    shown = getattr(field.window(), 'shown_value', None)
+    return style_from(shown) if shown is not None else configured_style()
 
 
 def run_preview_status_position(field):

@@ -743,6 +743,132 @@ It stays on the screen the pointer is on and never covers the taskbar. The next 
     </message>
 </context>
 <context>
+    <name>config:misc.status_ripple_waves</name>
+    <message>
+        <source>Irregularity of the ripples</source>
+        <translation>漣漪的不規則度</translation>
+    </message>
+    <message>
+        <source>How far the edge of a ripple departs from a circle; 0% is a perfect circle.
+
+While the irregularity follows the loudness, this is the irregularity at the loudest.</source>
+        <translation>漣漪的邊緣起伏有多大；0% 是正圓。
+
+不規則度跟著音量變化時，這是最大聲時的不規則度。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.status_ripples</name>
+    <message>
+        <source>Ripples</source>
+        <translation>漣漪</translation>
+    </message>
+    <message>
+        <source>Ripples leave the round status window at the stressed syllables. In silence a weak one every few seconds shows that the recording still runs.</source>
+        <translation>說到重音時，漣漪從圓形的狀態視窗往外擴散。沒有聲音時，每隔幾秒會有一圈很淡的漣漪，表示還在錄音。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.status_ripples_follow_voice</name>
+    <message>
+        <source>The irregularity follows the loudness</source>
+        <translation>不規則度跟著音量變化</translation>
+    </message>
+    <message>
+        <source>A soft syllable sends out a ripple that is nearly round, a loud one a wavy ripple. Loud is measured against how you usually speak into this microphone.</source>
+        <translation>小聲時漣漪接近正圓，大聲時起伏明顯。大聲或小聲，是和你平常對這支麥克風說話的音量相比。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.status_style</name>
+    <message>
+        <source>Bar</source>
+        <translation>長條</translation>
+    </message>
+    <message>
+        <source>Ring waveform</source>
+        <translation>圓環波形</translation>
+    </message>
+    <message>
+        <source>Round ripples</source>
+        <translation>圓形漣漪</translation>
+    </message>
+    <message>
+        <source>Wavy ripples</source>
+        <translation>波浪漣漪</translation>
+    </message>
+    <message>
+        <source>The word REC, and the waveform running from right to left.</source>
+        <translation>有 REC 字樣，波形從右往左流動。</translation>
+    </message>
+    <message>
+        <source>The waveform runs around the logo, with round ripples.</source>
+        <translation>波形繞著 logo 往外長，加上圓形的漣漪。</translation>
+    </message>
+    <message>
+        <source>No waveform: a round ripple leaves the logo at each stressed syllable.</source>
+        <translation>沒有波形，說到重音時就有一圈漣漪往外擴散。</translation>
+    </message>
+    <message>
+        <source>Ripples that are nearly round when you speak softly and wavier the louder you speak.</source>
+        <translation>小聲時漣漪接近正圓，越大聲，邊緣的起伏越明顯。</translation>
+    </message>
+    <message>
+        <source>Status window style</source>
+        <translation>狀態視窗樣式</translation>
+    </message>
+    <message>
+        <source>What the status window looks like. The pictures move with an invented voice, never with your microphone.
+
+The three styles with the logo have no text: a circle fills up while transcribing, and an error or a message stands in a box beside them.
+
+Without a compositor (some Linux desktops) the ripples cannot be drawn. A white circle around the logo then shows how loud you are. The next label shown uses the new style.</source>
+        <translation>狀態視窗的外觀。圖片裡的聲音是模擬的，不會用到麥克風。
+
+三種有 logo 的樣式沒有文字：轉寫時用一圈進度環表示進度，錯誤與訊息顯示在旁邊的文字框。
+
+沒有合成器（compositor）的桌面（部分 Linux 桌面）畫不出漣漪，會改用 logo 外面的一圈白環表示音量。下一次出現的標籤就會用新的樣式。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.status_style_custom</name>
+    <message>
+        <source>Advanced: combine the parts yourself</source>
+        <translation>進階：自己搭配</translation>
+    </message>
+    <message>
+        <source>Start from the chosen style and change its parts. The picture of the chosen style shows the result.</source>
+        <translation>從選好的樣式開始，自己調整各個部分。結果會顯示在選好的那張圖片上。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.status_waveform</name>
+    <message>
+        <source>None</source>
+        <translation>沒有</translation>
+    </message>
+    <message>
+        <source>Time</source>
+        <translation>時間</translation>
+    </message>
+    <message>
+        <source>No waveform.</source>
+        <translation>不顯示波形。</translation>
+    </message>
+    <message>
+        <source>How loud the last 3 seconds were.</source>
+        <translation>最近 3 秒的音量。</translation>
+    </message>
+    <message>
+        <source>Waveform</source>
+        <translation>波形</translation>
+    </message>
+    <message>
+        <source>What the bars of the status window show while you speak.</source>
+        <translation>說話時，狀態視窗裡的波形顯示什麼。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.streaming_partials</name>
     <message>
         <source>Show text while recording</source>
@@ -1748,6 +1874,22 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Only has an effect while Show status window is on.</source>
         <translation>只有在「顯示狀態視窗」開啟時才有作用。</translation>
+    </message>
+    <message>
+        <source>Only has an effect with the Bar style: the round styles show no text while transcribing.</source>
+        <translation>只用在「長條」樣式：圓形的樣式在轉寫時不顯示文字。</translation>
+    </message>
+    <message>
+        <source>The bar has no ripples: choose one of the round styles first.</source>
+        <translation>長條沒有漣漪：請先選一種圓形的樣式。</translation>
+    </message>
+    <message>
+        <source>Only has an effect while Advanced: combine the parts yourself is on.</source>
+        <translation>開啟「進階：自己搭配」時才有作用。</translation>
+    </message>
+    <message>
+        <source>Only has an effect while Ripples is on.</source>
+        <translation>開啟「漣漪」時才有作用。</translation>
     </message>
     <message>
         <source>Only has an effect while Live Whisper preview is on.</source>
@@ -4530,6 +4672,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>匯入</translation>
     </message>
     <message>
+        <source>This desktop has no compositor, so the ripples cannot be drawn. A white circle around the logo shows how loud you are instead.</source>
+        <translation>這個桌面沒有合成器（compositor），畫不出漣漪，會改用 logo 外面的一圈白環表示音量。</translation>
+    </message>
+    <message>
         <source>Apply and close</source>
         <translation>套用並關閉</translation>
     </message>
@@ -4800,6 +4946,25 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Press the recording hotkey to start dictating.</source>
         <translation>按下錄音快捷鍵就會開始口述。</translation>
+    </message>
+</context>
+<context>
+    <name>style_parts</name>
+    <message>
+        <source>The bar has no parts to combine. Choose one of the round styles above.</source>
+        <translation>長條沒有可以搭配的部分。請先在上面選一種圓形的樣式。</translation>
+    </message>
+    <message>
+        <source>This is {style} as it is. Change a part below to make it your own.</source>
+        <translation>目前是「{style}」原本的樣子，可以從這裡開始調整。</translation>
+    </message>
+    <message>
+        <source>Your own combination, started from {style}.</source>
+        <translation>從「{style}」改成自己的搭配。</translation>
+    </message>
+    <message>
+        <source>Back to the original style</source>
+        <translation>恢復成原本的樣式</translation>
     </message>
 </context>
 <context>
