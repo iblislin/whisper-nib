@@ -380,7 +380,12 @@ def main():
 
     host = arg(argv, '--host', default='127.0.0.1')
     port = int(arg(argv, '--port', default='8080'))
-    server = ThreadingHTTPServer((host, port), Handler)
+    try:
+        server = ThreadingHTTPServer((host, port), Handler)
+    except OSError:     # another process took the port meanwhile: the words of v1.9.6's server.cpp
+        record({'lost_port': port, 'pid': os.getpid()})
+        err(f"\ncouldn't bind to server socket: hostname={host} port={port}\n")
+        sys.exit(1)
     sys.stderr.write(f'whisper server listening at http://{host}:{port}\n')
     sys.stderr.flush()
     server.serve_forever()
