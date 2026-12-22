@@ -6,6 +6,8 @@ The gateway's HTTP application: docs/api/openapi.yaml in front of a decoding ups
     GET  /health                    public: status, our version, capabilities, ready (and, when
                                     WHISPERNIB_ACCOUNTS_URL is set, where to sign in, #48)
     GET  /v1/models                 the upstream's models (key required)
+    GET  /v1/capabilities           version, models and the optional interfaces (key required,
+                                    #181)
     POST /v1/audio/transcriptions   validate, drop what the upstream cannot honour, decode
                                     upstream, post-process when asked (#19)
 
@@ -352,6 +354,21 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
         ids = [i for i in ids if principal.allows_model(i)]
         return {'object': 'list',
                 'data': [{'id': i, 'object': 'model', 'owned_by': 'whispernib'} for i in ids]}
+
+    @app.get('/v1/capabilities')
+    async def server_capabilities(request: Request):
+        """What this key can use here. It needs a key because it names the models, which /health
+        does not. There is no `streaming_preview`: that object says a preview worker is up, and
+        none exists yet (#181, docs/server-streaming-preview.md)."""
+        principal = await authenticate(request)
+        if principal is None:
+            return unauthorised()
+        try:
+            ids = await backend.models()
+        except backends_mod.BackendError:
+            return unavailable()
+        return {'version': VERSION,
+                'transcription_models': [i for i in ids if principal.allows_model(i)]}
 
     @app.post('/v1/audio/transcriptions')
     async def transcriptions(request: Request):
