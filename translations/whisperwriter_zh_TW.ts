@@ -5681,6 +5681,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>需要預覽檔 {file}，但這台電腦上沒有</translation>
     </message>
     <message>
+        <source>it only works for Chinese, and the language is set to another one</source>
+        <translation>它只支援中文，而語言設定成另一種</translation>
+    </message>
+    <message>
         <source>whisper-server is not using a GPU</source>
         <translation>whisper-server 沒有使用 GPU</translation>
     </message>

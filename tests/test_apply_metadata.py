@@ -91,7 +91,7 @@ TABLE = {
     'misc.transcript_font': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
     'misc.transcript_typing_ms': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
     'misc.streaming_partials': (LIVE, 'streaming_partials.start_for_take reads it per recording'),
-    'misc.whisper_stream_preview': (LIVE, 'whisper_stream.start_for_take reads it per recording; '
+    'misc.whisper_stream_preview': (LIVE, 'result_thread.start_preview reads it per recording; '
                                           'main._preview_changes_engine for whisper-server (#208)'),
     'misc.noise_on_completion': (LIVE, 'main.on_transcription_complete per dictation'),
     'misc.save_recordings': (LIVE, 'transcription.transcribe per dictation'),
@@ -207,7 +207,9 @@ PROOFS = {
     'misc.streaming_partials':
         ('test_streaming_partials:StartForTake.test_each_take_reads_the_setting_again',),
     'misc.whisper_stream_preview':
-        ('test_whisper_stream:StartForTake.test_each_take_reads_the_setting_again',),
+        ('test_whisper_stream:StartForTake.test_each_take_reads_the_setting_again',
+         'test_whisper_stream_wcpp:Choice.'
+         'test_each_recording_reads_the_setting_and_the_language_again'),
     'misc.noise_on_completion': ('test_apply_metadata:Misc.test_the_beep_follows_the_setting',),
     'misc.save_recordings':
         ('test_apply_metadata:Misc.test_saving_recordings_follows_the_setting',),

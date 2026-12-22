@@ -648,6 +648,8 @@ def build_server_command(opts, port, file_args=None):
         cmd += ['-vm', vad_arg]
     if opts.get('stream_adapter'):
         cmd += ['--stream-adapter', opts['stream_adapter']]
+        if opts.get('stream_language'):
+            cmd += ['--stream-language', opts['stream_language']]
     return cmd + list(opts['extra_args'])
 
 

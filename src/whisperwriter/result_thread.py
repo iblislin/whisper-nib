@@ -38,6 +38,8 @@ from whisperwriter import simulate
 from whisperwriter import streaming_partials
 from whisperwriter import transcription_timing
 from whisperwriter import whisper_stream
+from whisperwriter import whisper_stream_wcpp
+from whisperwriter import whispercpp_preview
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.sound_devices import resolve_input_device
 from whisperwriter.transcribe_progress import Progress
@@ -126,12 +128,21 @@ def max_duration_frames(options):
 
 
 def start_preview(recorder):
-    """The take's preview, or None: #71's live Whisper preview (whisper_stream) when its setting is
-    on and its model is in place, else #66's partials (streaming_partials). Both take the kept
-    frames through feed(), reset() and close(), and close() never waits. The lambdas hold the
-    recorder while a worker that close() does not wait for emits (#134)."""
-    preview = whisper_stream.start_for_take(
-        lambda take, final, provisional: recorder.previewSignal.emit(take, final, provisional))
+    """The take's preview, or None; never two. With the live Whisper preview's setting on: the one
+    whisper-server makes (#208, whisper_stream_wcpp) when the engine has it ready, else #71's
+    PyTorch one (whisper_stream) when its model is in place. Else #66's partials
+    (streaming_partials). All take the kept frames through feed(), reset() and close(), and
+    close() never waits. The lambdas hold the recorder while a worker that close() does not wait
+    for emits (#134)."""
+    preview = None
+    state = whisper_stream_wcpp.state(recorder.local_model)
+    if state.ready:
+        preview = whisper_stream_wcpp.start_for_take(
+            recorder.local_model,
+            lambda take, final, provisional: recorder.previewSignal.emit(take, final, provisional))
+    elif whispercpp_preview.leaves_it_to_pytorch(state):
+        preview = whisper_stream.start_for_take(
+            lambda take, final, provisional: recorder.previewSignal.emit(take, final, provisional))
     if preview is not None:
         return preview
     return streaming_partials.start_for_take(
@@ -160,7 +171,7 @@ class ResultThread(QThread):
     # text; only with misc.streaming_partials on (streaming_partials.py), never typed. The int is
     # the take's id (streaming_partials.begin_take): the label drops a partial of an older take
     partialSignal = Signal(int, str)
-    # #71: the live Whisper preview (whisper_stream.py), only with misc.whisper_stream_preview on,
+    # #71, #208: the live Whisper preview (start_preview), only with misc.whisper_stream_preview on,
     # never typed: (take id as above, final text, provisional text after it)
     previewSignal = Signal(int, str, str)
     # How far a long transcription has got, a float 0..1, and None when the bar goes away; only a

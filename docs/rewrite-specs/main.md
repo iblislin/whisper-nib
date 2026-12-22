@@ -542,7 +542,8 @@ The three checks are independent of each other:
   `settings_window.show_activation_keys()`;
 - path `misc.status_indicator` present → `self.apply_status_indicator()`;
 - `level == 'reload_backend'` → `self.reload_backend()`;
-- **added in #208**: `level == 'live'`, path `misc.whisper_stream_preview` present and
+- **added in #208**: `level == 'live'`, path `misc.whisper_stream_preview` present (or, with that
+  setting on, `model_options.common.language`: the preview is for Chinese only) and
   `_preview_changes_engine(self)` → `self.reload_backend()`. The live preview's adapter is a start
   flag of whisper-server, so there the setting restarts it: true only for the local whisper.cpp
   engine, when its model file or adapter would be another one (or while an engine is being built).
