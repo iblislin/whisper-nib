@@ -46,6 +46,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
+import windows_workflow  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
 from whisperwriter import models  # noqa: E402
 
@@ -630,7 +631,7 @@ class Workflow(unittest.TestCase):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
             cls.text = f.read()
         cls.doc = yaml.safe_load(cls.text)
-        cls.steps = cls.doc['jobs']['msi']['steps']
+        cls.steps = windows_workflow.steps(cls.doc)
         cls.names = [s.get('name', '') for s in cls.steps]
 
     def step(self, prefix):
@@ -644,15 +645,16 @@ class Workflow(unittest.TestCase):
     def index(self, prefix):
         return self.names.index(self.step(prefix)['name'])
 
-    def test_the_yaml_parses_with_one_job(self):
-        # one Windows job builds and tests every MSI; #14 added the Linux job that cross-builds
+    def test_the_yaml_parses_and_names_its_jobs(self):
+        # one Windows job builds every MSI, another tests them in a matrix (#240); #14 added the Linux job that cross-builds
         # FFmpeg for it (tests/test_windows_ci.py FFmpegWorkflow); #32 added the Linux job that
         # mirrors a v release as win-v until 0.4.0 (tests/test_win_v_mirror.py); the first and the
         # last job are the milestone gate and the job that closes the milestone
         # (tests/test_release_milestone.py)
-        self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'ffmpeg', 'msi', 'win-v-mirror',
-                                                  'milestone-close'])
-        self.assertEqual([n for n, j in self.doc['jobs'].items() if j['runs-on'].startswith('windows')], ['msi'])
+        self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'ffmpeg', 'msi', 'install-tests',
+                                                  'install-gate', 'release', 'win-v-mirror', 'milestone-close'])
+        self.assertEqual([n for n, j in self.doc['jobs'].items() if j['runs-on'].startswith('windows')],
+                         ['msi', 'install-tests'])
         # PyYAML reads the bare key `on` as True
         self.assertIn('workflow_dispatch', self.doc.get('on', self.doc.get(True)))
 
@@ -747,7 +749,8 @@ class Workflow(unittest.TestCase):
         # that the app-only work did not bring a hand switch back and that every MSI is counted)
         self.assertNotIn('build_f16', self.text)
         self.assertNotIn('IN_F16', self.text)
-        self.assertEqual(self.text.count("steps.f16.outputs.build == 'true'"), 3)
+        self.assertEqual(self.text.count("steps.f16.outputs.build == 'true'"), 2)     # fetch, build
+        self.assertEqual(self.text.count("needs.msi.outputs.f16 == 'true'"), 1)      # install test
         self.assertEqual(self.text.count('-d Version=$env:MSI_VERSION'), 3)       # q8_0, app, f16
 
     def test_the_models_release_is_named_by_the_shared_constant_only(self):
@@ -792,12 +795,12 @@ class Workflow(unittest.TestCase):
         with self.assertRaises(SystemExit):
             quiet(ci.main, ['legacy-upgrade-test', '--help'])
 
-    def test_the_upgrade_from_the_previous_release_runs_after_the_uninstall(self):
+    def test_the_upgrade_from_the_previous_release_runs_on_its_own_machine(self):
         step = self.step('Upgrade from the previous public release')
-        self.assertGreater(self.index('Upgrade from the previous public release'), self.index('Uninstall'))
         self.assertLess(self.index('Upgrade from the previous public release'), self.index('Publish the MSIs'))
-        # no `if`: with no previous release the step must FAIL (ci.py decides when none is expected)
-        self.assertNotIn('if', step)
+        # no condition but its suite (#240: a fresh runner, nothing installed before it): with no
+        # previous release the step must FAIL (ci.py decides when none is expected)
+        self.assertEqual(step['if'], "matrix.suite == 'previous-upgrade'")
         self.assertNotIn('continue-on-error', step)
         run = step['run']
         self.assertIn('ci.py previous-upgrade-test', run)
@@ -821,7 +824,7 @@ class Workflow(unittest.TestCase):
         for var in ('@msis', '$src', 'out/SHA256SUMS.txt'):
             self.assertIn(var, uploaded)
         self.assertTrue(assets[-1].endswith('out/SHA256SUMS.txt'), assets)
-        self.assertEqual(self.step('Publish the MSIs')['if'], "steps.v.outputs.release == 'true'")
+        self.assertEqual(self.doc['jobs']['release']['if'], "needs.msi.outputs.release == 'true'")
         self.assertIn('--size q8_0=$q8 --size app=$app --size f16=$f16', publish)
 
     def test_no_step_maps_the_update_token(self):

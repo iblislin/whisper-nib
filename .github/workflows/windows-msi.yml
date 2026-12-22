@@ -50,9 +50,16 @@
 # start-up probe). Every other smoke step passes --load-only / --health-only: the engine must
 # start and report its model, but no request is made (tests/test_ci_app_only.py pins this).
 #
-# Windows minutes count twice on a private repo: whisper.cpp is cached by tag, Vulkan
-# SDK version and build script, and nothing is uploaded as a workflow artifact except
-# small logs and the FFmpeg build below (a few MB, kept a day).
+# Jobs (#240): milestone-gate, ffmpeg, msi (build: every MSI and zip, and the tests that need no
+# installation), install-tests (a matrix, one fresh runner per suite, in parallel), install-gate,
+# release (tags only), win-v-mirror, milestone-close. The build job's files travel as artifacts
+# (about 2 GB, kept three days); it writes their SHA-256 into its outputs, and every job that uses
+# them checks them (ci.py handoff-check), so what is published is what was tested. Only `release`
+# and `win-v-mirror` may write to the repository.
+#
+# Caches: whisper.cpp by tag, Vulkan SDK version, build script and patches; PyInstaller's
+# bootloader by version and patch; WiX by version. A tag run can only restore caches saved on the
+# default branch: a manual run on main fills them.
 #
 # FFmpeg (#14, the 「逐字稿」 window): a decode-only, LGPL build is cross-compiled with mingw-w64 in
 # the `ffmpeg` job on Ubuntu (packaging/windows/build-ffmpeg.sh; the release tarball is pinned by
@@ -84,7 +91,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read          # only the jobs `release` and `win-v-mirror` write
 
 env:
   WHISPER_CPP_TAG: v1.9.6
@@ -189,10 +196,23 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # The build job: dependencies, bootloader, freeze, every MSI and zip, and the tests that need no
+  # installation. It uploads the packages; the install tests run elsewhere (`install-tests`).
   msi:
+    name: build
     needs: [milestone-gate, ffmpeg]
     runs-on: windows-2022
-    timeout-minutes: 180
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+      commit: ${{ steps.v.outputs.commit }}
+      f16: ${{ steps.f16.outputs.build }}
+      next_version: ${{ steps.next.outputs.version }}
+      next_msi: ${{ steps.next.outputs.msi }}
+      installers: ${{ steps.handoff.outputs.installers }}
+      zips: ${{ steps.handoff.outputs.zips }}
+      handoff_id: ${{ steps.handoff.outputs.id }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -292,10 +312,27 @@ jobs:
       # Build the bootloader from the pinned sdist with the stock LoadIconW icon instead (ci.py
       # patch-bootloader), with the runner's MSVC through PyInstaller's own waf, and put it over
       # the wheel's (install-bootloader: same version, none of the four imports COMCTL32).
+      # The four built files are cached (#240) by PyInstaller version and the patch's digest;
+      # a restored one passes through the same install-bootloader checks.
+      - name: Name the bootloader patch
+        id: blpatch
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          "digest=$(python packaging/windows/ci.py bootloader-patch-digest)" >> $env:GITHUB_OUTPUT
+
+      - name: Restore PyInstaller's bootloader
+        id: bl
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: bootloader-out
+          key: pyi-bootloader-${{ env.PYINSTALLER_VERSION }}-${{ steps.blpatch.outputs.digest }}
+
       - name: Build PyInstaller's bootloader without COMCTL32 (#148)
+        if: steps.bl.outputs.cache-hit != 'true'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force build | Out-Null
           $sdist = "build/pyinstaller-$env:PYINSTALLER_VERSION.tar.gz"
           Invoke-WebRequest -Uri "https://files.pythonhosted.org/packages/source/p/pyinstaller/pyinstaller-$env:PYINSTALLER_VERSION.tar.gz" -OutFile $sdist
           $got = (Get-FileHash -Algorithm SHA256 $sdist).Hash.ToLowerInvariant()
@@ -306,7 +343,17 @@ jobs:
           python packaging/windows/ci.py patch-bootloader $src
           Push-Location "$src/bootloader"
           try { python ./waf all --target-arch=64bit } finally { Pop-Location }
-          python packaging/windows/ci.py install-bootloader $src
+          python packaging/windows/ci.py keep-bootloader $src bootloader-out
+
+      - name: Install the bootloader without COMCTL32 (#148)
+        run: python packaging/windows/ci.py install-bootloader bootloader-out
+
+      - name: Save PyInstaller's bootloader
+        if: steps.bl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: bootloader-out
+          key: ${{ steps.bl.outputs.cache-primary-key }}
 
       # #14: run the bundled ffmpeg.exe: LGPL configuration, its imports, size, a fixture decoded
       # through the app's own media.decode_to_pcm
@@ -457,13 +504,33 @@ jobs:
           $staged = python packaging/windows/ci.py model-file --staged
           python packaging/windows/ci.py smoke-server --gpu --server "$dir/whisper-server.exe" --model "build/stage/models/$staged" --wav wcpp-out/samples/jfk.wav --log logs/smoke-lavapipe.log
 
+      # cached (#240) by version: a --tool-path install is a self-contained folder
+      - name: Restore WiX
+        id: wix
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: wix-tool
+          key: wix-${{ env.WIX_VERSION }}
+
       - name: Install WiX ${{ env.WIX_VERSION }}
+        if: steps.wix.outputs.cache-hit != 'true'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $tools = Join-Path $env:USERPROFILE '.dotnet\tools'
-          dotnet tool install --tool-path $tools wix --version $env:WIX_VERSION
+          dotnet tool install --tool-path wix-tool wix --version $env:WIX_VERSION
+
+      - name: Put WiX on the PATH
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tools = (Resolve-Path wix-tool).Path
           $tools >> $env:GITHUB_PATH
           & (Join-Path $tools 'wix.exe') --version
+
+      - name: Save WiX
+        if: steps.wix.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: wix-tool
+          key: ${{ steps.wix.outputs.cache-primary-key }}
 
       # #44 Q3: the rename shim every MSI installs at the old program path when it upgrades an
       # older install (packaging/windows/shim/LegacyPathShim.cs). Compiled with the .NET
@@ -495,11 +562,6 @@ jobs:
           wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=q8_0 `
             -d "ModelFile=$modelFile" -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-q8_0 -o $msi
           python packaging/windows/ci.py check-size $msi
-
-      - name: Install the q8_0 MSI and run it
-        env:
-          VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-q8_0.json --fresh --sums models/SHA256SUMS.txt
 
       # ---- app-only: stage, MSI, install over the full one, no-model selftest -----------------
       # The package without the ggml model (the silero VAD stays). Installing it over the full
@@ -544,28 +606,60 @@ jobs:
             Write-Host "$variant MSI: no ICE finding besides the suppressed ICE38, ICE60, ICE61, ICE64, ICE91"
           }
 
-      # rc.6 item 1: the full MSI's model is a permanent component of the models folder, so this
-      # manual app-only install keeps it and the app still selects it (the selftest runs on it).
-      - name: Install the app-only MSI over the full one (must replace it, keeps the model in the models folder)
+      # ---- f16 (versions below 0.2.1 only) -----------------------------------------------------
+      # A full MSI like q8_0, carrying the f16 model, so an f16 install on an rc.4-or-earlier
+      # updater finds `-f16.msi` + SHA256SUMS.txt. It must replace the full q8_0 install
+      # (same UpgradeCode, the variant is in the product name) and transcribe.
+      - name: Download and verify the f16 model
+        if: steps.f16.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python packaging/windows/ci.py fetch-models --variant f16 --out models
+
+      - name: Stage and build the f16 MSI
+        if: steps.f16.outputs.build == 'true'
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-app.msi --variant app --keeps-model q8_0 --load-only --log logs/install-app.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-app.json
-
-      # The no-model case and the "model in the models folder" case run with a models folder of
-      # their own (a throwaway LOCALAPPDATA), so the permanent model is never deleted or hidden.
-      - name: Smoke - the app-only install with no model
-        run: python packaging/windows/ci.py no-model-test --wav wcpp-out/samples/jfk.wav --report logs/selftest-no-model.json --variant app
-
-      - name: Smoke - the app-only install uses a model from the models folder
+          MSI_VERSION: ${{ steps.v.outputs.msi_version }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $model = python packaging/windows/ci.py model-file --variant q8_0
-          python packaging/windows/ci.py models-dir-test --load-only --model "models/$model" --wav wcpp-out/samples/jfk.wav --report logs/selftest-models-dir.json --variant app
+          python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant f16 --out build/stage-f16 --notices build/cfg/THIRD_PARTY_NOTICES.txt --ffmpeg ffmpeg-out
+          Remove-Item "models/$(python packaging/windows/ci.py model-file --variant f16)"
+          $msi = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
+          $icon = (Resolve-Path assets/whispernib-logo.ico).Path
+          $shim = (Resolve-Path build/shim/WhisperWriter.exe).Path
+          $app = (Resolve-Path build/stage-f16).Path
+          $modelFile = python packaging/windows/ci.py model-file --variant f16
+          wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=f16 `
+            -d "ModelFile=$modelFile" -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-f16 -o $msi
+          python packaging/windows/ci.py check-size $msi
+          Remove-Item -Recurse -Force build/stage-f16, build/wixobj-f16
 
-      - name: Install the full MSI over the app-only one (must replace it)
+      # #77, the in-app update end to end without the network, on every run (tag and manual;
+      # the test is in the `chain` suite): this build's app-only MSI, then the installed program's own install step
+      # (--update-from-file, the code the tray runs) on a NEWER app-only MSI of the same build
+      # (only build-info.json differs; version = patch + 1). ci.py update-test asserts the app
+      # ended before msiexec's InstallValidate, no file in use, status 0, the MSI started the
+      # program again, the outcome was reported, and no PowerShell (Security event 4688). It
+      # leaves nothing installed, like the Uninstall step before it.
+      - name: Build a newer app-only MSI for the update test
+        id: next
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0-again.log
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $next = python packaging/windows/ci.py next-version --version $env:VERSION
+          python packaging/windows/ci.py restage-version --stage build/stage-app --version $next --out build/stage-next
+          New-Item -ItemType Directory -Force build/update-test | Out-Null
+          $msi = "build/update-test/WhisperNib-$next-app.msi"
+          $icon = (Resolve-Path assets/whispernib-logo.ico).Path
+          $shim = (Resolve-Path build/shim/WhisperWriter.exe).Path
+          $app = (Resolve-Path build/stage-next).Path
+          wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$next -d Variant=app `
+            -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-next -o $msi
+          Remove-Item -Recurse -Force build/stage-next, build/wixobj-next
+          "version=$next" >> $env:GITHUB_OUTPUT
+          "msi=$msi" >> $env:GITHUB_OUTPUT
 
       # ---- portable zips (#2) -------------------------------------------------------------------
       # The staged packages the MSIs install, as zips for a machine where nothing can be
@@ -607,45 +701,193 @@ jobs:
           $zip = python packaging/windows/ci.py portable-name --version $env:VERSION --with-model
           python packaging/windows/ci.py smoke-portable --load-only --with-model --zip "out/$zip" --version $env:VERSION --wav wcpp-out/samples/jfk.wav --report logs/selftest-portable-q8_0.json
 
-      # ---- f16 (versions below 0.2.1 only) -----------------------------------------------------
-      # A full MSI like q8_0, carrying the f16 model, so an f16 install on an rc.4-or-earlier
-      # updater finds `-f16.msi` + SHA256SUMS.txt. It must replace the full q8_0 install
-      # (same UpgradeCode, the variant is in the product name) and transcribe.
-      - name: Download and verify the f16 model
-        if: steps.f16.outputs.build == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python packaging/windows/ci.py fetch-models --variant f16 --out models
-
-      - name: Stage and build the f16 MSI
-        if: steps.f16.outputs.build == 'true'
-        env:
-          VERSION: ${{ steps.v.outputs.version }}
-          MSI_VERSION: ${{ steps.v.outputs.msi_version }}
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant f16 --out build/stage-f16 --notices build/cfg/THIRD_PARTY_NOTICES.txt --ffmpeg ffmpeg-out
-          Remove-Item "models/$(python packaging/windows/ci.py model-file --variant f16)"
-          $msi = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
-          $icon = (Resolve-Path assets/whispernib-logo.ico).Path
-          $shim = (Resolve-Path build/shim/WhisperWriter.exe).Path
-          $app = (Resolve-Path build/stage-f16).Path
-          $modelFile = python packaging/windows/ci.py model-file --variant f16
-          wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=f16 `
-            -d "ModelFile=$modelFile" -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-f16 -o $msi
-          python packaging/windows/ci.py check-size $msi
-          Remove-Item -Recurse -Force build/stage-f16, build/wixobj-f16
-
-      - name: Install the f16 MSI over the full one (must replace it) and run it
-        if: steps.f16.outputs.build == 'true'
-        env:
-          VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-f16.msi --variant f16 --load-only --log logs/install-f16.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-f16.json --sums models/SHA256SUMS.txt
-
-      - name: Uninstall
+      # The files the other jobs get, with their SHA-256: the install tests and the release check
+      # them (ci.py handoff-check), so what is published is what was tested (#240). Nothing may
+      # change these files after this step.
+      - name: Digests of the files under test
+        id: handoff
         env:
           VERSION: ${{ steps.v.outputs.version }}
           F16: ${{ steps.f16.outputs.build }}
+          NEXT_MSI: ${{ steps.next.outputs.msi }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $msis = @("out/WhisperNib-$env:VERSION-app.msi", $env:NEXT_MSI, "out/WhisperNib-$env:VERSION-q8_0.msi", 'wcpp-out/samples/jfk.wav')
+          if ($env:F16 -eq 'true') { $msis += "out/WhisperWriter-zhTW-$env:VERSION-f16.msi" }
+          $installers = @(python packaging/windows/ci.py handoff-list @msis)
+          $zips = @(python packaging/windows/ci.py handoff-list "out/$(python packaging/windows/ci.py portable-name --version $env:VERSION)" "out/$(python packaging/windows/ci.py portable-name --version $env:VERSION --with-model)")
+          $all = ($installers + $zips) -join "`n"
+          $id = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($all))).ToLowerInvariant()
+          @('installers<<END') + $installers + 'END' + 'zips<<END' + $zips + 'END' + "id=$id" >> $env:GITHUB_OUTPUT
+          Write-Host $all
+
+      # A manual (non-release) run keeps its app MSI for a few days, so a branch can be tried on
+      # a real Windows machine without publishing a release (#69), and the newer one of the update
+      # test beside it, so an update can be tried too (#139). The install tests read the same
+      # artifact.
+      - name: Upload the app-only MSIs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-app-msi-${{ github.run_number }}
+          path: |
+            out/*-app.msi
+            build/update-test/*.msi
+          compression-level: 0
+          overwrite: true
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Upload the full MSIs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-full-msi-${{ github.run_number }}
+          path: |
+            out/*-q8_0.msi
+            out/*-f16.msi
+            wcpp-out/samples/jfk.wav
+          compression-level: 0
+          overwrite: true
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Upload the portable zips
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-portable-zips-${{ github.run_number }}
+          path: out/*-portable.zip
+          compression-level: 0
+          overwrite: true
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Upload logs and reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-msi-logs-${{ github.run_number }}
+          overwrite: true
+          path: |
+            logs/
+            build/cfg/default-config.yaml
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The install tests (#240), one fresh runner per suite, in parallel. Each takes the build job's
+  # files as artifacts and checks them against the digests that job wrote; nothing is rebuilt.
+  # A suite's steps are ordered (each starts from what the one before left installed); separate
+  # suites share nothing. Every test step has an id and `if: matrix.suite == ...`; the last step
+  # requires all of the suite's ids to have run and succeeded, and `install-gate` requires all
+  # four suites' reports, so a step or a suite that was skipped or removed turns the run red.
+  install-tests:
+    name: install test (${{ matrix.suite }})
+    needs: msi
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [chain, desktop-shortcut, first-install, previous-upgrade]
+    outputs:
+      chain: ${{ steps.passed.outputs.chain }}
+      desktop-shortcut: ${{ steps.passed.outputs.desktop-shortcut }}
+      first-install: ${{ steps.passed.outputs.first-install }}
+      previous-upgrade: ${{ steps.passed.outputs.previous-upgrade }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Python dependencies (hash-locked)
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install --require-hashes --no-deps -r packaging/windows/requirements.txt
+          python -m pip check
+
+      - name: Download the app-only MSIs under test
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-app-msi-${{ github.run_number }}
+          path: .
+
+      - name: Download the full MSIs under test
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-full-msi-${{ github.run_number }}
+          path: .
+
+      - name: Check the files are the ones the build job made
+        env:
+          HANDOFF: ${{ needs.msi.outputs.installers }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python packaging/windows/ci.py handoff-check
+          New-Item -ItemType Directory -Force logs, build | Out-Null
+
+      # the chain's model cases need the released model and its sums, verified as in the build
+      - name: The released models and their sums, for the chain
+        id: models
+        if: matrix.suite == 'chain'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python packaging/windows/ci.py fetch-models --out models
+
+      - name: Install the q8_0 MSI and run it
+        id: install_q8
+        if: matrix.suite == 'chain'
+        env:
+          VERSION: ${{ needs.msi.outputs.version }}
+        run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-q8_0.json --fresh --sums models/SHA256SUMS.txt
+
+      # rc.6 item 1: the full MSI's model is a permanent component of the models folder, so this
+      # manual app-only install keeps it and the app still selects it (the selftest runs on it).
+      - name: Install the app-only MSI over the full one (must replace it, keeps the model in the models folder)
+        id: app_over_full
+        if: matrix.suite == 'chain'
+        env:
+          VERSION: ${{ needs.msi.outputs.version }}
+        run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-app.msi --variant app --keeps-model q8_0 --load-only --log logs/install-app.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-app.json
+
+      # The no-model case and the "model in the models folder" case run with a models folder of
+      # their own (a throwaway LOCALAPPDATA), so the permanent model is never deleted or hidden.
+      - name: Smoke - the app-only install with no model
+        id: no_model
+        if: matrix.suite == 'chain'
+        run: python packaging/windows/ci.py no-model-test --wav wcpp-out/samples/jfk.wav --report logs/selftest-no-model.json --variant app
+
+      - name: Smoke - the app-only install uses a model from the models folder
+        id: models_dir
+        if: matrix.suite == 'chain'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $model = python packaging/windows/ci.py model-file --variant q8_0
+          python packaging/windows/ci.py models-dir-test --load-only --model "models/$model" --wav wcpp-out/samples/jfk.wav --report logs/selftest-models-dir.json --variant app
+
+      - name: Install the full MSI over the app-only one (must replace it)
+        id: full_over_app
+        if: matrix.suite == 'chain'
+        env:
+          VERSION: ${{ needs.msi.outputs.version }}
+        run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0-again.log
+
+      - name: Install the f16 MSI over the full one (must replace it) and run it
+        id: install_f16
+        if: matrix.suite == 'chain' && needs.msi.outputs.f16 == 'true'
+        env:
+          VERSION: ${{ needs.msi.outputs.version }}
+        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-f16.msi --variant f16 --load-only --log logs/install-f16.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-f16.json --sums models/SHA256SUMS.txt
+
+      - name: Uninstall
+        id: uninstall
+        if: matrix.suite == 'chain'
+        env:
+          VERSION: ${{ needs.msi.outputs.version }}
+          F16: ${{ needs.msi.outputs.f16 }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           # the f16 install is the one on the machine when it was built, else the full q8_0 one
@@ -655,37 +897,13 @@ jobs:
           # the model of a full install is a permanent component: uninstalling leaves it (README)
           python packaging/windows/ci.py uninstall-test --msi $msi --keeps-model $variant --log logs/uninstall.log
 
-      # #77, the in-app update end to end without the network, on every run (tag and manual):
-      # this build's app-only MSI, then the installed program's own install step
-      # (--update-from-file, the code the tray runs) on a NEWER app-only MSI of the same build
-      # (only build-info.json differs; version = patch + 1). ci.py update-test asserts the app
-      # ended before msiexec's InstallValidate, no file in use, status 0, the MSI started the
-      # program again, the outcome was reported, and no PowerShell (Security event 4688). It
-      # leaves nothing installed, like the Uninstall step before it.
-      - name: Build a newer app-only MSI for the update test
-        id: next
-        env:
-          VERSION: ${{ steps.v.outputs.version }}
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $next = python packaging/windows/ci.py next-version --version $env:VERSION
-          python packaging/windows/ci.py restage-version --stage build/stage-app --version $next --out build/stage-next
-          New-Item -ItemType Directory -Force build/update-test | Out-Null
-          $msi = "build/update-test/WhisperNib-$next-app.msi"
-          $icon = (Resolve-Path assets/whispernib-logo.ico).Path
-          $shim = (Resolve-Path build/shim/WhisperWriter.exe).Path
-          $app = (Resolve-Path build/stage-next).Path
-          wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$next -d Variant=app `
-            -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-next -o $msi
-          Remove-Item -Recurse -Force build/stage-next, build/wixobj-next
-          "version=$next" >> $env:GITHUB_OUTPUT
-          "msi=$msi" >> $env:GITHUB_OUTPUT
-
       - name: In-app update from a local MSI (msiexec, relaunch, outcome, no PowerShell)
+        id: update
+        if: matrix.suite == 'chain'
         env:
-          VERSION: ${{ steps.v.outputs.version }}
-          NEXT_VERSION: ${{ steps.next.outputs.version }}
-          NEXT_MSI: ${{ steps.next.outputs.msi }}
+          VERSION: ${{ needs.msi.outputs.version }}
+          NEXT_VERSION: ${{ needs.msi.outputs.next_version }}
+          NEXT_MSI: ${{ needs.msi.outputs.next_msi }}
         run: python packaging/windows/ci.py update-test --old-msi out/WhisperNib-$env:VERSION-app.msi --new-msi $env:NEXT_MSI --new-version $env:NEXT_VERSION --log-dir logs
 
       # #139: the desktop shortcut. First without pages (/qn and /passive: the property, updates, a
@@ -695,16 +913,20 @@ jobs:
       # Installer's own window for /passive. Every window is screenshotted into
       # logs/first-install, part of the log artifact. Both leave nothing installed.
       - name: Desktop shortcut (silent installs, updates, uninstall, redirected desktop)
+        id: desktop
+        if: matrix.suite == 'desktop-shortcut'
         env:
-          VERSION: ${{ steps.v.outputs.version }}
-          NEXT_MSI: ${{ steps.next.outputs.msi }}
+          VERSION: ${{ needs.msi.outputs.version }}
+          NEXT_MSI: ${{ needs.msi.outputs.next_msi }}
         run: python packaging/windows/first_install_ci.py desktop-shortcut-test --app-msi out/WhisperNib-$env:VERSION-app.msi --full-msi out/WhisperNib-$env:VERSION-q8_0.msi --next-msi $env:NEXT_MSI --log-dir logs
 
       - name: The first install's pages (and none for an update)
+        id: pages
+        if: matrix.suite == 'first-install'
         env:
-          VERSION: ${{ steps.v.outputs.version }}
-          NEXT_VERSION: ${{ steps.next.outputs.version }}
-          NEXT_MSI: ${{ steps.next.outputs.msi }}
+          VERSION: ${{ needs.msi.outputs.version }}
+          NEXT_VERSION: ${{ needs.msi.outputs.next_version }}
+          NEXT_MSI: ${{ needs.msi.outputs.next_msi }}
         run: python packaging/windows/first_install_ci.py first-install-test --app-msi out/WhisperNib-$env:VERSION-app.msi --full-msi out/WhisperNib-$env:VERSION-q8_0.msi --next-msi $env:NEXT_MSI --version $env:VERSION --next-version $env:NEXT_VERSION --shots logs/first-install
 
       # #6, what only Windows Installer can show: the PREVIOUS PUBLIC release of this repository
@@ -723,23 +945,136 @@ jobs:
       # build (workflow_dispatch) therefore needs a version above the newest release, e.g. the
       # next patch version with -rc.1.
       - name: Upgrade from the previous public release (app-only and full MSI)
+        id: upgrade
+        if: matrix.suite == 'previous-upgrade'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.v.outputs.version }}
+          VERSION: ${{ needs.msi.outputs.version }}
         run: python packaging/windows/ci.py previous-upgrade-test --load-only --version $env:VERSION --app-msi out/WhisperNib-$env:VERSION-app.msi --full-msi out/WhisperNib-$env:VERSION-q8_0.msi --wav wcpp-out/samples/jfk.wav
+
+      - name: Report that every test of this suite ran and passed
+        id: passed
+        env:
+          SUITE: ${{ matrix.suite }}
+          STEPS: ${{ toJSON(steps) }}
+          HANDOFF_ID: ${{ needs.msi.outputs.handoff_id }}
+          F16: ${{ needs.msi.outputs.f16 }}
+        run: |
+          $want = @{
+            'chain' = 'models', 'install_q8', 'app_over_full', 'no_model', 'models_dir', 'full_over_app', 'uninstall', 'update'
+            'desktop-shortcut' = @('desktop')
+            'first-install' = @('pages')
+            'previous-upgrade' = @('upgrade')
+          }[$env:SUITE]
+          if (-not $want) { throw "unknown suite '$env:SUITE'" }
+          if ($env:SUITE -eq 'chain' -and $env:F16 -eq 'true') { $want += 'install_f16' }
+          $steps = $env:STEPS | ConvertFrom-Json
+          foreach ($id in $want) {
+            $outcome = $steps.$id.outcome
+            if ($outcome -ne 'success') { throw "$env:SUITE step '$id': outcome '$outcome', not success" }
+            Write-Host "ok: $id"
+          }
+          "$env:SUITE=$env:HANDOFF_ID" >> $env:GITHUB_OUTPUT
+
+      - name: Upload logs and reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-msi-logs-${{ github.run_number }}-${{ matrix.suite }}
+          path: logs/
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Green only when the build passed, no suite failed or was cancelled or skipped, and each of the
+  # four suites reported for THESE files. always(): a skipped gate would read as a pass.
+  install-gate:
+    needs: [msi, install-tests]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every install test ran and passed
+        shell: bash
+        env:
+          BUILD: ${{ needs.msi.result }}
+          TESTS: ${{ needs.install-tests.result }}
+          HANDOFF_ID: ${{ needs.msi.outputs.handoff_id }}
+          CHAIN: ${{ needs.install-tests.outputs.chain }}
+          DESKTOP_SHORTCUT: ${{ needs.install-tests.outputs.desktop-shortcut }}
+          FIRST_INSTALL: ${{ needs.install-tests.outputs.first-install }}
+          PREVIOUS_UPGRADE: ${{ needs.install-tests.outputs.previous-upgrade }}
+        run: |
+          set -u
+          bad=0
+          [ "$BUILD" = success ] || { echo "::error::build job: $BUILD"; bad=1; }
+          [ "$TESTS" = success ] || { echo "::error::install tests: $TESTS"; bad=1; }
+          [ -n "$HANDOFF_ID" ] || { echo "::error::the build job passed no digests"; bad=1; }
+          for suite in CHAIN DESKTOP_SHORTCUT FIRST_INSTALL PREVIOUS_UPGRADE; do
+            if [ -n "$HANDOFF_ID" ] && [ "${!suite}" = "$HANDOFF_ID" ]; then
+              echo "ok: $suite"
+            else
+              echo "::error::no passing report from suite $suite"; bad=1
+            fi
+          done
+          exit "$bad"
+
+  # One publishing job, after every test (install-gate): it downloads the files the tests ran on,
+  # checks them against the build job's digests, and publishes them. The only job here that may
+  # write to the repository besides the mirror.
+  release:
+    needs: [msi, install-gate]
+    if: needs.msi.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the app-only MSIs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-app-msi-${{ github.run_number }}
+          path: .
+
+      - name: Download the full MSIs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-full-msi-${{ github.run_number }}
+          path: .
+
+      - name: Download the portable zips
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-portable-zips-${{ github.run_number }}
+          path: out
+
+      - name: Check the files are the ones that were tested
+        env:
+          HANDOFF: |
+            ${{ needs.msi.outputs.installers }}
+            ${{ needs.msi.outputs.zips }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python packaging/windows/ci.py handoff-check
+          New-Item -ItemType Directory -Force build | Out-Null
 
       # One publishing step, after every test: the release, every MSI (app-only, full q8_0 and,
       # below 0.2.1, full f16), the two portable zips (#2), the source zip, then SHA256SUMS.txt over ALL of them LAST (the
       # updaters need their MSI and the sums; a release without the sums is never offered),
       # then the notes.
       - name: Publish the MSIs, source zip, checksums and notes
-        if: steps.v.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          F16: ${{ steps.f16.outputs.build }}
-          VERSION: ${{ steps.v.outputs.version }}
+          F16: ${{ needs.msi.outputs.f16 }}
+          VERSION: ${{ needs.msi.outputs.version }}
           TAG: ${{ github.ref_name }}
-          COMMIT: ${{ steps.v.outputs.commit }}
+          COMMIT: ${{ needs.msi.outputs.commit }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $q8 = "out/WhisperNib-$env:VERSION-q8_0.msi"
@@ -765,36 +1100,12 @@ jobs:
             gh release create $env:TAG -R $env:GITHUB_REPOSITORY --prerelease --verify-tag --title "WhisperNib $env:VERSION" --notes-file build/notes.md
           }
           gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber @msis @zips
-          git archive --format=zip --prefix="whisper-nib-$env:VERSION/" -o $src $env:COMMIT
+          # CRLF text as the releases made on a Windows runner had (.gitattributes eol=lf files stay LF)
+          git -c core.autocrlf=true archive --format=zip --prefix="whisper-nib-$env:VERSION/" -o $src $env:COMMIT
           python packaging/windows/ci.py sums out/SHA256SUMS.txt @assets
           gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber $src out/SHA256SUMS.txt
           gh release edit $env:TAG -R $env:GITHUB_REPOSITORY --notes-file build/notes.md
           gh release view $env:TAG -R $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | [.name, .size] | @tsv'
-
-      # A manual (non-release) run keeps its app MSI for a few days, so a branch can be tried on
-      # a real Windows machine without publishing a release (#69), and the newer one of the update
-      # test beside it, so an update can be tried too (#139).
-      - name: Upload the app MSI of a manual run
-        if: steps.v.outputs.release != 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-app-msi-${{ github.run_number }}
-          path: |
-            out/WhisperNib-${{ steps.v.outputs.version }}-app.msi
-            build/update-test/*.msi
-          retention-days: 3
-          if-no-files-found: error
-
-      - name: Upload logs and reports
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-msi-logs-${{ github.run_number }}
-          path: |
-            logs/
-            build/cfg/default-config.yaml
-          retention-days: 7
-          if-no-files-found: ignore
 
   # The win-v mirror (#32), until 0.4.0 (packaging/windows/ci.py WIN_MIRROR_ENDS_AT): see the header.
   # After a v release is published, copy to a win-vX.Y.Z release, on the same commit, exactly what
@@ -804,7 +1115,7 @@ jobs:
   # comes from `gh release create --target`, never from a git push, and an existing win-v tag on
   # another commit stops the job instead of being moved. A rerun updates the mirror in place.
   win-v-mirror:
-    needs: msi
+    needs: release
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -886,10 +1197,10 @@ jobs:
   # (it is false when a needed job is skipped) but refuses a failed or cancelled job. Closing is
   # a no-op for a closed or missing milestone, so the other release workflows may do it too.
   milestone-close:
-    needs: [milestone-gate, ffmpeg, msi, win-v-mirror]
+    needs: [milestone-gate, ffmpeg, msi, install-tests, install-gate, release, win-v-mirror]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag'
-      && needs.msi.result == 'success'
+      && needs.release.result == 'success'
       && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

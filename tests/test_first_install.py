@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 import ci  # noqa: E402
 import first_install_ci as fi  # noqa: E402
+import windows_workflow  # noqa: E402
 import msi_ui  # noqa: E402
 
 WIX = '{http://wixtoolset.org/schemas/v4/wxs}'
@@ -386,7 +387,7 @@ class Pages(unittest.TestCase):
 class Workflow(unittest.TestCase):
     def setUp(self):
         import yaml
-        self.steps = yaml.safe_load(read('.github', 'workflows', 'windows-msi.yml'))['jobs']['msi']['steps']
+        self.steps = windows_workflow.steps(yaml.safe_load(read('.github', 'workflows', 'windows-msi.yml')))
         self.names = [s.get('name') for s in self.steps]
 
     def run_of(self, name):
@@ -405,14 +406,13 @@ class Workflow(unittest.TestCase):
         self.assertIn('-wx', run)
         self.assertEqual(re.findall(r'-sice (\w+)', run), ['ICE38', 'ICE60', 'ICE61', 'ICE64', 'ICE91'])
 
-    def test_the_tests_run_after_the_in_app_update_and_before_the_release(self):
-        order = [self.names.index(n) for n in (
-            'In-app update from a local MSI (msiexec, relaunch, outcome, no PowerShell)',
-            'Desktop shortcut (silent installs, updates, uninstall, redirected desktop)',
-            "The first install's pages (and none for an update)",
-            'Upgrade from the previous public release (app-only and full MSI)',
-            'Publish the MSIs, source zip, checksums and notes')]
-        self.assertEqual(order, sorted(order))
+    def test_the_tests_have_their_own_suites_and_run_before_the_release(self):
+        for name, suite in (('Desktop shortcut (silent installs, updates, uninstall, redirected desktop)',
+                             'desktop-shortcut'),
+                            ("The first install's pages (and none for an update)", 'first-install')):
+            self.assertEqual(self.steps[self.names.index(name)]['if'], f"matrix.suite == '{suite}'")
+            self.assertLess(self.names.index(name),
+                            self.names.index('Publish the MSIs, source zip, checksums and notes'))
         self.assertIn('--shots logs/first-install', self.run_of("The first install's pages (and none for an update)"))
 
 
