@@ -132,6 +132,8 @@ paths:
           headers:
             Server-Timing:
               $ref: "#/components/headers/ServerTiming"
+            X-WhisperNib-Sign-In-By:
+              $ref: "#/components/headers/SignInBy"
           content:
             application/json:
               schema:
@@ -206,6 +208,16 @@ components:
       schema:
         type: string
         example: "queue;dur=12.3, decode;dur=1840.7"
+    SignInBy:
+      description: |
+        Present only when the server checks regularly that the owner of the API key may still use
+        it and needs a new sign-in for that: the key stops working at this time unless its owner
+        signs in at the account service (`accounts.url` of `/health`) before it. A client shows it
+        to the person; one that does not know it loses nothing.
+      schema:
+        type: string
+        format: date-time
+        example: "2027-01-18T12:00:00Z"
     RetryAfter:
       description: Seconds to wait before sending the request again.
       schema:

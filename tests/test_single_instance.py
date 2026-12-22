@@ -1585,9 +1585,11 @@ class ProcessSpec(unittest.TestCase):
     # instant, and the two claims of a pair must start within RACE_SKEW_S of each other.
     # Measured on this machine under load from sibling test suites: max 38.9 ms, median 4.9 ms
     # over 40 pairs; unloaded, max 7.3 ms, median 0.3 ms. A batch that misses either bound is
-    # run again (up to RACE_RETRIES times); a wrong outcome is never retried.
+    # run again (up to RACE_RETRIES times), each time with twice the lead before the start: on an
+    # overloaded host the helpers were not ready after 1.5 s. A wrong outcome is never retried.
     RACE_SKEW_S = 0.050
-    RACE_RETRIES = 3
+    RACE_RETRIES = 4
+    RACE_LEAD_S = 1.5       # for the helpers to import PySide6
 
     def spawn_racer(self, start_at, env):
         """A launch of a raced pair. Its primary serves until the test closes its stdin (#160):
@@ -1605,8 +1607,8 @@ class ProcessSpec(unittest.TestCase):
             p.wait(30)
         return lines
 
-    def run_race_batch(self, first, batch):
-        start_at = time.time() + 1.5          # after both have imported PySide6
+    def run_race_batch(self, first, batch, lead):
+        start_at = time.time() + lead
         running = []
         for i in range(first, first + batch):
             env = self.env(f'race{i}-{start_at:.3f}')
@@ -1626,7 +1628,7 @@ class ProcessSpec(unittest.TestCase):
         all_skews, reruns = [], 0
         for first in range(0, pairs, batch):
             for attempt in range(self.RACE_RETRIES + 1):
-                skews, late = self.run_race_batch(first, batch)
+                skews, late = self.run_race_batch(first, batch, self.RACE_LEAD_S * 2 ** attempt)
                 if late == 0 and max(skews) <= self.RACE_SKEW_S:
                     all_skews += skews
                     break

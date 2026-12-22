@@ -56,13 +56,16 @@ from gateway import keys
 KeyConfigError = keys.KeyConfigError
 
 ACTIONS = ('sign_in', 'key_issued', 'key_revoked', 'key_expired', 'limit_changed',
-           'admin_action', 'app_code_issued', 'app_code_reused')    # the last two: #48
+           'admin_action', 'app_code_issued', 'app_code_reused',    # the last two: #48
+           # the re-check of an owner's access (#29): the owner lost it (their keys are revoked,
+           # one key_revoked row each, and their sessions ended), is suspended, works again
+           'access_ended', 'access_suspended', 'access_resumed')
 # `result` is on the list beyond the plan's seven: Task 15 records a refused sign-in as
 # detail.result=denied. `via` (how a key was issued or revoked: 'app'), `device` (the app's
 # device name), `port` (the app's loopback port) and `key_id` (the key a replayed code had made)
-# were added for the app sign-in (#48).
+# were added for the app sign-in (#48). `reason` is a fixed word of the re-check (#29).
 DETAIL_KEYS = frozenset({'name', 'prefix', 'expires', 'allowed_models', 'limit', 'old', 'new',
-                         'result', 'via', 'device', 'port', 'key_id'})
+                         'result', 'via', 'device', 'port', 'key_id', 'reason'})
 MAX_TEXT = 200          # longest string a detail value, actor or target may be
 MAX_ITEMS = 64          # longest list a detail value may be
 _KEY_LIKE = re.compile(r'wn_[A-Za-z0-9_-]{43}')
