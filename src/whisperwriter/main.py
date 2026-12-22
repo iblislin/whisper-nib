@@ -105,7 +105,8 @@ from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TargetW
 from whisperwriter.key_listener import KeyListener  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
-from whisperwriter.transcription import create_local_model, opencc_uses_package, warm_opencc  # noqa: E402
+from whisperwriter.transcription import (create_local_model, finish_recordings,  # noqa: E402
+                                         opencc_uses_package, warm_opencc)
 from whisperwriter.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL,  # noqa: E402, F401
                   TRAY_STATES, Tray, message_tooltip, tray_tooltip)
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
@@ -137,6 +138,8 @@ RECORD_REPEAT_S = 0.7
 # finish first), so that its transcript is written as interrupted; after this the exit goes on
 # and the store reads such a transcript as interrupted at the next start anyway.
 TRANSCRIPT_STOP_WAIT_S = 10.0
+# #247: how long it waits for recordings that are still being written (normally a few ms)
+RECORDINGS_EXIT_WAIT_S = 5.0
 # #48 A6: how often a long-running app looks again at the app key's expiry (the reminder itself is
 # once a local day, key_health.remind_expiry)
 KEY_REMINDER_CHECK_MS = 6 * 60 * 60 * 1000
@@ -2139,6 +2142,8 @@ class WhisperWriterApp(QObject):
         transcripts = getattr(self, 'transcripts_store', None)
         if transcripts is not None:
             _run_logged('the transcript store', transcripts.flush)
+        # #247: a recording still being written; an update ends the process without joining threads
+        _run_logged('the recordings', lambda: finish_recordings(RECORDINGS_EXIT_WAIT_S))
         ipc = getattr(self, 'ipc_server', None)
         if ipc:
             ipc.close()

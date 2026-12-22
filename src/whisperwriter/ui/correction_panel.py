@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
 
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths
+from whisperwriter import audio_clip
 from whisperwriter import record_delete, training_exclusion
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -220,7 +221,7 @@ def read_recent(limit=None):
         for raw in _lines_backwards(path):
             # Rows written on Windows before the writer forced '\n' end in '\r\n'.
             parts = raw.decode('utf-8', errors='replace').rstrip('\r').split('\t', 2)
-            if len(parts) < 3 or not parts[0].endswith('.wav') or not parts[2].strip():
+            if len(parts) < 3 or not audio_clip.is_clip_name(parts[0]) or not parts[2].strip():
                 continue
             entries.append((parts[0], parts[2]))
             if len(entries) >= limit:
@@ -261,7 +262,8 @@ def read_sessions(wavs):
             if len(parts) < 3:
                 continue
             wav, session_id, number = parts[0], parts[1], parts[2]
-            if not wav.endswith('.wav') or not session_id or not number.isdigit() or int(number) < 1:
+            if not audio_clip.is_clip_name(wav) or not session_id or not number.isdigit() \
+                    or int(number) < 1:
                 continue
             if wav in wanted and wav not in found:
                 found[wav] = SessionInfo(session_id, int(number), parts[3] if len(parts) > 3 else '')
@@ -890,8 +892,9 @@ class CorrectionSource(QObject):
         return text
 
     def load_audio(self, key, done):
-        """Hand the row's audio to `done(key, data, message)`: `data` is a WAV path (str), raw
-        16 kHz mono 16-bit PCM (bytes), or None with `message` saying why there is none. May call
+        """Hand the row's audio to `done(key, data, message)`: `data` is the path of a WAV or FLAC
+        (str), sound at its own rate and channels (audio_clip.Original), raw 16 kHz mono 16-bit PCM
+        (bytes), or None with `message` saying why there is none. May call
         back later; doing the work off the GUI thread is the source's job. The panel ignores a
         callback for a row it no longer shows."""
         raise NotImplementedError
@@ -1454,7 +1457,7 @@ class CorrectionPanel(QWidget):
             lambda key, data, message: self._audio_ready(token, key, data, message))
 
     def _audio_ready(self, token, key, data, message):
-        """A source's answer for `key`: a WAV path, raw 16 kHz PCM bytes, or None + message."""
+        """A source's answer for `key`, as load_audio describes it."""
         if token != self._audio_token or key != self._shown_wav:
             return
         if data is None:
@@ -1462,7 +1465,9 @@ class CorrectionPanel(QWidget):
         elif isinstance(data, str):
             message = '' if self.player.setSource(data) else tr(UNREADABLE_AUDIO)
         else:
-            self.player.setPcm(bytes(data), PCM_RATE, 1, label=key)
+            samples, rate = data if isinstance(data, audio_clip.Original) else (None, PCM_RATE)
+            self.player.setPcm(bytes(data) if samples is None else samples.tobytes(), rate,
+                               1 if samples is None else samples.shape[1], label=key)
             message = message or ''
         self.timeline.setPeaks(waveform_peaks(self.player.samples()))
         self.timeline.setMessage(message)
