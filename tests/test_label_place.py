@@ -194,6 +194,35 @@ class ThePlaceOnAScreen(unittest.TestCase):
         self.assertEqual(label_place.place_at(self.AREA, 9, QPoint(-5000, -5000), size), (0., 0.))
         self.assertEqual(label_place.place_at(self.AREA, 9, QPoint(5000, 5000), size), (1., 1.))
 
+    def test_steps_of_one_pixel_cross_the_whole_range(self):
+        # one share too coarse for its pixel, and an arrow key would stop there for good
+        for area in (QRect(-331, 0, 340, 110), QRect(0, 0, 1920, 1032)):
+            for size in (QSize(17, 9), QSize(251, 40), QSize(311, 91)):
+                room = area.width() - 18 - size.width()
+                for step, start in ((1, 0.), (-1, 1.)):
+                    place = label_place.Place(start, .31)
+                    corner = label_place.spot(area, 9, place, size)
+                    for _ in range(room):
+                        place = label_place.stepped(area, 9, place, size, step, 0)
+                        corner += QPoint(step, 0)
+                        self.assertEqual(label_place.spot(area, 9, place, size), corner, (size, step))
+                        self.assertEqual(place.y, .31)
+                    self.assertEqual(place.x, 1. - start, (size, step))
+                    self.assertEqual(label_place.stepped(area, 9, place, size, step, 0), place)
+
+    def test_near_a_fixed_share_it_goes_there(self):
+        size = QSize(200, 40)
+        for x in (0., .5, 1.):
+            corner = label_place.spot(self.AREA, 9, label_place.Place(x, .2), size)
+            for off in (-8, 8):
+                place = label_place.place_near(self.AREA, 9, corner + QPoint(off, 0), size, 8)
+                self.assertEqual(place.x, x, off)
+                self.assertEqual(label_place.spot(self.AREA, 9, place, size), corner, off)
+            off = -9 if x else 9
+            place = label_place.place_near(self.AREA, 9, corner + QPoint(off, 0), size, 8)
+            self.assertEqual(label_place.spot(self.AREA, 9, place, size), corner + QPoint(off, 0))
+        self.assertEqual(label_place.place_near(self.AREA, 9, QPoint(-5000, 5000), size, 0), (0., 1.))
+
     def test_the_box_is_above_only_below_the_middle(self):
         for y, above in ((0., False), (.5, False), (.50001, True), (1., True)):
             self.assertEqual(label_place.box_above(label_place.Place(.5, y)), above, y)

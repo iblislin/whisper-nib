@@ -490,7 +490,7 @@ class RecIndicator(QWidget):
         self._transcript_typing_source = transcript_typing_source or self._configured_transcript_typing
         self._box_width_source = box_width_source or self._configured_box_width
         self._rec_width = 0                          # REC's width on its screen: the box's least (#254)
-        self._box = TranscriptBox(self.masked, self.background_opacity)
+        self._box = self._make_box()
         # The box goes with the label. Through Python, not `connect(self._box.deleteLater)`: see
         # _delete_later. Weakly, or the connection would keep the box, and so the label, for good.
         box = weakref.ref(self._box)
@@ -513,6 +513,10 @@ class RecIndicator(QWidget):
         # first one already has it (#89: the first take after an update was drawn in the system font).
         self._apply_font()
         self._box.setFont(transcript_font(self._transcript_font_source()))
+
+    def _make_box(self):
+        """The transcript box beside this label (a sample of the label has its own kind, #254)."""
+        return TranscriptBox(self.masked, self.background_opacity)
 
     def _looping(self, start, end, ms):
         """An endless animation from start to end in ms that repaints the badge's icon."""
@@ -1627,7 +1631,10 @@ class RecIndicator(QWidget):
     def _place(self, width):
         """Put the label, `width` wide, at its place. The place is a share of the free room, so
         while the width morphs the label grows to both sides by those shares (at the left or right
-        edge that edge stays still, at the centre the centre) and is inside in every frame."""
+        edge that edge stays still, at the centre the centre) and is inside in every frame.
+        A label never shown has no screen and no place yet."""
+        if self._screen_rect is None:
+            return
         if self._style.round:
             self._place_round()
             return

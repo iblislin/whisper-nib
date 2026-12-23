@@ -17,6 +17,7 @@ from PySide6.QtCore import QPoint
 
 CUSTOM = 'custom'       # the value of misc.status_position whose place is misc.status_place
 SHARE_DECIMALS = 5      # of a share found from a pixel
+MIN_PERCENT = 20        # the least of misc.transcript_box_width; the most is 100
 
 
 class Place(NamedTuple):
@@ -78,6 +79,26 @@ def place_at(area, margin, top_left, size):
                  share_at(area.top() + margin, area.height() - 2 * margin, top_left.y(), size.height()))
 
 
+def place_near(area, margin, top_left, size, snap):
+    """place_at(), except that on each axis alone a corner within `snap` px of where the shares 0, .5
+    or 1 put it goes there."""
+    def share(first, length, at, size):
+        at = min(max(at, along(first, length, 0., size)), along(first, length, 1., size))
+        far, exact = min((abs(along(first, length, s, size) - at), s) for s in _EXACT)
+        return exact if far <= snap else share_at(first, length, at, size)
+    return Place(share(area.left() + margin, area.width() - 2 * margin, top_left.x(), size.width()),
+                 share(area.top() + margin, area.height() - 2 * margin, top_left.y(), size.height()))
+
+
+def stepped(area, margin, place, size, right, down):
+    """`place` moved by whole pixels, limited to the range. An axis that does not move keeps its share
+    as it is."""
+    def share(first, length, old, size, step):
+        return share_at(first, length, along(first, length, old, size) + step, size) if step else old
+    return Place(share(area.left() + margin, area.width() - 2 * margin, place.x, size.width(), right),
+                 share(area.top() + margin, area.height() - 2 * margin, place.y, size.height(), down))
+
+
 def box_above(place):
     """Whether the preview box stands above the label (in the lower half), else below."""
     return place.y > .5
@@ -118,3 +139,28 @@ def box_limit(width, percent, margin):
     """How wide the preview box may get, in px: `percent` of `width` (the screen's available area)
     less the margin on both sides."""
     return max(1, round(width * percent / 100) - 2 * margin)
+
+
+def widest_box(width, percent, margin, least=0):
+    """That limit, but never under `least` (REC's width), as far as the whole screen allows."""
+    return max(box_limit(width, percent, margin), min(least, box_limit(width, 100, margin)))
+
+
+def box_left(area, margin, label, width):
+    """The left edge of a preview box `width` px wide beside `label` (QRect): centred on it (#93; the
+    floor division puts a box of REC's width exactly on REC's left edge for odd and even widths
+    alike), then moved by the edges of the screen."""
+    centred = label.left() + (label.width() - width) // 2
+    return min(max(centred, area.left() + margin), area.left() + area.width() - margin - width)
+
+
+def percent_for_edge(area, margin, label, side, pointer_x, least, now):
+    """The whole percent, MIN_PERCENT to 100, whose full preview box beside `label` has its `side`
+    ('left' or 'right') edge nearest to `pointer_x`. All of them are laid out, which is right also
+    where the screen pushes the box to one side. Where several put the edge at the same pixel (the
+    screen holds it), the one nearest to `now`, the percent there is."""
+    def distance(percent):
+        width = widest_box(area.width(), percent, margin, least)
+        left = box_left(area, margin, label, width)
+        return abs((left if side == 'left' else left + width) - pointer_x), abs(percent - now)
+    return min(range(MIN_PERCENT, 101), key=distance)

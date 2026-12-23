@@ -324,7 +324,8 @@ class RealPathIsUntouched(unittest.TestCase):
                     text = f.read()
                 if 'preview_wave' in text or 'speech_like' in text:
                     referring.append(os.path.relpath(full, src))
-        self.assertEqual(sorted(referring), [os.path.join('ui', 'preview_wave.py'),
+        self.assertEqual(sorted(referring), [os.path.join('ui', 'label_sample.py'),      # (#254)
+                                             os.path.join('ui', 'preview_wave.py'),
                                              os.path.join('ui', 'setting_actions.py'),
                                              os.path.join('ui', 'style_cards.py')])     # (#255)
 

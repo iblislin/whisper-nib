@@ -3615,6 +3615,25 @@ This cannot be undone.</source>
     </message>
 </context>
 <context>
+    <name>label_editor</name>
+    <message>
+        <source>Drag the label to where you want it. Drag the left or right side of the preview box to change its width.</source>
+        <translation>拖曳標籤到想要的位置，拉預覽框的左右邊改寬度</translation>
+    </message>
+    <message>
+        <source>Restore default</source>
+        <translation>恢復預設</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>完成</translation>
+    </message>
+</context>
+<context>
     <name>label_stats</name>
     <message>
         <source>Labelled</source>

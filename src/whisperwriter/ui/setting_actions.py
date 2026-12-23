@@ -103,11 +103,9 @@ from whisperwriter.ui.tokens import ACTION_GAP_EM, BADGE_BACKGROUND_OPACITY_DEFA
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
 from whisperwriter.ui import skill_buttons
-from whisperwriter.ui.label_style import BAR, SPECTRUM_BANDS, configured_style, style_from
-from whisperwriter.ui.preview_wave import (
-    InventedBands, speech_like_stream, stressed_speech_stream,
-)
-from whisperwriter.ui.rec_indicator import WAVE_PEAK_MS, WAVE_PEAKS, RecIndicator
+from whisperwriter.ui.label_style import BAR, configured_style, style_from
+from whisperwriter.ui.preview_wave import SpeechFeed
+from whisperwriter.ui.rec_indicator import RecIndicator
 
 CONTEXT = 'setting_actions'
 PREVIEW_SOUND = 'preview_sound'
@@ -176,7 +174,6 @@ class StatusPreview:
         self.style = BAR
         self.box_width = None                     # None: the preview shows no transcript box
         self.place = None                         # {x, y}, for the position `custom` (#254)
-        self._bands = InventedBands(SPECTRUM_BANDS, PREVIEW_WAVE_SEED)
         self.indicator = RecIndicator(position_source=lambda: self.position,
                                       opacity_source=lambda: self.opacity,
                                       style_source=lambda: self.style,
@@ -187,10 +184,8 @@ class StatusPreview:
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.hide)     # the end of the preview stops the wave too
         self.duration_ms = duration_ms
-        self.wave_timer = QTimer()
-        self.wave_timer.setInterval(WAVE_PEAK_MS)
-        self.wave_timer.timeout.connect(self._push_next_level)
-        self._levels = None                       # the simulated levels; None when not shown
+        self.speech = SpeechFeed(self.indicator, PREVIEW_WAVE_SEED)
+        self.wave_timer = self.speech.timer
 
     def show(self, position, opacity=BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, style=BAR,
              box_width=None, place=None):
@@ -207,26 +202,12 @@ class StatusPreview:
         self.indicator.updateStatus('recording')
         self.indicator.set_session_text(
             '' if box_width is None else translate(SAMPLE_CONTEXT, SAMPLE_TEXT))
-        # a round style's ripples follow the stresses of a voice, which the bar's even wave has not
-        self._levels = (stressed_speech_stream(PREVIEW_WAVE_SEED) if style.round
-                        else speech_like_stream(PREVIEW_WAVE_SEED, WAVE_PEAK_MS / 1000))
-        for _ in range(WAVE_PEAKS):               # fill the whole buffer before the first tick
-            self._push_next_level()
-        self.wave_timer.start()
+        self.speech.start()
         self.timer.start(self.duration_ms)
-
-    def _push_next_level(self):
-        if self._levels is None:
-            return
-        level = next(self._levels)
-        self.indicator.push_level(level)
-        if self.style.spectrum:
-            self.indicator.push_bands(self._bands.next(level))
 
     def hide(self):
         self.timer.stop()
-        self.wave_timer.stop()
-        self._levels = None
+        self.speech.stop()
         self.indicator.set_session_text('')       # closes the box, if one is shown
         self.indicator.hide()
 
