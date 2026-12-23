@@ -37,17 +37,17 @@ class AnchoredPopup(fomantic_popup.Popup):
         if self._anchor is None:
             return super().target_rect()
         corner = self._anchor.topLeft()
-        spot = (self._target.mapToGlobal(corner) if self._top_level
-                else self._target.mapTo(self.parentWidget(), corner))
+        spot = (self.target().mapToGlobal(corner) if self.isWindow()
+                else self.target().mapTo(self.parentWidget(), corner))
         return QRectF(spot, self._anchor.size())
 
-    def _boundary(self):
+    def boundary(self):
         """The window, cut to the screen it is on, in the parent's coordinates; for a window of its
         own (`top_level`) the available area of the screen the anchor is on."""
-        if self._top_level:
-            return QRectF(available_area(self.target_rect().center().toPoint(), self._target))
-        rect = super()._boundary()
-        screen = self._target.screen()
+        if self.isWindow():
+            return QRectF(available_area(self.target_rect().center().toPoint(), self.target()))
+        rect = super().boundary()
+        screen = self.target().screen()
         if screen is None:
             return rect
         parent = self.parentWidget()

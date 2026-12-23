@@ -232,6 +232,23 @@ class TheTable(Case):
             self.assertEqual(table.active_row(), row)
             self.assertLessEqual(table.natural_width(), page.area.viewport().width())
 
+    def test_another_width_keeps_the_switches_and_the_focus(self):
+        page = self.page()
+        page.activateWindow()
+        table, switches = page.table, list(page.switches)
+        tips = [table.header_tooltip(column) for column in range(4)]
+        switches[0].setFocus()
+        self.assertTrue(switches[0].hasFocus())
+        whole, beside = table.natural_width(), page.width() - page._room()
+        for room, columns in ((whole - 1, 4), (whole + 1, 5)):
+            page.resize(math.ceil(room + beside), 700)
+            APP.processEvents()
+            self.assertEqual(table.column_count(), columns)
+            self.assertEqual(page.switches, switches)
+            self.assertIs(table.cell(0, 0), switches[0])
+            self.assertTrue(switches[0].hasFocus())
+            self.assertEqual([table.header_tooltip(column) for column in range(4)], tips)
+
     def test_what_a_column_means_is_in_its_title_and_each_switch(self):
         page = self.page()
         self.assertIn('先告訴模型', page.table.header_tooltip(0))
@@ -1348,7 +1365,8 @@ class InTheWindow(Case):
             self.assertNotIn(path, window.settings)
             link.button.click()
             self.assertEqual(window.tabs.currentIndex(), window.dictionary_index)
-            self.assertEqual(page.tabs.current(), tab)
+            self.assertEqual(page.tabs.active_index(), tab)
+        self.assertEqual(page.tabs.accessibleName(), '固定替換，第 2 個分頁，共 2 個')
         self.answered(page)
         page.show_tab('words')
         self.switch(page, 'Kafka').click()

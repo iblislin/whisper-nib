@@ -6926,8 +6926,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>選擇檔案</translation>
     </message>
     <message>
-        <source>{title}, tab {number} of {count}</source>
-        <translation>{title}，第 {number} 個分頁，共 {count} 個</translation>
+        <source>{text}, tab {number} of {count}</source>
+        <translation>{text}，第 {number} 個分頁，共 {count} 個</translation>
     </message>
 </context>
 <context>

@@ -344,7 +344,7 @@ class DictionaryPage(QWidget):
         layout.setSpacing(theme.px(theme.LABELS_GAP_EM, self._base))
         self.tabs = TabMenu([tr(MY_WORDS), tr(RULES)])
         self.tabs.setObjectName('dictionary_tabs')
-        self.tabs.currentChanged.connect(self._tab_changed)
+        self.tabs.activeChanged.connect(self._tab_changed)
         layout.addWidget(self.tabs)
         self.stack = QStackedWidget()
         self.area = QScrollArea()
@@ -562,7 +562,7 @@ class DictionaryPage(QWidget):
         self.refresh()
 
     def show_tab(self, name):
-        self.tabs.set_current(TABS.index(name))
+        self.tabs.set_active_index(TABS.index(name))
 
     def _tab_changed(self, index):
         self.stack.setCurrentIndex(index)
@@ -675,7 +675,7 @@ class DictionaryPage(QWidget):
     def _idle(self):
         """Nothing was just done: the chosen word, or how to choose one."""
         entry = self.chosen()
-        if self.tabs.current() != 0:
+        if self.tabs.active_index() != 0:
             self._say(tr(RULES_IDLE))
         elif entry is None:
             self._say(tr(CHOOSE_EXCLUDED if self.view.value() == 'excluded' else CHOOSE))
@@ -780,6 +780,7 @@ class DictionaryPage(QWidget):
         cells = [self._cells(e) for e in self._rows]
         if cells != self._cells_shown:      # a visit that brings nothing new lays out nothing
             self._cells_shown = cells
+            self.switches = [self._switch(e) for e in self._rows]
             self._lay_rows(cells, len(HEADERS))
             whole = self.table.natural_width()
             self._widths = whole, whole - self.table.column_max_content(len(HEADERS) - 1)
@@ -842,13 +843,12 @@ class DictionaryPage(QWidget):
         return self.area.width() - bar - margins.left() - margins.right()
 
     def _lay_rows(self, cells, columns):
-        """The rows with the first `columns` columns."""
-        if self.table.column_count() != columns:
-            self.table.set_columns([tr(h) for h in HEADERS[:columns]],
-                                   [c for c in COLLAPSING if c < columns])
-        self.switches = [self._switch(e) for e in self._rows]
-        self.table.set_rows([(switch, *row[:columns - 1])
-                             for switch, row in zip(self.switches, cells)])
+        """The rows with the first `columns` columns, in one layout. Another width keeps the switches,
+        and the keyboard focus on one of them."""
+        self.table.set_headers([tr(h) for h in HEADERS[:columns]],
+                               [c for c in COLLAPSING if c < columns],
+                               rows=[(switch, *row[:columns - 1])
+                                     for switch, row in zip(self.switches, cells)])
         for row, entry in enumerate(self._rows):
             if entry.text != cells[row][0]:
                 self.table.set_tooltip(row, 1, entry.text)
