@@ -41,6 +41,11 @@ A revocation reaches a running gateway within 30 seconds (its lookup cache); an 
 on every request. A key limited with `--models` gets `403` for any other model, and must name a
 model unless the gateway has a default one. The database is created with mode `0600`.
 
+**What a key can use (0.4.0, #181).** `GET /v1/capabilities` answers the server's version and the
+transcription models of the key that asks. It needs a key, because it names models. It is also where a
+later version announces a live preview over a WebSocket; no version has one yet
+([`docs/server-streaming-preview.md`](../docs/server-streaming-preview.md)).
+
 **Gateway limits (0.3.0).** Settings are environment variables with the prefix `WHISPERNIB_`:
 
 | Setting | Default | Effect |

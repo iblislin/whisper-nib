@@ -20,6 +20,7 @@ never requires faster-whisper (the Windows MSI does not ship it).
 import io
 import json
 import os
+import re
 import shutil       # shutil, subprocess and sys stay imported: tests patch them through
 import subprocess   # transcription.shutil / .subprocess / .sys (the same stdlib modules the
 import sys          # OpenCC code in postprocess uses)
@@ -27,12 +28,14 @@ import threading
 import time
 import unicodedata
 from collections import namedtuple
-from datetime import datetime
+from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import datetime, timedelta
 
 import numpy as np
 import soundfile as sf
 
 from whisperwriter import api_timing
+from whisperwriter import audio_clip
 from whisperwriter import audio_gain
 from whisperwriter import config_models
 from whisperwriter import credentials
@@ -1053,22 +1056,132 @@ def recordings_dir():
     return app_paths.recordings_dir()
 
 
-def save_recording(audio_data, keep):
-    """Write the samples as a timestamped 16 kHz WAV, prune to the last `keep`, return the name.
+# #247: a FLAC is ours only by its whole name, so a FLAC the user put into the folder is never
+# pruned; '.part' is a recording being written, renamed when it is complete.
+_OWN_FLAC = re.compile(r'\d{8}-\d{6}-\d{3}\.flac')
+PART_SUFFIX = '.part'
+_OWN_PART = re.compile(r'\d{8}-\d{6}-\d{3}\.(wav|flac)' + re.escape(PART_SUFFIX))
+STALE_PART_S = 60               # an older one was left by a run that was killed
 
-    (spec quirk, kept) Pruning sorts every lower-case '*.wav' in the folder by name, so a name
-    sorting after the timestamps outlives newer recordings, and with a small `keep` the file
-    just written can be deleted at once; its name is returned all the same.
+
+class _RecordingWriter:
+    """The one thread that writes recordings (#247), so that neither the engine nor the paste waits
+    for the disk. An executor's thread is joined when the interpreter exits, after its queue is
+    empty; `finish()` waits earlier, for an exit that skips that (an update)."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._executor = None
+        self._names = set()         # (folder, stem) handed out and not written yet
+
+    def reserve(self, folder, suffix):
+        """A name from the time now that nothing in the folder has, whatever its suffix."""
+        stamp = datetime.now()
+        with self._lock:
+            while True:
+                stem = stamp.strftime('%Y%m%d-%H%M%S-') + f'{stamp.microsecond // 1000:03d}'
+                if (folder, stem) not in self._names and not any(
+                        os.path.exists(os.path.join(folder, stem + s)) for s in audio_clip.SUFFIXES):
+                    self._names.add((folder, stem))
+                    return stem + suffix
+                stamp += timedelta(milliseconds=1)      # two segments cut in one millisecond
+
+    def release(self, folder, name):
+        with self._lock:
+            self._names.discard((folder, os.path.splitext(name)[0]))
+
+    def submit(self, work, *args):
+        with self._lock:
+            if self._executor is None:
+                self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='recordings')
+            try:
+                return self._executor.submit(work, *args)
+            except RuntimeError:        # the interpreter is exiting: no thread takes it any more
+                pass
+        done = Future()
+        try:
+            done.set_result(work(*args))
+        except Exception as error:
+            done.set_exception(error)
+        return done
+
+    def finish(self, timeout=None):
+        """Wait for everything handed in so far, the rows its callbacks write included. False when
+        that takes longer than `timeout` seconds."""
+        with self._lock:
+            executor = self._executor
+        if executor is None:
+            return True
+        try:
+            executor.submit(int).result(timeout)        # one thread: it runs after all the others
+        except TimeoutError:
+            return False
+        return True
+
+
+_writer = _RecordingWriter()
+_swept = set()                  # folders whose left-over .part files were looked for
+
+
+def finish_recordings(timeout=None):
+    """Wait until the recordings handed in so far are on the disk (main.cleanup, tests)."""
+    return _writer.finish(timeout)
+
+
+def _sweep_parts(folder):
+    """Once per run: remove what a killed run left half written."""
+    if folder in _swept:
+        return
+    _swept.add(folder)
+    for entry in os.listdir(folder):
+        path = os.path.join(folder, entry)
+        if _OWN_PART.fullmatch(entry):
+            try:
+                if datetime.now().timestamp() - os.path.getmtime(path) > STALE_PART_S:
+                    os.remove(path)
+            except OSError:
+                pass
+
+
+def _write_whole(path, samples, rate):
+    """Write a clip so that `path` only ever is a complete file."""
+    part = path + PART_SUFFIX
+    try:
+        sf.write(part, samples, rate, format=os.path.splitext(path)[1][1:].upper())
+        os.replace(part, path)
+    except BaseException:
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+        raise
+
+
+def save_recording(audio_data, keep, original=None, folder=None, name=None):
+    """Write a recording, prune to the last `keep`, return the name.
+
+    The samples as a timestamped 16 kHz WAV, or `original` (capture.Original, #247) as a FLAC at
+    the microphone's own rate. transcribe() runs this on the writer's thread, with the folder and
+    the name of the moment the recording was handed in.
+
+    (spec quirk, kept) Pruning sorts every lower-case '*.wav' in the folder by name (and our own
+    '*.flac'), so a name sorting after the timestamps outlives newer recordings, and with a small
+    `keep` the file just written can be deleted at once; its name is returned all the same.
     """
-    folder = recordings_dir()
+    folder = folder or recordings_dir()
     os.makedirs(folder, exist_ok=True)
-    stamp = datetime.now()
-    name = stamp.strftime('%Y%m%d-%H%M%S-') + f'{stamp.microsecond // 1000:03d}.wav'
-    sf.write(os.path.join(folder, name), audio_data, SAMPLE_RATE)
+    name = name or _writer.reserve(folder, '.wav' if original is None else '.flac')
+    try:
+        _sweep_parts(folder)
+        samples, rate = (audio_data, SAMPLE_RATE) if original is None else original
+        _write_whole(os.path.join(folder, name), samples, rate)
+    finally:
+        _writer.release(folder, name)
     if keep < 0:       # misc.save_recordings -1 (rc.6 item 9): keep all, nothing is pruned
         return name
     wavs = sorted(entry for entry in os.listdir(folder)
-                  if entry.endswith('.wav') and os.path.isfile(os.path.join(folder, entry)))
+                  if (entry.endswith('.wav') or _OWN_FLAC.fullmatch(entry))
+                  and os.path.isfile(os.path.join(folder, entry)))
     stale_wavs = wavs[:max(len(wavs) - keep, 0)]
     for stale in stale_wavs:
         os.remove(os.path.join(folder, stale))
@@ -1077,6 +1190,20 @@ def save_recording(audio_data, keep):
     except OSError as error:
         _say(f'could not update recordings/{decode_log.DECODE_FILE} ({error}).')
     return name
+
+
+def hand_in_recording(audio_data, keep, original=None):
+    """Give a recording to the writer's thread; the Future of `save_recording`'s name. A failure is
+    logged there: the dictation goes on without a kept recording. Never raises OSError."""
+    folder = recordings_dir()
+    name = _writer.reserve(folder, '.wav' if original is None else '.flac')
+
+    def report(done):
+        if done.exception() is not None:
+            _say(f'could not save the recording ({done.exception()}); transcribing anyway.')
+    saved = _writer.submit(lambda: save_recording(audio_data, keep, original, folder, name))
+    saved.add_done_callback(report)
+    return saved
 
 
 def log_recording(name, seconds, text):
@@ -1157,29 +1284,30 @@ def is_only_punctuation(text):
     return seen
 
 
-def transcribe(audio_data, local_model=None, context=None, session=None):
+def transcribe(audio_data, local_model=None, context=None, session=None, original=None):
     """Recording in, post-processed text out; called on the ResultThread.
 
     `context`: the previous segment's text, given only by the continuous recorder when the
     user turned recording_options.use_previous_context on; None for everything else.
     `session`: a `SessionSegment`, given only by the continuous recorder; the saved WAV is then
     also named in sessions.tsv with the session id, the segment number and the context sent.
+    `original`: the same sound as the microphone gave it (capture.Original), the one to keep
+    (#247); None when it is the 16 kHz sound itself.
 
-    Saves the recording first when misc.save_recordings > 0 (an OSError there is logged and
-    the dictation goes on), times engine plus post-processing, and logs the final text to
-    index.tsv. Engine errors propagate to the caller. A result that is only punctuation
+    Hands the recording to the writer's thread when misc.save_recordings is not 0 (a failure there
+    is logged and the dictation goes on), times engine plus post-processing, and logs the final
+    text to index.tsv: at once when the file is complete, which is the normal case, else by the
+    writer as soon as it is, so a row never names a missing file and the text never waits for the
+    disk. Engine errors propagate to the caller. A result that is only punctuation
     (`is_only_punctuation`, #231) is returned as '' and logged as an empty text.
     """
     if audio_data is None:
         return ''
 
     keep = ConfigManager.get_config_value('misc', 'save_recordings') or 0
-    saved_name = None
+    saved = None
     if keep != 0:      # N > 0 keeps the latest N, -1 keeps all (save_recording prunes only N)
-        try:
-            saved_name = save_recording(audio_data, keep)
-        except OSError as error:
-            _say(f'could not save the recording ({error}); transcribing anyway.')
+        saved = hand_in_recording(audio_data, keep, original)
 
     started = time.monotonic()
     extra = {'context': context} if context else {}
@@ -1207,19 +1335,30 @@ def transcribe(audio_data, local_model=None, context=None, session=None):
         result = ''
     decoded_with = decode_log.take_note()
 
-    if saved_name is not None:
-        if session is not None:
-            # Before the index row, so a reader that sees the row always finds the session too.
-            try:
-                # the context the model was really given: prompt_with_context sends its end only
-                sent = (context or '')[-CONTEXT_MAX_CHARS:]
-                log_session_segment(saved_name, session.session_id, session.number, sent)
-            except OSError as error:
-                _say(f'could not update recordings/{SESSIONS_FILE} ({error}).')
-        try:
-            log_recording(saved_name, time.monotonic() - started, result)
-        except OSError as error:
-            _say(f'could not update recordings/index.tsv ({error}).')
-        if decoded_with is not None:
-            log_decode(saved_name, decoded_with)
+    if saved is not None:
+        elapsed = time.monotonic() - started
+
+        def write_rows(done):
+            if done.exception() is None:        # else hand_in_recording has said so
+                _write_rows(done.result(), elapsed, result, context, session, decoded_with)
+        # Here and now when the file is complete, else on the writer's thread once it is
+        saved.add_done_callback(write_rows)
     return result
+
+
+def _write_rows(name, seconds, text, context, session, decoded_with):
+    """The rows of a kept recording: sessions.tsv, index.tsv, decode.jsonl."""
+    if session is not None:
+        # Before the index row, so a reader that sees the row always finds the session too.
+        try:
+            # the context the model was really given: prompt_with_context sends its end only
+            sent = (context or '')[-CONTEXT_MAX_CHARS:]
+            log_session_segment(name, session.session_id, session.number, sent)
+        except OSError as error:
+            _say(f'could not update recordings/{SESSIONS_FILE} ({error}).')
+    try:
+        log_recording(name, seconds, text)
+    except OSError as error:
+        _say(f'could not update recordings/index.tsv ({error}).')
+    if decoded_with is not None:
+        log_decode(name, decoded_with)

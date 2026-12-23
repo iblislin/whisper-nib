@@ -17,21 +17,21 @@ on each segment gives the count and the percentage.
   (`correction_panel.label_statuses`, corrections.jsonl winning over the weak file).
 - 修正過: `edit`; its share of 已標註 is the blue segment of the bar.
 - 完全正確: `accept`; its share is the green segment. With nothing labelled the bar is an empty track.
-- 錄音總長: the length of the labelled clips' audio, in minutes, read from each wav header
-  (the stdlib `wave` module, nothing decoded). Each file name is measured once (DurationCache).
+- 錄音總長: the length of the labelled clips' audio, in minutes, read from each file's
+  header (`audio_clip.info`, nothing decoded). Each file name is measured once (DurationCache).
 
 `tally` and `share` are plain functions. The widget reads the labels and the lengths on ONE worker
 thread, never the GUI thread, and it reads again, debounced, whenever the shared CorrectionState
 reports a label change or a reload, so a label set in the floating popup shows here at once.
 """
 import logging
-import wave
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QEvent, QSize, QTimer, Qt
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
+from whisperwriter import audio_clip
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import theme
 from whisperwriter.ui.correction_panel import (STATUS_ICONS, audio_path, label_statuses,
@@ -99,10 +99,8 @@ def share(part, whole):
 
 
 def wav_seconds(path):
-    """The length of a wav file, from its header alone."""
-    with wave.open(path, 'rb') as w:
-        rate = w.getframerate()
-        return w.getnframes() / rate if rate else 0.0
+    """The length of a recording (WAV or FLAC), from its header alone."""
+    return audio_clip.info(path).duration
 
 
 class DurationCache:
@@ -124,7 +122,7 @@ class DurationCache:
             return 0.0
         try:
             value = self._read(path)
-        except (OSError, EOFError, wave.Error):
+        except audio_clip.ClipError:
             value = 0.0
         self._seconds[wav] = value
         return value

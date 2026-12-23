@@ -26,8 +26,10 @@ use_language('zh_TW')
 from whisperwriter.ui import theme  # noqa: E402
 
 theme.apply_theme(app)
+from whisperwriter.ui import rec_indicator  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 
+rec_indicator.label_scale = lambda _geometry: 1.0       # the reference size (#253), not this screen's
 badge = RecIndicator()
 badge.updateStatus('transcribing')
 app.processEvents()

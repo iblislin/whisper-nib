@@ -381,10 +381,13 @@ class FakeModelsRelease:
     """/repos/<repo>/releases/tags/models-r32 and /releases/assets/<id> (302 to another host,
     like GitHub's object storage). Records the Authorization header each request carried."""
 
+    HOLD_LIMIT_S = 20.0
+
     def __init__(self, model_bytes=b'Q' * 5000, sums_ok=True, tag_status=200):
         self.model = model_bytes
         self.hold = None            # an Event: the model's bytes stop after `hold_after` until set (#185)
         self.hold_after = updater.CHUNK
+        self.hold_expired = False   # nobody set `hold` within HOLD_LIMIT_S (#259)
         self.tag_status = tag_status
         self.seen = []
         # #233: every answer carries an ETag (a hash of the body), and a request whose
@@ -422,6 +425,11 @@ class FakeModelsRelease:
         for s in (self.api, self.storage):
             s.shutdown()
             s.server_close()
+        if self.hold_expired:
+            self.hold_expired = False       # said once, however often it is closed
+            raise AssertionError(f'the held download waited {self.HOLD_LIMIT_S:g} s for the test to '
+                                 'let it go on, and was cut off: the test\'s own thread was held up '
+                                 'that long, or never opened the gate')
 
     def route(self, h):
         prefix = f'/repos/{updater.SOURCES[0].repo}/releases/'
@@ -470,15 +478,19 @@ class FakeModelsRelease:
         """The model's bytes up to `hold_after`, then nothing until `hold` is set: a download
         that CANNOT end before the test lets it (#185). Over localhost a few hundred KB arrive
         in milliseconds, so "big enough that it is still running" was a race between the worker
-        and the test's next line. The limit is a fault's way out, not a delay anyone waits."""
+        and the test's next line. The limit is a fault's way out, not a delay anyone waits: the
+        gate never opens by itself (#259: it did after 20 s, so a test whose own thread was held
+        up that long saw the download END and nothing said why)."""
         h.send_response(200)
         h.send_header('Content-Length', str(len(self.model)))
         h.end_headers()
         try:
             h.wfile.write(self.model[:self.hold_after])
             h.wfile.flush()
-            self.hold.wait(20)
-            h.wfile.write(self.model[self.hold_after:])
+            if self.hold.wait(self.HOLD_LIMIT_S):
+                h.wfile.write(self.model[self.hold_after:])
+            else:
+                self.hold_expired = True    # the rest is not sent; close() fails the test
         except (BrokenPipeError, ConnectionResetError):
             pass                    # the client cancelled and hung up: that is the point
 
@@ -516,6 +528,19 @@ class Download(unittest.TestCase):
 
     def models_dir_files(self):
         return sorted(os.listdir(self.lay.dir)) if os.path.isdir(self.lay.dir) else []
+
+    def test_a_held_download_that_nobody_lets_go_on_fails_and_says_why(self):
+        # #259: the gate used to open by itself after its limit, and the download then ended well
+        gh = FakeModelsRelease(model_bytes=b'Q' * 5000)
+        self.addCleanup(gh.close)
+        gh.hold, gh.hold_after, gh.HOLD_LIMIT_S = threading.Event(), 100, 0.05
+        client = updater.Updater(SENTINEL, '0.2.0', 'app', log=self.logged.append, api_base=gh.base)
+        listing = models.fetch_listing(client)
+        with self.assertRaises(Exception):
+            models.download_model(client, listing, listing.models[0], self.lay.dir, disk_usage=plenty)
+        self.assertNotIn(Q8, self.models_dir_files(), 'the rest was not sent')
+        with self.assertRaisesRegex(AssertionError, 'held download waited 0.05 s'):
+            gh.close()
 
     def test_the_listing_comes_from_the_models_release_without_a_token(self):
         listing = self.listing()
@@ -1277,7 +1302,9 @@ class Rounds(unittest.TestCase):
     def test_the_listing_has_every_round_newest_first(self):
         client = self.client()
         listing = models.fetch_listing(client)
-        self.assertEqual(client.asked, [R71_TAG, R6_TAG, R4_TAG, R32_TAG])
+        self.assertEqual(client.asked, [R71_TAG, R6_TAG, R4_TAG, R32_TAG,
+                                        R71_TAG + '-blockcausal1', R6_TAG + '-blockcausal1'])
+        self.assertEqual(listing.adapters, (), 'these releases are not published here')
         self.assertEqual([m.file for m in listing.models],
                          [R71_Q8, R71_F16, R6_Q8, R6_F16, R4_Q8, R4_F16, Q8, F16])
         self.assertEqual([m.key for m in listing.models],
@@ -1288,6 +1315,27 @@ class Rounds(unittest.TestCase):
         # every model carries the sums of ITS release; the listing's is the newest round's
         self.assertEqual([m.sums['id'] for m in listing.models], [71, 71, 61, 61, 41, 41, 32, 32])
         self.assertEqual(listing.sums['id'], 71)
+
+    def test_the_preview_adapters_are_listed_with_their_own_release_and_sums(self):
+        # #235: names, tags and sizes as published on 2026-12-22
+        self.assertEqual([(a.key, a.round, a.tag, a.file, a.size) for a in models.ADAPTER_ASSETS], [
+            (f'{r}-preview', r, f'models-whisper-turbo-zhtw-{r}-blockcausal1',
+             f'whisper-turbo-zhtw-{r}-blockcausal1-adapter.gguf', 47217376) for r in ('r7.1', 'r6')])
+        releases = {}
+        for n, spec in enumerate(models.ADAPTER_ASSETS):
+            releases[spec.tag] = {'tag_name': spec.tag, 'assets': [
+                {'id': 80 + n, 'name': spec.file, 'size': 40 + n, 'state': 'uploaded'},
+                {'id': 90 + n, 'name': 'SHA256SUMS.txt', 'size': 3, 'state': 'uploaded'}]}
+        client = self.client(**releases)
+        listing = models.fetch_listing(client)
+        self.assertEqual([(m.key, m.size, m.sums['id']) for m in listing.adapters],
+                         [('r7.1-preview', 40, 90), ('r6-preview', 41, 91)])
+        self.assertEqual(len(listing.models), 8)
+        self.assertEqual(listing.files, [*listing.models, *listing.adapters])
+        client.sums_text = {i: '' for i in (71, 61, 41, 32)}
+        client.sums_text.update({90: f'{"a" * 64}  {models.ADAPTER_ASSETS[0].file}\n', 91: ''})
+        self.assertEqual(models.fetch_expected(client, listing),
+                         {models.ADAPTER_ASSETS[0].file: 'a' * 64})
 
     def test_r6_and_r4_are_older_rounds_that_stay_downloadable_and_say_which_is_newer(self):
         # #152: r4 was the newest and recommended; #177: so was r6. Each keeps its release, files

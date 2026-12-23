@@ -87,6 +87,9 @@ class Base(unittest.TestCase):
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
+        # #235: with the preview on, status_facts() starts a worker that nobody joins here, and it
+        # reads what the NEXT test has patched; tests/test_preview_needs.py tests that worker
+        cm.config['misc']['whisper_stream_preview'] = False
         self.cm = cm
         self.console = []
         self.out = io.StringIO()
@@ -1580,7 +1583,15 @@ class RuntimeFactsSpec(Base):
     def test_the_keys(self):
         facts = self.facts()
         self.assertEqual(set(facts), {'key_listener_backend', 'activation_keys', 'correction_hotkey',
-                                      'input_devices', 'default_input', 'gpu', 'mode', 'windows_on'})
+                                      'input_devices', 'default_input', 'gpu', 'mode', 'windows_on',
+                                      'shortcut'})
+
+    def test_the_hotkeys_portal_is_named_with_its_reason(self):      # #49 step 8
+        self.assertIsNone(self.facts()['shortcut'])
+        for status, text in ((SimpleNamespace(state='bound', reason=None), 'bound'),
+                             (SimpleNamespace(state='not_asked', reason='lost'), 'not_asked (lost)')):
+            keys = SimpleNamespace(status=status)
+            self.assertEqual(self.facts(shortcut_keys=keys)['shortcut'], text)
 
     def test_what_the_windows_run_on_comes_from_qts_platform(self):      # #236
         with mock.patch.dict(os.environ, {'XDG_SESSION_TYPE': 'wayland'}), \
@@ -1886,7 +1897,8 @@ class ModelDownloadSpec(Base):
         with mock.patch.object(update_ui, 'ModelController') as cls:
             host.setup_model_download()
         cls.assert_called_once_with(updater.client_from_environment, host.notify,
-                                    host.on_model_installed, parent=host)
+                                    host.on_model_installed, parent=host,
+                                    queue=host.download_queue)      # #246
         self.assertIs(host.model_controller, cls.return_value)
 
     def test_an_installed_model_rebuilds_the_whispercpp_engine_when_it_is_the_one_in_use(self):

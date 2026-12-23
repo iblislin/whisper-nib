@@ -29,8 +29,10 @@ import threading
 from PySide6.QtCore import QObject, Signal
 
 from whisperwriter import ct2_models
+from whisperwriter import model_delete
 from whisperwriter import models
 from whisperwriter import updater
+from whisperwriter.download_queue import DownloadQueue
 from whisperwriter.i18n import translate
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
 
@@ -49,11 +51,12 @@ class Ct2ModelController(QObject):
     _modelChecked = Signal(object, str, object)      # cancel event, key, LocalCheck
 
     def __init__(self, client_factory, notify, on_installed, parent=None, models_dir=None,
-                 digests=None, opener=None, hf_base=ct2_models.HF):
+                 digests=None, opener=None, hf_base=ct2_models.HF, queue=None):
         super().__init__(parent)
         self.client_factory = client_factory
         self.notify = notify
         self.on_installed = on_installed
+        self.queue = queue or DownloadQueue()      # #246: main shares one between the lists
         self.models_dir = models_dir or models.models_dir
         self.digests = digests
         self.opener, self.hf_base = opener, hf_base      # tests point these at a local server
@@ -272,10 +275,25 @@ class Ct2ModelController(QObject):
 
     # -- the download ------------------------------------------------------------------------
     def download(self, key):
-        """Start downloading the row `key` into <models dir>/ct2/<key> (over a folder that did
-        not match, in one rename). False when another download runs or the row cannot download."""
-        if self.downloading or not self.can_download_key(key):
+        """Download the row `key` into <models dir>/ct2/<key> (over a folder that did not match,
+        in one rename): now, or after the downloads asked for before it (#246). False when the
+        row cannot download; asking again for one that runs or waits changes nothing."""
+        if not self.can_download_key(key):
             return False
+        if not self.queue.add(self, key, functools.partial(self._begin, key)):
+            return False
+        if self.queue.waiting(self, key):
+            self._errors.pop(key, None)
+            self.stateChanged.emit()
+            self.rowChanged.emit(key)
+        return True
+
+    def queued(self, key):
+        """Whether `key` waits for the downloads before it."""
+        return self.queue.waiting(self, key)
+
+    def _begin(self, key):
+        """`key`'s turn has come."""
         spec = ct2_models.spec_of(key)
         self._errors.pop(key, None)
         print(f'ct2 models: downloading {key}')
@@ -302,10 +320,17 @@ class Ct2ModelController(QObject):
                 return ct2_models.download_own(client, listing.assets, listing.sums_asset,
                                                folder, progress, event, spec=spec)
         updater.Worker(run, functools.partial(relay.send, '_downloadFinished', key)).start()
-        return True
 
-    def cancel(self):
-        """「取消」 on the downloading row; the worker stops and removes its partial folder."""
+    def cancel(self, key=None):
+        """「取消」: a waiting `key` leaves the queue; else the running download stops (its
+        worker removes the partial folder) and the next one starts."""
+        if key is not None:
+            if self.queue.remove(self, key):
+                self.stateChanged.emit()
+                self.rowChanged.emit(key)
+                return
+            if key != self.download_key:
+                return
         if self.cancel_event is not None:
             self.cancel_event.set()
 
@@ -315,6 +340,12 @@ class Ct2ModelController(QObject):
             self.rowChanged.emit(key)
 
     def on_download_finished(self, key, path, error):
+        try:
+            self._show_finished(key, path, error)
+        finally:                    # #246: the next one starts however this one ended
+            self.queue.done(self, key)
+
+    def _show_finished(self, key, path, error):
         cancelled = self.cancel_event is not None and self.cancel_event.is_set()
         self.cancel_event = None
         self.download_key = None
@@ -343,8 +374,24 @@ class Ct2ModelController(QObject):
             file=spec.name if spec else key))
         self.on_installed(path)
 
+    # -- deleting (#232) ------------------------------------------------------------------------
+    held = None     # what the program is using (model_delete.in_use), set by main
+
+    def delete(self, key):
+        """Remove the files of the row `key` (model_delete.delete); returns the bytes freed."""
+        try:
+            return model_delete.delete(ct2_models.spec_of(key))
+        finally:                    # whatever is left on disk is what the row shows now
+            self._checks.pop(key, None)
+            self._errors.pop(key, None)
+            self.stateChanged.emit()
+            self.rowChanged.emit(key)
+            self.start_checks()
+
     def shutdown(self):
-        """Stop the hashing and a running download (the app is quitting, a test ends)."""
+        """Stop the hashing, a running download and the queue (the app is quitting, a test
+        ends)."""
         self._stop_checks()
+        self.queue.close()
         if self.cancel_event is not None:
             self.cancel_event.set()

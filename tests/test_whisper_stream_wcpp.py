@@ -356,11 +356,11 @@ class Choice(Case):
             preload.assert_called_once_with()
 
     def test_the_status_page_speaks_of_the_server_only_when_pytorch_does_not_do_it(self):
-        engine = self.engine(stream={'*': {'fail': [-4, 'stream']}})
+        engine = self.engine(stream={'*': {'fail': [-7, 'adapter']}})
         options = self.cm.config['model_options']
         with mock.patch.object(whisper_stream, 'available', return_value=True):
             self.assertEqual(main._preview_problem(options, engine), '')
-            options['common']['language'] = 'en'
+        with mock.patch.object(whisper_stream, 'available', return_value=False):
             self.assertTrue(main._preview_problem(options, engine))
 
 

@@ -65,11 +65,11 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 - **需要** x86_64、glibc 2.35 以上的桌面：Ubuntu 22.04、Debian 12、Fedora 或更新的版本。有 Vulkan 驅動就用顯示卡，沒有就用處理器。系統沒有 FUSE 時，用 `./WhisperNib-….AppImage --appimage-extract-and-run` 開啟。
 - **X11 工作階段沒有限制，不必設定**。桌面有提供的話，請在登入畫面選它（Ubuntu 22.04 與 24.04：「Ubuntu on Xorg」）。**Wayland 工作階段要看桌面**：
   - **KDE Plasma**：用預設的快捷鍵（右 Ctrl），在每個程式裡都能口述。第一次貼上前 KDE 會詢問：勾選「總是允許宣稱是 xdotool 的應用程式」，再按「允許」，之後就不會再問。貼上之後，你原本複製的文字會放回剪貼簿。
-  - **GNOME**：只有使用 X11 的程式在最前面時，才收得到錄音快捷鍵，而現在有許多程式使用 Wayland。要讓 WhisperNib 貼上，先到「設定 › 錄音 › Wayland」按「設定」，在 GNOME 開啟的「遠端桌面」視窗打開「允許遠端互動」，再按「分享」；之後就不會再問，重新開機也記得。設定好之前，口述的文字不會自動貼上，而是留在剪貼簿和修正視窗裡，由你自己貼上。
-  - **Sway 與 Hyprland**：每個程式都貼得進去，也不會詢問。快捷鍵要在桌面的設定檔寫一行，把 `WhisperNib.AppImage --record toggle` 綁到一個鍵上（[要寫哪一行](docs/linux-appimage.md#把錄音綁在桌面自己的快捷鍵上)）。GNOME 與其他桌面也可以這樣設定，在使用 Wayland 的程式前面就能開始錄音。
-  - KDE、GNOME（Fedora 45）、Sway 與 Hyprland（Arch Linux）都在真的桌面上測過（虛擬機），其他的沒有測。細節見 [`docs/linux-appimage.md`](docs/linux-appimage.md#wayland-什麼能用什麼不能用)。
+  - **GNOME 48 以上**：到「設定 › 錄音 › Wayland」把錄音快捷鍵和貼上各設定一次，GNOME 對兩者各問一次，之後不再問。快捷鍵：按「設定」，在「新增鍵盤快捷鍵」視窗按「加入」（程式會先把自己加進應用程式選單，GNOME 才認得它）。貼上：按「設定」，在「遠端桌面」視窗打開「允許遠端互動」，再按「分享」。GNOME 不會回報放開單獨的右 Ctrl，所以錄音模式選「按住錄音」時，是按一下開始、再按一下結束。設定好之前，只有使用 X11 的程式在最前面時才收得到快捷鍵；口述的文字不會自動貼上，而是留在剪貼簿和修正視窗裡，由你自己貼上。
+  - **Sway 與 Hyprland**：每個程式都貼得進去，也不會詢問。快捷鍵要在桌面的設定檔寫一行，「設定 › 錄音 › Wayland」會列出來（Hyprland 要先按「設定」）。也可以在任何桌面把 `WhisperNib.AppImage --record toggle` 綁到一個鍵上（[說明](docs/linux-appimage.md#把錄音綁在桌面自己的快捷鍵上)）。
+  - KDE、GNOME（Fedora 45）、Sway 與 Hyprland（Arch Linux）都在真的桌面上測過（虛擬機），其他的沒有測。F13（許多腳踏板送出的鍵）在 GNOME 與 KDE 上不能當快捷鍵，請改用 F14 到 F18。細節見 [`docs/linux-appimage.md`](docs/linux-appimage.md#wayland-什麼能用什麼不能用)。
 - **資料**全部在 `~/.config/WhisperNib-AppImage`，和從原始碼安裝的版本分開，試用不會動到它的設定與錄音。兩種版本同一時間只能執行一個，因為會搶同一個快捷鍵。
-- **移除**：刪掉 AppImage 檔案與上面那個資料夾。
+- **移除**：刪掉 AppImage 檔案與上面那個資料夾；在 Wayland 設定過錄音快捷鍵的話，還有 `~/.local/share/applications/io.github.iblislin.whispernib.desktop`。
 
 要用 NVIDIA 的 CUDA（faster-whisper），請[從原始碼安裝](docs/dev-setup.md)。
 
@@ -200,7 +200,7 @@ Windows 安裝版與 Linux 的 AppImage 有程式內更新（Windows 的免安�
 | 位置 | 內容 |
 |---|---|
 | `config.yaml` | 你的設定。用記事本也可以改（存成 UTF-8），改完要重新啟動程式 |
-| `recordings\` | 最近的錄音（WAV，每段約 0.4 MB）與清單，修正功能要用；Windows 安裝版預設保留最近 500 段。「修正」頁的「保留錄音數」可以調整，設成 0 就不留錄音（修正頁會是空的），打開「不限」則全部保留（每秒錄音約 32 KB）。你標註過的錄音另外保護在 `recordings\labeled\`，不會被數量上限清掉。連續錄音的每一段另外記在 `sessions.tsv`（屬於哪一次連續錄音、第幾段、送給模型的前文），清單用它把同一次的幾段排在一起 |
+| `recordings\` | 最近的錄音（每段約 0.6 MB）與清單，修正功能要用；Windows 安裝版預設保留最近 500 段。「修正」頁的「保留錄音數」可以調整，設成 0 就不留錄音（修正頁會是空的），打開「不限」則全部保留。「錄音的音質」預設是「原始音質」：保留麥克風原本的聲音（FLAC，每小時約 145 到 190 MB），重聽時細節最多；「小檔案」只留辨識需要的部分（16 kHz WAV，每小時約 115 MB）。改設定不會轉換以前的錄音。你標註過的錄音另外保護在 `recordings\labeled\`，不會被數量上限清掉。連續錄音的每一段另外記在 `sessions.tsv`（屬於哪一次連續錄音、第幾段、送給模型的前文），清單用它把同一次的幾段排在一起 |
 | `whisperwriter.log` | 程式的記錄，**包含轉寫出來的文字** |
 | `logs\whisper-server.log` | 語音辨識程式的記錄：用了哪張顯示卡、各項設定、每次轉寫的字數與時間，**不含轉寫出的文字**；約 2 MB 換一個檔，最多保留三個 |
 | `logs\updater.log`、`logs\msiexec-update.log` | 更新的步驟與 Windows Installer 的詳細記錄 |

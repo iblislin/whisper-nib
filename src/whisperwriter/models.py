@@ -100,11 +100,36 @@ MODEL_ASSETS = (
 # only the models of its round (the server checks a fingerprint), in any precision. THE mapping from a
 # model to its adapter: a round without an entry has no preview. An adapter's name is not a model name
 # (`is_model_name`), so one in the models folder is never taken for a model.
-AdapterAsset = collections.namedtuple('AdapterAsset', 'round file')
+#
+# It is downloaded, verified and listed as a model is (#235), so it has the fields of a ModelAsset
+# that code reads (key, file, recommended, round, variant). `tag`: its own GitHub release. `size`: the
+# bytes of the published file (a release's file never changes), to say before the release was asked.
+AdapterAsset = collections.namedtuple('AdapterAsset', 'key file recommended round variant tag size')
 ADAPTER_ASSETS = (
-    AdapterAsset('r7.1', 'whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf'),
-    AdapterAsset('r6', 'whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf'),
+    AdapterAsset('r7.1-preview', 'whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf', False, 'r7.1',
+                 'preview', 'models-whisper-turbo-zhtw-r7.1-blockcausal1', 47217376),
+    AdapterAsset('r6-preview', 'whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf', False, 'r6',
+                 'preview', 'models-whisper-turbo-zhtw-r6-blockcausal1', 47217376),
 )
+
+
+def is_adapter(spec):
+    return isinstance(spec, AdapterAsset)
+
+
+def asset_by_key(key):
+    """The ModelAsset or AdapterAsset with this key, or None."""
+    return next((a for a in MODEL_ASSETS + ADAPTER_ASSETS if a.key == key), None)
+
+
+def downloadable_assets():
+    """Every file the app can download, as the model list shows them: the rounds newest first, each
+    round's models and after them the preview adapter that fits all of them."""
+    specs = []
+    for rnd in ROUNDS:
+        adapter = adapter_asset(rnd.key)
+        specs += [*assets_of(rnd.key), *([adapter] if adapter else [])]
+    return specs
 
 
 def adapter_asset(round_key):
@@ -293,14 +318,13 @@ def find_model(spec, near=None, environ=None):
     return _first_file(folders, asset_names(spec))
 
 
-def find_adapter(adapter, environ=None):
-    """The file of an AdapterAsset in the models directories, or None."""
-    return _first_file(model_dirs(environ), (adapter.file,))
-
-
-def adapter_installed(environ=None):
-    """Whether any round's adapter is on this computer."""
-    return any(find_adapter(a, environ) for a in ADAPTER_ASSETS)
+def find_adapter(adapter, environ=None, frozen=None, executable=None):
+    """The file of an AdapterAsset in the models directories, or None; then in the package's own
+    models\\ folder, where the full portable zip keeps it beside its model (#208; a full MSI puts
+    it in the models directory)."""
+    from whisperwriter import app_paths
+    packaged = os.path.join(app_paths.install_dir(frozen, executable), 'models')
+    return _first_file(model_dirs(environ) + [packaged], (adapter.file,))
 
 
 def _round_rank(path):
@@ -431,7 +455,15 @@ class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size sums',
 # models: every RemoteModel of every round listed, newest round first; sums: the SHA256SUMS.txt
 # asset of the first release that answered (a RemoteModel carries its own)
 # offline (#233): at least one release came from the stored copy because GitHub could not be reached
-Listing = collections.namedtuple('Listing', 'models sums offline', defaults=(False,))
+# adapters (#235): a RemoteModel per preview adapter whose release could be read
+class Listing(collections.namedtuple('Listing', 'models sums offline adapters',
+                                     defaults=(False, ()))):
+    __slots__ = ()
+
+    @property
+    def files(self):
+        """Everything that can be downloaded: the models, then the adapters."""
+        return [*self.models, *self.adapters]
 
 
 def _release_assets(release):
@@ -482,25 +514,33 @@ def fetch_listing(client, cache=None):
 
     A round whose release cannot be read (not published, no network for that one) is left out and
     printed; the listing is an error only when NO round could be listed (the first round's error,
-    which is the one that names the newest release).
+    which is the one that names the newest release). The preview adapters (#235) have a release each
+    and are left out in the same way: a listing without them is a good listing.
 
     With a `cache` (a ResponseCache, #233) each release is a conditional request, and a release
     that could not be fetched for want of a network comes from the stored copy: the Listing is
     then `offline`.
     """
-    listings, first_error, how = [], None, []
-    for rnd in ROUNDS:
+    listings, errors, how = [], [], []
+
+    def read(tag, specs):
+        """[the Listing of one release], or [] when it cannot be read."""
         try:
-            release = (client.release_by_tag(rnd.tag) if cache is None
-                       else client.release_by_tag(rnd.tag, cache=cache, how=how))
-            listings.append(list_models(release, assets_of(rnd.key)))
+            release = (client.release_by_tag(tag) if cache is None
+                       else client.release_by_tag(tag, cache=cache, how=how))
+            return [list_models(release, specs)]
         except Exception as e:        # noqa: BLE001 -- one release failing must not hide the others
-            print(f'models: release {rnd.tag} could not be listed: {type(e).__name__}: {e}')
-            first_error = first_error or e
+            print(f'models: release {tag} could not be listed: {type(e).__name__}: {e}')
+            errors.append(e)
+            return []
+
+    for rnd in ROUNDS:
+        listings += read(rnd.tag, assets_of(rnd.key))
     if not listings:
-        raise first_error
+        raise errors[0]
+    adapters = [m for a in ADAPTER_ASSETS for lst in read(a.tag, (a,)) for m in lst.models]
     return Listing([m for lst in listings for m in lst.models], listings[0].sums,
-                   'offline' in how)
+                   'offline' in how, tuple(adapters))
 
 
 def is_installed(remote, environ=None):
@@ -801,9 +841,14 @@ def local_candidates(remote, environ=None, frozen=None, executable=None):
     """The files that may be `remote` on this computer: its names in the models directories
     (every one of `model_dirs()`, the one in use first; in each the current name first, then the
     legacy ones, `asset_names`) and the model an rc.5 full install keeps under the install dir
-    (when its variant.txt names this model). Only non-empty files."""
+    (when its variant.txt names this model). A preview adapter is where `find_adapter` looks
+    (#208: the full portable zip keeps it under the install dir). Only non-empty files."""
     found = []
-    for folder in model_dirs(environ):
+    folders = model_dirs(environ)
+    if is_adapter(remote.spec):
+        from whisperwriter import app_paths
+        folders = folders + [os.path.join(app_paths.install_dir(frozen, executable), 'models')]
+    for folder in folders:
         for name in asset_names(remote.spec):
             path = os.path.join(folder, name)
             if _is_model_file(path):
@@ -821,7 +866,7 @@ SUMS_KIND = 'sums'          # a ResponseCache entry that is a SHA256SUMS.txt (st
 
 def _sums_assets(listing):
     assets, seen = [], set()
-    for asset in [m.sums for m in listing.models if m.sums] + [listing.sums]:
+    for asset in [m.sums for m in listing.files if m.sums] + [listing.sums]:
         ident = asset.get('id') if asset is not None and asset.get('id') is not None else id(asset)
         if asset is not None and ident not in seen:
             seen.add(ident)
@@ -997,12 +1042,18 @@ def download_model(client, listing, remote, dest_dir=None, progress=None, cancel
 
 def _bundled_variant(frozen=None, executable=None):
     from whisperwriter import app_paths
+    folder = os.path.join(app_paths.install_dir(frozen, executable), 'models')
     try:
-        with open(os.path.join(app_paths.install_dir(frozen, executable), 'models', 'variant.txt'),
-                  encoding='utf-8-sig') as f:
+        with open(os.path.join(folder, 'variant.txt'), encoding='utf-8-sig') as f:
             value = f.read().strip()
     except OSError:
         return None
+    # #208: the full portable zip says 'portable' (ci.py, so the MSI updater stays off) and carries
+    # the q8_0 model with its preview adapter; the adapter beside it tells it from the program-only
+    # zip, into which a user may have put any model under that name
+    if value == 'portable' and any(os.path.isfile(os.path.join(folder, a.file))
+                                   for a in ADAPTER_ASSETS):
+        return 'q8_0'
     return value if value in {a.variant for a in MODEL_ASSETS} else None
 
 

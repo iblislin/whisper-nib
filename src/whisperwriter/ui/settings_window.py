@@ -1335,6 +1335,9 @@ class SettingsWindow(Window):
             if path in self.settings:
                 for signal in self.settings[path].changed_signals():
                     signal.connect(self.refresh_conditions)
+        for panel in self.panels:       # a panel that follows settings of any tab (#235)
+            if hasattr(panel, 'wire'):
+                panel.wire()
         self.refresh_conditions()
 
     def wire_validation(self):
@@ -1381,9 +1384,13 @@ class SettingsWindow(Window):
             header.setVisible(any(not s.field.isHidden() for s in members))
         for path, block in self.mode_blocks.items():   # a hidden switch takes its segment along
             block.setVisible(not self.settings[path].field.isHidden())
-        for setting in self.settings.values():         # #65: a panel goes with its field
+        # #65: a panel goes with its field; one that may have nothing to say (`wanted`, #235) takes
+        # no place on the page then
+        for setting in self.settings.values():
             if setting.panel is not None:
-                setting.panel.setVisible(not setting.field.isHidden())
+                wanted = getattr(setting.panel, 'wanted', None)
+                setting.panel.setVisible(not setting.field.isHidden()
+                                         and (wanted is None or wanted()))
                 setting.panel.setEnabled(not setting.field.disabled_reason())
         panel = getattr(self, 'win_hotkey_panel', None)
         if panel is not None:
@@ -1699,16 +1706,16 @@ class SettingsWindow(Window):
         page.widget().layout().insertWidget(0, field)
 
     def build_wayland_block(self):
-        """「Wayland」 at the top of Recording options (#49 step 7): only in a Wayland session on
-        Linux; the block hides itself where the desktop offers no RemoteDesktop portal."""
+        """「Wayland」 at the top of Recording options (#49 steps 7 and 8): only in a Wayland session
+        on Linux; the block hides itself until the desktop has said what it offers."""
         self.wayland_block = None
         page = self.tab_pages.get(WAYLAND_TAB)
         from whisperwriter.wayland.session import is_wayland
         if page is None or self.environment.platform != 'linux' or not is_wayland():
             return
         from whisperwriter.ui.wayland_block import WaylandBlock
-        from whisperwriter.wayland import remote_keys
-        self.wayland_block = WaylandBlock(remote_keys.shared())
+        from whisperwriter.wayland import remote_keys, shortcut
+        self.wayland_block = WaylandBlock(remote_keys.shared(), keys=shortcut.shared())
         page.widget().layout().insertWidget(0, self.wayland_block)
 
     def build_run_as_admin_block(self, exe=None, system=None, winreg=None, run=None):
@@ -1942,6 +1949,20 @@ class SettingsWindow(Window):
         for panel in self.panels:
             if hasattr(panel, 'set_controller') and self.is_ct2_list(panel):
                 panel.set_controller(controller)
+
+    def set_engine_provider(self, provider):
+        """`provider()` -> the engine that is running, for the panels that say what works with it
+        (#235)."""
+        for panel in self.panels:
+            if hasattr(panel, 'set_engine_provider'):
+                panel.set_engine_provider(provider)
+        self.engine_changed()
+
+    def engine_changed(self):
+        """Another engine is running, or none any more."""
+        for panel in self.panels:
+            if hasattr(panel, 'engine_changed'):
+                panel.engine_changed()
 
     @staticmethod
     def is_ct2_list(panel):

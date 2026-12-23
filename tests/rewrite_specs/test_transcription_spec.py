@@ -39,6 +39,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from recording_support import write_before_returning  # noqa: E402
 from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import transcription as tr  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -136,7 +137,7 @@ def fake_whispercpp_module(record):
 
     def parse_options(model_options):
         record.setdefault('parse', []).append(model_options)
-        return {'language': model_options['common']['language'],
+        return {'language': model_options['common']['language'], 'use_gpu': True,
                 'hotwords': model_options['common'].get('hotwords')}
 
     class WhisperCppBackend:
@@ -676,7 +677,7 @@ class LocalBackendSpec(Base):
             self.assertEqual(rec['transcribe'][0][1], 16000)
             self.mo['common']['hotwords'] = 'Kubernetes'
             tr.transcribe_local(AUDIO, backend)
-            self.assertEqual(rec['update'], [{'language': self.mo['common']['language'],
+            self.assertEqual(rec['update'], [{'language': self.mo['common']['language'], 'use_gpu': True,
                                               'hotwords': 'Kubernetes'}])
 
 
@@ -903,6 +904,7 @@ class TranscribeSpec(Base):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
+        write_before_returning(self)        # #247: a thread of its own writes the recording
 
     def fake(self, which):
         def f(*args):
@@ -948,12 +950,13 @@ class TranscribeSpec(Base):
                       self.console)
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'index.tsv')))
 
-    def test_non_os_error_while_saving_propagates(self):
+    def test_any_other_error_while_saving_does_not_cost_the_text_either(self):
+        # until #247 it propagated, and the dictation was lost with the recording
         self.cm.config['misc']['save_recordings'] = 1
         with mock.patch.object(tr, 'save_recording', side_effect=ValueError('bad audio')):
-            with self.assertRaises(ValueError):
-                tr.transcribe(AUDIO)
-        self.assertEqual(self.calls, [])
+            self.assertEqual(tr.transcribe(AUDIO), 'raw text！')
+        self.assertIn('could not save the recording (bad audio); transcribing anyway.', self.console)
+        self.assertEqual(os.listdir(self.dir), [])
 
     def test_index_failure_is_logged_and_result_returned(self):
         self.cm.config['misc']['save_recordings'] = 1

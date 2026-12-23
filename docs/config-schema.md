@@ -11,6 +11,17 @@ version is `config_models.SCHEMA_VERSION`; the steps between versions are `confi
 | 2 → 3 | `upgrade_2_to_3` | rc.6 item 6: `model_options.whispercpp.use_gpu` (bool) became `device` (`gpu` / `cpu`) |
 | 3 → 4 | `upgrade_3_to_4` | rc.8 item 3: `model_options.common.hotwords`, `recording_options.activation_key`, `post_processing.replacements` and `post_processing.opencc_keep` became YAML lists |
 | 4 → 5 | `upgrade_4_to_5` | 0.2.1 #13: the file may carry the top-level keys `model_overrides` and `model_reviews`; the step changes no content |
+| 5 → 6 | `upgrade_5_to_6` | 0.4.0 #235: a stored `misc.whisper_stream_preview: false` is dropped, so the new default (on) holds |
+
+### Version 6: the live preview is on by default
+
+Up to version 5 the setting was off and mostly hidden, and every save writes every setting, so a
+stored `false` was nobody's choice. The step switches it on once; the first save writes version 6, and
+a `false` in a version-6 file is the user's own and stays. That is why this default is changed by a
+step and not by `config_defaults.HISTORICAL_DEFAULTS`, which would undo the user's `false` at every
+load (`config_defaults.CHANGED_BY_A_STEP` tells the guard test). A profile goes through the chain at
+every load: one that means its `false` declares `schema_version: 6`. A 0.3.x program opens a
+version-6 file read-only.
 
 ### Version 5: per-model overrides
 

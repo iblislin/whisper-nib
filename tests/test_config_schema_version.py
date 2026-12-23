@@ -50,12 +50,13 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'post_processing.numerals_to_digits': True,   # #5, 2026-12-18
                                'post_processing.paste_key_hold_ms': 50,      # #184, 2026-12-20
                                'misc.streaming_partials': False,   # #66 M0, 2026-12-11
-                               'misc.whisper_stream_preview': False,   # #71, 2026-12-18
+                               'misc.whisper_stream_preview': True,    # #71; on by default: #235
                                'model_options.whispercpp.stream_precision': 'q8_0',   # #208
                                'misc.transcript_font': 'label',    # #89
                                'misc.transcript_typing_ms': 20,    # 2026-12-14
                                'recording_options.max_duration': 300000,   # 0.2.1 #60
                                'recording_options.normalise_audio': True,   # #83
+                               'misc.recording_quality': 'original',   # #247, 2026-12-23
                                'misc.transcripts_low_priority': True}   # #79
 
 # Issue #43: the two templates' vocabulary was made neutral after the golden file was generated.
@@ -278,6 +279,27 @@ class BackupBeforeAnUpgradeRewrites(Case):
             cm = self.load(self.write({'schema_version': 2, 'misc': {'save_recordings': 2}}))
             cm.save_config()
         self.assertTrue(os.path.isfile(self.path('config.yaml.v2.bak')))
+
+
+class ThePreviewIsSwitchedOnOnce(Case):
+    """#235, through files: every start upgrades an old file in memory until something is saved."""
+    KEYS = ('misc', 'whisper_stream_preview')
+
+    def test_an_old_file_reads_on_at_every_start_and_a_later_off_stays_off(self):
+        path = self.write({'schema_version': 5, 'misc': {'whisper_stream_preview': False}})
+        for _start in range(2):
+            self.assertIs(self.load(path).get_config_value(*self.KEYS), True)
+        cm = self.load(path)
+        cm.set_config_value(False, *self.KEYS)          # the user switches it off and applies
+        cm.save_config()
+        for _start in range(2):
+            cm = self.load(path)
+            self.assertIs(cm.get_config_value(*self.KEYS), False)
+            self.assertEqual(cm.default_migrations, [])
+            cm.save_config()
+
+    def test_a_new_configuration_has_it_on(self):
+        self.assertIs(self.load(self.write('')).get_config_value(*self.KEYS), True)
 
 
 class ANewerFileIsReadOnly(Case):
