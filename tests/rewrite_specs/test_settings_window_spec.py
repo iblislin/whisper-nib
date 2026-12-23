@@ -2319,10 +2319,14 @@ class Keys(Case):
 
     def test_enter_belongs_to_a_list_view_too(self):
         w = self.make()
-        w.show_dictionary('rules')
+        editor = widgets.make_list_editor('replacements')    # on the 「詞庫」 page since #224
+        editor.setParent(w.tabs.currentWidget())
         w.show()
-        view = w.dictionary_page.rules.view
+        editor.show()
+        view = editor.view
+        w.activateWindow()
         view.setFocus()
+        self.assertIs(w.focusWidget(), view)
         QTest.keyClick(view, Qt.Key_Return)
         self.assertTrue(w.isVisible())
 
