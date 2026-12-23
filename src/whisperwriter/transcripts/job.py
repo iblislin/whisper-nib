@@ -226,13 +226,31 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
         events.finished.emit(status, error)
 
 
+def _after(start_at, spans):
+    """The spans without the sound before `start_at`, which has its text already.
+
+    A no-op for a file: it is cut the same way each time, so no span lies across that place. The text
+    of a recording can begin with live_segmenter, which cuts at other places (#218). What is left of
+    such a span is dropped when it is too short to be speech."""
+    shortest = segmenter.MIN_SPEECH_MS * SAMPLE_RATE // 1000
+    out = []
+    for span in spans:
+        if span.start < start_at:
+            span = segmenter.Span(start_at, span.end)
+            if span.end - span.start < shortest:
+                continue
+        out.append(span)
+    return out
+
+
 def _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelled,
                 resume_after_s, timing):
     total = len(samples) / SAMPLE_RATE
     events.phase.emit(PHASE_TRANSCRIBING)
     events.progress.emit(resume_after_s, total)
     # round(): int() can give one sample less (32480 / 16000), and the last sentence comes twice
-    spans = segmenter.split_sentences(samples, start_at=round(resume_after_s * SAMPLE_RATE))
+    start_at = round(resume_after_s * SAMPLE_RATE)
+    spans = _after(start_at, segmenter.split_sentences(samples, start_at=start_at))
     sender = SentenceSender(enter=gate.transcript, engine=engine, unavailable=unavailable,
                             transcribe=transcribe, events=events, now=timing.now)
     context = ''
