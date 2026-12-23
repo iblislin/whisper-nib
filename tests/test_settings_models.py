@@ -123,6 +123,7 @@ class H1WidgetsByRule(unittest.TestCase):
                             'post_processing.fullwidth_comma',    # postproc, 2026-12-10
                             'post_processing.numerals_to_digits',    # #5, 2026-12-18
                             'post_processing.paste_key_hold_ms',    # #184, 2026-12-20
+                            'post_processing.exact_replace',    # #85, 2026-12-23
                             'recording_options.max_duration',    # 0.2.1 #60
                             'recording_options.normalise_audio',    # #83
                             'misc.transcripts_low_priority',    # #79

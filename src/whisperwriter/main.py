@@ -2018,11 +2018,21 @@ class WhisperWriterApp(QObject):
         self.open_correction_popup(self.input_simulator.target_window_id)
 
     def paste_correction(self, text, target):
+        submission = self.correction_popup.submission       # (the popup forgets it after this)
+        if self.input_simulator.exact_replace_on() is True:
+            # #85: asking the other program for its text may take seconds. The typing worker has the
+            # time, and the correction stays in order with the dictations there.
+            self.typist.submit(
+                self._paste_correction, text, target, submission,
+                lambda kind, message: self._on_gui(lambda: self.announce_paste(kind, message)))
+        else:
+            self._paste_correction(text, target, submission, self.announce_paste)
+
+    def _paste_correction(self, text, target, submission, announce):
         try:
-            paste_correction(self.input_simulator, text, target, self.correction_popup.submission,
+            paste_correction(self.input_simulator, text, target, submission,
                              ConfigManager.get_config_value('post_processing', 'add_trailing_space'),
-                             self.announce_paste,
-                             lambda error: error_log.report(error, stage='replace'))
+                             announce, lambda error: error_log.report(error, stage='replace'))
         except PasteNotSent as error:       # #141, #142: told like a dictation that was not pasted
             error_log.report(error, stage='paste')
 

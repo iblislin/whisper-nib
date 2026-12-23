@@ -49,6 +49,7 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'post_processing.fullwidth_comma': True,   # postproc, 2026-12-10
                                'post_processing.numerals_to_digits': True,   # #5, 2026-12-18
                                'post_processing.paste_key_hold_ms': 50,      # #184, 2026-12-20
+                               'post_processing.exact_replace': False,       # #85, 2026-12-23
                                'misc.streaming_partials': False,   # #66 M0, 2026-12-11
                                'misc.whisper_stream_preview': True,    # #71; on by default: #235
                                'model_options.whispercpp.stream_precision': 'q8_0',   # #208
