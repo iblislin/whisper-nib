@@ -22,7 +22,8 @@ write of 80 bytes at the start of the file, before the sound that is too much. B
 plain WAV. A recording that cannot get there has the usual header of 44 bytes.
 
 Every whole frame is given to the operating system before `append` returns, so a crash of the
-program loses none, and a power cut about SYNC_EVERY_S seconds.
+program loses none, and a power cut about SYNC_EVERY_S seconds, and the time that a sync takes: it has
+a thread of its own, so that neither the capture nor the window waits for a slow disk.
 
 No Qt, no log, no configuration. The text of an error carries no path.
 """
@@ -60,6 +61,7 @@ _FLAC_SHARE = 0.48                      # of the WAV, measured on speech with ro
 
 _DISK_FULL = {errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC)}
 _NO_SYNC = {errno.EINVAL, errno.ENOSYS, getattr(errno, 'ENOTSUP', errno.EINVAL)}
+_syncs = {}                             # {path: the thread that syncs that file now, or will}
 
 
 class SessionAudioError(Exception):
@@ -184,7 +186,10 @@ class SessionWriter:
         self._disk_usage, self._fsync, self._monotonic = disk_usage, fsync, monotonic
         self._pending = b''             # the start of a frame whose rest has not come yet
         self._lock = threading.Lock()
-        self._folder = os.path.dirname(os.path.abspath(path))
+        self._syncing = None            # the thread of the last sync
+        self._sync_error = None         # what it failed with
+        self._path = os.path.abspath(path)
+        self._folder = os.path.dirname(self._path)
         try:
             os.makedirs(self._folder, mode=0o700, exist_ok=True)
             self._file = open(path, 'xb', buffering=0)
@@ -235,7 +240,10 @@ class SessionWriter:
 
     def close(self):
         """Write the true length and close the file. When the file system refuses that, the header
-        stays as it was during the recording, which reads just as well."""
+        stays as it was during the recording, which reads just as well.
+
+        The file is complete for every reader then. The last sync still runs, and nobody waits for
+        it, not even when the program exits: the operating system has the sound."""
         with self._lock:
             if self._file is None:
                 return
@@ -244,12 +252,13 @@ class SessionWriter:
                 self._keep_whole_frames()
                 file.seek(0)
                 _put(file, _header(self.rate, self.channels, self.frames * self._frame, self._start))
-                self._sync()
             except OSError:
                 pass
             finally:
                 self._file = None
                 _close_quietly(file)
+            if self.frames:                         # without sound the file is deleted next
+                self._start_sync()
 
     def _write(self, data):
         reason = None
@@ -262,8 +271,12 @@ class SessionWriter:
                 self._say_endless()
             _put(self._file, data)
             self.frames += len(data) // self._frame
-            if self._monotonic() - self._synced_at >= self._sync_every_s:
-                self._sync()
+            failed, self._sync_error = self._sync_error, None
+            if failed is not None:
+                raise failed
+            if (self._monotonic() - self._synced_at >= self._sync_every_s
+                    and not (self._syncing is not None and self._syncing.is_alive())):
+                self._start_sync()
         except OSError as error:
             self._recover()
             if error.errno in _DISK_FULL:
@@ -287,15 +300,48 @@ class SessionWriter:
         _put(self._file, _header(self.rate, self.channels, endless, self._start))
         self._file.seek(0, os.SEEK_END)
         self._says = endless
-        self._sync()
-
-    def _sync(self):
         self._synced_at = self._monotonic()
+        self._sync(self._file.fileno())
+
+    def _sync(self, descriptor):
         try:
-            self._fsync(self._file.fileno())
+            self._fsync(descriptor)
         except OSError as error:
             if error.errno not in _NO_SYNC:         # some network file systems have none
                 raise
+
+    def _start_sync(self):
+        """Sync on a thread: it can take seconds, and append() and close() are waited for."""
+        self._synced_at = self._monotonic()
+        thread = threading.Thread(target=self._sync_file, args=(self._syncing,),
+                                  name='recording-sync', daemon=True)
+        _syncs[self._path] = thread
+        try:
+            thread.start()
+        except RuntimeError:                        # the interpreter is exiting
+            del _syncs[self._path]
+            return
+        self._syncing = thread
+
+    def _sync_file(self, before):
+        """The body of that thread. It opens the file itself: a copy of the writer's descriptor would
+        be the same open file, on which Windows does one thing at a time, so a write would wait."""
+        if before is not None:
+            before.join()                           # that one may have begun before the last sound
+        try:
+            try:
+                descriptor = os.open(self._path, os.O_RDWR | getattr(os, 'O_BINARY', 0))
+            except OSError:
+                return                              # deleted since, or too many open files: no sync now
+            try:
+                self._sync(descriptor)
+            finally:
+                os.close(descriptor)
+        except OSError as error:
+            self._sync_error = error                # the next append() tells
+        finally:
+            if _syncs.get(self._path) is threading.current_thread():
+                del _syncs[self._path]
 
     def _disk_is_low(self):
         try:
@@ -509,6 +555,9 @@ def to_flac(wav_path, *, cancelled=lambda: False):
         sound.close()                       # Windows removes no open file
         os.replace(part, flac_path)
         _sync_folder(os.path.dirname(os.path.abspath(wav_path)))
+        last_sync = _syncs.get(os.path.abspath(wav_path))
+        if last_sync is not None:
+            last_sync.join()                # it has the WAV open: Windows would not remove it
         try:
             os.remove(wav_path)
         except OSError:

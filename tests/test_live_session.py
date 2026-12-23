@@ -536,14 +536,49 @@ class TheFile(Case):
                        disk_usage=lambda _folder: Usage(10 ** 12, 0, next(free)))
 
     def test_the_file_is_full(self):
-        def fsync(_fd):
-            raise OSError(errno.EFBIG, 'File too large')    # FAT32 at 4 GB
-        self.ends_with(session_audio.STOP_FILE_FULL, 0.1, fsync=fsync, sync_every_s=0)
+        self.ends_when_the_sync_fails(session_audio.STOP_FILE_FULL, errno.EFBIG)    # FAT32 at 4 GB
 
     def test_the_file_system_fails(self):
+        self.ends_when_the_sync_fails(ls.STOP_FILE, errno.EIO)
+
+    def ends_when_the_sync_fails(self, reason, code):
         def fsync(_fd):
-            raise OSError(5, 'EIO')
-        self.ends_with(ls.STOP_FILE, 0.1, fsync=fsync, sync_every_s=0)
+            raise OSError(code, 'no')
+        session = self.session(queue=self.make_queue(), open_writer=functools.partial(
+            session_audio.SessionWriter, fsync=fsync, sync_every_s=0,
+            disk_usage=lambda _folder: Usage(10 ** 13, 0, 10 ** 13)))
+        tid = self.begin(session)
+        self.capture.pcm(value_block(0.1, 7))
+        session._sink._writer._syncing.join()
+        self.assertTrue(session.recording())
+        for _ in range(3):                      # the first of them hears of it, and is kept
+            self.capture.pcm(value_block(0.1, 8))
+        self.assertEqual(self.wait_end(session), 'done')
+        self.assertEqual(session.state().stop_reason, reason)
+        self.assertEqual(len(self.sound(tid)), round(0.2 * RATE))
+
+    def test_a_disk_that_syncs_slowly_holds_nobody_up(self):
+        """stop() during a sync: the text and the FLAC come although no sync has ended."""
+        began, go_on, ended = threading.Event(), threading.Event(), []
+
+        def fsync(_fd):
+            began.set()
+            go_on.wait(5)                       # a limit: else a wrong session hangs here
+            ended.append(True)
+        session = self.session(queue=self.make_queue(keeper=self.keeper), open_writer=functools.partial(
+            session_audio.SessionWriter, fsync=fsync, sync_every_s=0,
+            disk_usage=lambda _folder: Usage(10 ** 13, 0, 10 ** 13)))
+        tid = self.begin(session)
+        writer = session._sink._writer
+        self.addCleanup(lambda: writer._syncing.join())
+        self.addCleanup(go_on.set)
+        self.play_value(500)
+        self.assertTrue(began.wait(20))
+        session.stop()
+        self.assertEqual(self.store.load(tid).duration_s, 1.0)
+        self.assertEqual(self.wait_end(session), 'done')
+        self.assertEqual(self.keeper.kept, [(tid, 'done')])
+        self.assertEqual(ended, [])
 
     def test_the_file_cannot_be_made(self):
         def refuse(*_args, **_kwargs):
