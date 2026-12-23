@@ -45,6 +45,7 @@ def tab_order(window, category):
     index = window.tab_categories.index(category)
     layout = window.tabs.widget(index).widget().layout()
     fields = {s.field: path for path, s in window.settings.items()}
+    links = {link.field: path for path, link in window.links.items()}
     out = []
     for i in range(layout.count()):
         widget = layout.itemAt(i).widget()
@@ -52,6 +53,8 @@ def tab_order(window, category):
             out.append(('header', widget.text()))
         elif widget in fields:
             out.append(('field', fields[widget]))
+        elif widget in links:
+            out.append(('link', links[widget]))
         elif isinstance(widget, FieldRow):     # 0.2.1 #35: fields side by side, in order
             out.extend(('field', fields[field]) for field in widget.fields)
     return out
@@ -76,9 +79,9 @@ class PostProcessingOrder(unittest.TestCase):
                    and p != 'post_processing.exact_replace']        # on the Correction tab (#85)
         self.assertEqual(len(toggles), 8)     # control: remove_trailing_period ... remove_capitalization, fullwidth_comma, numerals_to_digits
         first, last = kinds.index(('header', adjustments)), kinds.index(('header', opencc))
-        between = [name for kind, name in kinds[first:last] if kind == 'field']
-        self.assertEqual(sorted(between[:-1]), sorted(toggles))
-        self.assertEqual(between[-1], 'replacements')
+        between = kinds[first + 1:last]
+        self.assertEqual(sorted(between[:-1]), sorted(('field', name) for name in toggles))
+        self.assertEqual(between[-1], ('link', 'replacements'))     # to the 「詞庫」 page (#224)
         self.assertEqual([name for kind, name in kinds[last:] if kind == 'field'],
                          ['opencc_keep', 'opencc_config'])
         self.assertEqual(sum(1 for kind, _ in kinds if kind == 'header'), 2)

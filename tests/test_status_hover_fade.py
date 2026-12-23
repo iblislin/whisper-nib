@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QAbstractAnimation, QPoint, QRect, Qt, QTimer, QVariantAnimation  # noqa: E402
+from PySide6.QtCore import QAbstractAnimation, QPoint, QRect, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QFont, QFontInfo, QFontMetricsF, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -32,6 +32,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter.ui import motion, tokens  # noqa: E402
 from whisperwriter.ui import rec_indicator  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whisperwriter.ui.widgets.live_animation import animations_of  # noqa: E402
 
 FADE_S = tokens.DURATION_FAST_MS / 1000
 CURVE = motion.cubic_bezier_curve(*tokens.EASE_IN_OUT)
@@ -262,9 +263,8 @@ class Fade(unittest.TestCase):
 
     def test_the_fade_is_not_a_qt_animation_either(self):
         self.fade_in()
-        running = [a for a in self.badge.findChildren(QVariantAnimation)
-                   if a.state() == QAbstractAnimation.Running and a is not self.badge.pulse]
-        self.assertEqual(running, [])
+        running = [a for a in animations_of(self.badge) if a.state() == QAbstractAnimation.Running]
+        self.assertEqual(running, [self.badge.pulse])
 
     def test_the_repaint_timer_is_what_checks_the_pointer(self):
         self.assertTrue(self.badge._level_timer.isActive())

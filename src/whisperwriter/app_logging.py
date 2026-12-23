@@ -25,6 +25,7 @@ APP_LOGGERS = (
     'result_thread',               # #208: how long a take's text took, never the text
     'capture',                     # #247: the microphone refused its own rate
     'label_stats',
+    'dictionary_page',             # #224: the type of an error, never a word of the user
     'whisperwriter.ui.transcript_box',
     # #48: these log only exception type names and states, never a key, code or token.
     'whisperwriter.app_sign_in',

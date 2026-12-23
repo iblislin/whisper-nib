@@ -180,14 +180,13 @@ class Compositor:
     def read_selections(self, selections=data_control.BOTH):
         return self.twice(lambda desk: desk.clipboard.read(selections))
 
-    def set_text(self, text):
-        """`text` on both selections."""
-        content = data_control.text_content(text)
-        self.twice(lambda desk: desk.clipboard.set(dict.fromkeys(data_control.BOTH, content)))
+    def lend(self, text, kept):
+        """`text` on both selections; data_control.py's Loan."""
+        return self.twice(lambda desk: desk.clipboard.lend(text, kept))
 
-    def restore(self, contents):
+    def restore(self, contents, loan):
         # not a second time: over a new connection nothing is ours, so nothing would be put back
-        self.once(lambda desk: desk.clipboard.restore(contents))
+        return self.once(lambda desk: desk.clipboard.restore(contents, loan))
 
     # -- the keys ------------------------------------------------------------------------------
 

@@ -506,12 +506,12 @@ class Motion(unittest.TestCase):
 
     def test_transcribing_holds_still(self):
         # user 2026-12-05: the logo replaces the spinner; no spinning
-        from PySide6.QtCore import QAbstractAnimation, QObject, QVariantAnimation
+        from PySide6.QtCore import QAbstractAnimation
+        from whisperwriter.ui.widgets.live_animation import animations_of
         self.badge.updateStatus('transcribing')
-        running = [a for a in self.badge.findChildren(QVariantAnimation)
-                   if a.state() == QAbstractAnimation.Running]
+        running = [a for a in animations_of(self.badge) if a.state() == QAbstractAnimation.Running]
         self.assertEqual(running, [])
-        self.assertIsInstance(self.badge.pulse, QObject, 'control: the badge has animations')
+        self.assertIn(self.badge.pulse, animations_of(self.badge), 'control: they are looked at')
 
     def test_only_recording_pulses_and_hiding_stops_it(self):
         from PySide6.QtCore import QAbstractAnimation

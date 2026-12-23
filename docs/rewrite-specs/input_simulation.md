@@ -403,11 +403,27 @@ The steps of §6, with these answers:
   stands for "some Wayland window"). A window that is in front already is not activated.
 - The paste key is always Shift+Insert, the text on the clipboard and on the primary selection.
 - Both selections are read, set and put back through the compositor's data-control protocol; where that
-  is missing or failed twice, with `xclip` or `xsel` through XWayland, else `pyperclip`. The 0.15 s
-  pause only then. What our own Qt holds is taken from Qt on the GUI thread.
+  is missing or failed twice, through XWayland (§6b's owner, one for each selection), and where that
+  cannot be had either, with `xclip` or `xsel`, else `pyperclip`. The 0.15 s pause only without
+  data-control. What our own Qt holds is taken from Qt on the GUI thread.
 - A selection somebody else has set since our paste is not overwritten by the old one.
-- The old content still goes back `CLIPBOARD_RESTORE_DELAY` after the key, read or not (#263 did not change
-  it): data-control tells us that a text is asked for, never by whom, and a clipboard manager asks as well.
+- **The text is lent (#267).** Before, the old content went back 0.4 s after the key, read or not. Now, on a
+  thread `clipboard-later`: wait up to `X11_READ_TIMEOUT_S` after the key until somebody has asked for the
+  text, then until nobody has asked for 0.4 s (at most 1.5 s), then put the old content back. Pinned by
+  `tests/test_wayland_client.py` (`TheLoan`), `tests/test_x11_loan.py` (`ThroughXWayland`) and
+  `tests/test_paste_routes.py`; measured with `tools/wayland-probe/slow_paste.py`.
+  - Nobody can tell WHO asks: data-control does not say it, and through XWayland a Wayland program asks as
+    the compositor. So whoever asks after the key has pasted, and when nobody does, the old content goes
+    back all the same and nothing is reported.
+  - A clipboard manager asks for every new text. With data-control, as many requests as came within 0.4 s
+    after an old text went back, twice in a row, are taken for its own and do not count. So the first two
+    pastes after the start are as before #267 when a manager runs.
+  - The next paste (not on the GUI thread) waits while nobody has read the last text, at most until its time
+    is over, and then keeps what that paste kept: a dictation is never the user's content, as in §6b. An empty selection is
+    empty again. `LOST` is told once.
+  - One log line a paste, without any text: when it was read, and what is on the clipboard now.
+  - Not covered: a browser that looks at the text when the key comes and pastes later (§6b, `BROWSERS`)
+    cannot be known here.
 - No BackSpace is ever sent. Directly before the key `blocked_reason()` is asked again.
 - The key goes out through the compositor's virtual keyboard, made ready before the clipboard is read;
   where that protocol is missing, through `xdotool`; where it is offered but failed twice, through

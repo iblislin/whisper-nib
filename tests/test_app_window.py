@@ -105,12 +105,14 @@ class StatusGroup(unittest.TestCase):
         self.assertLess(header.geometry().bottom(), model.geometry().top())
 
     def test_about_and_diagnostics_close_the_first_group_before_the_settings_tabs(self):
-        # rc.8 item 9 and #14: 狀態, 修正, 逐字稿, 診斷, 關於, then 「設定」 and the settings tabs
-        self.assertEqual(tab_titles(self.w)[:5], ['狀態', '修正', '逐字稿', '診斷', '關於'])
+        # rc.8 item 9, #14 and #224: 狀態, 修正, 逐字稿, 詞庫, 診斷, 關於, then 「設定」 and its tabs
+        self.assertEqual(tab_titles(self.w)[:6],
+                         ['狀態', '修正', '逐字稿', '詞庫', '診斷', '關於'])
         self.assertEqual((self.w.status_index, self.w.correction_index, self.w.transcripts_index,
-                          self.w.diagnostics_index, self.w.about_index), (0, 1, 2, 3, 4))
-        self.assertEqual(self.w.tabs.indexOf(self.w.tab_pages['model_options']), 5)
-        self.assertEqual(tab_titles(self.w)[5:], [
+                          self.w.dictionary_index, self.w.diagnostics_index, self.w.about_index),
+                         (0, 1, 2, 3, 4, 5))
+        self.assertEqual(self.w.tabs.indexOf(self.w.tab_pages['model_options']), 6)
+        self.assertEqual(tab_titles(self.w)[6:], [
             sw.tab_title(category) for category in self.w.tab_categories])
         self.assertEqual(tab_titles(self.w)[-1], '更新')      # nothing after the settings tabs
 
@@ -404,9 +406,9 @@ class Sections(unittest.TestCase):
         self.w = build(self)
 
     def test_about_and_diagnostics_are_not_settings_tabs(self):     # rc.8 item 9
-        self.assertEqual(tab_titles(self.w)[3:5], ['診斷', '關於'])
-        self.assertNotIn('關於', tab_titles(self.w)[5:])
-        self.assertNotIn('診斷', tab_titles(self.w)[5:])
+        self.assertEqual(tab_titles(self.w)[4:6], ['診斷', '關於'])
+        self.assertNotIn('關於', tab_titles(self.w)[6:])
+        self.assertNotIn('診斷', tab_titles(self.w)[6:])
         self.assertEqual(self.w.windowTitle(), 'WhisperNib')
 
     def test_settings_still_work(self):
