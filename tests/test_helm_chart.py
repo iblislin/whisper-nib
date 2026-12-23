@@ -149,6 +149,7 @@ class ChartFilesTests(unittest.TestCase):
             'MAX_UPLOAD_BYTES': gateway['maxUploadBytes'],
             'RATE_LIMIT_PER_MINUTE': gateway['rateLimitPerMinute'],
             'DAILY_AUDIO_SECONDS': gateway['dailyAudioSeconds'],
+            'MODEL_IDLE_TIMEOUT_S': values['backend']['modelIdleTimeoutSeconds'],
             'ACCOUNTS_SESSION_HOURS': accounts['sessionHours'],
             'ACCOUNTS_MAX_KEYS_PER_USER': accounts['maxKeysPerUser'],
             'ACCOUNTS_APP_KEY_DAYS': accounts['appKeyDays'],
@@ -350,6 +351,13 @@ class RenderedSecurityTests(unittest.TestCase):
         vulkan = container(golden('vulkan'), 'whisper-server-backend', 'backend')
         self.assertEqual(vulkan['readinessProbe']['httpGet']['path'], '/readyz')
 
+    def test_the_idle_time_of_the_model_reaches_the_cuda_backend_only(self):
+        def idle(name):
+            return env(container(golden(name), 'whisper-server-backend',
+                                 'backend')).get('WHISPER__TTL')
+        self.assertEqual(idle('default'), compose_env('compose.yaml', 'backend')['WHISPER__TTL'])
+        self.assertEqual((idle('default'), idle('full'), idle('vulkan')), ('300', '-1', None))
+
     def test_the_ingress_is_https_and_splits_the_paths(self):
         spec = golden('full')[('Ingress', 'whisper-server')]['spec']
         self.assertEqual(spec['tls'][0]['secretName'], 'whisper-tls')
@@ -511,7 +519,9 @@ class HelmTests(unittest.TestCase):
         for setting in ('backendKey.value=abc', 'accounts.clientSecret=abc', 'image.tag=latest',
                         'model.revision=main', 'image.variant=cpu', 'telemetry.image=otel:latest',
                         'accounts.publicUrl=http://whisper.example.com',
-                        'accounts.trustedProxies=*', 'gateway.maxConcurrentDecodes=0'):
+                        'accounts.trustedProxies=*', 'gateway.maxConcurrentDecodes=0',
+                        'backend.modelIdleTimeoutSeconds=-2',
+                        'backend.modelIdleTimeoutSeconds=never'):
             with self.subTest(setting=setting):
                 result = render('default', '--set', setting)
                 self.assertNotEqual(result.returncode, 0, setting)

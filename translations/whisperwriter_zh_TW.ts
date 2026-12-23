@@ -1493,6 +1493,25 @@ Applying the settings restarts the server, which applies it.</source>
     </message>
 </context>
 <context>
+    <name>config:post_processing.exact_replace</name>
+    <message>
+        <source>Find the pasted text and replace it</source>
+        <translation>找出貼上的文字再取代</translation>
+    </message>
+    <message>
+        <source>Shift+Enter in the correction window finds the text that was pasted and replaces exactly that, also after you typed on or moved the cursor. Without this it presses Backspace once per character, and only while the cursor has not moved.
+
+It works in Notepad, WordPad, Word, Chrome and Edge. In other programs nothing changes.
+
+To find the text, WhisperNib asks the program for the content of the text field, in memory only: nothing is saved or sent, and password fields are not read.</source>
+        <translation>在修正視窗按 Shift+Enter 時，先找出剛才貼上的文字，再只取代那一段；之後繼續打字或移動了游標也可以。沒有打開時，是按「字數」次的 Backspace，而且游標沒動過才行。
+
+適用於記事本、WordPad、Word、Chrome 和 Edge；在其他程式裡和以前一樣。
+
+為了找出那段文字，WhisperNib 會向那個程式詢問文字欄位的內容，只在記憶體裡比對：不儲存、不送出，也不讀密碼欄位。</translation>
+    </message>
+</context>
+<context>
     <name>config:post_processing.exclamation_to_period</name>
     <message>
         <source>Exclamation to period</source>
@@ -2146,8 +2165,16 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>沒有取代，請手動刪除原本的文字</translation>
     </message>
     <message>
+        <source>check the text: nobody can tell whether it was replaced. The corrected text is on the clipboard</source>
+        <translation>請檢查那段文字：無法確定有沒有取代成功。修正後的文字在剪貼簿裡</translation>
+    </message>
+    <message>
         <source>replaced {count} chars</source>
         <translation>已取代 {count} 個字元</translation>
+    </message>
+    <message>
+        <source>replaced {count} chars; the cursor is now behind the corrected text</source>
+        <translation>已取代 {count} 個字元；游標現在在修正後的文字後面</translation>
     </message>
     <message>
         <source>deleted {count} chars but the paste failed; the corrected text is on the clipboard, press Ctrl+V</source>
@@ -2173,8 +2200,8 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>修正最近的口述</translation>
     </message>
     <message>
-        <source>Drag to move the window</source>
-        <translation>按住拖曳可以移動視窗</translation>
+        <source>Default window size (Ctrl+0)</source>
+        <translation>回到預設的視窗大小（Ctrl+0）</translation>
     </message>
     <message>
         <source>This recording&apos;s audio file was not found</source>
@@ -2231,6 +2258,42 @@ This cannot be undone.</source>
     <message>
         <source>Cancel</source>
         <translation>取消</translation>
+    </message>
+    <message>
+        <source>same sound</source>
+        <translation>同音</translation>
+    </message>
+    <message>
+        <source>near sound</source>
+        <translation>近音</translation>
+    </message>
+    <message>
+        <source>run together</source>
+        <translation>合音</translation>
+    </message>
+    <message>
+        <source>corrected before</source>
+        <translation>改過</translation>
+    </message>
+    <message>
+        <source>1-9 or Alt+1-9</source>
+        <translation>1-9 或 Alt+1-9</translation>
+    </message>
+    <message>
+        <source>Alt+1-9; 1-9 when not in Zhuyin</source>
+        <translation>Alt+1-9，非注音輸入時 1-9</translation>
+    </message>
+    <message>
+        <source>Loading the pronunciation dictionary</source>
+        <translation>正在載入讀音字典</translation>
+    </message>
+    <message>
+        <source>No pronunciation dictionary: the download failed</source>
+        <translation>沒有讀音字典：下載失敗</translation>
+    </message>
+    <message>
+        <source>No suggestions; just type</source>
+        <translation>沒有建議，請直接輸入</translation>
     </message>
     <message>
         <source>Continuous {time} · 1 segment</source>
@@ -2794,6 +2857,10 @@ This cannot be undone.</source>
         <translation>還沒設定貼上</translation>
     </message>
     <message>
+        <source>The clipboard was not restored</source>
+        <translation>剪貼簿沒有還原</translation>
+    </message>
+    <message>
         <source>The font did not load</source>
         <translation>字型沒有載入</translation>
     </message>
@@ -2890,6 +2957,10 @@ This cannot be undone.</source>
         <translation>WhisperNib 按了 Ctrl+V，但前面的程式沒有取走文字</translation>
     </message>
     <message>
+        <source>The text was pasted, but what you had copied before was too large, or too slow to read, or can only be read by its own program, so it is no longer on the clipboard</source>
+        <translation>文字已經貼上，但你先前複製的內容太大、讀取太慢，或只有原本的程式能讀，所以已經不在剪貼簿裡了</translation>
+    </message>
+    <message>
         <source>The program&apos;s font could not be loaded, so the system font is used</source>
         <translation>程式的字型無法載入，改用系統字型</translation>
     </message>
@@ -2976,6 +3047,10 @@ This cannot be undone.</source>
     <message>
         <source>The text is on the clipboard and in the correction window. Click where you want it, check that it is not there already, and press Ctrl+V</source>
         <translation>文字還在剪貼簿和修正視窗裡。在要輸入的地方按一下，先確認文字還沒有出現，再按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>Copy it again when you need it</source>
+        <translation>需要時請再複製一次</translation>
     </message>
     <message>
         <source>Nothing needs doing: dictation works. Restart the program; if the font fails again, reinstall it</source>
@@ -3844,6 +3919,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>model-delete：無法刪除下載的模型</translation>
     </message>
     <message>
+        <source>clipboard-not-kept: the old clipboard cannot be restored</source>
+        <translation>clipboard-not-kept：無法還原原本的剪貼簿</translation>
+    </message>
+    <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
         <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
     </message>
@@ -3898,6 +3977,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The next deletion of a model fails as a file that is in use does, and removes nothing.</source>
         <translation>下一次刪除模型時，會像檔案正被使用中那樣失敗，什麼都不會刪掉。</translation>
+    </message>
+    <message>
+        <source>The next paste says that what you had copied could not be restored; it is restored all the same.</source>
+        <translation>下一次貼上會說無法還原你複製的內容；實際上仍然會還原。</translation>
     </message>
 </context>
 <context>

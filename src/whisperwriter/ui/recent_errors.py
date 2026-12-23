@@ -66,6 +66,8 @@ _KIND_TITLES = {
         'recent_errors', 'own-window: a window of WhisperNib is in front'),
     'model-delete': QT_TRANSLATE_NOOP(
         'recent_errors', 'model-delete: a downloaded model cannot be deleted'),
+    'clipboard-not-kept': QT_TRANSLATE_NOOP(
+        'recent_errors', 'clipboard-not-kept: the old clipboard cannot be restored'),
 }
 _KIND_NOTES = {
     'cuda-oom': QT_TRANSLATE_NOOP(
@@ -103,6 +105,9 @@ _KIND_NOTES = {
     'model-delete': QT_TRANSLATE_NOOP(
         'recent_errors',
         'The next deletion of a model fails as a file that is in use does, and removes nothing.'),
+    'clipboard-not-kept': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'The next paste says that what you had copied could not be restored; it is restored all the same.'),
 }
 
 

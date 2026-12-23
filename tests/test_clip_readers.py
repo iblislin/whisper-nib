@@ -43,6 +43,7 @@ READS = {
     'tools/gpu-train/build_train_mix_r4.py': TRAINING + '; resamples other rates with librosa',
     'tools/gpu-train/build_train_mix_r31.py': TRAINING + '; resamples other rates with librosa',
     'tools/gpu-train/build_train_mix_r6.py': TRAINING + '; it asks audio_clip for a clip that is not 16 kHz',
+    'tools/gpu-train/build_joined_rows.py': TRAINING + '; resamples other rates with librosa',
     'tools/gpu-train/train_lora_r32.py': TRAINING + '; mixes channels and resamples with librosa',
     'tools/gpu-train/noise_mix.py': TRAINING + '; only the noise pool, which is 16 kHz by design',
     'tools/gpu-train/package_dataset.py': PUBLIC + ': the training set that is published, 16 kHz only',
@@ -54,6 +55,8 @@ READS = {
     'tools/nonspeech_set.py': PUBLIC + ': its own resampling is part of the published set\'s hashes '
                                        '(the recordings go through audio_clip)',
     'tools/r7_noise_pool.py': PUBLIC + ', with the resampling of tools/nonspeech_set.py',
+    'tools/server-spike/gpu/prepare_clips.py': PUBLIC + ' (Common Voice); standard library only, and it '
+                                                        'refuses anything but 16 kHz mono 16-bit',
     'tools/server_bench.py': 'standard library only, so it runs on any computer; it sends the files as '
                              'they are and needs their length',
     'tools/streaming-c/onnx/ortstream.py': STREAMING,

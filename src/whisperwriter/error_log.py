@@ -81,8 +81,9 @@ SCREEN_LOCKED = 'screen-locked'     # no key is sent to a lock screen (#142)
 OWN_WINDOW = 'own-window'       # nor, in a Wayland session, into a window of this program (#141)
 NO_PASTE_KEY = 'no-paste-key'   # a Wayland desktop offered no way to press the paste key (#49)
 PASTE_NOT_SET_UP = 'paste-not-set-up'   # GNOME on Wayland before "Set up": no key is tried (#180)
-PASTE_NOT_READ = 'paste-not-read'   # Windows: no program read the text after Ctrl+V (#256)
-REPLACE_REFUSED = 'replace-refused'   # Shift+Enter could not replace, so it pasted new text (#84)
+PASTE_NOT_READ = 'paste-not-read'   # X11, Windows: no program read the text after the key (#263, #256)
+CLIPBOARD_NOT_KEPT = 'clipboard-not-kept'   # pasted, but the old clipboard is gone (#257)
+REPLACE_REFUSED = 'replace-refused'  # Shift+Enter could not replace, so it pasted new text (#84)
 SKILL_UNREADABLE = 'skill-unreadable'   # the program's own skill could not be read or prepared (#126)
 NO_KEY = 'no-key'               # the OpenAI API was asked for with no key set (#129)
 SERVER_NEEDS_KEY = 'server-needs-key'   # a server answered 401 to a request that carried no key (#129)
@@ -92,10 +93,13 @@ SKILL_NOT_REMOVED = 'skill-not-removed'     # the skill's folder in Claude Code 
 MODEL_NOT_DELETED = 'model-not-deleted'     # a downloaded model's file stayed (#232)
 CODES = (MODEL_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
-         NO_PASTE_KEY, PASTE_NOT_SET_UP, PASTE_NOT_READ, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
+         NO_PASTE_KEY, PASTE_NOT_SET_UP, PASTE_NOT_READ, CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
 # Codes that are only listed on the diagnostics page: the user was already told at the time
 # (the correction paste's own notice), so no second toast and no error label.
 QUIET_CODES = (REPLACE_REFUSED,)
+# Codes of a dictation that went well apart from this: the toast is a warning, and the label does not
+# say that the paste failed.
+WARNING_CODES = (CLIPBOARD_NOT_KEPT,)
 
 _CUDA = re.compile(r'cuda|cudnn|cublas|cufft|curand|cusparse|cusolver|nvrtc', re.I)
 _OUT_OF_MEMORY = re.compile(r'out of memory|alloc_failed|memory allocation', re.I)
@@ -148,6 +152,7 @@ _TITLES = {
     NO_PASTE_KEY: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     PASTE_NOT_SET_UP: QT_TRANSLATE_NOOP('error_log', 'Pasting is not set up'),
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
+    CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP('error_log', 'The clipboard was not restored'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The font did not load'),
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'The file was not saved'),
     SKILL_UNREADABLE: QT_TRANSLATE_NOOP('error_log', 'The skill could not be prepared'),
@@ -187,6 +192,9 @@ _SUMMARIES = {
         'the text was not pasted'),
     PASTE_NOT_READ: QT_TRANSLATE_NOOP(
         'error_log', 'WhisperNib pressed Ctrl+V, but the program in front did not take the text'),
+    CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP(
+        'error_log', 'The text was pasted, but what you had copied before was too large, or too slow '
+        'to read, or can only be read by its own program, so it is no longer on the clipboard'),
     FONT: QT_TRANSLATE_NOOP(
         'error_log', 'The program\'s font could not be loaded, so the system font is used'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP(
@@ -243,6 +251,7 @@ _ADVICE = {
     PASTE_NOT_READ: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window. Click where you '
         'want it, check that it is not there already, and press Ctrl+V'),
+    CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP('error_log', 'Copy it again when you need it'),
     FONT: QT_TRANSLATE_NOOP(
         'error_log', 'Nothing needs doing: dictation works. Restart the program; if the font '
         'fails again, reinstall it'),
@@ -291,6 +300,7 @@ _HINTS = {
         'error_log', 'The text is on the clipboard; press "Set up" in Settings > Recording '
         'options > Wayland'),
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
+    CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP('error_log', 'Copy it again when you need it'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The system font is used'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'Delete the old text by hand'),
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'Choose another folder'),
@@ -419,6 +429,8 @@ def classify(exc, stage=None):
         if getattr(error, 'paste_blocked', None) in (SCREEN_LOCKED, OWN_WINDOW, NO_PASTE_KEY,
                                                      PASTE_NOT_SET_UP, PASTE_NOT_READ):
             return PASTE, error.paste_blocked   # #141, #142, #256: likewise
+    if any(getattr(error, 'clipboard_not_kept', False) for error in chain):
+        return PASTE, CLIPBOARD_NOT_KEPT    # #257
     if any(getattr(error, 'replace_refused', False) for error in chain):
         return PASTE, REPLACE_REFUSED       # #84: its message is the guard's reason, not an OS error
     if any(getattr(error, 'api_key_missing', False) for error in chain):

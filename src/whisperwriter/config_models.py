@@ -1507,6 +1507,19 @@ class PostProcessing(Section):
         description=(
             'Pause between two simulated key presses while the text is typed. Raise it if '
             'an application drops or reorders characters.'))
+    # #85. A file without it gets the default (no schema step: the default is valid).
+    exact_replace: bool = Field(
+        False, title='Find the pasted text and replace it',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, platforms=['win32'],
+                             tab='correction_popup', display_after='correction_popup.hotkey',
+                             applies_when=[CLIPBOARD_INPUT_METHOD]),
+        description=(
+            'Shift+Enter in the correction window finds the text that was pasted and replaces exactly '
+            'that, also after you typed on or moved the cursor. Without this it presses Backspace once '
+            'per character, and only while the cursor has not moved.\n\n'
+            'It works in Notepad, WordPad, Word, Chrome and Edge. In other programs nothing changes.\n\n'
+            'To find the text, WhisperNib asks the program for the content of the text field, in memory '
+            'only: nothing is saved or sent, and password fields are not read.'))
     # #184. A file without it gets the default (no schema step: the default is valid).
     paste_key_hold_ms: int = Field(
         50, ge=0, le=200, title='Paste key hold time',

@@ -10,9 +10,12 @@ WhisperCppServer.start does, prints "<child pid>" and then idles until it is kil
             (the 'engine-reload' case); the child must outlive that thread
     plain   subprocess.Popen without any guard (the control: it must survive a SIGKILL)
     naive   PDEATHSIG set from the short-lived worker thread without the spawner thread;
-            the child is SIGTERMed when that thread ends, which is why the spawner exists
+            the child is killed when that thread ends, which is why the spawner exists
+    busy    as `spawn`, with a child that does not react to SIGTERM: whisper-server in the
+            middle of a request (#270)
 """
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -35,6 +38,8 @@ def start(mode):
 
 def main():
     box = []
+    if sys.argv[1] == 'busy':
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)   # the child inherits it, from its first moment
     worker = threading.Thread(target=lambda: box.append(start(sys.argv[1])))
     worker.start()
     worker.join()    # the forking thread is gone, the app is still running

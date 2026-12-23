@@ -22,7 +22,7 @@ import tempfile
 import threading
 import time
 import unittest
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,6 +45,7 @@ from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from wait_support import assert_within, sleep_pump, wait_out_timers  # noqa: E402
 from fake_windows_clipboard import RecordingClipboard  # noqa: E402
+from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 import test_correction_popup  # noqa: E402
 
 LINUX = unittest.skipUnless(sys.platform == 'linux', 'logind is Linux')
@@ -383,6 +384,7 @@ class PasteCase(unittest.TestCase):
                 (sim_mod, 'active_window_id', lambda: '111'),
                 (sim_mod, 'read_clipboard_for_restore', lambda: 'OLD'),
                 (sim_mod, 'wait_for_modifiers_released', lambda: True),
+                (sim_mod, '_x11_clipboard', NoX11Clipboard()),
                 (sim_mod.pyperclip, 'copy', lambda t: self.events.append(('copy', t))),
                 (sim_mod.time, 'sleep', lambda s: None),
                 (sim_mod.sys, 'platform', 'linux'),
@@ -686,6 +688,7 @@ class TheUserIsTold(PasteCase):
                     host = SimpleNamespace(
                         input_simulator=self.sim, announce_paste=mock.Mock(),
                         correction_popup=SimpleNamespace(submission=cp.Submission(verified, 0, '舊')))
+                    host._paste_correction = MethodType(main.WhisperWriterApp._paste_correction, host)
                     main.WhisperWriterApp.paste_correction(host, '新', '111')
                     self.assertEqual(self.entry(), ('paste', code, 'paste'))
                     self.assertEqual((self.runs(), self.copies()), ([], ['新']))

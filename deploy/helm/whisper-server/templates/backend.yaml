@@ -60,6 +60,8 @@ spec:
               value: /run/secrets/backend_key
             - name: HF_HUB_OFFLINE
               value: {{ ternary "1" "0" $b.hfHubOffline | quote }}
+            - name: WHISPER__TTL
+              value: {{ int64 $b.modelIdleTimeoutSeconds | quote }}
             {{- if $b.allowCpu }}
             # A CPU run on purpose; the image refuses to start without a GPU otherwise.
             - name: WHISPERNIB_ALLOW_CPU

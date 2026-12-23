@@ -41,6 +41,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from fake_windows_clipboard import RecordingClipboard  # noqa: E402
+from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 from whisperwriter import input_simulation as sim_mod, win_clipboard  # noqa: E402
 from whisperwriter.input_simulation import (  # noqa: E402
     InputSimulator, PasteResult, ReplaceRequest,
@@ -167,6 +168,7 @@ class Base(unittest.TestCase):
     """Common fakes: config, console, sleep, Qt clipboard (not owned), Xlib (nothing held)."""
 
     config = {'input_method': 'clipboard', 'writing_key_press_delay': 0.005,
+              'exact_replace': False,       # its default (#85: tests/test_exact_replace.py)
               'paste_key_hold_ms': 0}       # 0: the chord these specs pin (#184: tests/test_paste_hold.py)
 
     def setUp(self):
@@ -186,6 +188,8 @@ class Base(unittest.TestCase):
             mock.patch.object(sim_mod.time, 'sleep', lambda s: self.events.append(('sleep', s))),
             mock.patch.object(sim_mod.subprocess, 'run', self.desktop.run),
             mock.patch.object(sim_mod.pyperclip, 'copy', lambda t: self.events.append(('copy', t))),
+            # (#263: the way without a clipboard of our own; the other one is tests/test_x11_loan.py)
+            mock.patch.object(sim_mod, '_x11_clipboard', NoX11Clipboard()),
             mock.patch.object(QApplication, 'clipboard', lambda *a: FakeQtClipboard(False)),
             # (the developer's own screen may be locked; tests/test_safe_paste.py has the rules)
             mock.patch.object(sim_mod.session_lock, 'is_locked', lambda: None),
@@ -226,11 +230,11 @@ class ConstantsSpec(unittest.TestCase):
 
     def test_record_types_are_named_tuples_with_these_fields(self):
         r = PasteResult(True, 3, None)
-        self.assertEqual(r._fields, ('pasted', 'replaced', 'note'))
-        self.assertEqual(tuple(r), (True, 3, None))
+        self.assertEqual(r._fields, ('pasted', 'replaced', 'note', 'exact'))        # exact, old: #85
+        self.assertEqual(tuple(r), (True, 3, None, None))
         q = ReplaceRequest(4, None)
-        self.assertEqual(q._fields, ('chars', 'guard'))
-        self.assertEqual((q.chars, q.guard), (4, None))
+        self.assertEqual(q._fields, ('chars', 'guard', 'old'))
+        self.assertEqual((q.chars, q.guard, q.old), (4, None, None))
 
 
 # --------------------------------------------------------------------------------------------
@@ -324,6 +328,7 @@ class ReadClipboardSpec(unittest.TestCase):
         qt = qt or FakeQtClipboard(False)
         run = run or mock.Mock(side_effect=AssertionError('xclip must not run'))
         with mock.patch.object(QApplication, 'clipboard', lambda *a: qt), \
+                mock.patch.object(sim_mod.x11_clipboard, 'read', lambda seconds: None), \
                 mock.patch.object(sim_mod.subprocess, 'run', run), \
                 mock.patch.object(sim_mod.sys, 'platform', platform), \
                 mock.patch.object(sim_mod.pyperclip, 'paste', paste or (lambda: 'PYPERCLIP')):
@@ -728,6 +733,9 @@ class TypedMethodsSpec(Base):
 # --------------------------------------------------------------------------------------------
 
 PASTE = ['xdotool', 'key', '--clearmodifiers', 'ctrl+v']
+# the clipboard could not be had (#263)
+WITHOUT = ('Clipboard: not in this test, so nobody can tell who reads the text; the old content goes back '
+           'after 0.4 s.')
 
 
 def backspaces(n):
@@ -768,7 +776,7 @@ class ClipboardX11Spec(Base):
             ('sleep', 0.4),
             ('copy', 'OLD'),
         ])
-        self.assertEqual(self.console, ['Pasting into window 111 (class unknown) with ctrl+v.'])
+        self.assertEqual(self.console, ['Pasting into window 111 (class unknown) with ctrl+v.', WITHOUT])
 
     def test_writing_key_press_delay_is_read_even_for_clipboard(self):
         sim = self.make()
@@ -792,7 +800,7 @@ class ClipboardX11Spec(Base):
         self.assertNotIn(('sleep', 0.05), self.events)
         self.assertIn(PASTE, self.runs())
         self.assertIn(('arm', 'x', None), self.events)
-        self.assertEqual(self.console, ['Pasting into window None (class unknown) with ctrl+v.'])
+        self.assertEqual(self.console, ['Pasting into window None (class unknown) with ctrl+v.', WITHOUT])
 
     def test_urxvt_gets_its_own_paste_key(self):
         sim = self.make(target='7')
@@ -800,7 +808,7 @@ class ClipboardX11Spec(Base):
         sim.typewrite('x')
         self.assertIn(['xdotool', 'key', '--clearmodifiers', 'ctrl+Meta_L+v'], self.runs())
         self.assertNotIn(PASTE, self.runs())
-        self.assertEqual(self.console, ['Pasting into window 7 (class urxvt) with ctrl+Meta_L+v.'])
+        self.assertEqual(self.console, ['Pasting into window 7 (class urxvt) with ctrl+Meta_L+v.', WITHOUT])
 
     def test_unreadable_clipboard_is_not_restored(self):
         sim = self.make()
