@@ -6391,8 +6391,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>正在更新到 {version}</translation>
     </message>
     <message>
-        <source>This takes about half a minute; then WhisperNib opens again by itself.</source>
-        <translation>大約半分鐘，完成後 WhisperNib 會自動開啟。</translation>
+        <source>This takes about half a minute; then WhisperNib opens again by itself. If it has not opened after a few minutes, start it from the Start menu, or install it again.</source>
+        <translation>大約半分鐘，完成後 WhisperNib 會自動開啟。如果過了幾分鐘還沒有開啟，請從「開始」功能表開啟，或重新安裝一次。</translation>
     </message>
     <message>
         <source>GitHub cannot be reached: the models and checksums are as last fetched.</source>

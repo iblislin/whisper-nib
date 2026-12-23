@@ -39,9 +39,16 @@ class AppImageUpdateController(update_ui.UpdateController):
         self._watch = self._watch_timer = None
         self._popen = None          # the tests' stand-in for subprocess.Popen
 
+    def _own_file(self):
+        return self.running.path() if self.running is not None else None
+
+    def start(self):
+        """The engine is loaded, or failed: only now is the update over (appimage_update, step 6)."""
+        super().start()
+        appimage_update.finish(self.updates_dir, self._own_file())
+
     def report_last_result(self):
-        image = self.running.path() if self.running is not None else None
-        result = appimage_update.take_outcome(self.updates_dir, self.installed, image)
+        result = appimage_update.outcome(self.updates_dir, self.installed, self._own_file())
         if result is None:
             return None
         ok, message = result
@@ -108,7 +115,7 @@ class AppImageUpdateController(update_ui.UpdateController):
             self._exit_now(0)
 
     def _take_back(self, image, status):
-        """The old file returns and is started; it tells the user (take_outcome)."""
+        """The old file returns and is started; it tells the user (outcome)."""
         if appimage_update.put_back(image, self.updates_dir, status):
             self._start(image)
         self._exit_now(0)
