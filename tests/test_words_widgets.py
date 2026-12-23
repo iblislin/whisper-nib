@@ -17,6 +17,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 from theme_support import apply_theme_fresh  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
@@ -84,6 +85,15 @@ class ColumnTitles(Case):
         self.assertEqual(over(0), 'what one means')
         self.assertIsNone(over(1))
         self.assertEqual(editor.add_inputs[0][1].toolTip(), 'what one means')
+
+    def test_a_narrow_editor_that_fills_the_page_gives_its_inputs_the_room(self):
+        editor = self.shown(ListEditor(columns=[Column('Wrong', placeholder='Wrong (e.g. Darker)')],
+                                       fill=True))
+        for em, seen, text in ((60, True, 'Wrong (e.g. Darker)'), (30, False, 'Wrong'),
+                               (60, True, 'Wrong (e.g. Darker)')):
+            editor.resize(em * editor.base_px(), 400)
+            assert_within(self, lambda: editor.count_label.isVisible() == seen, f'{em} em is laid out')
+            self.assertEqual(editor.add_inputs[0][1].placeholderText(), text)
 
     def test_other_columns(self):
         table = self.shown(Table(['One', 'Two', 'Three'], collapsing=(0, 2)))

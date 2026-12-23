@@ -249,8 +249,12 @@ class ListEditor(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self._fill:      # in a narrow window the inputs need the room more than the count
-            self.count_label.setVisible(self.width() >= tokens.px(COUNT_BESIDE_EM, self.base_px()))
+        if self._fill:      # in a narrow window the inputs need the room: no count, no cut example
+            wide = self.width() >= tokens.px(COUNT_BESIDE_EM, self.base_px())
+            self.count_label.setVisible(wide)
+            for i, edit in self.add_inputs:
+                column = self.columns[i]
+                edit.setPlaceholderText(wide and column.placeholder or column.title)
 
     def row_height(self):
         base = self.base_px()

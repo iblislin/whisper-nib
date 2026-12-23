@@ -96,17 +96,20 @@ writes it correctly.
 **Later: the personal n-gram.** It can be one more reader of the same rows, with the dictionary's
 terms as one word class, and one more `Ranker` for the candidate engine. Nothing here depends on it.
 
-## One page for all words (the page is not built yet)
+## One page for all words (`ui/dictionary_page.py`)
 
 Decided with the maintainer on 2026-12-23: a user cannot tell the dictionary, the hotwords and the
-replacements apart, so all three come together on the 「詞庫」 page, in two tabs. The order of the words,
-the profile, the scope for one model and the saving below are decided too. Open: the page as pictured,
-and whether the suggestions stay.
+replacements apart, so all three come together on the 「詞庫」 page, in two tabs. The page, the order of the
+words, the profile, the scope for one model and the saving below are decided too.
+
+Open: whether the suggestions stay. They are a block of their own that shows only in developer mode
+(`DictionaryPage(suggestions=...)`), until a replay of the recordings shows that they help.
 
 **Tab 「我的詞」.** One list. Every word serves the candidates. The switch 「提示模型」 of a word says
 whether it is in `model_options.common.hotwords`, which stays the only storage: no new key and no new
 schema version. `settings` is then no longer shown as an origin, because the switch says it. A bar shows the
-tokens used of the 223. **Tab 「固定替換」** edits `post_processing.replacements` with today's rule editor
+tokens used of the 223: the primary colour up to 75 %, orange above, red from 90 %, always with the number
+and a line of words. **Tab 「固定替換」** edits `post_processing.replacements` with today's rule editor
 and its checks. The two old fields become one button each that opens the tab.
 
 **Order and the limit.**

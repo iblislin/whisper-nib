@@ -163,8 +163,8 @@ def make_list_editor(kind, fill=False):
             validate_row=validate_replacement,
             count_text=lambda n: translate('settings_widgets', '%n rule(s)', '', n),
             visible_rows=8, fill=fill)
-    # 'set' (opencc_keep) and 'ordered' (hotwords: duplicates allowed, the order is what
-    # matters): single values, so the chip grid in 3 equal columns (rc.4).
+    # 'set' (opencc_keep) and 'ordered' (duplicates allowed, the order matters; no setting of the
+    # form since #224 moved the hotwords to the 「詞庫」 page): single values, so the chip grid in 3 equal columns (rc.4).
     return ChipEditor(parse=parse_comma_list, serialise=serialise_comma_list,
                       validate_row=validate_comma_item, unique=kind == 'set', columns=3,
                       count_text=lambda n: translate('settings_widgets', '%n word(s)', '', n))
