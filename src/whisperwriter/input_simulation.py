@@ -84,6 +84,10 @@ WINDOWS_VIEWER_DELAY_S = 5.0
 # Windows (#278): how long after V a copy in our own window waits for the program in front to read the text
 # first. Longer than an ordinary program takes, and short enough for a window that stands still meanwhile.
 WINDOWS_OWN_COPY_WAITS_S = 0.5
+# Windows: how long the end of the program waits for a paste, so that the user's old content goes back by the
+# same rules as ever: CLIPBOARD_RESTORE_DELAY + WINDOWS_READ_TIMEOUT_S, and 0.4 s until the reader is through
+# (win_clipboard.QUIET_S), with some room. Shorter than the 5 s after which Windows calls a window hung.
+WINDOWS_LEAVE_S = 4.0
 
 # Paste shortcut in xdotool key syntax, and per-window-class exceptions (lower-case class).
 # urxvt pastes the CLIPBOARD selection on Ctrl+Meta+V; Meta_L is spelled out because on the
@@ -775,15 +779,18 @@ class WindowsRoute(X11Route):
         """The wait for the last text is in restore()."""
 
     def leave(self):
-        """Windows keeps the clipboard, but for an offer that nobody has read: the text of a paste that broke
-        off, or that is still waiting for its reader, is put there now. Also because no window of ours may own
-        the clipboard while Python shuts down: its thread gets the GIL no more, and whoever copies then would
-        wait for it (#278)."""
+        """Windows keeps the clipboard, but for an offer that nobody has read. A paste that is not over gets
+        the time it would have had, up to WINDOWS_LEAVE_S, and then the old content is back: never earlier,
+        because the program in front would paste that. When the time is not enough, or the paste broke off,
+        its text is really put there now. Also because no window of ours may own the clipboard while Python
+        shuts down: its thread gets the GIL no more, and whoever copies then would wait for it (#278)."""
+        # (`_loan` is looked at first: restore() sets `_waiting` before it clears that)
+        _windows_clipboard.wait_until(lambda: self._loan is None and self._waiting is None, WINDOWS_LEAVE_S)
         self._keep(self._loan or self._waiting or self._broken)     # (the newest: only that one can be there)
 
     _lending = False        # the next set_selections() is a paste's: it lends
     _loan = None            # the text of the paste under way
-    _waiting = None         # that of the paste before, while its old content is not back yet
+    _waiting = None         # that of a paste whose keys are out, while its old content is not back yet
     _broken = None          # that of a paste that broke off, only on offer: somebody kept the clipboard open
 
     def recording_started(self):
@@ -806,11 +813,11 @@ class WindowsRoute(X11Route):
         # No answer: ClipboardBusy goes on, and the paste fails as any clipboard failure does.
         if self._lending:
             self._lending = False
-            waiting, self._waiting = self._waiting, None
-            if waiting is not None:
+            if self._waiting is not None:
                 # said for its frequency (#256): a page held up now pastes this text twice, the other never
                 ConfigManager.console_print('Pasting while the paste before may still be read.')
             self._loan = self._clipboard(_windows_clipboard.lend, text)
+            self._waiting = None
         else:
             self._loan = None
             self._clipboard(_windows_clipboard.put, text)
@@ -866,13 +873,19 @@ class WindowsRoute(X11Route):
 
         After a paste into a remote viewer nobody can tell whether the text was read: the old content goes
         back after WINDOWS_VIEWER_DELAY_S, behind the caller too, and no PasteNotRead comes."""
-        loan, self._loan = self._loan, None
+        loan = self._loan
         if loan is None:
             return
         report = self.report
-        if (threading.current_thread() is threading.main_thread() or loan.viewer
-                or not self._take_back(loan, report, sure=False)):
-            self._waiting = loan
+        self._waiting, later = loan, False      # (before `_loan` is cleared: see leave())
+        self._loan = None
+        try:
+            later = (threading.current_thread() is threading.main_thread() or loan.viewer
+                     or not self._take_back(loan, report, sure=False))
+        finally:
+            if not later:
+                self._waiting = None
+        if later:
             threading.Thread(target=self._take_back_later, args=(loan, report),
                              name='clipboard-later', daemon=True).start()
 
@@ -913,10 +926,13 @@ class WindowsRoute(X11Route):
         pasted leaves nothing of the clipboard in memory, and lets go of it at once."""
         _windows_clipboard.forget()
         self._lending = False
-        loan, self._loan = self._loan, None
+        loan = self._loan
         if loan is not None:
             loan.for_everybody = True       # when it cannot be put there, the offer has to do
-            self._keep(loan)
+            try:
+                self._keep(loan)
+            finally:
+                self._loan = None           # (only now: see leave())
 
     def _keep(self, loan):
         """Really put the text of `loan` (None: nothing to do) there, if it still is what is on the

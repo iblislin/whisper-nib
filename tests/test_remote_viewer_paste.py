@@ -125,6 +125,17 @@ class IntoAViewer(Case):
         self.finish()
         self.assertEqual((self.pasted, self.windows.text()), (['first', 'second'], 'OLD'))
 
+    def test_the_program_ends_before_the_old_content_is_back(self):
+        self.may_go_back.clear()
+        self.type()
+        with mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', 0.05):
+            self.sim._route.leave()
+        self.assertEqual((self.windows.text(), self.windows.left_behind()), ('NEW', set()), 'not in time')
+        self.may_go_back.set()
+        with mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', 20):
+            self.sim._route.leave()
+        self.assertEqual((self.pasted, self.windows.text(), self.windows.left_behind()), (['NEW'], 'OLD', set()))
+
     def test_what_somebody_copies_meanwhile_stays(self):
         self.may_go_back.clear()
         self.type()

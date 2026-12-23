@@ -415,10 +415,67 @@ class TheProgramEndsDuringAPaste(Case):
         self.sim.typewrite('NEW')
         self.assertIsNone(self.windows.text(), 'control: only offered')
         self.assertEqual(self.windows.left_behind(), {self.windows.owned_by})
-        self.sim._route.leave()
+        with mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', 0.05):
+            self.sim._route.leave()
         self.assertEqual((self.windows.text(), self.windows.left_behind()), ('NEW', set()))
         self.assertEqual(self.windows.paste(WORD), 'NEW', 'a late reader still gets it')
         self.windows.copy('newer')          # ends the wait of the thread behind the paste
+
+    def test_nobody_waits_when_there_is_nothing_to_wait_for(self):
+        with mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', RETURNS_WITHIN_S * 100):
+            self.sim._route.leave()                     # (a wait here would last half an hour)
+            self.assertIsNone(self.type()[1])
+            self.sim._route.leave()
+        self.assertEqual(self.windows.text(), 'OLD')
+
+    def test_a_paste_that_was_proved_is_brought_to_its_end(self):
+        # on the typing worker, which only waits until the program in front is through
+        read = threading.Event()
+
+        def on_v():
+            self.pasted.append(self.windows.paste(WORD))
+            read.set()
+        self.on_v = on_v
+        worker = threading.Thread(target=self.type)
+        worker.start()
+        self.assertTrue(read.wait(RETURNS_WITHIN_S))
+        self.assertIsNone(self.leave_from_the_gui_thread())
+        self.assertEqual((self.pasted, self.windows.text(), self.windows.left_behind()), (['NEW'], 'OLD', set()))
+        worker.join()
+
+    def leave_from_the_gui_thread(self):
+        """This one. It has to go on answering messages, so every wait is the clipboard's own."""
+        waits, real = [], self.windows.wait
+
+        def wait(done, seconds):
+            waits.append(threading.current_thread())
+            return real(done, seconds)
+        with mock.patch.object(self.windows, 'wait', wait), \
+                mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', RETURNS_WITHIN_S):
+            self.sim._route.leave()
+        self.assertIn(threading.main_thread(), waits)
+
+    def test_the_limit_is_long_enough_for_an_ordinary_paste(self):
+        # and shorter than the 5 s after which Windows calls a window that does not answer hung
+        whole = (input_simulation.CLIPBOARD_RESTORE_DELAY + AProgramBuiltOnChromium.read_timeout_s
+                 + win_clipboard.QUIET_S)
+        self.assertGreater(input_simulation.WINDOWS_LEAVE_S, whole)
+        self.assertLess(input_simulation.WINDOWS_LEAVE_S, 5)
+
+
+class TheProgramEndsWhileAPageIsHeldUp(SeveralReadings):
+    """Nobody can tell whether the page has pasted yet: a program built on Chromium."""
+
+    read_timeout_s = 1.5
+
+    def test_the_old_content_is_back_and_the_page_did_not_get_it(self):
+        self.reads((0.01, WORD, False), (0.9, WORD, False))
+        self.assertIsNone(self.type()[1])
+        self.assertEqual(self.windows.text(), 'NEW', 'control: the paste has returned, and still waits')
+        with mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', RETURNS_WITHIN_S):
+            self.sim._route.leave()
+        self.assertEqual((self.pasted, self.windows.text(), self.windows.left_behind()),
+                         (['NEW', 'NEW'], 'OLD', set()))
 
 
 class ATextNobodyReads(Case):

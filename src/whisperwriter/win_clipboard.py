@@ -681,12 +681,17 @@ class Clipboard:
     def let_it_be_read(self, seconds):
         """Our own window is about to put something newer there (#278): wait until the text of a paste under
         way has been read, at most until `seconds` after its key."""
-        never = threading.Event()
-        while True:
+        def read():
             offer = self._loan              # (one look: the thread may replace it)
-            if (offer is None or not offer[0].waits_for_its_reader() or not self.is_owner()
-                    or time.monotonic() >= offer[0].key_at + seconds):
-                return
+            return (offer is None or not offer[0].waits_for_its_reader() or not self.is_owner()
+                    or time.monotonic() >= offer[0].key_at + seconds)
+        self.wait_until(read)
+
+    def wait_until(self, done, seconds=None):
+        """Wait for done(), for at most `seconds` (None: done() has a limit of its own); on the GUI thread
+        too, which answers messages meanwhile."""
+        never, end = threading.Event(), None if seconds is None else time.monotonic() + seconds
+        while not done() and (end is None or time.monotonic() < end):
             self._api.wait(never, OPEN_POLL_S)
 
     def is_manager(self, process):

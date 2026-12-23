@@ -53,6 +53,7 @@ small window/clipboard helpers that other modules use directly.
 | `WINDOWS_VIEWER_SETTLE_S` | `0.25` | Windows, remote viewers (#256): how long the text is on the clipboard before Ctrl goes down. |
 | `WINDOWS_VIEWER_DELAY_S` | `5.0` | Windows, remote viewers (#256): how long after V the old content goes back. |
 | `WINDOWS_OWN_COPY_WAITS_S` | `0.5` | Windows (#278): how long after V a copy in our own window waits for the program in front to read the text first (`let_the_paste_arrive()`). |
+| `WINDOWS_LEAVE_S` | `4.0` | Windows: how long the end of the program waits for a paste that is not over (§7). |
 | `DEFAULT_PASTE_KEY` | `'ctrl+v'` | xdotool key name of the usual paste shortcut. |
 | `PASTE_KEY_BY_WINDOW_CLASS` | `{'urxvt': 'ctrl+Meta_L+v'}` | Per-window-class override of the paste shortcut, keyed by lower-case class name. The `Meta_L` (not `alt`) is deliberate: on the user's keyd setup `alt` maps to a keycode outside the Mod1 modifier, so urxvt never sees the chord. |
 
@@ -291,7 +292,7 @@ dictation can be replaced)`. No whole-session replace exists.
 
 When the method is `dotool` and a child is running: send it `SIGINT` (via `os.kill` on its pid) and
 forget it (`dotool_process = None`). For every other method it does nothing. Calling it twice is
-safe. On X11 it first hands over the clipboard (§6b), on Windows the text of a paste that broke off (§7). **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
+safe. On X11 it first hands over the clipboard (§6b), on Windows it waits for a paste that is not over and hands over the text of one that broke off (§7). **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
 
 ## 6. The clipboard method (Linux/X11)
 
@@ -526,6 +527,10 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     cannot be put there because another program keeps the clipboard open, the offer stays, and from then on
     everybody who asks gets it, `rdpclip.exe` and `svchost.exe` too. An offer ends with the program, so
     `cleanup()` tries once more to put the text there (at most 2 s). The next paste brings the old content back.
+  - The program ends while a paste is not over: `cleanup()` waits for it, for at most `WINDOWS_LEAVE_S`, and the
+    old content goes back by the rules above, never earlier: the program in front would paste it. It costs
+    nothing when no paste is under way. When the time is over first (a remote viewer), or nobody has read the
+    text, the text stays, really there. After it no window of ours owns the clipboard (#278).
   - On the GUI thread (a correction) all of step 10 after `CLIPBOARD_RESTORE_DELAY` is done on a
     thread `clipboard-later`, which reports a `PasteNotRead` itself.
 - **A remote viewer or the console of a virtual machine gets the real text before the key (#256,
