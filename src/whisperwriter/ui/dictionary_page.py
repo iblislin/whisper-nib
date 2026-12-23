@@ -420,8 +420,6 @@ class DictionaryPage(QWidget):
                 if entry.text != cells[row][0]:
                     self.table.set_tooltip(row, 0, entry.text)
         chosen = next((i for i, e in enumerate(self._rows) if pd.key_of(e.text) == self._key), None)
-        if chosen is None:
-            self._key = None
         self.table.set_active_row(chosen)
         self.table.setVisible(bool(self._rows))
         self.empty.setVisible(not self._rows)

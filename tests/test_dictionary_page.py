@@ -285,6 +285,19 @@ class ChangesByHand(Case):
         self.assertEqual(page.message.variant(), 'warning')
         self.assertEqual(self.words(page), ['Kafka'])
 
+    def test_a_change_that_could_not_be_made_is_said(self):
+        from PySide6.QtCore import QLockFile
+        page = self.page()
+        other = QLockFile(self.dictionary.hands.path + '.lock')
+        self.assertTrue(other.tryLock(0))
+        self.addCleanup(other.unlock)
+        self.dictionary.hands.LOCK_MS = 0
+        page.new_word.setText('Nginx')
+        self.click(page, page.add_button)
+        self.assertIn('另一個 WhisperNib', self.said(page))
+        self.assertTrue(page.undo_button.isHidden())
+        self.assertWords(page, 'Kafka')
+
     def test_an_error_is_logged_without_its_text(self):
         page = self.page()
         with mock.patch.object(pd, 'suggest_vocabulary', side_effect=KeyError('Secretword')), \
@@ -388,6 +401,7 @@ class InTheWindow(Case):
         self.corrections(('用cloud寫', '用Claude寫'), ('用瑞迪斯寫', '用OpenTelemetry寫'), times=3)
         self.dictionary.add('W' * 60)
         self.dictionary.add('Claude')
+        self.dictionary._vocabulary = lambda: ['Kafka', 'Claude']   # three origins in one cell
         for language in ('en', 'zh_TW'):
             i18n.install(language, APP, TRANSLATIONS)
             window, page = self.window()
