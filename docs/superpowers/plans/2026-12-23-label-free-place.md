@@ -206,7 +206,7 @@ A label larger than the range is not clamped (there is no place where it fits); 
 - `status_place: dict` with default `{'x': 0.5, 'y': 0.0}` and `ui(place=True, beside='misc.status_position', portability=PORTABLE, apply='live', ...)`; one key with one value, so that import shows one row and Apply writes one thing. `value_check` for `place` refuses what `read_place` refuses, so the loader reports it and takes the default, like any other bad value. `_ui_type` gives `'place'`.
 - `ui/place_button.py`: `PlaceButton`, 「調整位置」, holds the value: `value()`, `set_value()`, `changed`, `clicked`. Greyed unless 「自訂」 is chosen and offered.
 - `ui(beside=<path>)` is a general rule of the settings window: this setting has no field of its own; its control stands in the row of the named field (`Field.add_beside`), and its orange bar, error and tooltip are that field's. `refresh_unapplied` must collect the changed settings per field before it sets bars, or the second setting of a field wipes the bar of the first.
-- **First choice of 「自訂」:** when the control changes from a fixed position to `custom` and the place is still the default, the form takes `PLACES[that position]`, so nothing jumps.
+- **First choice of 「自訂」:** when the control changes from a fixed position to `custom` and the place is still the default, the form takes `PLACES[the applied position]`, so nothing jumps. (Corrected: this said the position shown before. The Down key passes 右方 on its way to 「自訂」.)
 - 「預覽」 passes the form's place too (`StatusPreview.place`), so it works for `custom` before Apply.
 - Both templates: `status_place: {x: 0.5, y: 0.0}` and `status_position: top`.
 
@@ -290,7 +290,7 @@ class LabelEditor(QObject):
 The settings window owns the editor (`SettingsWindow.adjust_place()`, from `PlaceButton.clicked`).
 
 - **Opening:** note `geometry()` and whether the window is maximised; `hide()`, not minimise; open the editor on the window's screen with the form's values (applied or not).
-- **Coming back:** `setGeometry()` first, then `show()` (maximised if it was), raise, activate. A kept place goes to the two settings with `set_value`: unapplied, orange, 「套用」 saves it.
+- **Coming back:** `setGeometry()` first, then `show()` (maximised if it was), raise, activate. A kept place goes to the two settings with `set_value`: unapplied, orange, 「套用」 saves it. A maximised window is shown with its ordinary size first, or GNOME and KDE forget that size; on GNOME it still comes back from maximised 37 px lower and shorter, the height of its title bar, which is left so.
 
 | What happens | The view | The form | The settings window |
 |---|---|---|---|

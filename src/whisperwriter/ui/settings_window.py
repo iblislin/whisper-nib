@@ -1449,7 +1449,8 @@ class SettingsWindow(Window):
 
     def wire_follower(self, setting):
         def follow(*_):
-            setting.widget.follow(setting.anchor.peek())
+            anchor = setting.anchor
+            setting.widget.follow(anchor.peek(), ConfigManager.get_config_value(*anchor.keys))
         follow()
         for signal in setting.anchor.changed_signals():
             signal.connect(follow)

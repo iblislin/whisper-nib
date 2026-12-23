@@ -267,9 +267,9 @@ Its `applies_when` / `requires` enable or grey its own widget only; while greyed
 tooltip is the reason, else the field's text. Settings with `beside` are made
 after the others of their tab, add no section header and nothing to the page's layout. The kind
 `place` builds `PlaceButton(value)` (`ui/place_button.py`: `value()`, `set_value()`, `changed`,
-`clicked`), and its `follow(option)` is told what the setting beside it shows: the first time
-`custom` is chosen while the place is still the default, the form takes the place of the fixed
-position shown before.
+`clicked`), and its `follow(option, applied)` is told what the setting beside it shows and its value
+in force: the first time `custom` is chosen while the place is still the default, the form takes the
+place of the fixed position in force (none, the top, when that is `custom` or unknown).
 
 ### 4.3 A stored value that is not an option
 

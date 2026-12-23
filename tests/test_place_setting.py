@@ -29,7 +29,8 @@ from i18n_support import use_language, zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
 import yaml  # noqa: E402
-from PySide6.QtCore import QPoint, QRect  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
@@ -246,12 +247,58 @@ class Window(unittest.TestCase):
                 self.assertIsNone(self.bar())
                 self.assertFalse(self.window.apply_button.isEnabled())
 
-    def test_custom_again_from_another_position_takes_that_one(self):
+    def test_custom_by_way_of_another_position_starts_from_the_applied_one(self):
+        # where the label stands on the screen, not an option that was only looked at
         self.open(**{PATH: 'bottom'})
         self.position.set_value('custom')
         self.position.set_value('left')
         self.position.set_value('custom')
+        self.assertEqual(self.button.value(), {'x': 0.5, 'y': 1.0})
+
+    def test_the_down_key_to_custom_starts_from_the_applied_position(self):
+        # the first press opens the closed list, each one after it chooses the next option: the last
+        # one before custom is 右方
+        for applied, presses, place in (('top', 4, TOP), ('bottom', 3, {'x': 0.5, 'y': 1.0})):
+            with self.subTest(applied=applied):
+                self.open(**{PATH: applied})
+                self.window.tabs.setCurrentIndex(
+                    self.window.tabs.indexOf(self.window.tab_pages['recording_options']))
+                self.window.show()
+                self.addCleanup(self.window.hide)
+                APP.processEvents()
+                box = self.position.widget.box          # what takes the keys
+                QTest.keyClick(box, Qt.Key_Down)
+                self.assertEqual(self.position.value(), applied)
+                seen = []
+                for _ in range(presses):
+                    QTest.keyClick(box, Qt.Key_Down)
+                    seen.append(self.position.value())
+                self.assertEqual(seen[-2:], ['right', 'custom'])
+                self.assertEqual(self.button.value(), place)
+                for _ in range(presses):
+                    QTest.keyClick(box, Qt.Key_Up)
+                self.assertEqual(self.position.value(), applied)
+                QTest.keyClick(box, Qt.Key_Escape)
+                self.assertEqual(self.button.value(), TOP)
+                self.assertIsNone(self.bar())
+
+    def test_an_applied_position_is_the_one_the_next_custom_starts_from(self):
+        self.open(**{PATH: 'top'})
+        self.position.set_value('left')
+        self.apply()
+        self.position.set_value('custom')
         self.assertEqual(self.button.value(), {'x': 0.0, 'y': 0.5})
+        self.apply()                                    # kept from now on
+        self.position.set_value('right')
+        self.position.set_value('custom')
+        self.assertEqual(self.button.value(), {'x': 0.0, 'y': 0.5})
+
+    def test_from_an_applied_custom_at_the_top_it_stays_at_the_top(self):
+        self.open(**{PATH: 'custom', PLACE: TOP})
+        self.position.set_value('left')
+        self.position.set_value('custom')
+        self.assertEqual(self.button.value(), TOP)
+        self.assertIsNone(self.bar())
 
     def test_an_adjusted_place_survives_the_way_back(self):
         # the second one is the place the button had just taken: set by hand, it is the user's

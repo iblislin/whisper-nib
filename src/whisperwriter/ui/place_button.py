@@ -5,8 +5,8 @@ The control of a place on the screen (#254, `ui(place=True)`): the button 「調
 value, {x, y}; it shows nothing of it and opens nothing itself (its owner connects `clicked`).
 
 It follows the choice it stands beside (`ui(beside=...)`): the first time `custom` is chosen, while
-the place is still the default, it takes the place of the fixed position shown before, so that
-choosing 「自訂」 moves nothing.
+the place is still the default, it takes the place of the fixed position in force, so that choosing
+「自訂」 moves nothing.
 """
 from PySide6.QtCore import Signal
 
@@ -40,13 +40,16 @@ class PlaceButton(Button):
         """What it holds is applied, so it is the file's now."""
         self._replaced = None
 
-    def follow(self, option):
-        """The setting beside it now shows `option`. A place taken from a fixed position goes
-        again when `custom` is left, so that a look at 「自訂」 leaves nothing to apply."""
+    def follow(self, option, applied):
+        """The setting beside it now shows `option`; `applied` is its value in force, where the label
+        stands. (Not the option shown before: a key goes through 右方 to 「自訂」.) A place taken from a
+        fixed position goes again when `custom` is left, so that a look at 「自訂」 leaves nothing to
+        apply."""
         before, self._beside = self._beside, option
-        if option == CUSTOM and before in PLACES and read_place(self._value) == DEFAULT_PLACE:
+        if (option == CUSTOM and before not in (None, CUSTOM) and applied in PLACES
+                and read_place(self._value) == DEFAULT_PLACE):
             self._replaced = self.value()
-            self._hold(PLACES[before]._asdict())
+            self._hold(PLACES[applied]._asdict())
         elif option != CUSTOM and self._replaced is not None:
             replaced, self._replaced = self._replaced, None
             self._hold(replaced)
