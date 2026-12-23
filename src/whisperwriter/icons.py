@@ -193,7 +193,7 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
 FLAT_LOGO_STROKE = 11           # on logo.svg's 256 grid; the artwork's own Thin stroke is 8
 # The round label's carved logos (#255, maintainer 2026-12-23): engraved while transcribing, raised
 # while recording. One line for both:
-ROUND_LOGO_STROKE = 6.5             # finer than the artwork's 8: the carving keeps it delicate
+ROUND_LOGO_STROKE = 6               # finer than the artwork's 8: the line the maintainer chose by eye
 ROUND_ENGRAVED_SHADOW_SHARE = 0.4   # of the line's width, from its upper edge, inside the line
 ROUND_ENGRAVED_SHADOW_ALPHA = 0.75  # black over the disc's colour: #3A3A3A on LABEL_BACKGROUND
 ROUND_ENGRAVED_RIM = 2.6 / 170      # the white rim below the line, a share of the disc's diameter
