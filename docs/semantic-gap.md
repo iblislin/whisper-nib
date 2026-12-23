@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 11 | 35 | 7 | 53 |
-| after rc.5 | 11 | 38 | 4 | 53 |
+| start of rc.5 | 11 | 36 | 7 | 54 |
+| after rc.5 | 11 | 39 | 4 | 54 |
 
 Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by an app-owned widget) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
@@ -72,6 +72,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Slider | modules/slider: ui slider | harness | slider | yes | n/a | yes | yes | n/a | seen in 1 scene |  |
 | Status dot | elements/label: ui empty circular green label | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Recording badge | elements/label: ui red label with an icon | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
+| Label style cards | views/card: ui cards, one selectable | styled |  | n/a | n/a | yes | yes | n/a | seen in 1 scene |  |
 | Page logo | elements/image: ui centered image | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
 | Activity heatmap grid | none (Fomantic has no calendar heatmap) | styled |  | yes | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Token rate chart | none (Fomantic has no chart) | styled |  | yes | n/a | n/a | n/a | n/a | seen in 1 scene |  |
@@ -119,6 +120,7 @@ Notes per element:
 - **Waveform seek bar**: ui/widgets/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); the pointing cursor is the hover cue (Fomantic's hover is the thumb's background, and there is no thumb)
 - **Slider**: #16 F9: `ui/widgets/slider.py` `Slider(FomanticSlider)`, width=None so it follows its layout; the thumb lights (#F2F2F2, 0.3 s `ease`) under the pointer and while the slider has focus; disabled paints the whole slider at 0.5 opacity as one group (slider.css `.ui.disabled.slider`). The read-out beside it is a plain label inside `ui/widgets/slider.py` `LabeledSlider`
 - **Recording badge**: drawn by ui/rec_indicator.py, pulses while recording (no Fomantic pulse)
+- **Label style cards**: ui/style_cards.py (#255): one choice, a card per style with a moving picture painted by the real label; the chosen card has a PRIMARY border, darker with the keyboard focus
 - **Page logo**: ui/app_window.py (rc.6 item 4): the engraved logo at the top of the 狀態 and 診斷 pages, rendered by icons.logo_pixmap; a picture has no states
 - **Activity heatmap grid**: ui/activity_heatmap.py (#16): 53 x 7 cells in 5 levels of PRIMARY, hover ring and a popup tooltip; the metric is chosen by three widgets.LabeledButtonGroup totals under it
 - **Token rate chart**: ui/token_rate_chart.py (#27): a QPainter line chart with PRIMARY area fill, Y from 0, X from dictation 1; the hovered point is ringed and named in a popup tooltip; the length is chosen by a widgets.ButtonGroup above it
@@ -135,7 +137,7 @@ Notes per element:
 
 ### Containers (no look of their own, not counted)
 
-- `AboutPage`, `ActivityHeatmap`, `ApiAccountPanel`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `CursorTraceBlock`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `PreviewNeeds`, `_Shown`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TrainingSkillRow`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `widgets.AudioTimeline`, `widgets.ChipEditor`, `widgets.FieldRow`, `widgets.LabeledSlider`, `widgets.Dropdown`, `widgets.EditableDropdown`, `widgets.ListEditor`, `widgets.InkRoom`, `widgets.DividingHeader`, `widgets._Header`, `widgets.VerticalTabs`, `widgets._ChipArea`, `widgets._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
+- `AboutPage`, `ActivityHeatmap`, `ApiAccountPanel`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `CursorTraceBlock`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `PreviewNeeds`, `_Shown`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `StyleParts`, `TokenRateChart`, `TrainingSkillRow`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `widgets.AudioTimeline`, `widgets.ChipEditor`, `widgets.FieldRow`, `widgets.LabeledSlider`, `widgets.Dropdown`, `widgets.EditableDropdown`, `widgets.ListEditor`, `widgets.InkRoom`, `widgets.DividingHeader`, `widgets._Header`, `widgets.VerticalTabs`, `widgets._ChipArea`, `widgets._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
 
 ## Live walk, by scene
 
@@ -147,7 +149,7 @@ Each window, page, modal and popup is built offscreen at its minimum size in zh-
 - **main window / 診斷**: Button (grey, primary, basic, red), Field wrapper (whole-row hover, bar, hint), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
 - **main window / 關於**: Button (grey, primary, basic, red), Field wrapper (whole-row hover, bar, hint), Message, Plain text, Scroll bar, Table
 - **main window / 模型**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field note line, Field wrapper (whole-row hover, bar, hint), Message, Mode segment, Number input, Plain line edit (list and chip editors), Plain text, Scroll bar, Table, Text input, Textarea, Toggle
-- **main window / 錄音**: Button (grey, primary, basic, red), Button group (choose a state), Chip, Chip delete icon, Dividing header, Download row, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Keycap, Labeled button group (choose a state), Message, Number input, Plain text, Scroll bar, Slider, Toggle
+- **main window / 錄音**: Button (grey, primary, basic, red), Button group (choose a state), Chip, Chip delete icon, Dividing header, Download row, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Keycap, Label style cards, Labeled button group (choose a state), Message, Number input, Plain text, Scroll bar, Slider, Toggle
 - **main window / 後處理**: Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), List editor rows, Number input, Plain line edit (list and chip editors), Plain text, Scroll bar, Toggle
 - **main window / 其他**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), Message, Number input, Plain text, Scroll bar, Toggle
 - **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), History list, Keycap, Labeled button group (choose a state), Message, Number input, Plain line edit (list and chip editors), Plain text, Plain text box, Ratio bar (two segments), Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
@@ -176,7 +178,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py WrappedCheck.__init__, ui/transcripts_view.py TranscriptsView._check_box |
-| `QLabel` | 30 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py _EvalWindow._plain_label, ui/api_account.py ApiAccountPanel.__init__, ui/api_account.py ApiAccountPanel._line, ui/app_window.py _label and 20 more |
+| `QLabel` | 31 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py _EvalWindow._plain_label, ui/api_account.py ApiAccountPanel.__init__, ui/api_account.py ApiAccountPanel._line, ui/app_window.py _label and 21 more |
 | `QListWidget` | 1 | History list | ui/correction_panel.py CorrectionPanel.__init__ |
 | `QMenu` | 3 | Tray menu | tray.py Tray.__init__, ui/correction_panel.py CorrectionPanel._build_record_menu, ui/recent_errors.py RecentErrorsBlock._make_trigger |
 | `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py _EvalWindow._build_done_list, ui/app_window.py _scrolling, ui/settings_window.py new_page |
