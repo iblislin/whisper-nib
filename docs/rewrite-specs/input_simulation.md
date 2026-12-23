@@ -50,6 +50,8 @@ small window/clipboard helpers that other modules use directly.
 | `WINDOWS_FREE_TIMEOUT_S` | `2.0` | Windows (#256): how long another program may keep the clipboard open before the paste fails. |
 | `WINDOWS_FREE_AT_KEY_S` | `0.3` | Windows (#256): the same with Ctrl already down, right before V. |
 | `WINDOWS_READ_TIMEOUT_S` | `3.0` | Windows (#256): how long after `CLIPBOARD_RESTORE_DELAY` a program may take to read the text. |
+| `WINDOWS_VIEWER_SETTLE_S` | `0.25` | Windows, remote viewers (#256): how long the text is on the clipboard before Ctrl goes down. |
+| `WINDOWS_VIEWER_DELAY_S` | `5.0` | Windows, remote viewers (#256): how long after V the old content goes back. |
 | `DEFAULT_PASTE_KEY` | `'ctrl+v'` | xdotool key name of the usual paste shortcut. |
 | `PASTE_KEY_BY_WINDOW_CLASS` | `{'urxvt': 'ctrl+Meta_L+v'}` | Per-window-class override of the paste shortcut, keyed by lower-case class name. The `Meta_L` (not `alt`) is deliberate: on the user's keyd setup `alt` maps to a keycode outside the Mod1 modifier, so urxvt never sees the chord. |
 
@@ -287,7 +289,7 @@ dictation can be replaced)`. No whole-session replace exists.
 
 When the method is `dotool` and a child is running: send it `SIGINT` (via `os.kill` on its pid) and
 forget it (`dotool_process = None`). For every other method it does nothing. Calling it twice is
-safe. On X11 it first hands over the clipboard (§6b). **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
+safe. On X11 it first hands over the clipboard (§6b), on Windows the text of a paste that broke off (§7). **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
 
 ## 6. The clipboard method (Linux/X11)
 
@@ -494,7 +496,7 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   - Ctrl is down and *h* is over, V is next: nobody may have opened the clipboard meanwhile (wait up
     to `WINDOWS_FREE_AT_KEY_S`, then Ctrl up, no V, `ClipboardBusy`); and it must still be ours: what
     the user copied in that moment is kept, and the text lent again.
-  - Whoever asks before the key gets nothing. After the key everybody gets the text who is not
+  - Whoever asks before the key gets nothing (but see the remote viewers below). After the key everybody gets the text who is not
     `rdpclip.exe` or `svchost.exe` (the remote desktop's clipboard and Windows' clipboard history read
     every change and paste nothing). The proof that it was read is a request of the target only: a
     process of its window or of a window inside it, one of the same program file, or one it started
@@ -514,8 +516,29 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     the one before may still be read, to see how often that is).
   - Nobody read it: the text stays on the clipboard, `last_paste` is disarmed and `PasteNotRead` (a
     `PasteNotSent` with the reason `'paste-not-read'`) is raised. No second Ctrl+V is ever sent.
+  - A paste that breaks off (`ClipboardBusy`, a key that fails) leaves its text on the clipboard. When that
+    cannot be put there because another program keeps the clipboard open, the offer stays, and from then on
+    everybody who asks gets it, `rdpclip.exe` and `svchost.exe` too. An offer ends with the program, so
+    `cleanup()` tries once more to put the text there (at most 2 s). The next paste brings the old content back.
   - On the GUI thread (a correction) all of step 10 after `CLIPBOARD_RESTORE_DELAY` is done on a
     thread `clipboard-later`, which reports a `PasteNotRead` itself.
+- **A remote viewer or the console of a virtual machine gets the real text before the key (#256,
+  `win_clipboard.VIEWERS`).** Such a program (VNC, AnyDesk, ...) reads the local clipboard when it changes and
+  sends the text to the other computer; the paste key then pastes what is there. With an offer that is
+  refused before the key, each dictation pasted the one before it. So, as 0.3.6 did for every program:
+  - The program of the window in front decides (the target's, when Windows names none), not the window of the
+    recording's start. It is asked after the BackSpaces, before Ctrl goes down, and once more right before V.
+    The name counts in any capitals; a program that cannot be found is no viewer. `mstsc.exe` is not in the
+    list: RDP asks for the data at the paste.
+  - The text takes the place of the offer, and `WINDOWS_VIEWER_SETTLE_S` passes (also on the GUI thread, and
+    with Ctrl down when the viewer came to the front only then). The other rules for the key stay.
+  - The old content goes back `WINDOWS_VIEWER_DELAY_S` after V, on the thread `clipboard-later`; the paste has
+    returned long before. A next paste in that time keeps the same old content. Nobody can tell whether the
+    text was read, so there is no `PasteNotRead`; `ClipboardNotKept` is reported as ever.
+  - The other computer may send the text back, and then the viewer owns the clipboard. The same text (but for
+    line ends and white space at the end) still counts as ours; anything else is somebody's copy and stays.
+    Limit: a text that comes back changed, or after the old content has gone back, counts as a copy.
+  Pinned by `tests/test_remote_viewer_paste.py`.
 - **No clipboard call waits without a limit (#197).** Every call runs on the clipboard's own thread
   and the caller waits at most 2 s (`win_clipboard.ANSWER_S`), then `ClipboardBusy` (a
   `PyperclipException`); a call that answers later changes nothing any more. A set with no answer
@@ -555,7 +578,8 @@ Pinned by `tests/test_exact_replace.py` and `tests/test_accessibility.py`.
 - Clipboard read: at most ~1 s (xclip timeout).
 - After activation: 50 ms. After `copy`: 150 ms (Windows: 50 ms). After the paste key: 400 ms before
   restore (X11 and Windows: and until the text has been read, at most 3 s more; on X11 nobody waits for
-  that but the next paste).
+  that but the next paste). A remote viewer on Windows: 250 ms more before Ctrl, and 5 s after V, for which
+  nobody waits.
 - xdotool helper calls (§4.4, §4.5a, §4.6): 3 s timeout each.
 - BackSpace burst: 8 ms between keys.
 - `session_lock.is_locked()`: 5.3 ms median, 7.3 ms worst of 50 (X11 with 101 windows, 2026-12-16), asked
