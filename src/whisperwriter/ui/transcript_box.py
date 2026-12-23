@@ -45,7 +45,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QWidget
 
 from whisperwriter.ui import motion
-from whisperwriter.ui.label_place import box_limit
+from whisperwriter.ui.label_place import box_left, widest_box
 from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_MARGIN_EM, BASE_FONT_PT, LABEL_BACKGROUND, LABEL_PADDING_EM,
@@ -357,9 +357,7 @@ class TranscriptBox(QWidget):
         return round(BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize() * self._scale)
 
     def _max_width(self, screen):
-        margin = self.screen_margin()
-        least = min(self._least, box_limit(screen.width(), 100, margin))
-        return max(box_limit(screen.width(), self._width_percent, margin), least)
+        return widest_box(screen.width(), self._width_percent, self.screen_margin(), self._least)
 
     def wrap_width(self):
         """How wide a line of text may be: the whole width of the screen less the margins and the
@@ -557,12 +555,7 @@ class TranscriptBox(QWidget):
         if self._joined:
             width = max(width, label_rect.width())
         height = max(1, len(self._lines)) * metrics.height() + 2 * pad_v
-        margin = self.screen_margin()
-        # Centred on REC (#93): the floor division puts a box of REC's width exactly on REC's left
-        # edge for odd and even widths alike. The screen's edge then moves it.
-        centred = label_rect.left() + (label_rect.width() - width) // 2
-        left = min(max(centred, screen.left() + margin),
-                   screen.left() + screen.width() - margin - width)
+        left = box_left(screen, self.screen_margin(), label_rect, width)
         top = label_rect.top() - height if above else label_rect.bottom() + 1
         top = min(max(top, screen.top()), screen.top() + screen.height() - height)
         self.setGeometry(left, top, width, height)

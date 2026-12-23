@@ -299,6 +299,12 @@ STYLE_PICTURE_HEIGHT_EM = 9
 STYLE_CARD_PADDING_EM = 0.7
 STYLE_CARD_GAP_EM = 0.8
 STYLE_CARD_MIN_WIDTH_EM = 11
+# Placing the label by hand (#254, ui/label_sample.py, ui/label_editor.py), WhisperNib's own:
+EDGE_GRAB_EM = 0.6                       # of the box's font: this near to its side, the side is dragged
+SNAP_PX = 8                              # logical px: this near to a side or the middle, it goes there
+KEY_STEP_PX = 1                          # an arrow key ...
+KEY_LONG_STEP_PX = 10                    # ... and with Shift
+EDITOR_GAP_EM = 1.0                      # kept free between the toolbar and the samples
 # Transcribing: the logo glyph engraved in Semantic's @lightTextColor (= LIGHT_TEXT)
 ENGRAVE_INK = LIGHT_TEXT
 # The floating label's progress bar is carved into the label like the logo (0.3.0 #60, user

@@ -358,8 +358,13 @@ def centre_of(place, screen, margin, radius, reach):
     """Where the disc's centre goes on `screen` (its available area) for `place`
     (label_place.Place): the middle of a square that reaches `margin` beyond the disc, or as far
     as its ripples need, so that nothing is cut off at any place."""
-    inset = max(margin + math.ceil(radius), _canvas_half(radius, reach))
+    inset = inset_of(margin, radius, reach)
     return spot(screen, 0, place, QSize(2 * inset, 2 * inset)) + QPoint(inset, inset)
+
+
+def inset_of(margin, radius, reach):
+    """Half the side of that square."""
+    return max(margin + math.ceil(radius), _canvas_half(radius, reach))
 
 
 def text_room(place, screen, margin, centre, radius, gap):
