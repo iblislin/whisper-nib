@@ -673,6 +673,20 @@ def _logo_image_between(physical, light):
     return out
 
 
+def logo_lights_missing(logical_px, dpr, lights):
+    """Those of `lights` (steps of LOGO_LIGHT_STEP) whose resting picture is not kept yet at this size,
+    in the order given; none before the first lit logo of this size was painted, so that drawing one
+    ahead (`keep_logo_light`) never is what reads the artwork."""
+    physical = max(1, round(logical_px * dpr))
+    kept = {light for size, light in _logo_images if size == physical and light is not None}
+    return [light for light in lights if light not in kept] if kept else []
+
+
+def keep_logo_light(logical_px, dpr, light):
+    """Draw the resting logo lit from `light` degrees now, so that a later paint finds it kept."""
+    _logo_image(max(1, round(logical_px * dpr)), 0.0, light)
+
+
 def logo_pixmap(logical_px, dpr=None, nib_angle=0.0, light=None):
     """The app logo, C2-high engraved, logical_px logical px square at device ratio dpr.
 
