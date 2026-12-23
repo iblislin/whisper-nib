@@ -168,6 +168,11 @@ class WhisperCppError(RuntimeError):
     """Raised for any whisper.cpp backend failure; the message is meant for the user."""
 
 
+class ServerLost(WhisperCppError):
+    """The server ended during a request, and the one restart did not help. The next request starts
+    it again, so what was asked can be asked later (#271)."""
+
+
 class ServerDied(WhisperCppError):
     """The server ended, or was stopped for taking too long (`timed_out`), before it was ready."""
 
@@ -1510,7 +1515,7 @@ class WhisperCppBackend:
                         self._event(f'request {n}: failed again after the restart ({e})')
                         self._notice(failed_title(), failed_message(self.log_dir))
                         where = ' on the CPU' if self.cpu_fallback else ''
-                        raise WhisperCppError(f'whisper-server failed again after a restart{where}: {e}') from e
+                        raise ServerLost(f'whisper-server failed again after a restart{where}: {e}') from e
                     last = not self._restarted_without_preview(n, e)
                     if last:
                         self._restart_once(n, e)
@@ -1554,7 +1559,7 @@ class WhisperCppBackend:
         except WhisperCppError as e:
             self._event(f'request {n}: restart failed: {e}')
             self._notice(failed_title(), failed_message(self.log_dir))
-            raise WhisperCppError(f'whisper-server died and could not be restarted: {e}') from e
+            raise ServerLost(f'whisper-server died and could not be restarted: {e}') from e
         if on_gpu:
             self._notice(NOTICE_TITLE, cpu_fallback_message(self.log_dir))
 

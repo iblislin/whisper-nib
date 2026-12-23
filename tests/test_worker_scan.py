@@ -96,9 +96,7 @@ _RECORDER = ('a recorder has no parent and nobody calls its deleteLater(): the a
 _APP = ('there is one WhisperWriterApp, made on the GUI thread without a parent and never deleted '
         'while the program runs')
 _CLIPS = ('the source owns the pool, and ~QThreadPool waits for its clip jobs before the relay '
-          'and the source die (#118, tests/test_transcript_source_clip.py); both the '
-          'source and the panel its answer goes to have a parent, so a job that drops them last '
-          'destroys nothing')
+          'and the source die (#118, tests/test_transcript_source_clip.py)')
 # (file, class or class.method, kind): why. A class stands for all its methods.
 ALLOWED = {
     ('result_thread.py', 'ResultThread', HOLDS): _RECORDER,
@@ -115,7 +113,6 @@ ALLOWED = {
         'a plain QObject, not a widget, and a child of the application: Qt owns it, so its Python '
         'wrapper deletes nothing. No Python may run here: its owner is being destroyed',
     ('ui/transcript_source.py', 'TranscriptSource.__init__', PARENTED): _CLIPS,
-    ('ui/transcript_source.py', 'TranscriptSource.load_audio', HOLDS): _CLIPS,
 }
 
 

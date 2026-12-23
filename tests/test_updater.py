@@ -35,6 +35,7 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.dont_write_bytecode = True
 
+from updater_support import end_controller, worker_ends  # noqa: E402
 from wait_support import assert_within, wait_for  # noqa: E402
 from whisperwriter import updater  # noqa: E402
 
@@ -1831,6 +1832,7 @@ class UpdatesFoldersAcrossTheRename(unittest.TestCase):
             notes = []
             ctl = update_ui.UpdateController(lambda t, m: notes.append(m), lambda: None,
                                              auto_check=False, upd=None, reason='x')
+            self.addCleanup(end_controller, ctl)
             ctl.report_last_result()
         self.assertEqual(len(notes), 1)
         self.assertIn('0.2.1', notes[0])
@@ -1957,6 +1959,7 @@ class Controller(unittest.TestCase):
                                          auto_check=auto_check, upd=u,
                                          reason='' if upd else 'update token absent',
                                          updates_dir=self.tmp.name)
+        self.addCleanup(end_controller, ctl)
         self.menu = QMenu()
         ctl.add_actions(self.menu, self.menu)
         return ctl
@@ -2066,7 +2069,7 @@ class Controller(unittest.TestCase):
                 mock.patch('whisperwriter.updater.launch_installer',
                            side_effect=lambda argv, popen=None, **kw: order.append(argv) or SimpleNamespace(pid=9)), \
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
-                contextlib.redirect_stdout(io.StringIO()):
+                contextlib.redirect_stdout(io.StringIO()), worker_ends(ctl):
             ctl.on_download_finished('/x/WhisperWriter-zhTW-0.1.3-q8_0.msi', None)
             assert_within(self, lambda: self.quits, 'the installation to begin')
         self.assertEqual(order[0], 'release')
@@ -2086,7 +2089,7 @@ class Controller(unittest.TestCase):
         with mock.patch('whisperwriter.updater.installer_present', return_value=True), \
                 mock.patch('whisperwriter.updater.launch_installer', return_value=SimpleNamespace(pid=9)), \
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
-                contextlib.redirect_stdout(io.StringIO()):
+                contextlib.redirect_stdout(io.StringIO()), worker_ends(ctl):
             ctl.on_download_finished('/x/a.msi', None)
             assert_within(self, lambda: ended, 'the installation to begin')
         self.assertEqual(ended, [0])
@@ -2100,7 +2103,7 @@ class Controller(unittest.TestCase):
         from whisperwriter import app_paths
         with mock.patch('whisperwriter.updater.installer_present', return_value=False), \
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
-                contextlib.redirect_stdout(io.StringIO()):
+                contextlib.redirect_stdout(io.StringIO()), worker_ends(ctl):
             ctl.on_download_finished('/x/a.msi', None)
             assert_within(self, lambda: ctl.state == 'failed', 'the installation to fail')
         self.assertEqual((self.quits, released), ([], []))
@@ -2116,7 +2119,7 @@ class Controller(unittest.TestCase):
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
                 mock.patch('whisperwriter.update_toast.Notice.clear', side_effect=OSError('full')), \
                 mock.patch('whisperwriter.update_ui.Modal.message') as message, \
-                contextlib.redirect_stdout(io.StringIO()):
+                contextlib.redirect_stdout(io.StringIO()), worker_ends(ctl):
             ctl.on_download_finished('/x/a.msi', None)
             assert_within(self, lambda: self.quits, 'the program to quit')
         # in a window: the tray icon, which shows the notifications, is gone after the release

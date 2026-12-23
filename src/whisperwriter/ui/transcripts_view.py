@@ -41,7 +41,6 @@ Starting needs the local engine and FFmpeg (spec 5.3.1). `engine_status()` says 
 zone, dropping files and 「繼續」 are disabled, with the reason and the action that fixes it.
 """
 import os
-import sys
 import time
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal, Slot
@@ -60,12 +59,13 @@ from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
 from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.transcripts import audio_export, media, store as transcript_store
+from whisperwriter.transcripts import audio_export, failure, media, store as transcript_store
 from whisperwriter.ui import audio_export_job, drop_zone, motion, theme
 from whisperwriter.ui.audio_export_job import AudioExportJob
 from whisperwriter.ui.correction_panel import CorrectionPanel
 from whisperwriter.ui.drop_zone import DropZone
 from whisperwriter.ui.export_toolbox import ExportToolbox
+from whisperwriter.ui.failure_words import DETAIL_HINT, detail, failure_text, no_ffmpeg_text
 from whisperwriter.ui.transcript_source import TranscriptSource
 from whisperwriter.ui.window_base import em
 
@@ -76,7 +76,8 @@ COLUMN_EM = 30              # what a column needs: below twice this the two colu
 # mov, matroska, mp3, wav, flac, ogg, aac). AVI, WMA and MPEG need demuxers it does not have.
 MEDIA_EXTENSIONS = ('mp4', 'm4v', 'mkv', 'mov', 'webm', '3gp', 'm4a', 'aac', 'mp3', 'wav', 'flac',
                     'ogg', 'opus')
-AT_BOTTOM_PX = 2           # a list this close to its end counts as scrolled to the bottom
+RESUME_COLUMN = 5          # of the list: the cell with 「繼續」
+AT_BOTTOM_PX = 2          # a list this close to its end counts as scrolled to the bottom
 
 # engine_status() values (the caller's words, not the queue's notice codes)
 API = 'api'
@@ -121,12 +122,6 @@ NO_MODEL_TEXT = QT_TRANSLATE_NOOP(
                    'first.')
 DOWNLOAD_MODEL = QT_TRANSLATE_NOOP('transcripts', 'Download model')
 NO_FFMPEG_HEADER = QT_TRANSLATE_NOOP('transcripts', 'FFmpeg not found')
-NO_FFMPEG_LINUX = QT_TRANSLATE_NOOP(
-    'transcripts', 'Reading recordings needs FFmpeg. Install the ffmpeg package of your '
-                   'distribution, then restart the program.')
-NO_FFMPEG_WINDOWS = QT_TRANSLATE_NOOP(
-    'transcripts', 'Reading recordings needs FFmpeg, which the installer includes. Reinstall '
-                   'the program to restore it.')
 CPU_HINT = QT_TRANSLATE_NOOP(
     'transcripts', 'Running on the CPU: transcribing is slow, and dictation still goes first.')
 ETA = QT_TRANSLATE_NOOP('transcripts', 'About {time} left.')
@@ -505,9 +500,7 @@ class TranscriptsView(QWidget):
         elif blocker == NO_MODEL:
             header, text = translate(CONTEXT, NO_MODEL_HEADER), translate(CONTEXT, NO_MODEL_TEXT)
         elif blocker == 'ffmpeg':
-            header = translate(CONTEXT, NO_FFMPEG_HEADER)
-            text = translate(CONTEXT, NO_FFMPEG_WINDOWS if sys.platform == 'win32'
-                             else NO_FFMPEG_LINUX)
+            header, text = translate(CONTEXT, NO_FFMPEG_HEADER), no_ffmpeg_text()
         self.requirement.set_header(header)
         self.requirement.setText(text)
         self.requirement.setVisible(blocker is not None)
@@ -673,15 +666,23 @@ class TranscriptsView(QWidget):
         return host
 
     def _past_actions(self, transcript):
-        """The last cell: 「繼續」 for an interrupted transcript, nothing otherwise (a click on the
-        row opens it, #122)."""
-        if transcript.status != transcript_store.INTERRUPTED:
+        """The last cell: 「繼續」 for a transcript that the queue can continue (interrupted, or failed
+        on the way, #271), nothing otherwise (a click on the row opens it, #122)."""
+        if not failure.can_continue(self.store, transcript):
             return ''
         tid = transcript.id
         host = self._buttons([('play', translate(CONTEXT, RESUME),
                                lambda _=False, t=tid: self.queue.resume(t), self.can_start())])
         host.setProperty('tid', tid)
         return host
+
+    def _sync_resume(self, tid, offered):
+        """The text over the lines speaks of 「繼續」 or not: the list is built again when its row says
+        something else, for example because the source file went away since."""
+        if tid in self._past_ids:
+            cell = self.past_table.cell_widget(self._past_ids.index(tid), RESUME_COLUMN)
+            if (cell is not None) != offered:
+                self.refresh_lists()
 
     def _past_row_activated(self, row):
         """A click, Up / Down, Enter or Space on a row of the list."""
@@ -789,6 +790,11 @@ class TranscriptsView(QWidget):
         text = translate(CONTEXT, DELETE_TEXT).format(count=len(ids))
         if not Modal.confirm(self, translate(CONTEXT, DELETE_TITLE), text,
                              yes=translate(CONTEXT, DELETE), no=translate(CONTEXT, CANCEL)):
+            return False
+        # The program went on during the question: a recording can have ended and be in the queue.
+        held = {self.queue.current_id(), *self.queue.queued_ids()}
+        ids = [tid for tid in ids if tid not in held]
+        if not ids:
             return False
         if self.source is not None and self.source.tid in ids:
             self._show_review(None)     # saves its drafts BEFORE the folder goes
@@ -928,18 +934,26 @@ class TranscriptsView(QWidget):
             self.panel.setAccessibleDescription(self._name_text(transcript))
         self.toolbox.refresh()          # the lines to write, and how many rows are selected
         status = transcript.status
-        header = text = ''
+        header = text = more = ''
         variant = 'info'
         if status == transcript_store.FAILED:
-            header, text, variant = (translate(CONTEXT, FAILED_HEADER), transcript.error or '',
+            header, text, variant = (translate(CONTEXT, FAILED_HEADER), failure_text(transcript.error),
                                      'warning')
         elif status == transcript_store.INTERRUPTED:
-            header, text = (translate(CONTEXT, INTERRUPTED_HEADER),
-                            translate(CONTEXT, INTERRUPTED_TEXT))
+            header = translate(CONTEXT, INTERRUPTED_HEADER)
+            text = failure_text(transcript.error) if transcript.error else ''
         elif status == transcript_store.CANCELLED:
             header = translate(CONTEXT, CANCELLED_HEADER)
         elif status in LIVE:
             text = translate(CONTEXT, RUNNING_TEXT)
+        if status in (transcript_store.FAILED, transcript_store.INTERRUPTED):
+            offered = failure.can_continue(self.store, transcript)
+            more = detail(transcript.error)
+            text = '\n'.join(filter(None, (
+                text, offered and translate(CONTEXT, INTERRUPTED_TEXT),
+                more and translate(CONTEXT, DETAIL_HINT))))
+            self._sync_resume(transcript.id, offered)
+        self.review_status.setToolTip(more)
         self.review_status.set_variant(variant)
         self.review_status.set_header(header)
         self.review_status.setText(text)
@@ -963,7 +977,7 @@ class TranscriptsView(QWidget):
                 raise media.MediaError('no_ffmpeg')
             duration = media.probe_duration(path, ffmpeg)
         except media.MediaError as e:
-            Modal.message(self, translate(CONTEXT, RELOCATE_UNREADABLE), e.detail or e.kind)
+            Modal.message(self, translate(CONTEXT, RELOCATE_UNREADABLE), failure_text(str(e)))
             return False
         if not self.store.relocate(transcript.id, path, duration):
             Modal.message(self, translate(CONTEXT, RELOCATE_REFUSED),
@@ -1041,9 +1055,7 @@ class TranscriptsView(QWidget):
             return None
         ffmpeg = self.ffmpeg()
         if not ffmpeg:
-            Modal.message(self, translate(CONTEXT, NO_FFMPEG_HEADER),
-                          translate(CONTEXT, NO_FFMPEG_WINDOWS if sys.platform == 'win32'
-                                    else NO_FFMPEG_LINUX))
+            Modal.message(self, translate(CONTEXT, NO_FFMPEG_HEADER), no_ffmpeg_text())
             return None
         fmt = self.toolbox.audio_format()
         target = self.toolbox.ask_audio_target(clips)

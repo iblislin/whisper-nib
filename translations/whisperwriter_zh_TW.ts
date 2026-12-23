@@ -6057,6 +6057,70 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>讀取錄音檔需要 FFmpeg，安裝程式已內附。請重新安裝程式以還原它。</translation>
     </message>
     <message>
+        <source>An unexpected error stopped the transcription.</source>
+        <translation>發生預期外的錯誤，無法繼續轉寫。</translation>
+    </message>
+    <message>
+        <source>The computer ran out of memory. Close other programs and try again.</source>
+        <translation>電腦的記憶體不足。請關閉其他程式後再試一次。</translation>
+    </message>
+    <message>
+        <source>A temporary file could not be written. Check that the disk has room.</source>
+        <translation>暫存檔無法寫入。請確認磁碟還有空間。</translation>
+    </message>
+    <message>
+        <source>{what}. {advice}.</source>
+        <translation>{what}。{advice}。</translation>
+    </message>
+    <message>
+        <source>Rest the mouse here to see the details; add them when you report a problem.</source>
+        <translation>把滑鼠停在這裡，會顯示詳細內容；回報問題時請一併附上。</translation>
+    </message>
+    <message>
+        <source>There is no sound in it, so there is nothing to transcribe.</source>
+        <translation>裡面沒有聲音，所以沒有內容可以轉寫。</translation>
+    </message>
+    <message>
+        <source>The sound of this file could not be read. The file may be damaged, or of a kind that is not supported. Convert it to MP3 or WAV and add it again.</source>
+        <translation>無法讀取這個檔案的聲音，檔案可能已經損壞，或是不支援的格式。請轉成 MP3 或 WAV 之後再加入一次。</translation>
+    </message>
+    <message>
+        <source>The sound file of this recording is damaged and cannot be read.</source>
+        <translation>這份錄音的聲音檔已經損壞，無法讀取。</translation>
+    </message>
+    <message>
+        <source>The sound file of this recording could not be read or written. Check that the disk is connected and has room.</source>
+        <translation>無法讀取或寫入這份錄音的聲音檔。請確認磁碟還有空間，而且沒有中斷連線。</translation>
+    </message>
+    <message>
+        <source>The disk is full, so nothing was recorded. Free some space and record again.</source>
+        <translation>磁碟空間不足，所以沒有錄到聲音。請清出一些空間，再重新錄製。</translation>
+    </message>
+    <message>
+        <source>The disk does not take a file of this size, so nothing was recorded. Use another disk.</source>
+        <translation>這個磁碟無法存放這麼大的檔案，所以沒有錄到聲音。請改用其他磁碟。</translation>
+    </message>
+    <message>
+        <source>The longest time for a recording was over before there was any sound.</source>
+        <translation>還沒有錄到聲音，就已經到了錄製時間的上限。</translation>
+    </message>
+    <message>
+        <source>The sound of the program could not be recorded. Check that it is open and plays sound, then record again.</source>
+        <translation>無法錄下這個程式的聲音。請確認它開著而且正在播放聲音，再重新錄製。</translation>
+    </message>
+    <message>
+        <source>The sound of the program has a format that cannot be recorded.</source>
+        <translation>這個程式的聲音格式無法錄製。</translation>
+    </message>
+    <message>
+        <source>The program was closed before it played any sound.</source>
+        <translation>這個程式還沒有播放聲音就關閉了。</translation>
+    </message>
+    <message>
+        <source>The sound did not come from the program that you chose, so the recording was stopped at once and nothing was kept.</source>
+        <translation>聲音不是來自你選擇的程式，所以立刻停止錄製，沒有留下任何內容。</translation>
+    </message>
+    <message>
         <source>Running on the CPU: transcribing is slow, and dictation still goes first.</source>
         <translation>正在用 CPU 轉寫，速度較慢；口述仍然優先。</translation>
     </message>
@@ -6103,6 +6167,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Transcribing failed</source>
         <translation>轉寫失敗</translation>
+    </message>
+    <message>
+        <source>The speech engine ended, and starting it again did not help. The computer may have run out of memory.</source>
+        <translation>語音引擎意外結束，重新啟動後還是一樣，可能是記憶體不足。</translation>
     </message>
     <message>
         <source>Transcribing was interrupted</source>

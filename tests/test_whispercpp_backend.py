@@ -615,16 +615,17 @@ class ServerDeath(FakeServerCase):
 
     def test_second_death_is_a_clear_error(self):
         b = self.backend(prompt_tokens=7, die_times=2)
-        with self.assertRaisesRegex(wcpp.WhisperCppError, 'failed again after a restart'):
+        with self.assertRaisesRegex(wcpp.ServerLost, 'failed again after a restart'):    # #271
             b.transcribe(SILENCE)
         self.assertEqual(b.restarts, 1, 'only one restart per transcription')
+        self.assertEqual(b.transcribe(SILENCE), ' 第一段 第二段', 'the next request starts it again')
 
     def test_restart_that_cannot_start_is_a_clear_error(self):
         b = self.backend(prompt_tokens=7)
         b.server.proc.kill()
         b.server.proc.wait()
         b.opts = self.opts(exit_on_start=2)
-        with self.assertRaisesRegex(wcpp.WhisperCppError, 'could not be restarted'):
+        with self.assertRaisesRegex(wcpp.ServerLost, 'could not be restarted'):         # #271
             b.transcribe(SILENCE)
 
     def test_http_error_is_not_a_restart(self):
