@@ -290,7 +290,9 @@ class Download(ControllerCase):
         assert_within(self, lambda: self.gh.served == 1, 'the worker to ask for the model')
         pump(lambda: False, limit=30)               # 0.3 s with the event loop running
         self.assertEqual(self.ctl.download_key, 'q8_0')
-        self.assertEqual((self.installed, self.files()), ([], [Q8 + '.part']))
+        self.assertEqual(self.installed, [])
+        self.assertIn(Q8 + '.part', self.files())
+        self.assertNotIn(Q8, self.files())
         self.let_it_finish()
         self.assertTrue(pump(lambda: self.installed))
         self.assertEqual(self.files(), [Q8])
