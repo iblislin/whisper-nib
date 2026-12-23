@@ -25,9 +25,11 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))   # the shared rc.3 reference he
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
+from shiboken6 import isValid  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from theme_support import flush_deferred_deletes  # noqa: E402
 from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -50,7 +52,7 @@ def window(case, environment=None, **overrides):
     patch.start()
     case.addCleanup(patch.stop)
     w = sw.SettingsWindow(environment=environment)
-    case.addCleanup(w.deleteLater)
+    case.addCleanup(lambda: isValid(w) and w.deleteLater())
     return w
 
 
@@ -359,6 +361,9 @@ class I2UiAcceptsWhatTheModelAccepts(unittest.TestCase):
                 model_ok = field_error(keys, None if value == '' else value) is None
                 ui_ok = ui_error(probe, path) is None
                 self.assertEqual(ui_ok, model_ok, (path, value, ui_error(probe, path)))
+                if probe is not w:      # one by one: many windows deleted together take a minute (#135)
+                    probe.deleteLater()
+                    flush_deferred_deletes()
                 checked += 1
             if path in w.settings and entry.get('type') in ('int', 'float'):
                 w.settings[path].set_value(entry['value'])   # back to valid for the next

@@ -739,6 +739,79 @@ class ModuleImportTest(unittest.TestCase):
                 names = list(json.load(handle)['modules'])
             self.assertLess(names.index('test_a_schedules'), names.index('test_b_checks'))
 
+    def test_it_is_deleted_before_the_next_test_of_the_module(self):
+        # #135: the 45 windows of one module, deleted together, took minutes; one by one they do not
+        try:
+            import PySide6.QtCore  # noqa: F401
+        except ImportError:
+            self.skipTest('PySide6 is not installed in this interpreter')
+        with tempfile.TemporaryDirectory() as d:
+            proc = self.run_tree(d, test_a_schedules='''
+                import sys
+                import unittest
+                from PySide6.QtCore import QObject
+                from PySide6.QtWidgets import QApplication
+
+                APP = QApplication.instance() or QApplication(sys.argv)
+                GONE = []
+                KEPT = []
+
+                class T(unittest.TestCase):
+                    def test_1_schedule_a_deletion(self):
+                        for name in ('window', 'its helper'):
+                            KEPT.append(QObject())
+                            KEPT[-1].destroyed.connect(lambda *_, name=name: GONE.append(name))
+                        KEPT[0].destroyed.connect(KEPT[1].deleteLater)
+                        self.addCleanup(KEPT[0].deleteLater)
+                        self.addCleanup(lambda: self.assertEqual(GONE, []))     # control: not by itself
+
+                    def test_2_it_was_deleted(self):
+                        self.assertEqual(GONE, ['window', 'its helper'])
+            ''')
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn('Ran 3 tests', proc.stdout)
+
+    def test_what_a_collected_widget_schedules_is_deleted_before_the_next_module(self):
+        # an animation's helper goes with deleteLater() when its widget is destroyed (live_animation)
+        try:
+            import PySide6.QtWidgets  # noqa: F401
+        except ImportError:
+            self.skipTest('PySide6 is not installed in this interpreter')
+        with tempfile.TemporaryDirectory() as d:
+            proc = self.run_tree(
+                d,
+                test_a_leaks='''
+                    import gc
+                    import sys
+                    import unittest
+                    from PySide6.QtCore import QObject
+                    from PySide6.QtWidgets import QApplication, QWidget
+
+                    APP = QApplication.instance() or QApplication(sys.argv)
+                    GONE = []
+
+                    class T(unittest.TestCase):
+                        def test_leave_a_cycle(self):
+                            gc.disable()        # only the runner may collect it
+                            widget, helper = QWidget(), QObject(APP)
+                            widget.itself = widget
+                            helper.destroyed.connect(lambda *_: GONE.append(True))
+                            widget.destroyed.connect(helper.deleteLater)
+                            sys.modules['helper_probe'] = GONE
+                ''',
+                test_b_checks='''
+                    import sys
+                    import unittest
+
+                    class T(unittest.TestCase):
+                        def test_it_was_deleted(self):
+                            self.assertEqual(sys.modules['helper_probe'], [True])
+                ''')
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            with open(os.path.join(d, 'logs', 'shard-01.json'), encoding='utf-8') as handle:
+                names = list(json.load(handle)['modules'])
+            self.assertLess(names.index('test_a_leaks'), names.index('test_b_checks'))
+
     def test_a_widget_left_in_a_cycle_is_destroyed_before_the_next_module(self):
         # #134: otherwise the collector frees it at a moment nobody chose, in a later module
         try:
@@ -945,21 +1018,6 @@ class ShardSplitTest(unittest.TestCase):
         loads = [sum(weight[m] for m in sel) for sel in self.selections(4)[:-1]]
         # longest first onto the lightest: the spread is below the heaviest single module
         self.assertLessEqual(max(loads) - min(loads), max(weight.values()))
-
-    def test_nothing_runs_behind_the_modules_that_slow_the_next_one(self):
-        slow = sorted(rtp.RUNS_LAST)
-        self.assertLessEqual(set(slow), set(rtp.discover_modules()), 'a name that is no module any more')
-        modules = [f'test_m{i:02d}' for i in range(40)] + slow
-        for heavy in (1.0, 50.0):                                   # the lightest, and the heaviest
-            weight = {m: float(i % 7 + 2) for i, m in enumerate(modules)} | dict.fromkeys(slow, heavy)
-            for count in (len(slow), len(slow) + 3):
-                with self.subTest(heavy=heavy, count=count):
-                    lists = rtp.shard(modules, weight, count)
-                    self.assertEqual(sorted(sum(lists, [])), sorted(modules))
-                    self.assertEqual(sorted(one[-1] for one in lists if set(one) & set(slow)), slow)
-                    self.assertFalse(set(slow) & {m for one in lists for m in one[:-1]})
-        two = rtp.shard(modules, weight, 2)                         # too few lists: still at the end
-        self.assertEqual([len(set(one[-2:]) & set(slow)) for one in two], [2, 2])
 
     def test_more_jobs_than_modules_gives_empty_selections_not_a_shifted_split(self):
         weight = {'a': 3.0, 'b': 2.0}

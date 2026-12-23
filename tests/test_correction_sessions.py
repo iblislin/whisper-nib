@@ -42,6 +42,7 @@ from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.audio_player import AudioPlayer  # noqa: E402
 from test_correction_popup import FakeStream, WAV_NAMES, make_recordings  # noqa: E402
+from widget_support import close_and_delete  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 
 SID_A = '20261023-101400-100'      # three segments: WAV_NAMES[5], [6], [7]
@@ -243,8 +244,8 @@ class Case(Env):
         self.panel = cpn.CorrectionPanel(state=self.state, pastes=False, shortcuts=False,
                                          player=AudioPlayer(stream_factory=factory))
         self.popup = cp.CorrectionPopup(player=AudioPlayer(stream_factory=factory), state=self.state)
-        self.addCleanup(self.popup.close)
-        self.addCleanup(self.panel.close)
+        self.addCleanup(close_and_delete, self.popup)
+        self.addCleanup(close_and_delete, self.panel)
 
     def show(self):
         self.panel.show()
@@ -465,7 +466,7 @@ class OneRowSessionOnTop(Env):
         self.state = cpn.CorrectionState()
         self.panel = cpn.CorrectionPanel(state=self.state, pastes=False, shortcuts=False,
                                          player=AudioPlayer(stream_factory=factory))
-        self.addCleanup(self.panel.close)
+        self.addCleanup(close_and_delete, self.panel)
 
     def show(self):
         self.panel.show()
