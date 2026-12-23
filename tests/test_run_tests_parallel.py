@@ -470,14 +470,22 @@ class ADeadShardTest(unittest.TestCase):
         for signal in ('signal.SIGSEGV', 'signal.SIGKILL'):
             with self.subTest(signal), mock.patch.object(type(self), 'DIES', dies):
                 lines = self.run_it(signal).splitlines()
-                begin = lines.index('Failed before that:') + 1
+                begin = lines.index('These tests had failed:') + 1
                 self.assertEqual(lines[begin:lines.index('', begin)], [
                     'FAIL: test_a1 (test_dies.T.test_a1)', 'ERROR: test_a2 (test_dies.T.test_a2)',
                     'FAIL: test_a3 (test_dies.T.test_a3)', 'FAIL: test_a4 (test_dies.T.test_a4) (n=4)'])
-        self.assertNotIn('Failed before that:', self.run_it('signal.SIGKILL'), 'control: none failed')
+        self.assertNotIn('These tests had failed:', self.run_it('signal.SIGKILL'),
+                         'control: none failed')
+
+    def test_a_failure_just_before_the_end_is_named_too(self):
+        """Its verdict is among the last lines, but its name stands above them."""
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, 'log')
+            write(log, '\n'.join(['test_x (m.T.test_x) ... it printed', *['more'] * rtp.CRASH_TAIL, 'FAIL']))
+            self.assertIn('FAIL: test_x (m.T.test_x)', rtp.crash_text(log).splitlines())
 
     def test_a_failure_of_a_module_that_was_over_is_named_once(self):
-        self.assertEqual(rtp.failed_before(
+        self.assertEqual(rtp.failed_tests(
             ['test_x (m.T.test_x) ... FAIL', '', '=' * 70, 'FAIL: test_x (m.T.test_x)', '-' * 70,
              'ERROR: something else', 'Ran 1 test']), ['FAIL: test_x (m.T.test_x)'])
 
