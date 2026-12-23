@@ -740,6 +740,7 @@ class WindowsRoute(X11Route):
 
     _lending = False        # the next set_selections() is a paste's: it lends
     _loan = None            # the text of the paste under way
+    _waiting = None         # that of the paste before, while its old content is not back yet
 
     def recording_started(self):
         # while the user speaks: a picture or a large table takes time to read (#257)
@@ -761,6 +762,10 @@ class WindowsRoute(X11Route):
         # No answer: ClipboardBusy goes on, and the paste fails as any clipboard failure does.
         if self._lending:
             self._lending = False
+            waiting, self._waiting = self._waiting, None
+            if waiting is not None:
+                # said for its frequency (#256): a page held up now pastes this text twice, the other never
+                ConfigManager.console_print('Pasting while the paste before may still be read.')
             self._loan = self._clipboard(_windows_clipboard.lend, text)
         else:
             self._loan = None
@@ -805,6 +810,7 @@ class WindowsRoute(X11Route):
         report = self.report
         if (threading.current_thread() is threading.main_thread()
                 or not self._take_back(loan, report, sure=False)):
+            self._waiting = loan
             threading.Thread(target=self._take_back_later, args=(loan, report),
                              name='clipboard-later', daemon=True).start()
 
@@ -830,6 +836,9 @@ class WindowsRoute(X11Route):
             self._take_back(loan, report)
         except PasteNotRead as error:
             report(error)
+        finally:
+            if self._waiting is loan:
+                self._waiting = None
 
     def paste_over(self):
         """A paste that broke off leaves its text on the clipboard, as a real one. A take that is never
