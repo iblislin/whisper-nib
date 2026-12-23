@@ -283,7 +283,7 @@ class Events(Case):
         state = session.state()
         self.assertEqual((state.phase, state.elapsed_s), ('recording', 40.0))
         self.assertAlmostEqual(state.silent_since_s, 1.0, delta=0.01)
-        self.assertAlmostEqual(state.bytes / (4 * RATE), 40.0 - ls.GAP_S, delta=0.3)
+        self.assertAlmostEqual(state.bytes / (4 * RATE), 40.0 - ls.HOLD_UP_S, delta=0.3)
         self.capture.event(E.SOURCE_BACK)
         self.until(lambda: not session.state().source_gone, 'source_back')
         self.play_value(2000, start=42.0)
@@ -398,6 +398,7 @@ class TheClock(Case):
         for i in range(1, 121):
             self.at(session, i * 0.5)
             self.capture.pcm(value_block(0.1, i))
+        session.stop()
         for i in (1, 30, 60, 120):
             self.assertAlmostEqual(self.place(tid, i)[1], i * 0.5, delta=ls.MAX_BEHIND_S)
 
@@ -432,7 +433,8 @@ class TheClock(Case):
         self.assertLess(session.state().elapsed_s, 3.0)
         self.clock.now += 0.1
         self.capture.pcm(value_block(0.1, 200))
-        self.assertAlmostEqual(self.place(tid, 200)[0], 2.0, delta=ls.GAP_S + 0.1)
+        session.stop()
+        self.assertAlmostEqual(self.place(tid, 200)[0], 2.0, delta=0.01)
 
     def test_the_level_and_the_silence(self):
         session = self.session()
@@ -453,7 +455,7 @@ class TheClockThread(Case):
         self.begin(session)
         (thread,) = [t for t in set(threading.enumerate()) - before if t.name == 'recording-clock']
         self.clock.now += 10
-        self.until(lambda: session.state().bytes >= 9 * RATE * 4, 'the silence')
+        self.until(lambda: session.state().bytes >= 6.9 * RATE * 4, 'the silence')
         self.assertTrue(thread.is_alive())
         session.stop()
         self.until(lambda: not thread.is_alive(), 'the end of the thread')
@@ -481,7 +483,7 @@ class TheFile(Case):
     def test_silence_reaches_the_limit_too(self):
         session = self.session(max_s=10)
         self.begin(session)
-        self.at(session, 12.0)
+        self.at(session, 10.5 + ls.HOLD_UP_S)
         self.wait_end(session)
         self.assertEqual((session.state().stop_reason, session.state().elapsed_s), ('limit', 10.0))
 
@@ -801,6 +803,154 @@ class FromStartToEnd(Case):
         self.run_to_idle(queue)
         self.assertEqual(len(self.store.load(tid).cues), 3)
         self.assert_flac(tid, np.full((RATE, CHANNELS), 500, np.int16))
+
+
+class ContinuedByTheQueue(Case):
+    """Live text with a second pass that was interrupted: the queue goes on with both (design 8.2)."""
+
+    def setUp(self):
+        super().setUp()
+        self.lines = []
+        patcher = mock.patch('whisperwriter.utils.ConfigManager.console_print', self.lines.append)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.windows = 0
+
+    def answer(self, _index, audio):
+        """A sentence is known by its length; a window has better words for all three."""
+        if len(audio) > 5 * 16000:
+            self.windows += 1
+            return [TimedText(0.0, 7.0, '一二三肆 五六七捌 九十百仟')]
+        return [TimedText(0.2, 1.0, next(self.words))]
+
+    def interrupted(self, lines):
+        """The id of a recording that was interrupted when it had that many lines."""
+        self.words = iter(['一二三四', '五六七八', '九十百千'])
+        del self.ended[:]
+        session = self.live(transcribe=support.FakeTranscribe(self.answer), second_pass=True,
+                            context_window=lambda: 30.0)
+        tid = self.begin(session, MONO)
+        sound = speech(BURSTS, 9.5)
+        cut = 16000 * (3 * lines + 1)               # in the pause after that line
+        self.play(sound[:cut], 16000)
+        self.until(lambda: len(self.store.load(tid).cues) == lines, 'the lines')
+        gate = self.gate
+        gate.set_paused('dictation', True)          # the rest of the sound gets no text
+        self.play(sound[cut:], 16000, start=cut / 16000)
+        session.interrupt()
+        self.assertEqual(self.wait_end(session), 'interrupted')
+        gate.set_paused('dictation', False)
+        self.assertEqual(len(self.store.load(tid).pending), lines)
+        self.store.flush()
+        self.store = store.TranscriptStore(self.store.root)     # the next start
+        return tid
+
+    def go_on(self, tid, **over):
+        runs = []
+
+        def runner(path, **kwargs):
+            runs.append(path)
+            tq.job.run_job(path, **kwargs)
+        kwargs = dict(transcribe=support.FakeTranscribe(self.answer), runner=runner)
+        kwargs.update(over)
+        queue = self.make_queue(**kwargs)
+        self.assertTrue(queue.resume(tid))
+        self.run_to_idle(queue)
+        self.assertNoViolations()
+        self.assertEqual(self.finished[-1], (tid, 'done'))
+        transcript = self.store.load(tid)
+        self.assertEqual(transcript.pending, [])
+        return transcript, runs
+
+    def test_both_passes_go_on_where_they_stopped(self):
+        for lines in (1, 2, 3):
+            with self.subTest(lines=lines):
+                self.windows = 0
+                tid = self.interrupted(lines)
+                transcript, runs = self.go_on(tid, second_pass=lambda: True,
+                                              context_window=lambda: 30.0)
+                self.assertEqual(runs, [], 'not cut again as a file')
+                self.assertEqual([c.text for c in transcript.cues],
+                                 ['一二三肆', '五六七捌', '九十百仟'])
+                for cue, (start, _end) in zip(transcript.cues, BURSTS):
+                    self.assertAlmostEqual(cue.start, start, delta=0.3)
+                self.assertEqual(self.windows, 1)
+                self.assertGreater(transcript.reviewed_s, BURSTS[-1][1])
+        self.assertEqual(self.lines, [])
+
+    def test_the_line_that_the_user_edits_stays(self):
+        tid = self.interrupted(2)
+        self.store.set_edit(tid, 0, 'mine')
+        transcript, _runs = self.go_on(tid, second_pass=lambda: True, context_window=lambda: 30.0,
+                                       busy=lambda: [1])
+        self.assertEqual([c.text for c in transcript.cues], ['mine', '五六七八', '九十百仟'])
+
+    def test_without_a_second_pass_nothing_stays_pending(self):
+        def unknown():
+            raise ContextWindowError(SECRET)
+        for name, live, over in (
+                ('off', True, dict(second_pass=lambda: False, context_window=lambda: 30.0)),
+                ('no window', True, dict(second_pass=lambda: True, context_window=unknown)),
+                ('no way to ask', True, dict(second_pass=lambda: True)),
+                ('the default', False, {})):
+            with self.subTest(name):
+                self.windows = 0
+                del self.lines[:]
+                transcript, runs = self.go_on(self.interrupted(2), **over)
+                self.assertEqual([c.text for c in transcript.cues[:2]], ['一二三四', '五六七八'])
+                self.assertEqual((bool(runs), self.windows), (not live, 0))
+                said = [line for line in self.lines if 'for 2 sentence(s)' in line]
+                self.assertEqual(len(said), 1, self.lines)
+                self.assertNotIn(SECRET, ''.join(self.lines))
+
+    def test_text_that_came_after_the_stop_goes_on_as_a_file(self):
+        session = self.session(queue=self.make_queue())
+        tid = self.begin(session)
+        self.play_value(500)
+        session.interrupt()
+        self.words = iter('abc')
+        _transcript, runs = self.go_on(tid, second_pass=lambda: True, context_window=lambda: 30.0)
+        self.assertEqual(len(runs), 1)
+
+    def test_live_text_that_is_all_reviewed_goes_on_as_live_text(self):
+        tid = self.interrupted(1)
+        self.store.review(tid, {}, self.store.load(tid).pending[-1][1])
+        transcript, runs = self.go_on(tid, second_pass=lambda: True, context_window=lambda: 30.0)
+        self.assertEqual((runs, len(transcript.cues)), ([], 3))
+
+    def test_a_flac_goes_on_as_a_file(self):
+        tid = self.interrupted(1)
+        session_audio.to_flac(self.store.load(tid).source_path)
+        self.store.set_audio(tid, 'audio.flac', 9.5)
+        self.words = iter('abc')
+        _transcript, runs = self.go_on(tid, second_pass=lambda: True, context_window=lambda: 30.0)
+        self.assertEqual(len(runs), 1)
+
+    def test_a_sentence_of_the_continued_text_waits_for_its_review_too(self):
+        tid = self.interrupted(1)
+        models = iter(['model-a'])
+        queue = self.make_queue(transcribe=support.FakeTranscribe(self.answer),
+                                engine=lambda: next(models, None), unavailable=lambda: 'reloading',
+                                second_pass=lambda: True, context_window=lambda: 30.0)
+        queue.resume(tid)
+        self.until(lambda: 'reloading' in self.notices, 'the engine to go away')
+        queue.cancel_all()
+        self.run_to_idle(queue)
+        self.assertEqual([p[2:] for p in self.store.load(tid).pending], [[0, 1], [1, 2]])
+
+    def test_an_exit_in_the_continued_text_can_be_continued_again(self):
+        tid = self.interrupted(1)
+        queue = self.make_queue(engine=lambda: None, unavailable=lambda: 'reloading',
+                                second_pass=lambda: True, context_window=lambda: 30.0)
+        queue.resume(tid)
+        self.until(lambda: 'reloading' in self.notices, 'the notice')
+        self.assertEqual(queue.phase(), 'transcribing')
+        queue.cancel_all()
+        self.run_to_idle(queue)
+        self.assertEqual(self.finished[-1], (tid, 'interrupted'))
+        self.assertEqual(len(self.store.load(tid).pending), 1, 'still to be reviewed')
+        transcript, _runs = self.go_on(tid, second_pass=lambda: True, context_window=lambda: 30.0)
+        self.assertEqual([c.text for c in transcript.cues], ['一二三肆', '五六七捌', '九十百仟'])
 
 
 class Privacy(Case):
