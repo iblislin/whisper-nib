@@ -267,12 +267,20 @@ class C_TheLabel(Case):
         self.badge.hide()
         self.assertFalse(self.badge.water_animating())          # label hidden
 
-    def test_while_the_icon_pulses_the_tick_adds_no_repaint_of_its_own(self):
+    def test_while_the_icon_pulses_the_tick_repaints_the_edge_unless_new_levels_do(self):
+        # #260: the pulse repaints the icon alone, so it no longer carries the edge
         self.open()
         self.assertEqual(self.badge.pulse.state(), QAbstractAnimation.Running)    # control: it pulses
         with mock.patch.object(self.badge, 'update') as update:
+            self.badge._levels_dirty = False
+            self.badge._water_tick = None
             self.badge._repaint_levels()
-            update.assert_not_called()                          # the pulse's paints carry the edge
+            update.assert_called_once_with(self.badge.water_band_rect())
+            update.reset_mock()
+            self.badge.push_level(0.5)
+            self.badge._water_tick = None
+            self.badge._repaint_levels()
+            update.assert_called_once_with()                    # the whole label, the edge with it
         self.badge.updateStatus('transcribing')
         self.assertNotEqual(self.badge.pulse.state(), QAbstractAnimation.Running)
         with mock.patch.object(self.badge, 'update') as update:

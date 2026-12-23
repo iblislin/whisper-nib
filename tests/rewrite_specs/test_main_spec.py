@@ -87,6 +87,9 @@ class Base(unittest.TestCase):
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
+        # #235: with the preview on, status_facts() starts a worker that nobody joins here, and it
+        # reads what the NEXT test has patched; tests/test_preview_needs.py tests that worker
+        cm.config['misc']['whisper_stream_preview'] = False
         self.cm = cm
         self.console = []
         self.out = io.StringIO()
@@ -894,6 +897,26 @@ class EngineLoadSpec(Base):
         self.notify.assert_not_called()
         self.assertEqual(host._engine_ready_callbacks, [])
 
+    def test_after_an_update_it_says_when_one_can_dictate(self):
+        # #250: said at the tray icon that the model loads, so the end of that is said too, once,
+        # and not after a load that failed; with the API nothing is loaded
+        from whisperwriter import update_toast
+        for use_api, told, error, ready in (
+                (False, True, None, 1), (False, True, RuntimeError('no GPU'), 0),
+                (False, False, None, 0), (True, True, None, 0)):
+            with self.subTest(use_api=use_api, told=told, error=error):
+                self.set('model_options.use_api', use_api)
+                controller = mock.Mock(name='controller')
+                controller.announce_outcome.return_value = told
+                host = self.make(update_controller=controller)
+                with mock.patch.object(update_toast, 'clear_old') as clear_old:
+                    main._announce_update(host)
+                clear_old.assert_called_once_with()
+                controller.announce_outcome.assert_called_once_with(loading=not use_api)
+                host._engine_loaded(None if error else 'ENGINE', error)
+                host._engine_loaded(None if error else 'ENGINE', error)
+                self.assertEqual(controller.tell_ready.call_count, ready)
+
     def test_failure_shows_the_error_state_and_the_failure_notice(self):
         controller = mock.Mock(name='controller')
         host = self.make(update_controller=controller)
@@ -1580,7 +1603,15 @@ class RuntimeFactsSpec(Base):
     def test_the_keys(self):
         facts = self.facts()
         self.assertEqual(set(facts), {'key_listener_backend', 'activation_keys', 'correction_hotkey',
-                                      'input_devices', 'default_input', 'gpu', 'mode', 'windows_on'})
+                                      'input_devices', 'default_input', 'gpu', 'mode', 'windows_on',
+                                      'shortcut'})
+
+    def test_the_hotkeys_portal_is_named_with_its_reason(self):      # #49 step 8
+        self.assertIsNone(self.facts()['shortcut'])
+        for status, text in ((SimpleNamespace(state='bound', reason=None), 'bound'),
+                             (SimpleNamespace(state='not_asked', reason='lost'), 'not_asked (lost)')):
+            keys = SimpleNamespace(status=status)
+            self.assertEqual(self.facts(shortcut_keys=keys)['shortcut'], text)
 
     def test_what_the_windows_run_on_comes_from_qts_platform(self):      # #236
         with mock.patch.dict(os.environ, {'XDG_SESSION_TYPE': 'wayland'}), \
@@ -1840,14 +1871,21 @@ class UpdaterSpec(Base):
 
     def test_prepare_update_exit_cleans_up_then_hides_the_tray_icon(self):
         host = self.host()
+        # #250: the GUI thread's part, and the rest comes back for the updater's worker
         order = []
-        host.cleanup = lambda: order.append('cleanup')
+
+        def begin_cleanup():
+            order.append('cleanup')
+            return lambda: order.append('rest')
+        host.begin_cleanup = begin_cleanup
         host.tray_icon = mock.Mock()
         host.tray_icon.hide.side_effect = lambda: order.append('hide')
-        host.prepare_update_exit()
+        rest = host.prepare_update_exit()
         self.assertEqual(order, ['cleanup', 'hide'])
+        rest()
+        self.assertEqual(order[-1], 'rest')
         bare = self.host()
-        bare.cleanup = lambda: order.append('cleanup')
+        bare.begin_cleanup = begin_cleanup
         if hasattr(bare, 'tray_icon'):
             del bare.tray_icon
         bare.prepare_update_exit()           # no tray icon: nothing to hide
@@ -1886,7 +1924,8 @@ class ModelDownloadSpec(Base):
         with mock.patch.object(update_ui, 'ModelController') as cls:
             host.setup_model_download()
         cls.assert_called_once_with(updater.client_from_environment, host.notify,
-                                    host.on_model_installed, parent=host)
+                                    host.on_model_installed, parent=host,
+                                    queue=host.download_queue)      # #246
         self.assertIs(host.model_controller, cls.return_value)
 
     def test_an_installed_model_rebuilds_the_whispercpp_engine_when_it_is_the_one_in_use(self):
@@ -2556,6 +2595,19 @@ class CleanupSpec(Base):
         self.assertEqual(order, ['ipc_server', 'win_hotkey', 'key_listener', 'resource_sampler',
                                  'typist', 'input_simulator', 'local_model'])
 
+    def test_the_engine_and_the_lock_are_left_to_the_function_it_returns(self):
+        # #250: closing whisper-server takes seconds; the updater does it on its worker
+        host, order, _ = self.make()
+        host._arriving_engine = mock.Mock()
+        host._arriving_engine.close.side_effect = lambda: order.append('arriving')
+        with mock.patch.object(main.single_instance, 'release',
+                               lambda: order.append('instance_lock')):
+            finish = host.begin_cleanup()
+            self.assertEqual(order[-1], 'input_simulator')
+            self.assertTrue(host._shutting_down)
+            finish()
+        self.assertEqual(order[-3:], ['arriving', 'local_model', 'instance_lock'])
+
     def test_optional_parts_may_be_absent_or_none(self):
         host, order, _ = self.make(ipc_server=1, win_hotkey=1, resource_sampler=1, typist=1,
                                    local_model=1)
@@ -2963,6 +3015,8 @@ class FakeThread:
         self.statusSignal = mock_signal()
         self.resultSignal = mock_signal()
         self.levelSignal = mock_signal()
+        self.bandsSignal = mock_signal()        # #255: both real recorders have it
+        self.wants_bands = False
         self.partialSignal = mock_signal()      # #66 (M0): both real recorders have it
         self.previewSignal = mock_signal()      # #71: both real recorders have it
         self.timingSignal = mock_signal()
@@ -3072,8 +3126,22 @@ class RecordingThreadSpec(Base):
         self.assertEqual([c.args[0] for c in t.statusSignal.connect.call_args_list],
                          [host.update_tray_status, host.note_status, indicator.updateStatus])
         t.levelSignal.connect.assert_called_once_with(indicator.push_level)
+        t.bandsSignal.connect.assert_called_once_with(indicator.push_bands)      # #255
+        self.assertFalse(t.wants_bands)
         t.partialSignal.connect.assert_called_once_with(indicator.set_partial)   # #66 (M0)
         t.previewSignal.connect.assert_called_once_with(indicator.set_preview)   # #71
+
+    def test_the_recorder_measures_the_spectrum_only_for_a_label_that_shows_it(self):
+        # #255: known before the thread starts; without the label nothing is measured
+        spectrum = main.label_style.LabelStyle(spectrum=True)
+        for indicator, wanted in ((mock.Mock(), True), (None, False)):
+            host = self.make(indicator=indicator)
+            at_start = []
+            with mock.patch.object(main.label_style, 'configured_style', lambda: spectrum), \
+                    mock.patch.object(FakeThread, 'start',
+                                      lambda thread: at_start.append(thread.wants_bands)):
+                host.start_result_thread()
+            self.assertEqual(at_start, [wanted])
 
     def test_everything_is_connected_before_the_thread_starts(self):
         host = self.make(indicator=mock.Mock())

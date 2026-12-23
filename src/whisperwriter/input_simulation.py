@@ -33,7 +33,7 @@ from typing import Callable, NamedTuple, Optional
 import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
-from whisperwriter import session_lock, simulate
+from whisperwriter import session_lock, simulate, win_clipboard
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
 from whisperwriter.wayland import data_control, remote_keys, session as wayland_session
@@ -52,9 +52,6 @@ _TYPING_LOCK = threading.RLock()
 
 # Longest we wait (s) for an external clipboard reader before giving up on restoring it.
 CLIPBOARD_READ_TIMEOUT_S = 1.0
-# Longest the typing worker waits (s) for one Windows clipboard call (#197): pyperclip's
-# OpenClipboard retries for 0.5 s, and a healthy read or write takes milliseconds.
-CLIPBOARD_CALL_TIMEOUT_S = 2.0
 # Longest we wait (s) for the user to let go of Ctrl/Shift/Alt/Super before pasting.
 MODIFIER_RELEASE_TIMEOUT_S = 1.5
 # How often (s) the held-modifier state is sampled while waiting.
@@ -65,6 +62,13 @@ BACKSPACE_DELAY_MS = 8
 CLIPBOARD_SETTLE_DELAY = 0.15
 # Pause (s) between the paste shortcut and putting the old clipboard back.
 CLIPBOARD_RESTORE_DELAY = 0.4
+# Windows (#256): the pause before the shortcut; how long somebody else may keep the clipboard open
+# before the paste fails; and how long after CLIPBOARD_RESTORE_DELAY the program in front may take to
+# read the text (Word took 1.7 s) before we say that it was not pasted.
+WINDOWS_SETTLE_DELAY = 0.05
+WINDOWS_FREE_TIMEOUT_S = 2.0
+WINDOWS_READ_TIMEOUT_S = 3.0
+WINDOWS_FREE_AT_KEY_S = 0.3         # the wait for a free clipboard again, with Ctrl already down
 
 # Paste shortcut in xdotool key syntax, and per-window-class exceptions (lower-case class).
 # urxvt pastes the CLIPBOARD selection on Ctrl+Meta+V; Meta_L is spelled out because on the
@@ -92,6 +96,8 @@ OWN_WINDOW = 'own-window'
 NO_PASTE_KEY = 'no-paste-key'       # Wayland: no way to press the paste key worked
 # GNOME on Wayland before "Set up" (#180): no key is tried, see WaylandRoute.prepare
 PASTE_NOT_SET_UP = 'paste-not-set-up'
+# Windows (#256): the keys went out, and nobody read the text
+PASTE_NOT_READ = 'paste-not-read'
 
 
 class PasteResult(NamedTuple):
@@ -129,6 +135,16 @@ class PasteNotSent(Exception):
     def __init__(self, reason):
         self.paste_blocked = reason
         super().__init__(f'no key was sent ({reason}); the text is on the clipboard')
+
+
+class PasteNotRead(PasteNotSent):
+    """The paste keys went out on Windows, and no program read the text from the clipboard within
+    WINDOWS_READ_TIMEOUT_S (#256): it was not pasted, as far as anybody can tell. It stays on the
+    clipboard, and no second Ctrl+V is sent: a program that is only slow would paste it twice."""
+
+    def __init__(self):
+        super().__init__(PASTE_NOT_READ)
+        self.args = ('no program read the text after the paste keys; it is on the clipboard',)
 
 
 class ReplaceRequest(NamedTuple):
@@ -244,68 +260,23 @@ def _qt_owned_primary_text():
 
 
 def read_clipboard_for_restore():
-    """Current clipboard text to put back after a paste, or None if it cannot or need not be.
+    """Current clipboard text to put back after a paste, or None if it cannot or need not be. (X11;
+    Windows has win_clipboard.py.)
 
     Bounded in time: an external read is cut off after CLIPBOARD_READ_TIMEOUT_S.
     """
     owned = _qt_owned_clipboard_text()
     if owned is not None:
         return owned
-    if sys.platform == 'win32':
-        try:
-            return pyperclip.paste()
-        except (pyperclip.PyperclipException, UnicodeDecodeError):
-            return None
     return _read_x11_selection('clipboard')
 
 
 class ClipboardBusy(pyperclip.PyperclipException):
-    """A Windows clipboard call did not return within CLIPBOARD_CALL_TIMEOUT_S (#197)."""
+    """The Windows clipboard did not answer in time, or another program keeps it open (#197, #256)."""
 
 
-# One Windows clipboard call at a time. Taken by the caller and released by the helper thread
-# when the call returns, so a call that hangs keeps it, and the next one gives up instead of
-# queueing behind it (and running late, over a newer clipboard).
-_CLIPBOARD_CALL = threading.Lock()
-
-
-def _bounded_clipboard_call(what, call, *args):
-    """`call(*args)`'s value; a Windows clipboard call that cannot wait without a limit (#197).
-
-    EmptyClipboard and GetClipboardData send messages to the clipboard's owner and wait for them.
-    When the owner is our own GUI thread (Qt renders what it copied on demand) and that thread is
-    waiting for something else, the call never returns, and in #197 the typing worker hung in the
-    restore. Off the GUI thread the call therefore runs on a helper thread and the caller waits at
-    most CLIPBOARD_CALL_TIMEOUT_S, then raises ClipboardBusy; the helper is left to finish (a Win32
-    call cannot be interrupted). On the GUI thread it runs where it is: that thread answers its
-    own messages, and a helper would wait for the very thread that waits for it. The main-thread
-    test is _qt_owned_clipboard_text's. The call's own exceptions reach the caller."""
-    if not _CLIPBOARD_CALL.acquire(timeout=CLIPBOARD_CALL_TIMEOUT_S):
-        raise ClipboardBusy(f'clipboard {what}: an earlier clipboard call has not returned')
-    if threading.current_thread() is threading.main_thread():
-        try:
-            return call(*args)
-        finally:
-            _CLIPBOARD_CALL.release()
-    box = {}
-    done = threading.Event()
-
-    def run():
-        try:
-            box['value'] = call(*args)
-        except BaseException as error:      # handed to the caller
-            box['error'] = error
-        finally:
-            _CLIPBOARD_CALL.release()
-            done.set()
-
-    threading.Thread(target=run, name=f'clipboard-{what}', daemon=True).start()
-    if not done.wait(CLIPBOARD_CALL_TIMEOUT_S):
-        raise ClipboardBusy(
-            f'clipboard {what}: no answer within {CLIPBOARD_CALL_TIMEOUT_S:g} s')
-    if 'error' in box:
-        raise box['error']
-    return box.get('value')
+# The program's one owner of the Windows clipboard: its thread starts with the first paste.
+_windows_clipboard = win_clipboard.Clipboard()
 
 
 def _read_x11_selection(selection):
@@ -578,25 +549,107 @@ class X11Route:
 
 
 class WindowsRoute(X11Route):
-    """The same steps on Windows (the functions they call ask for the platform); the keys differ,
-    and no clipboard call waits without a limit (#197, `_bounded_clipboard_call`)."""
+    """The same steps on Windows (the functions they call ask for the platform); the keys differ, and
+    the clipboard is lent to the program in front and taken back once it has read the text (#256,
+    win_clipboard.py). No clipboard call waits without a limit (#197)."""
+
+    _lending = False        # the next set_selections() is a paste's: it lends
+    _loan = None            # the text of the paste under way
+    not_read_later = staticmethod(lambda error: None)       # InputSimulator sets it for each paste
+
+    def recording_started(self):
+        _windows_clipboard.watch()
+
+    @staticmethod
+    def _clipboard(call, *arguments):
+        try:
+            return call(*arguments)
+        except win_clipboard.Busy as error:
+            raise ClipboardBusy(str(error)) from None
 
     def read_selections(self):
-        try:
-            return _bounded_clipboard_call('read', read_clipboard_for_restore)
-        except ClipboardBusy as error:
-            ConfigManager.console_print(f'{error}; the clipboard will not be put back.')
-            return None
+        """What is there is kept by the same call that puts our text in its place."""
+        self._lending = True
+        return True
 
     def set_selections(self, text):
         # No answer: ClipboardBusy goes on, and the paste fails as any clipboard failure does.
-        _bounded_clipboard_call('set', pyperclip.copy, text)
+        if self._lending:
+            self._lending = False
+            self._loan = self._clipboard(_windows_clipboard.lend, text)
+        else:
+            self._loan = None
+            self._clipboard(_windows_clipboard.put, text)
+
+    def settle(self):
+        time.sleep(WINDOWS_SETTLE_DELAY)
+
+    def _before_the_chord(self, hold):
+        """The long waits, with no key down yet: V goes down `hold` seconds after this, when nobody
+        should have the clipboard open, nor Windows' clipboard service be about to."""
+        if self._loan is not None:
+            self._loan.pause_before_key(hold)
+            self._wait_until_free(WINDOWS_FREE_TIMEOUT_S)
+
+    def _wait_until_free(self, seconds):
+        if not self._loan.free(seconds):
+            raise ClipboardBusy('another program keeps the clipboard open')
+
+    def _right_before_v(self, text, target):
+        """Ctrl is down, V is next. Somebody may have opened the clipboard or copied something while
+        Ctrl was held: nothing would be pasted, or what was copied."""
+        if self._loan is None:
+            return
+        self._loan.pause_before_key(0)          # a change while Ctrl was held, or V is later than planned
+        self._wait_until_free(WINDOWS_FREE_AT_KEY_S)
+        if not self._loan.ours():       # copied just now; that one goes back afterwards
+            self._loan = self._clipboard(_windows_clipboard.lend, text)
+        self._loan.key_is_next(target)
 
     def restore(self, saved):
+        """Take the text off the clipboard once it has been read. Raises PasteNotRead when nobody did:
+        the text stays there. A correction is pasted on the GUI thread, which does not wait for other
+        programs: all this is done behind it, and `not_read_later` hears of a failure. So is the wait
+        when another program than the target has read the text, for example a clipboard manager: with one
+        of those it would come after every paste, and hold up the next dictation."""
+        loan, self._loan = self._loan, None
+        if loan is None:
+            return
+        if threading.current_thread() is threading.main_thread() or not self._take_back(loan, sure=False):
+            threading.Thread(target=self._take_back_later, args=(loan, self.not_read_later),
+                             name='clipboard-later', daemon=True).start()
+
+    @staticmethod
+    def _take_back(loan, sure=True):
+        """False: only with `sure` False, and nothing is done yet; nobody knows whether the target has
+        read the text."""
         try:
-            _bounded_clipboard_call('restore', pyperclip.copy, saved)
-        except ClipboardBusy as error:
+            verdict = loan.wait_read(WINDOWS_READ_TIMEOUT_S, sure)
+            if verdict == win_clipboard.UNSURE and not sure:
+                return False
+            if verdict != win_clipboard.UNREAD:
+                loan.give_back()
+            elif loan.keep():           # (not when somebody has copied something else meanwhile)
+                raise PasteNotRead
+        except win_clipboard.Busy as error:
             ConfigManager.console_print(f'{error}; the pasted text stays on the clipboard.')
+        return True
+
+    def _take_back_later(self, loan, not_read):
+        try:
+            self._take_back(loan)
+        except PasteNotRead as error:
+            not_read(error)
+
+    def paste_over(self):
+        """A paste that broke off leaves its text on the clipboard, as a real one."""
+        self._lending = False
+        loan, self._loan = self._loan, None
+        if loan is not None:
+            try:
+                loan.keep()
+            except win_clipboard.Busy as error:
+                ConfigManager.console_print(f'{error}.')
 
     def press_paste(self, typist, text, target, paste_key, erase, replace, note):
         """Optional BackSpace burst, then Ctrl+V, through pynput; returns (pasted, replaced, note).
@@ -629,8 +682,10 @@ class WindowsRoute(X11Route):
             # The sleeps of a held chord (#184) stay inside the bracket: the hook that reports
             # the user's keys sees ours at every step, and the echo margin starts only when the
             # last key (Ctrl up) has gone.
+            hold = paste_key_hold_s()
+            self._before_the_chord(max(hold, 0))
             with typist.last_paste.synthetic():
-                self._press_ctrl_v(typist.keyboard, paste_key_hold_s())
+                self._press_ctrl_v(typist.keyboard, hold, lambda: self._right_before_v(text, target))
                 typist.last_paste.arm(text, target)
         except BaseException:
             # A key that would not send leaves the caret anywhere: nothing may stay armed.
@@ -639,19 +694,21 @@ class WindowsRoute(X11Route):
         return True, replaced, note
 
     @staticmethod
-    def _press_ctrl_v(keyboard, hold):
+    def _press_ctrl_v(keyboard, hold, right_before_v):
         """Ctrl down, wait `hold`, V down, wait, V up, wait, Ctrl up (#184): a program that reads
         the keyboard once per frame sees a chord that spans a frame. The keys themselves are
         pynput's, as before (the virtual key plus the layout's scan code). `hold` 0 is the old
-        chord, sent without any pause."""
+        chord, sent without any pause. When `right_before_v()` raises, no V goes out."""
         if hold <= 0:
             with keyboard.pressed(Key.ctrl):
+                right_before_v()
                 keyboard.press('v')
                 keyboard.release('v')
             return
         keyboard.press(Key.ctrl)
         try:
             time.sleep(hold)
+            right_before_v()
             keyboard.press('v')
             try:
                 time.sleep(hold)
@@ -980,8 +1037,19 @@ class InputSimulator:
 
         if saved is not None:
             time.sleep(CLIPBOARD_RESTORE_DELAY)
-            route.restore(saved)
+            route.not_read_later = self._paste_not_read
+            try:
+                route.restore(saved)
+            except PasteNotRead:
+                self.last_paste.disarm('no program read the pasted text')
+                raise
         return PasteResult(pasted, replaced, note)
+
+    def _paste_not_read(self, error):
+        """A PasteNotRead that became known after typewrite() had returned (any thread)."""
+        from whisperwriter import error_log
+        self.last_paste.disarm('no program read the pasted text')
+        error_log.report(error, stage='paste')
 
     @staticmethod
     def _replace_plan(replace, target):

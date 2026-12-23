@@ -12,6 +12,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import socket
 import unittest
 from unittest import mock
 
@@ -23,7 +24,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import test_whispercpp_backend as twb  # noqa: E402
 from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
-from whisperwriter import config_models, main, models, transcription, whisper_stream  # noqa: E402
+from whisperwriter import main, models, transcription, whisper_stream  # noqa: E402
 from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
 from whisperwriter import whispercpp_preview as wp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -178,6 +179,18 @@ class Start(Files):
         self.assertEqual(wp.text(b.preview), '')
         self.assertDictates(b)
 
+    def test_a_port_lost_to_another_process_costs_no_preview(self):
+        # free_port() closes the port it found; whoever takes it before the server binds it must not
+        # look like a server that crashed with the adapter
+        with socket.create_server(('127.0.0.1', 0)) as held:
+            free, taken = wcpp.free_port, [held.getsockname()[1]]
+            with mock.patch.object(wcpp, 'free_port', lambda: taken.pop() if taken else free()):
+                b = self.start(stream={}, using='Vulkan0', device_lines=VULKAN)
+        self.assertEqual(taken, [], 'the held port was tried')
+        self.assertTrue(b.preview.ready)
+        self.assertEqual(self.started(), [(Q8, ADAPTER)])
+        self.assertDictates(b)
+
     def test_the_preview_off_starts_the_server_as_before(self):
         b = self.start(F16, preview=False, stream={})
         self.assertEqual(self.started(), [(F16, None)])
@@ -299,6 +312,68 @@ class Start(Files):
         self.assertEqual((state.reason, state.step), (wp.TIMED_OUT, 'warmup'))
 
 
+class NoAnswerInTime(Files):
+    """A slow computer: /health answers, /stream/info does not within its limit. The server has said
+    on stderr how its stream ended before it opened the port, so that decides, at once."""
+
+    def setUp(self):
+        super().setUp()
+        self.put(Q8, F16, ADAPTER)
+        self.hold = os.path.join(self.tmp.name, 'hold')
+        open(self.hold, 'w').close()
+        self.addCleanup(lambda: os.path.exists(self.hold) and os.remove(self.hold))
+        patch = mock.patch.object(wcpp, 'STREAM_INFO_TIMEOUT_S', 0.2)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def begin(self, **kw):
+        engine = self.start(info_while=self.hold, using='Vulkan0', device_lines=VULKAN, **kw)
+        self.assertTrue(os.path.exists(self.hold), 'still held: nothing was answered')
+        return engine
+
+    def asked(self):
+        return sum(1 for e in self.events() if 'info_asked' in e)
+
+    def test_a_ready_preview_is_kept_and_nobody_asks_or_waits_again(self):
+        b = self.begin(stream={})
+        self.assertTrue(b.preview.ready)
+        self.assertEqual(self.started(), [(Q8, ADAPTER)])
+        self.assertEqual(self.asked(), 1)
+        self.assertDictates(b)
+        self.assertEqual(wp.state(self.cm.config['model_options'], True, b), b.preview)
+
+    def test_f16_stays_f16(self):
+        b = self.begin(precision='f16', stream={})
+        self.assertEqual((b.preview.ready, b.preview.precision), (True, 'f16'))
+        self.assertEqual(self.started(), [(F16, ADAPTER)])
+
+    def test_a_failure_the_server_reported_is_still_that_failure(self):
+        b = self.begin(precision='f16', stream={F16: {'fail': [-4, 'buffers']}})
+        self.assertEqual(self.started(), [(F16, ADAPTER), (Q8, ADAPTER)])
+        self.assertTrue(b.preview.ready)
+        self.assertEqual((b.preview.earlier.reason, b.preview.earlier.step), (wp.OUT_OF_MEMORY, 'buffers'))
+        b.close()
+        self.record += '2'
+        b = self.begin(stream={Q8: {'fail': [-7, 'adapter']}})
+        self.assertEqual(b.preview.reason, wp.ADAPTER_REFUSED)
+        self.assertEqual(self.started(), [(Q8, ADAPTER)])
+        self.assertDictates(b)
+
+    def test_a_server_that_died_meanwhile_is_not_ready_whatever_its_log_says(self):
+        os.remove(self.hold)
+        # the connection breaks a moment before the process is seen to have ended: that moment, held
+        with mock.patch.object(wcpp.WhisperCppServer, 'alive', return_value=True):
+            b = self.start(info_dies=True, stream={}, using='Vulkan0', device_lines=VULKAN)
+        self.assertEqual((b.preview.ready, b.preview.reason), (False, wp.FAILED))
+        self.assertEqual(self.started()[0], (Q8, ADAPTER))
+
+    def test_without_a_word_in_the_log_it_is_a_failure_as_before(self):
+        self.assertEqual(wp.state_of_info({'status': wp.NO_ANSWER}, wp.StartupLog()),
+                         wp.State(False, wp.FAILED))
+        self.assertEqual(wp.state_of_info({'status': wp.NO_ANSWER}).reason, wp.FAILED)
+        self.assertIsNone(wp.serves_preview({'status': wp.NO_ANSWER}))
+
+
 class Host:
     """What on_settings_applied and rebuild_backend use of the app, the engine built in place."""
     on_settings_applied = main.WhisperWriterApp.on_settings_applied
@@ -399,7 +474,7 @@ class TheState(Files):
         self.cm = self.configure(Q8)
         options = self.cm.config['model_options']
         with mock.patch.object(whisper_stream, 'available', return_value=False):
-            self.assertIn(ADAPTER, main._preview_problem(options, None))
+            self.assertIn('one more file for the model r7.1', main._preview_problem(options, None))
         with mock.patch.object(whisper_stream, 'available', return_value=True):
             self.assertEqual(main._preview_problem(options, None), '')
 
@@ -411,11 +486,23 @@ class TheState(Files):
                 self.assertNotIn('{', text)
                 self.assertNotIn('None', text)
 
-    def test_the_setting_is_offered_once_an_adapter_is_there(self):
-        with mock.patch.object(whisper_stream, 'available', return_value=False):
-            self.assertNotIn('whisper_stream', config_models.detect_capabilities())
-            self.put(ADAPTER)
-            self.assertIn('whisper_stream', config_models.detect_capabilities())
+    def test_a_server_that_runs_without_an_adapter_says_whether_it_could(self):
+        # #235: nobody is told to download a file that a stock whisper-server cannot use
+        self.put(Q8)
+        for control, serves, reason in (({'stream': {}}, True, wp.ADAPTER_MISSING),
+                                        ({}, False, wp.SERVER_UNSUPPORTED)):
+            engine = self.start(using='Vulkan0', device_lines=VULKAN, **control)
+            self.assertIsNone(engine.preview)
+            self.assertIs(engine.serves_preview, serves)
+            self.assertEqual(self.state(engine).reason, reason)
+            self.assertDictates(engine)
+            engine.close()
+
+    def test_a_gpu_that_is_not_used_is_said_before_any_file(self):
+        self.put(Q8)
+        engine = self.start(stream={}, no_gpu=True)
+        self.assertEqual(engine.vendor, 'cpu')
+        self.assertEqual(self.state(engine).reason, wp.NO_GPU)
 
 
 class StatusPage(unittest.TestCase):

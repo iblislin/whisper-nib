@@ -84,6 +84,7 @@ from whisperwriter import load_progress
 from whisperwriter import local_http
 from whisperwriter import pdeathsig
 from whisperwriter import pe_resources
+from whisperwriter import shipped_files
 from whisperwriter import transcribe_progress
 from whisperwriter import whispercpp_preview
 from whisperwriter import whispercpp_tokens
@@ -476,15 +477,17 @@ def parse_options(model_options):
     else:
         raise WhisperCppError(f'model_options.whispercpp.flash_attn must be auto, on or off, got {flash_attn!r}.')
 
-    vad_model_path = app_paths.resolve_install_path(section.get('vad_model_path') or None)
-    if vad_model_path and not os.path.isfile(vad_model_path):
+    # #252: a path that points nowhere gives way to the shipped file
+    vad_model_path = shipped_files.used('vad_model_path', section.get('vad_model_path') or None)
+    # only a definite "no": a look that has no answer yet keeps the configured file (#252)
+    if vad_model_path and shipped_files.is_there(vad_model_path, os.path.isfile) is False:
         # 0.2.1 #59: a VAD model that is not there means no VAD (the Status page says so);
         # whisper-server never gets -vm <missing>. The log names the file, not the folder.
         print(f'whisper.cpp: VAD model {os.path.basename(vad_model_path)} not found; VAD is off.')
         vad_model_path = None
     temperature = common.get('temperature')
     return {
-        'server_path': app_paths.resolve_install_path(server_path),
+        'server_path': shipped_files.used('server_path', server_path),
         'model_path': app_paths.resolve_install_path(model_path),
         'vad_model_path': vad_model_path,
         # model_options.whispercpp.device (rc.6 item 6): 'cpu' is what use_gpu=false was (-ng);
@@ -1077,7 +1080,8 @@ class WhisperCppServer:
 
     def stream_info(self):
         """The answer of GET /stream/info: a dict whose 'status' is 'ready', 'failed' (with 'code' and
-        'step'), 'off', or 'none' from a server without that route. Never raises."""
+        'step' when the server said so), 'off', 'none' from a server without that route, or
+        whispercpp_preview.NO_ANSWER when none came within STREAM_INFO_TIMEOUT_S. Never raises."""
         url = f'http://127.0.0.1:{self.port}/stream/info'
         try:
             try:
@@ -1087,7 +1091,11 @@ class WhisperCppServer:
                 with e:
                     info = json.loads(e.read()) if e.code == 503 else None
         except (OSError, http.client.HTTPException, ValueError) as e:
-            info = {'status': 'failed', 'error': f'{type(e).__name__}: {e}'}
+            # only a wait that ran out: a connection that broke may be a server that is dying, which
+            # its process does not show yet
+            late = isinstance(e, TimeoutError) or isinstance(getattr(e, 'reason', None), TimeoutError)
+            info = {'status': whispercpp_preview.NO_ANSWER if late else 'failed',
+                    'error': f'{type(e).__name__}: {e}'}
         return info if isinstance(info, dict) else {'status': 'none'}
 
 
@@ -1144,6 +1152,9 @@ class WhisperCppBackend:
             an f16 preview did not fit, where opts['model_path'] is what was asked for.
         preview (whispercpp_preview.State | None): whether the live preview is possible on the
             running server; None when no adapter was asked for.
+        serves_preview (bool | None): whether a server started without an adapter is a build that
+            could make the preview with one, so that nobody is told to download a file which a
+            stock whisper-server cannot use (#235); None when it was not asked or did not say.
         cpu_fallback (bool): the GPU failed once this session; the server now runs on the
             CPU until the app restarts.
     """
@@ -1185,7 +1196,8 @@ class WhisperCppBackend:
         self.flash_attn = None
         self.running_model = None
         self.preview = None
-        self._settled = None        # (_stream_key(), model, adapter, State) of the last good start
+        self.serves_preview = None
+        self._settled = None       # (_stream_key(), model, adapter, State) of the last good start
         self._lost_with_preview = None  # the State after a server died in use with the adapter
         # An Event the preview's worker sets once the server answered its cancel; the next request
         # waits for it, at most STREAM_CANCEL_WAIT_S (whisper_stream_wcpp).
@@ -1271,8 +1283,12 @@ class WhisperCppBackend:
                 server = self._start_server(model, adapter)
                 if not adapter:
                     break
-                found = whispercpp_preview.state_of_info(server.stream_info())
+                info = server.stream_info()
                 alive = server.alive()
+                found = whispercpp_preview.state_of_info(info, server.stream_log if alive else None)
+                if info.get('status') == whispercpp_preview.NO_ANSWER:
+                    self._event(f"no answer about the live preview ({info.get('error')}); the server's "
+                                f'log says {"ready" if found.ready else found.reason}')
             except StreamStartFailed as e:
                 found = e.state
             except ServerDied as e:
@@ -1302,6 +1318,8 @@ class WhisperCppBackend:
                         f'{"" if adapter else ", without the live preview"}')
         self._settled = (self._stream_key(), model, adapter, state)
         self.running_model, self.preview = model, state
+        if state is None and self.vendor != 'cpu':
+            self.serves_preview = whispercpp_preview.serves_preview(server.stream_info())
         self._count_prompt_for(server)
 
     def _start_server(self, model, adapter):

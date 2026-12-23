@@ -326,7 +326,8 @@ class RealPathIsUntouched(unittest.TestCase):
                 if 'preview_wave' in text or 'speech_like' in text:
                     referring.append(os.path.relpath(full, src))
         self.assertEqual(sorted(referring), [os.path.join('ui', 'preview_wave.py'),
-                                             os.path.join('ui', 'setting_actions.py')])
+                                             os.path.join('ui', 'setting_actions.py'),
+                                             os.path.join('ui', 'style_cards.py')])     # (#255)
 
     def test_main_and_the_recorder_keep_their_real_path(self):
         src = os.path.join(REPO, 'src', 'whisperwriter')

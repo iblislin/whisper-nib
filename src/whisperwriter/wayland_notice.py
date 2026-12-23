@@ -5,9 +5,9 @@ What works in a Wayland session, said once to a user of the AppImage (#33, #49, 
 
 A Wayland compositor does not let a program see keys typed into another window or put text into it
 unasked. On KDE and GNOME the AppImage goes through X11 (XWayland), so the answer depends on what the
-desktop hands through: KDE the modifier keys and, once allowed, the paste; GNOME the paste, once
-allowed. sway and Hyprland let it paste by protocols of their own. Where no key is seen the user binds
-a command. Its own windows, the status label included, are XWayland windows (AppRun) and work.
+desktop hands through: KDE the modifier keys and, once allowed, the paste; GNOME both, once allowed
+(the portals, ui/wayland_block.py). sway and Hyprland let it paste by protocols of their own. Where no
+key is seen the user binds a command. Its own windows, the status label included, are XWayland windows (AppRun) and work.
 What was measured on which desktop is the table in docs/linux-appimage.md; the download page says
 the same as this notice. The quoted buttons are the desktops' own texts in that language.
 
@@ -28,14 +28,14 @@ TEXT = QT_TRANSLATE_NOOP(
     '• <b>KDE Plasma</b>: with the default hotkey (right Ctrl) dictation works in every program. '
     'KDE asks before the first paste: tick 「Always allow apps claiming to be xdotool」, then '
     'choose 「Allow」, and it does not ask again.<br>'
-    '• <b>GNOME</b>: the recording hotkey is noticed only while a program that uses X11 is in '
-    'front, and many current programs use Wayland. GNOME may ask before a paste: turn on 「Allow '
-    'Remote Interaction」, then choose 「Share」. It asks again after about ten minutes without a '
-    'paste, and after the screen was locked or you signed in again. That one paste may '
-    'bring what you had copied before: press Enter in the correction window to paste again.<br>'
-    '• <b>Sway and Hyprland</b>: the paste works in every program. For the hotkey, bind '
-    '<b>WhisperNib.AppImage --record toggle</b> to a key (see the page below); it helps on GNOME too.'
-    '<br><br>'
+    '• <b>GNOME</b> 48 and later: set up the hotkey and the paste once, in Settings › Recording '
+    'options › Wayland. GNOME asks once for each: choose 「Add」 for the hotkey; for the paste, turn '
+    'on 「Allow Remote Interaction」, then choose 「Share」. Until then the hotkey is noticed only '
+    'while a program that uses X11 is in front, and dictated text stays on the clipboard.<br>'
+    '• <b>Hyprland</b>: the paste works in every program. For the hotkey, press 「Set up」 on that '
+    'page and put the line it shows into your configuration.<br>'
+    '• <b>Sway</b>: the paste works in every program. For the hotkey, that page shows the line for '
+    'your configuration.<br><br>'
     'An X11 session has none of these limits. Where the desktop offers one, choose it on the '
     'sign-in screen (Ubuntu 22.04 and 24.04: the gear, then 「Ubuntu on Xorg」).<br><br>'
     '<a href="{url}">More about WhisperNib on Wayland</a>')

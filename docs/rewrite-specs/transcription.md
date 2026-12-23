@@ -515,6 +515,22 @@ if set and non-empty, else the configured `misc.recordings_dir` (as given to
    but the last `keep`. Other files (including `index.tsv` and `.WAV`) are not touched.
 5. Return the name (not the path).
 
+**Changed in 0.4.0 (#247)**: `save_recording(audio_data, keep, original=None, folder=None, name=None)`.
+
+- `original` is a `capture.Original(samples, rate)`: the same sound as the microphone gave it. It is
+  written instead of the 16 kHz samples, as a 16-bit FLAC at its own rate, with the suffix `.flac`.
+- A clip is written to `<name>.part` and renamed, so a file of a recording's name is always whole; a
+  failure removes the `.part`. Once per run, a `.part` of ours older than a minute is removed first.
+- Two recordings of one millisecond get two names (the later one a millisecond on), whatever their
+  suffixes.
+- Pruning counts `*.wav` as above and `.flac` files whose whole name is a timestamp of ours: a FLAC
+  the user put there is never deleted.
+- `transcribe()` does not call it: `hand_in_recording(audio, keep, original)` fixes the folder and
+  the name and gives the work to one writer thread. `finish_recordings(timeout)` waits for that
+  thread; `main.cleanup` calls it, and a normal exit of the interpreter waits as well.
+  `writing_recordings()` says without waiting whether that thread still has something to do; an
+  update does not begin to end the program while it has (`update_blockers.find`, #250).
+
 - **[QUIRK]** pruning is by name, over every `*.wav` in the folder: a file whose name sorts after
   the timestamp names (e.g. `zz.wav`) outlives newer recordings, and with a small `keep` the
   recording just written can be deleted at once — its name is still returned and logged.
@@ -572,16 +588,20 @@ sessions.tsv is a single take.
 ### 5.10 `transcribe(audio_data, local_model=None) -> str` — the entry point
 
 1. `audio_data is None` → return `''` immediately, reading no configuration.
-2. `keep = misc.save_recordings or 0`. If `keep > 0`: `save_recording(audio, keep)`; an `OSError`
-   is logged as `could not save the recording (<error>); transcribing anyway.` and the
-   transcription continues without an index line. Other exceptions propagate.
-3. Start a monotonic timer (after saving, so the logged time is the engine time plus
+2. `keep = misc.save_recordings or 0`. If `keep` is not 0: the recording is handed to the writer
+   thread (§5.9, #247), and nothing here waits for it. Any error there is logged as `could not save
+   the recording (<error>); transcribing anyway.`, and there is no index line. (Until 0.4.0 it was
+   saved here, and an error other than `OSError` ended the dictation without a text.)
+3. Start a monotonic timer (after handing over, so the logged time is the engine time plus
    post-processing).
 4. `use_api` truthy → `transcribe_api(audio)`; else `transcribe_local(audio, local_model)`.
    Exceptions propagate (ResultThread turns them into its `'error'` status).
 5. `result = post_process_transcription(raw)`.
 6. If a recording was saved: `log_recording(name, elapsed, result)` — the **post-processed** text;
-   an `OSError` is logged as `could not update recordings/index.tsv (<error>).` and ignored.
+   an `OSError` is logged as `could not update recordings/index.tsv (<error>).` and ignored. The rows
+   of all files (sessions, index, decode) are written before the return when the clip is complete by
+   then, which is the normal case; otherwise the writer thread writes them as soon as it is (#247).
+   So a row never names a file that is not there.
 7. Return `result`.
 
 ## 6. Logging

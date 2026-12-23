@@ -89,6 +89,14 @@ The underlying facts:
    order: `TranscriptSource` creates its `QThreadPool` before its relay so the pool's destructor
    waits for the clip jobs before the relay dies (#118). Comment such an order where it is
    created and pin it with a test.
+8. **An override that Qt calls (size hints, `heightForWidth`, events) must not raise.** It is a
+   segmentation fault, not a traceback: until the exception is back in Python, PySide 6.12.1 takes a
+   reference too many from every other override it looks up, and frees one that its class still holds.
+   Two incidents on 2026-12-23: a mixin METHOD `margins` hid a fomantic-qt TUPLE, so `heightForWidth`
+   raised (#249; 4 widgets in one layout are enough); fomantic-qt renamed `Progress._sync_sheen`, which
+   `LabelledProgress.showEvent` called (6 of 6 runs crashed). So: no private name of fomantic-qt in an
+   override, and no name in a mixin that the widget has already (`tests/test_toggle_ink.py`,
+   `NoNameHidesAnother`). `Error calling Python override of` in a log is this fault before the crash.
 
 ## When a test shard dies with -11
 

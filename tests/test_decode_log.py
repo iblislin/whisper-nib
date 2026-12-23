@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from recording_support import write_before_returning  # noqa: E402
 from whisperwriter import decode_log  # noqa: E402
 from whisperwriter import transcription  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -58,7 +59,7 @@ def fake_whispercpp_module(model_path):
         common = model_options['common']
         return {'model_path': model_path, 'language': common.get('language') or 'auto',
                 'temperature': float(common.get('temperature') or 0.0),
-                'hotwords': ', '.join(common.get('hotwords') or []), 'vad': False,
+                'hotwords': ', '.join(common.get('hotwords') or []), 'vad': False, 'use_gpu': True,
                 # as whispercpp_backend.parse_options: it chooses the request's max_context
                 'condition_on_previous_text':
                     model_options['local'].get('condition_on_previous_text', True) is not False}
@@ -126,6 +127,7 @@ class Env(unittest.TestCase):
                         mock.patch.object(transcription, '_APP_VERSION', ['0.2.1-test'])):
             patcher.start()
             self.addCleanup(patcher.stop)
+        write_before_returning(self)
 
     def path(self, *parts):
         return os.path.join(self.tmp, *parts)

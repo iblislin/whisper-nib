@@ -88,6 +88,12 @@ TABLE = {
     'misc.status_position': (LIVE, 'RecIndicator reads it every time a label is shown'),
     'misc.playful_status_text': (LIVE, 'RecIndicator reads it every time Transcribing starts'),
     'misc.status_opacity': (LIVE, 'RecIndicator reads it at every paint'),
+    'misc.status_style': (LIVE, 'RecIndicator reads it every time a label is shown'),       # #255
+    'misc.status_style_custom': (LIVE, 'with misc.status_style (label_style.style_from)'),
+    'misc.status_waveform': (LIVE, 'with misc.status_style (label_style.style_from)'),
+    'misc.status_ripples': (LIVE, 'with misc.status_style (label_style.style_from)'),
+    'misc.status_ripple_waves': (LIVE, 'with misc.status_style (label_style.style_from)'),
+    'misc.status_ripples_follow_voice': (LIVE, 'with misc.status_style (label_style.style_from)'),
     'misc.transcript_font': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
     'misc.transcript_typing_ms': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
     'misc.streaming_partials': (LIVE, 'streaming_partials.start_for_take reads it per recording'),
@@ -95,6 +101,7 @@ TABLE = {
                                           'main._preview_changes_engine for whisper-server (#208)'),
     'misc.noise_on_completion': (LIVE, 'main.on_transcription_complete per dictation'),
     'misc.save_recordings': (LIVE, 'transcription.transcribe per dictation'),
+    'misc.recording_quality': (LIVE, 'result_thread.capture_rate reads it per recording (#247)'),
     'misc.recordings_dir': (RESTART, 'app_paths.configure at start-up'),
     'misc.log_dir': (RESTART, 'app_paths.configure at start-up; the server log opens at build'),
     'misc.ui_language': (RESTART, 'i18n.apply before any window exists'),
@@ -120,7 +127,7 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
 
     def test_the_review_table_is_the_models_and_covers_all_of_them(self):
         got = {p: config_models.field_meta(p.split('.')).get('apply') for p in self.paths()}
-        self.assertEqual(len(TABLE), 68)     # control: the review covers all 68 (#208: +1,0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1, #71: +1, #5 numerals_to_digits: +1, #184 paste_key_hold_ms: +1)
+        self.assertEqual(len(TABLE), 75)     # control: the review covers all 75 (#255: +6, #247: +1, #208: +1,0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1, #71: +1, #5 numerals_to_digits: +1, #184 paste_key_hold_ms: +1)
         self.assertEqual(got, {p: level for p, (level, _why) in TABLE.items()})
 
     def test_the_levels_are_ordered_weakest_to_strongest(self):
@@ -200,6 +207,9 @@ PROOFS = {
         ('test_status_phrases:TheLabel.test_the_default_reads_the_setting',),
     'misc.status_opacity':
         ('test_status_opacity:TheLabel.test_the_default_reads_the_setting',),
+    **{f'misc.{key}': ('test_style_settings:TheLabel.test_the_default_reads_the_settings',)
+       for key in ('status_style', 'status_style_custom', 'status_waveform', 'status_ripples',
+                   'status_ripple_waves', 'status_ripples_follow_voice')},
     'misc.transcript_font':
         ('test_transcript_box:E_Font.test_the_default_source_is_the_setting',),
     'misc.transcript_typing_ms':
@@ -213,6 +223,8 @@ PROOFS = {
     'misc.noise_on_completion': ('test_apply_metadata:Misc.test_the_beep_follows_the_setting',),
     'misc.save_recordings':
         ('test_apply_metadata:Misc.test_saving_recordings_follows_the_setting',),
+    'misc.recording_quality':
+        ('test_capture:Recorders.test_without_a_kept_original_the_microphone_is_opened_at_16k',),
     'misc.transcripts_low_priority':
         ('test_transcript_queue:LowPriority.test_the_setting_is_asked_when_a_job_starts',),
     'correction_popup.hotkey': ('test_winq_settings:Panel.test_a_hotkey_edit_re_registers_live',),
@@ -619,7 +631,7 @@ class Misc(Configured):
         from whisperwriter import transcription
         saved = []
         with mock.patch.object(transcription, 'save_recording',
-                               side_effect=lambda audio, keep: saved.append(keep) or 'a.wav'), \
+                               side_effect=lambda audio, keep, *args: saved.append(keep) or 'a.wav'), \
                 mock.patch.object(transcription, 'log_recording'), \
                 mock.patch.object(transcription, 'transcribe_local', return_value='x'), \
                 mock.patch.object(transcription, '_say'):
@@ -628,6 +640,7 @@ class Misc(Configured):
             transcription.transcribe(AUDIO)
             self.change('misc.save_recordings', 0)
             transcription.transcribe(AUDIO)
+            self.assertTrue(transcription.finish_recordings(20))    # written by its own thread (#247)
         self.assertEqual(saved, [3])
 
 

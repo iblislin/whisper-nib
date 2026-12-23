@@ -195,7 +195,8 @@ environments and asserts the widget class from this table.
 | `str` that may hold long or multi-line text (prompts, notes) | **textarea** (`QPlainTextEdit`, Semantic form textarea) |
 | an **ordered list** of strings (e.g. hotwords; a YAML list since schema version 4, rc.8) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored list is returned unchanged until a row changes |
 | `int` / `float` | **number input** (`ui/widgets/number_input.py` `NumberInput` / `DecimalInput`, fomantic-qt's `number_input.NumberInput` since #207; a unit is its right label) with an explicit range and step that fit the real use — never a plain line edit |
-| an `int` **percentage judged by eye, with hard bounds** (the one exception to the row above; today only the status window's opacity, 1–100 %, #10, user 2026-12-09) | **Fomantic slider** (fomantic-qt's `slider.Slider` in `ui/widgets/slider.py` `LabeledSlider`, declared with `ui(slider=True)` and a `suffix`) with a live value read-out beside it (「80%」); the range is the field's `ge` / `le`, so the bound that cannot be meant (0 % = invisible) is not reachable. A number whose exact value matters stays a number input |
+| an `int` **percentage judged by eye, with hard bounds** (the one exception to the row above; today the status window's opacity, 1–100 %, #10, user 2026-12-09, and the irregularity of its ripples, 0–100 %, #255) | **Fomantic slider** (fomantic-qt's `slider.Slider` in `ui/widgets/slider.py` `LabeledSlider`, declared with `ui(slider=True)` and a `suffix`) with a live value read-out beside it (「80%」); the range is the field's `ge` / `le`, so the bound that cannot be meant (0 % = invisible) is not reachable. A number whose exact value matters stays a number input |
+| a **look** that words cannot say (today only the status window's style, `misc.status_style`, #255, maintainer 2026-12-23) | **cards with a picture each** (`ui/style_cards.py` `StyleCards`, `ui(style_cards=True)`): the picture is painted by the real thing's own code, moves only while it can be seen, from invented data, and is still with less motion asked for; one keyboard stop, the arrow keys choose |
 | file / directory path | **read-only** path display + 「瀏覽」 (native picker) + 「清除」 (back to default) — Fomantic `ui action file input`; the user can NOT type a path (decided 2026-12-05) |
 | a **hotkey** (activation key, correction-popup hotkey) | **key capture**: a 「錄製」 button that records the next key/chord — never ask the user to type key names |
 
@@ -346,6 +347,17 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - When a setting has no effect in the current configuration (e.g. OpenCC needs Language `zh`/`yue`;
   CJK spacing needs a Han-writing language `zh`/`yue`/`ja`; local-model options while Use api is on),
   **disable it (greyed) and say why in its tooltip** — do not silently leave it active.
+- **A feature that should be discovered is not greyed** (#235, maintainer 2026-12-21; today only the
+  live preview, `misc.whisper_stream_preview`): it is always shown and can always be switched on, and
+  while it is on and cannot run, a warning `Message` (`ui/widgets/message.Message`) right under it says
+  in plain words what it needs, with the one button that helps when a click can help. The message
+  goes, and takes no place, as soon as nothing is missing or the setting is off. The setting declares
+  `ui(panel=...)` and no `applies_when` / `requires`. One function gives the reason and the fix for the
+  values the window shows; it runs on a worker thread, and showing the page asks the network nothing.
+  A button that changes another setting edits the form like any edit (套用 stores it); a download is
+  the model list's own (`DownloadRow`, 「取消」, 「重試」) and starts only with a click. The message never
+  says that something works which does not. Guarded by `tests/test_preview_needs.py` and
+  `tests/test_whisper_stream.py::SettingVisibility`.
 - Prefer disabling over hiding for options of the same feature, so users see they exist.
 - **Modes are an attached block, not hidden sections** (0.2.1 #59, user 2026-12-07): a setting
   that chooses a mode declares `ui(mode_switch=True)` and is shown as a Fomantic `top attached`

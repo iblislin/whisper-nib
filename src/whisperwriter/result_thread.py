@@ -3,8 +3,9 @@
 """
 One dictation per object: record from the microphone, drop a too-short take, transcribe it.
 
-`ResultThread.run()` executes on a QThread. It opens a 16 kHz mono int16 input stream, gathers
-30 ms frames until the take ends (voice-activity detection in the VAD modes, or the user via
+`ResultThread.run()` executes on a QThread. It opens a mono int16 input stream (16 kHz, or the
+device's own rate when the recording is kept in its original quality: #247, capture.py), gathers
+30 ms frames of 16 kHz sound until the take ends (voice-activity detection in the VAD modes, or the user via
 `stop_recording()`, or `recording_options.max_duration` reached: 0.2.1 #60), discards takes
 shorter than `recording_options.min_duration`, and hands the
 audio to `transcription.transcribe()`. Progress goes out through `statusSignal`
@@ -26,7 +27,7 @@ import threading
 import time
 import traceback
 from datetime import datetime
-from threading import Event, Lock
+from threading import Event
 from time import monotonic
 
 import numpy as np
@@ -42,9 +43,10 @@ from whisperwriter import transcription_timing
 from whisperwriter import whisper_stream
 from whisperwriter import whisper_stream_wcpp
 from whisperwriter import whispercpp_preview
+from whisperwriter.capture import FRAME_MS, Microphone, TakeSound
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.preview_text import PreviewText
-from whisperwriter.sound_devices import resolve_input_device
+from whisperwriter.sound_devices import original_rate, resolve_input_device
 from whisperwriter.transcribe_progress import Progress
 from whisperwriter.transcription import SessionSegment, transcribe
 from whisperwriter.utils import ConfigManager
@@ -69,7 +71,6 @@ class _LazySounddevice:
 
 sd = _LazySounddevice()
 
-FRAME_MS = 30                 # one frame / one audio block
 IGNORED_START_MS = 150        # start of the take hidden from the detector
 VAD_AGGRESSIVENESS = 2
 VAD_MODES = ('continuous', 'voice_activity_detection')
@@ -123,6 +124,15 @@ def _device_name(device):
         return None
 
 
+def capture_rate(device):
+    """The rate to open the microphone at: the device's own when the recording will be kept in its
+    original quality (#247), else 16 kHz. Read at the start of every recording."""
+    misc = ConfigManager.get_config_section('misc')
+    if not misc.get('save_recordings') or misc.get('recording_quality') != 'original':
+        return SAMPLE_RATE
+    return original_rate(device, sd)
+
+
 def max_duration_frames(options):
     """recording_options.max_duration (ms) as a number of 30 ms frames, rounded up; 0 when
     there is no limit (0, missing, or not a positive number)."""
@@ -159,6 +169,16 @@ def start_preview(recorder):
         lambda take, text: recorder.partialSignal.emit(take, shown.partial(text)))
 
 
+def start_spectrum(recorder):
+    """The measure of the take's spectrum (#255), or None unless the label shows one. The recorder
+    feeds it on its own thread, never in the audio callback. What it measures goes to the label by
+    `bandsSignal` and nowhere else: it is never logged or stored."""
+    if not recorder.wants_bands:
+        return None
+    from whisperwriter.voice_spectrum import BandMeter
+    return BandMeter()
+
+
 def peak_level(block):
     """The loudest sample of a block's first channel as 0..1 (int16 full scale = 1.0).
 
@@ -177,6 +197,10 @@ class ResultThread(QThread):
     statusSignal = Signal(str)
     resultSignal = Signal(str)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
+    # #255: how loud each band of the voice is in each 30 ms frame (voice_spectrum.BandMeter), only
+    # with `wants_bands`, which main.py sets before the start when the label shows the spectrum
+    bandsSignal = Signal(object)
+    wants_bands = False
     # #66 option B (M0): what the streaming model has heard so far, for the REC label's grey
     # text; only with misc.streaming_partials on (streaming_partials.py), never typed. The int is
     # the take's id (streaming_partials.begin_take): the label drops a partial of an older take
@@ -209,6 +233,8 @@ class ResultThread(QThread):
         # When the take ended: the user's stop, else the loop's own end (a pause, the longest
         # duration). For the log's time from there to the text.
         self._released = None
+        # #247: the take as the microphone gave it (capture.Original), None at 16 kHz
+        self._original = None
         self.mutex = QMutex()
 
     def _set_flag(self, name, value):
@@ -263,7 +289,8 @@ class ResultThread(QThread):
             ConfigManager.console_print('Transcribing...')
             started = time.time()
             with Progress(self.audio_seconds, lambda value: self.progressSignal.emit(value)):
-                text = transcribe(audio, self.local_model)
+                kept = {} if self._original is None else {'original': self._original}
+                text = transcribe(audio, self.local_model, **kept)
             api = api_timing.take()     # what transcribe_api noted on this thread (#47)
             elapsed = time.time() - started
             ConfigManager.console_print(
@@ -303,7 +330,8 @@ class ResultThread(QThread):
         min_ms = options.get('min_duration') or 100
         device = resolve_input_device(options.get('sound_device'))
 
-        # The configured sample rate is deliberately ignored: recording is always 16 kHz.
+        # The configured sample rate is deliberately ignored: everything below works on 16 kHz
+        # frames, whatever the microphone is opened at (capture.TakeSound).
         self.sample_rate = SAMPLE_RATE
         frame_len = int(self.sample_rate * FRAME_MS / 1000)
         # 0.2.1 #60: the take ends (and is transcribed) once it is this long; 0 = no limit.
@@ -319,7 +347,7 @@ class ResultThread(QThread):
         heard_speech = False
         silent_run = 0
 
-        pending = _FrameBuffer(frame_len)
+        sound = TakeSound(frame_len)
         wake = Event()
         watch = _NoAudioWatch(self.LISTEN_TIMEOUT_S)
 
@@ -328,18 +356,18 @@ class ResultThread(QThread):
             watch.heard()
             audio_stats.note_callback(status)
             self.levelSignal.emit(peak_level(indata))
-            pending.push(indata[:, 0])
+            sound.push(indata[:, 0])
             wake.set()
 
         frames = []
         # #66 option B (M0) / #71: None unless a preview setting is on and its model is in place;
         # it gets each kept frame as well, the take itself is unchanged.
         partials = start_preview(self)
+        spectrum = start_spectrum(self)
         try:
             # #76: --simulate-error dead-mic swaps in a stream that never calls back
             open_stream = simulate.DeadInputStream if simulate.take('dead-mic') else sd.InputStream
-            with open_stream(samplerate=self.sample_rate, channels=1, dtype='int16',
-                             blocksize=frame_len, device=device, callback=on_audio):
+            with Microphone(open_stream, sound, capture_rate(device), device, on_audio):
                 # #76: the wait times out, so a device that delivers nothing cannot hold
                 # stop_recording() / stop() up (the flags are re-read after every timeout), and
                 # one that never delivers at all is given up on after NO_AUDIO_TIMEOUT_S.
@@ -352,12 +380,14 @@ class ResultThread(QThread):
                     # #71: every whole frame that is waiting, not just one: after a stall the
                     # device delivers several blocks before the loop wakes
                     while True:
-                        frame = pending.take_frame()
+                        frame = sound.take_frame()
                         if frame is None:
                             break
                         frames.append(frame)
                         if partials is not None:
                             partials.feed(frame)
+                        if spectrum is not None:
+                            self.bandsSignal.emit(spectrum.feed(frame))
                         if max_frames and len(frames) >= max_frames:
                             ConfigManager.console_print('Maximum duration reached.')
                             ended = True
@@ -385,9 +415,9 @@ class ResultThread(QThread):
             if partials is not None:
                 partials.close()
         # Whatever is still pending (a partial frame, or frames after the one that ended the take)
-        # is dropped with `pending`.
+        # is dropped with `sound`.
 
-        audio = np.concatenate(frames) if frames else np.zeros(0, dtype=np.int16)
+        audio, self._original = sound.finish_take(frames)
         n = audio.size
         ConfigManager.console_print(
             f'Recording finished. Size: {n} samples, '
@@ -497,6 +527,8 @@ class ContinuousRecorder(QThread):
     statusSignal = Signal(str)
     resultSignal = Signal(str)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
+    bandsSignal = Signal(object)     # #255: the spectrum of each frame, as ResultThread.bandsSignal
+    wants_bands = False
     timingSignal = Signal(object)    # #26: one segment's timing, as ResultThread.timingSignal
     partialSignal = Signal(int, str)    # #66 (M0): (take id, the segment so far), as ResultThread's
     previewSignal = Signal(int, str, str)   # #71: (take id, final, provisional), as ResultThread's
@@ -532,6 +564,7 @@ class ContinuousRecorder(QThread):
         self._next_to_emit = 0
         self._queued = 0
         self._outstanding = 0                # queued and not yet emitted
+        self._originals = {}                 # #247: sequence number -> capture.Original to keep
         # True while the stream is open: the label says REC for the whole session and turns
         # to Transcribing only after the user ends it, so a segment error in between hands
         # the label back to 'recording' once the error is shown.
@@ -613,14 +646,14 @@ class ContinuousRecorder(QThread):
             self.levelSignal.emit(peak_level(indata))
             self._blocks.put(np.array(indata[:, 0], dtype=np.int16))
 
-        leftover = np.zeros(0, dtype=np.int16)
+        sound = TakeSound(frame_len)
         # #66 option B (M0) / #71: preview of the segment being recorded; starts over at each cut.
         partials = start_preview(self)
+        spectrum = start_spectrum(self)
         try:
             # #76: --simulate-error dead-mic swaps in a stream that never calls back
             open_stream = simulate.DeadInputStream if simulate.take('dead-mic') else sd.InputStream
-            with open_stream(samplerate=self.sample_rate, channels=1, dtype='int16',
-                             blocksize=frame_len, device=device, callback=on_audio):
+            with Microphone(open_stream, sound, capture_rate(device), device, on_audio):
                 while self.is_running:
                     try:
                         block = self._blocks.get(timeout=self.LISTEN_TIMEOUT_S)
@@ -631,28 +664,34 @@ class ContinuousRecorder(QThread):
                         continue
                     if block is None:
                         break
-                    leftover = np.concatenate((leftover, block))
-                    while leftover.size >= frame_len:
-                        frame, leftover = leftover[:frame_len], leftover[frame_len:]
+                    sound.push(block)
+                    while True:
+                        frame = sound.take_frame()
+                        if frame is None:
+                            break
                         if partials is not None:
                             partials.feed(frame)
+                        if spectrum is not None:
+                            self.bandsSignal.emit(spectrum.feed(frame))
                         segment = cutter.feed(frame)
                         if segment is not None:
                             # #208: the preview of the next segment and the transcription of
                             # this one run at the same time, neither waits for the other
                             if partials is not None:
                                 partials.reset()
-                            self._queue_segment(segment, min_ms)
+                            self._queue_segment(segment, min_ms, sound.original(segment.size))
+                        sound.keep_last(len(cutter.frames) * frame_len)
         finally:
             if partials is not None:
                 partials.close()
         if self.is_running:
-            tail = cutter.finish(leftover)
+            tail = cutter.finish(sound.rest())
             if tail is not None:
-                self._queue_segment(tail, min_ms)
+                self._queue_segment(tail, min_ms, sound.original(tail.size))
 
-    def _queue_segment(self, audio, min_ms):
-        """Hand a finished segment to the workers, unless it is too short to be speech."""
+    def _queue_segment(self, audio, min_ms, original=None):
+        """Hand a finished segment to the workers, unless it is too short to be speech.
+        `original`: the same stretch as the microphone gave it, for the kept recording (#247)."""
         n = audio.size
         ConfigManager.console_print(
             f'Segment finished. Size: {n} samples, Duration: {n / self.sample_rate:.2f} seconds')
@@ -665,6 +704,8 @@ class ContinuousRecorder(QThread):
             self._outstanding += 1
             self.recognisingSignal.emit(self._outstanding)      # #108: a segment is in flight
         self.segments_cut = self._queued
+        if original is not None:
+            self._originals[sequence] = original
         self._jobs.put((sequence, audio))
         self.takeSignal.emit(audio)
 
@@ -677,14 +718,16 @@ class ContinuousRecorder(QThread):
             if job is None:
                 return
             sequence, audio = job
+            original = self._originals.pop(sequence, None)
             if not self.is_running:
                 continue                       # cancelled: nothing is emitted any more
             text = None
             try:
                 started = time.time()
+                kept = {} if original is None else {'original': original}
                 text = transcribe(audio, self.local_model,
                                   context=previous if use_context else None,
-                                  session=SessionSegment(self.session_id, sequence + 1))
+                                  session=SessionSegment(self.session_id, sequence + 1), **kept)
                 api = api_timing.take()     # this worker's own note (#47)
                 elapsed = time.time() - started
                 ConfigManager.console_print(
@@ -729,32 +772,3 @@ class ContinuousRecorder(QThread):
                 # #108: after its result, so the text is in the box before the spinner leaves; a
                 # failed segment (None) leaves the count too
                 self.recognisingSignal.emit(self._outstanding)
-
-
-class _FrameBuffer:
-    """Samples waiting to become frames, filled by the audio callback.
-
-    It keeps every sample until the loop takes it, in order (#71; it used to hold at most one
-    frame, a spec quirk). When the process stalls (a garbage collection, an import holding the
-    GIL), the device hands over the blocks it buffered meanwhile back to back, before the loop
-    wakes; a one-frame buffer kept only the newest of them and the take lost the rest.
-    """
-
-    def __init__(self, frame_len):
-        self.frame_len = frame_len
-        self.samples = np.zeros(0, dtype=np.int16)
-        self.lock = Lock()
-
-    def push(self, block):
-        with self.lock:
-            # concatenate copies: the callback's buffer is reused by the device
-            self.samples = np.concatenate((self.samples, np.asarray(block, dtype=np.int16)))
-
-    def take_frame(self):
-        """Return the oldest full frame and remove it, or None while less than a frame waits."""
-        with self.lock:
-            if self.samples.size < self.frame_len:
-                return None
-            frame = self.samples[:self.frame_len].copy()
-            self.samples = self.samples[self.frame_len:]
-            return frame
