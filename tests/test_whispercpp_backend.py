@@ -628,12 +628,136 @@ class ServerDeath(FakeServerCase):
         with self.assertRaisesRegex(wcpp.ServerLost, 'could not be restarted'):         # #271
             b.transcribe(SILENCE)
 
-    def test_http_error_is_not_a_restart(self):
-        b = self.backend(prompt_tokens=7, http_500=True)
+    def test_http_error_on_the_cpu_is_not_a_restart(self):
+        b = self.backend({'device': 'cpu'}, prompt_tokens=7, http_500=True)
         with self.assertRaisesRegex(wcpp.WhisperCppError, 'HTTP 500'):
             b.transcribe(SILENCE)
         self.assertEqual(b.restarts, 0)
         self.assertTrue(b.server.alive())
+
+
+class Http500OnTheGpu(FakeServerCase):
+    """whisper-server on a GPU stays alive and answers HTTP 500, as with patch 0014 when the beam
+    search's cache does not fit into GPU memory (#208). The preview's part is in
+    test_whispercpp_preview.InUse500."""
+    CARD = {'device_lines': ['ggml_vulkan: 0 = Some Card (driver) | uma: 0 | fp16: 1'],
+            'using': 'Vulkan0'}
+    TEXT = ' 第一段 第二段'
+
+    def start(self, **control):
+        b = self.backend(prompt_tokens=7, **self.CARD, **control)
+        self.assertNotEqual(b.vendor, 'cpu')
+        self.seen = []
+        b.set_notifier(lambda title, message: self.seen.append(title))
+        return b
+
+    def devices(self):
+        return ['cpu' if '-ng' in argv else 'gpu' for argv in self.argvs()]
+
+    def test_the_take_is_repeated_on_the_cpu_and_its_text_arrives(self):
+        b = self.start(http_500=['gpu'])
+        self.assertEqual(b.transcribe(SILENCE), self.TEXT)
+        self.assertEqual(self.devices(), ['gpu', 'cpu'])
+        sent = self.requests()
+        self.assertEqual([r['wav_bytes'] for r in sent], [sent[0]['wav_bytes']] * 2)
+        self.assertTrue(b.cpu_fallback)
+        self.assertEqual(self.seen, [wcpp.NOTICE_TITLE])
+        self.assertIn('server lost on the GPU (Some Card, vendor other): HTTP 500 '
+                      '({"error":"failed to process audio"}); restarting it on the CPU',
+                      self.server_log_text())
+        # and the session stays there, without a word more
+        self.assertEqual(b.transcribe_segments(SILENCE)[0][2], ' 第一段')
+        self.assertEqual((self.devices(), self.seen), (['gpu', 'cpu'], [wcpp.NOTICE_TITLE]))
+
+    def test_an_exception_in_the_server_counts_too(self):
+        b = self.start(http_500=['gpu'],
+                       http_error=[500, '500 Internal Server Error\nvk::Queue::submit: ErrorDeviceLost'])
+        self.assertEqual(b.transcribe(SILENCE), self.TEXT)
+        self.assertEqual(self.devices(), ['gpu', 'cpu'])
+
+    def test_a_request_at_fault_leaves_the_gpu_in_use(self):
+        b = self.start(http_500=True)
+        with self.assertRaisesRegex(wcpp.WhisperCppError, 'HTTP 500'):
+            b.transcribe(SILENCE)
+        self.assertEqual(self.devices(), ['gpu', 'cpu', 'gpu'])
+        self.assertFalse(b.cpu_fallback)
+        self.assertEqual((b.device_name, b.server.alive()), ('Some Card', True))
+        self.assertEqual(self.seen, [], 'the GPU did not fail and nothing got slower')
+        # a fault that stays (a damaged VAD file) costs the three model loads only once
+        for _ in range(2):
+            with self.assertRaisesRegex(wcpp.WhisperCppError, 'HTTP 500'):
+                b.transcribe(SILENCE)
+        self.assertEqual(len(self.devices()), 3)
+
+    def test_after_a_take_that_worked_the_next_500_is_looked_into_again(self):
+        bad = os.path.join(self.tmp.name, 'bad')
+        b = self.start(http_500=True, http_500_while=bad)
+        for _ in range(2):
+            open(bad, 'w').close()
+            with self.assertRaisesRegex(wcpp.WhisperCppError, 'HTTP 500'):
+                b.transcribe(SILENCE)
+            os.unlink(bad)
+            self.assertEqual(b.transcribe(SILENCE), self.TEXT)
+        self.assertEqual(self.devices(), ['gpu', 'cpu', 'gpu', 'cpu', 'gpu'])
+
+    def test_only_500_counts(self):
+        """400: the server refused the request; 499: its client went away; 404: no such route."""
+        for status in (400, 404, 499):
+            with self.subTest(status):
+                before = len(self.devices()) if os.path.exists(self.record) else 0
+                b = self.start(http_500=['gpu'], http_error=[status, '{"error":"client disconnected"}'])
+                with self.assertRaisesRegex(wcpp.WhisperCppError, f'HTTP {status}'):
+                    b.transcribe(SILENCE)
+                self.assertEqual(len(self.devices()) - before, 1)
+                self.assertFalse(b.cpu_fallback)
+
+    def test_a_cpu_server_that_does_not_start_gives_the_gpu_back(self):
+        b = self.start(http_500=['gpu'])
+        launch = b._launch
+
+        def no_cpu(model, adapter, use_gpu, *args):
+            if not use_gpu:
+                raise wcpp.ServerDied('no memory for the model')
+            return launch(model, adapter, use_gpu, *args)
+        with mock.patch.object(b, '_launch', no_cpu):
+            with self.assertRaisesRegex(wcpp.ServerLost, 'could not be restarted'):
+                b.transcribe(SILENCE)
+        self.assertEqual(self.devices(), ['gpu', 'gpu'])
+        self.assertEqual((b.cpu_fallback, b.server.alive()), (False, True))
+        self.assertEqual(self.seen, [wcpp.failed_title()])
+
+    def test_a_cpu_server_that_dies_says_both_things(self):
+        b = self.start(http_500=['gpu'])
+        infer = wcpp.WhisperCppServer.infer
+
+        def dying(server, fields, wav):
+            if not server.opts['use_gpu'] and ('beam_size', '5') in fields:     # not the probe
+                raise ConnectionError('gone')
+            return infer(server, fields, wav)
+        with mock.patch.object(wcpp.WhisperCppServer, 'infer', dying):
+            with self.assertRaisesRegex(wcpp.ServerLost, 'after a restart on the CPU'):
+                b.transcribe(SILENCE)
+        self.assertEqual(self.devices(), ['gpu', 'cpu'])
+        self.assertTrue(b.cpu_fallback)
+        self.assertEqual(self.seen, [wcpp.NOTICE_TITLE, wcpp.failed_title()])
+
+    def test_a_gpu_that_does_not_come_back_ends_on_the_cpu(self):
+        b = self.start(http_500=True)
+        launch, gpu_starts = b._launch, []
+
+        def no_gpu(model, adapter, use_gpu, *args):
+            if use_gpu:
+                gpu_starts.append(model)
+                raise wcpp.ServerDied('no GPU memory')
+            return launch(model, adapter, use_gpu, *args)
+        with mock.patch.object(b, '_launch', no_gpu):
+            with self.assertRaisesRegex(wcpp.WhisperCppError, 'HTTP 500'):
+                b.transcribe(SILENCE)
+        self.assertEqual(len(gpu_starts), 1)
+        b.opts = self.opts(prompt_tokens=7, **self.CARD)
+        self.assertEqual(b.transcribe(SILENCE), self.TEXT)
+        self.assertEqual(self.devices(), ['gpu', 'cpu', 'cpu'])
+        self.assertEqual(self.seen, [wcpp.NOTICE_TITLE])
 
 
 # The body of whisper-server v1.9.6 for response_format=verbose_json (server.cpp lines 1074-1110),
@@ -713,8 +837,8 @@ class TimedRequests(FakeServerCase):
             b.transcribe_segments(SILENCE)
         self.assertEqual(b.restarts, 1)
 
-    def test_transcribe_segments_http_error_is_not_a_restart(self):
-        b = self.backend(prompt_tokens=7, http_500=True)
+    def test_transcribe_segments_http_error_on_the_cpu_is_not_a_restart(self):
+        b = self.backend({'device': 'cpu'}, prompt_tokens=7, http_500=True)
         with self.assertRaisesRegex(wcpp.WhisperCppError, 'HTTP 500'):
             b.transcribe_segments(SILENCE)
         self.assertEqual(b.restarts, 0)

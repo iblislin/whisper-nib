@@ -13,11 +13,12 @@ a source file that is gone or is not the one transcribed gives no audio, only th
 """
 import traceback
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtCore import QRunnable, QThreadPool, QTimer, Slot
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.transcripts import audio_export, media
 from whisperwriter.ui.correction_panel import CorrectionSource
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'transcripts'
 DRAFT_DEBOUNCE_MS = 1000    # a draft is saved this long after the last keystroke
@@ -33,11 +34,6 @@ def clock(seconds):
     hours, rest = divmod(whole, 3600)
     minutes, secs = divmod(rest, 60)
     return f'{hours:02d}:{minutes:02d}:{secs:02d}'
-
-
-class _Relay(QObject):
-    """Carries a worker thread's answer to the GUI thread (a queued signal)."""
-    ready = Signal(object)
 
 
 class _ClipJob(QRunnable):
@@ -59,9 +55,13 @@ class _ClipJob(QRunnable):
         self._relay = relay
 
     def run(self):
+        self._relay.deliver((self._serial, *self._answer()))
+        self._relay = None      # else a job that PySide keeps (see above) keeps this QObject too
+
+    def _answer(self):
+        """`(key, data, message)`."""
         if self._serial != self._latest[0]:
-            self._send(None, None, '')      # the panel would drop this answer anyway
-            return
+            return None, None, ''       # the panel would drop this answer anyway
         message = ''
         try:
             data = self._decode()
@@ -70,7 +70,7 @@ class _ClipJob(QRunnable):
         except Exception:       # a decode bug must not take the pool thread down silently
             traceback.print_exc()
             data, message = None, translate(CONTEXT, CLIP_FAILED)
-        self._send(self._key, data, message)
+        return self._key, data, message
 
     def _decode(self):
         """The clip's 16 kHz mono int16 bytes."""
@@ -79,12 +79,6 @@ class _ClipJob(QRunnable):
         if not self._ffmpeg:
             raise media.MediaError('no_ffmpeg')
         return media.decode_clip(self._path, self._ffmpeg, self._start_s, self._duration_s)
-
-    def _send(self, key, data, message):
-        try:
-            self._relay.ready.emit((self._serial, key, data, message))
-        except RuntimeError:
-            pass                # the source was deleted while the clip was being decoded
 
 
 class TranscriptSource(CorrectionSource):
@@ -109,13 +103,9 @@ class TranscriptSource(CorrectionSource):
         self._writing = False
         self._latest = [0]          # the serial of the newest clip request; the jobs read it
         self._answers = {}          # serial -> who waits for that clip; only the GUI thread touches it
-        # The pool MUST be created before the relay (#118): Qt deletes a QObject's children in
-        # the order they were created, and `~QThreadPool` waits for the running jobs, so a job
-        # has finished emitting on the relay before the relay dies with the source. Swapped, a
-        # transcript switch crashes the app (tests/test_transcript_source_clip.py).
-        self._pool = QThreadPool(self)
+        self._pool = QThreadPool(self)      # deleted with the source, it waits for the running jobs
         self._pool.setMaxThreadCount(CLIP_THREADS)
-        self._relay = _Relay(self)
+        self._relay = WorkerRelay()         # no parent; the jobs hold it, never the source (#118, #183)
         self._relay.ready.connect(self._deliver)
         self._pending_drafts = set()
         self._draft_timer = QTimer(self)

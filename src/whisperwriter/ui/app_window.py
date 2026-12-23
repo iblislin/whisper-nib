@@ -33,6 +33,7 @@ from whisperwriter import personal_dictionary
 from whisperwriter import prompt_budget
 from whisperwriter import shipped_files
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.ui import logo_light
 from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.dimmer import Dimmer
 from whisperwriter.ui.widgets.loader import Loader
@@ -105,21 +106,25 @@ def logo_side(base_px):
 
 
 class LogoBanner(QWidget):
-    """The app logo (C2-high, engraved) at the top of the 狀態 and 診斷 pages (rc.6 item 4).
+    """The app logo (C2-high, engraved) at the top of the 狀態, 診斷 (rc.6 item 4) and 關於 pages.
 
     Drawn from the SVG for the physical size of the screen the window is on (icons.logo_pixmap
     at the widget's devicePixelRatio, asked again on every paint, so moving the window to
     another monitor re-renders it): never a bitmap scaled from another ratio.
 
-    `spin=True` (the 狀態 page only, #75, user 2026-12-08) makes it an easter egg: a left click
+    `spin=True` (#75, user 2026-12-08; on every page with the logo since 2026-12-23) makes it an easter egg: a left click
     turns the pen nib one full turn about the vertical axis through its own centre (a turntable
     seen in perspective: it narrows to edge-on and widens again; the microphone stands upright,
     its Z axis is that line) while the microphone stays still, LOGO_SPIN_MS long, CSS
     `ease-in-out`. There is no hover cue (no cursor, no tooltip); a click
     during the turn is ignored; with the system's animations off it does not turn.
+
+    `light=True` (#273, off in the program: logo_light.FOLLOWS_THE_WINDOW) lights it from a lamp over
+    the screen's upper edge, so its shadows turn smoothly as the window moves; the turning nib
+    has the same light.
     """
 
-    def __init__(self, parent=None, spin=False):
+    def __init__(self, parent=None, spin=False, light=False):
         super().__init__(parent)
         self.setObjectName('page_logo')
         self.setAccessibleName(WINDOW_TITLE)
@@ -138,6 +143,7 @@ class LogoBanner(QWidget):
             self._spin.finished.connect(while_alive(self, self._rest))
         else:
             self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.light = logo_light.LogoLight(self) if light else None
 
     def nib_angle(self):
         return self._nib_angle
@@ -164,7 +170,8 @@ class LogoBanner(QWidget):
         """The pixmap painted at device ratio `dpr` (this widget's own by default), the nib at
         `nib_angle` degrees (the current one by default)."""
         return icons.logo_pixmap(self._side, self.devicePixelRatioF() if dpr is None else dpr,
-                                 self._nib_angle if nib_angle is None else nib_angle)
+                                 self._nib_angle if nib_angle is None else nib_angle,
+                                 None if self.light is None else self.light.shown())
 
     def _on_logo(self, pos):
         """Whether `pos` is on the rounded square rather than a transparent corner."""
@@ -185,11 +192,13 @@ class LogoBanner(QWidget):
         painter = QPainter(self)
         painter.drawPixmap(0, 0, self.logo_pixmap())
         painter.end()
+        if self.light is not None:
+            self.light.was_painted()
 
 
-def add_logo(page, spin=False):
+def add_logo(page, spin=False, light=False):
     """Put a LogoBanner at the top of `page`'s vertical layout, centred; the content follows."""
-    banner = LogoBanner(spin=spin)
+    banner = LogoBanner(spin=spin, light=light)
     page.layout().insertWidget(0, banner, 0, Qt.AlignHCenter)
     return banner
 
@@ -637,7 +646,8 @@ class AppWindow(SettingsWindow):
         # The status group goes in front of the settings tabs (item 21), a dividing header
         # 「設定」 between the two groups.
         self.status_page = StatusPage()
-        add_logo(self.status_page, spin=True)       # the easter egg is on this page only (#75)
+        # spin: an easter egg (#75); the lamp's light (#273) is on this page only
+        add_logo(self.status_page, spin=True, light=logo_light.FOLLOWS_THE_WINDOW)
         self.status_page.modelReviewRequested.connect(self.modelReviewRequested)
         self.status_page.redownloadModelRequested.connect(self.redownloadModelRequested)
         self.status_page.openSettingsRequested.connect(self.show_model_settings)
@@ -672,11 +682,12 @@ class AppWindow(SettingsWindow):
         self.diagnostics_page = DiagnosticsPage()
         self.diagnostics_page.simulateRequested.connect(self.simulateErrorRequested)
         self.diagnostics_page.shippedFileChosen.connect(self.shippedFileChosen)
-        add_logo(self.diagnostics_page)
+        add_logo(self.diagnostics_page, spin=True)
         self.diagnostics_index = self.tabs.insertTab(
             4, _scrolling(self.diagnostics_page), tr(DIAGNOSTICS_TAB), tab_icon('stethoscope', base))
         self.about_page = AboutPage(facts)
         self.about_page.updatesRequested.connect(self.check_for_updates)
+        add_logo(self.about_page, spin=True)
         self.about_index = self.tabs.insertTab(
             5, _scrolling(self.about_page), tr(ABOUT_TAB), tab_icon('info', base))
         self.tabs.insert_header(self.tabs.count() - len(self.tab_categories), tr(SETTINGS_HEADER))
