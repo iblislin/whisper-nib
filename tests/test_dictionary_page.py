@@ -339,6 +339,8 @@ class TheSwitch(Case):
         self.switch(page, 'Kubernetes').click()
         self.click(page, offered[0])
         self.assertEqual(self.told(), [*self.HOTWORDS[1:], 'Kubernetes'])
+        page.refresh()                          # the sources name the word no longer
+        self.answered(page)
         self.assertEqual(len(self.words(page)), 5)
         self.click(page, page.undo_button)
         self.assertEqual(self.told(), list(self.HOTWORDS))
@@ -612,6 +614,8 @@ class TheConfiguration(Case):
         page = self.page({'model_overrides': {R32: lists(['Kafka', 'Zed'])}})
         self.assertTrue(page.scope.isChecked())
         page.scope.click()
+        self.answered(page)
+        page.refresh()                          # the sources name the word no longer
         self.answered(page)
         self.assertSwitches(page, 'Kafka')
         self.assertWords(page, 'Kafka', 'Zed')
