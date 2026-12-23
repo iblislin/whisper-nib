@@ -2763,6 +2763,10 @@ This cannot be undone.</source>
         <translation>這個模型改回使用共用的提示詞。</translation>
     </message>
     <message>
+        <source>More ({count})</source>
+        <translation>更多（{count}）</translation>
+    </message>
+    <message>
         <source>Suggested for the model</source>
         <translation>建議提示模型的詞</translation>
     </message>
@@ -5637,6 +5641,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Together {total} tokens, over the recommended {recommended}: the same {window}-token window also holds the text the model writes.</source>
         <translation>兩者合計 {total} token，超過建議的 {recommended}：同一個 {window} token 的視窗還要放模型寫出的文字。</translation>
+    </message>
+    <message>
+        <source>Together {total} tokens, far over the recommended {recommended}: the same {window}-token window also holds the text the model writes. Shorten the prompt, or switch off a few words in the Dictionary.</source>
+        <translation>兩者合計 {total} token，遠超過建議的 {recommended}：同一個 {window} token 的視窗還要放模型寫出的文字。請縮短提示詞，或在「詞庫」關掉幾個詞。</translation>
     </message>
 </context>
 <context>

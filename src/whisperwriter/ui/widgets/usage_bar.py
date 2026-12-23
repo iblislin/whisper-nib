@@ -5,7 +5,7 @@
 percentage in its middle and a line of words under it: `LabelledProgress`'s look (fomantic-qt's
 `CenteredProgress`) without the moving sheen, since nothing is in progress.
 
-The colour follows the share (maintainer, 2026-12-23): `primary` up to 75 %, `orange` above it, `red` from
+The colour follows the share (maintainer, 2026-12-23; `prompt_budget.level`): `primary` up to 75 %, `orange` above it, `red` from
 90 %, Fomantic's own colours. A colour never says it alone: the owner's line does.
 
 The percentage is white on the bar where white has a contrast of 3:1 there and the dark text colour
@@ -13,15 +13,14 @@ elsewhere: white measures 3.94 on primary, 4.83 on red and 2.94 on orange, dark 
 """
 from fomantic_qt.contrib.centered_progress import WHITE, CenteredProgress, contrast_ratio
 
-ORANGE_ABOVE = 75
-RED_FROM = 90
+from whisperwriter import prompt_budget
+
 MIN_CONTRAST = 3.0
+COLOURS = {'normal': 'primary', 'warning': 'orange', 'error': 'red'}
 
 
 def usage_colour(percent):
-    if percent >= RED_FROM:
-        return 'red'
-    return 'orange' if percent > ORANGE_ABOVE else 'primary'
+    return COLOURS[prompt_budget.level(percent, 100)]
 
 
 class UsageBar(CenteredProgress):

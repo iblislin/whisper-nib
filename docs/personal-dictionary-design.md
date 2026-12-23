@@ -102,14 +102,16 @@ Decided with the maintainer on 2026-12-23: a user cannot tell the dictionary, th
 replacements apart, so all three come together on the 「詞庫」 page, in two tabs. The page, the order of the
 words, the profile, the scope for one model and the saving below are decided too.
 
-Open: whether the suggestions stay. They are a block of their own that shows only in developer mode
-(`DictionaryPage(suggestions=...)`), until a replay of the recordings shows that they help.
+**The suggestions** are above the list, for everybody (maintainer, 2026-12-23: a click is better than
+typing). Nothing is switched on without that click. At most eight show at a time, in a narrow window
+one row of them and a button for the rest. A replay of the recordings serves their choice and their order, and
+tells whether many hotwords make the recognition worse.
 
 **Tab 「我的詞」.** One list. Every word serves the candidates. The switch 「提示模型」 of a word says
 whether it is in `model_options.common.hotwords`, which stays the only storage: no new key and no new
 schema version. `settings` is then no longer shown as an origin, because the switch says it. A bar shows the
 tokens used of the 223: the primary colour up to 75 %, orange above, red from 90 %, always with the number
-and a line of words. **Tab 「固定替換」** edits `post_processing.replacements` with today's rule editor
+and a line of words. The counters of the 「模型」 page use the same shares (`prompt_budget.level`). **Tab 「固定替換」** edits `post_processing.replacements` with today's rule editor
 and its checks. The two old fields become one button each that opens the tab.
 
 **Order and the limit.**
@@ -164,7 +166,7 @@ actions.
 - The suggestions are weaker than hoped. At the middle of the history 41 words would have been suggested. 17
   of them were said again later, but the user had to correct to only 2 of them again. So a word that
   was corrected twice is mostly not a word the model still gets wrong. Whether switching the words on
-  helps or harms must be measured on the recordings before this lands.
+  helps or harms is still to be measured on the recordings.
 
 ## Cost
 

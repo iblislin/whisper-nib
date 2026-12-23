@@ -38,7 +38,6 @@ from whisperwriter import config_models
 from whisperwriter import icons
 from whisperwriter import personal_dictionary as pd
 from whisperwriter import prompt_budget
-from whisperwriter import simulate
 from whisperwriter import word_lists
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import theme
@@ -52,7 +51,7 @@ from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.tab_menu import TabMenu
 from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui.widgets.toggle import Toggle, toggle_ink_margins
-from whisperwriter.ui.widgets.usage_bar import RED_FROM, UsageBar
+from whisperwriter.ui.widgets.usage_bar import UsageBar
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 from whisperwriter.utils import (
     ConfigManager, ConfigReadOnlyError, ConfigUnreadableError, ProfileListError)
@@ -62,7 +61,8 @@ log = logging.getLogger('dictionary_page')
 TABS = ('words', 'rules')   # `ui(edited_in=...)` of the two settings
 ROWS = 20                   # table rows at first, and added by each 「顯示更多」
 SUGGESTED = 8               # suggestions shown at a time; the next move up as words are accepted
-SWAPS = 2                   # words offered to switch off when one does not fit
+NARROW_EM = 40.0            # a page less wide than this shows one row of them, until 「更多」 there
+SWAPS = 2                  # words offered to switch off when one does not fit
 WORD_EM = 9.0               # a wider word is cut in the table, whole in the tooltip
 MIN_LIST_EM = 10.0          # the least height of the part that scrolls
 
@@ -99,6 +99,7 @@ SUGGESTIONS = QT_TRANSLATE_NOOP('dictionary_page', 'Suggested for the model')
 SUGGESTIONS_TIP = QT_TRANSLATE_NOOP(
     'dictionary_page', 'You corrected dictations to these words more than once. One click tells the '
                        'model.')
+MORE_WORDS = QT_TRANSLATE_NOOP('dictionary_page', 'More ({count})')
 
 SEARCH = QT_TRANSLATE_NOOP('dictionary_page', 'Search')
 NEW_WORD = QT_TRANSLATE_NOOP('dictionary_page', 'New word')
@@ -289,11 +290,10 @@ class Strip(QWidget):
 class DictionaryPage(QWidget):
     """`dictionary`: a personal_dictionary.PersonalDictionary, or a callable that gives it (called on
     the first show). `context()`: {'sent': whether the model gets the hotwords, 'model_dir',
-    'model_name': its tokenizer}. `suggestions`: whether the suggested words show; None: in dev mode
-    only, until a measurement says that they help."""
+    'model_name': its tokenizer}."""
     listsChanged = Signal()         # the hotwords or the replacements are different now
 
-    def __init__(self, dictionary, context, suggestions=None, parent=None):
+    def __init__(self, dictionary, context, parent=None):
         super().__init__(parent)
         self._dictionary, self._context = dictionary, context
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='dictionary')
@@ -308,7 +308,9 @@ class DictionaryPage(QWidget):
         self._cells_shown = None
         self.switches = []          # the Toggle of each row
         self._showing = False       # a switch is being set, not switched by the user
-        self._full_width = 0.0      # what the table needs with all its columns
+        self._widths = (0.0, 0.0)   # what the table needs on one line: whole, without the last column
+        self._suggested = []        # the words suggested now
+        self._all_suggested = False     # 「顯示更多」 was pressed in a narrow window
         self._limit = ROWS
         self._key = None            # the chosen word
         self._undo = None           # what 「復原」 calls
@@ -331,8 +333,7 @@ class DictionaryPage(QWidget):
         self.area.setFrameShape(QFrame.NoFrame)
         self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.area.setMinimumHeight(theme.px(MIN_LIST_EM, self._base))
-        self.area.setWidget(self._build_words(
-            simulate.dev_mode() if suggestions is None else suggestions))
+        self.area.setWidget(self._build_words())
         self.area.installEventFilter(self)
         self.stack.addWidget(self.area)
         self.stack.addWidget(self._build_rules())
@@ -342,7 +343,7 @@ class DictionaryPage(QWidget):
         self._idle()
 
     # -- building -----------------------------------------------------------------------------------
-    def _build_words(self, suggestions):
+    def _build_words(self):
         pane = QWidget()
         layout = QVBoxLayout(pane)
         # at the left the room of a switch's knob, which hangs out of its box (ui/widgets/toggle.py)
@@ -362,7 +363,7 @@ class DictionaryPage(QWidget):
         self.scope.setAccessibleDescription(tr(SCOPE_TIP))
         self.scope.toggled.connect(self._scope_toggled)
         layout.addWidget(self.scope, 0, Qt.AlignLeft)
-        self._build_suggestions(layout, suggestions)
+        self._build_suggestions(layout)
 
         self.search = TextInput(placeholder=tr(SEARCH))
         self.search.setObjectName('dictionary_search')
@@ -397,7 +398,7 @@ class DictionaryPage(QWidget):
         self.empty = _text(tr(READING))
         self.empty.setObjectName('dictionary_empty')
         layout.addWidget(self.empty)
-        # The word on one line (`_cells` cuts a wide one): in a narrow window the origins wrap
+        # Each row on one line: `_cells` cuts a wide word, `_fit_table` the origins in a narrow window
         self.table = Table([tr(h) for h in HEADERS], collapsing=COLLAPSING)
         self.table.setObjectName('dictionary_table')
         self.table.setAccessibleName(tr(MY_WORDS))
@@ -418,12 +419,10 @@ class DictionaryPage(QWidget):
         layout.addStretch(1)
         return pane
 
-    def _build_suggestions(self, layout, shown):
-        """One block that can be left out (`suggestions=False` builds none of it)."""
+    def _build_suggestions(self, layout):
+        """Words worth telling the model, one click each (maintainer, 2026-12-23: a click is better than
+        typing). Nothing is switched on without that click."""
         self.suggestion_buttons = []
-        self.suggestions = None
-        if not shown:
-            return
         self.suggestions = QWidget()
         self.suggestions.setObjectName('dictionary_suggestions')
         block = QVBoxLayout(self.suggestions)
@@ -444,6 +443,11 @@ class DictionaryPage(QWidget):
             words.addWidget(button)
             button.hide()
             self.suggestion_buttons.append(button)
+        self.more_suggestions = Button('')
+        self.more_suggestions.setObjectName('dictionary_more_suggestions')
+        self.more_suggestions.clicked.connect(self._show_all_suggestions)
+        self.more_suggestions.hide()
+        words.addWidget(self.more_suggestions)
         block.addLayout(words)
         self.suggestions.hide()
         layout.addWidget(self.suggestions)
@@ -511,6 +515,7 @@ class DictionaryPage(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._order = []            # the dictionary's own order again
+        self._all_suggested = False
         self.visit()
 
     def event(self, event):
@@ -520,10 +525,8 @@ class DictionaryPage(QWidget):
 
     def eventFilter(self, obj, event):
         if obj is self.area and event.type() == QEvent.Resize and self._rows:
-            narrow = self.table.column_count() < len(HEADERS)
-            if narrow == (self._room() >= self._full_width):    # the last column goes or returns
-                self._cells_shown = None
-                self._show_table()
+            self._fit_table()
+            self._lay_suggestions()
         return super().eventFilter(obj, event)
 
     def visit(self):
@@ -657,7 +660,7 @@ class DictionaryPage(QWidget):
                 text = USAGE_OVER
             elif used >= cap - 1:       # every word needs a separator and a token at least
                 text = USAGE_FULL
-            elif 100 * used >= RED_FROM * cap:
+            elif prompt_budget.level(used) == 'error':
                 text = USAGE_LITTLE
             line = tr(text).format(used=used, cap=cap, left=cap - used, over=used - cap)
         self.bar.set_usage(used, cap, line)
@@ -705,8 +708,7 @@ class DictionaryPage(QWidget):
         found = [e for e in in_view if wanted in pd.key_of(e.text)]
         self._rows = found[:self._limit]
         self._fill_table(told)
-        chosen = next((i for i, e in enumerate(self._rows) if pd.key_of(e.text) == self._key), None)
-        self.table.set_active_row(chosen)
+        self._mark_chosen()
         self.table.setVisible(bool(self._rows))
         self.empty.setVisible(not self._rows)
         if in_view:
@@ -718,16 +720,41 @@ class DictionaryPage(QWidget):
         self.more_button.setVisible(left > 0)
         self.more_button.setText(tr(MORE).format(count=f'{left:,}'))
 
+    def _mark_chosen(self):
+        self.table.set_active_row(next(
+            (i for i, e in enumerate(self._rows) if pd.key_of(e.text) == self._key), None))
+
     def _fill_table(self, told):
         cells = [self._cells(e) for e in self._rows]
         if cells != self._cells_shown:      # a visit that brings nothing new lays out nothing
             self._cells_shown = cells
             self._lay_rows(cells, len(HEADERS))
-            self._full_width = self.table.min_layout_width()
-            if self._full_width > self._room():     # a narrow window: without the last column
-                self._lay_rows(cells, len(HEADERS) - 1)
+            whole = self.table.natural_width()
+            self._widths = whole, whole - self.table.column_max_content(len(HEADERS) - 1)
+            self._fit_table()
         for switch, entry in zip(self.switches, self._rows):
             self._set_switch(switch, pd.key_of(entry.text) in told)
+
+    def _fit_table(self):
+        """Every row on one line (maintainer, 2026-12-23): in a narrow page the last column goes
+        first, then the origins are cut, whole in the tooltip."""
+        if not self._cells_shown:
+            return
+        room = self._room()
+        whole, less = self._widths
+        columns = len(HEADERS) if whole <= room else len(HEADERS) - 1
+        if columns != self.table.column_count():
+            self._lay_rows(self._cells_shown, columns)
+            self._mark_chosen()
+        metrics = self.table.fontMetrics()
+        widest = max(metrics.horizontalAdvance(cells[1]) for cells in self._cells_shown)
+        over = less - room if columns < len(HEADERS) else 0
+        for row, cells in enumerate(self._cells_shown):
+            text = cells[1]
+            if over > 0:                    # 2 px: the table measures a text a little wider
+                text = metrics.elidedText(text, Qt.ElideRight, int(widest - over) - 2)
+            self.table.set_text(row, 2, text)
+            self.table.set_tooltip(row, 2, cells[1] if text != cells[1] else '')
 
     def _set_switch(self, switch, on):
         """Show `on` without storing anything. Never with the signals blocked: the knob moves on
@@ -1013,18 +1040,41 @@ class DictionaryPage(QWidget):
 
     # -- suggestions ------------------------------------------------------------------------------------
     def _show_suggestions(self):
-        if self.suggestions is None or self.answer is None:
+        if self.answer is None:
             return
         words = []
         if self._context()['sent'] and self.answer.tokenizer is not None \
                 and not ConfigManager.profile_setting(word_lists.HOTWORDS):
             words = [e.text for e in pd.suggest_vocabulary(
                 self.answer.entries, hotwords(), self._count, prompt_budget.PROMPT_CAP).entries]
-        for index, button in enumerate(self.suggestion_buttons):
-            word = words[index] if index < len(words) else ''
+        self._suggested = words[:SUGGESTED]
+        for button, word in zip(self.suggestion_buttons, self._suggested):
             button.setText(word)
-            button.setVisible(bool(word))
-        self.suggestions.setVisible(bool(words))
+        self._lay_suggestions()
+
+    def _lay_suggestions(self):
+        """In a narrow page one row of them with a button for the rest: the table must stay in view."""
+        count = total = len(self._suggested)
+        if total and not self._all_suggested \
+                and self.area.width() < theme.px(NARROW_EM, self._base):
+            self.more_suggestions.setText(tr(MORE_WORDS).format(count=total))
+            widths = [b.sizeHint().width() + self._gap for b in self.suggestion_buttons[:total]]
+            room = self._room() + self._gap
+            if sum(widths) > room:
+                room -= self.more_suggestions.sizeHint().width() + self._gap
+                while count > 1 and sum(widths[:count]) > room:
+                    count -= 1
+        for index, button in enumerate(self.suggestion_buttons):
+            button.setVisible(index < count)
+        self.more_suggestions.setText(tr(MORE_WORDS).format(count=total - count))
+        self.more_suggestions.setVisible(total > count)
+        self.suggestions.setVisible(total > 0)
+
+    def _show_all_suggestions(self):
+        first = next(b for b in self.suggestion_buttons if b.isHidden())
+        self._all_suggested = True
+        self._lay_suggestions()
+        first.setFocus()            # the button that had the focus is gone
 
     def _suggestion_clicked(self):
         self._tell(self.sender().text())

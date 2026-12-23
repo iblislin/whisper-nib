@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import gc
 import json
+import math
 import threading
 import types
 import unittest
@@ -209,15 +210,27 @@ class TheTable(Case):
             self.click(page, page.add_button)
             set_rows.assert_called()
 
-    def test_a_page_too_narrow_for_the_table_leaves_the_last_column_out(self):
+    def test_a_narrow_page_keeps_each_row_on_one_line(self):
         self.corrections(('用瑞迪斯寫', '用OpenTelemetry寫'), times=3)
+        self.dictionary.hands.change('OpenTelemetry', 'added')
         page = self.page()
-        self.assertEqual(page.table.column_count(), 5)
-        whole = page.table.min_layout_width()
-        for width, columns in ((whole - 20, 4), (900, 5)):
-            page.resize(width, 700)
-            assert_within(self, lambda: page.table.column_count() == columns, f'{columns} columns')
-            self.assertLessEqual(page.table.min_layout_width(), page.area.viewport().width())
+        self.choose(page, 'OpenTelemetry')
+        row = self.words(page).index('OpenTelemetry')
+        table, origin = page.table, page.table.cell(row, 2)
+        self.assertIn('、', origin)             # two origins
+        beside = page.width() - page._room()
+        whole, less = table.natural_width(), table.natural_width() - table.column_max_content(4)
+        height = table.cell_rect(row, 2).height()
+        for room, columns, cut in ((whole + 1, 5, False), (whole - 1, 4, False), (less + 1, 4, False),
+                                   (less - 30, 4, True), (less - 31, 4, True), (whole + 1, 5, False)):
+            page.resize(math.ceil(room + beside), 700)
+            APP.processEvents()
+            self.assertEqual(table.column_count(), columns, room)
+            self.assertEqual(table.cell(row, 2) != origin, cut, room)
+            self.assertEqual(table.tooltip(row, 2), origin)     # whole there
+            self.assertEqual(table.cell_rect(row, 2).height(), height, room)
+            self.assertEqual(table.active_row(), row)
+            self.assertLessEqual(table.natural_width(), page.area.viewport().width())
 
     def test_what_a_column_means_is_in_its_title_and_each_switch(self):
         page = self.page()
@@ -710,7 +723,7 @@ class Suggestions(Case):
 
     def test_one_click_tells_the_model(self):
         self.corrections(('用cloud寫', '用Claude寫'), ('用瑞迪斯寫', '用Redis寫'), times=2)
-        page = self.page(suggestions=True)
+        page = self.page()
         self.assertEqual(self.suggested(page), ['Claude', 'Redis'])
         self.assertEqual(self.told(), ['Kafka'])
         self.click(page, page.suggestion_buttons[0])
@@ -722,19 +735,47 @@ class Suggestions(Case):
     def test_nothing_is_suggested_for_a_profiles_list(self):
         self.corrections(('用cloud寫', '用Claude寫'), times=2)
         self.write(lists(['Work']), 'profiles/work.yaml')
-        self.assertEqual(self.suggested(self.page(profile='work', suggestions=True)), [])
+        self.assertEqual(self.suggested(self.page(profile='work')), [])
 
     def test_nothing_to_suggest_takes_no_room(self):
-        page = self.page(suggestions=True)
+        page = self.page()
         self.assertTrue(page.suggestions.isHidden())
 
-    def test_they_are_left_out_except_in_dev_mode(self):
-        self.corrections(('用cloud寫', '用Claude寫'), times=2)
-        for dev in (False, True):
-            with mock.patch.object(dp.simulate, 'dev_mode', return_value=dev):
-                page = self.page()
-            self.assertEqual(self.suggested(page), ['Claude'] * dev)
-            self.assertEqual(page.suggestions is not None, dev)
+    def test_a_narrow_page_shows_one_row_and_the_rest_on_demand(self):
+        words = [f'Word{c}' for c in 'ABCDEFGHIJ']
+        self.corrections(*((f'用{n}號寫', f'用{word}寫') for n, word in enumerate(words)), times=2)
+        page = self.page()
+        eight = self.suggested(page)
+        self.assertEqual(len(eight), dp.SUGGESTED)
+        self.assertTrue(page.more_suggestions.isHidden())
+        page.resize(500, 700)
+        APP.processEvents()
+        few = self.suggested(page)
+        self.assertEqual(few, eight[:len(few)])
+        self.assertIn(len(few), range(1, 7))
+        self.assertEqual(page.more_suggestions.text(), f'更多（{8 - len(few)}）')
+        first, more = page.suggestion_buttons[0], page.more_suggestions
+        self.assertEqual(more.y(), first.y())                   # one row, and full
+        self.assertGreater(more.geometry().right() + first.width() + page._gap, page._room())
+        more.click()
+        self.assertEqual(self.suggested(page), eight)
+        self.assertTrue(page.more_suggestions.isHidden())
+        self.click(page, page.suggestion_buttons[0])            # the ninth moves up
+        self.assertEqual(self.suggested(page)[:7], eight[1:])
+        self.assertEqual(len(self.suggested(page)), 8)
+        page.hide()
+        page.show()
+        self.answered(page)
+        self.assertEqual(len(self.suggested(page)), len(few))
+        page.resize(900, 700)
+        self.assertEqual(len(self.suggested(page)), 8)
+
+    def test_no_button_for_the_rest_when_one_row_holds_them(self):
+        self.corrections(('用零號寫', '用Vim寫'), ('用一號寫', '用Go寫'), times=2)
+        page = self.page()
+        page.resize(500, 700)
+        self.assertEqual(len(self.suggested(page)), 2)
+        self.assertTrue(page.more_suggestions.isHidden())
 
 
 class TheWorker(Case):
@@ -828,8 +869,7 @@ class InTheWindow(Case):
         for language in ('en', 'zh_TW'):
             i18n.install(language, APP, TRANSLATIONS)
             self.start()
-            with mock.patch.object(dp.simulate, 'dev_mode', return_value=True):
-                window, page = self.window()
+            window, page = self.window()
             window.resize(1200, 700)
             APP.processEvents()
             self.assertEqual(page.table.column_count(), 5, language)

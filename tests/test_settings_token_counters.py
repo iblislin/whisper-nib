@@ -138,22 +138,15 @@ class Colours(CounterCase):
     def level_of(self, path):
         return self.note(path).property('semanticLevel')
 
-    def test_normal_below_80_percent(self):
+    def test_the_same_shares_as_the_bar_of_the_dictionary(self):        # 75 % and 90 %, #224
         self.counters()
-        self.type_prompt(words(178))
-        self.assertEqual(self.level_of(PROMPT), 'normal')
+        for used, level, nearly in ((167, 'normal', False), (168, 'warning', False),
+                                    (200, 'warning', False), (201, 'error', True),
+                                    (223, 'error', True)):
+            self.type_prompt(words(used))
+            self.assertEqual(self.level_of(PROMPT), level, used)
+            self.assertEqual('快滿了' in self.note(PROMPT).text(), nearly, used)
         self.assertEqual(self.note(PROMPT).property(ROLE), 'field-note')
-
-    def test_warning_from_80_percent_with_the_reason_in_words(self):
-        self.counters()
-        self.type_prompt(words(179))
-        self.assertEqual(self.level_of(PROMPT), 'warning')
-        self.assertIn('快滿了', self.note(PROMPT).text())
-
-    def test_the_cap_itself_is_still_a_warning(self):
-        self.counters()
-        self.type_prompt(words(223))
-        self.assertEqual(self.level_of(PROMPT), 'warning')
 
     def test_error_above_the_cap_says_the_amount_over(self):
         self.counters()
@@ -206,14 +199,16 @@ class Combined(CounterCase):
         self.type_prompt(words(10))
         self.assertEqual(
             self.total().text(),
-            '兩者合計 13 token。建議合計控制在 150 左右：同一個 448 token 的視窗還要放模型寫出的文字。')
+            '兩者合計 13 token。建議合計控制在 167 左右：同一個 448 token 的視窗還要放模型寫出的文字。')
         self.assertEqual(self.total().property('semanticLevel'), 'normal')
 
     def test_over_the_recommendation_is_a_warning_with_the_reason(self):
-        self.counters()
-        self.type_prompt(words(160))
-        self.assertEqual(self.total().property('semanticLevel'), 'warning')
-        self.assertIn('超過建議的 150', self.total().text())
+        self.counters(**{HOTWORDS: 'a, b, c'})
+        for typed, level, said in ((164, 'normal', '建議合計控制在 167'), (165, 'warning', '，超過建議的 167'),
+                                   (197, 'warning', '，超過建議的 167'), (198, 'error', '遠超過建議的 167')):
+            self.type_prompt(words(typed))
+            self.assertEqual(self.total().property('semanticLevel'), level, typed)
+            self.assertIn(said, self.total().text())
 
     def test_a_text_over_the_cap_counts_only_what_the_model_keeps(self):
         self.counters(**{HOTWORDS: 'a, b, c'})
