@@ -378,7 +378,7 @@ class FromTheFolders(unittest.TestCase):
     def test_the_terms_for_a_reader(self):
         """The interface of whisperwriter.terms, as #264 reads it."""
         self.rows(('a.wav', 'edit', '用cloud寫', '用Claude寫'))
-        self.vocabulary = ['Kafka']
+        self.vocabulary = ['Kafka', 'Nginx']        # the strongest origin is the one given
         self.dictionary.add('Nginx', ('engine x',))
         self.dictionary.block('Redis')
         self.assertIsInstance(self.dictionary, TermSource)
