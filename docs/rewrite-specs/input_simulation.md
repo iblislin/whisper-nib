@@ -229,6 +229,11 @@ starts a recording, *before* the status window can take focus, so that the paste
 window the user was in rather than to whatever holds focus when the text is ready. The value
 persists until the next call (it is not cleared after a paste).
 
+`own_targets` (#254, a `frozenset` of window ids, empty by default, replaced as a whole by
+`main.name_own_targets`) are windows of this program that a paste must never go to: those of the
+view that places the status label. When the window seen here is one of them, `target_window_id`
+is `OWN_TARGET` (`'own-target'`) instead: the view is gone by the time the text arrives.
+
 ### 5.3 `typewrite(text, replace=None) -> PasteResult`
 
 The single entry point for inserting text. Callers: `main.py` (`on_transcription_complete`, return
@@ -239,6 +244,9 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
    `last_paste`), and return `PasteResult(False, 0, None)`.
 1a. (0.3.0, #69) `simulate.fire('paste')`: the dev switch's failed paste (`--simulate-error paste`)
    raises here, once, for a non-blank text; with nothing armed it does nothing.
+1aa. (#254) `target_window_id` is `OWN_TARGET` or is in `own_targets`: for every method, put the
+   whole text on the clipboard, send no key and raise `PasteNotSent('own-window')`, in every kind of
+   session.
 1b. (0.3.4) `blocked_reason()` (§4.7a), for every method: a reason raises `PasteNotSent`.
 2. Read `post_processing.writing_key_press_delay` (seconds, float) — this read happens for every
    method, including `clipboard`, which ignores it.
@@ -271,7 +279,8 @@ when the session started (`main.py` keeps it in the session's `SessionBuffer`, s
 `remember_target_window()` or a correction paste, which sets `target_window_id`, cannot change it).
 Holds the same lock as `typewrite`. In order:
 
-1. `target` truthy and (`simulate.take('target-gone')` or not `window_exists(target)`): put `text` on
+1. `target` truthy, not `OWN_TARGET` (#254: §5.3 step 1aa refuses that one) and
+   (`simulate.take('target-gone')` or not `window_exists(target)`): put `text` on
    the clipboard (`pyperclip.copy`), send no keystroke, raise `TargetWindowGone(target)` (its
    `target_gone` attribute is true; `error_log.classify` calls it `('paste', 'target-gone')`). The
    dev switch `--simulate-error target-gone` spends its kind here.

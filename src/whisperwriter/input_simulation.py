@@ -108,6 +108,9 @@ _TYPING_CHECK_S = 0.25
 # Why no key may be sent now (PasteNotSent.paste_blocked; error_log.py has the sentences).
 SCREEN_LOCKED = 'screen-locked'
 OWN_WINDOW = 'own-window'
+# The target of a take that began while a window of InputSimulator.own_targets had the keyboard
+# (#254): no window's id is this, and that window is gone when the text arrives
+OWN_TARGET = 'own-target'
 NO_PASTE_KEY = 'no-paste-key'       # Wayland: no way to press the paste key worked
 # GNOME on Wayland before "Set up" (#180): no key is tried, see WaylandRoute.prepare
 PASTE_NOT_SET_UP = 'paste-not-set-up'
@@ -1346,6 +1349,10 @@ class InputSimulator:
     # How many recordings have started; take_over() compares it (class level: tests build with
     # __new__)
     takes = 0
+    # #254: windows of this program that are never a paste's target (the view that places the
+    # status label), as ids; set on the GUI thread as a whole, read when a recording starts
+    own_targets = frozenset()
+    target_window_id = None     # (the class's too: tests build with __new__)
 
     def remember_target_window(self):
         """Record the focused window, before our own status window can take the focus.
@@ -1356,6 +1363,8 @@ class InputSimulator:
         self.takes += 1
         take = self.takes
         self.target_window_id = self.route.target()
+        if self.own_targets and self.target_window_id in self.own_targets:
+            self.target_window_id = OWN_TARGET      # marked now: the view ends before the paste
         self.route.recording_started()
         return take
 
@@ -1398,7 +1407,8 @@ class InputSimulator:
             try:
                 # (--simulate-error target-gone spends its kind here: a live window counts as
                 # closed)
-                if target and (simulate.take('target-gone') or not window_exists(target)):
+                if target and target != OWN_TARGET \
+                        and (simulate.take('target-gone') or not window_exists(target)):
                     self.route.set_selections(text)
                     raise TargetWindowGone(target)
                 self.target_window_id = target
@@ -1411,6 +1421,10 @@ class InputSimulator:
             ConfigManager.console_print('Nothing to insert; skipping.')
             return PasteResult(False, 0, None)
         simulate.fire('paste')      # #69: the dev switch's failed paste (a no-op without it)
+        if self.target_window_id == OWN_TARGET or self.target_window_id in self.own_targets:
+            # #254: it would go to a sample, or to whatever is in front once that is gone
+            self.route.set_selections(text)
+            raise PasteNotSent(OWN_WINDOW)
         _stop_if_blocked(text, self.route)
 
         delay = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')

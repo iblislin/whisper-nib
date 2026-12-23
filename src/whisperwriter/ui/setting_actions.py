@@ -119,6 +119,7 @@ BASE_URL_PATH = 'model_options.api.base_url'
 POSITION_PATH = 'misc.status_position'
 PLACE_PATH = 'misc.status_place'
 OPACITY_PATH = 'misc.status_opacity'
+BOX_WIDTH_PATH = 'misc.transcript_box_width'
 # How long the previewed status label stays (user 2026-12-07: "about 3 seconds").
 STATUS_PREVIEW_MS = 3000
 # The simulated speech of that preview (#45): a fixed seed, so every preview shows the same wave.

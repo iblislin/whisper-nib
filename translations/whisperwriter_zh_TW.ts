@@ -5243,6 +5243,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>無法儲存 API 金鑰</translation>
     </message>
     <message>
+        <source>A recording is running. Adjust the position when it has ended.</source>
+        <translation>正在錄音。錄音結束後再調整位置。</translation>
+    </message>
+    <message>
         <source>Choices for the configuration update</source>
         <translation>設定檔更新的選擇</translation>
     </message>

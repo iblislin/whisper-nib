@@ -23,6 +23,7 @@ import copy
 import html
 import os
 
+import shiboken6
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
@@ -62,6 +63,9 @@ from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.settings_widgets import (  # noqa: E402
     HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, WinHotkeyPanel,
 )
+from whisperwriter.ui.label_editor import LabelEditor, Start  # noqa: E402
+from whisperwriter.ui.label_place import read_place  # noqa: E402
+from whisperwriter.ui.label_style import style_from  # noqa: E402
 from whisperwriter.ui.place_button import PlaceButton  # noqa: E402
 from whisperwriter.ui.rec_indicator import composited, transcript_font  # noqa: E402
 from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
@@ -113,6 +117,8 @@ TAB_ICONS = {
 FONT_SAMPLE_TEXT = '逐字稿範例 Transcript sample 123'
 
 # English source texts, translated where they are shown (context 'settings_window').
+RECORDING_HINT = QT_TRANSLATE_NOOP(
+    'settings_window', 'A recording is running. Adjust the position when it has ended.')
 RESTART_BADGE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
 RESTART_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
 RESTART_TEXT = QT_TRANSLATE_NOOP(
@@ -1129,6 +1135,8 @@ class SettingsWindow(Window):
     settings_applied = Signal(str, list)     # (strongest apply level, the changed paths)
     restart_requested = Signal()
     page_requested = Signal(str)             # the `edited_in` of a list whose button was pressed
+    # #254: the ids of the editing view's windows while it is open, [] when it has ended
+    place_windows_changed = Signal(object)
 
     def __init__(self, environment=None):
         super().__init__(translate('settings_window', 'Settings'), *PREFERRED_SIZE)
@@ -1153,6 +1161,11 @@ class SettingsWindow(Window):
         self.category_fields = {}
         self.category_settings = {}
         self.upgrade_asked = False
+        self.place_editor = None    # the view of 「調整位置」 (ui/label_editor.py), from its first use
+        self._place_edit = None     # while it is open: what to come back to (adjust_place)
+        self._place_return = 'front'    # ... and how
+        self._hinted_field = None   # the field that says why the view did not open
+        self.recording_provider = None  # () -> bool: a dictation is under way (main.py)
         self.build_schema_notice()
         self.build_tabs()
         self.token_budget = TokenBudget(self)
@@ -1323,6 +1336,11 @@ class SettingsWindow(Window):
 
     def showEvent(self, event):
         super().showEvent(event)
+        if self._place_edit is not None:    # #254: shown while the view is open, by whoever asked
+            self.end_place_editor('shown')
+        if self._hinted_field is not None:  # ... and what was true at the last press may not be now
+            self._hinted_field.set_hint('')
+            self._hinted_field = None
         self.token_budget.window_shown()    # #3: the counters load no tokenizer while hidden
         # The upgrade's questions are asked the first time the window is shown, never while
         # it is only built (a start into the tray has nothing to ask a person about).
@@ -1417,6 +1435,9 @@ class SettingsWindow(Window):
         for setting in self.settings.values():
             if setting.anchor is not None and hasattr(setting.widget, 'follow'):
                 self.wire_follower(setting)
+            if setting.kind == 'place':
+                setting.widget.clicked.connect(
+                    lambda _checked=False, chosen=setting: self.adjust_place(chosen))
         for path in controlling:
             if path in self.settings:
                 for signal in self.settings[path].changed_signals():
@@ -1937,6 +1958,11 @@ class SettingsWindow(Window):
             super().keyPressEvent(event)
 
     def closeEvent(self, event):
+        if self._place_edit is not None:
+            # #254: closed while the view is open. The form is unchanged; the window comes back
+            # first only when it has to ask about unapplied changes (which may keep it open)
+            self._place_return = 'front' if self.has_unsaved_changes() else None
+            self.place_editor.end(False)
         for setting in self.settings.values():
             capture = getattr(setting.widget, 'capture', None)
             if capture is not None and capture.is_recording():
@@ -2042,12 +2068,109 @@ class SettingsWindow(Window):
         return depth
 
     def bring_to_front(self):
+        self.end_place_editor('front')      # #254: this window is what was asked for
         if self.isMinimized():
             self.showNormal()
         else:
             self.show()
         self.raise_()
         self.activateWindow()
+
+    # 「調整位置」: the view on the real screen (#254) --------------------------------------------
+    def adjust_place(self, setting):
+        """Put this window away and open the editing view with what the form shows, applied or
+        not; `setting` is the place the view edits."""
+        if self._place_edit is not None:
+            return
+        if self.recording_provider is not None and self.recording_provider():
+            setting.field.set_hint(translate('settings_window', RECORDING_HINT))
+            self._hinted_field = setting.field
+            return
+        setting.field.set_hint('')
+        self._hinted_field = None
+        if self.place_editor is None:
+            self.build_place_editor()
+        width = self.settings[setting_actions.BOX_WIDTH_PATH]
+        start = Start(read_place(setting.widget.value()), width.value(),
+                      style_from(self.shown_value),
+                      self.settings[setting_actions.OPACITY_PATH].value(), self.screen())
+        self._place_edit = (setting, self.geometry(), self.isMaximized())
+        self._place_return = 'front'
+        self.hide()         # not minimised: KDE would take the sample box along (measured)
+        try:
+            self.place_editor.open(start)
+        except Exception:
+            self.place_editor.end(False)
+            self._place_edit_ended()        # (nothing, when the view did end)
+            raise
+        # as the platform names a window that has the keyboard (input_simulation.active_window_id)
+        self.place_windows_changed.emit([str(int(w.winId())) for w in self.place_editor.windows()])
+
+    def build_place_editor(self):
+        editor = self.place_editor = LabelEditor()
+        editor.done.connect(self._place_kept)
+        editor.ended.connect(self._place_edit_ended)
+
+        def with_the_window(*_):        # (no self in here: it would keep the window for ever)
+            if shiboken6.isValid(editor):
+                editor.blockSignals(True)       # nobody is left to tell
+                editor.end(False)
+
+        self.destroyed.connect(with_the_window)
+        QApplication.instance().aboutToQuit.connect(self._leave_place_editor)
+
+    def end_place_editor(self, how='quiet'):
+        """End the view if it is open, keeping what was dragged so far (unapplied). `how` this
+        window comes back: 'quiet' without being activated (a dictation starts: main.py), 'front'
+        activated, 'shown' as whoever shows it already does."""
+        if self._place_edit is None:
+            return
+        self._place_return = how
+        self.place_editor.end(True)
+
+    def _leave_place_editor(self):
+        """The program ends: the view goes, the form stays and nothing comes back."""
+        if self._place_edit is not None:
+            self._place_return = None
+            self.place_editor.end(False)
+
+    def set_recording_provider(self, provider):
+        self.recording_provider = provider
+
+    def _place_kept(self, place, percent):
+        """What the user kept goes into the form: unapplied, 「套用」 saves it."""
+        setting = self._place_edit[0]
+        if place._asdict() != setting.widget.value():
+            setting.widget.set_value(place._asdict())
+        width = self.settings[setting_actions.BOX_WIDTH_PATH]
+        if percent != width.value():
+            width.set_value(percent)
+
+    def _place_edit_ended(self):
+        """The view is gone: come back as `_place_return` says."""
+        state, self._place_edit = self._place_edit, None
+        how, self._place_return = self._place_return, 'front'
+        if state is not None:
+            self.place_windows_changed.emit([])
+        if state is None or how is None:
+            return
+        _setting, geometry, maximised = state
+        if QGuiApplication.screenAt(geometry.center()) is None:
+            if QGuiApplication.primaryScreen() is not None:
+                self.fit_to_screen()        # its screen is gone
+        elif not maximised:                 # (a maximised one is still maximised)
+            self.setGeometry(geometry)      # before it is shown: GNOME would move it
+        if how == 'shown':
+            return
+        if how == 'quiet':          # the focus stays where the user is dictating
+            self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        try:
+            self.showMaximized() if maximised else self.show()
+        finally:
+            self.setAttribute(Qt.WA_ShowWithoutActivating, False)
+        if how == 'front':
+            self.raise_()
+            self.activateWindow()
 
     # the model list (0.2.1 #65) --------------------------------------------------------------
     def set_model_controller(self, controller):
