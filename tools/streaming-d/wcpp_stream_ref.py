@@ -171,9 +171,11 @@ def main():
         import soundfile as sf
         parts = []
         for path in [a.wav] + a.more:
-            x, sr = sf.read(path, dtype='int16')
+            # a float file read as int16 is not scaled and comes out as silence (#284)
+            floating = sf.info(path).subtype in ('FLOAT', 'DOUBLE')
+            x, sr = sf.read(path, dtype='float32' if floating else 'int16')
             assert sr == SAMPLE_RATE and x.ndim == 1, (path, sr, x.shape)
-            parts.append(x.astype(np.float32) / 32768.0)
+            parts.append(np.clip(x, -1.0, 32767 / 32768.0) if floating else x.astype(np.float32) / 32768.0)
         x = np.concatenate(parts)
         x.tofile(a.out)
         print(json.dumps({'out': a.out, 'seconds': round(len(x) / SAMPLE_RATE, 3)}))

@@ -21,6 +21,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 - 訓練工具多了 `tools/gpu-train/splice_rows.py`：把重新念一次的更正剪接進原本的錄音，做成額外的訓練資料（#243）。目前只有程式、公開語音上的量測與實驗計畫（`docs/research/splice-redictation.md`），還沒有用來訓練任何模型。
 - 調查：哪些中文聽寫程式在聽寫之後提供候選、候選從哪裡來（#175，`docs/research/dictation-programs.md`）。只讀了說明與原始碼，沒有試用。
+- 訓練工具不再把 32／64 位元浮點的音檔讀成靜音（#284）：`fetch_ntuml_subset.py` 以前寫出有文字卻沒有聲音的片段。本專案的兩份訓練混合資料逐列檢查過，沒有浮點檔，也沒有「有文字卻靜音」的片段。自己用這個腳本做過公開訓練混合資料的人，請重新下載一次；`decontam_check.py` 等比對聲音的工具以前也認不出重複的浮點片段。
 
 ## 0.4.0-rc.2
 

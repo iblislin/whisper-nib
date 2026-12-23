@@ -98,7 +98,16 @@ def audio_digest(path):
         pass
     try:                                    # FLAC, float or 24-bit WAV: whatever soundfile reads
         import soundfile as sf
-        data, rate = sf.read(path, dtype='int16', always_2d=True)
+        with sf.SoundFile(path) as f:
+            rate = f.samplerate
+            # A float file is not scaled by libsndfile: every sample would be 0 (#284). The same
+            # lines as tools/gpu-train/pcm16.py, which this file does not import: it runs alone.
+            if f.subtype in ('FLOAT', 'DOUBLE'):
+                import numpy as np
+                data = np.clip(np.rint(f.read(dtype='float64', always_2d=True) * 32768.0),
+                               -32768, 32767).astype(np.int16)
+            else:
+                data = f.read(dtype='int16', always_2d=True)
     except Exception:
         return None
     if rate != 16000:
