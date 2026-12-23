@@ -177,11 +177,13 @@ class Shown(QObject):
     def __init__(self, window):
         super().__init__()
         self.quiet = []
+        self.places = []        # ... and where it was then
         window.installEventFilter(self)
 
     def eventFilter(self, watched, event):      # noqa: N802
         if event.type() == QEvent.Show:
             self.quiet.append(watched.testAttribute(Qt.WA_ShowWithoutActivating))
+            self.places.append(watched.geometry())
         return False
 
 
@@ -202,6 +204,22 @@ class OtherWaysBack(Case):
         self.assertEqual(shown.quiet, [True])
         activate.assert_not_called()
         self.assertFalse(self.window.testAttribute(Qt.WA_ShowWithoutActivating))   # for this show only
+
+    def test_it_is_where_it_was_before_it_is_shown_again(self):
+        # a window manager may give a window that comes back another place (GNOME: the title bar's
+        # height lower): the old one is set first, then it is shown
+        ways = {'cancel': lambda: self.toolbar.cancel.click(),
+                'a dictation': lambda: self.window.end_place_editor(),
+                'asked for': lambda: self.window.bring_to_front()}
+        for name, way in ways.items():
+            with self.subTest(way=name):
+                self.open()
+                self.window.setGeometry(self.geometry.translated(0, 37))    # (still hidden)
+                shown = Shown(self.window)
+                way()
+                self.window.removeEventFilter(shown)
+                self.assertEqual(shown.places, [self.geometry])
+                self.assert_back()
 
     def test_cancel_and_done_bring_it_back_activated(self):
         self.open()
@@ -391,7 +409,8 @@ class ADictationInTheView(Case):
         engine_gate.GATE.set_paused('dictation', False)
         self.addCleanup(engine_gate.GATE.set_paused, 'dictation', False)
         for patch in (mock.patch.object(input_simulation, 'blocked_reason', return_value=None),
-                      mock.patch.object(input_simulation, 'window_exists', return_value=True)):
+                      mock.patch.object(input_simulation, 'window_exists',     # (no window's id)
+                                        lambda window: window != input_simulation.OWN_TARGET)):
             patch.start()
 
     def typed(self):
