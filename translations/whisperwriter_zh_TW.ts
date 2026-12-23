@@ -2783,6 +2783,10 @@ This cannot be undone.</source>
         <translation>提示模型（{count}）</translation>
     </message>
     <message>
+        <source>Excluded ({count})</source>
+        <translation>不收錄（{count}）</translation>
+    </message>
+    <message>
         <source>Model</source>
         <translation>提示模型</translation>
     </message>
@@ -2811,16 +2815,16 @@ This cannot be undone.</source>
         <translation>沒有任何詞提示模型。可以到「全部」裡打開。</translation>
     </message>
     <message>
+        <source>No word is excluded.</source>
+        <translation>沒有不收錄的詞。</translation>
+    </message>
+    <message>
         <source>Tell the model</source>
         <translation>提示模型</translation>
     </message>
     <message>
         <source>Stop telling the model</source>
         <translation>不再提示模型</translation>
-    </message>
-    <message>
-        <source>Choose a word in the table to block or remove it.</source>
-        <translation>在表格裡選一個詞，就能封鎖或移除它。</translation>
     </message>
     <message>
         <source>“{word}” is chosen</source>
@@ -2835,20 +2839,44 @@ This cannot be undone.</source>
         <translation>「{word}」已經在清單裡。</translation>
     </message>
     <message>
-        <source>“{word}” is blocked. Unblock it first.</source>
-        <translation>「{word}」已被封鎖，請先解除封鎖。</translation>
+        <source>Exclude</source>
+        <translation>不收錄</translation>
     </message>
     <message>
-        <source>“{word}” was removed, and the model is no longer told.</source>
-        <translation>已移除「{word}」，也不再提示模型。</translation>
+        <source>Take it out of the dictionary; it does not come back by itself. The model can still write this word.</source>
+        <translation>從詞庫拿掉，以後也不會自動加回來。模型仍然可能寫出這個詞。</translation>
     </message>
     <message>
-        <source>“{word}” is blocked.</source>
-        <translation>已封鎖「{word}」。</translation>
+        <source>Include again</source>
+        <translation>重新收錄</translation>
     </message>
     <message>
-        <source>“{word}” is blocked, and the model is no longer told.</source>
-        <translation>已封鎖「{word}」，也不再提示模型。</translation>
+        <source>Put it back into the dictionary.</source>
+        <translation>把它放回詞庫。</translation>
+    </message>
+    <message>
+        <source>Choose a word in the table to exclude it.</source>
+        <translation>在表格裡選一個詞，就能設為不收錄。</translation>
+    </message>
+    <message>
+        <source>Choose a word in the table to include it again.</source>
+        <translation>在表格裡選一個詞，就能重新收錄。</translation>
+    </message>
+    <message>
+        <source>“{word}” is no longer in the dictionary.</source>
+        <translation>詞庫不再收錄「{word}」。</translation>
+    </message>
+    <message>
+        <source>“{word}” is no longer in the dictionary, and the model is no longer told.</source>
+        <translation>詞庫不再收錄「{word}」，也不再提示模型。</translation>
+    </message>
+    <message>
+        <source>“{word}” is in the dictionary again.</source>
+        <translation>詞庫重新收錄「{word}」。</translation>
+    </message>
+    <message>
+        <source>The model is told “{word}” now, but the dictionary could not include it again.</source>
+        <translation>模型現在會被提示「{word}」，但詞庫沒能重新收錄它。</translation>
     </message>
     <message>
         <source>The spelling is now “{word}”, also in what the model is told.</source>
@@ -2923,6 +2951,10 @@ This cannot be undone.</source>
         <translation>無法寫入設定檔，這次沒有儲存。</translation>
     </message>
     <message>
+        <source>The words you added or excluded were saved by a newer version of WhisperNib. This version can neither read nor change them; update it to use them.</source>
+        <translation>你加入或設為不收錄的詞，是由較新版的 WhisperNib 儲存的。這一版無法讀取或修改；更新後才能使用。</translation>
+    </message>
+    <message>
         <source>Search</source>
         <translation>搜尋</translation>
     </message>
@@ -2933,34 +2965,6 @@ This cannot be undone.</source>
     <message>
         <source>Add</source>
         <translation>加入</translation>
-    </message>
-    <message>
-        <source>Blocked ({count})</source>
-        <translation>已封鎖（{count}）</translation>
-    </message>
-    <message>
-        <source>Block</source>
-        <translation>封鎖</translation>
-    </message>
-    <message>
-        <source>Never offer this word again, however often you use it.</source>
-        <translation>不再提供這個詞，不論你多常用到它。</translation>
-    </message>
-    <message>
-        <source>Unblock</source>
-        <translation>解除封鎖</translation>
-    </message>
-    <message>
-        <source>Let this word be offered again.</source>
-        <translation>讓這個詞可以再次出現在建議裡。</translation>
-    </message>
-    <message>
-        <source>Remove</source>
-        <translation>移除</translation>
-    </message>
-    <message>
-        <source>Forget this word. It comes back when you use it often again or correct something to it.</source>
-        <translation>忘掉這個詞。之後又常用到它，或又把別的字修正成它時，它會再回來。</translation>
     </message>
     <message>
         <source>Undo</source>
@@ -3007,10 +3011,6 @@ This cannot be undone.</source>
         <translation>還沒有詞。你修正口述之後，詞會出現在這裡；也可以自己加入。</translation>
     </message>
     <message>
-        <source>No word is blocked.</source>
-        <translation>沒有封鎖任何詞。</translation>
-    </message>
-    <message>
         <source>No word matches “{text}”.</source>
         <translation>沒有符合「{text}」的詞。</translation>
     </message>
@@ -3019,20 +3019,8 @@ This cannot be undone.</source>
         <translation>正在讀取詞庫…</translation>
     </message>
     <message>
-        <source>“{word}” was removed.</source>
-        <translation>已移除「{word}」。</translation>
-    </message>
-    <message>
-        <source>“{word}” is no longer blocked.</source>
-        <translation>已解除封鎖「{word}」。</translation>
-    </message>
-    <message>
         <source>Type the word to add first.</source>
         <translation>請先輸入要加入的詞。</translation>
-    </message>
-    <message>
-        <source>The words you added, removed or blocked were saved by a newer version of WhisperNib. This version can neither read nor change them; update it to use them.</source>
-        <translation>你加入、移除或封鎖的詞是由較新版的 WhisperNib 儲存的，這個版本無法讀取也無法修改。請更新程式後再使用。</translation>
     </message>
     <message>
         <source>Another WhisperNib is changing the dictionary. Nothing was saved; try again.</source>
@@ -6938,8 +6926,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>選擇檔案</translation>
     </message>
     <message>
-        <source>{title}, tab {number} of {count}</source>
-        <translation>{title}，第 {number} 個分頁，共 {count} 個</translation>
+        <source>{text}, tab {number} of {count}</source>
+        <translation>{text}，第 {number} 個分頁，共 {count} 個</translation>
     </message>
 </context>
 <context>

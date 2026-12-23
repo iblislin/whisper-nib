@@ -173,19 +173,20 @@ class ByHand(unittest.TestCase):
         alone = build([], (), [pd.Hand('Xyz', 'blocked', (), NOW)])['Xyz']
         self.assertEqual((alone.origins, alone.blocked), ((), True))
 
-    def test_a_removed_word_returns_only_by_later_texts(self):
+    def test_a_removed_line_of_rc_1_stays_excluded_whatever_comes_later(self):
         gone = pd.Hand('Redis', 'removed', (), NOW - 7 * DAY)
-        before = often('Redis') + [fixed('瑞迪斯', 'Redis', 9)]
-        self.assertEqual(build(before, (), [gone]), {})
-        entry = build(before + often('Redis', 6), (), [gone])['Redis']
-        self.assertEqual((entry.uses, entry.corrections), (3, 0))
+        entry = build(often('Redis') + often('Redis', 6), (), [gone])['Redis']
+        self.assertEqual((entry.blocked, entry.outlived, entry.uses), (True, False, 6))
+        alone = build([], (), [gone])['Redis']
+        self.assertEqual((alone.blocked, alone.origins), (True, ()))
 
-    def test_the_settings_keep_a_word_that_was_removed_here(self):
+    def test_a_removed_word_that_the_vocabulary_holds_again_is_included(self):
         gone = pd.Hand('Redis', 'removed', (), NOW)
-        self.assertEqual(build(often('Redis'), ['Redis'], [gone])['Redis'].uses, 0)
-        phrase = pd.Hand('pull request', 'removed', (), NOW - DAY)
-        texts = [said('開 pull request', 2), said('開 pull request')]
-        self.assertEqual(build(texts, ['pull request'], [phrase])['pull request'].uses, 1)
+        entry = build(often('Redis'), ['Redis'], [gone])['Redis']
+        self.assertEqual((entry.blocked, entry.outlived, entry.uses), (False, True, 3))
+        self.assertIn('settings', entry.origins)
+        blocked = build([], ['Redis'], [pd.Hand('Redis', 'blocked', (), NOW)])['Redis']
+        self.assertEqual((blocked.blocked, blocked.outlived), (True, False))
 
 
 class Rebuild(unittest.TestCase):
@@ -366,14 +367,33 @@ class FromTheFolders(unittest.TestCase):
         self.dictionary.add('Nginx')
         self.assertEqual(self.words(), {'Claude', 'Kafka', 'Nginx'})
 
-    def test_remove_block_and_restore(self):
+    def test_block_restore_and_add_again(self):
         self.rows(('a.wav', 'edit', '用cloud寫', '用Claude寫'))
-        self.dictionary.remove('Claude')
-        self.assertEqual(self.words(), set())
-        self.dictionary.restore('Claude')
-        self.assertEqual(self.words(), {'Claude'})
+
+        def blocked():
+            return [e.blocked for e in self.dictionary.entries()]
         self.dictionary.block('Claude')
-        self.assertEqual([e.blocked for e in self.dictionary.entries()], [True])
+        self.assertEqual(blocked(), [True])
+        self.dictionary.restore('Claude')
+        self.assertEqual(blocked(), [False])
+        self.dictionary.block('Claude')
+        self.dictionary.add('CLAUDE')       # the other way to include it again
+        self.assertEqual([(e.text, e.blocked) for e in self.dictionary.entries()],
+                         [('CLAUDE', False)])
+
+    def test_a_removed_line_is_not_written_again(self):
+        """0.4.0-rc.1's state: read as excluded, left alone by reading, and an undo writes what it
+        meant."""
+        self.dictionary.hands.change('Claude', 'removed', ('klod',), now=NOW)
+        self.assertEqual(self.dictionary.blocked(), {'claude'})
+        self.assertEqual([h.state for h in self.dictionary.hands.read()], ['removed'])
+        for told, state in ((False, 'blocked'), (True, 'added')):
+            with self.subTest(told=told):
+                self.dictionary.hands.change('Claude', 'removed', ('klod',), now=NOW)
+                self.vocabulary = ['Claude'] if told else []
+                self.dictionary.undo('Claude', self.dictionary.add('Claude'))
+                self.assertEqual(self.dictionary.hands.read(),
+                                 (pd.Hand('Claude', state, ('klod',), NOW),))
 
     def test_the_terms_for_a_reader(self):
         """The interface of whisperwriter.terms, as #264 reads it."""
@@ -401,7 +421,7 @@ class FromTheFolders(unittest.TestCase):
         self.rows(('a.wav', 'edit', '用cloud寫', '用Claude寫'))
         self.dictionary.hands.change('CLAUDE', 'added', ('klod',), now=NOW)
         before = self.dictionary.hands.read()
-        for change in (self.dictionary.remove, self.dictionary.block, self.dictionary.restore):
+        for change in (self.dictionary.add, self.dictionary.block, self.dictionary.restore):
             self.dictionary.undo('claude', change('claude'))
             self.assertEqual(self.dictionary.hands.read(), before)
         self.dictionary.undo('Kafka', self.dictionary.add('Kafka'))
@@ -413,11 +433,6 @@ class FromTheFolders(unittest.TestCase):
         self.dictionary.restore('nginx')
         self.assertEqual([(h.state, h.readings) for h in self.dictionary.hands.read()],
                          [('added', ('engine x',))])
-
-    def test_removing_a_word_no_text_holds_leaves_no_line(self):
-        self.dictionary.add('Nginx')
-        self.dictionary.remove('Nginx')
-        self.assertEqual(self.dictionary.hands.read(), ())
 
     def test_a_newer_file_is_said_and_the_other_sources_still_count(self):
         self.rows(('a.wav', 'edit', '用cloud寫', '用Claude寫'))

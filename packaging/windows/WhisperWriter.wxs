@@ -17,9 +17,17 @@
     either direction) replaces it, including at the same version (AllowSameVersionUpgrades).
     Never change the UpgradeCode, the Scope or the Language: Windows Installer finds the older
     product by those, never by its name.
-  - MajorUpgrade has no Schedule, so afterInstallValidate: the older product (WhisperWriter
-    zh-TW in Programs\WhisperWriter-zhTW, or an earlier WhisperNib) is removed entirely before
-    this one is installed. Its Start-menu shortcut, its folder and its HKCU key go with it.
+  - MajorUpgrade is scheduled afterInstallInitialize: the older product (WhisperWriter zh-TW in
+    Programs\WhisperWriter-zhTW, or an earlier WhisperNib) is removed entirely before this one is
+    installed. Its Start-menu shortcut, its folder and its HKCU key go with it. The removal is
+    INSIDE the transaction, so an update that fails later brings the older version back. With
+    WiX's default (afterInstallValidate, up to 0.4.0-rc.1) it is outside, and such an update left
+    no version at all (measured with a test product, docs/windows-msi.md). Everything the package
+    looks up about the older version (FindRelatedProducts, AppSearch, the conditions of the
+    components) is decided before either place.
+  - A file whose version is LOWER than the installed one's is lost in an update, with either
+    schedule (measured): the costing keeps the installed one, and the removal takes it away.
+    `ci.py previous-upgrade-test` compares the versions with the previous release's.
   - The rename shim (#44 Q3): when an older install is detected, a small WhisperWriter.exe that
     starts Programs\WhisperNib\WhisperNib.exe (packaging/windows/shim/LegacyPathShim.cs) is
     installed at the OLD path, so whatever still starts that path (the 0.2.0/0.2.1 updater's
@@ -85,6 +93,7 @@
     <SummaryInformation Description="WhisperNib dictation with whisper.cpp (Vulkan), $(var.Variant) package" />
 
     <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  Schedule="afterInstallInitialize"
                   DowngradeErrorMessage="A newer version of WhisperNib is already installed." />
 
     <!-- Detect-only: an installed product of the same UpgradeCode from before the rename. -->
@@ -121,13 +130,23 @@
          program is started again: a type 34 EXE action (Directory + ExeCommand), immediate, after
          InstallFinalize, asyncNoWait so msiexec finishes without waiting for it. Per-user package,
          no elevation: it runs as the user who ran msiexec. A failed install rolls back and never
-         reaches it. No default value on purpose: unset means no relaunch. -->
+         reaches it. No default value on purpose: unset means no relaunch.
+         #211, RelaunchAfterFailure: the same for an in-app update that failed. OnExit="error" is
+         Windows Installer's termination flag -3; the action runs when the rollback is complete
+         (measured), so what it starts is the OLDER version, whichever that is: one that does not
+         know the flag ignores it (all since 0.2.2). It does not run when no installation begins,
+         e.g. 1618, another one is running. -->
     <Property Id="WWRELAUNCH" Secure="yes" />
     <CustomAction Id="RelaunchApp" Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[INSTALLFOLDER]WhisperNib.exe&quot;"
                   Execute="immediate" Return="asyncNoWait" />
+    <CustomAction Id="RelaunchAfterFailure" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]WhisperNib.exe&quot; --update-failed"
+                  Execute="immediate" Return="asyncNoWait" />
     <InstallExecuteSequence>
       <Custom Action="RelaunchApp" After="InstallFinalize"
+              Condition="WWRELAUNCH = &quot;1&quot; AND NOT Installed AND NOT REMOVE" />
+      <Custom Action="RelaunchAfterFailure" OnExit="error"
               Condition="WWRELAUNCH = &quot;1&quot; AND NOT Installed AND NOT REMOVE" />
     </InstallExecuteSequence>
 

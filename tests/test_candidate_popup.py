@@ -927,7 +927,7 @@ class Room(unittest.TestCase):
 
         def area(point, _widget):
             return next(s for s in screens if s.contains(point))
-        target = popup._target
+        target = popup.target()
         with mock.patch.object(anchored_popup, 'available_area', area):
             return popup.open_list(QRect(target.mapFromGlobal(word.topLeft()), word.size()), rows,
                                    **more)
