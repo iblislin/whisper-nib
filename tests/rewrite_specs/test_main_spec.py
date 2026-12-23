@@ -2480,10 +2480,11 @@ class CorrectionHelpersSpec(Base):
     def test_paste_correction_delegates_with_the_popups_submission_and_the_trailing_space_setting(self):
         self.set('post_processing.add_trailing_space', False)
         popup = mock.Mock(submission='SUB')
-        host = self.host(input_simulator='SIM', correction_popup=popup)
+        sim = SimpleNamespace(exact_replace_on=lambda: False)       # its default
+        host = self.host(input_simulator=sim, correction_popup=popup)
         with mock.patch.object(main, 'paste_correction') as paste:
             host.paste_correction('fixed text', 'TARGET')
-        paste.assert_called_once_with('SIM', 'fixed text', 'TARGET', 'SUB', False,
+        paste.assert_called_once_with(sim, 'fixed text', 'TARGET', 'SUB', False,
                                       host.announce_paste, mock.ANY)
         # #84: a refused replace goes to error_log as a paste-stage event
         error = ValueError('why')
