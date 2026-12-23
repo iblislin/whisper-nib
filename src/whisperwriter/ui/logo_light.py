@@ -26,6 +26,8 @@ FOLLOWS_THE_WINDOW = False
 
 MOST = 60           # degrees from straight above
 LAMP_HEIGHT = 0.25  # over the screen's upper edge, in screen widths
+LEAST = STEP / 4    # degrees: a glide paints nothing for less. A repaint takes the page under the logo
+                    # with it, and at the pace of a hand every second one would change nothing visible
 
 # What can change the angle, or start or end a time in which nobody sees the logo.
 # ScreenChangeInternal is the event a window gets with QWindow.screenChanged.
@@ -50,7 +52,8 @@ class LogoLight(QObject):
         super().__init__(logo)
         self.angle = 0
         self._seen = False          # whether the logo was painted since it was last shown
-        self._moved_at = 0.0        # time.monotonic() of the last event
+        self._painted = 0.0         # the angle in the picture on the screen
+        self._moved_at = 0.0      # time.monotonic() of the last event
         self.reduced_motion = lambda: motion.motion_reduced()       # looked up each time: patchable
         self.glide = motion.Glide(tokens.LOGO_LIGHT_MS, tokens.EASE_IN_OUT, self)
         self.glide.moved.connect(self._repaint)
@@ -68,9 +71,12 @@ class LogoLight(QObject):
     def was_painted(self):
         """The user saw this angle: from now on the light turns to a new one instead of jumping."""
         self._seen = True
+        self._painted = self.shown()
 
     def _repaint(self):
-        self.parent().update()
+        """A tick of the glide. The last one always paints what is left."""
+        if not self.glide.is_running() or abs(self.shown() - self._painted) >= LEAST:
+            self.parent().update()
 
     def _watch(self):
         """Watch everything whose move moves the logo: the window, and the page that is scrolled in

@@ -375,6 +375,27 @@ class Gliding(WindowCase):
         self.assertLess(self.at(8), here, 'it bends round, it does not turn on the spot')
         self.assertEqual(self.at(self.MS), self.light.angle)
 
+    def test_a_move_that_keeps_the_target_does_not_start_it_again(self):
+        self.place(self.screen.left())
+        self.at(100)
+        shown = self.light.shown()
+        self.place(self.screen.left() + 1)
+        self.assertEqual((self.glide.animation.currentTime(), self.light.shown()), (100, shown))
+
+    def test_a_window_system_that_only_tells_the_state_of_the_window(self):
+        """Minimised without a hide and restored without a show; offscreen sends those, too."""
+        changed = QEvent(QEvent.WindowStateChange)
+        self.place(self.screen.left())
+        self.at(100)
+        self.window.isMinimized = lambda: True
+        self.light.eventFilter(self.window, changed)
+        self.assertFalse(self.glide.is_running())
+        self.place(self.screen.right())
+        self.window.isMinimized = lambda: False
+        self.light.eventFilter(self.window, changed)
+        self.assertGreater(self.light.angle, 20)
+        self.assertEqual(self.light.shown(), self.light.angle, 'in place at once')
+
     def test_it_never_swings_over_the_limit(self):
         self.light.angle = MOST
         self.glide.start(20)
@@ -382,6 +403,21 @@ class Gliding(WindowCase):
         self.light.angle = -MOST
         self.glide.start(-20)
         self.assertEqual(self.light.shown(), -MOST)
+
+    def test_a_tick_that_changes_nothing_visible_paints_nothing_but_the_last_one_does(self):
+        self.assertLessEqual(logo_light.LEAST, 1, 'not a step that the eye can see')
+        self.place(self.screen.left())
+        self.at(100)
+        self.logo.repaint()
+        asked, shown = self.paints(), self.light.shown()
+        for past in (logo_light.LEAST / 2, logo_light.LEAST):
+            with mock.patch.object(self.light, 'shown', return_value=shown - past):
+                self.glide.moved.emit()
+            self.assertEqual(len(asked), past >= logo_light.LEAST, past)
+        asked.clear()
+        self.light._painted = self.light.angle + 0.01
+        self.at(self.MS)
+        self.assertEqual(len(asked), 1, 'the last tick')
 
     def test_nothing_runs_and_nothing_is_painted_once_it_is_at_rest(self):
         with mock.patch.object(motion, 'ASK_AGAIN_S', 0.05):
@@ -512,9 +548,11 @@ class ReducedMotion(WindowCase):
     def test_a_glide_on_its_way_ends_at_once(self):
         self.place(self.screen.left())
         self.at(100)
+        asked = self.paints()
         with mock.patch.object(motion, 'motion_reduced', return_value=True):
             self.light.follow()
         self.assertEqual((self.light.shown(), self.glide.is_running()), (0, False))
+        self.assertEqual(asked, [0], 'one repaint')
 
 
 class TearingDown(WindowCase):
@@ -543,9 +581,11 @@ class TearingDown(WindowCase):
         light, move = self.light, QEvent(QEvent.Move)
         shiboken6.delete(self.logo)
         self.assertIs(light.eventFilter(self.window, move), False)      # the light went with the logo
-        orphan = QObject.__new__(logo_light.LogoLight)                  # its attributes are gone
-        QObject.__init__(orphan)
-        self.assertIs(orphan.eventFilter(self.window, move), False)
+
+    def test_an_event_after_the_collector_took_its_attributes_does_not_raise(self):
+        light = self.light
+        light.__dict__.clear()
+        self.assertIs(light.eventFilter(self.window, QEvent(QEvent.Move)), False)
 
 
 class InTheProgram(unittest.TestCase):

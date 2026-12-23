@@ -445,7 +445,12 @@ def _logo_image(physical, nib_angle=0.0, light=None):
         share = QColor(0, 0, 0, 255 // steps)       # not setOpacity: it rounds to 1/256
         for i in range(steps):
             way = depth * (LOGO_SOFT_START + LOGO_SOFT_LENGTH * (i + 0.5) / steps)
-            painter.drawImage(0, 0, tint(glyph_mask(way * down, way * right), share))
+            layer = glyph_mask(way * down, way * right)
+            fade = QPainter(layer)      # in place, a copy costs more; only the alpha counts below
+            fade.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+            fade.fillRect(layer.rect(), share)
+            fade.end()
+            painter.drawImage(0, 0, layer)
         painter.end()
         return out
 
