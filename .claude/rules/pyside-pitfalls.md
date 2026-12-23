@@ -86,8 +86,9 @@ The underlying facts:
    (`tests/test_transcript_box.py`, `tests/fixtures/label_box_delete_probe.py`).
    Scan: `tests/test_worker_scan.py` (#134).
 7. **Destruction order between siblings can be load-bearing.** Qt deletes children in creation
-   order: `TranscriptSource` creates its `QThreadPool` before its relay so the pool's destructor
-   waits for the clip jobs before the relay dies (#118). Comment such an order where it is
+   order. Until 2026-12-23 `TranscriptSource` depended on it: its `QThreadPool` had to be made before
+   the relay, or the relay died under a running job (#118). A relay without a parent (rule 3) removed
+   that dependency; prefer that to an order. Where an order is still needed, comment it where it is
    created and pin it with a test.
 8. **An override that Qt calls (size hints, `heightForWidth`, events) must not raise.** It is a
    segmentation fault, not a traceback: until the exception is back in Python, PySide 6.12.1 takes a
