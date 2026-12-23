@@ -22,6 +22,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 ### 開發者
 
 - README 的 logo 換成較大的圖，刻痕的邊緣變柔和；「狀態」頁的 logo 可以由固定在螢幕上方的燈照亮，陰影跟著視窗的位置轉（#273）。後者還沒有開啟，`tools/try_logo_light.py` 可以先試。
+- 訓練工具多了 `tools/gpu-train/rope_encoder.py`：Whisper 的 encoder 改用旋轉位置編碼（RoPE），同一份權重可以看完整段，也可以一塊一塊往前算、長度不限（#195）。目前只有程式、測試與計畫（`docs/research/rope-encoder.md`），還沒有新模型。
 
 ## 0.4.0-rc.1
 
