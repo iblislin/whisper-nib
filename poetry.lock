@@ -235,6 +235,19 @@ files = [
 ]
 
 [[package]]
+name = "comtypes"
+version = "1.5.0"
+description = "Pure Python COM package"
+optional = false
+python-versions = ">=3.9"
+groups = ["windows"]
+markers = "sys_platform == \"win32\""
+files = [
+    {file = "comtypes-1.5.0-py3-none-any.whl", hash = "sha256:c648ed3b243b1eb3b7cb893a873d1b35104ca1c8922061f4b1efafeb255bacb5"},
+    {file = "comtypes-1.5.0.tar.gz", hash = "sha256:831ddb867bc17bc89cac525b4f32132ebd4bef1ffe6432406ec9f5d858c1a122"},
+]
+
+[[package]]
 name = "cryptography"
 version = "51.0.1"
 description = "cryptography is a package which provides cryptographic recipes and primitives to Python developers."
@@ -435,14 +448,14 @@ files = [
 
 [[package]]
 name = "fomantic-qt"
-version = "0.16.0"
+version = "0.17.0"
 description = "An unofficial one-to-one port of Fomantic-UI 2.9.4 to Qt Widgets for PySide6"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "fomantic_qt-0.16.0-py3-none-any.whl", hash = "sha256:78648fbedef4e42f74336883ac89741e89c7ed1d45aa3ed2bf27f8d84e6ec5a3"},
-    {file = "fomantic_qt-0.16.0.tar.gz", hash = "sha256:812d1b8eaa1ef653f4c52745509d97ceb81744d27b74fcbc711b2bea95d045f3"},
+    {file = "fomantic_qt-0.17.0-py3-none-any.whl", hash = "sha256:ab3a57f651d6e015495d212134b5a034e69b6a7f39017ffbb245103bf4d7e6e0"},
+    {file = "fomantic_qt-0.17.0.tar.gz", hash = "sha256:ae559345a14b5dd04a3d1a71bcb37099061e4d3198c9acdd983ec940406ac2d9"},
 ]
 
 [package.dependencies]
@@ -2436,4 +2449,4 @@ dev = ["psutil", "unittest2"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.14,<3.15"
-content-hash = "c1a34f6705c20d239f3d54f2316664f33795559c4ae4951f367f1de6cb132ae3"
+content-hash = "a96e8c028f96785d89e789479600ec543fb91a9859e24d2474d95ffea0bef09a"

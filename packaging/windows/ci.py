@@ -1384,6 +1384,19 @@ def check_keyring(rep):
     ok(f"keyring: {rep['keyring_backend']}, round trip {rep.get('keyring_roundtrip')}")
 
 
+def check_accessibility(rep):
+    """#85: UI Automation starts in the frozen app (comtypes and the modules that use it are in the
+    bundle), and nothing was generated for it in the install folder."""
+    found = rep.get('accessibility') or {}
+    if found.get('starts') is not True:
+        fail(f"the accessibility backend does not start in the frozen app: {found!r} "
+             '(comtypes or whisperwriter.accessibility.* missing from whisperwriter.spec?)')
+    if found.get('generated') != []:
+        fail(f"comtypes generated modules at run time: {found.get('generated')!r}; "
+             'comtypes.client must stay out (src/whisperwriter/accessibility/uia_com.py)')
+    ok('accessibility: the backend starts, nothing generated')
+
+
 def check_library_not_held(rep):
     """#130: the running program must not keep _internal\\base_library.zip open. Windows Installer
     can then replace that file only at a restart, and the queued replace outlives later updates:
@@ -1421,6 +1434,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     check_fomantic(rep)
     check_skill(rep)
     check_keyring(rep)
+    check_accessibility(rep)
     check_library_not_held(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
@@ -1494,6 +1508,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
     check_fomantic(rep)
     check_skill(rep)
     check_keyring(rep)
+    check_accessibility(rep)
     check_library_not_held(rep)
     if rep.get('no_model') is not True:
         fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "

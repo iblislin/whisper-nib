@@ -22,7 +22,7 @@ import tempfile
 import threading
 import time
 import unittest
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,6 +45,7 @@ from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from wait_support import assert_within, sleep_pump, wait_out_timers  # noqa: E402
 from fake_windows_clipboard import RecordingClipboard  # noqa: E402
+from fake_loan import FakeLoan, no_threads  # noqa: E402
 from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 import test_correction_popup  # noqa: E402
 
@@ -369,12 +370,13 @@ class PasteCase(unittest.TestCase):
             prepare_keys = staticmethod(mock.Mock(side_effect=Unsupported))     # as on KDE
             read_selections = staticmethod(
                 lambda which: dict.fromkeys(which, data_control.text_content('OLD')))
-            set_text = staticmethod(lambda text: self.events.append(('copy', text)))
-            restore = staticmethod(lambda saved: self.events.append(
-                ('copy', saved['clipboard']['UTF8_STRING'].decode())))
+            lend = staticmethod(lambda text, kept: self.events.append(('copy', text)) or FakeLoan())
+            restore = staticmethod(lambda saved, loan: self.events.append(
+                ('copy', saved['clipboard']['UTF8_STRING'].decode())) or ['clipboard'])
 
         for target, name, value in (
                 (sim_mod, 'Compositor', Desk),
+                (sim_mod, 'threading', no_threads),
                 (session_lock, 'is_locked', answer('locked')),
                 (sim_mod, 'own_window_has_focus', answer('own')),
                 (sim_mod.wayland_session, 'is_wayland', lambda: self.wayland),
@@ -688,6 +690,7 @@ class TheUserIsTold(PasteCase):
                     host = SimpleNamespace(
                         input_simulator=self.sim, announce_paste=mock.Mock(),
                         correction_popup=SimpleNamespace(submission=cp.Submission(verified, 0, '舊')))
+                    host._paste_correction = MethodType(main.WhisperWriterApp._paste_correction, host)
                     main.WhisperWriterApp.paste_correction(host, '新', '111')
                     self.assertEqual(self.entry(), ('paste', code, 'paste'))
                     self.assertEqual((self.runs(), self.copies()), ([], ['新']))

@@ -55,10 +55,11 @@ small window/clipboard helpers that other modules use directly.
 
 Two record types (named tuples):
 
-- `PasteResult(pasted, replaced, note)` — what an insertion did. `pasted`: bool, whether the
+- `PasteResult(pasted, replaced, note, exact=None)` — what an insertion did (`exact`: §7.5). `pasted`: bool, whether the
   insertion keystroke(s) went out. `replaced`: int, how many characters were BackSpaced away (0 for
   a plain insert). `note`: `None` or a short English reason why a requested replace was downgraded.
-- `ReplaceRequest(chars, guard)` — a request to BackSpace `chars` characters before pasting.
+- `ReplaceRequest(chars, guard, old=None)` — a request to BackSpace `chars` characters before pasting.
+  `old`: the text itself, when it may be replaced where it is (§7.5).
   `guard` is a zero-argument callable returning `None` (go ahead) or a reason string (refuse); it is
   evaluated atomically when the BackSpace burst is about to start (see §7.4).
 
@@ -384,11 +385,13 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
 - One log line a paste says who read the text and after how many ms, and when the old content went back
   or why not. No text is ever in it.
 - A text of more than 200,000 bytes goes in pieces (INCR); there is no limit to its length.
-- An old content that is plain text goes on to `pyperclip` as soon as it is back: its tool (xclip, xsel)
+- An old content that is plain text goes on to xclip, else xsel, as soon as it is back: the tool
   outlives this program, so a crash costs nothing. The next paste waits until the tool has the clipboard. We
   stay the owner of several types at once, which no tool holds, of a dictation that has to stay, and of a
   text that no tool takes.
-- `cleanup()` hands the text we still hold to `pyperclip`: the old content when the target has read the
+  The tool runs in the foreground, as a process of its own: one that has not taken the clipboard within 2 s,
+  or that somebody else was faster than, is ended. It would take it later, from the next dictation.
+- `cleanup()` hands the text we still hold to such a tool: the old content when the target has read the
   text, else the text. Several types at once end with the program.
 
 ## 6a. The clipboard method in a Wayland session (0.3.4, #49)
@@ -400,11 +403,27 @@ The steps of §6, with these answers:
   stands for "some Wayland window"). A window that is in front already is not activated.
 - The paste key is always Shift+Insert, the text on the clipboard and on the primary selection.
 - Both selections are read, set and put back through the compositor's data-control protocol; where that
-  is missing or failed twice, with `xclip` or `xsel` through XWayland, else `pyperclip`. The 0.15 s
-  pause only then. What our own Qt holds is taken from Qt on the GUI thread.
+  is missing or failed twice, through XWayland (§6b's owner, one for each selection), and where that
+  cannot be had either, with `xclip` or `xsel`, else `pyperclip`. The 0.15 s pause only without
+  data-control. What our own Qt holds is taken from Qt on the GUI thread.
 - A selection somebody else has set since our paste is not overwritten by the old one.
-- The old content still goes back `CLIPBOARD_RESTORE_DELAY` after the key, read or not (#263 did not change
-  it): data-control tells us that a text is asked for, never by whom, and a clipboard manager asks as well.
+- **The text is lent (#267).** Before, the old content went back 0.4 s after the key, read or not. Now, on a
+  thread `clipboard-later`: wait up to `X11_READ_TIMEOUT_S` after the key until somebody has asked for the
+  text, then until nobody has asked for 0.4 s (at most 1.5 s), then put the old content back. Pinned by
+  `tests/test_wayland_client.py` (`TheLoan`), `tests/test_x11_loan.py` (`ThroughXWayland`) and
+  `tests/test_paste_routes.py`; measured with `tools/wayland-probe/slow_paste.py`.
+  - Nobody can tell WHO asks: data-control does not say it, and through XWayland a Wayland program asks as
+    the compositor. So whoever asks after the key has pasted, and when nobody does, the old content goes
+    back all the same and nothing is reported.
+  - A clipboard manager asks for every new text. With data-control, as many requests as came within 0.4 s
+    after an old text went back, twice in a row, are taken for its own and do not count. So the first two
+    pastes after the start are as before #267 when a manager runs.
+  - The next paste (not on the GUI thread) waits while nobody has read the last text, at most until its time
+    is over, and then keeps what that paste kept: a dictation is never the user's content, as in §6b. An empty selection is
+    empty again. `LOST` is told once.
+  - One log line a paste, without any text: when it was read, and what is on the clipboard now.
+  - Not covered: a browser that looks at the text when the key comes and pastes later (§6b, `BROWSERS`)
+    cannot be known here.
 - No BackSpace is ever sent. Directly before the key `blocked_reason()` is asked again.
 - The key goes out through the compositor's virtual keyboard, made ready before the clipboard is read;
   where that protocol is missing, through `xdotool`; where it is offered but failed twice, through
@@ -503,6 +522,32 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   fails the paste, a restore with no answer leaves the pasted text. A caller on the GUI thread goes on
   answering sent messages while it waits: the clipboard may belong to our own Qt.
   Pinned by `tests/test_windows_clipboard_bounded.py` and `tests/test_win_clipboard.py`.
+
+### 7.5 The exact replacement (#85, Windows, `post_processing.exact_replace`, off by default)
+
+Only with the setting on and `input_method: clipboard`; otherwise `accessibility/` is never imported, and
+switching the setting off ends its thread. The setting is read for each paste.
+
+- After every paste that went out, `Replacer.pasted(text, window)`; it returns at once.
+- `paste_correction` sets `ReplaceRequest.old` when `LastPaste.exact_blocker` allows it: the newest entry,
+  the text of the last paste, the same window, no session paste, and a working key monitor. The paste
+  need not be armed. With the setting on it runs on the typing worker, never on the GUI thread.
+- After the target took focus, `Replacer.select(old, window)`. Its answer decides (`rules.ACTIONS`):
+  - `selected`: the text without its outer spaces goes on the clipboard (lent, as in §7), then Ctrl+V.
+    Right before V, with Ctrl down: the target is in front, `LastPaste.moves` has not changed since
+    before the selection, and the text is still selected. Otherwise no V, `cancel()`, a plain paste.
+    Then `arrived()`: seen, the old clipboard goes back and the result is `exact='done'`; the paste is
+    remembered but not armed, because the caret need not be behind it. When the caret's old place could
+    not be measured, or the program did not move it back, the result is `exact='caret-behind'`: replaced
+    all the same, and the notice says that the cursor is behind the corrected text. A caret that stood
+    inside the old text belongs there, so that is `'done'`. Not seen: `exact='unknown'`,
+    nothing more is sent (no Ctrl+Z), the text stays on the clipboard, the user is told.
+  - `backspace` (nothing is known): §7.4 with all its guards.
+  - `plain` (the text changed, or is there twice): a plain paste, never a BackSpace, also when armed.
+  - `notify` (the state is unknown): no key; `exact='unknown'` as above.
+- A text of several lines is not tried. Reasons are fixed words; no text of the field is logged or shown.
+
+Pinned by `tests/test_exact_replace.py` and `tests/test_accessibility.py`.
 
 ## 8. Timing summary
 

@@ -25,6 +25,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+import x11_user  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
 from whisperwriter import input_simulation as sim_mod  # noqa: E402
 from whisperwriter import x11_clipboard, x11_loan  # noqa: E402
@@ -200,20 +201,27 @@ class Case(unittest.TestCase):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+        self.addCleanup(self.end_the_tools)
         self.addCleanup(self.join)
         self.copy(OLD)
         self.typist = InputSimulator()
+
+    @staticmethod
+    def end_the_tools():
+        """One that is late would copy into the next test."""
+        while sim_mod._tools:
+            tool = sim_mod._tools.pop()
+            tool.kill()
+            tool.wait()
 
     def join(self):
         for thread in threading.enumerate():
             if thread.name == 'clipboard-later':
                 thread.join(LONG_S)
 
-    @staticmethod
-    def copy(text, *arguments):
+    def copy(self, text, *arguments):
         """The user copies something in another program."""
-        subprocess.run(['xclip', '-selection', 'clipboard', '-i', *arguments], stdout=subprocess.DEVNULL,
-                       input=text if isinstance(text, bytes) else text.encode(), check=True)
+        x11_user.copy(self, text, *arguments)
 
     def empty(self):
         """Nobody owns the clipboard any more."""
@@ -412,8 +420,6 @@ class MeanwhileSomethingElse(Case):
         clipboard = sim_mod._x11_clipboard
         loan = clipboard.lend(NEW, OLD)
         self.copy('newer')
-        # (xclip comes back before it has the clipboard)
-        self.within(lambda: self.on_the_clipboard() == 'newer', 'xclip to have it')
         with mock.patch.object(x11_loan.Clipboard, 'holds', lambda *_: True):
             self.assertFalse(loan.give_back())
         self.assertEqual(self.on_the_clipboard(), 'newer')
@@ -531,10 +537,10 @@ class TheOldContent(Case):
     def test_what_a_tool_cannot_hold_stays_with_us(self):
         saved = {'UTF8_STRING': ('UTF8_STRING', 8, b'x'), 'text/html': ('text/html', 8, b'<b>x</b>')}
         with mock.patch.object(sim_mod, 'read_clipboard_for_restore', lambda: saved), \
-                mock.patch.object(sim_mod.pyperclip, 'copy') as copy:
+                mock.patch.object(sim_mod, '_start_a_tool') as start:
             self.paste(Program(self, '0'))
             self.join()
-        copy.assert_not_called()
+        start.assert_not_called()
         self.assertEqual(sim_mod._x11_clipboard.loan().content, saved)
 
     def test_the_next_paste_waits_until_the_tool_has_it(self):
@@ -548,13 +554,94 @@ class TheOldContent(Case):
             self.addCleanup(thread.join)
             time.sleep(0.2)                         # time in which the other thread could go on
             order.append('tool')
-            self.copy(text)
-        clipboard.hand_over(loan, slow_tool)
+            return sim_mod._start_a_tool(text)
+        self.assertTrue(clipboard.hand_over(loan, slow_tool))
         self.within(lambda: len(order) == 2, 'both')
         self.assertEqual((order, self.on_the_clipboard()), (['tool', 'lent'], NEXT))
 
+    def late_tool(self, seconds):
+        """_start_a_tool() on a computer that is so busy."""
+        def start(text):
+            tool = subprocess.Popen(['sh', '-c', f'sleep {seconds}; exec xclip -selection clipboard -i -quiet'],
+                                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    start_new_session=True)
+            with tool.stdin as pipe:
+                pipe.write(text.encode())
+            self.addCleanup(tool.wait)
+            self.addCleanup(tool.kill)
+            self.tools.append(tool)
+            return tool
+        self.tools = []
+        return start
+
+    def test_a_tool_that_is_late_does_not_take_the_next_text_away(self):
+        clipboard = sim_mod._x11_clipboard
+        loan = clipboard.lend(NEW, OLD)
+        loan.give_back()
+        with mock.patch.object(x11_loan, 'ANSWER_S', 0.3):
+            self.assertFalse(clipboard.hand_over(loan, self.late_tool(0.6)))
+        self.assertEqual(self.on_the_clipboard(), OLD, 'we go on')
+        self.assertIsNotNone(self.tools[0].poll(), 'it is ended before anybody goes on')
+        clipboard.lend(NEXT, OLD)
+        # the control: one that nobody ends comes after its time
+        loose = self.late_tool(0.6)('late')
+        self.within(lambda: x11_user.owner_of() == loose.pid, 'a tool nobody ends to take the clipboard')
+
+    def test_a_tool_that_somebody_was_faster_than_is_ended(self):
+        clipboard = sim_mod._x11_clipboard
+        loan = clipboard.lend(NEW, OLD)
+        loan.give_back()
+        start = self.late_tool(5)
+
+        def and_the_user_copies(text):
+            tool = start(text)
+            self.copy('newer')
+            return tool
+        self.assertFalse(clipboard.hand_over(loan, and_the_user_copies))
+        self.assertIsNotNone(self.tools[0].poll())
+        self.assertEqual(self.on_the_clipboard(), 'newer')
+
+    def test_a_tool_that_gets_it_at_the_very_end(self):
+        clipboard = sim_mod._x11_clipboard
+        loan = clipboard.lend(NEW, OLD)
+        loan.give_back()
+
+        def start(text):
+            tool = sim_mod._start_a_tool(text)
+            self.within(lambda: x11_user.owner_of() == tool.pid, 'the tool to have it')
+            return tool
+        with mock.patch.object(clipboard, '_ask', self.first_answer(clipboard, os.getpid())):
+            self.assertFalse(clipboard.hand_over(loan, start))
+        self.assertEqual(self.on_the_clipboard(), OLD, 'not empty')
+        self.assertIsNotNone(clipboard.loan(), 'we have it again')
+
+    @staticmethod
+    def first_answer(clipboard, owner):
+        """The first look still finds `owner`, and then the tool is ended."""
+        real, asked = clipboard._ask, []
+
+        def ask(work, *arguments):
+            if not asked:
+                asked.append(1)
+                sim_mod._tools[-1].kill()
+                sim_mod._tools[-1].wait()
+                return owner
+            return real(work, *arguments)
+        return ask
+
+    def test_a_tool_that_fails_or_is_not_there(self):
+        clipboard = sim_mod._x11_clipboard
+        for start in (lambda text: None,
+                      lambda text: subprocess.Popen(['false'], stdout=subprocess.DEVNULL)):
+            loan = clipboard.lend(NEW, OLD)
+            loan.give_back()
+            self.assertFalse(clipboard.hand_over(loan, start))
+            self.assertEqual((clipboard.loan(), self.on_the_clipboard()), (loan, OLD))
+        with mock.patch.object(sim_mod.shutil, 'which', lambda name: None):
+            self.assertIsNone(sim_mod._start_a_tool('x'))
+
     def test_when_the_program_ends_a_tool_that_stays_gets_it(self):
-        with mock.patch.object(sim_mod.pyperclip, 'copy', side_effect=sim_mod.pyperclip.PyperclipException):
+        with mock.patch.object(sim_mod, '_start_a_tool', lambda text: None):
             self.paste(Program(self, '0'))
             self.join()
         self.assertEqual(sim_mod._x11_clipboard.text_to_leave(), OLD)
@@ -587,7 +674,7 @@ class AnEcho(Case):
         # it asked for our text in time, and offers it late
         read, looked = x11_clipboard.read_text, []
         with mock.patch.object(x11_loan, 'GUARD_S', LONG_S), \
-                mock.patch.object(x11_clipboard, 'read_text', lambda s: (read(s), looked.append(1))[0]):
+                mock.patch.object(x11_clipboard, 'read_text', lambda *a: (read(*a), looked.append(1))[0]):
             self.paste(Program(self, '0'))
             self.within(lambda: looked, 'a tool to have the old text, and to have been looked at')
             self.copy(NEW)                  # xclip as that client
@@ -598,7 +685,7 @@ class AnEcho(Case):
     def test_a_new_owner_is_looked_at_once(self):
         read, looked, clipboard = x11_clipboard.read_text, [], sim_mod._x11_clipboard
         with mock.patch.object(x11_loan, 'GUARD_S', 1.0), \
-                mock.patch.object(x11_clipboard, 'read_text', lambda s: looked.append(1) or read(s)):
+                mock.patch.object(x11_clipboard, 'read_text', lambda *a: looked.append(1) or read(*a)):
             self.paste(Program(self, '0'))
             self.within(lambda: clipboard.last().back and not clipboard.loan(), 'a tool to have the old text')
             self.copy('newer')
@@ -632,6 +719,99 @@ class AnEcho(Case):
         self.assertIsNone(sim_mod._x11_clipboard.echo(loan))
         loan._target = x11_loan.Target(loan._api, None)
         self.assertIsNotNone(sim_mod._x11_clipboard.echo(loan), 'control: another target')
+
+
+class ThroughXWayland(Case):
+    """#267: a Wayland session without data-control (GNOME). Nobody can tell who reads, so anybody who does
+    after the key has pasted; the X server here has no compositor behind it."""
+
+    def setUp(self):
+        super().setUp()
+        x11_user.copy(self, OLD, selection='PRIMARY')
+
+        class NoCompositor:
+            def __init__(self):
+                self.open = lambda: None
+
+            def __getattr__(self, name):
+                raise OSError('no data-control')
+        for target, name, value in (
+                (sim_mod.wayland_session, 'is_wayland', lambda: True),
+                (sim_mod.wayland_session, 'is_gnome', lambda: False),
+                (sim_mod, 'Compositor', NoCompositor),
+                (sim_mod.remote_keys, 'shared', lambda: mock.Mock(state=None)),
+                (sim_mod, 'WAYLAND_PASTE_KEY', 'ctrl+v'),
+                (sim_mod, '_xwayland_clipboards', {
+                    'clipboard': x11_loan.Clipboard(anybody=True),
+                    'primary': x11_loan.Clipboard(selection='PRIMARY', anybody=True)})):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.typist = InputSimulator()
+
+    def on_primary(self):
+        return subprocess.run(['xclip', '-selection', 'primary', '-o'], capture_output=True,
+                              timeout=LONG_S).stdout.decode()
+
+    def test_a_slow_program(self):
+        for delay in ('0.1', '0.6', '2'):
+            with self.subTest(delay=delay):
+                self.lines.clear()
+                program = Program(self, delay)
+                self.paste(program)
+                self.within(lambda: program.pasted, 'the paste')
+                self.join()
+                self.assertEqual((program.pasted, self.on_the_clipboard(), self.on_primary()), ([NEW], OLD, OLD))
+                self.assertRegex(self.verdicts()[0], r'read \d+ ms after the key; the old content is back')
+
+    def test_both_old_texts_go_back_to_tools_that_stay(self):
+        self.paste(Program(self, '0'))
+        self.join()
+        self.assertEqual([x11_user.owner_of(name) for name in ('CLIPBOARD', 'PRIMARY')],
+                         [tool.pid for tool in sim_mod._tools])
+
+    def test_nobody_reads_and_nothing_is_reported(self):
+        with mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', 0.8):
+            self.paste(Program(self, 'never'))
+            self.join()
+        self.assertEqual((self.on_the_clipboard(), self.reported), (OLD, []))
+        self.assertIn('nobody read it; the old content is back', self.verdicts()[0])
+
+    def test_one_that_reads_every_new_text_is_no_paste_before_the_key(self):
+        # Mutter keeps a copy of each
+        watcher, program = Program(self, '--watch'), Program(self, '1')
+        self.paste(program)
+        self.within(lambda: program.pasted, 'the paste')
+        self.join()
+        self.assertEqual((program.pasted, watcher.pasted[0], self.on_the_clipboard()), ([NEW], NEW, OLD))
+
+    def test_a_picture_and_three_dictations(self):
+        picture = b'\x89PNG\r\n\xff' * 50_000
+        self.copy(picture, '-t', 'image/png')
+        program = Program(self, '0', '0', '0.6')
+        for text in ('A', 'B', 'C'):
+            self.paste(program, text)
+        self.within(lambda: len(program.pasted) == 3, 'three pastes')
+        self.join()
+        self.assertEqual(program.pasted, ['A', 'B', 'C'])
+        found = subprocess.run(['xclip', '-selection', 'clipboard', '-o', '-t', 'image/png'],
+                               capture_output=True, timeout=LONG_S).stdout
+        self.assertTrue(found == picture)
+
+    def test_the_next_dictation_during_the_wait(self):
+        program = Program(self, '1.5', '0')
+        self.paste(program)
+        self.paste(program, NEXT)
+        self.within(lambda: len(program.pasted) == 2, 'both pastes')
+        self.join()
+        self.assertEqual((program.pasted, self.on_the_clipboard()), ([NEW, NEXT], OLD))
+
+    def test_what_the_user_copies_meanwhile_stays(self):
+        self.paste(Program(self, 'never'))
+        self.copy('newer')
+        self.join()
+        self.assertEqual(self.on_the_clipboard(), 'newer')
+        self.assertIn('something newer', self.verdicts()[0])
 
 
 class WithoutOwnership(Case):

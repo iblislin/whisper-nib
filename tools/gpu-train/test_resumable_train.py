@@ -481,10 +481,21 @@ class CTCTests(Base):
         with self.assertRaises(Crash):
             run_leg(self.base, self.ck("r"), max_steps=CTC_STEPS, checkpoint_every=7, crash_after=17,
                     ctc_weight=CTC_WEIGHT)
-        with mock.patch.object(torch.nn.Linear, "load_state_dict", lambda self, sd, **k: None):
+        # Only the CTC head keeps its fresh weights: transformers loads the base model through
+        # Linear.load_state_dict too, and a stub for every Linear leaves that model without weights.
+        real, skipped = torch.nn.Linear.load_state_dict, []
+
+        def not_the_head(module, state, *args, **kwargs):
+            if module.out_features == CTC_CLASSES:
+                skipped.append(module)
+                return None
+            return real(module, state, *args, **kwargs)
+        with mock.patch.object(torch.nn.Linear, "load_state_dict", not_the_head):
             leg2 = run_leg(self.base, self.ck("r"), max_steps=CTC_STEPS, checkpoint_every=7,
                            ctc_weight=CTC_WEIGHT, build_seed=555)
-        with self.assertRaises(AssertionError):
+        self.assertEqual(len(skipped), 1)
+        self.assertEqual(leg2["start"][0], 14)
+        with self.assertRaisesRegex(AssertionError, "straight loss/lr"):
             assert_equivalent(straight, leg2["losses"], leg2)
 
 

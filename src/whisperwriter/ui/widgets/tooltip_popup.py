@@ -43,7 +43,7 @@ import shiboken6
 from fomantic_qt import popup as fomantic_popup
 from PySide6.QtCore import QEvent, QObject, QRect, QTimer
 from PySide6.QtGui import Qt     # the QtGui flavour of Qt carries Qt.mightBeRichText
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QToolTip, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QHeaderView, QToolTip, QWidget
 
 from .anchored_popup import AnchoredPopup
 from .colour import popup_text
@@ -156,6 +156,17 @@ class TooltipPopups(QObject):
     def _tip_of(obj, event):
         """(text, anchor rectangle in obj's coordinates or None) a ToolTip over `obj` asks for."""
         view = obj.parent()
+        if isinstance(view, QHeaderView) and view.viewport() is obj:
+            # a column's title (#224): `headerItem().setToolTip(column, text)` and the like
+            section = view.logicalIndexAt(event.pos())
+            text = view.model().headerData(section, view.orientation(), Qt.ToolTipRole) \
+                if section >= 0 and view.model() is not None else None
+            if not text:
+                return view.toolTip(), None
+            at, size = view.sectionViewportPosition(section), view.sectionSize(section)
+            if view.orientation() == Qt.Horizontal:
+                return str(text), QRect(at, 0, size, obj.height())
+            return str(text), QRect(0, at, obj.width(), size)
         if isinstance(view, QAbstractItemView) and view.viewport() is obj:
             index = view.indexAt(event.pos())
             if index.isValid():

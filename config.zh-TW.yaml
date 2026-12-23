@@ -135,6 +135,9 @@ recording_options:
 
 post_processing:
   writing_key_press_delay: 0.005
+  # Windows, input_method clipboard: Shift+Enter finds the pasted text in Notepad, WordPad, Word, Chrome
+  # and Edge and replaces exactly that. It asks the program for the field's text, in memory only.
+  exact_replace: false
   # Windows, input_method clipboard: how long each key of the simulated Ctrl+V is held, in ms.
   # Raise it when a program (a game) misses the paste; 0 sends the keys instantly.
   paste_key_hold_ms: 50

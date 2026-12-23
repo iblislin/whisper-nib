@@ -142,6 +142,9 @@ def ui(**meta):
                      then names no end, the server's engine decides
       openai_unsupported  True: api.openai.com does not receive this text (the counter says so
                      in API mode to that address)
+      edited_in      'words' | 'rules': a list that a tab of the 「詞庫」 page edits, each change stored
+                     at once (#224). The form has no widget for it, only its title and a button that
+                     opens that tab; it is loaded, saved, exported and imported like any other
       in_window      False: kept only so older files load; the settings window omits it
       hidden         True: a real setting the settings window does not show (0.2.1 #59: the
                      user almost never changes it and seeing it confuses more than it helps,
@@ -1072,7 +1075,7 @@ class Common(Section):
         [], title='Hotwords',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, list='ordered',
                              token_budget={'ctranslate2': 'start', 'whispercpp': 'end'},
-                             openai_unsupported=True),
+                             openai_unsupported=True, edited_in='words'),
         description=(
             'Words the model tends to mis-hear, given to it again for every 30-second window. '
             'Unlike the initial prompt, this list is never pushed out by text already '
@@ -1507,6 +1510,19 @@ class PostProcessing(Section):
         description=(
             'Pause between two simulated key presses while the text is typed. Raise it if '
             'an application drops or reorders characters.'))
+    # #85. A file without it gets the default (no schema step: the default is valid).
+    exact_replace: bool = Field(
+        False, title='Find the pasted text and replace it',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, platforms=['win32'],
+                             tab='correction_popup', display_after='correction_popup.hotkey',
+                             applies_when=[CLIPBOARD_INPUT_METHOD]),
+        description=(
+            'Shift+Enter in the correction window finds the text that was pasted and replaces exactly '
+            'that, also after you typed on or moved the cursor. Without this it presses Backspace once '
+            'per character, and only while the cursor has not moved.\n\n'
+            'It works in Notepad, WordPad, Word, Chrome and Edge. In other programs nothing changes.\n\n'
+            'To find the text, WhisperNib asks the program for the content of the text field, in memory '
+            'only: nothing is saved or sent, and password fields are not read.'))
     # #184. A file without it gets the default (no schema step: the default is valid).
     paste_key_hold_ms: int = Field(
         50, ge=0, le=200, title='Paste key hold time',
@@ -1590,7 +1606,7 @@ class PostProcessing(Section):
         description='Write the whole text in lower case.')
     replacements: StringList = Field(
         [], title='Replacements', json_schema_extra=ui(apply='live', portability=PORTABLE,
-            list='replacements', section=TEXT_ADJUSTMENTS),
+            list='replacements', section=TEXT_ADJUSTMENTS, edited_in='rules'),
         description=(
             'Fixed corrections for words the model gets wrong the same way every time: each '
             "rule replaces the wrong form (left) with the right one. Add only forms you have "

@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QStyle, QStyleOptionSlider
 
 from whisperwriter.ui import motion, tokens
 from .colour import css_color, qcolor
+from .live_animation import live_animation, while_alive
 
 
 # Every installed fade, keyed by id(fade), until its scroll bar is destroyed. A Python attribute
@@ -69,11 +70,11 @@ class ScrollbarFade(QObject):
         self.bar = bar
         self._hovered = False
         self._active = True
-        self.animation = QVariantAnimation(self)
+        self.animation = live_animation(self)
         self.animation.setDuration(duration_ms)
         self.animation.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE))      # CSS `ease`
-        self.animation.valueChanged.connect(self._apply)
-        self.animation.finished.connect(self._finished)
+        self.animation.valueChanged.connect(while_alive(self, self._apply))
+        self.animation.finished.connect(while_alive(self, self._finished))
         self._current = qcolor(tokens.SCROLLBAR_THUMB)
         bar.installEventFilter(self)
 

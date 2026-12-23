@@ -512,6 +512,7 @@ class Shooter:
         place on the (virtual) screen."""
         from PySide6.QtCore import QAbstractAnimation, QPoint, QRect
         from PySide6.QtGui import QColor, QImage, QPainter
+        from PySide6.QtWidgets import QApplication
         from unittest import mock
         from whisperwriter.ui import rec_indicator
         from whisperwriter.ui.rec_indicator import RecIndicator, WAVE_PEAKS
@@ -530,8 +531,10 @@ class Shooter:
             badge.set_recognising(True)
             box = badge.transcript_box()
             self.pump(10)
-            for top in (badge, box):        # an endless animation at its first frame, as the
-                for animation in top.findChildren(QAbstractAnimation):   # window shots do
+            # An endless animation at its first frame, as the window shots do. Below the application
+            # too: some animations are no children of their widget (window_screenshots.all_animations).
+            for top in (badge, box, QApplication.instance()):
+                for animation in top.findChildren(QAbstractAnimation):
                     if animation.state() != QAbstractAnimation.State.Stopped \
                             and animation.totalDuration() < 0:
                         animation.setCurrentTime(0)

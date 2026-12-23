@@ -34,7 +34,7 @@ import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
 from whisperwriter import session_lock, simulate, win_clipboard, x11_clipboard, x11_loan
-from whisperwriter.clipboard_types import LOST
+from whisperwriter.clipboard_types import LOST, TEXT
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
 from whisperwriter.wayland import data_control, remote_keys, session as wayland_session
@@ -111,10 +111,18 @@ class PasteResult(NamedTuple):
     pasted   -- whether the insertion keystrokes were sent
     replaced -- number of characters removed by BackSpace before the paste (0 for an insert)
     note     -- None, or a short reason why a requested replace did not happen
+    exact    -- None; EXACT_DONE: the old text itself was replaced (#85); EXACT_CARET_BEHIND: that too,
+                but the caret could not go back to where it was and is behind the new text;
+                EXACT_UNKNOWN: that was begun, and nobody can tell what is on the screen now; the text
+                is on the clipboard
     """
     pasted: bool
     replaced: int
     note: Optional[str]
+    exact: Optional[str] = None
+
+
+EXACT_DONE, EXACT_CARET_BEHIND, EXACT_UNKNOWN = 'done', 'caret-behind', 'unknown'
 
 
 class TargetWindowGone(Exception):
@@ -168,9 +176,17 @@ class ReplaceRequest(NamedTuple):
 
     `guard` takes no arguments and returns None to allow the erase or a reason string to
     refuse it; it is consulted at the last moment, inside LastPaste.synthetic().
+
+    `old` is the text itself, when it may be looked for and replaced where it is (#85,
+    LastPaste.exact_blocker); the BackSpaces are then only what is left when nothing is known about it.
     """
     chars: int
     guard: Optional[Callable[[], Optional[str]]]
+    old: Optional[str] = None
+
+
+class _NotOverTheSelection(Exception):
+    """Something changed between the selection and V: no V went out. Its text is a fixed reason."""
 
 
 # --- X11 / Windows helpers ------------------------------------------------------------------
@@ -299,6 +315,9 @@ class ClipboardBusy(pyperclip.PyperclipException):
 _windows_clipboard = win_clipboard.Clipboard()
 # The same for X11: its thread starts with the first paste too.
 _x11_clipboard = x11_loan.Clipboard()
+# The two selections through XWayland, where the compositor has no data-control (GNOME, #267).
+_xwayland_clipboards = {CLIPBOARD: x11_loan.Clipboard(anybody=True),
+                        PRIMARY: x11_loan.Clipboard(selection='PRIMARY', anybody=True)}
 # Why _read_x11_selection() last had nothing to give (for the log line of a paste).
 _not_read_because = ''
 
@@ -531,8 +550,8 @@ class X11Route:
     def leave(self):
         """The program ends, and with it what it holds on the clipboard: a tool that stays gets it."""
         text = _x11_clipboard.text_to_leave()
-        if text is not None:
-            _copy_with_a_tool(text)
+        if text is not None and _start_a_tool(text) is None:
+            ConfigManager.console_print('Clipboard: there is no tool to take it over; it ends with the program.')
 
     def target(self):
         """The window in front, or None when the desktop does not say."""
@@ -620,11 +639,11 @@ class X11Route:
             elif loan.told:
                 report(ClipboardNotKept())
             if back:
-                _x11_clipboard.hand_over(loan, _copy_with_a_tool)
+                _x11_clipboard.hand_over(loan, _start_a_tool)
                 if loan.guard(x11_loan.GUARD_S):
                     ConfigManager.console_print('Clipboard: another program had put the text there again; '
                                                 'the old content is back once more.')
-                    _x11_clipboard.hand_over(loan, _copy_with_a_tool)
+                    _x11_clipboard.hand_over(loan, _start_a_tool)
         except x11_loan.Busy as error:
             ConfigManager.console_print(f'Clipboard: {error}; the pasted text stays there.')
         finally:
@@ -676,12 +695,32 @@ class X11Route:
         return pasted, replaced, note
 
 
-def _copy_with_a_tool(text):
-    """Let xclip or xsel hold `text`; without one it ends with this program."""
-    try:
-        pyperclip.copy(text)
-    except Exception as error:
-        ConfigManager.console_print(f'Clipboard: no tool took it over ({type(error).__name__}).')
+# The tools that hold a clipboard text for us now; kept until they end, when somebody else copies.
+_tools = []
+
+
+def _start_a_tool(text, selection=CLIPBOARD):
+    """Let xclip or xsel hold `text`, also when this program has ended; its process, or None when there is
+    neither. Not pyperclip: it comes back before the tool has the clipboard (xclip in 134 of 200 runs), and
+    nobody could end one that is late (x11_loan.Clipboard.hand_over)."""
+    _tools[:] = [tool for tool in _tools if tool.poll() is None]
+    for command in (['xclip', '-selection', selection, '-i', '-quiet'],
+                    ['xsel', f'--{selection}', '--input', '--nodetach']):
+        if not shutil.which(command[0]):
+            continue
+        try:
+            # in memory, not on a disk; and nobody waits for a tool that does not read
+            with open(os.memfd_create('clipboard'), 'w+b') as file:
+                file.write(text.encode('utf-8', 'surrogatepass'))
+                file.seek(0)
+                tool = subprocess.Popen(command, stdin=file, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as error:
+            ConfigManager.console_print(f'Clipboard: {command[0]} did not start ({type(error).__name__}).')
+            continue
+        _tools.append(tool)
+        return tool
+    return None
 
 
 def _what_became_of(loan, verdict, back, ours):
@@ -878,6 +917,19 @@ class WindowsRoute(X11Route):
             raise
         return True, replaced, note
 
+    def press_over_selection(self, typist, text, target, guard):
+        """Ctrl+V over a selected text (#85). `guard()`: None, or why not; asked with Ctrl already down,
+        and then nothing is sent: _NotOverTheSelection."""
+        def right_before_v():
+            refusal = guard()
+            if refusal:
+                raise _NotOverTheSelection(refusal)
+            self._right_before_v(text, target)
+        hold = paste_key_hold_s()
+        self._before_the_chord(max(hold, 0))
+        with typist.last_paste.synthetic():
+            self._press_ctrl_v(typist.keyboard, hold, right_before_v)
+
     @staticmethod
     def _press_ctrl_v(keyboard, hold, right_before_v):
         """Ctrl down, wait `hold`, V down, wait, V up, wait, Ctrl up (#184): a program that reads
@@ -914,11 +966,15 @@ class WaylandRoute(X11Route):
     keyboard, else xdotool. No BackSpace is ever sent here: nobody can check where it would go.
     """
 
+    _by_compositor = False      # who holds the text set last
+    _xwayland = None            # or the Loans of XWayland's two selections
+    _last = ()                  # the Loans of the last paste, the clipboard's first
+    _saved = None               # what read_selections() found
+
     def __init__(self):
         self.compositor = Compositor()
         self.compositor.open()          # on a thread of its own; nobody waits for it here
         self.remote = remote_keys.shared()      # asks the portal on a thread of its own
-        self._by_compositor = False     # who holds the text set last
         self._press = None              # prepare()'s choice: presses a chord, returns whether it did
         self._not_sent = NO_PASTE_KEY   # prepare()'s reason when it chose no way at all
 
@@ -926,12 +982,28 @@ class WaylandRoute(X11Route):
         self.remote.recording_started()         # GNOME: the session opens while the user speaks
 
     def paste_over(self):
+        self._lending = False
         self.remote.paste_over()                # GNOME: and ends with the paste, key or no key
 
     def leave(self):
-        """What is set through the compositor ends with this program (data_control.py)."""
+        """What is set through the compositor ends with this program (data_control.py). A text that is still
+        lent through XWayland goes to a tool that stays."""
+        for which, clipboard in _xwayland_clipboards.items():
+            text = clipboard.text_to_leave()
+            if text is not None:
+                _start_a_tool(text, which)
+
+    def _wait_for_the_last(self):
+        """A program that has not read the last text yet would paste the next one twice."""
+        loans = self._last
+        while loans and loans[0].key_at is not None and not loans[0].over and loans[0].ours() \
+                and not any(loan.was_read() for loan in loans) \
+                and time.monotonic() < loans[0].key_at + X11_READ_TIMEOUT_S + 1:
+            time.sleep(x11_loan.POLL_S)
 
     def prepare(self):
+        if threading.current_thread() is not threading.main_thread():
+            self._wait_for_the_last()
         state = self.remote.state
         self._not_sent = NO_PASTE_KEY
         if state in remote_keys.PASTES:
@@ -993,7 +1065,9 @@ class WaylandRoute(X11Route):
         return WAYLAND_PASTE_KEY
 
     def read_selections(self):
-        """{'clipboard': ..., 'primary': ...}, each what set it or None."""
+        """{'clipboard': ..., 'primary': ...}, each what set it, None or LOST. Our own last text is never
+        it: then what that paste kept."""
+        self._lending = True
         # asked through the compositor, our own Qt could not answer while this thread waits
         own = {CLIPBOARD: _qt_owned_clipboard_text(), PRIMARY: _qt_owned_primary_text()}
         others = [which for which in own if own[which] is None]
@@ -1004,17 +1078,29 @@ class WaylandRoute(X11Route):
         except Exception as error:
             self._without_compositor('read the clipboard', error)
             for which in others:
-                text = _read_x11_selection(which)
-                saved[which] = None if text is None else data_control.text_content(text)
+                saved[which] = _read_through_xwayland(which)
+        self._saved = saved
         return saved
 
     def set_selections(self, text):
+        if not self._lending:           # no paste: the text is there for the user, and is still ours
+            self.read_selections()
+        self._lending, self._last, self._xwayland = False, (), None
         try:
-            self.compositor.set_text(text)
+            self._last = (self.compositor.lend(text, self._saved),)
             self._by_compositor = True
+            return
         except Exception as error:
             self._without_compositor('set the clipboard', error)
             self._by_compositor = False
+        try:
+            self._xwayland = {which: _xwayland_clipboards[which].lend(text, _for_x11(self._saved[which]))
+                              for which in (CLIPBOARD, PRIMARY)}
+            self._last = tuple(self._xwayland.values())
+        except x11_loan.Busy as error:
+            ConfigManager.console_print(f'Clipboard: {error}, so the old content goes back after '
+                                        f'{CLIPBOARD_RESTORE_DELAY:g} s.')
+            self._xwayland = None
             _set_x11_selections({CLIPBOARD: text, PRIMARY: text})
 
     def settle(self):
@@ -1022,17 +1108,61 @@ class WaylandRoute(X11Route):
             super().settle()
 
     def restore(self, saved):
+        """Put back what was there once somebody has read the text (#267), on a thread of its own. Nobody can
+        tell WHO has: the compositor does not say. So when nobody has, it goes back all the same after
+        X11_READ_TIMEOUT_S, and nothing is reported."""
+        loans = self._last
+        if loans:
+            threading.Thread(target=self._take_back, args=(loans, self._xwayland, saved, self.report),
+                             name='clipboard-later', daemon=True).start()
+            return
         if saved[CLIPBOARD] == LOST:            # (of a marked text nobody expects to be told)
             self.report(ClipboardNotKept())
-        saved = {which: None if content == LOST else content for which, content in saved.items()}
-        if self._by_compositor:
+        self._put_texts_back(saved)
+
+    def _take_back(self, loans, xwayland, saved, report):
+        """`loans` are those of one paste; when the next one has begun meanwhile, its text stays."""
+        try:
+            _wait_for_a_read(loans, X11_READ_TIMEOUT_S)
+            ours = loans[0].ours()
+            for loan in loans:
+                loan.over = True
+            back = self._give_xwayland_back(xwayland) if xwayland else self._give_back(loans[0], saved)
+            lost = saved[CLIPBOARD] == LOST and ours
+            if lost:
+                report(ClipboardNotKept())
+            ConfigManager.console_print(_what_became_on_wayland(loans, saved[CLIPBOARD], back or lost))
+        finally:
+            for loan in loans:
+                loan.over = True
+
+    def _give_back(self, loan, saved):
+        """Is the clipboard as it was?"""
+        try:
+            return CLIPBOARD in self.compositor.restore(saved, loan)
+        except Exception as error:
+            self._without_compositor('put the clipboard back', error)
+            self._put_texts_back(saved)
+            return True
+
+    @staticmethod
+    def _give_xwayland_back(loans):
+        back = False
+        for which, loan in loans.items():
             try:
-                self.compositor.restore(saved)
-                return
-            except Exception as error:
-                self._without_compositor('put the clipboard back', error)
+                loan.told = loan.saved == LOST
+                if loan.give_back():
+                    back = back or which == CLIPBOARD
+                    _xwayland_clipboards[which].hand_over(
+                        loan, lambda text, which=which: _start_a_tool(text, which))
+            except x11_loan.Busy as error:      # no X server any more
+                ConfigManager.console_print(f'Clipboard: {error!r}')
+        return back
+
+    @staticmethod
+    def _put_texts_back(saved):
         texts = {which: content[data_control.TEXT_TYPES[0]] for which, content in saved.items()
-                 if content and data_control.TEXT_TYPES[0] in content}
+                 if content not in (None, LOST) and data_control.TEXT_TYPES[0] in content}
         _set_x11_selections({which: data.decode('utf-8', 'replace') for which, data in texts.items()})
 
     @staticmethod
@@ -1044,6 +1174,8 @@ class WaylandRoute(X11Route):
         """Shift+Insert into whatever is in front; returns (pasted, replaced, note). When it cannot
         be sent the text stays on the clipboard and PasteNotSent says so."""
         _stop_if_blocked(text, self)
+        for loan in self._last:
+            loan.key_is_next()
         with typist.last_paste.synthetic():
             if self._press is None or not self._press(paste_key):
                 # again: the selections end with a connection that was lost
@@ -1051,6 +1183,66 @@ class WaylandRoute(X11Route):
                 raise PasteNotSent(self._not_sent if self._press is None else NO_PASTE_KEY)
             typist.last_paste.arm(text, target)
         return True, 0, note
+
+
+def _wait_for_a_read(loans, seconds):
+    """Until anybody has read one of `loans` since the key, at most `seconds`, and then until nobody has asked
+    for x11_loan.QUIET_S; ends when somebody has copied something else."""
+    end = loans[0].key_at + seconds
+    while loans[0].ours() and time.monotonic() < end:
+        if any(loan.was_read() for loan in loans):
+            break
+        time.sleep(x11_loan.POLL_S)
+    else:
+        return
+    end = time.monotonic() + x11_loan.QUIET_TIMEOUT_S
+    while loans[0].ours() and time.monotonic() < min(end, max(loan.asked_at for loan in loans) + x11_loan.QUIET_S):
+        time.sleep(x11_loan.POLL_S)
+
+
+def _what_became_on_wayland(loans, old, known):
+    """_what_became_of(), where nobody knows who has read the text. `known`: nothing newer is there."""
+    key_at = loans[0].key_at
+    read = [at for loan in loans if (at := loan.first_read()) is not None]
+    who = f'read {(min(read) - key_at) * 1000:.0f} ms after the key' if read else 'nobody read it'
+    if loans[0].followed:
+        now = 'the next text is on the clipboard, and will put the old content back'
+    elif not known:
+        now = 'something newer is on the clipboard'
+    elif old == LOST:
+        now = 'the text stays on the clipboard, the old content was not kept'
+    else:
+        now = 'the clipboard is empty again' if old is None else 'the old content is back'
+    return f'Clipboard: {who}; {now}, {(time.monotonic() - key_at) * 1000:.0f} ms after the key.'
+
+
+def _read_through_xwayland(which):
+    """A content in data-control's form, None or LOST; what our own last paste kept, when that is there."""
+    clipboard = _xwayland_clipboards[which]
+    last = clipboard.last()
+    if last is not None and (last.ours() or clipboard.echo(last) is not None):
+        return None if last.told else _from_x11(last.saved)
+    content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S, which.upper())
+    if content is None:
+        content = _read_x11_selection(which)
+        if content is None and not clipboard.is_empty():
+            return LOST
+    return _from_x11(content)
+
+
+def _from_x11(content):
+    if isinstance(content, str) and content != LOST:
+        return data_control.text_content(content)
+    return {name: data for name, (_kind, _size, data) in content.items()} if isinstance(content, dict) else content
+
+
+def _for_x11(content):
+    """The other way round: a plain text is a str there."""
+    if not isinstance(content, dict):
+        return content
+    if set(content) <= TEXT:
+        return next(iter(content.values())).decode('utf-8', 'replace')
+    return {name: (name, 8, data) for name, data in content.items()}
 
 
 def _press_with_xdotool(chord):
@@ -1215,7 +1407,15 @@ class InputSimulator:
         if target:
             route.activate(target)
 
+        exact = self._exact_replacer()
+        why_not = None
+        if exact is not None and replace is not None and replace.old is not None:
+            result, replace, why_not = self._replace_exactly(exact, route, text, replace, target)
+            if result is not None:
+                return result
+
         erase, note = self._replace_plan(replace, target)
+        note = note or why_not
 
         paste_key = route.paste_key(target)
         ConfigManager.console_print(
@@ -1226,6 +1426,12 @@ class InputSimulator:
         route.settle()
         route.report = self._report_paste
         pasted, replaced, note = route.press_paste(self, text, target, paste_key, erase, replace, note)
+        if exact is not None:
+            # on its own thread it looks for the text in the field, for a correction later (#85)
+            if target:
+                exact.pasted(text, int(target))
+            else:
+                exact.forget()
 
         if saved is not None:
             time.sleep(CLIPBOARD_RESTORE_DELAY)
@@ -1237,6 +1443,87 @@ class InputSimulator:
             if simulate.take('clipboard-not-kept'):
                 self._report_paste(ClipboardNotKept())
         return PasteResult(pasted, replaced, note)
+
+    # -- the exact replacement of a correction (#85, whisperwriter/accessibility) ------------------
+
+    _replacer = None
+
+    def exact_replace_on(self):
+        """Is the setting on, and does it mean anything here? Reads the setting only."""
+        return (sys.platform == 'win32' and self.input_method == 'clipboard'
+                and ConfigManager.get_config_value('post_processing', 'exact_replace') is True)
+
+    def _exact_replacer(self):
+        """The Replacer while the setting is on, else None. With the setting off its package is never
+        imported, and switching it off ends its thread and forgets the last paste."""
+        if not self.exact_replace_on():
+            replacer, self._replacer = self._replacer, None
+            if replacer is not None:
+                replacer.close()
+        elif self._replacer is None:
+            from whisperwriter.accessibility.replacer import Replacer
+            self._replacer = Replacer()
+        return self._replacer
+
+    def _replace_exactly(self, exact, route, text, replace, target):
+        """Select the old text where it is, and paste `text` over it. Returns (result, replace, reason):
+        a PasteResult when that is the end of it; else None, the ReplaceRequest the ordinary paste may
+        still honour (None: no BackSpace may be sent), and why the exact way was not taken."""
+        from whisperwriter.accessibility import rules
+        if not target or active_window_id() != target:
+            return None, replace, None                  # _replace_plan() says the same
+        try:
+            new = rules.wanted(text)
+        except rules.Refused as error:                  # nothing, or several lines
+            return None, replace, error.reason
+        last, moves = self.last_paste, self.last_paste.moves
+        answer = exact.select(replace.old, int(target))
+        if answer.action == rules.BACKSPACE:
+            return None, replace, answer.reason
+        if answer.action == rules.PLAIN:
+            return None, None, answer.reason
+        if answer.action == rules.NOTIFY:
+            # no key: the text waits on the clipboard (paste_over() leaves it there), and the user looks
+            route.set_selections(text)
+            last.disarm(answer.reason)
+            return PasteResult(False, 0, answer.reason, EXACT_UNKNOWN), None, None
+
+        def guard():
+            if active_window_id() != target:
+                return 'the target window lost the focus'
+            if last.moves != moves or not last.monitor_ok():
+                return 'a key or a click came after the old text was selected'
+            if not exact.still_selected():
+                return 'the old text is not selected any more'
+            return None
+
+        ConfigManager.console_print(f'Replacing the last paste in window {target} where it is.')
+        route.set_selections(new)
+        route.settle()
+        route.report = self._report_paste
+        try:
+            route.press_over_selection(self, new, target, guard)
+        except _NotOverTheSelection as error:
+            exact.cancel()
+            route.read_selections()         # the next set_selections() takes this one's place
+            return None, None, str(error)
+        except BaseException:
+            last.disarm('the paste did not go out cleanly')
+            exact.forget()
+            raise
+        seen = exact.arrived(new)
+        if not seen:
+            # as above; and no Ctrl+Z either (docs/research/accessibility-replace.md, section 7)
+            last.disarm('nobody saw whether the correction arrived')
+            reason = 'the new text was not seen after the paste'
+            return PasteResult(False, 0, reason, EXACT_UNKNOWN), None, None
+        last.replaced_in_place(text, target)
+        try:
+            route.restore(True)
+        except PasteNotRead:            # the text is there, so somebody has read it
+            pass
+        done = EXACT_CARET_BEHIND if seen == rules.CARET_BEHIND else EXACT_DONE
+        return PasteResult(True, len(replace.old), None, done), None, None
 
     def _report_paste(self, error):
         """What typewrite() does not raise (any thread): a PasteNotRead that became known after it had
@@ -1268,6 +1555,8 @@ class InputSimulator:
         The child is signalled but not waited for (spec quirk, kept).
         """
         self.route.leave()
+        if self._replacer is not None:
+            self._replacer.close()
         if self.dotool_process:
             os.kill(self.dotool_process.pid, signal.SIGINT)
             self.dotool_process = None

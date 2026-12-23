@@ -364,6 +364,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>逐字稿</translation>
     </message>
     <message>
+        <source>Dictionary</source>
+        <translation>詞庫</translation>
+    </message>
+    <message>
         <source>Reloading the engine…</source>
         <translation>正在重新載入引擎…</translation>
     </message>
@@ -1493,6 +1497,25 @@ Applying the settings restarts the server, which applies it.</source>
     </message>
 </context>
 <context>
+    <name>config:post_processing.exact_replace</name>
+    <message>
+        <source>Find the pasted text and replace it</source>
+        <translation>找出貼上的文字再取代</translation>
+    </message>
+    <message>
+        <source>Shift+Enter in the correction window finds the text that was pasted and replaces exactly that, also after you typed on or moved the cursor. Without this it presses Backspace once per character, and only while the cursor has not moved.
+
+It works in Notepad, WordPad, Word, Chrome and Edge. In other programs nothing changes.
+
+To find the text, WhisperNib asks the program for the content of the text field, in memory only: nothing is saved or sent, and password fields are not read.</source>
+        <translation>在修正視窗按 Shift+Enter 時，先找出剛才貼上的文字，再只取代那一段；之後繼續打字或移動了游標也可以。沒有打開時，是按「字數」次的 Backspace，而且游標沒動過才行。
+
+適用於記事本、WordPad、Word、Chrome 和 Edge；在其他程式裡和以前一樣。
+
+為了找出那段文字，WhisperNib 會向那個程式詢問文字欄位的內容，只在記憶體裡比對：不儲存、不送出，也不讀密碼欄位。</translation>
+    </message>
+</context>
+<context>
     <name>config:post_processing.exclamation_to_period</name>
     <message>
         <source>Exclamation to period</source>
@@ -2146,8 +2169,16 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>沒有取代，請手動刪除原本的文字</translation>
     </message>
     <message>
+        <source>check the text: nobody can tell whether it was replaced. The corrected text is on the clipboard</source>
+        <translation>請檢查那段文字：無法確定有沒有取代成功。修正後的文字在剪貼簿裡</translation>
+    </message>
+    <message>
         <source>replaced {count} chars</source>
         <translation>已取代 {count} 個字元</translation>
+    </message>
+    <message>
+        <source>replaced {count} chars; the cursor is now behind the corrected text</source>
+        <translation>已取代 {count} 個字元；游標現在在修正後的文字後面</translation>
     </message>
     <message>
         <source>deleted {count} chars but the paste failed; the corrected text is on the clipboard, press Ctrl+V</source>
@@ -2671,6 +2702,333 @@ This cannot be undone.</source>
     <message>
         <source>Regular clicking noise, recordings in a row: {n}. Unplug the microphone and plug it in again.</source>
         <translation>有規律的爆音，連續 {n} 段錄音。請把麥克風拔掉再重新插上。</translation>
+    </message>
+</context>
+<context>
+    <name>dictionary_page</name>
+    <message>
+        <source>My words</source>
+        <translation>我的詞</translation>
+    </message>
+    <message>
+        <source>Replacements</source>
+        <translation>固定替換</translation>
+    </message>
+    <message>
+        <source>Told to the model: {used} / {cap} tokens</source>
+        <translation>提示模型：{used} / {cap} 個 token</translation>
+    </message>
+    <message>
+        <source>Told to the model: {used} / {cap} tokens, nearly full: {left} left</source>
+        <translation>提示模型：{used} / {cap} 個 token，快滿了，只剩 {left}</translation>
+    </message>
+    <message>
+        <source>Told to the model: {used} / {cap} tokens, full: switch off a few words you seldom use</source>
+        <translation>提示模型：{used} / {cap} 個 token，放不下了：先關掉幾個少用的詞</translation>
+    </message>
+    <message>
+        <source>Told to the model: {used} / {cap} tokens, {over} too many: the model does not get all of them. Switch off a few words</source>
+        <translation>提示模型：{used} / {cap} 個 token，超過 {over}，模型收不到全部：請關掉幾個詞</translation>
+    </message>
+    <message>
+        <source>How much room the words take cannot be counted. {reason}</source>
+        <translation>無法計算這些詞用了多少空間。{reason}</translation>
+    </message>
+    <message>
+        <source>api.openai.com takes no such words, so none are told to the model now</source>
+        <translation>api.openai.com 不接受提示的詞，所以現在沒有提示模型</translation>
+    </message>
+    <message>
+        <source>The model takes at most {cap} tokens of words. A Chinese character is about 1 or 2 tokens, an English word about 1 to 4.</source>
+        <translation>模型最多能收 {cap} 個 token 的提示詞。一個中文字大約 1 到 2 個，一個英文詞大約 1 到 4 個。</translation>
+    </message>
+    <message>
+        <source>Only for the model in use</source>
+        <translation>只用於目前的模型</translation>
+    </message>
+    <message>
+        <source>On: this model has a list of its own of the words it is told, and the other models keep theirs. Off: it uses the same list as the others.</source>
+        <translation>打開：這個模型有自己的一份提示詞，其他模型不受影響。關閉：和其他模型共用同一份。</translation>
+    </message>
+    <message>
+        <source>There is no model in use, so there is no list for it alone.</source>
+        <translation>目前沒有使用中的模型，所以沒有它專用的提示詞。</translation>
+    </message>
+    <message>
+        <source>This model has its own list now.</source>
+        <translation>這個模型現在有自己的一份提示詞。</translation>
+    </message>
+    <message>
+        <source>This model uses the list of all models again.</source>
+        <translation>這個模型改回使用共用的提示詞。</translation>
+    </message>
+    <message>
+        <source>More ({count})</source>
+        <translation>更多（{count}）</translation>
+    </message>
+    <message>
+        <source>Suggested for the model</source>
+        <translation>建議提示模型的詞</translation>
+    </message>
+    <message>
+        <source>You corrected dictations to these words more than once. One click tells the model.</source>
+        <translation>你把口述修正成這些詞不只一次。按一下就打開「提示模型」。</translation>
+    </message>
+    <message>
+        <source>All ({count})</source>
+        <translation>全部（{count}）</translation>
+    </message>
+    <message>
+        <source>Model ({count})</source>
+        <translation>提示模型（{count}）</translation>
+    </message>
+    <message>
+        <source>Model</source>
+        <translation>提示模型</translation>
+    </message>
+    <message>
+        <source>A word that is on is told to the model before it listens, so it gets the word right more often. A word that is off only serves the candidates when you correct.</source>
+        <translation>打開的詞，辨識時會先告訴模型，模型比較容易寫對。關著的詞只用在修正時的候選字。</translation>
+    </message>
+    <message>
+        <source>Where the word comes from.
+
+• corrections: you changed something else to it, this many times
+• frequent: it is in at least three texts you confirmed
+• added by you: here, or in the settings</source>
+        <translation>這個詞從哪裡來。
+
+• 修正：你把別的字改成它，括號裡是次數
+• 常用：至少三段你確認過的文字裡有它
+• 自己加入：在這裡或在設定裡加入</translation>
+    </message>
+    <message>
+        <source>In how many texts you confirmed the word is.</source>
+        <translation>你確認過的文字裡，有幾段用到這個詞。</translation>
+    </message>
+    <message>
+        <source>The model is told no words. Switch some on in the list of all words.</source>
+        <translation>沒有任何詞提示模型。可以到「全部」裡打開。</translation>
+    </message>
+    <message>
+        <source>Tell the model</source>
+        <translation>提示模型</translation>
+    </message>
+    <message>
+        <source>Stop telling the model</source>
+        <translation>不再提示模型</translation>
+    </message>
+    <message>
+        <source>Choose a word in the table to block or remove it.</source>
+        <translation>在表格裡選一個詞，就能封鎖或移除它。</translation>
+    </message>
+    <message>
+        <source>“{word}” is chosen</source>
+        <translation>已選「{word}」</translation>
+    </message>
+    <message>
+        <source>“{word}” was added. Its switch tells the model about it.</source>
+        <translation>已加入「{word}」。要提示模型，打開它的開關。</translation>
+    </message>
+    <message>
+        <source>“{word}” is already in the list.</source>
+        <translation>「{word}」已經在清單裡。</translation>
+    </message>
+    <message>
+        <source>“{word}” is blocked. Unblock it first.</source>
+        <translation>「{word}」已被封鎖，請先解除封鎖。</translation>
+    </message>
+    <message>
+        <source>“{word}” was removed, and the model is no longer told.</source>
+        <translation>已移除「{word}」，也不再提示模型。</translation>
+    </message>
+    <message>
+        <source>“{word}” is blocked.</source>
+        <translation>已封鎖「{word}」。</translation>
+    </message>
+    <message>
+        <source>“{word}” is blocked, and the model is no longer told.</source>
+        <translation>已封鎖「{word}」，也不再提示模型。</translation>
+    </message>
+    <message>
+        <source>The model is told “{word}” now.</source>
+        <translation>「{word}」現在會提示模型。</translation>
+    </message>
+    <message>
+        <source>The model is no longer told “{word}”.</source>
+        <translation>「{word}」不再提示模型。</translation>
+    </message>
+    <message>
+        <source>The model is told “{word}” now, and no longer “{old}”.</source>
+        <translation>「{word}」現在會提示模型，「{old}」不再提示。</translation>
+    </message>
+    <message>
+        <source>Undone.</source>
+        <translation>已復原。</translation>
+    </message>
+    <message>
+        <source>No room for “{word}”. Switch off a word you seldom use:</source>
+        <translation>「{word}」放不下，改關一個少用的詞：</translation>
+    </message>
+    <message>
+        <source>No room for “{word}”. Switch off a few other words first.</source>
+        <translation>「{word}」放不下，請先關掉幾個別的詞。</translation>
+    </message>
+    <message>
+        <source>Each change is saved at once and can be undone.</source>
+        <translation>每次改動都會立刻儲存，也可以復原。</translation>
+    </message>
+    <message>
+        <source>The rules were saved.</source>
+        <translation>已儲存規則。</translation>
+    </message>
+    <message>
+        <source>Not saved. {problem}</source>
+        <translation>沒有儲存。{problem}</translation>
+    </message>
+    <message>
+        <source>The profile “{profile}” sets the words the model is told, so the switches cannot be changed here. Change them in the profile’s file, or stop using the profile.</source>
+        <translation>profile「{profile}」指定了提示模型的詞，所以這裡的開關不能改。請改那個 profile 的檔案，或停用它。</translation>
+    </message>
+    <message>
+        <source>The profile “{profile}” sets the replacements, so they cannot be changed here. Change them in the profile’s file, or stop using the profile.</source>
+        <translation>profile「{profile}」指定了固定替換，所以這裡不能改。請改那個 profile 的檔案，或停用它。</translation>
+    </message>
+    <message>
+        <source>The profile “{profile}” sets the words the model is told: “{word}” cannot be changed here.</source>
+        <translation>profile「{profile}」指定了提示模型的詞，「{word}」不能在這裡改。</translation>
+    </message>
+    <message>
+        <source>The settings file was written by a newer WhisperNib, so nothing can be saved in it. Update this one.</source>
+        <translation>設定檔是由較新版的 WhisperNib 寫的，這個版本不能存進去。請更新程式。</translation>
+    </message>
+    <message>
+        <source>The settings file cannot be read; someone may be editing it. Nothing was saved.</source>
+        <translation>無法讀取設定檔，可能有人正在編輯它。這次沒有儲存。</translation>
+    </message>
+    <message>
+        <source>The settings file cannot be written. Nothing was saved.</source>
+        <translation>無法寫入設定檔，這次沒有儲存。</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>搜尋</translation>
+    </message>
+    <message>
+        <source>New word</source>
+        <translation>新詞</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>加入</translation>
+    </message>
+    <message>
+        <source>Blocked ({count})</source>
+        <translation>已封鎖（{count}）</translation>
+    </message>
+    <message>
+        <source>Block</source>
+        <translation>封鎖</translation>
+    </message>
+    <message>
+        <source>Never offer this word again, however often you use it.</source>
+        <translation>不再提供這個詞，不論你多常用到它。</translation>
+    </message>
+    <message>
+        <source>Unblock</source>
+        <translation>解除封鎖</translation>
+    </message>
+    <message>
+        <source>Let this word be offered again.</source>
+        <translation>讓這個詞可以再次出現在建議裡。</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>移除</translation>
+    </message>
+    <message>
+        <source>Forget this word. It comes back when you use it often again or correct something to it.</source>
+        <translation>忘掉這個詞。之後又常用到它，或又把別的字修正成它時，它會再回來。</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>復原</translation>
+    </message>
+    <message>
+        <source>Show more ({count} left)</source>
+        <translation>顯示更多（還有 {count} 個）</translation>
+    </message>
+    <message>
+        <source>Word</source>
+        <translation>詞</translation>
+    </message>
+    <message>
+        <source>From</source>
+        <translation>來源</translation>
+    </message>
+    <message>
+        <source>Used</source>
+        <translation>用過</translation>
+    </message>
+    <message>
+        <source>Last used</source>
+        <translation>最近使用</translation>
+    </message>
+    <message>
+        <source>added by you</source>
+        <translation>自己加入</translation>
+    </message>
+    <message>
+        <source>corrections ({count})</source>
+        <translation>修正（{count}）</translation>
+    </message>
+    <message>
+        <source>frequent</source>
+        <translation>常用</translation>
+    </message>
+    <message>
+        <source>, </source>
+        <translation>、</translation>
+    </message>
+    <message>
+        <source>No words yet. They appear here as you correct dictations; you can also add one yourself.</source>
+        <translation>還沒有詞。你修正口述之後，詞會出現在這裡；也可以自己加入。</translation>
+    </message>
+    <message>
+        <source>No word is blocked.</source>
+        <translation>沒有封鎖任何詞。</translation>
+    </message>
+    <message>
+        <source>No word matches “{text}”.</source>
+        <translation>沒有符合「{text}」的詞。</translation>
+    </message>
+    <message>
+        <source>Reading the dictionary…</source>
+        <translation>正在讀取詞庫…</translation>
+    </message>
+    <message>
+        <source>“{word}” was removed.</source>
+        <translation>已移除「{word}」。</translation>
+    </message>
+    <message>
+        <source>“{word}” is no longer blocked.</source>
+        <translation>已解除封鎖「{word}」。</translation>
+    </message>
+    <message>
+        <source>Type the word to add first.</source>
+        <translation>請先輸入要加入的詞。</translation>
+    </message>
+    <message>
+        <source>The words you added, removed or blocked were saved by a newer version of WhisperNib. This version can neither read nor change them; update it to use them.</source>
+        <translation>你加入、移除或封鎖的詞是由較新版的 WhisperNib 儲存的，這個版本無法讀取也無法修改。請更新程式後再使用。</translation>
+    </message>
+    <message>
+        <source>Another WhisperNib is changing the dictionary. Nothing was saved; try again.</source>
+        <translation>另一個 WhisperNib 正在修改詞庫，這次沒有儲存。請再試一次。</translation>
+    </message>
+    <message>
+        <source>The dictionary file could not be read or written. Nothing was saved.</source>
+        <translation>無法讀取或寫入詞庫檔案，這次沒有儲存。</translation>
     </message>
 </context>
 <context>
@@ -4686,6 +5044,18 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>按下按鍵（再按一下取消）</translation>
     </message>
     <message>
+        <source>What the model writes when it gets the word wrong. It is replaced in every dictation, whatever stands around it, so add only a form you have really seen.</source>
+        <translation>模型寫錯時寫成什麼。每一次口述都會替換，不看前後文，所以只加你真的看過的錯法。</translation>
+    </message>
+    <message>
+        <source>What is written instead, exactly as you type it.</source>
+        <translation>換成什麼，完全照你輸入的寫。</translation>
+    </message>
+    <message>
+        <source>Capitals do not matter, and a space may be missing or doubled. For Latin letters and digits only, not for Chinese.</source>
+        <translation>不分大小寫，中間的空格少了或多了也算。只適用英文字母與數字，不適用中文。</translation>
+    </message>
+    <message>
         <source>Windows Explorer holds Win+{letter} by default{purpose}. &quot;Make Win+{letter} available&quot; adds {letter} to DisabledHotkeys in the registry key {registry} (the letters already there are kept; no administrator rights needed), then reloads Explorer (the Windows desktop and taskbar). This is not a restart: the taskbar and desktop icons disappear for a second or two and come back, other programs are not affected, and only open Explorer folder windows are closed.</source>
         <translation>Windows 的檔案總管預設佔用 Win+{letter}{purpose}。按下「讓 Win+{letter} 可以使用」會在登錄檔 {registry} 的 DisabledHotkeys 加入 {letter}（原有的字母會保留，不需要系統管理員權限），再重新載入「檔案總管」（Windows 的桌面和工作列）。這不是重新開機：工作列和桌面圖示會消失一兩秒再出現，其他程式不受影響，只有已開啟的檔案總管資料夾視窗會被關閉。</translation>
     </message>
@@ -4859,6 +5229,18 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Unlimited</source>
         <translation>不限</translation>
+    </message>
+    <message numerus="yes">
+        <source>Edit in the Dictionary (%n word(s))</source>
+        <translation>
+            <numerusform>在「詞庫」編輯（%n 個詞）</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Edit in the Dictionary (%n rule(s))</source>
+        <translation>
+            <numerusform>在「詞庫」編輯（%n 條規則）</numerusform>
+        </translation>
     </message>
     <message>
         <source>Settings</source>
@@ -5259,6 +5641,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Together {total} tokens, over the recommended {recommended}: the same {window}-token window also holds the text the model writes.</source>
         <translation>兩者合計 {total} token，超過建議的 {recommended}：同一個 {window} token 的視窗還要放模型寫出的文字。</translation>
+    </message>
+    <message>
+        <source>Together {total} tokens, far over the recommended {recommended}: the same {window}-token window also holds the text the model writes. Shorten the prompt, or switch off a few words in the Dictionary.</source>
+        <translation>兩者合計 {total} token，遠超過建議的 {recommended}：同一個 {window} token 的視窗還要放模型寫出的文字。請縮短提示詞，或在「詞庫」關掉幾個詞。</translation>
     </message>
 </context>
 <context>
@@ -6447,6 +6833,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Choose a file</source>
         <translation>選擇檔案</translation>
+    </message>
+    <message>
+        <source>{title}, tab {number} of {count}</source>
+        <translation>{title}，第 {number} 個分頁，共 {count} 個</translation>
     </message>
 </context>
 <context>

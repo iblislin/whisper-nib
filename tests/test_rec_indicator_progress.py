@@ -24,7 +24,7 @@ from unittest import mock
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
-from PySide6.QtCore import QPoint, QTimer, QVariantAnimation  # noqa: E402
+from PySide6.QtCore import QPoint, QTimer  # noqa: E402
 from PySide6.QtGui import QColor, QFontInfo, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -40,6 +40,7 @@ from whisperwriter.ui.theme import (  # noqa: E402
     PROGRESS_GROOVE_TRACK_INK, PROGRESS_GROOVE_WALL,
 )
 from whisperwriter.ui.widgets import groove  # noqa: E402
+from whisperwriter.ui.widgets.live_animation import animations_of  # noqa: E402
 
 SCALES = (1.0, 1.5)
 FAR_AWAY = QPoint(-5000, -5000)
@@ -258,11 +259,12 @@ class TheGuiOnlyStoresIt(Base):
     def test_storing_a_value_starts_no_timer_and_no_animation(self):
         badge = self.label()
         timers = len(badge.findChildren(QTimer))
-        animations = len(badge.findChildren(QVariantAnimation))
+        animations = len(animations_of(badge))
+        self.assertEqual(animations, 2, 'the pulse and the morph')
         for value in (0.0, 0.2, 0.9, None, 0.5):
             badge.set_progress(value)
         self.assertEqual(len(badge.findChildren(QTimer)), timers)
-        self.assertEqual(len(badge.findChildren(QVariantAnimation)), animations)
+        self.assertEqual(len(animations_of(badge)), animations)
         self.assertEqual(timers, 3, 'the hide timer and the one repaint timer, as before, and the '
                                     'held-preview check (#234)')
 
