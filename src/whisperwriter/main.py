@@ -1989,8 +1989,11 @@ class WhisperWriterApp(QObject):
         set_notifier = getattr(engine, 'set_notifier', None)
         if not callable(set_notifier):
             return
-        # Every call adds one more connection, so after a rebuild a notice shows once per call.
-        self.backendNotice.connect(self.notify)
+        if not getattr(self, '_backend_notice_connected', False):
+            # Connected once only (#269): every rebuild of the engine comes here again, and a second
+            # connection would show every notice twice.
+            self.backendNotice.connect(self.notify)
+            self._backend_notice_connected = True
         set_notifier(self.backendNotice.emit)
 
     # ----------------------------------------------------------------------------------
