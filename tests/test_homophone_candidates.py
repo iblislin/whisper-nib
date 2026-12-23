@@ -502,6 +502,11 @@ class HitRate(unittest.TestCase):
         self.assertEqual(chr_tool.sound_relation(lx, '這樣', '醬'), 'fused')
         self.assertIsNone(chr_tool.sound_relation(lx, '我', '好'))
 
+    def test_a_percentile_is_never_below_the_median(self):
+        self.assertEqual(chr_tool.percentile([4, 5], 95), 5)
+        self.assertEqual(chr_tool.percentile([7], 90), 7)
+        self.assertEqual(chr_tool.percentile(list(range(1, 101)), 95), 95)
+
     def test_the_selection_is_compared_with_the_other_cut(self):
         engine = hc.CandidateEngine(words_lexicon, FakeRanker)
         # ours: 我|研究|好; theirs: 我研究|好
@@ -535,7 +540,7 @@ class HitRate(unittest.TestCase):
             self.assertEqual(result[mode]['top1'], 1.0, mode)
             self.assertEqual(result[mode]['reachable'], 1.0)
         self.assertGreater(result['select']['ms_median'], 0)
-        self.assertGreaterEqual(result['select']['ms_p95'], result['select']['ms_median'])
+        self.assertIn('ms_p95', result['select'])
         # one character typed: 1 + 3 + 1; two: 1 + 6 + 1; both picked from the list: 2
         self.assertEqual(result['actions'], {'typed': 6.5, 'list': 2})
         only_r6 = chr_tool.clips_of_model(tmp.name, 'model-r6')

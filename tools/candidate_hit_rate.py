@@ -106,6 +106,11 @@ def rank_of(suggestions, draft, target):
     return None
 
 
+def percentile(ordered, share):
+    """The smallest of the sorted values that at least `share` percent of them do not exceed."""
+    return ordered[-(-share * len(ordered) // 100) - 1]
+
+
 def typed_actions(characters):
     return 1 + KEYS_PER_HAN * characters + 1
 
@@ -167,8 +172,8 @@ def measure(rows, lexicon, ranker, learning=True, wanted=None):
         ts = sorted(times[mode])
         if ts:
             result[mode]['ms_median'] = round(statistics.median(ts), 2)
-            result[mode]['ms_p90'] = round(ts[int(0.9 * (len(ts) - 1))], 2)
-            result[mode]['ms_p95'] = round(ts[int(0.95 * (len(ts) - 1))], 2)
+            result[mode]['ms_p90'] = round(percentile(ts, 90), 2)
+            result[mode]['ms_p95'] = round(percentile(ts, 95), 2)
             result[mode]['ms_max'] = round(ts[-1], 2)
     return result
 
