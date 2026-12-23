@@ -75,11 +75,13 @@ case "$STEP" in
 esac
 [[ "$STEP" != control ]] || SHARE=0
 [[ "$STEP" != probe2 && "$STEP" != full ]] || DATA="$JOINED"
-RUN="shortwindow-$STEP"; KEEP=2
-[[ "$STEP" != full ]] || { RUN=r8; KEEP=1; }     # the best-dev adapter is kept besides
-EXTRA=()
+RUN="shortwindow-$STEP"
+EXTRA=()                                    # after the recipe's own flags, so it wins over them
+if [[ "$STEP" == full ]]; then
+  RUN=r8; EXTRA=(--keep-checkpoints 1)      # disk; the best-dev adapter is kept besides
+fi
 if [[ "$SMOKE" != "0" ]]; then
-  RUN="smoke-$STEP"; DEV_EVERY="$SMOKE"; EXTRA=(--stop-at-step "$SMOKE")
+  RUN="smoke-$STEP"; DEV_EVERY="$SMOKE"; EXTRA+=(--stop-at-step "$SMOKE")
 fi
 MODELS_DIR="/work/r8/models/$RUN"
 LOG_DIR="/work/r8/logs/$RUN"
@@ -106,7 +108,7 @@ python3 "$C/train_lora_r32.py" \
   --batch-size 16 --grad-accum 2 --lr 1e-4 \
   --warmup-steps 200 --lr-decay cosine \
   --dev-loss-every "$DEV_EVERY" --checkpoint-every "$DEV_EVERY" \
-  --checkpoint-dir "$CKPT_DIR" --resume auto --keep-checkpoints "$KEEP" --keep-best-dev \
+  --checkpoint-dir "$CKPT_DIR" --resume auto --keep-checkpoints 2--keep-best-dev \
   --max-steps "$MAX_STEPS" ${EXTRA[@]+"${EXTRA[@]}"} \
   --lora-r 32 --lora-alpha 64 --lora-dropout 0.1 --weight-decay 0.05 \
   --ctc-weight 0.1 --ctc-targets chars --ctc-norm frames --ctc-warmup-steps 300 \
