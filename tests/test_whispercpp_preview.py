@@ -312,6 +312,82 @@ class Start(Files):
         self.assertEqual((state.reason, state.step), (wp.TIMED_OUT, 'warmup'))
 
 
+class DamagedModelFile(Files):
+    """The preview runs on the round's q8_0 file, whichever file is selected. When that file does not
+    load, the selected one is used, as without the preview."""
+
+    def take(self, selected=F16, bad=(Q8,), **kw):
+        self.put(Q8, F16, ADAPTER)
+        return self.start(selected, stream={}, using='Vulkan0', device_lines=VULKAN,
+                          bad_models=list(bad), **kw)
+
+    def test_the_selected_file_is_started_once_without_the_preview(self):
+        b = self.take()
+        self.assertEqual(self.started(), [(Q8, ADAPTER), (Q8, None), (F16, None)])
+        self.assertDictates(b)
+        self.assertEqual(b.running_model, self.path(F16))
+        self.assertEqual((b.preview.ready, b.preview.reason, b.preview.step, b.preview.precision),
+                         (False, wp.FAILED, 'model', 'q8_0'))
+        self.assertTrue(wp.text(b.preview))
+        path, error = b.failed_model
+        self.assertEqual(path, self.path(Q8))
+        self.assertIsInstance(error, wcpp.ServerDied)
+        self.assertOneAtATime()
+
+    def test_the_result_is_kept(self):
+        b = self.take()
+        transcription.transcribe_local(twb.SILENCE, b)
+        self.assertEqual(len(self.started()), 3, 'a take starts nothing')
+        b.update_options(dict(b.opts, threads=2))
+        self.assertEqual(self.started()[3:], [(F16, None)])
+        self.assertEqual((b.failed_model[0], b.preview.reason), (self.path(Q8), wp.FAILED))
+        b.server.proc.kill()
+        b.server.proc.wait()
+        self.assertDictates(b)
+        self.assertEqual(self.started()[4:], [(F16, None)])
+
+    def test_when_that_fails_too_the_error_is_the_selected_files(self):
+        with self.assertRaisesRegex(wcpp.ServerDied, 'exited with code 3'):
+            self.take(bad=(Q8, F16))
+        self.assertEqual(self.started(), [(Q8, ADAPTER), (Q8, None), (F16, None)])
+
+    def test_the_selected_file_is_not_started_twice(self):
+        with self.assertRaisesRegex(wcpp.ServerDied, 'exited with code 3'):
+            self.take(selected=Q8)
+        self.assertEqual(self.started(), [(Q8, ADAPTER), (Q8, None)])
+
+    def test_a_chosen_f16_preview_has_the_same_way_out(self):
+        b = self.take(precision='f16', bad=(F16,))
+        self.assertEqual(self.started(), [(F16, ADAPTER), (Q8, ADAPTER)])
+        self.assertTrue(b.preview.ready)
+        self.assertIsNone(b.failed_model)
+
+    def test_a_file_that_loaded_before_is_not_given_up(self):
+        """A server that does not come back during a take: the file is not the reason."""
+        b = self.take(bad=())
+        self.assertTrue(b.preview.ready)
+        b.server.proc.kill()
+        b.server.proc.wait()
+        starts, launch = [], b._launch
+
+        def no_gpu(model, adapter, use_gpu, *args):
+            starts.append((os.path.basename(model), use_gpu))
+            if use_gpu:
+                raise wcpp.ServerDied('no GPU memory')
+            return launch(model, adapter, use_gpu, *args)
+        with mock.patch.object(b, '_launch', no_gpu):
+            self.assertDictates(b)
+        self.assertEqual(starts, [(Q8, True), (Q8, False)])
+        self.assertIsNone(b.failed_model)
+
+    def test_the_prompt_is_counted_with_the_file_that_runs(self):
+        self.put(Q8, F16, ADAPTER)
+        with open(self.path(Q8), 'wb') as f:
+            f.write(b'not a model')
+        b = self.start(F16, stream={}, bad_models=[Q8])
+        self.assertEqual(b.prompt_source, 'local')
+
+
 class InUse500(Files):
     """HTTP 500 for a take from a server on the GPU (#208): the preview is given up first, its memory
     may be enough; then the GPU. test_whispercpp_backend.Http500OnTheGpu has the rest."""

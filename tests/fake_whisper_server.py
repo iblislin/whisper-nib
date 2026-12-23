@@ -26,6 +26,8 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
                   in the shape of whisper-server v1.9.6 (seconds; no start/end when the request
                   says no_timestamps=true; language probabilities unless the request carries
                   no_language_probabilities=true)
+    bad_models    list[str]: file names of models that do not load, with and without the preview
+                  (exit status 3, in the words of patch 0015's server)
     device_lines  list[str]: start-up lines printed to stderr first, before anything else,
                   as ggml prints its device list (e.g. a real "ggml_vulkan: 0 = ..." line)
     using         str: backend named in "whisper_backend_init_gpu: using <X> backend"
@@ -294,6 +296,12 @@ def main():
         sys.stderr.write('whisper_init_from_file_with_params_no_state: failed to open model\n')
         sys.stderr.flush()
         sys.exit(control['exit_on_start'])
+    if os.path.basename(arg(argv, '-m')) in control.get('bad_models', []):
+        if adapter:
+            err('whispernib-stream: allocating model')
+            err('whispernib-stream: failed -2 model: the model could not be loaded')
+        err('error: failed to initialize whisper context')
+        sys.exit(3)
     info = start_stream(arg(argv, '-m'), adapter, control['stream'], err) if 'stream' in control else None
 
     stream = FakeStream(info, control.get('stream_run', {}), record) if info is not None else None

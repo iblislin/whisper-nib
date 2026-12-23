@@ -1161,6 +1161,8 @@ class WhisperCppBackend:
             ('on' | 'off' | 'auto' = server default).
         running_model (str): the model file the running server was started with: the q8_0 one after
             an f16 preview did not fit, where opts['model_path'] is what was asked for.
+        failed_model (tuple[str, WhisperCppError] | None): the preview's model file that did not load
+            even without the preview, and the error, while the server runs the selected file.
         preview (whispercpp_preview.State | None): whether the live preview is possible on the
             running server; None when no adapter was asked for.
         serves_preview (bool | None): whether a server started without an adapter is a build that
@@ -1206,6 +1208,7 @@ class WhisperCppBackend:
         self.vendor = None
         self.flash_attn = None
         self.running_model = None
+        self.failed_model = None
         self.preview = None
         self.serves_preview = None
         self._settled = None       # (_stream_key(), model, adapter, State) of the last good start
@@ -1282,12 +1285,17 @@ class WhisperCppBackend:
         most two more starts: the q8_0 model with the adapter, when the failed one was f16, then no
         adapter. One that only reported the failure still transcribes and is kept when no other
         model is left to try. The outcome is kept for these options, so a later restart (after a
-        crash in a request) does not go through the failures again. Without an adapter an error is
-        raised as it always was.
+        crash in a request) does not go through the failures again. When the last start, without the
+        adapter, fails too, the file the user selected is started if it is another one (#208): the
+        preview's q8_0 file may be damaged beside a good f16. Not when these options have run before:
+        their file has loaded then. Otherwise an error without an adapter is raised as it always was.
         """
         model, adapter, state = self.opts['model_path'], self.opts.get('stream_adapter'), None
-        if self._settled is not None and self._settled[0] == self._stream_key():
+        ran_before = self._settled is not None and self._settled[0] == self._stream_key()
+        if ran_before:
             _key, model, adapter, state = self._settled
+        else:
+            self.failed_model = None
         if adapter and self._lost_with_preview is not None:
             adapter, state = None, self._lost_with_preview
         if adapter and not self._use_gpu():
@@ -1308,8 +1316,17 @@ class WhisperCppBackend:
             except StreamStartFailed as e:
                 found = e.state
             except ServerDied as e:
+                selected = self.opts.get('selected_model')
                 if not adapter:
-                    raise
+                    if ran_before or not selected or model == selected:
+                        raise
+                    self.failed_model = (model, e)
+                    self.server_log.event(str(e))
+                    self.restarts += 1
+                    self._event(f'{os.path.basename(model)} does not load without the live preview '
+                                f'either; starting the selected {os.path.basename(selected)}')
+                    model = selected
+                    continue
                 self.server_log.event(str(e))
                 found = whispercpp_preview.state_of_death(self.server.stream_log, e.timed_out)
             if state is not None and state.ready:
@@ -1431,7 +1448,7 @@ class WhisperCppBackend:
         prompt = opts['hotwords']
         if not prompt:
             return 0, 'none'
-        vocabulary = whispercpp_tokens.vocabulary_for(opts['model_path'])
+        vocabulary = whispercpp_tokens.vocabulary_for(self.running_model or opts['model_path'])
         if vocabulary is not None:
             return whispercpp_tokens.count_tokens(vocabulary, prompt), 'local'
         if not self.probe.cached(prompt):
