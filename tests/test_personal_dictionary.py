@@ -390,9 +390,11 @@ class FromTheFolders(unittest.TestCase):
         self.assertGreater(terms[-1].weight, 0)
         self.assertEqual(self.dictionary.blocked(), {'redis'})
         self.assertIs(self.dictionary.terms(), terms)
-        self.dictionary.block('KAFKA')
-        self.assertEqual({t.text for t in self.dictionary.terms()}, {'Claude', 'Nginx'})
+        self.dictionary.block('KAFKA')          # each of the two looks at the sources itself
         self.assertEqual(self.dictionary.blocked(), {'redis', 'kafka'})
+        self.dictionary.restore('Redis')
+        self.dictionary.add('Vim')
+        self.assertEqual({t.text for t in self.dictionary.terms()}, {'Claude', 'Nginx', 'Vim'})
 
     def test_undo_puts_back_exactly_what_there_was(self):
         self.rows(('a.wav', 'edit', '用cloud寫', '用Claude寫'))
