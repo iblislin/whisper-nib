@@ -838,6 +838,23 @@ class InTheCorrectionWindow(Case):
             self.assertEqual(widget.focusPolicy(), Qt.NoFocus)
         self.assertTrue(self.window.isActiveWindow() and self.edit.hasFocus())
 
+    def test_it_never_refuses_to_be_closed(self):
+        # QApplication.quit() asks every window to close and gives up when one says no: with the
+        # list up the program went on (about every second time, by the order of the windows).
+        for phase in ('in', 'shown', 'out'):
+            self.double_click(4)
+            popup = self.list_open()
+            if phase != 'in':
+                popup._finish_fading()
+            if phase == 'out':
+                popup.close_list()
+            self.assertEqual(popup.phase(), phase)
+            self.assertTrue(popup.windowHandle().close(), phase)
+            self.assertFalse(popup.isVisible(), phase)
+            self.assertFalse(popup.is_open())
+        self.double_click(4)
+        self.assertGreater(self.list_open().count(), 0, 'and it opens again')
+
     def test_it_closes_when_the_window_moves_changes_its_size_or_closes(self):
         for change in (lambda: self.window.move(self.window.pos() + QPoint(9, 9)),
                        lambda: self.window.setFixedHeight(self.window.height() + 9),
