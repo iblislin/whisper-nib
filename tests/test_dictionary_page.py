@@ -145,7 +145,7 @@ class TheTable(Case):
                          [['Claude', '修正（2）', '2', '2026-12-01'], ['Kafka', '自己加入', '0', '']])
         self.assertSwitches(page, 'Kafka')
         self.assertEqual([b.text() for b in page.view.buttons],
-                         ['全部（2）', '提示模型（1）', '已封鎖（0）'])
+                         ['全部（2）', '提示模型（1）', '不收錄（0）'])
 
     def test_the_views(self):
         self.corrections(('用cloud寫', '用Claude寫'))
@@ -167,7 +167,7 @@ class TheTable(Case):
         for button in page.view.buttons:
             button.click()
             said.append(page.empty.text()[:6])
-        self.assertEqual(said, ['還沒有詞。你', '沒有任何詞提', '沒有封鎖任何'])
+        self.assertEqual(said, ['還沒有詞。你', '沒有任何詞提', '沒有不收錄的'])
 
     def test_the_search_ignores_capitals_and_says_when_nothing_matches(self):
         self.corrections(('用cloud寫', '用Claude寫'))
@@ -369,14 +369,82 @@ class TheSwitch(Case):
         self.assertIn('先關掉幾個', self.said(page))
         self.assertTrue(all(b.isHidden() for b in page.swap_buttons))
 
-    def test_a_blocked_word_has_to_be_unblocked_first(self):
-        self.dictionary.hands.change('Redis', 'blocked')
+    def test_the_switch_of_an_excluded_word_includes_it_again(self):
+        self.dictionary.hands.change('Redis', 'blocked', ('red iss',))
         page = self.page()
         page.view.buttons[2].click()
         self.switch(page, 'Redis').click()
+        self.answered(page)
+        self.assertEqual(self.told(), ['Kafka', 'Redis'])
+        self.assertEqual(self.said(page), '「Redis」現在會提示模型。')
+        self.assertTrue(page.table.isHidden())          # it left the excluded view
+        self.assertEqual([(h.state, h.readings) for h in self.dictionary.hands.read()],
+                         [('added', ('red iss',))])
+        self.click(page, page.undo_button)
         self.assertEqual(self.told(), ['Kafka'])
-        self.assertFalse(self.switch(page, 'Redis').isChecked())
-        self.assertIn('已被封鎖', self.said(page))
+        self.assertEqual([h.state for h in self.dictionary.hands.read()], ['blocked'])
+        self.assertEqual(self.words(page), ['Redis'])
+
+    def test_a_swap_for_an_excluded_word_includes_it(self):
+        self.HOTWORDS = tuple(c * 53 for c in 'abcd')
+        self.dictionary.hands.change('Kubernetes', 'blocked')
+        page = self.page()
+        page.view.buttons[2].click()
+        self.switch(page, 'Kubernetes').click()
+        self.click(page, page.swap_buttons[0])
+        self.assertEqual(self.told(), [*self.HOTWORDS[1:], 'Kubernetes'])
+        self.assertIn('不再提示', self.said(page))
+        self.assertIn(('Kubernetes', 'added'),
+                      [(h.text, h.state) for h in self.dictionary.hands.read()])
+        self.click(page, page.undo_button)
+        self.assertEqual(self.told(), list(self.HOTWORDS))
+        self.assertIn(('Kubernetes', 'blocked'),
+                      [(h.text, h.state) for h in self.dictionary.hands.read()])
+
+    def test_an_excluded_word_goes_back_out_when_the_dictionary_cannot_be_written(self):
+        self.dictionary.hands.change('Redis', 'blocked')
+        page = self.page()
+        page.view.buttons[2].click()
+        with mock.patch.object(self.dictionary.hands, 'change',
+                               side_effect=pd.HandFileError('io')):
+            self.switch(page, 'Redis').click()
+            self.answered(page)
+            self.answered(page)
+        self.assertIn('詞庫檔案，這次沒有儲存', self.said(page))
+        self.assertEqual(self.told(), ['Kafka'])
+        self.assertTrue(page.undo_button.isHidden())
+
+    def test_an_excluded_word_stays_told_when_neither_file_can_take_it_back(self):
+        self.dictionary.hands.change('Redis', 'blocked')
+        page = self.page()
+        page.view.buttons[2].click()
+        with mock.patch.object(self.dictionary.hands, 'change',
+                               side_effect=pd.HandFileError('io')):
+            self.switch(page, 'Redis').click()
+            with mock.patch.object(ConfigManager, 'change_list', side_effect=OSError('x')):
+                self.answered(page)
+        self.assertEqual(self.said(page), '模型現在會被提示「Redis」，但詞庫沒能重新收錄它。')
+        self.assertEqual(self.told(), ['Kafka', 'Redis'])
+
+    def test_typing_an_excluded_word_as_it_was_spelled_includes_it_too(self):
+        self.dictionary.hands.change('Redis', 'blocked')
+        page = self.page()
+        page.new_word.setText('Redis')
+        self.click(page, page.add_button)
+        self.assertWords(page, 'Kafka', 'Redis')
+
+    def test_adding_an_excluded_word_by_typing_includes_it(self):
+        self.dictionary.hands.change('Redis', 'blocked')
+        page = self.page()
+        page.new_word.setText('REDIS')
+        self.click(page, page.add_button)
+        self.assertEqual(self.said(page), '已加入「REDIS」。要提示模型，打開它的開關。')
+        self.assertWords(page, 'Kafka', 'REDIS')
+        self.assertEqual(self.told(), ['Kafka'])
+        self.click(page, page.undo_button)
+        self.assertWords(page, 'Kafka')
+        self.assertEqual([(h.text, h.state) for h in self.dictionary.hands.read()],
+                         [('Redis', 'blocked')])
 
     def test_without_a_tokenizer_nothing_is_refused_and_the_line_says_why(self):
         self.tokenizer_for.side_effect = prompt_budget.TokenizerUnavailable(
@@ -427,10 +495,9 @@ class ChangesOfTheDictionary(Case):
         self.assertWords(page, 'Kafka')
 
     def test_add_says_what_is_missing_or_why_not(self):
-        self.dictionary.hands.change('Redis', 'blocked')
         page = self.page()
         asked = page._asked
-        for typed, said in (('', '請先輸入'), ('a,b', '逗號'),('Kafka', '已經在清單裡'), ('redis', '已被封鎖')):
+        for typed, said in (('', '請先輸入'), ('a,b', '逗號'), ('Kafka', '已經在清單裡')):
             page.new_word.setText(typed)
             page.add_button.click()
             self.assertIn(said, self.said(page))
@@ -442,12 +509,12 @@ class ChangesOfTheDictionary(Case):
     def test_the_strip_follows_the_chosen_word(self):
         self.corrections(('用cloud寫', '用Claude寫'))
         page = self.page()
-        self.assertEqual(self.said(page), '在表格裡選一個詞，就能封鎖或移除它。')
-        self.assertTrue(page.block_button.parentWidget().isHidden())
+        self.assertEqual(self.said(page), '在表格裡選一個詞，就能設為不收錄。')
+        self.assertTrue(page.exclude_button.isHidden())
         self.choose(page, 'Claude')
         self.assertIn('Claude', self.said(page))
-        self.assertFalse(page.block_button.parentWidget().isHidden())
-        self.assertEqual(page.block_button.accessibleDescription(), self.said(page))
+        self.assertFalse(page.exclude_button.isHidden())
+        self.assertEqual(page.exclude_button.accessibleDescription(), self.said(page))
         self.choose(page, self.words(page)[0])
         QTest.keyClick(page.table, Qt.Key_Down)
         self.assertIn(self.words(page)[1], self.said(page))
@@ -455,43 +522,75 @@ class ChangesOfTheDictionary(Case):
         self.assertIsNone(page.chosen())
         self.assertIn('選一個詞', self.said(page))
 
-    def test_removing_a_told_word_takes_both_and_undo_gives_both_back(self):
+    def test_excluding_a_told_word_takes_both_and_undo_gives_both_back(self):
         self.HOTWORDS = ('Kafka', 'Claude', 'Vim')
         self.corrections(('用cloud寫', '用Claude寫'))
         page = self.page()
-        for button, said in ((page.remove_button, '已移除「Claude」，也不再提示模型'),
-                             (page.block_button, '已封鎖「Claude」，也不再提示模型')):
-            self.choose(page, 'Claude')
-            self.click(page, button)
-            self.assertWords(page, 'Kafka', 'Vim')
-            self.assertEqual(self.told(), ['Kafka', 'Vim'])
-            self.assertIn(said, self.said(page))
-            self.click(page, page.undo_button)
-            self.assertWords(page, 'Claude', 'Kafka', 'Vim')
-            self.assertEqual(self.told(), ['Kafka', 'Claude', 'Vim'])
-            self.assertEqual(self.dictionary.hands.read(), ())
+        self.choose(page, 'Claude')
+        self.click(page, page.exclude_button)
+        self.assertWords(page, 'Kafka', 'Vim')
+        self.assertEqual(self.told(), ['Kafka', 'Vim'])
+        self.assertEqual(self.said(page), '詞庫不再收錄「Claude」，也不再提示模型。')
+        self.click(page, page.undo_button)
+        self.assertWords(page, 'Claude', 'Kafka', 'Vim')
+        self.assertEqual(self.told(), ['Kafka', 'Claude', 'Vim'])
+        self.assertEqual(self.dictionary.hands.read(), ())
 
-    def test_block_and_unblock(self):
+    def test_exclude_and_include_again(self):
         self.corrections(('用cloud寫', '用Claude寫'))
         page = self.page()
         self.choose(page, 'Claude')
-        self.click(page, page.block_button)
-        self.assertEqual(self.said(page), '已封鎖「Claude」。')
+        self.click(page, page.exclude_button)
+        self.assertEqual(self.said(page), '詞庫不再收錄「Claude」。')
         page.view.buttons[2].click()
+        self.assertEqual(page.view.buttons[2].text(), '不收錄（1）')
         self.choose(page, 'Claude')
-        self.assertTrue(page.block_button.parentWidget().isHidden())
-        self.click(page, page.unblock_button)
-        self.assertEqual(page.empty.text(), '沒有封鎖任何詞。')
+        self.assertTrue(page.exclude_button.isHidden())
+        self.click(page, page.include_button)
+        self.assertEqual(page.empty.text(), '沒有不收錄的詞。')
         page.view.buttons[0].click()
         self.assertWords(page, 'Claude', 'Kafka')
 
+    def rc_1_file(self):
+        for word, state in (('Added', 'added'), ('Blocked', 'blocked'), ('Removed', 'removed'),
+                            ('Kafka', 'removed')):          # Kafka: told again since
+            self.dictionary.hands.change(word, state)
+
+    def test_a_file_of_rc_1(self):
+        self.rc_1_file()
+        page = self.page()
+        with open(self.dictionary.hands.path, encoding='utf-8') as f:
+            before = f.read()
+        self.assertWords(page, 'Added', 'Kafka')
+        page.view.buttons[2].click()
+        self.assertWords(page, 'Blocked', 'Removed')
+        with open(self.dictionary.hands.path, encoding='utf-8') as f:
+            self.assertEqual(f.read(), before)              # reading rewrites nothing
+        self.choose(page, 'Removed')
+        self.click(page, page.include_button)
+        self.assertIn(('Removed', 'added'), self.states())
+        self.click(page, page.undo_button)
+        self.assertIn(('Removed', 'blocked'), self.states())    # no `removed` is written
+        self.assertWords(page, 'Blocked', 'Removed')
+
+    def test_a_removed_word_that_is_told_stays_in_the_dictionary_when_switched_off(self):
+        self.corrections(('用卡夫卡寫', '用Kafka寫'))      # a correction names it too
+        self.rc_1_file()
+        page = self.page()
+        self.switch(page, 'Kafka').click()
+        self.answered(page)
+        self.assertWords(page, 'Added', 'Kafka')
+        self.assertIn(('Kafka', 'added'), self.states())
+        self.click(page, page.undo_button)
+        self.assertEqual(self.told(), ['Kafka'])
+
     def block_and_unblock(self, page, word):
         self.choose(page, word)
-        self.click(page, page.block_button)
+        self.click(page, page.exclude_button)
         page.view.buttons[2].click()
         self.choose(page, word)
-        self.click(page, page.unblock_button)
-        self.assertEqual(self.said(page), f'已解除封鎖「{word}」。')
+        self.click(page, page.include_button)
+        self.assertEqual(self.said(page), f'詞庫重新收錄「{word}」。')
         self.assertFalse(page.undo_button.isHidden())
 
     def show_all(self, page):
@@ -568,17 +667,24 @@ class ChangesOfTheDictionary(Case):
             popup.assert_called_once()
             self.assertEqual(page.chosen().text, word)
             return {name for name, action in page.menu_actions.items() if action.isVisible()}
-        self.assertEqual(opened('Claude'), {'tell', 'block', 'remove'})
+        self.assertEqual(opened('Claude'), {'tell', 'exclude'})
         page.menu_actions['tell'].trigger()
         self.assertEqual(self.told(), ['Kafka', 'Claude'])
-        self.assertEqual(opened('Claude'), {'quiet', 'block', 'remove'})
+        self.assertEqual(opened('Claude'), {'quiet', 'exclude'})
         page.menu_actions['quiet'].trigger()
         self.assertEqual(self.told(), ['Kafka'])
-        page.menu_actions['remove'].trigger()
+        page.menu_actions['exclude'].trigger()
         self.answered(page)
         self.assertWords(page, 'Kafka')
         page.view.buttons[2].click()
-        self.assertEqual(opened('Redis'), {'unblock'})
+        self.assertEqual(opened('Redis'), {'tell', 'include'})
+        page.menu_actions['include'].trigger()
+        self.answered(page)
+        self.assertEqual(opened('Claude'), {'tell', 'include'})
+        page.menu_actions['tell'].trigger()
+        self.answered(page)
+        self.assertEqual(self.told(), ['Kafka', 'Claude'])
+        self.assertTrue(page.table.isHidden())
 
     def test_the_menu_key_takes_the_chosen_row(self):
         page = self.page()
@@ -598,7 +704,7 @@ class ChangesOfTheDictionary(Case):
         self.addCleanup(other.unlock)
         self.dictionary.hands.LOCK_MS = 0
         self.choose(page, 'Kafka')
-        self.click(page, page.block_button)
+        self.click(page, page.exclude_button)
         self.assertIn('另一個 WhisperNib', self.said(page))
         self.assertEqual(self.told(), ['Kafka', 'Vim'])
         self.assertSwitches(page, 'Kafka', 'Vim')
@@ -635,7 +741,7 @@ class TheConfiguration(Case):
                 self.assertTrue(page.undo_button.isHidden())
                 self.choose(page, 'Kafka')
                 asked = page._asked
-                page.remove_button.click()
+                page.exclude_button.click()
                 self.assertEqual(page._asked, asked)        # the dictionary is left alone too
         self.assertEqual(self.told(), ['Kafka'])
 
@@ -649,8 +755,8 @@ class TheConfiguration(Case):
         self.assertSwitches(page, 'Work')
         before = self.saved()
         self.choose(page, 'Work')
-        for act in (self.switch(page, 'Work').click, page.remove_button.click,
-                    page.block_button.click, page.scope.click):
+        for act in (self.switch(page, 'Work').click, page.exclude_button.click,
+                    page.scope.click):
             page.strip.say('')
             act()
             self.answered(page)
@@ -802,8 +908,8 @@ class AWordThatCannotBeKept(Case):
         with self.unwritable('added'):
             self.switch(page, 'Kafka').click()
             self.choose(page, 'Kafka')
-            self.click(page, page.block_button)
-        self.assertEqual(self.said(page), '已封鎖「Kafka」。')
+            self.click(page, page.exclude_button)
+        self.assertEqual(self.said(page), '詞庫不再收錄「Kafka」。')
         self.assertEqual(self.told(), ['Vim', 'Zed'])
         self.assertEqual([(h.text, h.state) for h in self.dictionary.hands.read()],
                          [('Kafka', 'blocked')])
