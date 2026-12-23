@@ -614,8 +614,9 @@ class TranscriptsView(QWidget):
         self._update_status_line()
 
     def _show_past(self, shown):
-        """The rows of the list. Every step of the queue comes here, and hardly any changes a row: the table is built only for a change, and a transcript that stays
-        keeps its widgets (300 rows took 0.2 s at each step)."""
+        """The rows of the list. Every step of the queue comes here, and hardly any changes a row: the table
+        is built only for a change, and a transcript that stays keeps its widgets (300 rows took 0.2 s at
+        each step)."""
         can_start = self.can_start()
         said = []
         for t in shown:
