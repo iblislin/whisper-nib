@@ -45,8 +45,9 @@ PySide 6.12.1, Python 3.14, offscreen, fomantic-qt 0.17.0. 16 rounds after a war
 
 1. **`_ClipJob` keeps the panel** (`ui/transcript_source.py`). Opening a transcript starts a job on a `QThreadPool`
    that cuts the audio of a line. The job refers to the review panel and to the source. With `setAutoDelete(True)`
-   Qt deletes the job on the pool's thread. If a job ends before `QThreadPool.start()` has returned, PySide
-   never gives up its reference, and the whole panel stays. On a busy machine 17 to 21 of 60 openings left a panel
+   Qt deletes the job on the pool's thread. Now and then PySide keeps a reference to a job that Qt has already
+   deleted, and the whole panel stays. It looks like a race: the job is deleted before `QThreadPool.start()` has given
+   it to C++. A job with nothing in it shows it too, 0 to 6 times in 400 on a busy machine. On a busy machine 17 to 21 of 60 openings left a panel
    behind, and as many jobs. With a decode of 30 ms it was 0 of 60, without the clip 0 of 60. One panel is about
    100 KB. Fast jobs are those that fail at once and those for a line the user has left.
 2. `i18n.install` makes a new `QTranslator` as a child of the application and never deletes the one before. The program
