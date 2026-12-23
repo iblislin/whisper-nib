@@ -1054,6 +1054,8 @@ class Common(Section):
         description=(
             'What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). '
             'Auto-detect leaves the choice to Whisper for every recording.\n\n'
+            'Without a graphics card, choose the language you speak: Auto-detect computes the '
+            'sound a second time, so a short recording takes nearly twice as long.\n\n'
             'There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW model '
             'and the OpenCC conversion on the Post processing tab then produce Traditional '
             'characters.'))
