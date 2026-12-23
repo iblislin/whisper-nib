@@ -523,6 +523,22 @@ class ChangesOfTheDictionary(Case):
         self.show_all(page)
         self.assertWords(page, 'Kafka')
 
+    def test_unblocking_a_hand_added_word_below_the_threshold_keeps_it(self):
+        """Used, but in too few texts for a source to name it: without its line it would be gone."""
+        with open(self.path('corrections.jsonl'), 'w', encoding='utf-8') as f:
+            for n in range(pd.MIN_TEXTS - 1):
+                f.write(json.dumps({'wav': f'{n}.wav', 'action': 'accept', 'corrected': '用Zanzibar寫',
+                                    'ts': f'2026-12-0{n + 1}T12:00:00+00:00'}) + '\n')
+        self.dictionary.hands.change('Zanzibar', 'added')
+        page = self.page()
+        entry = next(e for e in page.answer.entries if e.text == 'Zanzibar')
+        self.assertEqual((entry.uses, entry.corrections, entry.origins),
+                         (pd.MIN_TEXTS - 1, 0, (pd.USER,)))
+        self.block_and_unblock(page, 'Zanzibar')
+        self.show_all(page)
+        self.assertWords(page, 'Kafka', 'Zanzibar')
+        self.assertEqual(self.states(), [('Zanzibar', 'added')])
+
     def test_unblocking_a_word_a_correction_names_leaves_no_line(self):
         self.corrections(('用cloud寫', '用Claude寫'))
         page = self.page()

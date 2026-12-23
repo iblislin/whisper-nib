@@ -436,7 +436,9 @@ class PersonalDictionary(TermSource):
 
     def restore(self, text):
         """Take the user's decision about the word back: only the sources speak again. A blocked word
-        that no source names would then be in no view, so it stays as one the user added."""
+        that no source names would then be in no view, so it stays as one the user added. "Named" is
+        the entry's `origins`, not its uses: a word seen in fewer texts than MIN_TEXTS has uses and
+        no origin, and would be lost with its line."""
         key = key_of(text)
         entry = next((e for e in self.entries() if key_of(e.text) == key), None)
         if entry is not None and entry.blocked and not entry.origins:
