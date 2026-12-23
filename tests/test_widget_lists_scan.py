@@ -40,6 +40,8 @@ ALLOWED = {
     'tests/test_all_widgets_gc.py': "the oracle: the helpers' result equals Qt's own call",
     'tests/fixtures/all_widgets_gc_probe.py': 'the unprotected arm that shows the crash, run by hand',
     'tests/fixtures/set_style_gc_probe.py': 'the unprotected arms that show #119, run by hand',
+    'tools/run_tests_parallel.py': 'living_widgets(): it holds the collector off itself, and a shard can '
+                                   'run without the program on its path',
 }
 
 

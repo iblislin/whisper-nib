@@ -27,10 +27,12 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from wait_support import assert_within  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import config_review  # noqa: E402
 from whisperwriter import sound_devices  # noqa: E402
@@ -379,6 +381,24 @@ class TheSettingsWindow(unittest.TestCase):
         with mock.patch.object(ReviewDialog, 'exec', return_value=QDialog.Rejected):
             self.w.import_settings(other)
         self.assertNotEqual(self.cm.config['misc']['save_recordings'], 77)
+
+    def test_no_dialog_of_an_import_stays_in_the_window(self):
+        self.REAL_MODALS = True
+        self.w.show()
+        seen = []
+
+        def answer(done):
+            [dialog] = [d for d in self.w.findChildren(ReviewDialog) if d.phase() not in ('out', 'hidden')]
+            seen.append(dialog)
+            done(dialog)
+        for number, done in enumerate((ReviewDialog.reject, ReviewDialog.accept, ReviewDialog.reject)):
+            other = os.path.join(self.tmp, f'{number}.yaml')
+            with open(other, 'w', encoding='utf-8') as f:
+                yaml.safe_dump({'misc': {'save_recordings': 70 + number}}, f)
+            QTimer.singleShot(0, lambda done=done: answer(done))
+            self.w.import_settings(other)
+        self.assertEqual((len(seen), self.cm.config['misc']['save_recordings']), (3, 71))   # the control
+        assert_within(self, lambda: not self.w.findChildren(ReviewDialog), 'the three dialogs to go')
 
     def test_an_identical_file_says_so_without_a_review(self):
         from whisperwriter import config_transfer

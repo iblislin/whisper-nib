@@ -292,8 +292,9 @@ BADGE_MARGIN_EM = 12 / 14                # below the screen's top edge; ours (th
 LABEL_SCALE_REFERENCE_PX = 1440          # logical px
 LABEL_SCALE_MIN = 0.5
 # The cards that choose the label's style (#255, ui/style_cards.py), ours, from the maintainer's
-# draft: a picture of the label on a plain desktop colour both red and white stand out from.
-STYLE_PICTURE_BACKGROUND = '#7D8F9C'
+# draft: a picture of the label on a plain ground, segment.css `.ui.secondary.segment` (his choice of
+# 2026-12-23; the grey blue before it was no colour of the theme).
+STYLE_PICTURE_BACKGROUND = READONLY_BACKGROUND
 STYLE_PICTURE_HEIGHT_EM = 9
 STYLE_CARD_PADDING_EM = 0.7
 STYLE_CARD_GAP_EM = 0.8

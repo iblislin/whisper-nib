@@ -120,7 +120,8 @@ class TheRow(unittest.TestCase):
         fields = [p for kind, p in tab_order(self.window, 'recording_options') if kind == 'field']
         # (#255: after the style, which stands beside the position, and the style's parts)
         between = fields[fields.index('misc.status_position') + 1:fields.index(PATH)]
-        self.assertEqual(between, ['misc.status_style', 'misc.status_style_custom',
+        self.assertEqual(between, ['misc.status_style', 'misc.playful_status_text',
+                                   'misc.status_style_custom',
                                    'misc.status_waveform', 'misc.status_ripples',
                                    'misc.status_ripple_waves', 'misc.status_ripples_follow_voice'])
         button = self.setting.field.action_buttons[0]

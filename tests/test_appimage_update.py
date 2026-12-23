@@ -308,7 +308,10 @@ class Outcome(Files):
         au.replace(running, self.download(running=running), version, OLD, self.data)
 
     def outcome(self, installed, image=None):
-        return au.take_outcome(self.data, installed, image or self.image)
+        """What the start tells, and then the end of the update."""
+        told = au.outcome(self.data, installed, image or self.image)
+        au.finish(self.data, image or self.image)
+        return told
 
     def test_nothing_happened(self):
         self.assertIsNone(self.outcome(OLD))
@@ -455,7 +458,7 @@ class Controller(Files):
         self.assertEqual(self.read(self.image), program(OLD))
         with open(updater.pending_path(self.data), encoding='utf-8') as f:
             self.assertEqual(json.load(f)['failed'], 7)
-        self.assertFalse(au.take_outcome(self.data, OLD, self.image)[0])
+        self.assertFalse(au.outcome(self.data, OLD, self.image)[0])
 
     def test_one_that_found_another_whispernib_running_is_not_a_failure(self):
         self.run_update('exit 0')
@@ -528,9 +531,27 @@ class Controller(Files):
         shutil.copy2(self.image, self.image + '.previous')
         au._write_pending(self.data, {'version': OLD, 'from_version': '0.3.2', 'image': self.image})
         ctl = self.make()
-        ctl.report_last_result()
+        ctl.start()
         self.assertIn(OLD, self.notes[0])
         self.assert_untouched()
+
+    def test_the_old_version_can_come_back_until_the_engine_is_loaded(self):
+        """The outcome is told with the tray icon, many seconds before the engine is there: a new
+        version that dies in between must still be taken back."""
+        shutil.copy2(self.image, self.image + '.previous')
+        au._write_pending(self.data, {'version': OLD, 'from_version': '0.3.2', 'image': self.image})
+        process = mock.Mock(**{'poll.return_value': None})
+        watch = au.Watch(process, self.data)                # the old program's
+        ctl = self.make()
+        self.assertTrue(ctl.announce_outcome())
+        self.assertEqual(watch.state(), au.WAITING)
+        self.assertTrue(os.path.exists(self.image + '.previous'))
+        process.poll.return_value = -9
+        self.assertEqual(watch.state(), au.FAILED)
+        ctl.start()                                         # the engine is loaded, or failed
+        self.assertEqual(watch.state(), au.STARTED)
+        self.assert_untouched()
+        self.assertEqual(len(self.notes), 1, 'said once')
 
 
 if __name__ == '__main__':

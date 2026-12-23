@@ -861,8 +861,8 @@ While the irregularity follows the loudness, this is the irregularity at the lou
         <translation>長條</translation>
     </message>
     <message>
-        <source>Ring waveform</source>
-        <translation>圓環波形</translation>
+        <source>Ring spectrum</source>
+        <translation>圓環頻譜</translation>
     </message>
     <message>
         <source>Round ripples</source>
@@ -877,8 +877,8 @@ While the irregularity follows the loudness, this is the irregularity at the lou
         <translation>有 REC 字樣，波形從右往左流動。</translation>
     </message>
     <message>
-        <source>The waveform runs around the logo, with round ripples.</source>
-        <translation>波形繞著 logo 往外長，加上圓形的漣漪。</translation>
+        <source>How loud the low and the high sounds are, around the logo, with round ripples.</source>
+        <translation>低音到高音各有多大聲，圍著 logo 顯示，加上圓形的漣漪。</translation>
     </message>
     <message>
         <source>No waveform: a round ripple leaves the logo at each stressed syllable.</source>
@@ -3917,6 +3917,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>檢查中… {percent}%</translation>
     </message>
     <message>
+        <source>Connection lost, trying again…</source>
+        <translation>連線中斷，重試中…</translation>
+    </message>
+    <message>
+        <source>Packed file unusable, downloading the original…</source>
+        <translation>壓縮檔無法使用，改為下載原檔…</translation>
+    </message>
+    <message>
         <source>Check again</source>
         <translation>重新檢查</translation>
     </message>
@@ -4119,6 +4127,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Switch on &quot;Show status window&quot;; it is used once you apply the settings</source>
         <translation>開啟「顯示狀態視窗」，套用設定後就會生效</translation>
+    </message>
+    <message>
+        <source>The packed file could not be used, so the original is being downloaded.</source>
+        <translation>壓縮檔無法使用，改為下載原檔。</translation>
     </message>
     <message>
         <source>Cancel the queued download</source>
@@ -4324,6 +4336,13 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The next paste says that what you had copied could not be restored; it is restored all the same.</source>
         <translation>下一次貼上會說無法還原你複製的內容；實際上仍然會還原。</translation>
+    </message>
+</context>
+<context>
+    <name>resumable</name>
+    <message>
+        <source>{name} is already being downloaded</source>
+        <translation>{name} 已經在下載中</translation>
     </message>
 </context>
 <context>
@@ -6089,6 +6108,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>把滑鼠停在這裡，會顯示詳細內容；回報問題時請一併附上。</translation>
     </message>
     <message>
+        <source>Rest the mouse here to see the details. To report a problem, copy them from the Diagnostics page, under Recent errors.</source>
+        <translation>把滑鼠停在這裡，會顯示詳細內容；回報問題時，可以到「診斷」頁的「最近的錯誤」複製。</translation>
+    </message>
+    <message>
         <source>There is no sound in it, so there is nothing to transcribe.</source>
         <translation>裡面沒有聲音，所以沒有內容可以轉寫。</translation>
     </message>
@@ -6376,8 +6399,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>正在更新到 {version}</translation>
     </message>
     <message>
-        <source>This takes about half a minute; then WhisperNib opens again by itself.</source>
-        <translation>大約半分鐘，完成後 WhisperNib 會自動開啟。</translation>
+        <source>This takes about half a minute; then WhisperNib opens again by itself. If it has not opened after a few minutes, start it from the Start menu, or install it again.</source>
+        <translation>大約半分鐘，完成後 WhisperNib 會自動開啟。如果過了幾分鐘還沒有開啟，請從「開始」功能表開啟，或重新安裝一次。</translation>
     </message>
     <message>
         <source>GitHub cannot be reached: the models and checksums are as last fetched.</source>

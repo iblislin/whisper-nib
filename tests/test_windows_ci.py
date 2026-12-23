@@ -541,6 +541,7 @@ class PydanticInTheFrozenApp(unittest.TestCase):
                 'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
                 'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,
                 'accessibility': {'starts': True, 'generated': []},                     # #85
+                'packed_model_problems': [],                                            # #274
                 'skill_files': ci.repo_skill_files(), 'skill_export_ok': True,
                 'skill_export_error': None, 'skill_export_entries': ci.repo_skill_files(),
                 'skill_export_cr': 0, 'skill_export_stamped': True, 'library_held': False,
@@ -578,6 +579,59 @@ class PydanticInTheFrozenApp(unittest.TestCase):
             spec = f.read()
         self.assertIn("'whisperwriter.config_models'", spec)
         self.assertIn("collect_all('pydantic_core')", spec)
+
+
+class PackedModelsInTheFrozenApp(unittest.TestCase):
+    """#274: a bundle without compression.zstd, _zstd or numpy fails, in the selftest and in CI."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(REPO, 'src'))
+        self.addCleanup(sys.path.remove, os.path.join(REPO, 'src'))
+        from whisperwriter import selftest
+        self.selftest = selftest
+
+    def report(self):
+        report, out = {}, io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.selftest.add_packed_model(report)
+        return report['packed_model_problems'], out.getvalue()
+
+    def exit_status(self, problems):
+        """Of a selftest whose run found `problems`."""
+        found = {'post_chars': 5, 'packed_model_problems': problems}
+        with mock.patch.object(self.selftest, 'run', lambda args: (None, found)):
+            return self.selftest.main(['--selftest', 'x.wav']), found.get('error', '')
+
+    def test_it_works_here_and_says_what_is_missing(self):
+        self.assertEqual(self.report(), ([], 'selftest: packed models: ok\n'))
+        self.assertEqual(self.exit_status([]), (0, ''))
+        for name in ('compression.zstd', 'numpy'):
+            with mock.patch.dict(sys.modules, {name: None}):
+                problems, line = self.report()
+            self.assertEqual(len(problems), 1)
+            self.assertIn('packed models cannot be read: ', line)
+            self.assertIn(name.split('.')[-1], line)
+            status, error = self.exit_status(problems)
+            self.assertEqual(status, 2)
+            self.assertIn(problems[0], error)
+
+    def test_data_that_comes_back_changed_is_a_problem(self):
+        from whisperwriter import packed_model
+        with mock.patch.object(packed_model.Reader, 'feed', lambda reader, data: [b'other']), \
+                mock.patch.object(packed_model.Reader, 'finish', lambda reader: None):
+            self.assertIn('came back as 5', self.report()[0][0])
+
+    def test_ci_fails_a_report_with_a_problem_or_without_the_field(self):
+        for found in ({'packed_model_problems': ['x']}, {'packed_model_problems': None}, {}):
+            with self.subTest(found), self.assertRaises(SystemExit), \
+                    contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                ci.check_packed_model(found)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.check_packed_model({'packed_model_problems': []})                 # control
+
+    def test_the_pruning_keeps_zstd(self):
+        import bundle_prune
+        self.assertTrue(bundle_prune.keep('_zstd.pyd'))
 
 
 class FomanticQtInTheFrozenApp(unittest.TestCase):

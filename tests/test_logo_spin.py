@@ -226,7 +226,7 @@ class Spin(unittest.TestCase):
         self.assertEqual(self.status.nib_angle(), 0.0)
         self.assertEqual(argb(self.status.grab().toImage()), rest)
         self.assertEqual(argb(self.status.logo_pixmap(1.0).toImage()),
-                         argb(icons.logo_pixmap(self.side, 1.0).toImage()))
+                         argb(icons.logo_pixmap(self.side, 1.0, 0.0, self.status.light.shown()).toImage()))
 
     def nib_extent(self, dpr, angle):
         """(left, right) pixel columns the nib occupies, measured under the stem (grid rows
@@ -279,18 +279,30 @@ class Spin(unittest.TestCase):
                 self.assertLessEqual(extent[1], right + 1, (dpr, angle))
             self.assertIsNotNone(self.nib_extent(dpr, 45.0), 'control: the nib is measured')
 
+    def test_the_lit_microphone_stays_too_but_for_the_steps_of_its_softness(self):
+        # a turning picture is on the screen for one frame: three steps, not five (icons, #273)
+        self.assertIsNotNone(self.status.light, 'control')
+        for dpr in (1.0, 2.0):
+            rest = argb(self.status.logo_pixmap(dpr, 0.0).toImage())
+            rows = int(170 * rest.width() / 256)
+            for angle in (10, 60, 90, 180, 300):
+                turned = argb(self.status.logo_pixmap(dpr, float(angle)).toImage())
+                self.assertLessEqual(max(
+                    abs(p - q) for y in range(rows) for x in range(rest.width())
+                    for p, q in zip(rest.pixelColor(x, y).getRgb(), turned.pixelColor(x, y).getRgb())), 5, (dpr, angle))
+
     def test_the_microphone_stays_while_the_nib_turns(self):
         for dpr in (1.0, 2.0):
-            rest = self.status.logo_pixmap(dpr, 0.0).toImage()
+            rest = self.diagnostics.logo_pixmap(dpr, 0.0).toImage()
             unit = rest.width() / 256
             # everything above the nib: the capsule, the whole yoke and the stem's upper end
             # (the yoke's lower edge and rim end at 170.7 on the grid, the nib starts below)
             mic_rows = (0, int(170 * unit))
             nib_rows = (int(176 * unit), rest.height())
             for angle in range(10, 360, 10):
-                turned = self.status.logo_pixmap(dpr, float(angle)).toImage()
+                turned = self.diagnostics.logo_pixmap(dpr, float(angle)).toImage()
                 self.assertFalse(rows_differ(rest, turned, *mic_rows), (dpr, angle, 'mic'))
-            quarter = self.status.logo_pixmap(dpr, 60.0).toImage()
+            quarter = self.diagnostics.logo_pixmap(dpr, 60.0).toImage()
             self.assertTrue(rows_differ(rest, quarter, *nib_rows), (dpr, 'nib'))
             self.assertFalse(rows_differ(rest, rest, *nib_rows), 'control: equal images agree')
             self.assertTrue(rows_differ(rest, quarter, 0, rest.height()))

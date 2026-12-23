@@ -86,8 +86,9 @@ The underlying facts:
    (`tests/test_transcript_box.py`, `tests/fixtures/label_box_delete_probe.py`).
    Scan: `tests/test_worker_scan.py` (#134).
 7. **Destruction order between siblings can be load-bearing.** Qt deletes children in creation
-   order: `TranscriptSource` creates its `QThreadPool` before its relay so the pool's destructor
-   waits for the clip jobs before the relay dies (#118). Comment such an order where it is
+   order. Until 2026-12-23 `TranscriptSource` depended on it: its `QThreadPool` had to be made before
+   the relay, or the relay died under a running job (#118). A relay without a parent (rule 3) removed
+   that dependency; prefer that to an order. Where an order is still needed, comment it where it is
    created and pin it with a test.
 8. **An override that Qt calls (size hints, `heightForWidth`, events) must not raise.** It is a
    segmentation fault, not a traceback: until the exception is back in Python, PySide 6.12.1 takes a
@@ -108,6 +109,11 @@ The underlying facts:
    holds the window during the call. A `QTimer` may stay a child: Qt does not touch it after its
    signal. To find an owner's animations: `animations_of(owner)`, not `findChildren`. Scan:
    `tests/test_live_animation.py`.
+   What `while_alive` returns is a method of a QObject, not a closure, for the cost: PySide 6.12 keeps
+   each connection to another Python callable (a lambda, a closure, a method of an object that is no
+   QObject) in one table and reads all of it for each sender in it that dies (`senderDestroyed` in
+   libpyside's `dynamicslot.cpp`). 20,000 animations: 28.7 s to delete with closures, 0.8 s without. So
+   connect what exists in number, one for each row, to a method of a QObject.
 10. **A `QEventLoop` that you `exec()` has no parent.** Give it a parent and it dies with that parent
     while it runs, for example when the window is deleted under an open question; `exec()` then
     returns into freed memory (#268: `Modal.exec()`, 10 of 10 runs died with freed memory

@@ -84,7 +84,8 @@ class Deleting(Folders):
                 self.put(models.asset_names(OLD_Q8)[1], size=20),
                 self.put(OLD_Q8.file, self.second, size=30)]
         kept = [self.put(name) for name in (
-            models.asset_by_key('f16').file, OLD_Q8.file + '.part', OLD_Q8.file + '.bak',
+            models.asset_by_key('f16').file, models.asset_by_key('f16').file + '.part',
+            OLD_Q8.file + '.bak',
             'ggml-my-own.bin', models.VAD_FILE, R6_PREVIEW.file)]
         kept.append(self.put(OLD_Q8.file, os.path.join(self.root, 'elsewhere')))
         kept.append(self.put(OLD_Q8.file, os.path.join(self.install, 'models')))
@@ -337,6 +338,7 @@ class Flow(ListCase):
 
 class Dialog(ListCase):
     """The real modal: Enter cancels, the red button deletes."""
+    REAL_MODALS = True          # tests/modal_guard.py
 
     def setUp(self):
         super().setUp()

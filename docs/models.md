@@ -113,8 +113,8 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    also after a failure or a cancel, and its free space is checked then. The queue is not kept over
    a restart. A download goes to `<name>.part` in the models directory (or over
    the mismatching / failing file in place), free space checked first, SHA-256 verified against
-   `SHA256SUMS.txt`, renamed over the final name in one step. A mismatch, a cancel, a network error
-   or a full disk removes the `.part` and leaves an existing model untouched.
+   `SHA256SUMS.txt`, renamed over the final name in one step. Until then an existing model is
+   untouched. What happens when it breaks is in "Going on after an interruption" below.
 4. **「使用」 puts the file's path into 「模型路徑」**, an edit like 「瀏覽」: nothing is stored before
    「套用」, which rebuilds the engine once (the setting's `reload_backend` level); 「還原」 undoes it.
    The list follows the field, not the stored value.
@@ -123,6 +123,36 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    configured file replaced in place (#62's 「重新下載這個模型」, which opens this list and shows the
    progress in the row). A model downloaded while another configured model is in use waits for
    「使用」 and 「套用」. In API mode (or another backend) the file just waits.
+
+**Going on after an interruption (#274, `resumable.py`).** For the whisper.cpp models and the preview
+files; the CT2 models and the program's own update start again from zero, as before.
+
+- **The connection breaks** (an error while connecting or reading, a body that ends early, HTTP 5xx or
+  429): it is tried again after 1, 2, 4, 8 and 15 s, and given up after five tries in a row without a new
+  byte. Meanwhile the row says 「連線中斷，重試中…」. 401, 403 and 404 are not tried again. The first
+  request, for `SHA256SUMS.txt`, has one try only: without a network the row shows the error at once.
+- **Given up, a full disk, or the end of the program**: the part stays, and 「下載」 goes on from there;
+  the bar starts at the share that is here, and only the missing bytes need free space.
+  **「取消」 removes the part.**
+- **The note** `<name>.part.json` (`version` 1) holds the asset's id, name, size and SHA-256, the ETag of
+  its bytes, and `written`: the bytes that are safe on the disk. It is written after each flush (every 5 s,
+  before each wait and at an orderly end), and a part is cut back to `written` before it is used. A killed
+  process loses at most those 5 s.
+- **A part is used only when all of that equals what the release says now.** The answer to the Range
+  request must be a 206 from that byte on, of the same size and with the same ETag; the storage host
+  ignores `If-Range`, so the program compares. Anything else starts again from zero, once.
+- **The SHA-256 of the whole file decides**, computed while the bytes come (a kept part is read once at the
+  start). If a file put together from several connections fails it, it is downloaded from zero once more.
+- **Kept parts are removed** (`models.remove_partial_files`, when a download into the models directory
+  starts) once their model is here, after 14 days, or when they have no usable note; deleting the row
+  removes its part too. A part in a folder of the user's own (a model replaced in place) goes only with
+  the end of its download or a 「取消」. `<name>.part.lock` keeps two downloads from writing one part.
+
+**Packed copies (#274, `packed_model.py`).** Where a model's release also has `<file>.packed`, that one
+travels and is unpacked into the same `.part`; no release has one yet. The bar counts the bytes that
+travel, the list shows the size on the disk. A fault of the packed file itself ends in the plain asset,
+once, and for 6 s the row says why it begins again (「壓縮檔無法使用，改為下載原檔…」). The format, and the
+rules for going on, are in [`packed-models.md`](packed-models.md).
 
 **Deleting (#232).** A row with a file in a models directory also has a red trash button. It asks
 in a modal in which 「取消」 has the keyboard, then removes that row's files in every models
