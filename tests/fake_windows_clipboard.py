@@ -17,6 +17,7 @@ import time
 from whisperwriter.win_clipboard import CF_UNICODETEXT, READ, TooLarge, encode
 
 OURS, WORD, MANAGER, RDPCLIP, SERVICE = 1, 2, 3, 4, 5
+ERROR_CLIPBOARD_NOT_OPEN = 1418
 PROGRAMS = {WORD: 'WINWORD.EXE', MANAGER: 'Ditto.exe', RDPCLIP: 'rdpclip.exe', SERVICE: 'svchost.exe'}
 
 
@@ -84,6 +85,8 @@ class FakeWindows:
         self.names, self.number = {}, 1    # names of registered formats; the sequence number
         self.reads = []             # every format we read
         self.refused = set()        # formats Windows does not take from us
+        self.openings = 0           # how often somebody has opened it
+        self.errors = []            # what an owner's SetClipboardData failed with
 
     # -- as Win32 ---------------------------------------------------------------------------------
 
@@ -146,6 +149,7 @@ class FakeWindows:
             if self.opened is not None:
                 return False
             self.opened, self.changed = window or OURS, False
+            self.openings += 1
             return True
 
     def close(self):
@@ -172,12 +176,24 @@ class FakeWindows:
         return [(number, self.names.get(number, '')) for number in self.formats]
 
     def read(self, number, most):
-        data = self.formats[number]
-        if callable(data):          # its owner makes it only now
-            data = data()
+        data = self.promised(number)
         self.reads.append(number)
         if data is not None and len(data) > most:
             raise TooLarge
+        return data
+
+    def promised(self, number):
+        """GetClipboardData: the bytes of a format, which its owner may make only now. When the one who
+        asked has closed the clipboard meanwhile, they are refused, the asker gets nothing, and the format stays
+        promised: the next one asks the owner again (measured on Windows, 2026-12-24)."""
+        data, opening = self.formats[number], self.openings
+        if callable(data):
+            data = data()
+            if self.opened is None or self.openings != opening:
+                self.errors.append(ERROR_CLIPBOARD_NOT_OPEN)
+                return None
+            if data is not None:
+                self.formats[number] = data
         return data
 
     def write(self, formats):
@@ -212,8 +228,11 @@ class FakeWindows:
             if self.opened is not None:
                 return None
             self.opened = window
+            self.openings += 1
         try:
-            if self.formats.get(CF_UNICODETEXT, b'') is None:
+            if callable(self.formats.get(CF_UNICODETEXT)):
+                self.promised(CF_UNICODETEXT)
+            elif self.formats.get(CF_UNICODETEXT, b'') is None:
                 text = self.asked(window * 10 if named else None)
                 if text is not None:
                     self.formats[CF_UNICODETEXT] = encode(text)
@@ -238,7 +257,7 @@ class FakeWindows:
     def text(self):
         """The text that is there; None: nothing, or only offered."""
         data = self.formats.get(CF_UNICODETEXT)
-        return data.decode('utf-16-le', 'surrogatepass')[:-1] if data else None
+        return data.decode('utf-16-le', 'surrogatepass')[:-1] if data and not callable(data) else None
 
     def end(self, clipboard):
         """Stop `clipboard`'s thread (a test's cleanup)."""

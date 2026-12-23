@@ -491,10 +491,12 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     is given up from inside the call that waits (`interrupt`, a sent message), the content counts as not
     kept, and the paste goes on. Only an owner whose thread answers nothing at all still costs the paste
     (#197): `EmptyClipboard` waits for it.
-  - Reading ahead never keeps other programs from the clipboard for longer than that either: after 0.5 s
-    for one format (`win_clipboard.READ_S`), or at once when the take is over (cancelled, too short), it
-    closes the clipboard. Nothing is lost by that: the format is asked for once more when the owner has
-    answered, and otherwise by the paste. Only the input method `clipboard` reads ahead (§5.2).
+  - While an owner makes a format that is read ahead, no other program can paste. When the take is over
+    (cancelled, too short) the clipboard is closed at once. While the take goes on there is no limit, because
+    who gives up the wait gives up the content: a format that is handed over after the asker has closed the
+    clipboard is refused (1418, `ERROR_CLIPBOARD_NOT_OPEN`) and stays only promised (measured on Windows,
+    2026-12-24, with an owner that needs 1200 ms). So after a cancelled take the next one who pastes waits
+    the owner's time again, and gets it. Only the input method `clipboard` reads ahead (§5.2).
   - Before Ctrl goes down: V must not fall into 170 to 250 ms after any change of the clipboard, our
     own or another program's, because Windows' clipboard service opens it 200 ms after each (wait
     until that is over; the thread listens to `WM_CLIPBOARDUPDATE` from the first recording on); nobody

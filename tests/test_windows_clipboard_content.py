@@ -17,7 +17,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
-from fake_windows_clipboard import WORD, FakeWindows  # noqa: E402
+from fake_windows_clipboard import ERROR_CLIPBOARD_NOT_OPEN, WORD, FakeWindows  # noqa: E402
 from test_windows_clipboard_bounded import RETURNS_WITHIN_S  # noqa: E402
 from test_windows_clipboard_bounded import Case as RouteCase  # noqa: E402
 from wait_support import assert_within  # noqa: E402
@@ -160,11 +160,10 @@ class WhileTheUserSpeaks(Case):
             go_on.wait(RETURNS_WITHIN_S)
             return b'rtf'
         self.windows.copy_all({RTF: slow, UNICODE: data(UNICODE)}, NAMES)
-        with mock.patch.object(win_clipboard, 'READ_S', RETURNS_WITHIN_S):      # (a stall is no slow owner)
-            self.clipboard.read_ahead()
-            self.assertTrue(entered.wait(RETURNS_WITHIN_S))
-            threading.Timer(0.05, go_on.set).start()
-            self.assertTrue(self.pasted().give_back())
+        self.clipboard.read_ahead()
+        self.assertTrue(entered.wait(RETURNS_WITHIN_S))
+        threading.Timer(0.05, go_on.set).start()
+        self.assertTrue(self.pasted().give_back())
         self.assertEqual(self.windows.formats, {RTF: b'rtf', UNICODE: data(UNICODE)})
         self.assertEqual(self.windows.reads, [RTF, UNICODE], 'each once')
 
@@ -237,6 +236,7 @@ class AnOwnerThatHangs(RouteCase):
         self.picture()
         self.pasted_all_the_same()
         self.assertEqual(self.windows.text(), 'NEW')
+        self.assertIsNone(self.clipboard._late, 'its value may hold what the user had')
 
     def test_also_when_it_hangs_since_the_recording_began(self):
         self.picture()
@@ -291,7 +291,7 @@ class AnOwnerThatIsSlowWhileTheUserSpeaks(RouteCase):
         self.addCleanup(patch.stop)
 
     def limit(self, seconds):
-        """How long a format may be waited for."""
+        """How long a paste may wait for a format."""
         patch = mock.patch.object(win_clipboard, 'READ_S', seconds)
         patch.start()
         self.addCleanup(patch.stop)
@@ -329,59 +329,62 @@ class AnOwnerThatIsSlowWhileTheUserSpeaks(RouteCase):
         self.clipboard._ask(lambda given_up: None)      # (behind anything the late answer has asked for)
         self.assertEqual((self.asked, self.clipboard._ahead, self.windows.text()), ([DIB], None, 'OLD'))
 
-    def test_a_take_that_goes_on_lets_go_after_the_limit(self):
-        self.limit(0.2)
-        began = time.monotonic()
-        self.recording()
-        self.others_can_paste()
-        self.assertGreaterEqual(time.monotonic() - began, 0.2, 'the owner has its time')
+    def test_nor_begun_when_the_thread_comes_to_it_only_then(self):
+        go_on = threading.Event()
+        self.addCleanup(go_on.set)
+        self.clipboard._tell(lambda given_up: go_on.wait(RETURNS_WITHIN_S))
+        self.sim.remember_target_window()
+        self.sim.take_over(self.sim.takes)
+        go_on.set()
+        self.clipboard._ask(lambda given_up: None)
+        self.assertEqual(self.windows.reads, [])
 
-    def test_and_loses_nothing_when_the_owner_answers_before_the_paste(self):
-        self.limit(0.2)
-        self.recording()
+    def test_the_next_one_who_pastes_gets_what_the_cancelled_take_was_waiting_for(self):
+        # Windows refuses the answer that comes after we have let go, and the owner is asked again
+        answers = []
+
+        def text():
+            answers.append(1)
+            return make()
+        make = self.windows.slow(encode('OLD'), self.go_on)
+        self.windows.copy_all({UNICODE: text})
+        self.sim.remember_target_window()
+        assert_within(self, lambda: answers, 'the owner to be asked')
+        self.sim.take_over(self.sim.takes)
         self.others_can_paste()
         self.go_on.set()
-        assert_within(self, lambda: self.windows.reads.count(UNICODE) == 1, 'the reading to go on')
-        self.windows.reads.clear()
+        assert_within(self, lambda: self.windows.errors, 'the late answer')
+        self.assertEqual((self.windows.errors, self.windows.formats),
+                         ([ERROR_CLIPBOARD_NOT_OPEN], {UNICODE: text}), 'refused, and still promised')
+        self.assertEqual((self.windows.paste(WORD), len(answers)), ('OLD', 2))
+
+    def test_a_take_that_goes_on_waits_as_long_as_the_owner_needs(self):
+        # to give up the wait is to give up the content; a limit of READ_S here lost the user's picture
+        self.limit(0.05)
+        self.recording()
+        time.sleep(0.3)         # (control: test_also_when_it_hangs..., where a paste ends this wait)
+        self.assertIsNotNone(self.windows.opened)
+        self.go_on.set()
+        assert_within(self, lambda: UNICODE in self.windows.reads, 'the reading to go on')
+        self.comes_back(asked=1)
+        self.assertEqual(self.windows.errors, [])
+
+    def comes_back(self, asked):
         self.assertIsNone(self.type()[1])
-        self.assertEqual(self.windows.reads, [], 'the paste has nothing left to read')
         self.assertEqual(list(self.windows.formats.items()),
                          [(RTF, b'rtf'), (DIB, b'picture'), (UNICODE, encode('OLD'))])
-        self.assertEqual(self.reported, [])
+        self.assertEqual((self.pasted, self.reported, len(self.asked)), (['NEW'], [], asked))
 
-    def test_nor_when_it_answers_during_the_paste(self):
-        self.limit(0.2)
+    def test_a_new_take_right_after_a_cancelled_one_asks_again(self):
+        # while the owner still works for the first one, whose answer is refused
         self.recording()
+        self.sim.take_over(self.sim.takes)
         self.others_can_paste()
-        with mock.patch.object(win_clipboard, 'READ_S', RETURNS_WITHIN_S), \
-                mock.patch.object(win_clipboard, 'ANSWER_S', RETURNS_WITHIN_S):
-            worker = threading.Thread(target=self.type)
-            worker.start()
-            assert_within(self, lambda: len(self.asked) == 2, 'the paste to ask again')
-            self.go_on.set()
-            worker.join()
-        self.assertEqual(list(self.windows.formats), [RTF, DIB, UNICODE])
-        self.assertEqual((self.pasted, self.reported), (['NEW'], []))
-
-    def test_nobody_is_asked_for_ever(self):
-        # an owner that is always too slow: once more when it has answered, and then the paste's turn
-        self.limit(0.05)
-        rounds = [threading.Event() for _ in range(4)]
-        for each in rounds:
-            self.addCleanup(each.set)
-
-        def always_slow():
-            self.asked.append(DIB)
-            return self.windows.slow(b'picture', rounds[len(self.asked) - 1])()
-        self.windows.copy_all({DIB: always_slow, UNICODE: encode('OLD')})
         self.sim.remember_target_window()
-        for number in (1, 2):
-            assert_within(self, lambda: len(self.asked) == number, 'the owner to be asked')
-            self.others_can_paste()
-            rounds[number - 1].set()
-        self.clipboard._ask(lambda given_up: None)
-        self.clipboard._ask(lambda given_up: None)      # (behind anything the late answer has asked for)
-        self.assertEqual(len(self.asked), 2)
+        self.go_on.set()
+        assert_within(self, lambda: UNICODE in self.windows.reads, 'the new take to read it all')
+        self.comes_back(asked=2)
+        self.assertEqual(self.windows.errors, [ERROR_CLIPBOARD_NOT_OPEN])
 
     def test_the_end_of_one_take_does_not_stop_what_a_paste_reads(self):
         self.limit(RETURNS_WITHIN_S)
@@ -390,6 +393,9 @@ class AnOwnerThatIsSlowWhileTheUserSpeaks(RouteCase):
             worker = threading.Thread(target=self.type)
             worker.start()
             assert_within(self, lambda: self.clipboard._waits, 'the paste to wait for the owner')
+            answered = win_clipboard._Answer()          # nor does a caller who has just got its answer
+            answered.finish()
+            self.clipboard._late = answered
             self.clipboard.forget()
             handled = threading.Event()
             self.windows.send(handled.set)

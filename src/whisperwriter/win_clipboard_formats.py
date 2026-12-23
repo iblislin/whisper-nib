@@ -55,14 +55,13 @@ class Content:
 
     def read_next(self, read):
         """Read one more format with `read(number, most bytes)`: its bytes, None (its owner gives
-        nothing, so there is nothing to lose), or TooLarge. Any other exception: it is still to be read."""
-        number = self.todo[0]
+        nothing, so there is nothing to lose), or TooLarge."""
+        number = self.todo.pop(0)
         try:
             data = read(number, self._left)
         except TooLarge:
             self.lose()
             return
-        self.todo.pop(0)
         if data is None and number in self._marks:
             data = b''
         if data is not None:
