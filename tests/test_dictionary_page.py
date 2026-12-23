@@ -759,6 +759,7 @@ class Suggestions(Case):
         self.assertGreater(more.geometry().right() + first.width() + page._gap, page._room())
         more.click()
         self.assertEqual(self.suggested(page), eight)
+        self.assertIs(page.focusWidget(), page.suggestion_buttons[len(few)])    # the first new one
         self.assertTrue(page.more_suggestions.isHidden())
         self.click(page, page.suggestion_buttons[0])            # the ninth moves up
         self.assertEqual(self.suggested(page)[:7], eight[1:])
