@@ -31,6 +31,12 @@ Chromium, and rightly: it reads at the key and AGAIN when the page pastes, secon
 held up, and that second reading nobody tells us of. One read is not the end elsewhere either: Word
 reads again a moment later (QUIET_S).
 
+A REMOTE VIEWER (VIEWERS) is the exception: it reads the local clipboard when it changes and sends the text to
+the other computer, and the paste key pastes what has arrived there. An offer that is refused before the key
+sends nothing, so that computer pasted the dictation before. For such a program Loan.hand_to_viewer() really
+puts the text there before the key; nobody can tell whether it was read, and the caller chooses the time.
+The other computer may send the text back; then the viewer owns the clipboard, but the text is still ours.
+
 WHEN to press. The clipboard service of Windows (cbdhsvc, in a svchost.exe) opens the clipboard 200 ms
 after a change, whoever made it, and a program that pastes in that moment gets nothing. The key used to
 come at 203 ms. So the thread notes when each change was, also those of other programs: when dictation
@@ -53,6 +59,7 @@ while it waits, because the clipboard's owner may be our own Qt.
 text ever gets into a message, a log line or an exception.
 """
 import ctypes
+import fnmatch
 import ntpath
 import queue
 import threading
@@ -83,6 +90,25 @@ MANAGER_S = 0.3
 # Programs that read every new clipboard and never paste it: the remote desktop's clipboard, and the
 # service behind Windows' own clipboard history and cloud clipboard.
 MANAGERS = frozenset({'rdpclip.exe', 'svchost.exe'})
+# Remote viewers and the consoles of virtual machines: program files in lower case, `*` as in a file name.
+# Not one list with x11_loan.MANAGERS: that one names Linux processes whose reading proves nothing; these
+# are Windows programs that need the text before the key. Not mstsc.exe: RDP asks for the data at the paste.
+# "source": the name is in the program's source or the maker's documentation. "not verified": from memory only.
+# None of them was tried here; a wrong name does nothing.
+VIEWERS = (
+    'vncviewer.exe',        # source: UltraVNC, TigerVNC, TightVNC 1.x (installer scripts), RealVNC (help pages)
+    'vncviewer-*.exe', 'vncviewer64-*.exe',     # source: TigerVNC's downloads that need no installation
+    'tvnviewer.exe',        # TightVNC 2.x; not verified
+    'vnc-viewer-*.exe',     # RealVNC's download that needs no installation; not verified
+    'anydesk.exe',          # source: AnyDesk's documentation
+    'teamviewer.exe',       # source: TeamViewer's documentation
+    'rustdesk.exe',         # source: RustDesk
+    'vmware.exe',           # source: VMware Workstation's documentation
+    'vmrc.exe',             # source: VMware Remote Console's release notes
+    'vmplayer.exe',         # VMware Player; not verified
+    'virtualboxvm.exe',     # source: VirtualBox (the window of a machine)
+    'vmconnect.exe',        # source: Microsoft's documentation of Hyper-V
+)
 
 # wait_read()'s answers
 READ = 'read'           # the text was pasted
@@ -123,9 +149,18 @@ class Target:
                 self._others.add(process)
         return process in self._processes
 
+    def is_viewer(self):
+        """Is it one of VIEWERS? False when its program is not known."""
+        return any(fnmatch.fnmatchcase(ntpath.basename(program).lower(), viewer)
+                   for program in self._programs for viewer in VIEWERS)
+
 
 class Loan:
     """The clipboard while our text is on it. Used by the thread that pastes, but for hand_over_to()."""
+
+    viewer = False              # the text is really there, for a remote viewer (hand_to_viewer)
+    key_at = None               # when key_is_next() was called
+    for_everybody = False       # the paste broke off: whoever asks gets the text, before a key or without one
 
     def __init__(self, clipboard, saved):
         self._clipboard, self._api = clipboard, clipboard._api
@@ -137,6 +172,8 @@ class Loan:
     def hand_over_to(self, process):
         """On the clipboard's thread: `process` (None: it gives no name) asks for the text. Does it
         get it?"""
+        if self.for_everybody:
+            return True
         if not self._key_went:
             self._early.add(process)
             return False
@@ -152,7 +189,25 @@ class Loan:
 
     def ours(self):
         """Nobody has put anything else on the clipboard."""
-        return self._clipboard.is_owner()
+        if self._clipboard.is_owner():
+            return True
+        if not self.viewer:
+            return False
+        try:
+            return self._clipboard._ask(self._clipboard._has_come_back, self)
+        except Busy:
+            return False
+
+    def goes_to_viewer(self, window):
+        """Is `window` that of a remote viewer?"""
+        return Target(self._api, window).is_viewer()
+
+    def hand_to_viewer(self):
+        """Really put the text there, before the key. False when the clipboard is not ours any more."""
+        if not self._clipboard._ask(self._clipboard._hand_to_viewer, self):
+            return False
+        self._early.clear()         # who was refused can read it now
+        return True
 
     def pause_before_key(self, hold):
         """Wait until a key that goes down `hold` seconds from now does not meet the clipboard
@@ -184,7 +239,7 @@ class Loan:
     def key_is_next(self, target=None):
         """The paste key goes out now, to the window `target`."""
         self._target = Target(self._api, target)
-        self._key_went = True
+        self._key_went, self.key_at = True, time.monotonic()
 
     def wait_read(self, seconds, sure=True):
         """Was the text read since key_is_next()? Waits at most `seconds` for the program the key went
@@ -417,7 +472,7 @@ class Clipboard:
     def _lend(self, given_up, text):
         opening = self._open()
         try:
-            if self._loan is not None and self.is_owner():
+            if self._loan is not None and (self.is_owner() or self._came_back()):
                 saved = self._loan[0].saved     # our last text was never taken off: not the user's
             else:
                 end = time.monotonic() + READ_S
@@ -443,12 +498,12 @@ class Clipboard:
     def _replace(self, given_up, loan, formats, text):
         """Put `formats` there for good, if `loan` is still what is on the clipboard. When Windows does
         not take them all, none stays there but `text`, and the loan's content is lost."""
-        if self._loan is None or self._loan[0] is not loan or not self.is_owner():
+        if self._loan is None or self._loan[0] is not loan or not (self.is_owner() or loan.viewer):
             return False
         opening = self._open()
         try:
             # asked again: between the first look and the opening somebody may have copied
-            if given_up() or not self.is_owner():
+            if not (self.is_owner() or self._came_back()) or given_up():
                 return False
             self._api.empty()
             if not self._api.write(formats):
@@ -470,6 +525,36 @@ class Clipboard:
         if done and loan.lost:
             self._loan = None       # from now on the text is what the user has there
         return done
+
+    def _hand_to_viewer(self, given_up, loan):
+        loan.viewer = self._replace(given_up, loan, self._text(), self._text())
+        return loan.viewer
+
+    def _came_back(self):
+        """The clipboard is open, and not ours: is it the text of a viewer's loan, sent back by the other
+        computer? Reads no format after the text."""
+        loan, text = self._loan
+        if not loan.viewer:
+            return False
+        content, end = self._ahead, time.monotonic() + READ_S
+        read_before = content is not None and content.sequence == self._api.sequence()
+        if not read_before:
+            content = self._ahead = Content(self._api.sequence(), self._api.listed())
+        while CF_UNICODETEXT in content.todo and time.monotonic() < end:
+            content.read_next(self._ask_owner)
+        same = _same_text(content.formats.get(CF_UNICODETEXT), text)
+        if not same and not read_before:
+            self._ahead = None          # the user's; no paste has asked for it
+        return same
+
+    def _has_come_back(self, _given_up, loan):
+        if self._loan is None or self._loan[0] is not loan:
+            return False
+        opening = self._open()
+        try:
+            return self._came_back()
+        finally:
+            self._close(opening)
 
     def _text(self):
         return {CF_UNICODETEXT: encode(self._loan[1] if self._loan is not None else '')}
@@ -803,6 +888,15 @@ class Win32:
             return path.value if found else None
         finally:
             self._kernel.CloseHandle(handle)
+
+
+def _same_text(data, text):
+    """Are these bytes of CF_UNICODETEXT `text`, but for the kind of line ends and white space at the end?
+    Behind the first NUL there may be anything."""
+    if data is None:
+        return False
+    there = data.decode('utf-16-le', 'replace').split('\0')[0]
+    return there.replace('\r\n', '\n').rstrip() == text.replace('\r\n', '\n').rstrip()
 
 
 def encode(text):
