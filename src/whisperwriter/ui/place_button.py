@@ -25,19 +25,33 @@ class PlaceButton(Button):
         self.setAutoDefault(False)
         self._value = read_place(value)._asdict()
         self._beside = None         # the option of the setting it stands beside, last seen
+        self._replaced = None       # what the place taken from a fixed position replaced
 
     def value(self):
         return dict(self._value)
 
     def set_value(self, value):
-        """Hold `value`; anything that is no place is the default (label_place.read_place)."""
-        value = read_place(value)._asdict()
+        """Hold `value`; anything that is no place is the default (label_place.read_place). It is
+        the user's or the file's: it stays when `custom` is left again."""
+        self._replaced = None
+        self._hold(read_place(value)._asdict())
+
+    def settle(self):
+        """What it holds is applied, so it is the file's now."""
+        self._replaced = None
+
+    def follow(self, option):
+        """The setting beside it now shows `option`. A place taken from a fixed position goes
+        again when `custom` is left, so that a look at 「自訂」 leaves nothing to apply."""
+        before, self._beside = self._beside, option
+        if option == CUSTOM and before in PLACES and read_place(self._value) == DEFAULT_PLACE:
+            self._replaced = self.value()
+            self._hold(PLACES[before]._asdict())
+        elif option != CUSTOM and self._replaced is not None:
+            replaced, self._replaced = self._replaced, None
+            self._hold(replaced)
+
+    def _hold(self, value):
         if value != self._value:
             self._value = value
             self.changed.emit()
-
-    def follow(self, option):
-        """The setting beside it now shows `option`."""
-        before, self._beside = self._beside, option
-        if option == CUSTOM and before in PLACES and read_place(self._value) == DEFAULT_PLACE:
-            self.set_value(PLACES[before]._asdict())

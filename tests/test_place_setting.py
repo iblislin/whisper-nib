@@ -134,6 +134,7 @@ class Window(unittest.TestCase):
         self.assertTrue(self.position.field.isAncestorOf(self.button))
         self.assertEqual([w.objectName() for w in self.position.field.companions],
                          ['preview_status_position_button', 'misc_status_place_input'])
+        self.position.set_value('custom')       # (greyed, it says why: its own test below)
         self.assertEqual(self.button.toolTip(), self.position.widget.toolTip())
 
     def test_the_row_breaks_only_where_the_three_do_not_fit_and_the_page_is_not_wider(self):
@@ -186,6 +187,29 @@ class Window(unittest.TestCase):
         self.assertFalse(self.button.isEnabled())
         self.assertTrue(self.position.field.control.isEnabled())    # the position itself is not
 
+    def test_the_greyed_button_says_why(self):
+        texts = {
+            'zh_TW': ('只有「狀態視窗位置」是「自訂」時才有作用。', '顯示狀態視窗', 'XWayland'),
+            'en': ('Only has an effect while Status window position is Custom.',
+                   'Show status window', 'XWayland'),
+        }
+        for language in i18n.LANGUAGES:
+            with self.subTest(language=language):
+                use_language(language)
+                self.addCleanup(use_language, 'zh_TW')
+                fixed, switched_off, no_placing = texts[language]
+                self.open()
+                self.assertEqual(self.button.toolTip(), fixed)
+                self.position.set_value('custom')           # works: the field's own text
+                self.assertEqual(self.button.toolTip(), self.position.widget.toolTip())
+                self.assertNotIn(fixed, self.button.toolTip())
+                self.window.settings['misc.status_indicator'].set_value(False)
+                self.assertIn(switched_off, self.button.toolTip())
+                self.assertNotIn('\n', self.button.toolTip())   # the reason, not the field's text
+                self.open(NO_PLACING, **{PATH: 'custom'})
+                self.assertIn(no_placing, self.button.toolTip())
+                self.assertNotIn('\n', self.button.toolTip())
+
     def test_the_click_is_reported(self):
         self.open(**{PATH: 'custom'})
         clicks = []
@@ -207,6 +231,46 @@ class Window(unittest.TestCase):
         self.open(**{PATH: 'bottom', PLACE: kept})
         self.position.set_value('custom')
         self.assertEqual(self.button.value(), kept)
+
+    def apply(self):
+        with mock.patch.object(ConfigManager, 'save_config'):
+            self.assertEqual(self.window.apply_settings(), 'live')
+
+    def test_custom_and_back_again_leaves_nothing_to_apply(self):
+        for position in ('top', 'bottom', 'left', 'right'):
+            with self.subTest(position=position):
+                self.open(**{PATH: position})
+                self.position.set_value('custom')
+                self.position.set_value(position)
+                self.assertEqual(self.button.value(), TOP)
+                self.assertIsNone(self.bar())
+                self.assertFalse(self.window.apply_button.isEnabled())
+
+    def test_custom_again_from_another_position_takes_that_one(self):
+        self.open(**{PATH: 'bottom'})
+        self.position.set_value('custom')
+        self.position.set_value('left')
+        self.position.set_value('custom')
+        self.assertEqual(self.button.value(), {'x': 0.0, 'y': 0.5})
+
+    def test_an_adjusted_place_survives_the_way_back(self):
+        # the second one is the place the button had just taken: set by hand, it is the user's
+        for adjusted in ({'x': 0.2, 'y': 0.6}, {'x': 0.5, 'y': 1.0}):
+            with self.subTest(adjusted=adjusted):
+                self.open(**{PATH: 'bottom'})
+                self.position.set_value('custom')
+                self.button.set_value(adjusted)
+                self.position.set_value('bottom')
+                self.assertEqual(self.button.value(), adjusted)
+                self.position.set_value('custom')
+                self.assertEqual(self.button.value(), adjusted)
+
+    def test_an_applied_place_is_the_files_and_stays(self):
+        self.open(**{PATH: 'bottom'})
+        self.position.set_value('custom')
+        self.apply()
+        self.position.set_value('bottom')
+        self.assertEqual(self.button.value(), {'x': 0.5, 'y': 1.0})
 
     def test_back_to_top_and_to_custom_keeps_the_place(self):
         self.open(**{PATH: 'custom', PLACE: {'x': 0.31, 'y': 0.77}})

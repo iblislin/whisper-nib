@@ -1466,6 +1466,9 @@ class SettingsWindow(Window):
                                                   self.environment)
             if setting.anchor is not None:      # its own control only: the field is another's
                 setting.widget.setEnabled(verdict.applies)
+                # greyed, it says why; else it has the field's text, as what stands beside does
+                setting.widget.setToolTip(setting.field.control.toolTip() if verdict.applies
+                                          else reason_text(verdict.reason))
                 continue
             setting.field.setVisible(not verdict.hidden)
             setting.field.set_enabled_with_reason(verdict.applies or verdict.hidden,
@@ -1567,6 +1570,9 @@ class SettingsWindow(Window):
     def mark_clean(self):
         """Take what the widgets show as the applied state."""
         self.flush_lists()
+        for setting in self.settings.values():
+            if setting.anchor is not None and hasattr(setting.widget, 'settle'):
+                setting.widget.settle()     # (a control beside a setting: place_button.py)
         self.saved_values = self.widget_values()
         self.scoped_baseline = {s.keys: s.value() for s in self.settings.values()
                                 if s.scope_toggle is not None}

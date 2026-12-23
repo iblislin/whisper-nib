@@ -263,7 +263,8 @@ field of its own. Its widget (object name `<prefix>_input`) is added to the name
 with `Field.add_beside`, and `Setting.field` IS that field, so the orange bar, the error message
 and the tooltip are shared: the field is marked while either setting is unapplied, and shows the
 first error of the two. `Setting.control` is the setting's own widget (else the field's control).
-Its `applies_when` / `requires` enable or grey its own widget only. Settings with `beside` are made
+Its `applies_when` / `requires` enable or grey its own widget only; while greyed, that widget's
+tooltip is the reason, else the field's text. Settings with `beside` are made
 after the others of their tab, add no section header and nothing to the page's layout. The kind
 `place` builds `PlaceButton(value)` (`ui/place_button.py`: `value()`, `set_value()`, `changed`,
 `clicked`), and its `follow(option)` is told what the setting beside it shows: the first time
