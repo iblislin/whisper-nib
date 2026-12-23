@@ -2699,7 +2699,7 @@ class ExitAndRestartSpec(Base):
     def test_run_enters_the_event_loop_and_exits_with_its_code(self):
         app = mock.Mock()
         app.exec.return_value = 5
-        host = self.host(app=app, _shutting_down=True)
+        host = self.host(app=app)
         with mock.patch.object(main.signal_wakeup, 'install') as install:
             with self.assertRaises(SystemExit) as caught:
                 host.run()
@@ -2707,35 +2707,11 @@ class ExitAndRestartSpec(Base):
         app.exec.assert_called_once_with()
         install.assert_called_once_with(app)        # #180: signals wake the loop
 
-    def test_run_cleans_up_when_nobody_did(self):
-        # #281: an installer or the end of the session ends the loop; tests/test_ended_from_outside.py
-        # has the real thing
-        order = []
-
-        def ended(host, cleanup, by_exit):
-            def loop():
-                order.append('exec')
-                host._shutting_down = by_exit
-                return 0
-            host.app.exec.side_effect = loop
-            host.cleanup = cleanup
-            with mock.patch.object(main.signal_wakeup, 'install'), self.assertRaises(SystemExit) as caught:
-                host.run()
-            return caught.exception.code
-        self.assertEqual(ended(self.host(app=mock.Mock()), lambda: order.append('cleanup'), False), 0)
-        self.assertEqual(order, ['exec', 'cleanup'])
-        del order[:]
-        ended(self.host(app=mock.Mock()), lambda: order.append('cleanup'), True)
-        self.assertEqual(order, ['exec'], 'an exit from the tray cleaned up before it quit')
-        # one that fails is logged, and the program still ends with the loop's own code
-        self.assertEqual(ended(self.host(app=mock.Mock()), mock.Mock(side_effect=RuntimeError('x')), False), 0)
-        self.assertIn("the clean-up failed: RuntimeError('x')", self.out.getvalue())
-
     def test_run_makes_signals_wake_the_loop_before_entering_it(self):
         order = []
         app = mock.Mock()
         app.exec.side_effect = lambda: order.append('exec') or 0
-        host = self.host(app=app, _shutting_down=True)
+        host = self.host(app=app)
         with mock.patch.object(main.signal_wakeup, 'install',
                                lambda parent: order.append(('wakeup', parent))):
             with self.assertRaises(SystemExit):
@@ -2748,7 +2724,7 @@ class ExitAndRestartSpec(Base):
         order = []
         app = mock.Mock()
         app.exec.side_effect = lambda: order.append('exec') or 0
-        host = self.host(app=app, _shutting_down=True)
+        host = self.host(app=app)
         with mock.patch.object(main, 'QTimer') as timer, \
                 mock.patch.object(main.signal_wakeup, 'install', lambda parent: None):
             timer.singleShot.side_effect = lambda ms, fn: order.append(('timer', ms, fn))

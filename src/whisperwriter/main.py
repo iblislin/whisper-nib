@@ -1014,8 +1014,8 @@ class WhisperWriterApp(QObject):
         self.app = QApplication.instance() or QApplication(sys.argv)
         # #281: an installer that closes the program (WM_CLOSE to the tray's window), or the end of the
         # Windows session (WM_ENDSESSION, answered only by a window of Qt's own that exists: the
-        # tray's ignores it), comes here and not through exit_app(). The rest follows in run().
-        self.app.aboutToQuit.connect(lambda: _save_open_text(self))
+        # tray's ignores it), comes here and not through exit_app().
+        self.app.aboutToQuit.connect(self._about_to_quit)
         # The theme comes before any widget so that every widget is born with its font.
         apply_theme(self.app)
         keep_running_without_windows(self.app)
@@ -2458,6 +2458,11 @@ class WhisperWriterApp(QObject):
                 return
         QProcess.startDetached(sys.executable, args)
 
+    def _about_to_quit(self):
+        """However the program ends, last of all. Nothing else is needed when nobody called cleanup():
+        a recording is still written, whisper-server ends (both at the interpreter's exit)."""
+        _save_open_text(self)
+
     def run(self):
         # From the loop's first turn, not before: "ready" tells a second launch that this
         # process answers a wake request now (single_instance.mark_ready, #137).
@@ -2465,12 +2470,7 @@ class WhisperWriterApp(QObject):
         # #180: a signal's Python handler (the evdev backend's SIGTERM) runs at once, not when the
         # loop next happens to run Python
         signal_wakeup.install(self.app)
-        code = self.app.exec()
-        if not getattr(self, '_shutting_down', False):
-            # #281: ended by quit() alone, from outside; 「結束」 and a restart cleaned up before it
-            print('Ended from outside (an installer, the end of the session): cleaning up')
-            _run_logged('the clean-up', self.cleanup)
-        sys.exit(code)
+        sys.exit(self.app.exec())
 
     # ----------------------------------------------------------------------------------
     # recording

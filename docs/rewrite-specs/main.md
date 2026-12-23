@@ -268,7 +268,7 @@ Steps, in this order (the test records the order):
    application object is `QApplication.instance()` when one exists (Qt allows only one per
    process; `single_instance.claim()` shuts down the `QCoreApplication` it makes while it waits
    for the lock, #57). Otherwise create `QApplication(sys.argv)`. Keep it as `app`. Its `aboutToQuit`
-   is connected to `_save_open_text(self)`, a module function (§16, #281).
+   is connected to `_about_to_quit` (§16, #281).
 2. `apply_theme(app)` — before any window exists, so widgets are created with the theme font.
 3. `keep_running_without_windows(app)` (module function: `app.setQuitOnLastWindowClosed(False)`;
    closing a window never ends the program, only the tray's Exit does).
@@ -844,12 +844,12 @@ offered to the status page as the fact `last_api_timing`.
   process.
 - `run()`: `signal_wakeup.install(app)` (#180: a signal's Python handler, the evdev backend's
   SIGTERM, runs at once instead of when the loop next runs Python, 24 s later in tools/gnome-test),
-  then `app.exec()`, and `sys.exit` with its code. When `_shutting_down` (default False) is not set
-  by then, a line is printed and `cleanup()` runs in between, a failure logged (#281): the program was ended by `quit()`
-  alone, as Qt does when an installer closes it (`WM_CLOSE` to the tray's window) or, while a window of
-  Qt's own exists, when the Windows session ends (`WM_ENDSESSION`; the tray's window ignores it). There
-  `_save_open_text(self)` has run in `aboutToQuit` already, because Windows may stop the process as soon as the
-  message is answered; so that slot does nothing slow, asks nothing and runs no event loop.
+  then `sys.exit(app.exec())`.
+- `_about_to_quit()`, the slot of `aboutToQuit` (#281), is `_save_open_text(self)` alone. It is what is left
+  when nobody called `cleanup()`: an installer closes the program (`WM_CLOSE` to the tray's window) or,
+  while a window of Qt's own exists, the Windows session ends (`WM_ENDSESSION`; the tray's window
+  ignores it). Windows may stop the process as soon as the message is answered, so the slot does
+  nothing slow, asks nothing and runs no event loop. After `cleanup()` it finds nothing to write.
 
 ## 17. Activation key handling
 

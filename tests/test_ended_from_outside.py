@@ -120,7 +120,6 @@ class EndedFromOutside(unittest.TestCase):
         self.assertIn("the page holds ['1'] {0: 'draft'}", lines, done.stdout + done.stderr)
         self.assertIn(f'ends by {way}', lines, done.stderr)
         self.assertNotIn('Traceback', done.stderr)
-        self.assertEqual(sum(line.startswith('Ended from outside') for line in lines), way in ('tray', 'installer'))
         found = {}
         for where, _dirs, names in os.walk(os.path.join(folder.name, 'transcripts')):
             for name in names:
@@ -146,12 +145,13 @@ class EndedFromOutside(unittest.TestCase):
             with self.subTest(way):
                 status, cleaned, found, sound = self.end(way)
                 self.check_text(found)
-                self.assertEqual((status, cleaned, sound), (0, CLEANED, 5))
+                # nobody calls cleanup() here, and the sound is whole all the same
+                self.assertEqual((status, cleaned, sound), (0, [], 5))
 
     def test_the_session_ends_and_windows_stops_it_at_once(self):
         status, cleaned, found, sound = self.end('session')
         self.check_text(found)
-        # nothing slow is done before the message is answered: the rest is for run()
+        # nothing slow is done before the message is answered
         self.assertEqual((status, cleaned, sound), (-signal.SIGKILL, [], None))
 
     def test_exit_cleans_up_once(self):
