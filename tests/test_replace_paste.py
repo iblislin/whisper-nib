@@ -44,6 +44,7 @@ from whisperwriter.input_simulation import InputSimulator, ReplaceRequest
 from whisperwriter.key_listener import AnyKeyChord, KeyChord, KeyCode, KeyListener, PynputBackend
 from whisperwriter.last_paste import LastPaste
 from fake_windows_clipboard import RecordingClipboard
+from fake_x11_clipboard import NoX11Clipboard
 from test_correction_popup import make_recordings
 from wait_support import assert_within
 from whisperwriter.ui.rec_indicator import RecIndicator
@@ -106,6 +107,7 @@ class Rig:
             mock.patch.object(input_simulation.pyperclip, 'paste', lambda: 'OLD'),
             mock.patch.object(input_simulation, 'read_clipboard_for_restore', lambda: 'OLD'),
             mock.patch.object(input_simulation, 'wait_for_modifiers_released', lambda: True),
+            mock.patch.object(input_simulation, '_x11_clipboard', NoX11Clipboard()),
             mock.patch.object(input_simulation.pyperclip, 'copy',
                               lambda t: self.events.append(('copy', t))),
             mock.patch.object(input_simulation.time, 'sleep', lambda s: None),

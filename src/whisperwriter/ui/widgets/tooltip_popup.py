@@ -41,10 +41,11 @@ inside a word wider than the popup (`fit_text`).
 """
 import shiboken6
 from fomantic_qt import popup as fomantic_popup
-from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QTimer
+from PySide6.QtCore import QEvent, QObject, QRect, QTimer
 from PySide6.QtGui import Qt     # the QtGui flavour of Qt carries Qt.mightBeRichText
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QToolTip, QWidget
 
+from .anchored_popup import AnchoredPopup
 from .colour import popup_text
 from .tip_body import TipBody, break_word, is_structured, parse_tip
 
@@ -85,7 +86,7 @@ def fit_text(text):
     return '\n'.join(lines) if changed else text
 
 
-class TipPopup(fomantic_popup.Popup):
+class TipPopup(AnchoredPopup):
     """A `Popup` for one tooltip: anchored at a widget or at a rectangle of it, bounded by the
     window and the screen, never focused."""
 
@@ -98,30 +99,10 @@ class TipPopup(fomantic_popup.Popup):
             box = style.box
             column = fomantic_popup.max_width('wide', target.window().width()) - (
                 box.border_width[3] + box.padding[3] + box.padding[1] + box.border_width[1])
-            super().__init__(target, '', hover=False, width='wide',
+            super().__init__(target, '', hover=False, width='wide', anchor=anchor,
                              widget=TipBody(blocks, style, column), accessible_text=text)
         else:
-            super().__init__(target, fit_text(text), hover=False)
-        self._anchor = QRect(anchor) if anchor is not None else None
-        self.setFocusPolicy(Qt.NoFocus)
-        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
-
-    def target_rect(self):
-        if self._anchor is None:
-            return super().target_rect()
-        parent = self.parentWidget()
-        return QRectF(self._target.mapTo(parent, self._anchor.topLeft()), self._anchor.size())
-
-    def _boundary(self):
-        """The window, cut to the screen it is on, in the parent's coordinates."""
-        rect = super()._boundary()
-        screen = self._target.screen()
-        if screen is None:
-            return rect
-        parent = self.parentWidget()
-        available = screen.availableGeometry()
-        top_left = parent.mapFromGlobal(available.topLeft())
-        return rect.intersected(QRectF(QPointF(top_left), available.size()))
+            super().__init__(target, fit_text(text), hover=False, anchor=anchor)
 
 
 def _alive(obj):
