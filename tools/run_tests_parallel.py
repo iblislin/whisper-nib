@@ -552,8 +552,8 @@ def summarize(shard_results):
 
 def crash_text(log):
     """What the log of a dead shard says of its end: from shortly before faulthandler's report on, or
-    else its last lines; before that, every test that had failed until then, whose results died with
-    the shard. The log itself is often gone with the machine or the container that ran it."""
+    else its last lines; above them every test that had failed, because the results died with the
+    shard. The log itself is often gone with the machine or the container that ran it."""
     try:
         with open(log, encoding='utf-8', errors='replace') as handle:
             lines = handle.read().splitlines()
@@ -567,13 +567,13 @@ def crash_text(log):
         begin = max(0, len(lines) - CRASH_TAIL)
     else:
         begin = max(0, reports[-1] - CRASH_BEFORE)         # the lines before it name the test
-    failed = failed_before(lines[:begin])
+    failed = failed_tests(lines)
     if failed:
-        failed = ['Failed before that:', *failed, '']
+        failed = ['These tests had failed:', *failed, '']
     return '\n'.join(failed + lines[begin:])
 
 
-def failed_before(lines):
+def failed_tests(lines):
     """'FAIL: test_x (id)' for each test that failed. unittest writes that line only at the end of a
     module; until then there is "test_x (id) ... FAIL", in which the verdict stands on a line of its
     own when the test printed something, and the id on the line before when it has a docstring."""

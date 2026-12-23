@@ -203,14 +203,16 @@ class AJobKeepsNothing(Case):
         gate = threading.Event()
         source = self.source(clip_loader=lambda *a: gate.wait(20) and b'')
         answers = []
-        for key in '0120':              # two decode, the others wait and are left by then
-            source.load_audio(key, lambda *answer: answers.append(answer[0]))
+        # Which of them decode depends on when the pool's threads get a CPU: a job that starts late
+        # finds a newer request and is left. Two may decode at once, so their order says nothing.
+        for number, key in enumerate('0120'):
+            source.load_audio(key, lambda *answer, number=number: answers.append((number, answer[0])))
         self.assertEqual(len(source._answers), 4)
         gate.set()
         self.assertTrue(source.wait_for_clips())
         APP.processEvents()
         self.assertEqual(source._answers, {})
-        self.assertEqual(answers[-1], '0', 'the newest one is answered')
+        self.assertIn((3, '0'), answers, 'the newest one is answered')
 
 
 class Crash(Case):
