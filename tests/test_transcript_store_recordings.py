@@ -244,11 +244,50 @@ class Delete(RecordingCase):
         self.store.set_status(t.id, store.DONE)
         with mock.patch.object(store.os, 'remove', side_effect=PermissionError):
             self.assertFalse(self.store.delete_audio(t.id))
-        self.assertEqual(self.on_disk(t.id)['audio'], 'audio.wav')
+        data = self.on_disk(t.id)
+        self.assertEqual((data['audio'], data['audio_removed']), ('audio.wav', False))
+
+    def test_the_mark_is_on_the_disk_before_a_file_goes_and_stays(self):
+        t = self.record()
+        self.sound(t.id)
+        self.store.set_audio(t.id, 'audio.wav', 1.0)
+        self.store.set_status(t.id, store.DONE)
+        self.assertIs(self.on_disk(t.id)['audio_removed'], False)
+        seen, real = [], os.remove
+
+        def remove(path):
+            data = self.on_disk(t.id)
+            seen.append((data['audio'], data['audio_removed']))
+            return real(path)
+
+        with mock.patch.object(store.os, 'remove', remove):
+            self.assertTrue(self.store.delete_audio(t.id))
+        self.assertEqual(set(seen), {('audio.wav', True)})
+        data = self.on_disk(t.id)
+        self.assertEqual((data['audio'], data['audio_removed']), (None, True))
+        self.assertTrue(self.make_store().load(t.id).audio_removed)
+
+    def test_sound_that_is_named_again_is_not_marked(self):
+        t = self.record()
+        self.store.set_status(t.id, store.DONE)
+        self.assertTrue(self.store.delete_audio(t.id))
+        path = self.sound(t.id)
+        self.store.set_audio(t.id, 'audio.wav', 1.0)
+        self.assertIs(self.on_disk(t.id)['audio_removed'], False)
+        self.assertFalse(self.store.finish_audio_removal(t.id))
+        self.assertTrue(os.path.isfile(path))
+
+    def test_a_file_without_the_mark_is_read(self):
+        t = self.record()
+        data = self.on_disk(t.id)
+        del data['audio_removed']
+        self.assertIs(store.Transcript.from_json(data).audio_removed, False)
 
     def test_delete_audio_never_touches_the_users_file(self):
         t = self.create()
         self.assertFalse(self.store.delete_audio(t.id))
+        self.assertFalse(self.store.finish_audio_removal(t.id))
+        self.assertNotIn('audio_removed', self.on_disk(t.id))
         self.assertTrue(os.path.isfile(self.source))
 
 

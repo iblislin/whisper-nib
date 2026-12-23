@@ -49,7 +49,7 @@ KIND_FILE, KIND_RECORDING = 'file', 'recording'
 # A status no worker can own after a restart: reported as INTERRUPTED when read from disk.
 _LIVE = (QUEUED, RUNNING, RECORDING)
 # The keys of a Transcript that a file transcript's JSON does not have.
-_RECORDING_FIELDS = ('kind', 'audio', 'reviewed_s', 'pending')
+_RECORDING_FIELDS = ('kind', 'audio', 'audio_removed', 'reviewed_s', 'pending')
 # The names that sound of a recording can have in its folder (transcripts.session_audio).
 _AUDIO_NAMES = ('audio.wav', 'audio.flac', 'audio.flac.part')
 _ID_PATTERN = re.compile(r'^[0-9a-f-]+$')
@@ -105,6 +105,9 @@ class Transcript:
     drafts: dict = field(default_factory=dict)
     kind: str = KIND_FILE
     audio: str = None           # a file NAME in the transcript's folder; recordings only
+    # The user deleted the sound: written before the first file goes, and it stays, so sound that a
+    # crash or a conversion left in the folder is removed at the next start (finish_audio_removal).
+    audio_removed: bool = False
     reviewed_s: float = 0.0     # how far the second pass is done
     # [[start_s, end_s, first_cue, end_cue], ...]: sentences not reviewed; end_cue is exclusive
     pending: list = field(default_factory=list)
@@ -136,6 +139,7 @@ class Transcript:
                 if audio is not None and not _is_file_name(audio):
                     raise ValueError('the audio of a recording is not a file name')
                 extra = dict(kind=KIND_RECORDING, audio=audio,
+                             audio_removed=bool(data.get('audio_removed', False)),
                              reviewed_s=float(data['reviewed_s']),
                              pending=[[float(start), float(end), int(first), int(last)]
                                       for start, end, first, last in data['pending']])
@@ -303,6 +307,8 @@ class TranscriptStore(QObject):
         if file_name is not None and not _is_file_name(file_name):
             raise ValueError('the audio of a recording is a file name')
         transcript.audio = file_name
+        if file_name is not None:
+            transcript.audio_removed = False    # sound that somebody names is not to be removed
         transcript.source_path = self._audio_path(transcript)
         transcript.duration_s = duration_s
         self._save(transcript, immediate=True)
@@ -407,21 +413,44 @@ class TranscriptStore(QObject):
     def delete_audio(self, tid):
         """Remove the sound of a recording and keep its text. False when sound is left: a file
         that cannot be removed, a recording still running, or the transcript of a file, whose
-        source is the user's and is never touched."""
+        source is the user's and is never touched.
+
+        `audio_removed` is on the disk before the first file goes: a program that dies on the way
+        finishes at its next start (transcripts.recording_files.recover)."""
         gui_thread.assert_gui_thread('TranscriptStore.delete_audio')
         transcript = self.load(tid)
         if transcript.kind != KIND_RECORDING or transcript.status == RECORDING:
             return False
+        transcript.audio_removed = True
+        self._save(transcript, immediate=True)
+        removed = self.finish_audio_removal(tid)
+        if not removed:                 # the user is told, and has the sound that is left
+            transcript.audio_removed = False
+            self._save(transcript, immediate=True)
+        return removed
+
+    def finish_audio_removal(self, tid):
+        """Remove every sound of a recording that is marked `audio_removed`, also what a conversion
+        left; False when a file cannot be removed: the mark stays then. Does nothing without it."""
+        gui_thread.assert_gui_thread('TranscriptStore.finish_audio_removal')
+        transcript = self.load(tid)
+        if not transcript.audio_removed:
+            return False
+        folder = self.folder(tid)
+        try:
+            parts = {name for name in os.listdir(folder) if name.endswith('.part')}
+        except OSError:
+            parts = set()
         removed = True
-        for name in sorted({*_AUDIO_NAMES, transcript.audio} - {None}):
+        for name in sorted({*_AUDIO_NAMES, *parts, transcript.audio} - {None}):
             try:
-                os.remove(os.path.join(self.folder(tid), name))
+                os.remove(os.path.join(folder, name))
             except FileNotFoundError:
                 pass
             except OSError as e:
                 print(f'transcripts: could not remove the audio of {tid}: error {e.errno}')
                 removed = False
-        if removed:
+        if removed and transcript.audio is not None:
             self.set_audio(tid, None, transcript.duration_s)
         return removed
 
