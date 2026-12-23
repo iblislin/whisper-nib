@@ -52,6 +52,7 @@ small window/clipboard helpers that other modules use directly.
 | `WINDOWS_READ_TIMEOUT_S` | `3.0` | Windows (#256): how long after `CLIPBOARD_RESTORE_DELAY` a program may take to read the text. |
 | `WINDOWS_VIEWER_SETTLE_S` | `0.25` | Windows, remote viewers (#256): how long the text is on the clipboard before Ctrl goes down. |
 | `WINDOWS_VIEWER_DELAY_S` | `5.0` | Windows, remote viewers (#256): how long after V the old content goes back. |
+| `WINDOWS_OWN_COPY_WAITS_S` | `0.5` | Windows (#278): how long after V a copy in our own window waits for the program in front to read the text first (`let_the_paste_arrive()`). |
 | `DEFAULT_PASTE_KEY` | `'ctrl+v'` | xdotool key name of the usual paste shortcut. |
 | `PASTE_KEY_BY_WINDOW_CLASS` | `{'urxvt': 'ctrl+Meta_L+v'}` | Per-window-class override of the paste shortcut, keyed by lower-case class name. The `Meta_L` (not `alt`) is deliberate: on the user's keyd setup `alt` maps to a keycode outside the Mod1 modifier, so urxvt never sees the chord. |
 
@@ -545,6 +546,12 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   fails the paste, a restore with no answer leaves the pasted text. A caller on the GUI thread goes on
   answering sent messages while it waits: the clipboard may belong to our own Qt.
   Pinned by `tests/test_windows_clipboard_bounded.py` and `tests/test_win_clipboard.py`.
+- **Nobody owns the clipboard after a paste (#278).** Every write has a window of its own, destroyed right
+  after it; only the window of an offer lives on, until the offer is over. Before, the next copy in our own
+  windows waited for our Python window while it kept the GIL, for 3 to 5 s. Our own windows use the clipboard
+  with the GIL free (`ui/widgets/clipboard_calls.py`); a copy there within 0.5 s after the paste key first
+  waits until the program in front has read the text (`let_the_paste_arrive()`).
+  Pinned by `tests/test_win_clipboard.py` and `tests/test_clipboard_calls.py`.
 
 ### 7.5 The exact replacement (#85, Windows, `post_processing.exact_replace`, off by default)
 

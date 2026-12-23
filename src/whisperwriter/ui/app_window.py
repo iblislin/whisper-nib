@@ -22,7 +22,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QDesktopServices, QPainter
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QLabel, QScrollArea,
+    QFrame, QHBoxLayout, QLabel, QScrollArea,
     QVBoxLayout, QWidget,
 )
 
@@ -34,6 +34,7 @@ from whisperwriter import prompt_budget
 from whisperwriter import shipped_files
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import logo_light
+from whisperwriter.ui.widgets.clipboard_calls import copy_text
 from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.dimmer import Dimmer
 from whisperwriter.ui.widgets.loader import Loader
@@ -283,7 +284,7 @@ class AboutPage(QWidget):
         return app_info.facts_text(self.facts)
 
     def copy(self):
-        QApplication.clipboard().setText(self.text())
+        copy_text(self.text())
 
 
 # -- 「診斷」 -----------------------------------------------------------------------------------
@@ -421,7 +422,7 @@ class DiagnosticsPage(QWidget):
 
     def copy(self):
         self.refresh()
-        QApplication.clipboard().setText(self.text())
+        copy_text(self.text())
 
     def _logs_clicked(self):
         if self._open_logs is not None:

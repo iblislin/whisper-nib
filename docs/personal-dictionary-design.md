@@ -27,7 +27,7 @@ The cost is one pass over the corrections at the first use; see "Cost".
 | `corrections` | how often the user changed something else to this word |
 | `last_use` | the time of the newest confirmed text with the word |
 | `origins` | `user`, `settings`, `correction`, `text`: every source that names it |
-| `blocked` | whether the user blocked it |
+| `blocked` | whether the user excluded it (「不收錄」) |
 
 ## Sources
 
@@ -70,16 +70,23 @@ point 5) can test them.
 | `state` | Meaning |
 |---|---|
 | `added` | in the dictionary, whatever the sources say |
-| `removed` | the evidence up to `at` is forgotten; the word returns if later texts earn it again |
-| `blocked` | never offered or suggested by any reader, until the user unblocks it |
+| `blocked` | excluded (「不收錄」): never offered or suggested by any reader, and no source brings it back, until the user includes it again |
+| `removed` | written by 0.4.0-rc.1 only; read as `blocked`, except while the hotwords in force hold the word: the user switched it on after removing it |
+
+The file keeps the name `blocked` and format 1, so 0.4.0-rc.1 reads it.
+
+**Why one action** (maintainer, 2026-12-23): 0.4.0-rc.1 had 「移除」 and 「封鎖」, which differed only in
+whether the word could return by itself, and 「封鎖」 read as if the model would not write the word.
+「不收錄」 takes it out of the dictionary; the model can still write it.
 
 - **Two writers** (a second copy of the app): every change locks a file beside it, reads the current
   file, changes one word and replaces the file. Neither writer loses the other's word.
 - **Torn write:** a temporary file, `fsync`, then `os.replace`.
 - **An unreadable file** is put aside as `.unreadable`, not overwritten. **A newer `format`** is left
   alone: the page says so, and no change is written.
-- A word whose hand-made state is taken back leaves no line in the file. One exception: unblocking a
-  word that no source names stores it as `added`, with its readings, because it would be in no view.
+- A word whose hand-made state is taken back leaves no line in the file. One exception: including
+  again a word that no source names stores it as `added`, with its readings, because it would be in
+  no view.
 
 ## Readers
 
@@ -124,9 +131,13 @@ and its checks. The two old fields become one button each that opens the tab.
   head and whisper.cpp the tail. The page says how many tokens are too many and allows only switching off.
 - The list loses the reordering by hand that the field has today.
 
-**Removing or blocking** a word that is switched on takes it out of the hotwords too. One 「復原」 puts back
+**Excluding** a word that is switched on takes it out of the hotwords too. One 「復原」 puts back
 both, the word at its old place. The configuration is written first; if the dictionary's file then
 cannot be written, the configuration is put back and the page says that nothing changed.
+
+**Including again** is the button of an excluded word, adding it by typing, or switching it on (also
+as a swap): the last one stores it in the dictionary and tells the model, with one 「復原」 for both,
+and takes the hotword back when the dictionary cannot be written.
 
 **Switching off** a word that only the setting names stores it as added, so that it stays in the
 dictionary. If that cannot be stored (also after a swap or the switch for one model), the
@@ -135,7 +146,7 @@ cannot be put back, the page names the word and says that it is in neither place
 
 **A profile with its own hotwords.** The profile's list is in force, so the switches show that list.
 They do not change anything: a click says which profile sets the words. The base file's
-own words are neither shown as on nor written. A word of the profile cannot be removed or blocked
+own words are neither shown as on nor written. A word of the profile cannot be excluded
 here either, because the model would go on being told; other words can. The same holds for a profile's
 replacements.
 
@@ -164,7 +175,7 @@ One 「復原」 brings back both.
 | A configuration from a newer version | It is never written. The switches say so |
 | An import of settings | Sets the lists as today; the page shows them |
 
-**The strip at the bottom.** Block, remove, 「復原」 and every message are in one strip under the
+**The strip at the bottom.** 「不收錄」 (or 「重新收錄」), 「復原」 and every message are in one strip under the
 scrolling part, so they are in view whichever row is chosen. A right click on a row gives the same
 actions.
 
