@@ -1,7 +1,7 @@
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# 模型系譜（2026-12-12；2026-12-17 補上 r6；2026-12-20 補上串流模型與 RoPE 計畫，並記下 #189 的決定；2026-12-22 補上 r7.1-blockcausal1）
+# 模型系譜（2026-12-12；2026-12-17 補上 r6；2026-12-20 補上串流模型與 RoPE 計畫，並記下 #189 的決定；2026-12-22 補上 r7.1-blockcausal1 與 r7.1-shortwindow1）
 
 WhisperNib 用過與正在訓練的每個模型：它的基底、訓練資料（**有沒有維護者本人的聲音**）、
 decoder 層數、在哪裡發佈，以及主要的評估數字。每一輪都是**從基底模型重新訓練一個 LoRA**
@@ -48,7 +48,10 @@ flowchart TD
     R6 -. "候選（#65 A5）" .-> A5["A5：r6 encoder（凍結）<br/>→ 視窗式 Q-Former → 小 LLM＋LoRA<br/>執行引擎候選 llama.cpp"]
     T -- "已訓練、已評估（#177）" --> R7["r7 ／ r7-noaug<br/>r6 語音資料（扣 NTUML 18 列）<br/>r7：＋背景雜訊增強＋空標籤非語音列"]
     T -- "已發佈（#177）" --> R71["r7.1（app 建議、完整版內附）<br/>r7 的配方，噪音池只留 PD／CC0／CC-BY<br/>（扣掉 126 段 MUSAN 音樂）"]
+    T -- "訓練中（#145）" --> R8["r8<br/>r7.1 的資料與配方<br/>＋短窗格訓練（一半的批次）＋10 % 接成的 15–29 秒長列"]
     R71 --> R71BC["r7.1-blockcausal1（#208）<br/>r7.1 ＋ 可開關的 block-causal LoRA（encoder）<br/>r6-blockcausal1 的配方，只換起點；關掉＝r7.1"]
+    R71 -- "已訓練、已評估（#145）" --> R71SW["r7.1-shortwindow1（#145，探測）<br/>r7.1 ＋ 1,200 步，資料與配方同 r7.1<br/>唯一差別：一半的批次用裁短的 encoder 窗格<br/>（另有不裁窗格的對照組 -control）"]
+    R71 -- "已訓練、已評估（#145）" --> R71SW2["r7.1-shortwindow2（#145，第二次探測）<br/>shortwindow1 的配方<br/>＋10 % 由短句接成的 15–29 秒長列"]
     R71 -. "使用者自己訓練（#68）" .-> PERS["個人模型<br/>最新一輪的合併權重＋只用使用者錄音的 LoRA"]
     T -. "規劃中（#178）" .-> TG["台語＋華語＋英文夾雜"]
 
@@ -58,10 +61,10 @@ flowchart TD
     classDef old fill:#eeeeee,stroke:#9e9e9e
     classDef eval fill:#eadcf8,stroke:#7b3fb0
     class R6,R71 live
-    class R6BC,R71BC wip
+    class R6BC,R71BC,R8 wip
     class R4,BC1,CTC old
     class V3T,V3TU,ZS,R6RO,R6BC2,A5,TG,PERS plan
-    class R7 eval
+    class R7,R71SW,R71SW2 eval
 ```
 
 綠色是 app 建議與 Windows 完整版內附的模型（r7.1，#177）與維護者日常聽寫用的模型（r6）；串流預覽用選用模型那一輪（r7.1 或 r6）的 adapter；藍色是正在整合進 app 的模型；紫色是已訓練、已評估、不發佈的模型；灰色是舊版或備案；虛線框是計畫中的模型。
@@ -83,6 +86,9 @@ flowchart TD
 | CTC 預覽頭（#72） | blockcausal1 encoder（凍結） | 無（CTC，4 層 head） | 同上 | 無 | 備案：每步快 4.5 倍，但英文會漏（訓練資料中英夾雜少、英文詞表小、評估集沒有英文）；下一輪改用 CTC＋decoder 一起訓練 |
 | **r6-blockcausal1**（#71、#189） | r6（合併後的權重） | 4（r6） | 與 blockcausal1 相同的資料與配方，只換起點；不合併的 LoRA adapter（23.6M 參數，45 MiB fp16） | 有（r6 本身） | **0.4.0 串流預覽**：adapter 關掉時輸出與 r6 逐字相同；聽寫集 3.87、CV300 5.33、formosa 10.81；whisper.cpp fork 上 GTX 1650（adapter 開著）每步 p90 **499 ms（f16）／524 ms（q8_0）**；放開按鍵後 adapter 關掉、由 r6 重算最終文字（#189 方案 A，**2026-12-20 決定，已完成**）；GGUF adapter 已公開（2026-12-22，GitHub release 與 Hugging Face `whisper-turbo-zhtw-preview-adapter`，[model card](models/whisper-turbo-zhtw-blockcausal1-adapter.md)），其餘格式只在私人 repo；app 端已接上（#208，隨 0.4.0）：**預設 q8_0，f16 手動**（2026-12-20，[#208](https://github.com/iblislin/whisper-nib/issues/208)；取代先前的「預設 f16，顯示卡 4 GB 以下用 q8_0」）；細節見 [`research/streaming-whispercpp-189.md`](research/streaming-whispercpp-189.md) |
 | **r7.1-blockcausal1**（#208） | r7.1（合併後的權重） | 4（r7.1） | 與 r6-blockcausal1 **完全相同**的資料、配方與預算（`part2_train.py --mode probe`，125 分鐘；1,232 步），只換起點；不合併的 LoRA adapter（23.6M 參數，45 MiB fp16），GGUF 版帶發佈的 r7.1 ggml f16／q8_0 的指紋 | 有（r7.1 本身） | 2026-12-22 訓練並評估完成（維護者 2026-12-21 決定：r7.1 是最新的可下載模型，要有自己的預覽 adapter）；GGUF adapter 已公開（2026-12-22，GitHub release 與 Hugging Face `whisper-turbo-zhtw-preview-adapter`，[model card](models/whisper-turbo-zhtw-blockcausal1-adapter.md)），其餘格式只在私人 repo。串流最後文字 CER：聽寫集 4.19、formosa 10.35、CV300 5.25、43 段長輸入 5.88；對 r6-blockcausal1 四組區間都含 0；adapter 關掉時與 r7.1 逐字相同（CV300 300/300、聽寫 50/50）；whisper.cpp fork（patch 0011–0013）`--api-test` 61/61、一段公開長輸入的串流文字與 PyTorch 相同；app 端已接上（#208，隨 0.4.0，精度規則同 r6-blockcausal1）。細節見 [`research/streaming-r71-adapter.md`](research/streaming-r71-adapter.md) |
+| **r7.1-shortwindow1**（#145） | r7.1（合併後的權重） | 4（r7.1，與 encoder 一起訓練） | 與 r7.1 **完全相同**的混合資料、噪音池、配方與種子，1,200 步（r7.1 是從 turbo 起 3,673 步）；唯一的差別是一半的小批次用裁短的 encoder 窗格（每段錄音的長度加上抽出的餘裕，`tools/gpu-train/short_window.py`），另一半仍是 30 秒 | 有（r7.1 本身與訓練資料） | 2026-12-22 訓練完成（2.8 小時）、2026-12-23 評估完成，**探測用，不發佈**，只放私人 Hugging Face repo。窗格裁到「長度＋4 秒、至少 10 秒」時不再有重複迴圈，和它自己的完整窗格沒有可分辨的差（CV300 5.21 對 5.25；r7.1 裁短是 6.75）；**但長輸入會漏掉整段話**：43 段長輸入在完整窗格比 r7.1 差 +1.73 [+0.48, +3.02]，在 whisper.cpp 上是 +7.96 [+4.18, +12.27]。**對照組** `r7.1-shortwindow1-control`（同樣的 1,200 步、不裁窗格，2026-12-23，也只放私人 repo）沒有這個問題，所以原因是短窗格。見 [`research/short-window-training.md`](research/short-window-training.md) |
+| **r7.1-shortwindow2**（#145） | r7.1（合併後的權重） | 4（r7.1，與 encoder 一起訓練） | 與 r7.1-shortwindow1 相同，**只多 8,704 列（10 %）由混合資料裡的短句接成的長列**：同一位說話者（NTUML2021 是同一堂課）、15–29 秒、停頓從幾乎沒有到 3 秒、共 56.6 小時；CV17 4,352、CV25 2,960、NTUML 696、本人 696（`tools/gpu-train/build_joined_rows.py`）。沒有新的錄音；用到的每一段都以音訊 hash 確認不在評估集裡 | 有 | 2026-12-23 訓練（3.1 小時）並評估完成，**探測用，不發佈**，只放私人 Hugging Face repo。在 whisper.cpp 上通過 #145 事先訂好的四個條件：長輸入沒有提早結束，漏字與對照組沒有可分辨的差（43 段長輸入 17 對 22 個單位），完整與裁短窗格的 MER 都不比對照組的完整窗格差（CV300 4.91 與 5.16 對 5.33）。一段 34 秒的聽寫有一部分被寫了兩次。見 [`research/short-window-training.md`](research/short-window-training.md) |
+| **r8**（#145） | large-v3-turbo | 4 | r7.1 的混合資料、噪音池、配方與種子，**加上兩件事**：一半的小批次用裁短的 encoder 窗格（同 r7.1-shortwindow1），以及 8,704 列接成的長列（同 r7.1-shortwindow2）。共 87,051 列、4,080 步（同樣 1.5 輪） | 有 | 2026-12-23 排入訓練（約 10.5 小時；維護者同意，名字也是維護者定的）。目標：窗格裁短時不掉準確度，讓 CPU 與手機上的短句變快。用 #145 事先訂好的條件和 r7.1 比，另外量 NTUML、雜訊、非語音、CTranslate2，以及超過 30 秒的錄音有沒有重複的段落 |
 | r6-rope1（#195） | r6（合併後的權重） | 4（r6，盡量凍結；時間戳對齊的 head 可能要重新校準） | r6 的資料＋數分鐘的長串錄音；encoder 輸入的 sinusoid 位置編碼換成每層 self-attention 的 RoPE；每批隨機用完整雙向或 block causal＋最多 30 秒左側視野（block 大小也隨機）訓練。**一個模型、兩種模式**：串流預覽（長度不受限）與放開後的完整雙向重算（原先規劃的 `r6-rope1-slidingwindow1` 取消） | 有 | 計畫中，0.4.0 之後；驗收：完整模式在每個評估集都不比 r6 差，串流模式每步時間與記憶體不隨錄音長度增加。與 r6-blockcausal1 的差別：架構最乾淨，但最終文字不再保證等於 r6 |
 | r6-blockcausal2（#72） | r6（合併後的權重） | 4（r6，與 encoder 一起訓練） | 中英夾雜資料（含本人錄音，所以不公開）；CTC 頭接在中間層與最後一層，中間層做 self-conditioning；字元與 Whisper BPE 兩個 CTC 頭；block 大小隨機 | 有 | 下一輪 block-causal 訓練的候選；驗收：最終文字 MER 不比 r6-blockcausal1 差，CTC 預覽的英文明顯變好，並統計靜音冒字 |
 | A5（#65） | r6 encoder（凍結） | 小 LLM（Granite 4.0 或 Gemma）＋LoRA | 現有的聲音與文字配對；視窗式 Q-Former 從頭訓練（Whisper 每秒 50 格，視窗與 query 數要重新換算成每秒 10 個 token） | 有 | 候選，等 #62 確認小 LLM 對繁體中文有幫助再決定；執行引擎候選 llama.cpp 的多模態功能（mmproj GGUF＋LLM GGUF） |
@@ -121,7 +127,7 @@ flowchart LR
 
 - 每個跟模型有關的 issue 都有一則留言連到這份文件；**issue 的決定改到模型（基底、資料、架構、名字、狀態）時，在同一個改動裡更新這份文件**。
 - `.claude/rules/model-lineage.md` 在改到模型卡、訓練腳本或模型研究文件時提醒這件事。
-- 最後核對：2026-12-22。每次發佈新版本前核對一次。
+- 最後核對：2026-12-23。每次發佈新版本前核對一次。
 
 所有基底權重都不是中國製的（OpenAI：美國，large-v3 與 large-v2 的 Hugging Face 模型卡是 **Apache-2.0**、turbo 是 MIT；MediaTek：台灣，Apache-2.0）。
 （更正 2026-12-12：這份文件與 #74 的留言先前把 large-v3 寫成 MIT；模型卡 metadata 是 `license: apache-2.0`，GitHub 的 `openai/whisper` 程式碼庫才是 MIT。）

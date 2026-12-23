@@ -235,17 +235,35 @@ class Clipboard:
         with self._handing:
             return self._ask(self._lend, text, saved, why)
 
-    def hand_over(self, loan, copy):
-        """`loan` has given back a plain text: copy(text) starts a tool that offers it from now on. It returns
-        once the tool has the clipboard; when it does not take it, we go on. (Between our last look and the
+    def hand_over(self, loan, start):
+        """`loan` has given back a plain text: start(text) starts a tool that offers it from now on, and gives
+        its process (None: there is no tool). Returns whether the tool has the clipboard; else we go on.
+
+        A tool takes the clipboard whenever it gets to it, on a busy computer seconds later, and then from
+        whatever is there: the next dictation, or what the user has copied. So one that is late, or that
+        somebody else was faster than, is ended before anybody goes on. (Between our last look and the
         tool's taking it are a few ms in which a copy of the user's would be lost.)"""
         with self._handing:
             if not isinstance(loan.saved, str) or not self.holds(loan):
-                return
-            copy(loan.saved)
+                return False
+            tool = start(loan.saved)
+            if tool is None:
+                return False
             end = time.monotonic() + ANSWER_S
-            while self.holds(loan) and time.monotonic() < end:
+            while tool.poll() is None and time.monotonic() < end:
+                owner = self._ask(lambda _given_up: self._x.owner())
+                if owner == tool.pid or owner is not None and owner < 0:    # (< 0: the server names nobody)
+                    return True
+                if owner != os.getpid():
+                    break                       # somebody has copied something newer
                 time.sleep(POLL_S)
+            tool.kill()
+            tool.wait()
+            # it may have had the clipboard at the very end; that is empty now
+            moment, owner = self._ask(lambda _given_up: (self._x.now(), self._x.owner()))
+            if owner is None:
+                self._ask(self._give_back, loan, moment)
+            return False
 
     def changes(self):
         """How often the clipboard has got an owner so far. (Not which window it is: the server gives the
