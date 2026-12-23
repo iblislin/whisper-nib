@@ -67,11 +67,25 @@ model_options:
 - **不能用 `max_context=1` 探測**：v1.9.6 在 `n_max_text_ctx = 1` 時 `n_take1` 變成 −1，server 回 500（`vector::_M_range_insert`，實測）。`max_context=0` 則會連 prompt 一起丟掉（STEP1-EVAL 已記錄）。
 - server 與 CLI 的預設 `no_context` 都是 true，每次請求不會帶到上一次聽寫的內容。
 
+### 前一段的文字（連續模式、轉錄，#283）
+
+連續模式和轉錄會把前一段寫出的文字接在 hotwords 後面，一起當作 `prompt` 送出。整串超過 223 個 token 時，whisper.cpp 只留最後的 223 個，被丟掉的是開頭，也就是詞彙。以前程式固定接上最後 200 個字元，200 個中文字大約是 205 個 token，詞彙幾乎全部不見。
+
+現在的規則（`transcription.context_to_send`）：
+
+- 詞彙整份保留。前文只用剩下的 token，從舊的那頭截掉，最多仍是 200 個字元。
+- 算的是接好的整串，和送出的內容相同，用的是上面的 `whispercpp_tokens`，不送請求給 server。
+- 詞彙自己就佔 223 個 token 以上時，不接前文。
+- 模型檔的詞彙表讀不出來時沒辦法算。這時改用位元組數當上限（一個 token 至少一個位元組），所以詞彙不會被截，只是前文比較短，長的詞彙清單則完全不接前文。轉錄在這種情況本來就不接前文。
+- `decode.jsonl` 和 `sessions.tsv` 記的是實際送出的前文。
+
+faster-whisper 和 server 模式裡，`initial_prompt` 和前文是同一串，也用同樣的規則保留 `initial_prompt`。
+
 ### 參考前文（`condition_on_previous_text`，0.3.0）
 
 與 faster-whisper 共用同一個設定 `model_options.local.condition_on_previous_text`，預設開。它只決定 `max_context`：**開 = 224，關 = N + 1**（N 是 hotwords 的 token 數，上限 223；沒有 hotwords 時 0）。`carry_initial_prompt` 照舊有 hotwords 就是 true。
 
-開之前先確認了前文**永遠擠不掉 hotwords**。依據是 v1.9.6（`96ec4d9`）`src/whisper.cpp` 的 `whisper_full_with_state`：
+開之前先確認了同一個請求裡**上一個窗格的前文擠不掉 hotwords**。依據是 v1.9.6（`96ec4d9`）`src/whisper.cpp` 的 `whisper_full_with_state`：
 
 | 行 | 行為 |
 |---|---|
