@@ -86,10 +86,16 @@ check, without sleeping), `False` once the deadline passes with something still 
   them again afterwards; if the user released a modifier in between, xdotool leaves it logically
   stuck. Starting the paste with nothing held avoids that.
 
-### 4.3 `read_clipboard_for_restore() -> str | None`
+### 4.3 `read_clipboard_for_restore() -> str | dict | LOST | None`
 
-Returns the current clipboard text so it can be put back after a paste, or `None` when it cannot or
-should not be restored. Must never block indefinitely.
+Returns what is on the clipboard so it can be put back after a paste, or `None` when there is nothing
+to restore. Must never block indefinitely.
+
+Since #257, between step 1 and step 2, `x11_clipboard.read()`: a plain text as it is (#263), or every type
+that matters (`clipboard_types.worth_keeping`: one picture type, no live links) when the owner offers more.
+Not all read within `CLIPBOARD_READ_TIMEOUT_S`, or more than 200 MB: `LOST`, nothing is put back, and
+`ClipboardNotKept` is reported. Step 2 is for an owner that does not list its types, and for a session
+where the X server cannot be asked. Wayland (`data_control.py`) follows the same rules.
 
 1. If a Qt application instance exists **and Qt owns the clipboard**, return Qt's clipboard text and
    do not run any external program (asking an external tool would deadlock: the external tool waits
@@ -340,12 +346,24 @@ Notes:
 0.4 s after the key, and a program that was busy for longer pasted it. (Chromium and Electron with a page
 held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
 
-- Step 2: when nobody has copied since our last paste, the old content is what that paste kept, not the
-  dictation that may still be there. Before it, on any thread but the GUI's: when the program the last
+- **A dictation is never the user's content.** With a picture on the clipboard, the first dictation used
+  to stay there, the second one kept it as the old content, and a slow third one was pasted as the first.
+  Now what was there comes back whatever it was: a text, every type of a richer copy (#257), or an empty
+  clipboard. Our text stays only when nobody read it, when no key was sent, or when the old content could
+  not be kept (`LOST`); the user is told each time.
+- Step 2: when nobody has copied since our last paste, the old content is what that paste kept. After
+  `ClipboardNotKept` that is nothing: the user has been told, and the next paste leaves the clipboard
+  empty. A clipboard that has an owner and cannot be read is `LOST`, not empty.
+- An echo is not a copy: a remote desktop client may take the clipboard to offer our own text. Within 10 s of the
+  paste, the same text (line ends aside) from a program that is neither the target nor this one is still
+  ours: the old content goes back over it, the next paste does not keep it, and an echo that comes up to
+  3 s after the old content went back is put right once.
+- Before step 2, on any thread but the GUI's: when the program the last
   key went to has not read its text yet, wait until it has, or until its time is over; it would paste
   this text twice.
 - Step 7: a thread of our own takes the selection and answers every request until somebody else copies.
-  When that fails, `pyperclip` as in §6, and the log says so.
+  When that fails, `pyperclip` as in §6, and the log says so. A text that is only put there for the user
+  (§4.7a, §5.3a) goes the same way.
 - Directly before the key: when somebody has copied since step 7, that is read and kept, and the text
   lent again.
 - Step 10 is done on a thread `clipboard-later`; the paste returns at once. It waits up to
@@ -358,7 +376,7 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
   - Another program after the key, or the target before it, is no proof: the old content goes back when
     the time is over, and nothing is reported. Who asked before the key too, and known clipboard managers
     and remote desktop clients (`MANAGERS`), count as nobody.
-  - Nobody read it: the text stays, and `_paste_not_read` gets a `PasteNotRead`. No second key is sent.
+  - Nobody read it: the text stays, and `_report_paste` gets a `PasteNotRead`. No second key is sent.
   - Somebody has copied something else: it stays, and nothing is reported. The X server itself refuses to
     give the selection back to us then.
   - There was nothing to put back (step 10 of §6 is skipped): whether it was read counts all the same.
@@ -432,6 +450,19 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   somebody reads:
   - Step 2 and step 7 are one call, `lend(text)`: it keeps what is there and offers the text. Then
     sleep `WINDOWS_SETTLE_DELAY`.
+  - What is kept (#257, `win_clipboard_formats.py`): every format, in its order, but for what Windows
+    makes itself, pictures for the owner's window, and OLE's links and notes. Reading begins with the
+    recording (`read_ahead`), one format at a time with the clipboard closed in between, and what was
+    read counts only while the clipboard's sequence number is the same. `lend` reads the rest for at
+    most 0.5 s. It is forgotten when the take ends.
+  - Private formats, the content of files that are on no disk, more than 200 MB, not read in time, or
+    not taken back by Windows: nothing is put back, the text stays, and `ClipboardNotKept` (code
+    `clipboard-not-kept`) is reported, not raised: the paste itself was good. The toast is a warning and
+    the label says nothing.
+  - An owner that does not hand over a format: 0.5 s after the paste asked for the clipboard, the reading
+    is given up from inside the call that waits (`interrupt`, a sent message), the content counts as not
+    kept, and the paste goes on. Only an owner whose thread answers nothing at all still costs the paste
+    (#197): `EmptyClipboard` waits for it.
   - Before Ctrl goes down: V must not fall into 170 to 250 ms after any change of the clipboard, our
     own or another program's, because Windows' clipboard service opens it 200 ms after each (wait
     until that is over; the thread listens to `WM_CLIPBOARDUPDATE` from the first recording on); nobody

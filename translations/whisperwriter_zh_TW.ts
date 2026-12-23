@@ -2794,6 +2794,10 @@ This cannot be undone.</source>
         <translation>還沒設定貼上</translation>
     </message>
     <message>
+        <source>The clipboard was not restored</source>
+        <translation>剪貼簿沒有還原</translation>
+    </message>
+    <message>
         <source>The font did not load</source>
         <translation>字型沒有載入</translation>
     </message>
@@ -2890,6 +2894,10 @@ This cannot be undone.</source>
         <translation>WhisperNib 按了 Ctrl+V，但前面的程式沒有取走文字</translation>
     </message>
     <message>
+        <source>The text was pasted, but what you had copied before was too large, or too slow to read, or can only be read by its own program, so it is no longer on the clipboard</source>
+        <translation>文字已經貼上，但你先前複製的內容太大、讀取太慢，或只有原本的程式能讀，所以已經不在剪貼簿裡了</translation>
+    </message>
+    <message>
         <source>The program&apos;s font could not be loaded, so the system font is used</source>
         <translation>程式的字型無法載入，改用系統字型</translation>
     </message>
@@ -2976,6 +2984,10 @@ This cannot be undone.</source>
     <message>
         <source>The text is on the clipboard and in the correction window. Click where you want it, check that it is not there already, and press Ctrl+V</source>
         <translation>文字還在剪貼簿和修正視窗裡。在要輸入的地方按一下，先確認文字還沒有出現，再按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>Copy it again when you need it</source>
+        <translation>需要時請再複製一次</translation>
     </message>
     <message>
         <source>Nothing needs doing: dictation works. Restart the program; if the font fails again, reinstall it</source>
@@ -3844,6 +3856,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>model-delete：無法刪除下載的模型</translation>
     </message>
     <message>
+        <source>clipboard-not-kept: the old clipboard cannot be restored</source>
+        <translation>clipboard-not-kept：無法還原原本的剪貼簿</translation>
+    </message>
+    <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
         <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
     </message>
@@ -3898,6 +3914,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The next deletion of a model fails as a file that is in use does, and removes nothing.</source>
         <translation>下一次刪除模型時，會像檔案正被使用中那樣失敗，什麼都不會刪掉。</translation>
+    </message>
+    <message>
+        <source>The next paste says that what you had copied could not be restored; it is restored all the same.</source>
+        <translation>下一次貼上會說無法還原你複製的內容；實際上仍然會還原。</translation>
     </message>
 </context>
 <context>

@@ -33,7 +33,8 @@ from typing import Callable, NamedTuple, Optional
 import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
-from whisperwriter import session_lock, simulate, win_clipboard, x11_loan
+from whisperwriter import session_lock, simulate, win_clipboard, x11_clipboard, x11_loan
+from whisperwriter.clipboard_types import LOST
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
 from whisperwriter.wayland import data_control, remote_keys, session as wayland_session
@@ -141,10 +142,21 @@ class PasteNotSent(Exception):
         super().__init__(f'no key was sent ({reason}); the text is on the clipboard')
 
 
+class ClipboardNotKept(RuntimeError):
+    """The text was pasted, but what the user had on the clipboard could not be kept (#257): too large,
+    too slow to read, or a format that only its own program can use. It says nothing of the content."""
+
+    clipboard_not_kept = True
+
+    def __init__(self):
+        super().__init__('the content of the clipboard could not be kept; the pasted text is there now')
+
+
 class PasteNotRead(PasteNotSent):
     """The paste keys went out on X11 or Windows, and no program read the text from the clipboard within
-    X11_READ_TIMEOUT_S or WINDOWS_READ_TIMEOUT_S (#263, #256): it was not pasted, as far as anybody can tell. It stays on the
-    clipboard, and no second paste key is sent: a program that is only slow would paste it twice."""
+    X11_READ_TIMEOUT_S or WINDOWS_READ_TIMEOUT_S (#263, #256): it was not pasted, as far as anybody can
+    tell. It stays on the clipboard, and no second paste key is sent: a program that is only slow would
+    paste it twice."""
 
     def __init__(self):
         super().__init__(PASTE_NOT_READ)
@@ -264,14 +276,18 @@ def _qt_owned_primary_text():
 
 
 def read_clipboard_for_restore():
-    """Current clipboard text to put back after a paste, or None if it cannot or need not be. (X11;
-    Windows has win_clipboard.py.)
+    """What to put back after a paste: a text (str), everything a richer copy offers (#257, a dict of
+    x11_clipboard.py), LOST when that cannot be kept, or None when there is nothing. (X11; Windows has
+    win_clipboard.py.)
 
-    Bounded in time: an external read is cut off after CLIPBOARD_READ_TIMEOUT_S.
+    Bounded in time: each external read is cut off after CLIPBOARD_READ_TIMEOUT_S.
     """
     owned = _qt_owned_clipboard_text()
     if owned is not None:
         return owned
+    content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S)
+    if content is not None:
+        return content
     return _read_x11_selection('clipboard')
 
 
@@ -304,7 +320,7 @@ def _read_x11_selection(selection):
         _not_read_because = f'{reader[0]} could not be started'
         return None
     if done.returncode != 0 or (bundled_xsel and not done.stdout):
-        _not_read_because = 'it was empty or no text'
+        _not_read_because = 'it offers no text'
         return None   # nothing on the clipboard, or nothing offered as text
     try:
         return done.stdout.decode('utf-8')
@@ -492,8 +508,8 @@ class X11Route:
 
     _lending = False        # the next set_selections() is a paste's: it lends
     _loan = None            # the text of the paste under way
-    _saved = _why = None    # what the user had, or None and the reason
-    not_read_later = staticmethod(lambda error: None)       # InputSimulator sets it for each paste
+    _saved = _why = None    # what the user had, and for LOST the reason
+    report = staticmethod(lambda error: None)       # InputSimulator sets it for each paste
 
     def recording_started(self):
         """A recording began (on the key listener's thread): what must be ready for its paste."""
@@ -533,26 +549,33 @@ class X11Route:
         return paste_key_for_window(target)
 
     def read_selections(self):
-        """What the user had copied, for restore(); None when there is nothing to put back."""
-        self._lending = True
-        last = _x11_clipboard.loan()
-        if last is not None:        # nobody has copied since the last paste: that text is not the user's
+        """What the user had copied, for restore(); None when there is nothing to put back. LOST: there
+        is something, and it cannot be kept. Our own last text is never it (#263): then what that paste
+        kept is still what the user had."""
+        self._lending, last = True, _x11_clipboard.last()
+        if last is not None and (last.ours() or _x11_clipboard.echo(last) is not None):
             self._saved, self._why = last.saved, last.why
-        else:
-            self._saved = read_clipboard_for_restore()
-            self._why = _not_read_because if self._saved is None else ''
+            if last.told:           # it is gone, and the user knows
+                self._saved = None
+            return self._saved
+        self._saved, self._why = read_clipboard_for_restore(), x11_clipboard.lost_because
+        if self._saved is None and not _x11_clipboard.is_empty():
+            self._saved, self._why = LOST, _not_read_because
         return self._saved
 
     def set_selections(self, text):
-        self._loan, lending, self._lending = None, self._lending, False
-        if lending:
-            try:
-                self._loan = _x11_clipboard.lend(text, self._saved, self._why)
-                return
-            except x11_loan.Busy as error:
-                ConfigManager.console_print(
-                    f'Clipboard: {error}, so nobody can tell who reads the text; the old content goes back '
-                    f'after {CLIPBOARD_RESTORE_DELAY:g} s.')
+        self._loan, lending = None, self._lending
+        if not lending:                 # no paste: the text is there for the user, and is still ours
+            self.read_selections()
+        self._lending = False
+        try:
+            loan = _x11_clipboard.lend(text, self._saved, self._why)
+            if lending:
+                self._loan = loan
+            return
+        except x11_loan.Busy as error:
+            ConfigManager.console_print(f'Clipboard: {error}, so nobody can tell who reads the text' + (
+                f'; the old content goes back after {CLIPBOARD_RESTORE_DELAY:g} s.' if lending else '.'))
         pyperclip.copy(text)
 
     def _right_before_the_key(self, text, target):
@@ -573,29 +596,39 @@ class X11Route:
 
     def restore(self, saved):
         """Take the text off the clipboard once the target has read it, on a thread of its own: neither
-        the next dictation nor the GUI waits for other programs. `not_read_later` hears when nobody did."""
+        the next dictation nor the GUI waits for other programs. `report` hears when nobody did, or when
+        what was there could not be kept."""
         loan, self._loan = self._loan, None
         if loan is not None:
-            threading.Thread(target=self._take_back, args=(loan, self.not_read_later),
+            threading.Thread(target=self._take_back, args=(loan, self.report),
                              name='clipboard-later', daemon=True).start()
-        elif saved is not None:
+        elif isinstance(saved, str) and saved != LOST:
             pyperclip.copy(saved)
+        elif saved is not None:         # (without a clipboard of our own only a text can go back)
+            self.report(ClipboardNotKept())
 
     @staticmethod
-    def _take_back(loan, not_read):
+    def _take_back(loan, report):
         try:
             verdict = loan.wait_read(X11_READ_TIMEOUT_S) if loan.sent else x11_loan.UNREAD
             unread = loan.sent and verdict == x11_loan.UNREAD
             back = not unread and loan.give_back()
-            ours = loan.ours()
+            # (not when somebody has copied something else meanwhile)
+            ours = loan.ours() or not back and _x11_clipboard.echo(loan) is not None
+            loan.told = ours and not unread and loan.saved == LOST
+            loan.over = True
+            ConfigManager.console_print(_what_became_of(loan, verdict, back, ours))
+            if unread and ours:
+                report(PasteNotRead())
+            elif loan.told:
+                report(ClipboardNotKept())
+            if back and loan.guard(x11_loan.GUARD_S):
+                ConfigManager.console_print('Clipboard: another program had put the text there again; '
+                                            'the old content is back once more.')
         except x11_loan.Busy as error:
             ConfigManager.console_print(f'Clipboard: {error}; the pasted text stays there.')
-            return
         finally:
             loan.over = True
-        ConfigManager.console_print(_what_became_of(loan, verdict, back, ours))
-        if unread and ours:             # (not when somebody has copied something else meanwhile)
-            not_read(PasteNotRead())
 
     def press_paste(self, typist, text, target, paste_key, erase, replace, note):
         """Optional BackSpace burst, then the paste chord; returns (pasted, replaced, note).
@@ -660,10 +693,10 @@ def _what_became_of(loan, verdict, back, ours):
     else:
         read = 'nobody read it'
     if back:
-        now = f'the old content is back, {passed}'
+        now = f'the {"old content is back" if loan.saved is not None else "clipboard is empty again"}, {passed}'
     elif not ours:
         now = f'something newer is on the clipboard, {passed}'
-    elif loan.saved is None:
+    elif loan.saved == LOST:
         now = f'the text stays on the clipboard, the old content was not kept: {loan.why}'
     else:
         now = f'the text stays on the clipboard, {passed}'
@@ -681,8 +714,12 @@ class WindowsRoute(X11Route):
     def leave(self):
         """Windows keeps the clipboard."""
 
+    _lending = False        # the next set_selections() is a paste's: it lends
+    _loan = None            # the text of the paste under way
+
     def recording_started(self):
-        _windows_clipboard.watch()
+        # while the user speaks: a picture or a large table takes time to read (#257)
+        _windows_clipboard.read_ahead()
 
     @staticmethod
     def _clipboard(call, *arguments):
@@ -733,40 +770,47 @@ class WindowsRoute(X11Route):
     def restore(self, saved):
         """Take the text off the clipboard once it has been read. Raises PasteNotRead when nobody did:
         the text stays there. A correction is pasted on the GUI thread, which does not wait for other
-        programs: all this is done behind it, and `not_read_later` hears of a failure. So is the wait
-        when another program than the target has read the text, for example a clipboard manager: with one
-        of those it would come after every paste, and hold up the next dictation."""
+        programs: all this is done behind it, and `report` hears of a failure. So is the wait when
+        another program than the target has read the text, for example a clipboard manager: with one of
+        those it would come after every paste, and hold up the next dictation.
+
+        What cannot be kept (#257) is not put back in part: the text stays, and `report` hears of it."""
         loan, self._loan = self._loan, None
         if loan is None:
             return
-        if threading.current_thread() is threading.main_thread() or not self._take_back(loan, sure=False):
-            threading.Thread(target=self._take_back_later, args=(loan, self.not_read_later),
+        report = self.report
+        if (threading.current_thread() is threading.main_thread()
+                or not self._take_back(loan, report, sure=False)):
+            threading.Thread(target=self._take_back_later, args=(loan, report),
                              name='clipboard-later', daemon=True).start()
 
     @staticmethod
-    def _take_back(loan, sure=True):
+    def _take_back(loan, report, sure=True):
         """False: only with `sure` False, and nothing is done yet; nobody knows whether the target has
         read the text."""
         try:
             verdict = loan.wait_read(WINDOWS_READ_TIMEOUT_S, sure)
-            if verdict == win_clipboard.UNSURE and not sure:
+            if verdict == win_clipboard.UNSURE and not sure and not loan.lost:
                 return False
             if verdict != win_clipboard.UNREAD:
-                loan.give_back()
+                if not loan.give_back() and loan.lost and loan.ours():
+                    report(ClipboardNotKept())
             elif loan.keep():           # (not when somebody has copied something else meanwhile)
                 raise PasteNotRead
         except win_clipboard.Busy as error:
             ConfigManager.console_print(f'{error}; the pasted text stays on the clipboard.')
         return True
 
-    def _take_back_later(self, loan, not_read):
+    def _take_back_later(self, loan, report):
         try:
-            self._take_back(loan)
+            self._take_back(loan, report)
         except PasteNotRead as error:
-            not_read(error)
+            report(error)
 
     def paste_over(self):
-        """A paste that broke off leaves its text on the clipboard, as a real one."""
+        """A paste that broke off leaves its text on the clipboard, as a real one. A take that is never
+        pasted leaves nothing of the clipboard in memory."""
+        _windows_clipboard.forget()
         self._lending = False
         loan, self._loan = self._loan, None
         if loan is not None:
@@ -961,6 +1005,9 @@ class WaylandRoute(X11Route):
             super().settle()
 
     def restore(self, saved):
+        if saved[CLIPBOARD] == LOST:            # (of a marked text nobody expects to be told)
+            self.report(ClipboardNotKept())
+        saved = {which: None if content == LOST else content for which, content in saved.items()}
         if self._by_compositor:
             try:
                 self.compositor.restore(saved)
@@ -1160,7 +1207,7 @@ class InputSimulator:
 
         route.set_selections(text)
         route.settle()
-        route.not_read_later = self._paste_not_read
+        route.report = self._report_paste
         pasted, replaced, note = route.press_paste(self, text, target, paste_key, erase, replace, note)
 
         if saved is not None:
@@ -1170,12 +1217,16 @@ class InputSimulator:
             except PasteNotRead:
                 self.last_paste.disarm('no program read the pasted text')
                 raise
+            if simulate.take('clipboard-not-kept'):
+                self._report_paste(ClipboardNotKept())
         return PasteResult(pasted, replaced, note)
 
-    def _paste_not_read(self, error):
-        """A PasteNotRead that became known after typewrite() had returned (any thread)."""
+    def _report_paste(self, error):
+        """What typewrite() does not raise (any thread): a PasteNotRead that became known after it had
+        returned, or a ClipboardNotKept, after which the paste is as good as any."""
         from whisperwriter import error_log
-        self.last_paste.disarm('no program read the pasted text')
+        if isinstance(error, PasteNotRead):
+            self.last_paste.disarm('no program read the pasted text')
         error_log.report(error, stage='paste')
 
     @staticmethod

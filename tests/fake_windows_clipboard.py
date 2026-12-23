@@ -10,10 +10,11 @@ that program named one; a program that finds the clipboard open gets nothing.
 
 A window is a number, and the process of window n is n * 10.
 """
+import collections
 import threading
 import time
 
-from whisperwriter.win_clipboard import CF_UNICODETEXT, READ, encode
+from whisperwriter.win_clipboard import CF_UNICODETEXT, READ, TooLarge, encode
 
 OURS, WORD, MANAGER, RDPCLIP, SERVICE = 1, 2, 3, 4, 5
 PROGRAMS = {WORD: 'WINWORD.EXE', MANAGER: 'Ditto.exe', RDPCLIP: 'rdpclip.exe', SERVICE: 'svchost.exe'}
@@ -41,6 +42,12 @@ class RecordingClipboard:
         return True
 
     ours = keep
+    lost = False
+
+    def read_ahead(self):
+        pass
+
+    forget = read_ahead
 
     def free(self, seconds):
         return True
@@ -69,20 +76,46 @@ class FakeWindows:
         self.hang = None            # an Event: EmptyClipboard waits for it, as for an owner that hangs
         self.on_change = None       # called after every change of the clipboard
         self.closed_with = []       # the text there each time we closed it: what others could see
+        self.sent = collections.deque()     # interrupts on their way
+        self.names, self.number = {}, 1    # names of registered formats; the sequence number
+        self.reads = []             # every format we read
+        self.refused = set()        # formats Windows does not take from us
 
     # -- as Win32 ---------------------------------------------------------------------------------
 
-    def __call__(self, asked, run_jobs, noticed):
-        self.asked, self.run_jobs, self.noticed = asked, run_jobs, noticed
+    def __call__(self, asked, run_jobs, noticed, interrupted):
+        self.asked, self.run_jobs, self.noticed, self.interrupted = asked, run_jobs, noticed, interrupted
         return self
 
     def loop(self):
         while not self.over:
             self.wakes.acquire()
+            self.receive()
             self.run_jobs()
 
     def wake(self):
         self.wakes.release()
+
+    def interrupt(self):
+        self.sent.append(True)
+        self.wakes.release()
+
+    def receive(self):
+        """Windows hands over what was sent to our thread, also while it waits for another program."""
+        while self.sent:
+            self.sent.pop()
+            self.interrupted()
+
+    def slow(self, data, go_on, busy=False):
+        """A format whose owner gives it only after `go_on`. `busy`: until then the owner's thread answers
+        nothing else either, so nobody can take the clipboard from it."""
+        def make():
+            if busy:
+                self.hang = go_on
+            while not go_on.wait(0.002):
+                self.receive()
+            return data
+        return make
 
     def wait(self, done, seconds):
         return done.wait(seconds)
@@ -106,16 +139,29 @@ class FakeWindows:
         if self.hang is not None:
             self.hang.wait(30)
         self.formats, self.owner, self.changed = {}, OURS, True
+        self.number += 1
 
     def offer_text(self):
         self.formats[CF_UNICODETEXT] = None
 
-    def read(self):
-        data = self.formats.get(CF_UNICODETEXT)
-        return {CF_UNICODETEXT: data} if data else {}
+    def sequence(self):
+        return self.number
+
+    def listed(self):
+        return [(number, self.names.get(number, '')) for number in self.formats]
+
+    def read(self, number, most):
+        data = self.formats[number]
+        if callable(data):          # its owner makes it only now
+            data = data()
+        self.reads.append(number)
+        if data is not None and len(data) > most:
+            raise TooLarge
+        return data
 
     def write(self, formats):
-        self.formats.update(formats)
+        self.formats.update({number: data for number, data in formats.items() if number not in self.refused})
+        return not self.refused & set(formats)
 
     def is_owner(self):
         return self.owner == OURS
@@ -160,7 +206,13 @@ class FakeWindows:
 
     def copy(self, text):
         """The user copies something in another program."""
-        self.formats, self.owner = {CF_UNICODETEXT: encode(text)}, WORD
+        self.copy_all({CF_UNICODETEXT: encode(text)})
+
+    def copy_all(self, formats, names=None):
+        """The same in several formats: {number: bytes, None (offered, never given) or a function that
+        makes the bytes when somebody asks}."""
+        self.formats, self.owner, self.names = dict(formats), WORD, dict(names or {})
+        self.number += 1
         if self.noticed is not None:
             self.noticed()
 

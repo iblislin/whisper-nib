@@ -1,0 +1,156 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#257: read the clipboard of an X11 session with everything on it, not only text: a copied picture, file
+list or formatted text is several types at once, and xclip gives one at a time.
+
+`read(seconds)` asks the owner for each type that matters, over a connection of its own. x11_loan.py is
+the other direction, the one owner this program has: it puts a dictation there and offers what was read
+here again. Both speak through `Selection`.
+
+The rules are ICCCM's (section 2). A large content comes in pieces (INCR): the receiver deletes each one to
+ask for the next. Nothing of a content ever gets into a message or a log.
+"""
+import array
+import select
+import time
+
+from whisperwriter.clipboard_types import LOST, MAX_BYTES, TEXT, worth_keeping
+
+# Why read() last said LOST, for the log line of a paste.
+lost_because = ''
+
+
+class Late(Exception):
+    """The owner did not answer in time."""
+
+
+class Selection:
+    """A connection with an invisible window, for the CLIPBOARD selection."""
+
+    def __init__(self):
+        from Xlib import X, Xatom, display
+        self.X, self.Xatom = X, Xatom
+        self.display = display.Display()
+        self.display.set_error_handler(lambda *_: None)     # a program that closed its window meanwhile
+        self.window = self.display.screen().root.create_window(
+            -10, -10, 1, 1, 0, X.CopyFromParent, event_mask=X.PropertyChangeMask)
+        self.clipboard, self.incr = self.atom('CLIPBOARD'), self.atom('INCR')
+
+    def atom(self, name):
+        return self.display.intern_atom(name)
+
+    def close(self):
+        self.display.close()
+
+    def event(self, seconds, also=()):
+        """The next event; None after `seconds` (None: no limit), or when one of `also` can be read."""
+        self.display.flush()        # it may read events too, so they are looked for only after it
+        if not self.display.pending_events():
+            limit = None if seconds is None else max(0, seconds)
+            ready = select.select([self.display.fileno(), *also], [], [], limit)[0]
+            if self.display.fileno() not in ready or not self.display.pending_events():
+                return None                 # (or only part of one so far)
+        return self.display.next_event()
+
+
+class _Reader(Selection):
+    def __init__(self, seconds):
+        super().__init__()
+        self.end = time.monotonic() + seconds
+        self.property = self.atom('WHISPERNIB_CLIPBOARD')
+
+    def wait(self, wanted):
+        while True:
+            event = self.event(self.end - time.monotonic())
+            if event is not None and wanted(event):
+                return event
+            if time.monotonic() >= self.end:
+                raise Late
+
+    def take(self):
+        """(type, format, bytes) of the property the owner wrote; None when there is none."""
+        value = self.window.get_full_property(self.property, self.X.AnyPropertyType)
+        self.window.delete_property(self.property)
+        if value is None:
+            return None
+        data = value.value if isinstance(value.value, bytes) else (
+            value.value.encode('latin-1') if isinstance(value.value, str) else value.value.tobytes())
+        return value.property_type, value.format, data
+
+    def ask(self, target, most=MAX_BYTES):
+        """(type, format, bytes) of one target; None when the owner refuses it, LOST above `most`."""
+        X = self.X
+        self.window.convert_selection(self.clipboard, self.atom(target), self.property, X.CurrentTime)
+        answer = self.wait(lambda event: event.type == X.SelectionNotify)
+        found = self.take() if answer.property else None
+        if found is None or found[0] != self.incr:
+            return LOST if found and len(found[2]) > most else found
+        pieces, size = [], 0
+        while True:
+            self.wait(lambda event: event.type == X.PropertyNotify and event.atom == self.property
+                      and event.state == X.PropertyNewValue)
+            piece = self.take()
+            if piece is None or not piece[2]:
+                return (*kind, b''.join(pieces)) if pieces else None
+            kind, size = piece[:2], size + len(piece[2])
+            if size > most:
+                return LOST
+            pieces.append(piece[2])
+
+
+def read(seconds):
+    """What is on the clipboard: {target: (type, format, bytes)}, or a text (str) when it offers nothing
+    else; LOST when it is there and cannot be kept; None when it is empty, or when nobody can tell: its
+    owner does not list its types, or the X server cannot be asked."""
+    try:
+        reader = _Reader(seconds)
+    except Exception:           # no display, or none that lets us in
+        return None
+    try:
+        listed = reader.ask('TARGETS')
+        if listed is None or listed is LOST:
+            return None
+        names = worth_keeping([reader.display.get_atom_name(number) for number in
+                               array.array('I', listed[2])])
+        if all(name in TEXT for name in names):
+            return _text(reader, names)
+        content, left = {}, MAX_BYTES
+        for name in names:
+            found = reader.ask(name, left)
+            if found is LOST:
+                return _lost('it was too large')
+            if found is not None:
+                content[name] = (reader.display.get_atom_name(found[0]), *found[1:])
+                left -= len(found[2])
+        return content or _lost('none of its types came')
+    except Late:
+        return _lost(f'its owner gave no answer within {seconds:g} s')
+    except Exception as error:      # the X server went away
+        return _lost(f'the reading failed ({type(error).__name__})')
+    finally:
+        try:
+            reader.close()
+        except Exception:
+            pass
+
+
+def _lost(reason):
+    global lost_because
+    lost_because = reason
+    return LOST
+
+
+def _text(reader, names):
+    """The text of an owner that offers nothing else. STRING is Latin-1 by its rules."""
+    for name in sorted(names, key=lambda name: (name != 'UTF8_STRING', 'utf' not in name.lower(), name == 'STRING')):
+        found = reader.ask(name)
+        if found is LOST:
+            return _lost('it was too large')
+        if found is not None:
+            try:
+                return found[2].decode('latin-1' if name == 'STRING' and found[0] == reader.Xatom.STRING
+                                       else 'utf-8')
+            except UnicodeDecodeError:
+                continue
+    return _lost('it was no readable text') if names else None

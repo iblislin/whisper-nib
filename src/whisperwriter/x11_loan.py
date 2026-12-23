@@ -2,16 +2,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The X11 clipboard for one paste (#263): lend it our text, know when the program in front has read it, and
-only then put back what the user had. The same idea as win_clipboard.py (#256), and its names.
+only then put back what the user had. The same idea as win_clipboard.py (#256), and its names. What the
+user had, read by x11_clipboard.py, may be any content (#257).
 
 Before this, the old content went back a fixed 0.4 s after the key, so a program that was busy for longer
 (an Electron one) pasted the user's OLD clipboard.
 
 An X11 clipboard is not a store: the program that owns the selection is asked at every paste, by a window
 of the program that pastes. So one thread of its own, with its own connection and an invisible window,
-owns the selection and answers:
+owns the selection and answers. It is the only owner this program has:
 
-- `lend(text, saved)` takes the selection; `saved` is what goes back later.
+- `lend(text, saved)` takes the selection; `saved` is what goes back later: a text, a content of
+  x11_clipboard.read(), None (the clipboard was empty, and will be again) or LOST (it cannot go back).
 - `Loan.key_is_next(window)`, the key, and `Loan.wait_read()` says whether the text was read.
 - `Loan.give_back()` offers `saved` instead, only while the selection is still ours: what the user or
   another program copied meanwhile is newer and stays. The server itself refuses a late take-over.
@@ -22,10 +24,15 @@ the target: everybody gets the text, and only the program the key went to is the
 Clipboard managers and remote desktop clients read every new clipboard; who asked before the key, or is
 known for it (MANAGERS), is not even a hint. Asking which types there are (TARGETS) is not reading.
 
+A dictation is never the user's content. The Loan stays known after the paste, so that the next one takes
+over its `saved` and does not read our text for it. And a remote desktop client or a clipboard manager may
+take the selection to offer the same text itself: that echo is not a newer copy (`Clipboard.echo()`), and
+the old content goes back all the same.
+
 What is lent or given back is served until somebody else copies; after that nobody asks us. It would end
 with this program, so `text_to_leave()` lets the caller hand it to a tool that stays.
 
-The rules of #197: every wait has a limit, and a call that gets no answer raises Busy. A large text goes
+The rules of #197: every wait has a limit, and a call that gets no answer raises Busy. A large content goes
 in pieces (INCR), ICCCM 2.7.2. No text ever gets into a message, a log line or an exception.
 """
 import array
@@ -35,6 +42,8 @@ import select
 import threading
 import time
 
+from whisperwriter import x11_clipboard
+from whisperwriter.clipboard_types import LOST
 from whisperwriter.win_clipboard import READ, UNREAD, UNSURE, Busy, Target, _Answer
 
 # The longest a caller waits for the thread.
@@ -45,6 +54,11 @@ POLL_S = 0.005
 # nobody has asked for so long, and we wait for that at most so long.
 QUIET_S = 0.4
 QUIET_TIMEOUT_S = 1.5
+# So long after the paste a text like ours in another program's hands is an echo, and no copy of the
+# user's. guard() looks out for one that comes after the old content has gone back.
+ECHO_S = 10.0
+GUARD_S = 3.0
+ECHO_READ_S = 0.5
 # Bytes in one request; every server takes at least 262,140. More goes in pieces.
 PIECE = 200_000
 # A receiver that asks for no more pieces is given up after this.
@@ -76,15 +90,26 @@ def text_content(text):
     return content
 
 
+def _same_text(found, text):
+    """Is the content `found` nothing but `text`? Line ends may have changed on the way."""
+    if isinstance(found, dict):
+        data = next((found[name][2] for name in ('UTF8_STRING', 'text/plain;charset=utf-8') if name in found), b'')
+        found = data.decode('utf-8', 'replace')
+    return isinstance(found, str) and found.replace('\r\n', '\n').rstrip() == text.replace('\r\n', '\n').rstrip()
+
+
 class Loan:
     """The clipboard while our text is on it."""
 
     def __init__(self, clipboard, text, saved, why):
         self._clipboard, self._api = clipboard, clipboard._x
-        self.saved, self.why = saved, why       # a text, or None and the reason why not
-        self.text = text                        # what is served now: ours, then `saved`
-        self.content = text_content(text)
+        self.saved, self.why = saved, why       # what was there, and for LOST the reason
+        self.dictated = text
+        self.content = text_content(text)       # what is served now: ours, then `saved`
+        self.back = False                       # `saved` is served, or the clipboard is empty again
+        self.told = False                       # the user knows that `saved` is LOST
         self.key_at = None                      # when the key went out
+        self.lent_at = time.monotonic()
         self.sent = False                       # the key was sent
         self.over = False                       # nobody waits for a reader any more
         self._target = Target(self._api, None)
@@ -128,15 +153,20 @@ class Loan:
 
     def wait_read(self, seconds):
         """Was the text read since key_is_next()? Waits at most `seconds` after the key for the program
-        it went to, and then until that is through. Ends at once when something else is there."""
-        end = self.key_at + seconds
-        while (verdict := self.verdict()) != READ and time.monotonic() < end and self.ours():
+        it went to, and then until that is through. Ends at once when something newer is there. Whoever
+        echoes our text answers for it too, so UNREAD becomes UNSURE then."""
+        end, echo = self.key_at + seconds, False
+        while (verdict := self.verdict()) != READ and time.monotonic() < end:
+            if not self.ours() and not echo:
+                if self._clipboard.echo(self) is None:
+                    return verdict
+                echo = True
             time.sleep(POLL_S)
         if verdict != UNREAD:
             end = time.monotonic() + QUIET_TIMEOUT_S
             while self.ours() and time.monotonic() < min(end, self.asked_at + QUIET_S):
                 time.sleep(POLL_S)
-        return verdict
+        return UNSURE if echo and verdict == UNREAD else verdict
 
     def reader(self):
         """(program, seconds after the key) of the reader that decided verdict(), its last time; or None."""
@@ -149,8 +179,25 @@ class Loan:
         return process == os.getpid() or self._names[process] in MANAGERS
 
     def give_back(self):
-        """Put the old content back, unless the clipboard has got another one; whether it was."""
-        return self._clipboard._ask(self._clipboard._give_back, self)
+        """Put the old content back, unless the clipboard has got a newer one or it is LOST; whether it
+        was."""
+        if self.saved == LOST:
+            return False
+        if self.ours() and self._clipboard._ask(self._clipboard._give_back, self, None):
+            return True
+        moment = self._clipboard.echo(self)
+        return moment is not None and self._clipboard._ask(self._clipboard._give_back, self, moment)
+
+    def guard(self, seconds):
+        """After give_back(): an echo of our text that comes only now is put right, once; whether there was
+        one. Ends when the next paste begins."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and self._clipboard.last() is self:
+            # (an empty clipboard has no owner; ours() is no answer then)
+            if not self.ours() and (moment := self._clipboard.echo(self)) is not None:
+                return self._clipboard._ask(self._clipboard._give_back, self, moment)
+            time.sleep(POLL_S * 10)
+        return False
 
 
 class Clipboard:
@@ -165,6 +212,10 @@ class Clipboard:
 
     # -- the interface ---------------------------------------------------------------------------
 
+    def last(self):
+        """The last Loan, whoever has the clipboard now; or None."""
+        return self._loan
+
     def loan(self):
         """The last Loan while the clipboard is still ours, given back or not; else None."""
         return self._loan if self._owner else None
@@ -176,17 +227,40 @@ class Clipboard:
         """Offer `text`; the Loan. Raises Busy when the clipboard cannot be had."""
         return self._ask(self._lend, text, saved, why)
 
+    def is_empty(self):
+        """Nobody owns the clipboard. (True as well when nobody can tell.)"""
+        try:
+            return self._ask(lambda _given_up: self._x.owner() is None)
+        except Busy:
+            return True
+
+    def echo(self, loan):
+        """Has another program than the target taken the clipboard to offer the text of `loan`, the last one?
+        The time (the server's) at which that was so, for _give_back(); else None."""
+        if loan is not self._loan or time.monotonic() > (loan.key_at or loan.lent_at) + ECHO_S:
+            return None
+        try:
+            moment, owner = self._ask(lambda _given_up: (self._x.now(), self._x.owner()))
+        except Busy:
+            return None
+        if owner in (None, os.getpid()) or loan._target.has(owner):
+            return None                 # what is copied in the target or in our own window, the user copied
+        return moment if _same_text(x11_clipboard.read(ECHO_READ_S), loan.dictated) else None
+
     def text_to_leave(self):
-        """What should be on the clipboard once this program has ended; None: it is not ours."""
+        """The text that should be on the clipboard once this program has ended; None: it is not ours, or
+        there is none."""
         loan = self.loan()
         if loan is None:
             return None
-        return loan.saved if loan.saved is not None and loan.sent and loan.verdict() == READ else loan.text
+        if loan.back or loan.saved != LOST and loan.sent and loan.verdict() == READ:
+            return loan.saved if isinstance(loan.saved, str) else None
+        return loan.dictated
 
     def wait_for_the_last(self, seconds):
         """Until the program the last key went to has read its text, or the wait for it is over (at most
         `seconds` after that key): it would paste the next text twice."""
-        while ((loan := self.loan()) is not None and loan.key_at is not None and loan.sent
+        while ((loan := self._loan) is not None and loan.key_at is not None and loan.sent
                and not loan.over and loan.verdict() in (UNREAD, LOOKED)
                and time.monotonic() < loan.key_at + seconds):
             time.sleep(POLL_S)
@@ -264,7 +338,7 @@ class Clipboard:
         loan = Loan(self, text, saved, why)
         if given_up():
             return None
-        if not self._x.take(loan.content):
+        if not self._x.take(loan.content, self._x.now()):
             raise Busy('another program keeps the clipboard')
         self._loan, self._owner = loan, True
         return loan
@@ -273,45 +347,42 @@ class Clipboard:
         loan._target = Target(self._x, target)
         loan.key_at = loan.asked_at = time.monotonic()
 
-    def _give_back(self, given_up, loan):
-        if given_up() or not self.holds(loan) or loan.saved is None:
+    def _give_back(self, given_up, loan, moment):
+        """`moment`: when the clipboard was seen in the hands of an echo; None: it is ours. The server
+        refuses when anybody has copied since."""
+        if given_up() or loan is not self._loan or moment is None and not self._owner:
             return False
-        content = text_content(loan.saved)
-        if not self._x.take_again(content):
+        if loan.saved is None:
             self._owner = False
-            return False
-        loan.text, loan.content = loan.saved, content
-        return True
+            loan.back = self._x.let_go(moment)
+            return loan.back
+        content = text_content(loan.saved) if isinstance(loan.saved, str) else loan.saved
+        self._owner = self._x.take(content, moment)
+        if self._owner:
+            loan.back, loan.content = True, content
+        return self._owner
 
 
-class X11:
-    """The connection, made and used on the clipboard's thread; wake() and
-    what Target asks for a process from any thread.
+class X11(x11_clipboard.Selection):
+    """The connection, made and used on the clipboard's thread; wake() and what Target asks for a process
+    from any thread.
 
     asked(target, process): the content for a request; lost(): somebody else owns the clipboard."""
 
     def __init__(self, asked, lost):
-        from Xlib import X, Xatom, display
-        from Xlib.protocol import event
-        self.X, self.Xatom, self._events = X, Xatom, event
+        from Xlib.protocol import event, request
+        super().__init__()
+        self._events, self._requests = event, request
         self._asked, self._lost = asked, lost
-        self._display = display.Display()
-        self._display.set_error_handler(lambda *_: None)    # a program that closed its window meanwhile
-        self._window = self._display.screen().root.create_window(
-            -10, -10, 1, 1, 0, X.CopyFromParent, event_mask=X.PropertyChangeMask)
-        self._clipboard, self._incr = self._atom('CLIPBOARD'), self._atom('INCR')
-        self._targets, self._timestamp = self._atom('TARGETS'), self._atom('TIMESTAMP')
+        self._targets, self._timestamp = self.atom('TARGETS'), self.atom('TIMESTAMP')
         self._sending = {}          # (window, property) -> [type, format, what is left, idle since]
         self._types, self._since = (), 0
         self._wakes, self._wake = os.pipe()
 
-    def _atom(self, name):
-        return self._display.intern_atom(name)
-
     def close(self):
         # (not the pipe: a wake() may be on its way, and would write into somebody else's file)
         try:
-            self._display.close()
+            super().close()
         except Exception:
             pass
 
@@ -320,46 +391,53 @@ class X11:
 
     # -- the selection ---------------------------------------------------------------------------
 
-    def _event(self, seconds, also=()):
-        """The next event; None after `seconds`, or when one of `also` can be read."""
-        self._display.flush()       # it may read events too, so they are looked for only after it
-        if not self._display.pending_events():
-            ready = select.select([self._display.fileno(), *also], [], [], seconds)[0]
-            if not ready or ready[0] in also or not self._display.pending_events():
-                return None
-        return self._display.next_event()
+    def owner(self):
+        """The process that owns the clipboard, or None."""
+        window = self.display.get_selection_owner(self.clipboard)
+        return self.process_of(window.id) if window else None
 
-    def _own(self, moment):
-        self._window.set_selection_owner(self._clipboard, moment)
-        return self._display.get_selection_owner(self._clipboard) == self._window
-
-    def take(self, content):
-        """Own the selection from now on; whether it worked."""
-        # ICCCM 2.1: the time of the change is the server's, which a change of a property tells
-        self._window.change_property(self._targets, self.Xatom.ATOM, 32, [])
+    def now(self):
+        """The server's time (ICCCM 2.1: a change of a property tells it)."""
+        self.window.change_property(self._targets, self.Xatom.ATOM, 32, [])
         end = time.monotonic() + ANSWER_S / 2
         while (left := end - time.monotonic()) > 0:
-            event = self._event(left)
+            event = self.event(left)
             if event is None:
                 continue
-            if event.type == self.X.PropertyNotify and event.window == self._window:
-                self._since, self._types = event.time, tuple(content)
-                return self._own(self._since)
+            if event.type == self.X.PropertyNotify and event.window == self.window:
+                return event.time
             self._handle(event)
-        return False
+        raise Busy('the X server does not tell the time')
 
-    def take_again(self, content):
-        """The same with another content, for those who keep a copy of the last one. The time given is
-        next to that of take(), so that the server refuses when anybody has copied since."""
-        if not self._own(self._since + 1):
+    def take(self, content, moment):
+        """Offer `content` from now on; whether it worked. `moment` None: the clipboard is ours, and the
+        time given is next to that of the last take(). Either way the server refuses when anybody has
+        copied since then."""
+        moment = self._next_moment() if moment is None else moment
+        self.window.set_selection_owner(self.clipboard, moment)
+        if self.display.get_selection_owner(self.clipboard) != self.window:
             return False
-        self._since, self._types = self._since + 1, tuple(content)
+        self._since, self._types = moment, tuple(content)
         return True
+
+    def _next_moment(self):
+        """The one after the last take(). Not before it has come: the server ignores a time ahead of its own.
+        (It counts 32 bits of milliseconds, so "later" is "not the same", and 0 means now.)"""
+        while self.now() == self._since:
+            time.sleep(0.001)
+        return (self._since + 1) & 0xFFFFFFFF or 1
+
+    def let_go(self, moment):
+        """Make the clipboard empty, by the same rule as take()."""
+        self._requests.SetSelectionOwner(
+            display=self.display.display, onerror=None, window=self.X.NONE, selection=self.clipboard,
+            time=self._next_moment() if moment is None else moment)
+        return not self.display.get_selection_owner(self.clipboard)
 
     def serve(self):
         """Answer requests until wake()."""
         while True:
-            event = self._event(IDLE_S if self._sending else None, also=(self._wakes,))
+            event = self.event(IDLE_S if self._sending else None, also=(self._wakes,))
             now = time.monotonic()
             self._sending = {to: rest for to, rest in self._sending.items() if now - rest[3] < IDLE_S}
             if event is not None:
@@ -371,38 +449,40 @@ class X11:
     def _handle(self, event):
         if event.type == self.X.SelectionClear:
             # (one that was on its way when we took the selection again says nothing)
-            if self._display.get_selection_owner(self._clipboard) != self._window:
+            if self.display.get_selection_owner(self.clipboard) != self.window:
                 self._lost()
         elif event.type == self.X.SelectionRequest:
-            self._answer(event)
+            self.answer(event)
         elif event.type == self.X.PropertyNotify and event.state == self.X.PropertyDelete:
             self._next_piece(event.window, event.atom)
 
-    def _write(self, window, prop, kind, size, data):
-        window.change_property(prop, kind, size, data if size == 8 else array.array('I', data))
+    @staticmethod
+    def _write(window, prop, kind, size, data):
+        """`data`: bytes, or numbers for size 32."""
+        window.change_property(prop, kind, size, data if size == 8 else array.array('I' if size == 32 else 'H', data))
 
-    def _answer(self, request):
+    def answer(self, request):
         window, prop = request.requestor, request.property or request.target    # (an old client's 0)
-        found = self._asked(self._display.get_atom_name(request.target), self.process_of(window.id))
+        found = self._asked(self.display.get_atom_name(request.target), self.process_of(window.id))
         if request.target == self._targets:
-            names = [self._targets, self._timestamp, *(self._atom(name) for name in self._types)]
+            names = [self._targets, self._timestamp, *(self.atom(name) for name in self._types)]
             self._write(window, prop, self.Xatom.ATOM, 32, names)
         elif request.target == self._timestamp:
             self._write(window, prop, self.Xatom.INTEGER, 32, [self._since])
         elif found is None:
             prop = self.X.NONE
         else:
-            kind, size, data = self._atom(found[0]), *found[1:]
+            kind, size, data = self.atom(found[0]), *found[1:]
             if len(data) <= PIECE:
                 self._write(window, prop, kind, size, data)
             else:
                 window.change_attributes(event_mask=self.X.PropertyChangeMask)
-                self._write(window, prop, self._incr, 32, [len(data)])
+                self._write(window, prop, self.incr, 32, [len(data)])
                 self._sending[window.id, prop] = [kind, size, memoryview(data), time.monotonic()]
         window.send_event(self._events.SelectionNotify(
             time=request.time, requestor=window, selection=request.selection, target=request.target,
             property=prop))
-        self._display.flush()
+        self.display.flush()
 
     def _next_piece(self, window, prop):
         rest = self._sending.get((window.id, prop))
@@ -414,7 +494,7 @@ class X11:
             self._sending[window.id, prop] = [kind, size, data[PIECE:], time.monotonic()]
         else:                       # the empty piece was the last
             del self._sending[window.id, prop]
-        self._display.flush()
+        self.display.flush()
 
     # -- who is who: what Target asks ------------------------------------------------------------
 
@@ -422,9 +502,9 @@ class X11:
         """The process of the client that made `window`. Where the server cannot tell (a program on
         another computer): a negative number, the same for every window of that client."""
         from Xlib.ext import res
-        client = int(window) & ~self._display.display.info.resource_id_mask
+        client = int(window) & ~self.display.display.info.resource_id_mask
         try:
-            answer = self._display.res_query_client_ids(
+            answer = self.display.res_query_client_ids(
                 [{'client': int(window), 'mask': res.LocalClientPIDMask}])
             for each in answer.ids:
                 if each.value:
@@ -438,10 +518,10 @@ class X11:
         number = int(window)
         found = {self.process_of(number)}
         try:
-            children = self._display.create_resource_object('window', number).query_tree().children
+            children = self.display.create_resource_object('window', number).query_tree().children
         except Exception:
             children = ()
-        mask = ~self._display.display.info.resource_id_mask
+        mask = ~self.display.display.info.resource_id_mask
         return found | {self.process_of(child.id)
                         for child in {each.id & mask: each for each in children}.values()}
 

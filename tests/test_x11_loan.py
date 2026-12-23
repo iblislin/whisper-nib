@@ -28,7 +28,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from wait_support import assert_within, sleep_pump  # noqa: E402
 from whisperwriter import input_simulation as sim_mod  # noqa: E402
 from whisperwriter import x11_loan  # noqa: E402
-from whisperwriter.input_simulation import InputSimulator, PasteNotRead  # noqa: E402
+from whisperwriter.input_simulation import ClipboardNotKept, InputSimulator, PasteNotRead  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
 OLD, NEW, NEXT = 'what the user had', '口述的文字 one', '口述的文字 two'
@@ -37,17 +37,26 @@ LONG_S = 20             # a wait that ends by what it waits for, never by this
 # `program.py DELAY...`: a window with the focus. The n-th Ctrl+V asks for the text after the n-th delay
 # (the last one holds for all later ones; "never": not at all) and prints what came, as one repr a line.
 # With --twice it also asks at once, each time. With --watch it has no window for keys: it reads after
-# every change, as a clipboard manager does.
+# every change, as a clipboard manager does. With --echo DELAY it also takes the clipboard so long after
+# each change to offer the same text, as a remote desktop client that syncs both ways does. With --hang it
+# owns the clipboard and answers nobody.
 PROGRAM = r'''
 import select, subprocess, sys, time
-from Xlib import X, XK, display
+from Xlib import X, XK, Xatom, display
+from Xlib.protocol import event as events
 from Xlib.ext import xfixes
 d = display.Display()
 root = d.screen().root
 w = root.create_window(0, 0, 50, 50, 0, X.CopyFromParent, event_mask=X.KeyPressMask | X.StructureNotifyMask)
 clipboard, utf8, prop = (d.intern_atom(n) for n in ('CLIPBOARD', 'UTF8_STRING', 'ANSWER'))
 incr = d.intern_atom('INCR')
-watch = sys.argv[1] == '--watch'
+if sys.argv[1] == '--hang':
+    w.set_selection_owner(clipboard, X.CurrentTime)
+    d.sync()
+    print('window', w.id, flush=True)
+    time.sleep(1000)
+echo = sys.argv[1] == '--echo'
+watch = echo or sys.argv[1] == '--watch'
 twice = sys.argv[1] == '--twice'
 delays = [] if watch else sys.argv[2 if twice else 1:]
 
@@ -92,10 +101,35 @@ else:
     d.sync()
 print('window', w.id, flush=True)
 v = d.keysym_to_keycode(XK.XK_v)
+
+
+def answer(request, text):
+    targets, place = d.intern_atom('TARGETS'), request.property
+    if request.target == targets:
+        request.requestor.change_property(place, Xatom.ATOM, 32, [targets, utf8])
+    elif request.target == utf8:
+        request.requestor.change_property(place, utf8, 8, text)
+    else:
+        place = X.NONE
+    request.requestor.send_event(events.SelectionNotify(
+        time=request.time, requestor=request.requestor, selection=request.selection, target=request.target,
+        property=place))
+    d.flush()
+
+
 while True:
     event = d.next_event()
     if watch and event.type == d.extension_event.SetSelectionOwnerNotify[0]:
-        print(repr(paste()), flush=True)
+        if echo:
+            time.sleep(float(sys.argv[2]))
+            if d.get_selection_owner(clipboard) in (w, X.NONE):
+                continue
+        held = paste()
+        print(repr(held), flush=True)
+        if echo:
+            w.set_selection_owner(clipboard, X.CurrentTime)
+    elif event.type == X.SelectionRequest:
+        answer(event, held.encode())
     elif event.type == X.KeyPress and event.detail == v and event.state & X.ControlMask:
         delay = delays.pop(0) if len(delays) > 1 else delays[0]
         if twice:
@@ -123,6 +157,8 @@ class Program:
             self.pasted.append(ast.literal_eval(line))
 
     def end(self):
+        if self.process.returncode is not None:
+            return
         self.process.kill()
         self.process.wait()
         self._reader.join()
@@ -157,7 +193,8 @@ class Case(unittest.TestCase):
                 (sim_mod, 'activate_window', lambda window: None),      # there is no window manager
                 (sim_mod.wayland_session, 'is_wayland', lambda: False),
                 (sim_mod, '_x11_clipboard', x11_loan.Clipboard()),
-                (InputSimulator, '_paste_not_read', lambda _typist, error: self.reported.append(error)),
+                (x11_loan, 'GUARD_S', 0),       # (only the tests of it wait for a late echo)
+                (InputSimulator, '_report_paste', lambda _typist, error: self.reported.append(error)),
                 (ConfigManager, 'get_config_value', lambda *keys: {'input_method': 'clipboard'}.get(keys[-1], 0)),
                 (ConfigManager, 'console_print', self.lines.append)):
             patch = mock.patch.object(target, name, value)
@@ -177,6 +214,11 @@ class Case(unittest.TestCase):
         """The user copies something in another program."""
         subprocess.run(['xclip', '-selection', 'clipboard', '-i', *arguments], stdout=subprocess.DEVNULL,
                        input=text if isinstance(text, bytes) else text.encode(), check=True)
+
+    def empty(self):
+        """Nobody owns the clipboard any more."""
+        x11_loan.Clipboard().lend('x', None).give_back()
+        self.assertEqual(self.on_the_clipboard(), '')
 
     @staticmethod
     def on_the_clipboard():
@@ -387,15 +429,72 @@ class MeanwhileSomethingElse(Case):
 
 class TheOldContent(Case):
     def test_what_cannot_be_read_is_said_and_the_text_stays(self):
-        self.copy(b'\x89PNG\r\n\xff', '-t', 'image/png')
+        Program(self, '--hang')
         self.paste(Program(self, '0'))
         self.join()
-        self.assertRegex(self.verdicts()[0], 'read by .* the old content was not kept: it was no text')
+        self.assertRegex(self.verdicts()[0],
+                         'read by .* the old content was not kept: its owner gave no answer within 1 s')
+        self.assertEqual([type(error) for error in self.reported], [ClipboardNotKept])
         self.assertEqual(self.on_the_clipboard(), NEW)
-        # nor does the next paste take the last dictation for the user's
+        # the user has been told once; the next paste does not take the last dictation for the user's
         self.paste(Program(self, '0'), NEXT)
         self.join()
-        self.assertEqual(self.on_the_clipboard(), NEXT)
+        self.assertEqual((self.on_the_clipboard(), len(self.reported)), ('', 1))
+
+    def test_an_empty_clipboard_is_empty_again(self):
+        self.empty()
+        self.paste(Program(self, '0.6'))
+        self.join()
+        self.assertEqual((self.on_the_clipboard(), self.reported), ('', []))
+        self.assertIn('the clipboard is empty again', self.verdicts()[0])
+
+    def test_a_picture_and_three_dictations(self):
+        # the maintainer's: the second one took the first for the user's, and the third, slow to be read,
+        # was pasted as the first
+        picture = b'\x89PNG\r\n\xff' * 50_000
+        self.copy(picture, '-t', 'image/png')
+        program = Program(self, '0', '0', '0.6')
+        for text in ('A', 'B', 'C'):
+            self.paste(program, text)
+        self.within(lambda: len(program.pasted) == 3, 'three pastes')
+        self.assertEqual(program.pasted, ['A', 'B', 'C'])
+        self.join()
+        found = subprocess.run(['xclip', '-selection', 'clipboard', '-o', '-t', 'image/png'],
+                               capture_output=True, timeout=LONG_S).stdout
+        self.assertTrue(found == picture)
+        self.assertEqual(self.reported, [])
+
+    def test_its_owner_ends_during_the_paste(self):
+        owner = Program(self, '--echo', '0')            # it takes over what is there: OLD
+        self.copy(OLD)
+        self.within(lambda: owner.pasted, 'the owner to have it')
+
+        def settle(_route):
+            owner.end()
+        with mock.patch.object(sim_mod.X11Route, 'settle', settle):
+            self.paste(Program(self, '0'))
+        self.join()
+        self.assertEqual(self.on_the_clipboard(), OLD)
+
+    def test_xclip_does_not_work(self):
+        real = subprocess.run
+
+        def run(command, **named):
+            return real(['false'] if command[0] == 'xclip' else command, **named)
+        program = Program(self, '0')
+        with mock.patch.object(sim_mod.subprocess, 'run', run):
+            self.paste(program)
+            self.join()
+        self.assertEqual((program.pasted, self.on_the_clipboard()), ([NEW], OLD))
+
+    def test_a_text_that_was_not_pasted_is_not_the_users_either(self):
+        with mock.patch.object(sim_mod, 'blocked_reason', lambda: sim_mod.SCREEN_LOCKED):
+            with self.assertRaises(sim_mod.PasteNotSent):
+                self.typist.typewrite(NEW)
+        self.assertEqual(self.on_the_clipboard(), NEW)
+        self.paste(Program(self, '0'), NEXT)
+        self.join()
+        self.assertEqual(self.on_the_clipboard(), OLD)
 
     def test_no_line_has_a_text_in_it(self):
         self.paste(Program(self, '0'))
@@ -418,10 +517,68 @@ class TheOldContent(Case):
     def test_when_the_program_ends_a_tool_that_stays_gets_it(self):
         self.paste(Program(self, '0'))
         self.join()
-        self.assertEqual(sim_mod._x11_clipboard.loan().text, OLD)
+        self.assertEqual(sim_mod._x11_clipboard.text_to_leave(), OLD)
         self.typist.cleanup()
         self.within(lambda: sim_mod._x11_clipboard.loan() is None, 'xclip to own the clipboard')
         self.assertEqual(self.on_the_clipboard(), OLD)
+
+
+class AnEcho(Case):
+    """A remote desktop client takes the clipboard to offer the text that is there."""
+
+    def client(self, delay):
+        client = Program(self, '--echo', delay)
+        self.copy(OLD)
+        self.within(lambda: client.pasted == [OLD], 'the client to have the old text')
+        return client
+
+    def test_during_the_paste(self):
+        for delay in ('0', '0.05', '0.3'):
+            with self.subTest(delay=delay):
+                client, program = self.client(delay), Program(self, '0.1')
+                self.paste(program)
+                self.join()
+                self.within(lambda: client.pasted[-1] == OLD, 'the client to have the old text again')
+                self.assertEqual((program.pasted, self.on_the_clipboard(), self.reported), ([NEW], OLD, []))
+                self.assertIn(NEW, client.pasted, 'control: it took ours')
+                client.end()
+
+    def test_after_the_old_content_went_back(self):
+        # it asked for our text in time, and offers it late
+        clipboard = sim_mod._x11_clipboard
+        with mock.patch.object(x11_loan, 'GUARD_S', LONG_S):
+            self.paste(Program(self, '0'))
+            self.within(lambda: clipboard.last().back, 'the old text to be back')
+            self.copy(NEW)                  # xclip as that client
+            self.within(lambda: self.on_the_clipboard() == OLD, 'the old text once more')
+            self.join()
+        self.assertIn('back once more', self.verdicts()[1])
+
+    def test_the_next_paste_does_not_take_it_for_the_users(self):
+        self.paste(Program(self, '0'))
+        self.join()
+        self.copy(NEW)
+        self.paste(Program(self, '0'), NEXT)
+        self.join()
+        self.assertEqual(self.on_the_clipboard(), OLD)
+
+    def test_but_the_same_text_much_later_is_a_copy(self):
+        self.paste(Program(self, '0'))
+        self.join()
+        self.copy(NEW)
+        with mock.patch.object(x11_loan, 'ECHO_S', 0):
+            self.paste(Program(self, '0'), NEXT)
+            self.join()
+        self.assertEqual(self.on_the_clipboard(), NEW)
+
+    def test_and_so_is_one_in_the_program_the_text_went_to(self):
+        client = self.client('0')
+        loan = sim_mod._x11_clipboard.lend(NEW, OLD)
+        loan.key_is_next(client.window)
+        self.within(lambda: client.pasted[-1] == NEW and not loan.ours(), 'the client to take it')
+        self.assertIsNone(sim_mod._x11_clipboard.echo(loan))
+        loan._target = x11_loan.Target(loan._api, None)
+        self.assertIsNotNone(sim_mod._x11_clipboard.echo(loan), 'control: another target')
 
 
 class WithoutOwnership(Case):

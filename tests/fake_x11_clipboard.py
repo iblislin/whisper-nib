@@ -10,10 +10,13 @@ from whisperwriter.x11_loan import Busy
 
 
 class NoX11Clipboard:
-    def loan(self):
+    def last(self):
         return None
 
-    text_to_leave = loan
+    text_to_leave = last
+
+    def is_empty(self):
+        return True
 
     def wait_for_the_last(self, seconds):
         pass
