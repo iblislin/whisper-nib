@@ -57,7 +57,7 @@ class TheControls(unittest.TestCase):
         self.assertIsNotNone(shutil.which(os.environ.get('CC', 'cc')),
                              'tools/soak builds its hooks with a C compiler')
         with tempfile.TemporaryDirectory() as folder:
-            done = subprocess.run([sys.executable, SOAK, '--suite', 'controls', '--all', '--rounds', '8',
+            done = subprocess.run([sys.executable, SOAK, '--suite', 'controls', '--all', '--rounds', '12',
                                    '--jobs', '2', '--out', folder], capture_output=True, text=True,
                                   timeout=250, env=dict(os.environ, QT_QPA_PLATFORM='offscreen'))
             self.assertEqual(done.returncode, 0, done.stdout[-1500:] + done.stderr[-1500:])

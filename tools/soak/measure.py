@@ -212,6 +212,12 @@ def slope(values):
     return statistics.median(pairs), sum(p > 0 for p in pairs) / len(pairs)
 
 
+def later(readings):
+    """The readings that decide: the second half, and never fewer than six. A reading moves `native`
+    by about 8 KB up and down by itself; with four of them that was a rise now and then."""
+    return readings[-max(6, len(readings) - len(readings) // 2):]
+
+
 class Result:
     """The readings of one action."""
 
@@ -223,7 +229,7 @@ class Result:
 
     def per_100(self, figure, half=True):
         values = [r[figure] for r in self.readings if figure in r]
-        step, rising = slope(values[len(values) // 2:] if half else values)
+        step, rising = slope(later(values) if half else values)
         return step * 100 / self.repeats, rising
 
     def growing(self):
@@ -240,7 +246,7 @@ class Result:
     def growing_types(self, limit=12):
         """[(type, growth per 100 repeats)], the fastest first."""
         found = []
-        half = self.types[len(self.types) // 2:]
+        half = later(self.types)
         for name in half[-1]:
             step, rising = slope([t[name] for t in half])
             rate = step * 100 / self.repeats
