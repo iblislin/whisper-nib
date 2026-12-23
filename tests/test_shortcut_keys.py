@@ -39,7 +39,7 @@ from whisperwriter.wayland import shortcut  # noqa: E402
 from whisperwriter.wayland.portal import PortalError, Refused  # noqa: E402
 from whisperwriter.wayland.shortcut import (  # noqa: E402
     ASKING, BOUND, KEY_CHANGED, LISTENER, LOST, NO_ENTRY, NO_KEY, NOT_ASKED, NOT_POSSIBLE, REFUSED,
-    UNKNOWN_PROGRAM, UNSUPPORTED, ShortcutKeys, plan, trigger)
+    TAKEN, UNKNOWN_PROGRAM, UNSUPPORTED, ShortcutKeys, plan, trigger)
 
 
 class Desktop:
@@ -53,6 +53,7 @@ class Desktop:
         self.stored = {}                # id -> trigger
         self.dialogs, self.portals, self.configured = [], [], 0
         self.create_code = 0            # CreateSession's answer
+        self.wrong_code = None          # GNOME 48.0: what BindShortcuts answers although it worked
         self.reachable = True
         # The clock of the code under test moves when a signal is taken, not when it is sent.
         self.now = self.sent = 100.0
@@ -93,8 +94,8 @@ class FakePortal:
     def poke(self):
         os.write(self._write, b'.')
 
-    def next_signal(self, wake):
-        if self._read in select.select([self._read, wake], [], [])[0]:
+    def next_signal(self, wake=None, timeout=None):
+        if self._read in select.select([self._read] + [wake] * (wake is not None), [], [], timeout)[0]:
             os.read(self._read, 1)
             self.desktop.now, signal = self.signals.get()
             if isinstance(signal, Exception):
@@ -127,10 +128,19 @@ class FakePortal:
                     slow[1]()
                 gate.wait()
             if answer != Desktop.ADD:
+                # another program's keys changed meanwhile: no yes for us
+                desktop.send('ShortcutsChanged', '/session/else',
+                             [(name, {'trigger_description': ('s', words)})
+                              for name, words in wanted.items()])
                 raise Refused(member, answer)
         desktop.stored = {name: desktop.stored.get(name, words) for name, words in wanted.items()}
-        return {'shortcuts': [(name, {'trigger_description': ('s', desktop.words.format(words))})
-                              for name, words in desktop.stored.items()]}
+        shortcuts = [(name, {'trigger_description': ('s', desktop.words.format(words))})
+                     for name, words in desktop.stored.items()]
+        if desktop.wrong_code is not None:
+            desktop.send('ShortcutsChanged', '/session/else', shortcuts)
+            desktop.send('ShortcutsChanged', session, shortcuts)
+            raise Refused(member, desktop.wrong_code)
+        return {'shortcuts': shortcuts}
 
     def call(self, interface, member, signature, session, *body):
         self.desktop.configured += member == 'ConfigureShortcuts'
@@ -251,7 +261,7 @@ class Plan(unittest.TestCase):
     def test_the_line_for_the_configuration(self):
         line = shortcut.configuration_line
         self.assertEqual(line('hyprland', 'LOGO+q', None),
-                         'hl.bind("SUPER + q", hl.dsp.global("whispernib:dictate"))')
+                         'hl.bind("SUPER + q", hl.dsp.global("io.github.iblislin.whispernib:dictate"))')
         self.assertEqual(line('sway', 'Control_R', '/a b/W'),
                          "bindsym Control_R exec '/a b/W' --record toggle")
         self.assertEqual(line('', 'Control_R', '/W'), '/W --record toggle')
@@ -273,7 +283,7 @@ class Asking(Case):
         self.assertEqual(desktop.dialogs, [{'record-Control_R': 'Control_R'}])
         self.assertEqual(keys.status.keys, ('Press Control_R',))
         self.until(keys, lambda: names == [True], 'permissions without a name are asked again')
-        self.assertEqual(self.kept(), {'bound': ['record-Control_R']})
+        self.assertEqual(self.kept(), {'bound': ['record-Control_R'], 'seen': []})
 
     def test_a_known_program_gets_no_new_name(self):
         names = []
@@ -346,6 +356,102 @@ class Asking(Case):
         keys.configure()
         keys.close()
         self.assertEqual(desktop.configured, 0)
+
+
+class Gnome48(Case):
+    """xdg-desktop-portal-gnome 48.0 binds the keys and answers with a random code (Debian 13)."""
+
+    def test_the_signal_says_that_it_worked(self):
+        for code in (1, 2, 21845):
+            with self.subTest(code=code):
+                desktop = Desktop(version=1, known=True, answers=[Desktop.ADD])
+                desktop.wrong_code = code
+                keys = self.make(desktop, kept={})
+                keys.set_up()
+                self.state(keys, BOUND)
+                self.assertEqual(keys.status.keys, ('Press Control_R',))
+                self.events.clear()
+                desktop.press()
+                self.told(keys, 'ctrl_right')
+                keys.close()
+
+    def test_at_the_next_start_too(self):
+        desktop = Desktop(version=1, known=True)
+        desktop.wrong_code = 2
+        desktop, keys = self.bound(desktop)
+        self.assertEqual(desktop.dialogs, [])
+
+    def test_a_no_stays_a_no(self):
+        desktop = Desktop(version=1, known=True, answers=[2])
+        desktop.wrong_code = 2
+        keys = self.make(desktop)
+        keys.set_up()
+        self.state(keys, REFUSED)
+
+    def test_a_signal_without_a_key_is_no_yes(self):
+        desktop = Desktop(version=1, known=True, answers=[Desktop.ADD], words='')
+        desktop.wrong_code = 2
+        keys = self.make(desktop)
+        keys.set_up()
+        self.state(keys, REFUSED)
+
+    def test_other_desktops_mean_the_code_they_give(self):
+        desktop = Desktop(known=True, answers=[Desktop.ADD])
+        desktop.wrong_code = 1
+        keys = self.make(desktop, name='kde', chords=('f9',))
+        keys.set_up()
+        self.state(keys, REFUSED)
+
+
+class KeysOfTheDesktop(Case):
+    """F13 is "Tools", which opens the settings of GNOME and KDE: accepted, and never delivered."""
+
+    def test_it_is_said_before_and_after_the_set_up(self):
+        for name in ('gnome', 'kde'):
+            with self.subTest(desktop=name):
+                keys = self.make(Desktop(known=True, answers=[Desktop.ADD]), name=name,
+                                 chords=('f13',), kept={})
+                self.assertEqual(keys.status.state, NOT_ASKED)
+                self.assertEqual(keys.status.taken, (('f13', shortcut.SETTINGS),))
+                self.assertTrue(keys.status.only_taken)
+                keys.set_up()
+                self.state(keys, TAKEN)
+                keys.close()
+
+    def test_a_press_that_arrives_proves_that_the_user_gave_it_free(self):
+        desktop = Desktop(known=True, answers=[Desktop.ADD])
+        keys = self.make(desktop, chords=('f13',))
+        keys.set_up()
+        self.state(keys, TAKEN)
+        desktop.press('record-XF86Tools')
+        self.state(keys, BOUND)
+        self.assertEqual((self.events, keys.status.taken), (['f13'], ()))
+        keys.close()
+        keys = self.make(desktop, chords=('f13',))      # and it is remembered
+        self.state(keys, BOUND)
+
+    def test_beside_another_key_the_other_one_is_ready(self):
+        keys = self.make(Desktop(known=True, answers=[Desktop.ADD]), chords=('f13', 'ctrl_right'))
+        keys.set_up()
+        self.state(keys, BOUND)
+        self.assertEqual(keys.status.taken, (('f13', shortcut.SETTINGS),))
+        self.assertFalse(keys.status.only_taken)
+        self.assertTrue(keys.status.no_release)
+
+    def test_hyprland_and_the_keys_beside_it_are_free(self):
+        self.assertEqual(self.make(Desktop(known=True), name='hyprland',
+                                   chords=('f13',)).status.taken, ())
+        for chord in ('f14', 'f15', 'f16', 'f17', 'f18', 'ctrl_right'):
+            for name in ('gnome', 'kde'):
+                self.assertNotIn(trigger(chord), shortcut.USED[name])
+
+    def test_every_key_in_the_list_can_be_a_chord_of_ours(self):
+        ours = {trigger(chord) for chord in ('f13', 'print_screen', 'alt+print_screen',
+                                             'shift+print_screen', 'meta+print_screen',
+                                             'shift+meta+print_screen', 'ctrl+meta+print_screen',
+                                             'meta+i')}
+        for name, used in shortcut.USED.items():
+            self.assertEqual(set(used) - ours, set(), name)
 
 
 class WhereItIsNotOffered(Case):
@@ -465,7 +571,7 @@ class Presses(Case):
         self.state(keys, BOUND)
         self.assertEqual(self.held, [{'ctrl_right'}])
         self.assertFalse(keys.status.no_release)
-        self.assertTrue(self.kept()['seen'])
+        self.assertEqual(self.kept()['seen'], ['dictate'])
 
 
 class Changes(Case):

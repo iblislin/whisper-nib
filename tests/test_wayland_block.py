@@ -25,6 +25,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
 from wait_support import assert_within  # noqa: E402
+from whisperwriter import desktop_entry  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import wayland_block  # noqa: E402
 from whisperwriter.ui.wayland_block import WaylandBlock  # noqa: E402
@@ -194,6 +195,25 @@ class TheHotkey(unittest.TestCase):
         self.assertIn('press once to start and once more to end', text)
         self.assertRegex(text, r'Mouse Back.*only while')
 
+    def test_a_key_the_desktop_uses_itself_is_not_called_ready(self):
+        taken = (('f13', shortcut.SETTINGS),)
+        for state in (shortcut.NOT_ASKED, shortcut.TAKEN):
+            with self.subTest(state=state):
+                text = self.block(state, taken=taken, only_taken=True).hotkey_label.text()
+                self.assertIn('F13: the desktop opens its settings with this key', text)
+                self.assertIn('F14 to F18 or the right Ctrl', text)
+                self.assertIn('foot pedal', text)
+                self.assertNotIn('ready', text)
+                self.assertNotIn('X11', text, 'not even there does a press arrive')
+        self.assertEqual(self.shown(self.block(shortcut.TAKEN, configure=True, taken=taken)),
+                         {'configure_button'})
+
+    def test_a_taken_key_beside_one_that_works(self):
+        text = self.block(shortcut.BOUND, taken=(('print_screen', shortcut.SCREENSHOT),),
+                          ).hotkey_label.text()
+        self.assertIn('ready in every program', text)
+        self.assertRegex(text, r'\n.*: the desktop takes a screenshot with this key')
+
     def test_the_line_and_its_copy(self):
         block = self.block(shortcut.UNSUPPORTED, desktop='sway')
         block.copy_button.click()
@@ -212,7 +232,7 @@ class TheHotkey(unittest.TestCase):
 
     def test_the_file_and_gnomes_window_are_announced_on_the_button(self):
         tip = self.block(shortcut.NOT_ASKED).hotkey_button.toolTip()
-        self.assertIn('whispernib.desktop', tip)
+        self.assertIn(desktop_entry.FILE_NAME, tip)
         self.assertIn('Add Keyboard Shortcuts', tip)
 
     def test_a_change_on_a_worker_thread_reaches_the_label(self):

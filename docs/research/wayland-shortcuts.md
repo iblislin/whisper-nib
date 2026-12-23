@@ -45,7 +45,7 @@ that say otherwise. The Hyprland column was read; its two releases were measured
 
 1. **Each chord has a shortcut id of its own.** With one fixed id a new key in our settings would
    change nothing on GNOME and KDE, silently. Hyprland is the exception: its id is written into the
-   user's configuration, so it is always `whispernib:dictate`.
+   user's configuration, so it is always `io.github.iblislin.whispernib:dictate`.
 2. **The dialog opens only from "Set up"**; a bind at start-up is done only for ids the desktop is known
    to have, and asks nothing.
 3. **An empty key is not a hotkey.** The listener keeps the chord until the desktop names a key, or, on
@@ -59,6 +59,26 @@ that say otherwise. The Hyprland column was read; its two releases were measured
 6. **KDE keeps the X11 listener for modifiers.** The portal turns the right Ctrl into any Ctrl there
    (measured on 2026-12-16), while KWin hands modifiers to XWayland anyway.
 
+7. **The application id has dots**: `io.github.iblislin.whispernib`. GNOME's Settings 48 to 50.1 refuses a
+   bind from any other id (`g_application_id_is_valid`; [repaired](https://gitlab.gnome.org/GNOME/gnome-control-center/-/commit/d5a89203)
+   on 2026-10-31, in 50.2 and 51.2; 51.0 and 51.1 still refuse `ConfigureShortcuts`). The first id was
+   `whispernib`, and on Debian 13 "Set up" then ended in "not allowed" without a question.
+8. **GNOME 48.0's portal answers a bind that worked with a random code** (the variable is never set;
+   [repaired](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/commit/27511907) on 2025-08-02,
+   in 49). It does send `ShortcutsChanged` with the keys, and a cancelled dialog does not. So on GNOME that
+   signal, for our session and with a key in it, counts as a yes.
+9. **The portal cannot say that a key is taken.** GNOME Shell returns no grab for such a key and the
+   portal passes on "bound" with the key's name; KDE marks the key in its dialog and then answers the
+   same. So the program has a short list of the keys the desktops use themselves (`USED` in
+   `wayland/shortcut.py`), from these sources, read on 2026-12-23:
+   - GNOME: [`XF86Tools` opens Settings](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/blob/main/data/org.gnome.settings-daemon.plugins.media-keys.gschema.xml.in),
+     [`Print` takes screenshots](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/main/data/org.gnome.shell.gschema.xml.in);
+   - KDE: `X-KDE-Shortcuts` of [System Settings](https://invent.kde.org/plasma/systemsettings/-/blob/master/app/systemsettings.desktop)
+     (`Tools`) and of [Spectacle](https://invent.kde.org/plasma/spectacle/-/blob/master/desktop/org.kde.spectacle.desktop.cmake).
+
+   `XF86Tools` is what `xkeyboard-config` makes of **F13**, the key many foot pedals send. F14 works on
+   both desktops. A press that does arrive ends the warning for that key: then the user has given it free.
+
 ## Measured with the program on GNOME 51.2
 
 "Set up" for the paste, then for the hotkey: the dialog, 「Add」, the paste asked for again by name;
@@ -67,12 +87,28 @@ In front of an X11 window: one recording, not two. The left Ctrl: nothing. The p
 the hotkey was back within 5 s. Another key in the settings: said on the page, 「Cancel」 kept as a no,
 "Ask again" opened the dialog again. F9 held for 1.8 s: one recording.
 
+## Measured on installed desktops
+
+On 2026-12-23, with the AppImage in virtual machines. With the id `whispernib`: GNOME 51.2, GNOME 50.1 with
+Settings 50.3 (Ubuntu 26.04), KDE 6.8.4, Hyprland 0.57.2, sway 1.12. "Hold" ended with the release (F9
+on GNOME, the right Ctrl on KDE and Hyprland) or, with the right Ctrl on GNOME, with the next press. No
+question after a reboot and a password login (GNOME 51.2, KDE).
+
+With the id of today:
+
+| | GNOME 49.10 (Fedora 43) | GNOME 48.7 (Debian 13) | AlmaLinux 10.3 |
+|---|---|---|---|
+| Portal of GNOME / Settings | 49.0 / 49.9 | 48.0 / 48.4 | 47.3 / 47.7, under GNOME Shell 49.5 |
+| 「Cancel」 | "not allowed" | "not allowed", although the code of a yes is random | no such portal: the page shows the command |
+| 「Add」, a dictation in front of a Wayland and of an X11 window | yes | yes | yes, with the command bound to F9 |
+| After a restart of the program | nothing asked | nothing asked | nothing asked |
+| F13 | the page says that it is taken; the key opened Settings | the same | not tried |
+| F14 | yes | yes | not tried |
+| Print | took a screenshot | took a screenshot | not tried |
+
 ## Not proved
 
-- An installed desktop, a login, a real keyboard: only containers this time. Hyprland and sway with
-  this code; COSMIC and others.
-- "Hold" while a recording runs: the container's microphone plays a file faster than real time, so a
-  recording there is over at once. The rule is pinned by unit tests.
-- F13 to F18 are sent as the key symbols of `xkeyboard-config` (`XF86Tools`, `XF86Launch5` …). Whether
-  each desktop takes those names was not tried.
+- A real keyboard, microphone and pedal. COSMIC and others.
+- KDE and Hyprland with the id `io.github.iblislin.whispernib`: they were measured with the first one.
+- F15 to F18: only F13 and F14 were pressed. `Print` on KDE was read in the source only.
 - A keyboard delay longer than 2 s before a key repeats would count as a second press.

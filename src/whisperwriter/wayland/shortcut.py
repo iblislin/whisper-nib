@@ -14,6 +14,8 @@ Which chord goes which way is plan(). A chord the portal holds is taken from the
 - GNOME (measured on 50.1 and 51.2) reports the press of a modifier alone and never its release.
   `Status.no_release` says so to the settings page; main.py then lets the next press end a "hold".
 - A key that is held down repeats `Activated`; _activated() keeps the first.
+- A key that the desktop uses itself is accepted like any other and never arrives. The portal has no
+  way to say so, hence the list TAKEN; a press that does arrive (the user gave the key free) ends it.
 
 One thread owns the connection and does everything here; other threads leave commands for it. Which
 ids the desktop knows is kept in one file of the data folder.
@@ -40,6 +42,7 @@ LISTENER = 'listener'           # nothing to set up: the key listener sees the k
 NOT_ASKED, ASKING, REFUSED = 'not_asked', 'asking', 'refused'
 BOUND = 'bound'                 # the desktop has the shortcut, and a key for it
 NO_KEY = 'no_key'               # the desktop has the shortcut and names no key for it
+TAKEN = 'taken'                 # bound, but every key of it is one the desktop uses itself
 
 # Why, where the state alone does not say it
 KEY_CHANGED = 'key_changed'     # another key in our settings than the one the desktop knows
@@ -50,9 +53,10 @@ LOST = 'lost'                   # the portal went away; it is tried again
 
 # state, reason; keys: the desktop's own words for the bound keys; held: the chords (as in the
 # setting) the listener must leave alone; no_release: see the module text; configure: the desktop
-# can open its page for the key; other: chords that only the listener can see.
-Status = namedtuple('Status', 'state reason keys held no_release configure other',
-                    defaults=(None, None, (), frozenset(), False, False, ()))
+# can open its page for the key; other: chords that only the listener can see; taken: ((chord, use),
+# ...) of the keys the desktop uses itself; only_taken: there is no other chord.
+Status = namedtuple('Status', 'state reason keys held no_release configure other taken only_taken',
+                    defaults=(None, None, (), frozenset(), False, False, (), (), False))
 
 # An `Activated` that follows another this soon (s), with no release between, is the key repeating:
 # desktops start that after 0.5 s by default. A key that is no modifier does report its release, so
@@ -62,6 +66,8 @@ REPEAT_S, REPEAT_WITH_RELEASE_S = 0.7, 2.0
 ASKING_AFTER_S = 1.5
 # The portal learns of a new .desktop file about a second after it was written.
 KNOWN_WITHIN_S = 5.0
+# How long after a wrong "no" of GNOME 48 the signal that says the opposite may take (s).
+CHANGED_WITHIN_S = 0.5
 RETRY_S, RETRY_MOST_S = 2.0, 60.0
 
 _MODIFIERS = {'CTRL': 'CTRL', 'SHIFT': 'SHIFT', 'ALT': 'ALT', 'META': 'LOGO'}
@@ -89,6 +95,25 @@ _KEYS = {
     **{chr(c): chr(c).lower() for c in range(ord('A'), ord('Z') + 1)},
     **{word: digit for digit, word in zip(
         '1234567890', 'ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE ZERO'.split())},
+}
+
+
+# What the desktop does with a key of its own (the settings page has the words)
+SETTINGS, SCREENSHOT = 'settings', 'screenshot'
+# The keys the desktops use by default, as trigger() writes them; read in their sources on 2026-12-23,
+# and XF86Tools (F13) seen on GNOME 51.2 and KDE 6.8.4. Only keys somebody may choose for dictating:
+# the window managers' own chords are many, and well known to their users.
+#   GNOME  gnome-settings-daemon, data/org.gnome.settings-daemon.plugins.media-keys.gschema.xml.in
+#          (control-center-static); gnome-shell, data/org.gnome.shell.gschema.xml.in (show-screenshot-ui,
+#          screenshot-window, screenshot)
+#   KDE    X-KDE-Shortcuts of systemsettings, app/systemsettings.desktop, and of spectacle,
+#          desktop/org.kde.spectacle.desktop.cmake
+USED = {
+    'gnome': {'XF86Tools': SETTINGS,
+              'Print': SCREENSHOT, 'ALT+Print': SCREENSHOT, 'SHIFT+Print': SCREENSHOT},
+    'kde': {'XF86Tools': SETTINGS, 'LOGO+i': SETTINGS,
+            'Print': SCREENSHOT, 'SHIFT+Print': SCREENSHOT, 'LOGO+Print': SCREENSHOT,
+            'SHIFT+LOGO+Print': SCREENSHOT, 'CTRL+LOGO+Print': SCREENSHOT},
 }
 
 
@@ -148,9 +173,12 @@ def plan(desktop, chords):
             same = wanted[words]
             wanted[words] = same._replace(chords=same.chords + (chord,))
         else:
-            name = 'record-' + re.sub('[^A-Za-z0-9_]', '-', words)
-            wanted[words] = Wanted(name, (chord,), words)
+            wanted[words] = Wanted(id_of(words), (chord,), words)
     return list(wanted.values()), other
+
+
+def id_of(words):
+    return 'record-' + re.sub('[^A-Za-z0-9_]', '-', words)
 
 
 def configuration_line(desktop, words, program):
@@ -301,9 +329,12 @@ class ShortcutKeys:
     def _set(self, state, reason=None, **more):
         held = frozenset(chord for name in self._keys if self._is_ours(name)
                          for chord in self._wanted[name].chords)
-        other = plan(self.desktop, self._chords)[1] if state != LISTENER else []
+        other, taken = (), ()
+        if state != LISTENER:
+            other, taken = tuple(plan(self.desktop, self._chords)[1]), self._taken()
         status = Status(state, reason, tuple(filter(None, self._keys.values())), held,
-                        configure=self._offered >= 2, other=tuple(other), **more)
+                        configure=self._offered >= 2, other=other, taken=taken,
+                        only_taken=0 < len(taken) == len(self._chords), **more)
         if status == self.status:
             return
         if held != self.status.held and self.on_held is not None:
@@ -318,16 +349,30 @@ class ShortcutKeys:
     def _is_ours(self, name):
         """Whether the portal, not the listener, answers for this shortcut: the desktop has a key
         for it. Hyprland never says so; there the first press proves it, and is remembered."""
-        return bool(self._keys.get(name)) or bool(self._read().get('seen'))
+        return bool(self._keys.get(name)) or (self.desktop == 'hyprland' and name in self._seen())
+
+    def _seen(self):
+        """The ids of which a press has arrived, in this run or an earlier one."""
+        seen = self._read().get('seen')
+        return seen if isinstance(seen, list) else []
+
+    def _taken(self):
+        """((chord, use), ...): the chords the desktop uses itself, unless a press has arrived."""
+        used, seen = USED.get(self.desktop, {}), self._seen()
+        words = [(chord, trigger(chord)) for chord in self._chords]
+        return tuple((chord, used[word]) for chord, word in words
+                     if word in used and id_of(word) not in seen)
 
     def _show_bound(self):
-        if any(self._is_ours(name) for name in self._keys):
-            alone = any(modifier_alone(chord) for name in self._keys
-                        for chord in self._wanted[name].chords)
-            self._set(BOUND, no_release=(alone and not self._released
-                                         and self.desktop != 'hyprland'))
-        else:
+        ours = [name for name in self._keys if self._is_ours(name)]
+        chords = [chord for name in ours for chord in self._wanted[name].chords]
+        if not ours:
             self._set(NO_KEY)
+        elif {chord for chord, _use in self._taken()} >= set(chords):
+            self._set(TAKEN)
+        else:
+            self._set(BOUND, no_release=(any(map(modifier_alone, chords)) and not self._released
+                                         and self.desktop != 'hyprland'))
 
     # -- the file --------------------------------------------------------------------------------
 
@@ -434,13 +479,18 @@ class ShortcutKeys:
             shortcuts = [(want.id, {'description': ('s', self.description),
                                     **({'preferred_trigger': ('s', want.trigger)}
                                        if want.trigger else {})}) for want in wanted]
-            results = portal.request(INTERFACE, 'BindShortcuts', 'oa(sa{sv})sa{sv}', session,
-                                     shortcuts, '', slow=(ASKING_AFTER_S, slow))
+            try:
+                results = portal.request(INTERFACE, 'BindShortcuts', 'oa(sa{sv})sa{sv}', session,
+                                         shortcuts, '', slow=(ASKING_AFTER_S, slow))
+            except Refused:
+                results = self._bound_all_the_same(portal, session, {want.id for want in wanted})
+                if results is None:
+                    raise
             self._portal, self._session, bound = portal, session, True
             self._wanted = {want.id: want for want in wanted}
             self._keep_keys(results.get('shortcuts', []))
-            self._write(bound=sorted(self._wanted), **(
-                {'seen': True} if self._read().get('seen') else {}))
+            self._write(bound=sorted(self._wanted),
+                        seen=[name for name in self._seen() if name in self._wanted])
             self._retry_s = RETRY_S
             self._show_bound()
         except Refused as refusal:
@@ -463,6 +513,24 @@ class ShortcutKeys:
                 portal.close()
             if named and self.on_new_name is not None:
                 self.on_new_name()
+
+    def _bound_all_the_same(self, portal, session, names):
+        """xdg-desktop-portal-gnome 48.0 (Debian 13) binds the keys and then answers with a random
+        code (its commit 27511907, 2025-08-02, repaired it). What it does say is ShortcutsChanged
+        with our keys, which a cancelled dialog does not. The results in that case, else None."""
+        if self.desktop != 'gnome':
+            return None
+        deadline = time.monotonic() + CHANGED_WITHIN_S
+        while (left := deadline - time.monotonic()) > 0:
+            signal = portal.next_signal(timeout=left)
+            if signal is None:
+                break
+            member, _path, body = signal
+            if member == 'ShortcutsChanged' and body[0] == session and any(
+                    name in names and data.get('trigger_description', ('s', ''))[1]
+                    for name, data in body[1]):
+                return {'shortcuts': body[1]}
+        return None
 
     def _registered_portal(self, patience):
         """A connection the portal knows our name on, if that happens within `patience` seconds.
@@ -532,8 +600,10 @@ class ShortcutKeys:
             return
         self._down.add(name)
         self.on_press(self._wanted[name].chords[0])
-        if not self._is_ours(name):
-            self._write(bound=sorted(self._wanted), seen=True)
+        used = USED.get(self.desktop, {})
+        proof = self.desktop == 'hyprland' or self._wanted[name].trigger in used
+        if proof and name not in (seen := self._seen()):
+            self._write(bound=sorted(self._wanted), seen=sorted([*seen, name]))
             self._show_bound()
 
     def _deactivated(self, name):

@@ -11,12 +11,15 @@ One `Portal` is used by one thread at a time; it reads signals only while it wai
 import os
 import select
 import threading
+import time
 from collections import deque
 
 BUS, PATH = 'org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop'
 PREFIX = 'org.freedesktop.portal.'
-# The application id the portal is told (the name of the .desktop file of step 8, section 9).
-APP_ID = 'whispernib'
+# The application id the portal is told: the name of the .desktop file that desktop_entry.py writes.
+# With dots, as D-Bus names have: GNOME's Settings 48 to 50.1 refuses a hotkey to any other id. Every
+# permission of the user, and a line in a Hyprland configuration, belongs to it: never change it.
+APP_ID = 'io.github.iblislin.whispernib'
 # The longest a plain call may take (s); a request's answer may take as long as the user does.
 CALL_TIMEOUT_S = 5.0
 
@@ -154,11 +157,13 @@ class Portal:
             if timer is not None:
                 timer.cancel()
 
-    def next_signal(self, wake):
-        """Wait without a limit for the next signal: (member, path, body); None once the socket
-        `wake` can be read, which is how another thread ends the wait. An OSError or a
-        ConnectionError means that the session bus is gone."""
+    def next_signal(self, wake=None, timeout=None):
+        """Wait for the next signal: (member, path, body); None once the socket `wake` can be read,
+        which is how another thread ends the wait, or after `timeout` seconds (None: no limit). An
+        OSError or a ConnectionError means that the session bus is gone."""
         from jeepney import HeaderFields
+        sockets = [self.conn.sock] if wake is None else [self.conn.sock, wake]
+        deadline = None if timeout is None else time.monotonic() + timeout
         while True:
             if self.signals:
                 message = self.signals.popleft()
@@ -169,7 +174,9 @@ class Portal:
                 continue
             except TimeoutError:
                 pass
-            if wake in select.select([self.conn.sock, wake], [], [])[0]:
+            left = None if deadline is None else max(0, deadline - time.monotonic())
+            ready = select.select(sockets, [], [], left)[0]
+            if not ready or wake in ready:
                 return None
 
     def closed(self, session):

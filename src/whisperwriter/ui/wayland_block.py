@@ -76,7 +76,19 @@ HOTKEY_STATES = {
     shortcut.NO_KEY: QT_TRANSLATE_NOOP('wayland_block', 'the desktop has no key for it yet.'),
     shortcut.UNSUPPORTED: QT_TRANSLATE_NOOP(
         'wayland_block', 'this desktop does not pass one to programs.'),
+    shortcut.TAKEN: QT_TRANSLATE_NOOP('wayland_block', 'the desktop uses this key itself.'),
 }
+USED_BY_DESKTOP = {
+    shortcut.SETTINGS: QT_TRANSLATE_NOOP(
+        'wayland_block', '{keys}: the desktop opens its settings with this key, so a press does not '
+        'reach WhisperNib.'),
+    shortcut.SCREENSHOT: QT_TRANSLATE_NOOP(
+        'wayland_block', '{keys}: the desktop takes a screenshot with this key, so a press does not '
+        'reach WhisperNib.'),
+}
+CHOOSE_ANOTHER = QT_TRANSLATE_NOOP(
+    'wayland_block', 'Choose another key below, for example F14 to F18 or the right Ctrl. If a foot '
+    'pedal sends this key, set the pedal to one of those.')
 HOTKEY_REASONS = {
     shortcut.KEY_CHANGED: QT_TRANSLATE_NOOP(
         'wayland_block', 'You chose another key, which the desktop does not know yet.'),
@@ -106,7 +118,8 @@ LINES = {
 }
 HOTKEY_HINT = QT_TRANSLATE_NOOP(
     'wayland_block', 'The desktop gives a hotkey only to a program it knows. So WhisperNib first '
-    'adds itself to the application menu (the file whispernib.desktop in your home folder).')
+    'adds itself to the application menu (the file io.github.iblislin.whispernib.desktop in your '
+    'home folder).')
 HOTKEY_HINT_GNOME = QT_TRANSLATE_NOOP(
     'wayland_block', 'GNOME then opens a window titled 「Add Keyboard Shortcuts」 with your key '
     'filled in. Choose 「Add」. It does not ask again unless you choose another key.')
@@ -229,7 +242,8 @@ class WaylandBlock(QWidget):
         self.hotkey_button.setEnabled(state != shortcut.ASKING)
         if ask:
             self.hotkey_button.setText(translate(CONTEXT, HOTKEY_BUTTONS[state]))
-        configure = status.configure and state in (shortcut.BOUND, shortcut.NO_KEY) and line is None
+        configure = (status.configure and line is None
+                     and state in (shortcut.BOUND, shortcut.NO_KEY, shortcut.TAKEN))
         self.configure_button.setVisible(configure)
         self.hotkey_row.setVisible(ask or configure or line is not None)
         if self._hotkey_known:
@@ -252,8 +266,15 @@ class WaylandBlock(QWidget):
         yield translate(CONTEXT, HOTKEY).format(state=translate(CONTEXT, HOTKEY_STATES[state]))
         if reason in HOTKEY_REASONS:
             yield translate(CONTEXT, HOTKEY_REASONS[reason])
-        if state in (shortcut.NOT_ASKED, shortcut.REFUSED, shortcut.UNSUPPORTED, shortcut.NO_KEY):
+        if not status.only_taken and state in (shortcut.NOT_ASKED, shortcut.REFUSED,
+                                               shortcut.UNSUPPORTED, shortcut.NO_KEY):
             yield translate(CONTEXT, ONLY_X11)
+        if state != shortcut.ASKING:
+            for chord, use in status.taken:
+                yield translate(CONTEXT, USED_BY_DESKTOP[use]).format(
+                    keys=key_capture.chord_text(chord))
+            if status.taken:
+                yield translate(CONTEXT, CHOOSE_ANOTHER)
         if state == shortcut.BOUND:
             if status.keys:
                 separator = translate(CONTEXT, ', ', 'between the keys')

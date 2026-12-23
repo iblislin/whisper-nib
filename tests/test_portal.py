@@ -80,7 +80,8 @@ class Calls(unittest.TestCase):
     def test_register_tells_the_application_id(self):
         bus = FakeBus({'Register': lambda m: (None, ())})
         self.assertTrue(Portal(bus).registered)
-        self.assertIn(('Register', ('whispernib', {})), bus.calls)
+        # written out: every permission and a line in a Hyprland configuration hang on it
+        self.assertIn(('Register', ('io.github.iblislin.whispernib', {})), bus.calls)
 
     def test_properties_are_unwrapped(self):
         values = {'version': ('u', 2), 'AvailableDeviceTypes': ('u', 7)}
@@ -187,6 +188,13 @@ class NextSignal(unittest.TestCase):
         self.far.send(b'.')
         worker.join(5)
         self.assertEqual(got, [('Activated', '/p', ('late',))])
+
+    def test_a_wait_with_a_limit_ends_and_still_gives_what_comes_in_time(self):
+        bus, _wake, _waker = self.bus()
+        ours = Portal(bus, listen=('GlobalShortcuts',))
+        self.assertIsNone(ours.next_signal(timeout=0.05))
+        bus.pending = [self.signal(self.SHORTCUTS, 'ShortcutsChanged', 's', ('new',))]
+        self.assertEqual(ours.next_signal(timeout=5), ('ShortcutsChanged', '/p', ('new',)))
 
     def test_the_end_of_the_portals_service_is_told_to_who_listens_only(self):
         def ends(bus):
