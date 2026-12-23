@@ -35,6 +35,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 - README 的 logo 換成較大的圖，刻痕的邊緣變柔和（#273）。
 - 訓練工具多了 `tools/gpu-train/rope_encoder.py`：Whisper 的 encoder 改用旋轉位置編碼（RoPE），同一份權重可以看完整段，也可以一塊一塊往前算、長度不限（#195）。目前只有程式、測試與計畫（`docs/research/rope-encoder.md`），還沒有新模型。
+- 訓練工具多了 `tools/gpu-train/splice_rows.py`：把重新念一次的更正剪接進原本的錄音，做成額外的訓練資料（#243）。目前只有程式、公開語音上的量測與實驗計畫（`docs/research/splice-redictation.md`），還沒有用來訓練任何模型。
 
 ## 0.4.0-rc.1
 
