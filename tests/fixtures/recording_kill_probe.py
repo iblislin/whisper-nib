@@ -51,19 +51,23 @@ def record(folder, round_, seed):
     rng = random.Random(f'{seed} {round_}')
     with open(os.path.join(folder, 'ack'), 'r+b') as file:
         ack = mmap.mmap(file.fileno(), ACK.size)
+
+    def acknowledge(number, frames):
+        # Not pack_into: it clears the buffer first, and a kill in between leaves zeros.
+        ack[:] = ACK.pack(number, frames)
     for number in itertools.count():
         pcm = source(round_, number)[:rng.randrange(CUE_FRAMES, FRAMES)].tobytes()
         tid = transcripts.create_recording(str(number), 'model', 'whisper.cpp').id
         wav = os.path.join(transcripts.folder(tid), 'audio.wav')
         writer = session_audio.SessionWriter(wav, RATE, CHANNELS, max_s=3600, sync_every_s=0.02,
                                              min_free_bytes=0)
-        ACK.pack_into(ack, 0, number, 0)
+        acknowledge(number, 0)
         transcripts.set_audio(tid, 'audio.wav', None)
         at = 0
         while at < len(pcm):
             size = rng.randrange(1, 300)        # also in the middle of a frame
             writer.append(pcm[at:at + size])
-            ACK.pack_into(ack, 0, number, writer.frames)
+            acknowledge(number, writer.frames)
             at += size
             count = len(transcripts.load(tid).cues)
             if writer.frames >= (count + 1) * CUE_FRAMES:
