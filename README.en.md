@@ -9,8 +9,8 @@
 
 [![Release](https://img.shields.io/github/v/release/iblislin/whisper-nib?filter=v*&include_prereleases&label=release)](https://github.com/iblislin/whisper-nib/releases)
 [![License](https://img.shields.io/github/license/iblislin/whisper-nib)](LICENSE)
-[![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
 [![HF: ggml](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ggml-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ggml)
+[![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
 
 WhisperNib is **offline voice typing and dictation for Traditional Chinese (Taiwan, zh-TW)**, on Windows and Linux: press a hotkey, speak, and the recognised text (mixed Chinese and English is fine) is pasted into the window you are working in. Recognition runs on your own computer by default (Whisper, through whisper.cpp or faster-whisper / CTranslate2; the Windows installer uses whisper.cpp, on the graphics card through Vulkan or else on the processor) with whisper-turbo-zhtw, a fine-tune of Whisper large-v3-turbo for Taiwanese Mandarin that is bundled in the installer: no network is needed and recordings never leave the machine. You can also point it at OpenAI or a compatible transcription API.
 
