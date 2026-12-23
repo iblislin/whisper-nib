@@ -4274,6 +4274,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>clipboard-not-kept：無法還原原本的剪貼簿</translation>
     </message>
     <message>
+        <source>another-window: another window comes to the front (Windows)</source>
+        <translation>another-window：另一個視窗跑到最前面（Windows）</translation>
+    </message>
+    <message>
+        <source>On Windows the next paste finds another window in front and leaves the text on the clipboard.</source>
+        <translation>在 Windows 上，下一次貼上會發現最前面是另一個視窗，文字留在剪貼簿。</translation>
+    </message>
+    <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
         <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
     </message>

@@ -846,6 +846,9 @@ class WindowsRoute(X11Route):
 
         A window of our own is not brought back from the worker: that needs the GUI thread, which may be
         waiting for this very paste to end (a correction, _TYPING_LOCK)."""
+        if simulate.take(ANOTHER_WINDOW):       # (the dev switch: any paste, as if Windows had refused)
+            self._leave_there(text)
+            raise PasteNotSent(ANOTHER_WINDOW)
         if not self._waited or not target or active_window_id() == target:
             return
         there = window_exists(target)
@@ -1393,6 +1396,10 @@ def route_for_session():
     return WaylandRoute() if wayland_session.is_wayland() else X11Route()
 
 
+# typewrite()'s `target` when it is the window that remember_target_window() saw
+REMEMBERED = object()
+
+
 class InputSimulator:
     """Inserts transcribed text using the configured `post_processing.input_method`."""
 
@@ -1450,20 +1457,25 @@ class InputSimulator:
             if take == self.takes:
                 self.route.paste_over()
 
-    def typewrite(self, text, replace=None):
+    def typewrite(self, text, replace=None, target=REMEMBERED):
         """Insert `text`; with a ReplaceRequest, first erase the previous paste if allowed.
 
         Returns a PasteResult. Only the clipboard method can honour `replace` (X11 and Windows).
 
-        Callable from any thread (rc.6 item 17: dictation results are typed by a worker, a
-        correction paste comes from the GUI thread). One insertion at a time, so the
-        keystrokes of two never interleave.
+        `target`: another window than the one remember_target_window() saw (None: the one in front). It
+        changes nothing for a dictation that is being spoken meanwhile.
+
+        Callable from any thread (rc.6 item 17: dictation results are typed by a worker; so is a
+        correction where waits_for_the_clipboard(), else it comes from the GUI thread). One insertion at a
+        time, so the keystrokes of two never interleave.
 
         Raises PasteNotSent, with the text on the clipboard, when blocked_reason() forbids keys.
         """
         with _TYPING_LOCK:
             try:
-                return self._typewrite(text, replace)
+                if target is REMEMBERED:
+                    return self._typewrite(text, replace)
+                return self._typewrite(text, replace, target)
             finally:
                 self.route.paste_over()
 
@@ -1488,7 +1500,7 @@ class InputSimulator:
             finally:
                 self.route.paste_over()
 
-    def _typewrite(self, text, replace):
+    def _typewrite(self, text, replace, target=REMEMBERED):
         if not text or not text.strip():
             ConfigManager.console_print('Nothing to insert; skipping.')
             return PasteResult(False, 0, None)
@@ -1498,7 +1510,7 @@ class InputSimulator:
         delay = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')
         method = self.input_method
         if method == 'clipboard':
-            return self._typewrite_clipboard(text, replace)
+            return self._typewrite_clipboard(text, replace, target)
         if method == 'pynput':
             self._type_with_pynput(text, delay)
         elif method == 'ydotool':
@@ -1530,7 +1542,7 @@ class InputSimulator:
         pipe.write(f'type {text}\n')
         pipe.flush()
 
-    def _typewrite_clipboard(self, text, replace=None):
+    def _typewrite_clipboard(self, text, replace=None, target=REMEMBERED):
         """Paste `text` through the clipboard into the target window, then restore it."""
         if not wait_for_modifiers_released():
             ConfigManager.console_print(
@@ -1539,7 +1551,7 @@ class InputSimulator:
         route.prepare()
         saved = route.read_selections()
 
-        target = self.target_window_id or route.target()
+        target = (self.target_window_id if target is REMEMBERED else target) or route.target()
         if target:
             route.activate(target)
 
@@ -1584,9 +1596,14 @@ class InputSimulator:
 
     _replacer = None
 
+    def waits_for_the_clipboard(self):
+        """Does a paste here wait for other programs: for the clipboard's owner, for the one that reads the
+        text, and for the paste before it? Then the GUI thread does not paste (main.paste_correction)."""
+        return sys.platform == 'win32' and self.input_method == 'clipboard'
+
     def exact_replace_on(self):
         """Is the setting on, and does it mean anything here? Reads the setting only."""
-        return (sys.platform == 'win32' and self.input_method == 'clipboard'
+        return (self.waits_for_the_clipboard()
                 and ConfigManager.get_config_value('post_processing', 'exact_replace') is True)
 
     def _exact_replacer(self):

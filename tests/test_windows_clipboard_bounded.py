@@ -27,7 +27,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
 from fake_windows_clipboard import MANAGER, RDPCLIP, SERVICE, WORD, FakeWindows  # noqa: E402
-from whisperwriter import error_log, input_simulation, win_clipboard  # noqa: E402
+from whisperwriter import error_log, input_simulation, simulate, win_clipboard  # noqa: E402
 from whisperwriter.input_simulation import (ClipboardBusy, InputSimulator, PasteNotRead,  # noqa: E402
                                             PasteNotSent, TargetWindowGone, WindowsRoute)
 from whisperwriter.last_paste import LastPaste  # noqa: E402
@@ -435,6 +435,13 @@ class TheWindowAfterALongWait(HeldChord):
             self.assertIsInstance(self.type()[1], PasteNotSent)
         self.windows.on_change = self.windows.opened = None
         self.assertEqual(self.windows.paste(MANAGER), 'NEW')
+
+    def test_the_dev_switch_shows_it_once(self):
+        simulate.arm('another-window')
+        self.addCleanup(simulate.disarm)
+        self.not_pasted(self.type()[1], PasteNotSent, keys=['activate'])
+        self.assertIsNone(self.type('next')[1])
+        self.assertEqual(self.pasted, [(str(WORD), 'next')])
 
     def test_nothing_happens_when_it_is_still_in_front(self):
         self.windows.hang = Busy(self.long_s)

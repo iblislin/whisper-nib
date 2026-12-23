@@ -395,7 +395,7 @@ class OnWhichThread(unittest.TestCase):
     def paste(self, on):
         app = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         main.QObject.__init__(app)
-        app.input_simulator = types.SimpleNamespace(exact_replace_on=lambda: on)
+        app.input_simulator = types.SimpleNamespace(waits_for_the_clipboard=lambda: on)
         app.correction_popup = types.SimpleNamespace(submission='SUB')
         app.typist, app._on_gui, app.announce_paste = mock.Mock(), mock.Mock(), mock.Mock()
         with mock.patch.object(main, 'paste_correction') as paste, \
@@ -411,14 +411,14 @@ class OnWhichThread(unittest.TestCase):
         self.assertEqual((text, target, submission), ('text', '7', 'SUB'))
         return app, here
 
-    def test_the_typing_worker_with_the_setting_on(self):
+    def test_the_typing_worker_on_windows(self):       # with the setting on or off; see test_correction_in_turn
         app, here = self.paste(True)
         self.assertFalse(here)
         app.announce_paste.assert_not_called()
         app._on_gui.call_args.args[0]()
         app.announce_paste.assert_called_once_with('plain', 'said')
 
-    def test_the_gui_thread_as_before_with_it_off(self):
+    def test_the_gui_thread_as_before_elsewhere(self):
         app, here = self.paste(False)
         self.assertTrue(here)
         app.typist.submit.assert_not_called()

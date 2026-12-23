@@ -237,6 +237,10 @@ on Windows only when the method is `clipboard`, because that starts to read the 
 The single entry point for inserting text. Callers: `main.py` (`on_transcription_complete`, return
 value ignored) and `correction_paste.py` (uses the result and passes `ReplaceRequest`).
 
+A third argument `target` (only the corrections that the typing worker pastes, main.md) is the window to paste
+into in place of `target_window_id`, which stays as it is, for the dictation that may have begun meanwhile;
+`None` is the window in front.
+
 1. **Blank text.** If `text` is empty or whitespace only: print `Nothing to insert; skipping.` via
    `ConfigManager.console_print`, do nothing else (no clipboard change, no keystroke, no change to
    `last_paste`), and return `PasteResult(False, 0, None)`.
@@ -546,8 +550,10 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     old content goes back by the rules above, never earlier: the program in front would paste it. It costs
     nothing when no paste is under way. When the time is over first (a remote viewer), or nobody has read the
     text, the text stays, really there. After it no window of ours owns the clipboard (#278).
-  - On the GUI thread (a correction) all of step 10 after `CLIPBOARD_RESTORE_DELAY` is done on a
-    thread `clipboard-later`, which reports a `PasteNotRead` itself.
+  - A correction is pasted by the typing worker, in its turn behind the dictations
+    (`waits_for_the_clipboard()`, main.md `paste_correction`). A paste on the GUI thread would still do all of
+    step 10 after `CLIPBOARD_RESTORE_DELAY` on a thread `clipboard-later`, which reports a `PasteNotRead` itself;
+    the program makes none here.
 - **A remote viewer or the console of a virtual machine gets the real text before the key (#256,
   `win_clipboard.VIEWERS`).** Such a program (VNC, AnyDesk, ...) reads the local clipboard when it changes and
   sends the text to the other computer; the paste key then pastes what is there. With an offer that is
@@ -586,7 +592,7 @@ switching the setting off ends its thread. The setting is read for each paste.
 - After every paste that went out, `Replacer.pasted(text, window)`; it returns at once.
 - `paste_correction` sets `ReplaceRequest.old` when `LastPaste.exact_blocker` allows it: the newest entry,
   the text of the last paste, the same window, no session paste, and a working key monitor. The paste
-  need not be armed. With the setting on it runs on the typing worker, never on the GUI thread.
+  need not be armed. It runs on the typing worker, as every correction on Windows, never on the GUI thread.
 - After the target took focus, `Replacer.select(old, window)`. Its answer decides (`rules.ACTIONS`):
   - `selected`: the text without its outer spaces goes on the clipboard (lent, as in §7), then Ctrl+V.
     Right before V, with Ctrl down: the target is in front, `LastPaste.moves` has not changed since
