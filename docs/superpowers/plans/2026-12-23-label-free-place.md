@@ -110,15 +110,15 @@ zh-TW title 「預覽框寬度」 (see open question 9). It must end up between 
 
 **Tests first** (`tests/test_box_width.py`; fakes for the screen as in `test_label_scale.Case`)
 
-- [ ] `test_a_hundred_percent_is_todays_box`: geometry and lines equal to a box placed without the argument, on the screens of `test_label_scale.SCREENS`, for one, two and many lines
-- [ ] `test_a_long_text_takes_the_share_of_the_screen_less_the_margins` (20, 40, 73 %)
-- [ ] `test_a_short_text_is_as_wide_as_the_text_at_any_setting`
-- [ ] `test_the_box_of_a_bar_is_never_narrower_than_rec_and_wraps_at_that_width`
-- [ ] `test_the_lines_do_not_break_anew_while_rec_shrinks`: `lines()` is the same at morph progress 0, 0.5 and 1
-- [ ] `test_a_round_label_has_no_least_width`
-- [ ] `test_it_holds_at_all_four_positions_and_stays_on_the_screen`
-- [ ] `test_a_bad_value_is_the_default`; `test_the_default_reads_the_setting`; `test_the_next_text_uses_a_changed_setting`
-- [ ] `test_the_preview_shows_the_box_with_the_sliders_value_before_apply`, and both windows are gone after its timer
+- [x] `test_a_hundred_percent_is_todays_box`: geometry and lines equal to a box placed without the argument, on the screens of `test_label_scale.SCREENS`, for one, two and many lines
+- [x] `test_a_long_text_takes_the_share_of_the_screen_less_the_margins` (20, 40, 73 %)
+- [x] `test_a_short_text_is_as_wide_as_the_text_at_any_setting`
+- [x] `test_the_box_of_a_bar_is_never_narrower_than_rec_and_wraps_at_that_width`
+- [x] `test_the_lines_do_not_break_anew_while_rec_shrinks`: `lines()` is the same at morph progress 0, 0.5 and 1
+- [x] `test_a_round_label_has_no_least_width`
+- [x] `test_it_holds_at_all_four_positions_and_stays_on_the_screen`
+- [x] `test_a_bad_value_is_the_default`; `test_the_default_reads_the_setting`; `test_the_next_text_uses_a_changed_setting`
+- [x] `test_the_preview_shows_the_box_with_the_sliders_value_before_apply`, and both windows are gone after its timer
 
 **Other tests that list every key** (add the key, change nothing else): `test_config_models` (the defaults list and the `applies_when` map), `test_config_schema_version.ADDED_AFTER_THE_GOLDEN_FILE`, `test_settings_models`, `test_apply_metadata` (its level and the test that proves it), `test_chime` only if it lists the actions.
 
@@ -161,14 +161,14 @@ A label larger than the range is not clamped (there is no place where it fits); 
 
 **Tests first**
 
-- [ ] `test_the_four_positions_are_todays_pixels`. Today's code is gone after T3, so the expected numbers must not come from a second copy of the rule: a table of literal results, taken from the code before T3 with the probe of the preparation, for 12 screens (odd and even sizes, a panel on the left, negative x, negative y, upright) and 4 widths, odd and even
-- [ ] `test_every_share_every_width_stays_in_the_range` (steps of 1/97, all widths, 6 ranges, one of them negative)
-- [ ] `test_a_wider_label_grows_by_the_shares`: one px wider moves the left edge by 0 or 1 px, never back
-- [ ] `test_a_dropped_label_comes_back_to_its_pixel`: at most 1 px off anywhere, 0 px at both ends and in the middle
-- [ ] `test_a_label_as_wide_as_the_range_is_where_it_was`; `test_a_label_wider_than_the_range`
-- [ ] `test_the_box_is_above_only_below_the_middle` (0.5 is below)
-- [ ] `test_read_place`: missing, not a mapping, one axis missing, a string, `true`, `nan`, `inf`, −0.1, 1.1 give the default; whole numbers 0 and 1 are fine
-- [ ] `test_nobody_else_computes_a_place`: no `screen.center()`, `// 2` of a label's width or `== 'bottom'` left in `rec_indicator.py` and `round_label.py`; with a control that the scan finds such a line in a sample text. (Red until T3; T2 commits it with `expectedFailure`, T3 removes that.)
+- [x] `test_the_four_positions_are_todays_pixels`. Today's code is gone after T3, so the expected numbers must not come from a second copy of the rule: a table of literal results, taken from the code before T3 with the probe of the preparation, for 12 screens (odd and even sizes, a panel on the left, negative x, negative y, upright) and 4 widths, odd and even
+- [x] `test_every_share_every_width_stays_in_the_range` (steps of 1/97, all widths, 6 ranges, one of them negative)
+- [x] `test_a_wider_label_grows_by_the_shares`: one px wider moves the left edge by 0 or 1 px, never back
+- [x] `test_a_dropped_label_comes_back_to_its_pixel`: at most 1 px off anywhere, 0 px at both ends and in the middle
+- [x] `test_a_label_as_wide_as_the_range_is_where_it_was`; `test_a_label_wider_than_the_range`
+- [x] `test_the_box_is_above_only_below_the_middle` (0.5 is below)
+- [x] `test_read_place`: missing, not a mapping, one axis missing, a string, `true`, `nan`, `inf`, −0.1, 1.1 give the default; whole numbers 0 and 1 are fine
+- [x] `test_nobody_else_computes_a_place`: no `screen.center()`, `// 2` of a label's width or `== 'bottom'` left in `rec_indicator.py` and `round_label.py`; with a control that the scan finds such a line in a sample text. (Red until T3; T2 commits it with `expectedFailure`, T3 removes that.)
 
 **Check:** `... -m unittest tests.test_label_place`
 
@@ -187,14 +187,14 @@ A label larger than the range is not clamped (there is no place where it fits); 
 
 **Tests first** (existing test classes, extended)
 
-- [ ] `test_status_position.TheLabel`: every existing test passes unchanged
-- [ ] `test_custom_uses_the_stored_place` at (0, 0), (1, 1), (.31, .77)
-- [ ] `test_custom_at_the_four_shares_is_the_fixed_position`, bar and three round styles, REC and Transcribing
-- [ ] `test_the_morph_stays_inside_at_any_share`: 11 frames, x in 0, .1, .31, .9, 1, the smallest screen
-- [ ] `test_the_box_is_above_in_the_lower_half_and_the_corners_join_there`: `shared_edge()` is `top`
-- [ ] round: `test_the_disc_does_not_move_between_the_states_at_any_place`, `test_the_ripples_are_inside_the_screen_in_every_corner`, `test_a_notice_opens_to_the_side_with_more_room` (.5 to the right, as today)
-- [ ] `test_a_changed_resolution_gives_the_same_share`; `test_the_label_never_takes_the_mouse_or_the_focus`: flags and attributes the same for `custom`
-- [ ] `test_the_default_reads_the_setting` for `status_place` (`test_apply_metadata` names it)
+- [x] `test_status_position.TheLabel`: every existing test passes unchanged
+- [x] `test_custom_uses_the_stored_place` at (0, 0), (1, 1), (.31, .77)
+- [x] `test_custom_at_the_four_shares_is_the_fixed_position`, bar and three round styles, REC and Transcribing
+- [x] `test_the_morph_stays_inside_at_any_share`: 11 frames, x in 0, .1, .31, .9, 1, the smallest screen
+- [x] `test_the_box_is_above_in_the_lower_half_and_the_corners_join_there`: `shared_edge()` is `top`
+- [x] round: `test_the_disc_does_not_move_between_the_states_at_any_place`, `test_the_ripples_are_inside_the_screen_in_every_corner`, `test_a_notice_opens_to_the_side_with_more_room` (.5 to the right, as today)
+- [x] `test_a_changed_resolution_gives_the_same_share`; `test_the_label_never_takes_the_mouse_or_the_focus`: flags and attributes the same for `custom`
+- [x] `test_the_default_reads_the_setting` for `status_place` (`test_apply_metadata` names it)
 
 **Check:** `... -m unittest tests.test_label_place tests.test_status_position tests.test_round_label tests.test_label_scale tests.test_rec_indicator tests.test_rec_indicator_progress tests.test_rec_indicator_session tests.test_transcript_box tests.test_transcript_spinner tests.test_water_edge tests.test_style_cards tests.test_style_settings tests.test_box_width tests.test_status_indicator`
 
@@ -221,13 +221,13 @@ A label larger than the range is not clamped (there is no place where it fits); 
 
 **Tests first** (`tests/test_place_setting.py`)
 
-- [ ] `test_custom_is_the_fifth_option`; `test_a_file_without_the_keys_has_the_defaults_and_needs_no_schema_step`
-- [ ] `test_bad_places_are_reported_and_become_the_default` through a whole file, whose other values stay
-- [ ] `test_export_and_import_carry_the_three_values`; the review shows the place as one row that a person can read
-- [ ] `test_the_button_stands_in_the_row_of_the_position`; at the window's smallest width in both languages it wraps, and the page is not wider than its view
-- [ ] `test_the_button_is_greyed_for_a_fixed_position`; `test_choosing_custom_starts_from_the_position_shown`; `test_back_to_top_and_to_custom_keeps_the_place`
-- [ ] `test_an_edited_place_marks_the_field_and_the_tab_and_apply_writes_it`; `test_reset_puts_it_back`
-- [ ] `test_custom_is_greyed_with_the_reason_without_xwayland`; a stored `custom` stays stored there
+- [x] `test_custom_is_the_fifth_option`; `test_a_file_without_the_keys_has_the_defaults_and_needs_no_schema_step`
+- [x] `test_bad_places_are_reported_and_become_the_default` through a whole file, whose other values stay
+- [x] `test_export_and_import_carry_the_three_values`; the review shows the place as one row that a person can read
+- [x] `test_the_button_stands_in_the_row_of_the_position`; it wraps only where the three do not fit, and the page is not wider than its view. (Corrected: this said that it wraps at the smallest width in both languages. In zh-TW all three fit there; English wraps.)
+- [x] `test_the_button_is_greyed_for_a_fixed_position`; `test_choosing_custom_starts_from_the_position_shown`; `test_back_to_top_and_to_custom_keeps_the_place`
+- [x] `test_an_edited_place_marks_the_field_and_the_tab_and_apply_writes_it`; `test_reset_puts_it_back`
+- [x] `test_custom_is_greyed_with_the_reason_without_xwayland`; a stored `custom` stays stored there
 
 **Check:** `... -m unittest tests.test_place_setting tests.test_status_position tests.test_settings_conformance tests.test_settings_layout tests.test_settings_widgets tests.test_config_models tests.test_config_schema_version tests.test_settings_models tests.test_apply_metadata tests.test_i18n_coverage tests.test_description_format tests.test_config_win_v014 tests.test_theme_coverage tests.test_page_switch_widgets tests.rewrite_specs.test_settings_window_spec tests.rewrite_specs.test_utils_spec`
 
@@ -245,11 +245,11 @@ A label larger than the range is not clamped (there is no place where it fits); 
 
 **Tests first** (`tests/test_label_sample.py`)
 
-- [ ] `test_the_flags_of_the_sample`, and `test_the_recording_label_still_has_its_own` beside it
-- [ ] `test_the_same_rectangles_as_the_recording_label`: four styles, five places, widths 20, 60, 100, two screens
-- [ ] `test_the_dragged_edge_is_under_the_pointer`: within one percent's width; box in the middle, box pushed to the left edge, box pushed to the right edge; both sides
-- [ ] `test_a_window_manager_that_moves_it_is_asked_again_twice_and_no_more`
-- [ ] `test_less_motion_shows_a_still_sample`; `test_hidden_samples_have_no_running_timer`
+- [x] `test_the_flags_of_the_sample`, and `test_the_recording_label_still_has_its_own` beside it
+- [x] `test_the_same_rectangles_as_the_recording_label`: four styles, five places, widths 20, 60, 100, two screens
+- [x] `test_the_dragged_edge_is_under_the_pointer`: within one percent's width; box in the middle, box pushed to the left edge, box pushed to the right edge; both sides
+- [x] `test_a_window_manager_that_moves_it_is_asked_again_twice_and_no_more`
+- [x] `test_less_motion_shows_a_still_sample`; `test_hidden_samples_have_no_running_timer`
 
 **Check:** `... -m unittest tests.test_label_sample tests.test_style_settings tests.test_transcript_box tests.test_live_animation tests.test_widget_lists_scan`
 
@@ -274,14 +274,14 @@ class LabelEditor(QObject):
 
 **Tests first** (`tests/test_label_editor.py`; synthetic mouse and key events, fake screens)
 
-- [ ] drag to each corner, into the middle, past the edge; the box changes sides at the middle and touches the label
-- [ ] `test_it_snaps_within_eight_pixels_and_not_with_alt`; `test_a_key_leaves_the_middle_by_one_pixel`
-- [ ] `test_dragging_to_a_screen_of_another_scale_keeps_the_grab_point`; `test_the_pointer_in_the_hole_between_two_screens`
-- [ ] each key, from each of the three windows; Enter on 「取消」 cancels
-- [ ] `test_the_toolbar_never_covers_the_samples` over a grid of places, on the smallest screen, both languages; and it changes sides at most once for a slow drag from top to bottom
-- [ ] `test_the_screen_is_removed_while_open`, also in the middle of a drag
-- [ ] `test_every_end_leaves_no_window_and_no_timer`: done, cancel, `end(keep=True)` twice, deletion while a mouse button is down; counted with `widget_lists.top_level_widgets`, with a control that counts the three while open
-- [ ] `test_a_drag_does_not_rebuild_anything`: 100 mouse moves create no widget and load no icon
+- [x] drag to each corner, into the middle, past the edge; the box changes sides at the middle and touches the label
+- [x] `test_it_snaps_within_eight_pixels_and_not_with_alt`; `test_a_key_leaves_the_middle_by_one_pixel`
+- [x] `test_dragging_to_a_screen_of_another_scale_keeps_the_grab_point`; `test_the_pointer_in_the_hole_between_two_screens`
+- [x] each key, from each of the three windows; Enter on 「取消」 cancels
+- [x] `test_the_toolbar_never_covers_the_samples` over a grid of places, on the smallest screen, both languages; and it changes sides at most once for a slow drag from top to bottom
+- [x] `test_the_screen_is_removed_while_open`, also in the middle of a drag
+- [x] `test_every_end_leaves_no_window_and_no_timer`: done, cancel, `end(keep=True)` twice, deletion while a mouse button is down; counted with `widget_lists.top_level_widgets`, with a control that counts the three while open
+- [x] `test_a_drag_does_not_rebuild_anything`: 100 mouse moves create no widget and load no icon
 
 **Check:** `... -m unittest tests.test_label_editor tests.test_label_sample tests.test_theme_coverage tests.test_no_ellipsis_in_buttons tests.test_i18n_coverage`
 
@@ -303,7 +303,7 @@ The settings window owns the editor (`SettingsWindow.adjust_place()`, from `Plac
 | A recording is running when the button is pressed | does not open; the field's hint says why | | stays |
 
 - `main.note_status(status)` runs on the GUI thread, before `RecIndicator.updateStatus` (that is the order of the connections, and a spec test pins it). For `recording` it calls `end_place_editor()` of a window that exists; it never builds one, and it accepts a host without that attribute (`test_engine_gate_wiring` calls it on an empty one). **Nothing in `on_activation` or `start_result_thread` changes**, so a recording starts exactly as fast. The sample is gone before REC appears.
-- **The text of that dictation:** the paste target is noted when the hotkey goes down, and then our sample has the keyboard. That window is gone when the text arrives. Without care the one-take paste would go to whatever is in front, on X11 and Windows perhaps a field of the settings window. So the editor names its window ids to the simulator while it is open (`InputSimulator.own_targets`), and a take whose target is one of them does what a Wayland session does today when one of our windows has the focus: the text stays on the clipboard, with the existing message (`PasteNotSent(OWN_WINDOW)`). See open question 1.
+- **The text of that dictation:** the paste target is noted when the hotkey goes down, and then our sample has the keyboard. That window is gone when the text arrives. Without care the one-take paste would go to whatever is in front, on X11 and Windows perhaps a field of the settings window. So the editor names its window ids to the simulator while it is open (`InputSimulator.own_targets`), and a take whose target is one of them does what a Wayland session does today when one of our windows has the focus: the text stays on the clipboard, with the existing message (`PasteNotSent(OWN_WINDOW)`). See open question 1. (Corrected: to ask at the paste whether the target is one of them is too late, the view has ended and the names are gone. The target is marked when it is noted, `OWN_TARGET`: at the hotkey, and when a correction window is opened over the view.)
 
 **Spec tests that change here**
 
@@ -314,20 +314,20 @@ The settings window owns the editor (`SettingsWindow.adjust_place()`, from `Plac
 
 **Tests first** (`tests/test_place_editor_ways_out.py`; the real settings window, a host as in `test_main_spec`)
 
-- [ ] one test for each row of the table: the form, the unapplied marks, the settings window's visibility and geometry, no sample left
-- [ ] `test_the_file_is_not_written_by_the_view`
-- [ ] `test_note_status_does_nothing_without_a_window_and_for_other_states`
-- [ ] `test_the_label_of_the_recording_never_sees_the_sample`: at the moment `updateStatus('recording')` runs, no sample is visible
-- [ ] `test_the_text_of_a_dictation_started_in_the_view_is_on_the_clipboard`, one-take and continuous; nothing is typed; the next dictation pastes as usual
+- [x] one test for each row of the table: the form, the unapplied marks, the settings window's visibility and geometry, no sample left
+- [x] `test_the_file_is_not_written_by_the_view`
+- [x] `test_note_status_does_nothing_without_a_window_and_for_other_states`
+- [x] `test_the_label_of_the_recording_never_sees_the_sample`: at the moment `updateStatus('recording')` runs, no sample is visible
+- [x] `test_the_text_of_a_dictation_started_in_the_view_is_on_the_clipboard`, one-take and continuous; nothing is typed; the next dictation pastes as usual
 
 **Check:** `... -m unittest tests.test_place_editor_ways_out tests.test_place_setting tests.test_label_editor tests.test_gui_thread_routing tests.test_key_listener_scan tests.test_page_switch_widgets tests.rewrite_specs.test_main_spec tests.rewrite_specs.test_input_simulation_spec tests.rewrite_specs.test_settings_window_spec`
 
 ### T8: the same picture, the documents, the real machines
 
-- [ ] `tests/test_label_what_you_see.py`: for four styles, three places, two widths and two screens, open the editor, take the rectangles, press 「完成」 and 「套用」, start a recording of the same text on the same screen: the same rectangles for label and box.
-- [ ] `tools/wm-test/`: one more check that opens the view under awesome, i3 and openbox, drags with `xdotool`, uses keys, ends with Esc: place, stacking, focus, nothing left.
+- [x] `tests/test_label_what_you_see.py`: for four styles, three places, two widths and two screens, open the editor, take the rectangles, press 「完成」 and 「套用」, start a recording of the same text on the same screen: the same rectangles for label and box.
+- [x] `tools/wm-test/`: one more check that opens the view under awesome, i3 and openbox, drags with `xdotool`, uses keys, ends with Esc: place, stacking, focus, nothing left. (`run.sh --view`; the image also lacked `soundfile`, so the old checks could not start.)
 - [ ] `tools/gnome-test/` and `tools/wayland-probe/nested/` (KDE): the same with the real program, once, result in the commit message.
-- [ ] Documents: both READMEs (how to put the label elsewhere, the keys), new screenshots through `tools/readme_screenshots.py`, `docs/ui-theme.md` (new tokens), `ui-design.md` (the `place` kind and `beside`; the editing view: managed windows, `hide()` and not minimise, places computed and never read back), CHANGELOG.
+- [x] Documents: both READMEs (how to put the label elsewhere, the keys), new screenshots through `tools/readme_screenshots.py` (none: the one of the 錄音 page ends above these settings), `docs/ui-theme.md` (new tokens), `ui-design.md` (the `place` kind and `beside`; the editing view: managed windows, `hide()` and not minimise, places computed and never read back), CHANGELOG.
 - [ ] By hand, by the maintainer: Windows with two screens of different scale; X11; GNOME; KDE. Drag, keys, box edges, a dictation in the middle, a monitor unplugged while the view is open, a full-screen program behind it.
 - [ ] The full suite, once, before landing.
 

@@ -119,7 +119,17 @@ With "Show status window" (Recording page, under "Feedback") on, a small label a
 
 In Continuous mode a preview box under the label shows what the session has said so far; while a phrase is being recognised, a small turning pen nib follows the last character (the picture below: the Recording label on top, the preview box under it; the text in the box is a sample). If the box is too wide for you, "Preview box width" on the Recording page sets how wide it may get (20 % to 100 % of the screen's width, 100 % by default), and "Preview" beside it shows the result.
 
-![The Recording label and its transcript box in Continuous mode](docs/images/en-continuous.png)
+If the label covers what you are looking at, set "Status window position" to Bottom, Left or Right, or choose "Custom" and press "Adjust the position": the settings window goes out of the way and a sample label and preview box appear on your real screen. Drag the label where you want it, drag the left or right side of the box to change its width, press "Done", and then "Apply" to save. Near an edge or the middle of the screen the label snaps; hold Alt during the drag to stop that. The keyboard alone works too:
+
+| Key | What it does |
+|---|---|
+| Arrow keys; with Shift | move the label by 1 px; by 10 px |
+| Ctrl with Left, Right | make the preview box 1 % narrower, wider |
+| Enter; Esc | Done; Cancel |
+
+The place is kept as a proportion, one for all screens. A Wayland desktop without XWayland lets no program place its windows, so "Custom" cannot be chosen there.
+
+![The Recording label and its preview box in Continuous mode](docs/images/en-continuous.png)
 
 ## Local model and API mode
 
