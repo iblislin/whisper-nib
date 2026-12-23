@@ -18,9 +18,6 @@ class FakeLoan:
     def was_read(self):
         return self.read
 
-    def may_be_read(self):
-        return self.read
-
     def first_read(self):
         return self.key_at if self.read else None
 

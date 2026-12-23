@@ -155,8 +155,6 @@ class Loan:
     def was_read(self):
         return self.verdict() == READ
 
-    may_be_read = was_read
-
     @property
     def followed(self):
         """The next text of ours has taken its place."""

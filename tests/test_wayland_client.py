@@ -236,7 +236,6 @@ class TheLoan(WaylandCase):
                 self.server.paste()
             self.asked(loan, 2)
             self.assertFalse(loan.was_read())
-            self.assertTrue(loan.may_be_read(), 'the next paste is not held up')
             self.server.paste()
             self.asked(loan, 3)
             self.assertTrue(loan.was_read())

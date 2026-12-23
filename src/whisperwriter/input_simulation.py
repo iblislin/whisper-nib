@@ -951,7 +951,7 @@ class WaylandRoute(X11Route):
         """A program that has not read the last text yet would paste the next one twice."""
         loans = self._last
         while loans and loans[0].key_at is not None and not loans[0].over and loans[0].ours() \
-                and not any(loan.may_be_read() for loan in loans) \
+                and not any(loan.was_read() for loan in loans) \
                 and time.monotonic() < loans[0].key_at + X11_READ_TIMEOUT_S + 1:
             time.sleep(x11_loan.POLL_S)
 

@@ -67,7 +67,6 @@ class Loan:
         self._count = dict.fromkeys(BOTH, 0)
         self.key_at = None                  # when the paste key went out
         self.read_at = None                 # the first request after it that may be the paste
-        self.asked_since = False            # any request after it
         self.asked_at = time.monotonic()    # the last one of any kind
         self.gone = False                   # somebody has copied something else
         self.followed = False               # and that is our next text
@@ -76,7 +75,6 @@ class Loan:
     def asked(self, which):
         self.asked_at = time.monotonic()
         self._count[which] += 1
-        self.asked_since = self.key_at is not None
         if self.key_at is not None and self.read_at is None and self._count[which] > self._background[which]:
             self.read_at = self.asked_at
 
@@ -85,10 +83,6 @@ class Loan:
 
     def was_read(self):
         return self.read_at is not None
-
-    def may_be_read(self):
-        """For the next paste, which is held up only when it is certain that nobody has the text."""
-        return self.asked_since
 
     def first_read(self):
         return self.read_at

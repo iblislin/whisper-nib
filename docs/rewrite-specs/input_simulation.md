@@ -415,8 +415,8 @@ The steps of §6, with these answers:
   - A clipboard manager asks for every new text. With data-control, as many requests as came within 0.4 s
     after an old text went back, twice in a row, are taken for its own and do not count. So the first two
     pastes after the start are as before #267 when a manager runs.
-  - The next paste (not on the GUI thread) waits while nobody at all has asked for the last text, and then
-    keeps what that paste kept: a dictation is never the user's content, as in §6b. An empty selection is
+  - The next paste (not on the GUI thread) waits while nobody has read the last text, at most until its time
+    is over, and then keeps what that paste kept: a dictation is never the user's content, as in §6b. An empty selection is
     empty again. `LOST` is told once.
   - One log line a paste, without any text: when it was read, and what is on the clipboard now.
   - Not covered: a browser that looks at the text when the key comes and pastes later (§6b, `BROWSERS`)
