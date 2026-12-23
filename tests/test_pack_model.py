@@ -162,6 +162,29 @@ class PackAndUnpack(ToolTest):
                 os.unlink(self.path('again'))
                 self.assertEqual(sorted(os.listdir(self.folder)), ['back', 'model.bin', 'model.bin.packed'])
 
+    def test_the_best_level_is_the_one_with_the_smaller_file(self):
+        source = self.write(ggml_file(TENSORS))
+        real = tool.pack
+        for smaller in tool.BEST_LEVELS:
+            with self.subTest(smaller):
+                def pack(source, target, level):    # the other level's file is made longer
+                    result = real(source, target, level)
+                    if level != smaller:
+                        with open(target, 'ab') as f:
+                            f.write(bytes(100_000))
+                    return result
+                with mock.patch.object(tool, 'pack', pack):
+                    status, out, err = self.run_tool('pack', source, '--level', 'best', '--force')
+                self.assertEqual((status, err), (0, ''))
+                self.assertIn(f'level {smaller}\n', out)
+                best = self.read('model.bin.packed')
+                self.run_tool('pack', source, self.path('one'), '--level', str(smaller), '--force')
+                self.assertEqual(self.read('one'), best)
+                os.unlink(self.path('one'))
+                self.assertEqual(sorted(os.listdir(self.folder)), ['model.bin', 'model.bin.packed'])
+        for wrong in ('0', '23', 'worst'):
+            self.assertEqual(self.run_tool('pack', source, '--level', wrong)[0], 2)
+
     def test_what_it_prints(self):
         source = self.write(ggml_file(TENSORS))
         _status, out, _err = self.run_tool('pack', source)

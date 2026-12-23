@@ -3921,6 +3921,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>連線中斷，重試中…</translation>
     </message>
     <message>
+        <source>Packed file unusable, downloading the original…</source>
+        <translation>壓縮檔無法使用，改為下載原檔…</translation>
+    </message>
+    <message>
         <source>Check again</source>
         <translation>重新檢查</translation>
     </message>
@@ -4123,6 +4127,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Switch on &quot;Show status window&quot;; it is used once you apply the settings</source>
         <translation>開啟「顯示狀態視窗」，套用設定後就會生效</translation>
+    </message>
+    <message>
+        <source>The packed file could not be used, so the original is being downloaded.</source>
+        <translation>壓縮檔無法使用，改為下載原檔。</translation>
     </message>
     <message>
         <source>Cancel the queued download</source>

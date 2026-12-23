@@ -4,7 +4,7 @@
 """
 Make, unpack and describe the packed copy of a model file (#274, docs/packed-models.md).
 
-    ~/venv/whisper-nib-314/bin/python tools/pack_model.py pack MODEL [MODEL.packed] [--level N]
+    ~/venv/whisper-nib-314/bin/python tools/pack_model.py pack MODEL [MODEL.packed] [--level N|best]
     ~/venv/whisper-nib-314/bin/python tools/pack_model.py unpack MODEL.packed MODEL
     ~/venv/whisper-nib-314/bin/python tools/pack_model.py info MODEL.packed
 
@@ -35,6 +35,8 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 from whisperwriter import packed_model  # noqa: E402
 
 LEVEL = 3
+BEST = 'best'                   # --level best: each of these, and the smallest file is kept
+BEST_LEVELS = (3, 19)
 SMALL = 4096                    # bytes: a smaller tensor joins its plain neighbours
 BLOCK = 1024 * 1024
 PLAIN = 'plain'
@@ -270,6 +272,29 @@ def pack(source, target, level=LEVEL):
     return totals, layout
 
 
+def pack_best(source, target):
+    """`pack` with each of BEST_LEVELS; the smallest gets the name `target`. (totals, layout, level)"""
+    tried = {level: f'{target}.{level}' for level in BEST_LEVELS}
+    try:
+        results = {level: pack(source, path, level) for level, path in tried.items()}
+        best = min(tried, key=lambda level: (os.path.getsize(tried[level]), level))
+        os.replace(tried[best], target)
+    finally:
+        for path in tried.values():
+            if os.path.exists(path):
+                os.unlink(path)
+    return *results[best], best
+
+
+def _level(text):
+    if text == BEST:
+        return text
+    level = int(text)
+    if not 1 <= level <= 22:
+        raise ValueError(text)
+    return level
+
+
 def unpack(source, target):
     temporary = target + '.tmp'
     try:
@@ -313,7 +338,9 @@ def main(argv=None):
     p = commands.add_parser('pack', help='make MODEL.packed and check it')
     p.add_argument('source')
     p.add_argument('target', nargs='?', help='default: the source name with .packed')
-    p.add_argument('--level', type=int, default=LEVEL, help=f'of zstd, 1 to 22 (default {LEVEL})')
+    p.add_argument('--level', type=_level, default=LEVEL,
+                   help=f'of zstd, 1 to 22 (default {LEVEL}), or "{BEST}": '
+                        f'{" and ".join(map(str, BEST_LEVELS))}, and the smaller file is kept')
     p.add_argument('--force', action='store_true', help='replace an existing file')
     p = commands.add_parser('unpack', help='make the plain file again and check its SHA-256')
     p.add_argument('source')
@@ -324,12 +351,13 @@ def main(argv=None):
     args = ap.parse_args(argv)
     try:
         if args.command == 'pack':
-            if not 1 <= args.level <= 22:
-                ap.error('--level is 1 to 22')
             target = args.target or args.source + packed_model.SUFFIX
             _refuse_existing(target, args.force)
-            totals, layout = pack(args.source, target, args.level)
-            print(f'format: {layout}')
+            if args.level == BEST:
+                totals, layout, level = pack_best(args.source, target)
+            else:
+                (totals, layout), level = pack(args.source, target, args.level), args.level
+            print(f'format: {layout}, level {level}')
             for kind in sorted(totals):
                 print(_line(kind, *totals[kind]))
             print(_line('all', os.path.getsize(args.source), os.path.getsize(target)))

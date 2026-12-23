@@ -420,11 +420,12 @@ def no_model_notice():
 
 # --- the models release ---------------------------------------------------------------------
 
-class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size sums',
-                                         defaults=(None,))):
+class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size sums packed',
+                                         defaults=(None, None))):
     """One model of a models release: its constant entry, the GitHub asset, the size in bytes
-    and the SHA256SUMS.txt asset of ITS release (each round has its own; None where a caller
-    builds one by hand, then `Listing.sums` is used)."""
+    (of the model, also when a smaller packed copy travels) and the SHA256SUMS.txt asset of ITS
+    release (each round has its own; None where a caller builds one by hand, then `Listing.sums`
+    is used). `packed`: the asset of its packed copy (#274), or None."""
     __slots__ = ()
 
     @property
@@ -491,6 +492,7 @@ def list_models(release, specs=None):
     current name. A release without SHA256SUMS.txt offers nothing (a download that cannot be
     verified is not offered). Raises UpdateError for the wrong shape, no checksums or no model.
     """
+    from whisperwriter import packed_model
     from whisperwriter import updater
     from whisperwriter.i18n import translate
     assets = _release_assets(release)
@@ -502,7 +504,8 @@ def list_models(release, specs=None):
     for spec in (MODEL_ASSETS if specs is None else specs):
         name = next((n for n in asset_names(spec) if n in assets), None)
         if name is not None:
-            found.append(RemoteModel(spec, assets[name], int(assets[name].get('size') or 0), sums))
+            found.append(RemoteModel(spec, assets[name], int(assets[name].get('size') or 0), sums,
+                                     assets.get(name + packed_model.SUFFIX)))
     if not found:
         raise updater.UpdateError(translate('models', 'The models release lists no model'))
     return Listing(found, sums)
@@ -1052,7 +1055,8 @@ def remove_partial_files(folder, keep=None, digests=None, now=None):
 
 
 def download_model(client, listing, remote, dest_dir=None, progress=None, cancel=None,
-                   disk_usage=shutil.disk_usage, name=None, digests=None, retrying=None):
+                   disk_usage=shutil.disk_usage, name=None, digests=None, retrying=None,
+                   fell_back=None):
     """
     Download `remote` into the models directory and return its path.
 
@@ -1068,7 +1072,9 @@ def download_model(client, listing, remote, dest_dir=None, progress=None, cancel
     over the final name in one step; until then a model that was already there is untouched.
     #274 (resumable.py): a connection that breaks is taken up again, `retrying()` says so, and
     after an error or the end of the program the part stays for the next time. A cancel, and a
-    mismatch of the whole file, remove it.
+    mismatch of the whole file, remove it. Where the release has a packed copy, that one travels and
+    is unpacked while it comes; `progress` counts its bytes. If it is damaged, `fell_back()` says so
+    and the model itself is downloaded from zero.
     Raises updater.Cancelled or updater.UpdateError; neither carries the token.
     """
     dest_dir = dest_dir or models_dir()
@@ -1079,7 +1085,8 @@ def download_model(client, listing, remote, dest_dir=None, progress=None, cancel
     sums = remote.sums or listing.sums         # the release the model itself is in
     extra = {} if digests is None else {'verified': digests.record}
     return client.fetch_resumable(remote.asset, sums, final, DISK_SLACK, progress=progress,
-                                  cancel=cancel, disk_usage=disk_usage, retrying=retrying, **extra)
+                                  cancel=cancel, disk_usage=disk_usage, retrying=retrying,
+                                  packed=remote.packed, fell_back=fell_back, **extra)
 
 
 # --- the copy made before the app-only MSI replaces a full install ---------------------------

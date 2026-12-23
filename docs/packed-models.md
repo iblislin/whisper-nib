@@ -10,7 +10,7 @@
 - `src/whisperwriter/packed_model.py`：讀取（與寫出單一區塊）。只認得格式，不認得模型。
 - `tools/pack_model.py`：製作、解開、檢視。只有它認得 ggml 與 GGUF 的內容。
 
-**現況**：程式的下載功能還沒有使用這種檔案。
+**現況**：程式在 release 裡看到 `<檔名>.packed` 就會改用它（見「程式怎麼使用」）。目前已發佈的 release 都還沒有這種檔案，所以下載的仍然是原檔。
 
 ## 檔案的配置（第 1 版）
 
@@ -82,6 +82,17 @@
 
 區塊彼此獨立，所以每個區塊的結尾都可以當作重新開始的位置。要記住的是檔頭和兩個數字：壓縮檔讀到哪裡（`packed_offset`）、原檔寫到哪裡（`plain_offset`）。中斷時最多重新下載一個區塊。
 
+## 程式怎麼使用
+
+適用於 whisper.cpp 引擎的模型與即時預覽檔（`resumable.py` 的 `_Packed`）：
+
+- **什麼時候用**：原檔所在的 release 有同名加上 `.packed` 的檔案，而且這個 Python 有 zstd 與 numpy。沒有的話就下載原檔，不會多發請求。檔名、大小與 SHA-256 都以 release 裡的**原檔**為準，`SHA256SUMS.txt` 沒有原檔那一行就不下載。
+- **解開後直接寫進 `<檔名>.part`**，壓縮檔本身不會存到磁碟，所以需要的空間和下載原檔相同。進度條算的是實際傳輸的位元組，模型清單顯示的仍然是原檔的大小。
+- **斷線**：同一次執行中從斷掉的那個位元組繼續；重新開啟程式後從最後一個完整的區塊繼續。註記檔 `<檔名>.part.json` 是第 2 版，多了 `packed`（壓縮檔的 id、檔名、大小）與 `offset`（`packed_offset`）；檔頭不必記，因為它的三個值必須等於 release 的原檔。其餘規則和原檔的下載相同，見 [`models.md`](models.md) 的 "Going on after an interruption"。
+- **一個 `.part` 用什麼方式開始，就用同樣的方式完成。** 從原檔開始的，之後 release 多了壓縮檔也繼續下載原檔；從壓縮檔開始的，壓縮檔不見或換掉了就從頭開始。
+- **壓縮檔本身有問題時改下載原檔**，從頭開始，只換一次：任何 `PackedError`、解開後的 SHA-256 不符，或壓縮檔已經不在（HTTP 404）。記錄檔會有一行原因，那一列會顯示「壓縮檔無法使用，改為下載原檔…」。取消、磁碟滿、斷線與 5xx 都不算，處理方式和下載原檔時相同。
+- 0.3.6 與 0.4.0-rc.1 的程式碼實際跑過：release 多了 `.packed` 檔案，列出的模型完全相同。
+
 ## 為什麼這樣設計
 
 | 選擇 | 原因 |
@@ -97,7 +108,7 @@
 ## `tools/pack_model.py`
 
 ```
-python tools/pack_model.py pack MODEL [MODEL.packed] [--level N] [--force]
+python tools/pack_model.py pack MODEL [MODEL.packed] [--level N|best] [--force]
 python tools/pack_model.py unpack MODEL.packed MODEL [--force]
 python tools/pack_model.py info MODEL.packed
 ```
@@ -124,3 +135,5 @@ r7.1 的檔案，zstd 1.6.0，區塊 4 MiB：
 | 即時預覽（f16） | 47 MB | 83.59 % | 83.75 % | 83.69 % |
 
 壓縮一個模型的 CPU 時間：等級 3 約 12 秒，等級 9 為 33 到 46 秒，等級 19 為 4.5 到 11 分鐘。
+
+**發佈到 release 的檔案用 `--level best`**：等級 3 與 19 各壓一次，留下比較小的那一個。壓縮只做一次，下載卻有很多次，而且等級 19 不一定比較小（即時預覽檔就是等級 3 較小）。平常試用時，預設的等級 3 就夠了。`.packed` 和原檔放在同一個 release，並在 `SHA256SUMS.txt` 加上它的那一行；原檔的那一行要留著，程式比對的是它。
