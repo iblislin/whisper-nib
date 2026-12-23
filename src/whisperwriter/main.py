@@ -1012,8 +1012,9 @@ class WhisperWriterApp(QObject):
         # the QCoreApplication it makes while it waits for the lock (a restart's hand-over, #57),
         # so normally there is none here; an existing one is reused.
         self.app = QApplication.instance() or QApplication(sys.argv)
-        # #281: an installer that closes the program, or the end of the Windows session, comes here
-        # and not through exit_app(); the rest of the clean-up follows in run().
+        # #281: an installer that closes the program (WM_CLOSE to the tray's window), or the end of the
+        # Windows session (WM_ENDSESSION, answered only by a window of Qt's own that exists: the
+        # tray's ignores it), comes here and not through exit_app(). The rest follows in run().
         self.app.aboutToQuit.connect(lambda: _save_open_text(self))
         # The theme comes before any widget so that every widget is born with its font.
         apply_theme(self.app)

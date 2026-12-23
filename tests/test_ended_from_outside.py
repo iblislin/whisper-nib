@@ -4,11 +4,18 @@
 What is on the disk after something else ended the program (#281): an installer that closes it, or the
 end of the Windows session. Neither goes through 「結束」 (exit_app) and its cleanup().
 
-For both messages Qt's Windows plugin (6.12.1, qwindowscontext.cpp, EndSessionApplicationEvent) emits
-aboutToQuit through the meta object and calls quit(). The two calls are made here as it makes them, in
-a real event loop of the real program object, in a process of its own; the engine, the hotkeys and the
-desktop are stand-ins. At the end of a session Windows may stop the process as soon as the message is
-answered: the process kills itself there, the worst case.
+Qt's Windows plugin (6.12.1) has two ways, both made here as it makes them, in a real event loop of the
+real program object, in a process of its own; the engine, the hotkeys and the desktop are stand-ins:
+
+    tray       WM_CLOSE to the tray's window, what an installer's Restart Manager ends us with: a Quit
+               event, which closes the windows and then ends the loop
+    installer  WM_ENDSESSION to a window of Qt's own (qwindowscontext.cpp, EndSessionApplicationEvent):
+               aboutToQuit through the meta object, then quit()
+    session    the same, and the process is stopped as soon as the message is answered, which Windows
+               may do at the end of a session: the worst case
+
+The windows that Qt makes for itself, the tray's too, ignore WM_ENDSESSION: nothing here shows that the
+program hears of the end of a session while it has no other window.
 
 Held back at that moment: a sentence of a file that is being transcribed, one of a recording that runs,
 a draft that the store holds back, a draft that the page has not given to the store yet, and the sound
@@ -32,7 +39,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROGRAM = textwrap.dedent('''
     import os, signal, sys, threading, time
     from unittest import mock
-    from PySide6.QtCore import QMetaObject, Qt, QTimer
+    from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, Qt, QTimer
     from whisperwriter import main, transcription
     from whisperwriter.transcripts import store as transcript_store
     from whisperwriter.ui import transcript_source
@@ -82,6 +89,9 @@ PROGRAM = textwrap.dedent('''
         if way == 'exit':
             app.exit_app()
             return
+        if way == 'tray':
+            QCoreApplication.sendEvent(app.app, QEvent(QEvent.Type.Quit))
+            return
         assert QMetaObject.invokeMethod(app.app, 'aboutToQuit', Qt.DirectConnection)
         # the plugin marks it as emitted, so that quit(), which also closes the windows, does not
         # emit it again
@@ -110,7 +120,7 @@ class EndedFromOutside(unittest.TestCase):
         self.assertIn("the page holds ['1'] {0: 'draft'}", lines, done.stdout + done.stderr)
         self.assertIn(f'ends by {way}', lines, done.stderr)
         self.assertNotIn('Traceback', done.stderr)
-        self.assertEqual(sum(line.startswith('Ended from outside') for line in lines), way == 'installer')
+        self.assertEqual(sum(line.startswith('Ended from outside') for line in lines), way in ('tray', 'installer'))
         found = {}
         for where, _dirs, names in os.walk(os.path.join(folder.name, 'transcripts')):
             for name in names:
@@ -132,9 +142,11 @@ class EndedFromOutside(unittest.TestCase):
             self.assertEqual(found['running'].get('drafts', {}).get('1'), 'typed')
 
     def test_an_installer_closes_it(self):
-        status, cleaned, found, sound = self.end('installer')
-        self.check_text(found)
-        self.assertEqual((status, cleaned, sound), (0, CLEANED, 5))
+        for way in ('tray', 'installer'):
+            with self.subTest(way):
+                status, cleaned, found, sound = self.end(way)
+                self.check_text(found)
+                self.assertEqual((status, cleaned, sound), (0, CLEANED, 5))
 
     def test_the_session_ends_and_windows_stops_it_at_once(self):
         status, cleaned, found, sound = self.end('session')

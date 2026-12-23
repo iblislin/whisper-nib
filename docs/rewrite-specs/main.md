@@ -846,7 +846,8 @@ offered to the status page as the fact `last_api_timing`.
   SIGTERM, runs at once instead of when the loop next runs Python, 24 s later in tools/gnome-test),
   then `app.exec()`, and `sys.exit` with its code. When `_shutting_down` (default False) is not set
   by then, a line is printed and `cleanup()` runs in between, a failure logged (#281): the program was ended by `quit()`
-  alone, as Qt does when an installer closes it or the Windows session ends. There
+  alone, as Qt does when an installer closes it (`WM_CLOSE` to the tray's window) or, while a window of
+  Qt's own exists, when the Windows session ends (`WM_ENDSESSION`; the tray's window ignores it). There
   `_save_open_text(self)` has run in `aboutToQuit` already, because Windows may stop the process as soon as the
   message is answered; so that slot does nothing slow, asks nothing and runs no event loop.
 
