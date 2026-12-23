@@ -231,7 +231,8 @@ def _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelle
     total = len(samples) / SAMPLE_RATE
     events.phase.emit(PHASE_TRANSCRIBING)
     events.progress.emit(resume_after_s, total)
-    spans = segmenter.split_sentences(samples, start_at=int(resume_after_s * SAMPLE_RATE))
+    # round(): int() can give one sample less (32480 / 16000), and the last sentence comes twice
+    spans = segmenter.split_sentences(samples, start_at=round(resume_after_s * SAMPLE_RATE))
     sender = SentenceSender(enter=gate.transcript, engine=engine, unavailable=unavailable,
                             transcribe=transcribe, events=events, now=timing.now)
     context = ''
