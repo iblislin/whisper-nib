@@ -97,6 +97,15 @@ The underlying facts:
    `LabelledProgress.showEvent` called (6 of 6 runs crashed). So: no private name of fomantic-qt in an
    override, and no name in a mixin that the widget has already (`tests/test_toggle_ink.py`,
    `NoNameHidesAnother`). `Error calling Python override of` in a log is this fault before the crash.
+9. **Never make an animation a child of its widget: `live_animation(owner)`, and connect it through
+   `while_alive(owner, slot)`** (`ui/widgets/live_animation.py`). Python can run the collector at the
+   first instruction of a slot that Qt's animation timer called. If only a reference cycle holds the
+   window, the window and the animation die inside the animation's own tick, and Qt goes on with the
+   deleted object (SIGSEGV in `QAbstractAnimationPrivate::setState`, fomantic-qt 0.16.0, 2026-12-23).
+   The helper's parent is an object that Qt deletes later; its slot does nothing for a dead widget and
+   holds the window during the call. A `QTimer` may stay a child: Qt does not touch it after its
+   signal. To find an owner's animations: `animations_of(owner)`, not `findChildren`. Scan:
+   `tests/test_live_animation.py`.
 
 ## When a test shard dies with -11
 
