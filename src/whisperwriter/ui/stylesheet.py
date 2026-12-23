@@ -209,6 +209,7 @@ QTreeWidget[{ROLE}="list-editor"] QHeaderView::section {{
 }}
 QTreeWidget[{ROLE}="list-editor"]:disabled {{ color: {DISABLED_TEXT}; }}
 QLabel[{ROLE}="count"] {{ color: {BUTTON_TEXT}; }}
+QFrame[{ROLE}="divider"] {{ background: {BORDER}; border: none; }}
 QLabel:disabled {{ color: {DISABLED_TEXT}; }}
 
 /* --- form.css: .ui.form .field.error ------------------------------------------------- */

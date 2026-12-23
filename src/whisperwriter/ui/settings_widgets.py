@@ -137,19 +137,32 @@ def validate_replacement(row):
     return None
 
 
-def make_list_editor(kind):
-    """The shared list editor configured for one `list:` kind of the schema."""
+WRONG_TIP = QT_TRANSLATE_NOOP(
+    'settings_widgets', 'What the model writes when it gets the word wrong. It is replaced in every '
+                        'dictation, whatever stands around it, so add only a form you have really '
+                        'seen.')
+RIGHT_TIP = QT_TRANSLATE_NOOP('settings_widgets', 'What is written instead, exactly as you type it.')
+LOOSE_TIP = QT_TRANSLATE_NOOP(
+    'settings_widgets', 'Capitals do not matter, and a space may be missing or doubled. For Latin '
+                        'letters and digits only, not for Chinese.')
+
+
+def make_list_editor(kind, fill=False):
+    """The shared list editor configured for one `list:` kind of the schema. `fill`: ListEditor's."""
     if kind == 'replacements':
         return ListEditor(
             columns=[Column(translate('settings_widgets', 'Wrong'),
-                            placeholder=translate('settings_widgets', 'Wrong (e.g. Darker)')),
+                            placeholder=translate('settings_widgets', 'Wrong (e.g. Darker)'),
+                            tip=translate('settings_widgets', WRONG_TIP)),
                      Column(translate('settings_widgets', 'Right'),
-                            placeholder=translate('settings_widgets', 'Right (e.g. Docker)')),
-                     Column(translate('settings_widgets', 'Loose match'), kind=TOGGLE)],
+                            placeholder=translate('settings_widgets', 'Right (e.g. Docker)'),
+                            tip=translate('settings_widgets', RIGHT_TIP)),
+                     Column(translate('settings_widgets', 'Loose match'), kind=TOGGLE,
+                            tip=translate('settings_widgets', LOOSE_TIP))],
             parse=parse_replacements, serialise=serialise_replacements,
             validate_row=validate_replacement,
             count_text=lambda n: translate('settings_widgets', '%n rule(s)', '', n),
-            visible_rows=8)
+            visible_rows=8, fill=fill)
     # 'set' (opencc_keep) and 'ordered' (hotwords: duplicates allowed, the order is what
     # matters): single values, so the chip grid in 3 equal columns (rc.4).
     return ChipEditor(parse=parse_comma_list, serialise=serialise_comma_list,

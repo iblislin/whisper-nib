@@ -149,8 +149,8 @@ class Applying(Case):
         self.addCleanup(patch.stop)
         return w
 
-    def shown(self, w):
-        return tuple(w.settings['.'.join(keys)].peek() for keys in (HOTWORDS, REPLACEMENTS))
+    def in_force(self):
+        return tuple(ConfigManager.get_config_value(*keys) for keys in (HOTWORDS, REPLACEMENTS))
 
     def test_apply_on_another_page_keeps_an_outside_change(self):
         w = self.window()
@@ -160,7 +160,8 @@ class Applying(Case):
             toggle.setChecked(not toggle.isChecked())
             w.apply_settings()
             self.assertEqual(self.file_lists(), (hotwords, rules))
-            self.assertEqual(self.shown(w), (hotwords, rules))      # or the next Apply undoes it
+            self.assertEqual(self.in_force(), (hotwords, rules))
+            self.assertIn(f'{len(hotwords)} word', w.links['.'.join(HOTWORDS)].button.text())
             self.assertFalse(w.has_unsaved_changes())
 
     def test_a_list_another_save_took_is_not_put_back_by_the_form(self):
@@ -171,15 +172,7 @@ class Applying(Case):
         toggle.setChecked(not toggle.isChecked())
         w.apply_settings()
         self.assertEqual(self.file_lists(), (['Redis'], ['c => d']))
-        self.assertEqual(self.shown(w), (['Redis'], ['c => d']))
-
-    def test_a_list_edited_in_the_form_wins(self):
-        w = self.window()
-        w.settings['.'.join(HOTWORDS)].widget.add_row(('Nginx',))
-        self.outside(lists(['Redis'], ['c => d']))
-        w.apply_settings()
-        self.assertEqual(self.file_lists(), (['Kafka', 'Nginx'], ['c => d']))
-        self.assertEqual(self.shown(w), (['Kafka', 'Nginx'], ['c => d']))
+        self.assertEqual(self.in_force(), (['Redis'], ['c => d']))
 
 
 if __name__ == '__main__':

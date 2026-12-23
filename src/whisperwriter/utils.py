@@ -910,6 +910,12 @@ class ConfigManager:
         return instance.value_source(keys), instance._model_id, instance.active_profile
 
     @classmethod
+    def profile_setting(cls, keys):
+        """The name of the active profile when it sets the value at `keys`, else ''."""
+        instance = cls._require()
+        return instance.active_profile if tuple(keys) in instance._profile_undo else ''
+
+    @classmethod
     def set_scope(cls, keys, scope):
         """'model': the model in use gets an override holding the value in effect now (its
         family id: design answer 2); 'global': its overrides of the setting are removed."""

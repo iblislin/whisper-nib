@@ -98,6 +98,10 @@ class TokenBudget(QObject):
         super().__init__(parent or window)
         self.window = window
         self.items = [s for s in window.settings.values() if s.meta.get('token_budget')]
+        # texts of the same prompt that another page edits (`edited_in`, #224: the hotwords): no
+        # counter of their own here, but part of the sum
+        self.elsewhere = {path: config_models.field_meta(path.split('.')) for path in window.links
+                          if config_models.field_meta(path.split('.')).get('token_budget')}
         self.notes = {s.path: s.field.add_note() for s in self.items}
         for setting in self.items:
             self.notes[setting.path].setObjectName(f'{setting.prefix}_token_note')
@@ -140,15 +144,16 @@ class TokenBudget(QObject):
         else:
             model_path, model_name = shown(paths['model_path']), shown(paths['model'])
             model_dir = prompt_budget.ctranslate2_model_dir(model_path)
+        metas = {**{s.path: s.meta for s in self.items}, **self.elsewhere}
         return {
             # a list setting (the hotwords) is counted as the string the model is given
-            'texts': {s.path: (config_models.items_text(s.peek()) if s.meta.get('list')
-                               else s.peek()) for s in self.items},
-            'unsent': {s.path for s in self.items if s.meta.get('openai_unsupported')
+            'texts': {path: (config_models.items_text(shown(path)) if meta.get('list')
+                             else shown(path)) for path, meta in metas.items()},
+            'unsent': {path for path, meta in metas.items() if meta.get('openai_unsupported')
                        and not sends},
             # the end each counted text keeps, for the backend shown now (#73)
-            'kept': {s.path: prompt_budget.kept_end(s.meta['token_budget'], backend, use_api)
-                     for s in self.items},
+            'kept': {path: prompt_budget.kept_end(meta['token_budget'], backend, use_api)
+                     for path, meta in metas.items()},
             'model_dir': model_dir,
             'model_name': model_name,
         }

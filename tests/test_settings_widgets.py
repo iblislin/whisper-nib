@@ -144,9 +144,9 @@ class WidgetByRule(unittest.TestCase):
         kinds = {p: s.kind for p, s in w.settings.items()}
         self.assertEqual(kinds['model_options.common.language'], 'dropdown')
         self.assertEqual(kinds['model_options.common.initial_prompt'], 'textarea')
-        self.assertEqual(kinds['model_options.common.hotwords'], 'list')
+        self.assertEqual(list(w.links), ['model_options.common.hotwords',      # #224
+                                         'post_processing.replacements'])
         self.assertEqual(kinds['model_options.api.model'], 'editable_dropdown')
-        self.assertEqual(kinds['post_processing.replacements'], 'list')
         self.assertEqual(kinds['post_processing.opencc_keep'], 'list')
         self.assertEqual(kinds['recording_options.activation_key'], 'hotkey_list')
         self.assertEqual(kinds['correction_popup.hotkey'], 'hotkey')
@@ -184,8 +184,8 @@ class WidgetByRule(unittest.TestCase):
         w = window(self)
         order = [p for p in w.settings if p.startswith('model_options.')]
         self.assertEqual(order[0], 'model_options.use_api')
-        self.assertEqual(order[order.index('model_options.common.hotwords') + 1],
-                         'model_options.api.model')
+        self.assertEqual(order[order.index('model_options.common.initial_prompt') + 1],
+                         'model_options.api.model')     # the hotwords between them are a link (#224)
 
     def test_no_help_buttons_tooltips_on_label_and_input(self):
         w = window(self)
@@ -229,27 +229,36 @@ class WidgetByRule(unittest.TestCase):
 # -- list editors ------------------------------------------------------------------------------
 
 class ListEditors(unittest.TestCase):
-    def test_hotwords_round_trip_keeps_order_and_format(self):
-        items = ['Claude Code', 'glab', 'GitLab', 'Kafka']
-        w = window(self, **{'model_options.common.hotwords': items})
-        s = w.settings['model_options.common.hotwords']
-        self.assertEqual(s.widget.rows(), [('Claude Code',), ('glab',), ('GitLab',), ('Kafka',)])
+    """The hotwords and the replacements are edited on the 「詞庫」 page since #224
+    (tests/test_dictionary_page.py); the replacements' editor is this one."""
+
+    def rules(self, value=()):
+        editor = widgets.make_list_editor('replacements', fill=True)
+        self.addCleanup(editor.deleteLater)
+        editor.set_value(value)
+        return editor
+
+    def test_a_list_round_trip_keeps_order_and_format(self):
+        items = ['參數', '文件', '函數', '介面']
+        w = window(self, **{'post_processing.opencc_keep': items})
+        s = w.settings['post_processing.opencc_keep']
+        self.assertEqual(s.widget.rows(), [(item,) for item in items])
         self.assertEqual(s.value(), items)              # untouched: the same list
         s.widget.move_row(3, 0)
-        s.widget.add_row(('Docker',))
-        self.assertEqual(s.value(), ['Kafka', 'Claude Code', 'glab', 'GitLab', 'Docker'])
+        s.widget.add_row(('變數',))
+        self.assertEqual(s.value(), ['介面', '參數', '文件', '函數', '變數'])
         self.assertIn('5', s.widget.count_label.text())
 
     def test_a_legacy_comma_string_loads_into_the_editor_as_its_items(self):
-        w = window(self, **{'model_options.common.hotwords': 'Claude Code, glab,GitLab, Kafka'})
-        s = w.settings['model_options.common.hotwords']
-        self.assertEqual(s.widget.rows(), [('Claude Code',), ('glab',), ('GitLab',), ('Kafka',)])
-        s.widget.add_row(('Docker',))
-        self.assertEqual(s.value(), ['Claude Code', 'glab', 'GitLab', 'Kafka', 'Docker'])
+        w = window(self, **{'post_processing.opencc_keep': '參數, 文件,函數'})
+        s = w.settings['post_processing.opencc_keep']
+        self.assertEqual(s.widget.rows(), [('參數',), ('文件',), ('函數',)])
+        s.widget.add_row(('介面',))
+        self.assertEqual(s.value(), ['參數', '文件', '函數', '介面'])
 
     def test_an_emptied_list_is_the_empty_list_not_none(self):
-        w = window(self, **{'model_options.common.hotwords': ['a']})
-        s = w.settings['model_options.common.hotwords']
+        w = window(self, **{'post_processing.opencc_keep': ['文件']})
+        s = w.settings['post_processing.opencc_keep']
         s.widget.remove_row(0)
         self.assertEqual(s.value(), [])
 
@@ -262,18 +271,17 @@ class ListEditors(unittest.TestCase):
 
     def test_replacements_round_trip_through_the_dsl_parser(self):
         spec = ['Darker=>Docker', '收按=>提案', '~cloud code=>Claude Code', '~clode=>Claude']
-        w = window(self, **{'post_processing.replacements': spec})
-        s = w.settings['post_processing.replacements']
-        self.assertEqual(s.widget.rows(), [('Darker', 'Docker', False), ('收按', '提案', False),
-                                           ('cloud code', 'Claude Code', True), ('clode', 'Claude', True)])
-        self.assertEqual(s.value(), spec)
-        s.widget.move_row(0, 3)
-        out = s.value()
+        editor = self.rules(spec)
+        self.assertEqual(editor.rows(), [('Darker', 'Docker', False), ('收按', '提案', False),
+                                         ('cloud code', 'Claude Code', True), ('clode', 'Claude', True)])
+        self.assertEqual(editor.value(), spec)
+        editor.move_row(0, 3)
+        out = editor.value()
         self.assertEqual(out, ['收按=>提案', '~cloud code=>Claude Code', '~clode=>Claude',
                                'Darker=>Docker'])
         rules, problems = transcription.parse_replacement_rules(out)
         self.assertEqual(problems, [])
-        self.assertEqual(rules, s.widget.rows())        # the order the rules apply in
+        self.assertEqual(rules, editor.rows())          # the order the rules apply in
         self.assertEqual(transcription.apply_replacements('Darker 收按', out), 'Docker 提案')
 
     def test_replacements_rejects_what_the_dsl_rejects(self):
@@ -289,32 +297,30 @@ class ListEditors(unittest.TestCase):
         self.assertIn('空白', v(('  ', 'x', False)))
 
     def test_invalid_stored_items_are_shown_not_dropped(self):
-        w = window(self, **{'post_processing.replacements': 'Gira=>Jira, foo, ~收按=>提案'})
-        s = w.settings['post_processing.replacements']
-        self.assertEqual(s.widget.rows(), [('Gira', 'Jira', False), ('foo', None, False), ('收按', '提案', True)])
-        self.assertIn('第 2 項', s.validate())
+        editor = self.rules('Gira=>Jira, foo, ~收按=>提案')
+        self.assertEqual(editor.rows(), [('Gira', 'Jira', False), ('foo', None, False), ('收按', '提案', True)])
+        self.assertIn('第 2 項', editor.error())
 
     def test_adder_accepts_a_comma_in_a_replacement_rule(self):
-        w = window(self)
-        s = w.settings['post_processing.replacements']
-        editor = s.widget
+        editor = self.rules()
         editor.add_inputs[0][1].setText('a,b')
         editor.add_inputs[1][1].setText('c')
         editor.add_from_inputs()
         self.assertEqual(editor.rows(), [('a,b', 'c', False)])
-        self.assertEqual(s.value(), ['a,b=>c'])          # one item, one rule
-        self.assertIsNone(s.validate())
+        editor.flush()
+        self.assertEqual(editor.value(), ['a,b=>c'])          # one item, one rule
+        self.assertTrue(editor.is_valid())
 
     def test_a_replacements_list_with_a_comma_in_an_item_loads_as_one_row(self):
-        w = window(self, **{'post_processing.replacements': ['a,b=>c, d', '~x=>y']})
-        s = w.settings['post_processing.replacements']
-        self.assertEqual(s.widget.rows(), [('a,b', 'c, d', False), ('x', 'y', True)])
-        self.assertEqual(s.value(), ['a,b=>c, d', '~x=>y'])
+        editor = self.rules(['a,b=>c, d', '~x=>y'])
+        self.assertEqual(editor.rows(), [('a,b', 'c, d', False), ('x', 'y', True)])
+        self.assertEqual(editor.value(), ['a,b=>c, d', '~x=>y'])
 
-    def test_a_hotword_still_cannot_contain_a_comma(self):
-        # the iOS app and the exchange format split these two lists on commas
+    def test_a_kept_word_still_cannot_contain_a_comma(self):
+        # the iOS app and the exchange format split this list on commas (the hotwords too:
+        # tests/test_dictionary_page.py)
         w = window(self)
-        editor = w.settings['model_options.common.hotwords'].widget
+        editor = w.settings['post_processing.opencc_keep'].widget
         self.assertIsNotNone(editor.add_row(('a,b',)))
         self.assertEqual(editor.rows(), [])
 
@@ -597,15 +603,15 @@ class Validation(unittest.TestCase):
         w = window(self)
         save = w.findChild(Button, 'settings_ok_button')
         self.assertTrue(save.isEnabled())
-        editor = w.settings['post_processing.replacements'].widget
-        editor.set_rows([('收按', '提案', True)])
+        editor = w.settings['post_processing.opencc_keep'].widget
+        editor.set_rows([('a,b',)])
         flush(w)
         self.assertFalse(save.isEnabled())
-        self.assertIn('固定替換', save.toolTip())    # Replacements' title in zh_TW
-        field = w.settings['post_processing.replacements'].field
+        self.assertIn('OpenCC 保留詞', save.toolTip())    # its title in zh_TW
+        field = w.settings['post_processing.opencc_keep'].field
         self.assertTrue(field.error())
         self.assertEqual(field.form.prompt_text, field.error())     # the pointing prompt
-        editor.set_cell(0, 2, False)          # loose off: valid again
+        editor.set_rows([('ab',)])            # valid again
         flush(w)
         self.assertTrue(save.isEnabled())
         self.assertEqual(field.error(), '')

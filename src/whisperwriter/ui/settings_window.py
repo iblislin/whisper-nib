@@ -66,7 +66,7 @@ from whisperwriter.ui.rec_indicator import transcript_font  # noqa: E402
 from whisperwriter.ui.token_budget import TokenBudget  # noqa: E402
 from whisperwriter.ui.typing_preview import TypingPreview  # noqa: E402
 from whisperwriter.ui.window_base import Window  # noqa: E402
-from whisperwriter.utils import OUTSIDE_LISTS, ConfigManager  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 # No load_dotenv() any more (#48): a `.env` key is moved to the credential store at start-up
 # (credentials.migrate_dotenv), and os.environ must hold only what the user really set, or an old
@@ -1054,6 +1054,34 @@ class Setting:
         self.field.set_hint(option_help(self.path, self.meta, self.peek()))
 
 
+class PageLink:
+    """What the form shows of a list that a tab of another page edits (`ui(edited_in=...)`, #224): its
+    title and tooltip as before, and a button with the number of items that opens the tab."""
+    ICON = 'book-open-text'
+
+    def __init__(self, keys, meta, requested):
+        self.keys, self.path = keys, '.'.join(keys)
+        self.where = meta['edited_in']
+        self.button = Button('', icon=self.ICON)
+        self.button.setObjectName(f'{"_".join(keys)}_link')
+        self.button.setAutoDefault(False)
+        self.button.clicked.connect(lambda _checked=False: requested.emit(self.where))
+        title = setting_text(self.path, meta.get('title') or keys[-1])
+        self.field = Field(title, self.button, setting_tooltip(self.path, meta, []),
+                           min_control_height=theme.row_min_height(), stretch_control=False)
+        self.field.setObjectName(f'{"_".join(keys)}_field')
+        self.refresh()
+
+    def refresh(self):
+        count = len(config_models.list_items(ConfigManager.get_config_value(*self.keys)))
+        if self.where == 'words':       # literals: lupdate takes a plural from the call only
+            text = translate('settings_window', 'Edit in the Dictionary (%n word(s))', '', count)
+        else:
+            text = translate('settings_window', 'Edit in the Dictionary (%n rule(s))', '', count)
+        if text != self.button.text():
+            self.button.setText(text)
+
+
 # -- the window ----------------------------------------------------------------------------------
 
 class SettingsWindow(Window):
@@ -1062,6 +1090,7 @@ class SettingsWindow(Window):
     settings_closed = Signal()
     settings_applied = Signal(str, list)     # (strongest apply level, the changed paths)
     restart_requested = Signal()
+    page_requested = Signal(str)             # the `edited_in` of a list whose button was pressed
 
     def __init__(self, environment=None):
         super().__init__(translate('settings_window', 'Settings'), *PREFERRED_SIZE)
@@ -1070,6 +1099,7 @@ class SettingsWindow(Window):
         self.capture_source = None
         self.hotkey_controller = None
         self.settings = {}
+        self.links = {}             # path -> PageLink of a list another page edits (#224)
         self.sections = []
         self.rows = []              # the FieldRows (`ui(row=...)`)
         self.mode_blocks = {}       # mode switch path -> its field + segment (#59)
@@ -1147,6 +1177,13 @@ class SettingsWindow(Window):
                 self.sections.append((header, []))
                 current = section
                 row = None
+            if meta.get('edited_in'):       # #224: only a way to the page that edits it
+                link = PageLink(keys, meta, self.page_requested)
+                self.links[link.path] = link
+                self.category_fields[tab].append(link.field)
+                target.append(link.field)
+                row = None
+                continue
             setting = Setting(self, category, sub_category, key, meta)
             self.settings[setting.path] = setting
             self.category_fields[tab].append(setting.field)
@@ -1471,7 +1508,13 @@ class SettingsWindow(Window):
         self.saved_values = self.widget_values()
         self.scoped_baseline = {s.keys: s.value() for s in self.settings.values()
                                 if s.scope_toggle is not None}
+        self.refresh_links()
         self.refresh_validation()
+
+    def refresh_links(self):
+        """The lists another page edits (#224) may have become longer or shorter."""
+        for link in self.links.values():
+            link.refresh()
 
     def _mark_setting_clean(self, setting):
         """Take one setting's widget as applied (its saved form and its baseline)."""
@@ -1573,11 +1616,8 @@ class SettingsWindow(Window):
             return ''
         # the baseline: what the model-scoped settings showed, so a value the user did not touch
         # is never copied into a layer (utils.set_config_values)
-        # #224: nor is a list the user did not touch here, which the file may have newer
-        ConfigManager.set_config_values(
-            [(s.keys, s.value()) for s in self.settings.values()
-             if s.path in changed or s.keys not in OUTSIDE_LISTS],
-            baseline=getattr(self, 'scoped_baseline', None))
+        ConfigManager.set_config_values([(s.keys, s.value()) for s in self.settings.values()],
+                                        baseline=getattr(self, 'scoped_baseline', None))
         # The API key lives in the credential store, never in the configuration file (#48). An
         # empty field means "unchanged": the stored key is not shown, so it cannot be emptied
         # here. It is stored (and read back) BEFORE the configuration is saved without it.
@@ -1594,10 +1634,6 @@ class SettingsWindow(Window):
             app_sign_in.forget(base_url)
         ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
         ConfigManager.save_config()
-        for keys in OUTSIDE_LISTS:      # the save may have taken a list from the file (#224)
-            setting = self.settings.get('.'.join(keys))
-            if setting is not None and setting.path not in changed:
-                setting.set_value(ConfigManager.get_config_value(*keys))
         self.clear_secret_fields()
         self.show_model_scoped_values()
         self.mark_clean()

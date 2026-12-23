@@ -545,7 +545,9 @@ class SettingKinds(Case):
                 if meta.get('in_window') is not False and not meta.get('hidden'):   # #59
                     in_schema.add('.'.join(p for p in (category, sub, key) if p))
         self.assertGreater(len(in_schema), 40)             # control: the schema was walked
-        self.assertEqual(set(w.settings), in_schema)
+        # a list the 「詞庫」 page edits has a button instead (#224)
+        self.assertEqual({*w.settings, *w.links}, in_schema)
+        self.assertEqual(len(w.links), 2)
         self.assertNotIn('recording_options.sample_rate', w.settings)
 
     def test_number_ranges_come_from_the_metadata_with_defaults(self):
@@ -1230,7 +1232,8 @@ class Structure(Case):
         for category in self.cm.schema:
             want = ['.'.join(p for p in (c, sub, key) if p)
                     for c, sub, key, meta in sw.tab_settings(self.cm.schema, category)
-                    if meta.get('in_window') is not False and not meta.get('hidden')]
+                    if meta.get('in_window') is not False and not meta.get('hidden')
+                    and not meta.get('edited_in')]
             got = [p for p, s in w.settings.items() if s.meta.get('tab', s.category) == category]
             self.assertEqual(sorted(got), sorted(want), category)
             own = [p for p in want if p.split('.')[0] == category]
@@ -2227,10 +2230,10 @@ class Reset(Case):
         self.assertTrue(w.ok_button.isEnabled())
 
     def test_reset_shows_a_stored_none_as_the_default_and_keeps_lists_in_order(self):
-        w = self.make(overrides={'model_options.common.hotwords': ['b', 'a', 'c']})
-        w.settings['model_options.common.hotwords'].widget.set_text('x')
+        w = self.make(overrides={'post_processing.opencc_keep': ['b', 'a', 'c']})
+        w.settings['post_processing.opencc_keep'].widget.set_text('x')
         w.reset_settings()
-        self.assertEqual(w.settings['model_options.common.hotwords'].value(), ['b', 'a', 'c'])
+        self.assertEqual(w.settings['post_processing.opencc_keep'].value(), ['b', 'a', 'c'])
 
     def test_reset_empties_the_api_key_field_it_never_refills_it_with_a_key(self):
         w = self.make()
