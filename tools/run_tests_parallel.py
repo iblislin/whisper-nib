@@ -374,6 +374,25 @@ class WatchedResult(unittest.TextTestResult):
         super().stopTest(test)
 
 
+def cpu_times(path='/proc/self/schedstat'):
+    """(seconds this process computed, seconds its main thread was ready and got no CPU), None for
+    what the system does not tell. They say why a module took minutes instead of seconds: the
+    machine was busy (it waited), our own code (it computed), or neither: it slept."""
+    try:
+        with open(path, encoding='ascii') as f:
+            waited = int(f.read().split()[1]) / 1e9
+    except (OSError, ValueError, IndexError):
+        waited = None
+    return time.process_time(), waited
+
+
+def times_text(before, after):
+    computed = f'cpu {after[0] - before[0]:.1f}'
+    if before[1] is None or after[1] is None:
+        return computed
+    return f'{computed} waited {after[1] - before[1]:.1f}'
+
+
 def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     """Run `modules` one after another in this process and write the JSON result."""
     sys.path.insert(0, tests_dir)          # what discover does with its top-level dir
@@ -386,7 +405,7 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     runner = unittest.TextTestRunner(stream=sys.stderr, verbosity=2, resultclass=WatchedResult)
     report = {'modules': {}}
     for index, name in enumerate(modules, 1):
-        started = time.monotonic()
+        started, times = time.monotonic(), cpu_times()
         flush_deferred_deletes()
         collect_garbage_widgets()
         reset_application_look()
@@ -416,8 +435,8 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
                    + len(entry['unexpected_successes']))
             status, run = ('FAIL' if bad else 'ok'), result.testsRun
         report['modules'][name] = entry
-        print(f'{PROGRESS_PREFIX}{index}/{len(modules)} {name} {run} {status} {seconds:.1f}',
-              file=progress, flush=True)
+        print(f'{PROGRESS_PREFIX}{index}/{len(modules)} {name} {run} {status} {seconds:.1f} '
+              f'({times_text(times, cpu_times())})', file=progress, flush=True)
         # Written after every module, so a crash later in the shard keeps what finished.
         with open(result_path + '.tmp', 'w', encoding='utf-8') as handle:
             json.dump(report, handle)

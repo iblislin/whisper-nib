@@ -515,6 +515,46 @@ class ADeadShardTest(unittest.TestCase):
         self.assertIn('SHARD 4 DIED, after its last test.', rtp.format_summary(s, 1.0))
 
 
+class WhyAModuleWasSlowTest(unittest.TestCase):
+    """Each module's line has the time it computed and the time it waited for a CPU (#135)."""
+
+    def test_the_text(self):
+        self.assertEqual(rtp.times_text((1.0, 2.0), (3.25, 12.0)), 'cpu 2.2 waited 10.0')
+        self.assertEqual(rtp.times_text((1.0, None), (3.0, None)), 'cpu 2.0', 'a system without it')
+
+    def test_what_the_system_says(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'schedstat')
+            write(path, '5000000000 2500000000 77\n')
+            self.assertEqual(rtp.cpu_times(path)[1], 2.5)
+            write(path, '')
+            self.assertIsNone(rtp.cpu_times(path)[1])
+            self.assertIsNone(rtp.cpu_times(os.path.join(d, 'none'))[1])
+
+    @unittest.skipUnless(os.path.exists('/proc/self/schedstat'), 'Linux')
+    def test_a_process_that_shares_its_core_waits(self):
+        """The control: two busy processes on one core, each waits about as long as it computes."""
+        code = textwrap.dedent(f'''
+            import os, sys, time
+            sys.path.insert(0, {os.path.join(REPO, 'tools')!r})
+            import run_tests_parallel as rtp
+            os.sched_setaffinity(0, {{min(os.sched_getaffinity(0))}})
+            if os.fork() == 0:
+                end = time.monotonic() + 30
+                while os.getppid() != 1 and time.monotonic() < end:
+                    pass
+                os._exit(0)
+            before = rtp.cpu_times()
+            while rtp.cpu_times()[0] - before[0] < 0.3:
+                pass
+            print(rtp.cpu_times()[1] - before[1])
+            os.kill(0, 9)
+            ''')
+        done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
+                              start_new_session=True, timeout=60, env=dict(os.environ, PYTHONUNBUFFERED='1'))
+        self.assertGreater(float(done.stdout), 0.1, done.stderr)
+
+
 class FreedMemoryTest(unittest.TestCase):
     """#268: glibc overwrites what a shard frees, so that a use of freed memory crashes near its
     cause instead of rarely."""
