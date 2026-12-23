@@ -39,6 +39,7 @@ import time
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from whisperwriter import error_log
 from whisperwriter.transcripts import failure
 from whisperwriter.transcripts import job as job_module
 from whisperwriter.transcripts import priority
@@ -324,7 +325,7 @@ class TranscriptQueue(QObject):
                 priority.lower_current_thread()     # from inside the thread: it is per-thread
             runner(source_path, **kwargs)
         except BaseException as e:      # run_job reports its own failures; this is a bug net
-            events.finished.emit(store.FAILED, f'{type(e).__name__}: {e}')
+            events.finished.emit(store.FAILED, failure.error_of(e))
 
     # -- a recording whose text began while it ran --------------------------------------------
 
@@ -450,7 +451,10 @@ class TranscriptQueue(QObject):
         else:
             if final == store.DONE and running.entry.recording:
                 self._drop_pending(tid)
-            self._store.set_status(tid, final, error)
+            # the store gets the text alone: the traceback is for the list
+            self._store.set_status(tid, final, None if error is None else str(error))
+            if final == store.FAILED:
+                error_log.report_transcript(error)     # 診斷's list (#271); main.py notifies
         # This job has nothing more to say: a late emit must not reach the next one. Not
         # deleteLater(): the thread may still be inside the emit that brought us here (#134).
         running.events.blockSignals(True)

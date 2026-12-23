@@ -286,10 +286,10 @@ class TheSetting(unittest.TestCase):
         self.assertEqual((meta['apply'], meta['portability']), ('live', 'portable'))
         self.assertIs(config_models.Config().misc.playful_status_text, True)
 
-    def test_it_sits_after_the_position_in_the_feedback_section(self):
+    def test_it_sits_under_the_style_in_the_feedback_section(self):
         meta = self.meta()
         self.assertEqual((meta['tab'], meta['section']), ('recording_options', 'Feedback'))
-        self.assertEqual(meta['display_after'], 'misc.status_position')
+        self.assertEqual(meta['display_after'], 'misc.status_style')
 
     def test_it_applies_only_while_the_status_window_is_on(self):
         conditions = config_models.conditions_of(('misc', 'playful_status_text'))

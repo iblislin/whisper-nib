@@ -149,9 +149,10 @@ class Controller(TwoFiles):
             if self.ctl.download_key == 'f16':
                 return found._replace(free=0)
             return found
-        with mock.patch('whisperwriter.models.shutil.disk_usage', usage), \
-                mock.patch.object(models.download_model, '__defaults__',
-                                  (None, None, None, usage, None, None)):
+        defaults = [usage if value is real else value
+                    for value in models.download_model.__defaults__]
+        self.assertIn(usage, defaults)
+        with mock.patch.object(models.download_model, '__defaults__', tuple(defaults)):
             self.start_two()
             self.assertNotIn('f16', asked)          # not looked at when it was queued
             self.let_it_finish()

@@ -94,9 +94,13 @@ MODEL_NOT_DELETED = 'model-not-deleted'     # a downloaded model's file stayed (
 CODES = (MODEL_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
          NO_PASTE_KEY, PASTE_NOT_SET_UP, PASTE_NOT_READ, CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
+# A transcript that failed (#271, `report_transcript`). Not in CODES: it has no sentences in the
+# tables below, its words are those of ui.failure_words for the text that the entry keeps.
+TRANSCRIPT = 'transcript'
 # Codes that are only listed on the diagnostics page: the user was already told at the time
-# (the correction paste's own notice), so no second toast and no error label.
-QUIET_CODES = (REPLACE_REFUSED,)
+# (the correction paste's own notice, the notification of a finished transcript), so no second
+# toast and no error label.
+QUIET_CODES = (REPLACE_REFUSED, TRANSCRIPT)
 # Codes of a dictation that went well apart from this: the toast is a warning, and the label does not
 # say that the paste failed.
 WARNING_CODES = (CLIPBOARD_NOT_KEPT,)
@@ -369,10 +373,16 @@ def entry_title(entry):
 
 
 def entry_summary(entry):
+    if entry['code'] == TRANSCRIPT:
+        from whisperwriter.ui.failure_words import failure_text    # it imports this module
+        return failure_text(entry.get('message'))
     return code_summary(entry['code'], entry.get('device'))
 
 
 def entry_advice(entry):
+    """'' when the summary says all there is to say."""
+    if entry['code'] == TRANSCRIPT:
+        return ''       # its sentence has the advice, where there is one
     return code_advice(entry['code'], entry.get('device'))
 
 
@@ -577,6 +587,19 @@ class ErrorLog:
             entry = {'time': self._wall(), 'category': TRANSCRIBE, 'code': 'transcribe',
                      'stage': stage, 'error_type': type(exc).__name__, 'message': '', 'traceback': '',
                      'fallback': fallback}
+        return self._keep(entry)
+
+    def report_transcript(self, error):
+        """Record a transcript that failed, from the text that the store keeps of it
+        (transcripts.failure); returns the entry. A `failure.Stored` brings its traceback. It is
+        only listed: the notification of the finished job says it. Never raises."""
+        return self._keep({
+            'time': self._wall(), 'category': TRANSCRIBE, 'code': TRANSCRIPT, 'stage': TRANSCRIPT,
+            'error_type': '', 'message': _cut(error or '', MESSAGE_LIMIT),
+            'traceback': _cut(getattr(error, 'trace', ''), TRACEBACK_LIMIT, keep_end=True),
+            'fallback': None})
+
+    def _keep(self, entry):
         with self._lock:
             self._load()
             self._entries.append(entry)
@@ -608,6 +631,11 @@ def default():
 def report(exc, stage=None, fallback=None):
     """`default().report(...)`: the call the recorders, the typing worker and main.py make."""
     return default().report(exc, stage, fallback)
+
+
+def report_transcript(error):
+    """`default().report_transcript(...)`: the call of the transcript queue and of a recording."""
+    return default().report_transcript(error)
 
 
 def add_listener(listener):
