@@ -17,11 +17,11 @@ Nothing here touches Qt; the correction panel calls `CandidateEngine.suggest` on
 - What the user replaced the same text with before (learned_corrections.py). Such a replacement
   need not sound alike or be Han: it is how a Latin name written in Han characters gets fixed.
 
-**What one list replaces.** All candidates of a list replace ONE span, the one the box then shows as
-selected, so typing over the selection and picking from the list change the same text
-(`CandidateEngine.suggest`). A double click selects the word, as in a browser: the sentence is cut
-into dictionary words (`dictionary_word`; Qt's own takes the whole run of Han characters), and that
-word becomes longer when an error has cut it in two (`CandidateEngine.word_at`).
+**What one list replaces.** All candidates of a list replace ONE span, which holds what the box shows
+as selected (`CandidateEngine.suggest`). A double click selects the word, as in a browser: the
+sentence is cut into dictionary words (`dictionary_word`; Qt's own takes the whole run of Han
+characters). The list replaces more than that word when an error has cut a word in two
+(`CandidateEngine.word_at`).
 
 **The order.** score = what the ranker gives the sentence with the candidate in it, over the
 sentence as it is + the prior (`PRIOR*`) + the user's own word use and corrections
@@ -277,20 +277,26 @@ def unit_at(text, position):
     return None
 
 
+# A number or 這 / 那 / 每 with its measure word is one word, as for ICU (兩個, 這次, 每天)
+MEASURED = re.compile('[一二兩三四五六七八九十百千萬幾這那每][個位名次種條張件台臺輛本隻頭份場段年天日月週歲點'
+                      '分秒元塊頁行篇句首則項組批層家間座棟把支枝顆粒片杯碗瓶盒箱包袋套雙對副部章節'
+                      '回遍趟倍人字步邊區筆樣]')
+
+
 def segment(lexicon, text):
     """The lengths of the words `text` (Han characters only) is cut into, in order: the fewest
-    dictionary words; then the most even ones; then the ones with the most dictionary lines. A
-    character is always a word.
+    dictionary words (or MEASURED); then the most even ones; then the ones with the most dictionary
+    lines. A character is always a word.
 
     No language model takes part, so a click selects the same word whichever one is installed. On
     3,000 Wikipedia sentences the word was the one of ICU, which browsers use, for 83.3 % of the
-    characters, and for 83.9 % with the character n-gram as the cost."""
+    characters, and for 83.9 % with the character n-gram as the cost (both without MEASURED)."""
     best = [((0, 0, 0.0), 0)]       # of text[:end]: (words, squared lengths, -log lines), last length
     for end in range(1, len(text) + 1):
         ways = []
         for length in range(1, min(Lexicon.MAX_LENGTH, end) + 1):
             word = text[end - length:end]
-            if length == 1 or word in lexicon.readings:
+            if length == 1 or word in lexicon.readings or MEASURED.fullmatch(word):
                 words, squares, rare = best[end - length][0]
                 ways.append(((words + 1, squares + length * length,
                               rare - math.log(lexicon.senses.get(word) or 1)), length))

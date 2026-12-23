@@ -177,6 +177,12 @@ class Words(unittest.TestCase):
             lexicon = hc.Lexicon(hc.parse_cedict(lines + [more]))
             self.assertEqual(hc.segment(lexicon, '甲乙丙'), expected)
 
+    def test_a_number_or_a_pronoun_joins_its_measure_word(self):
+        for text in ('兩個', '這次', '每天', '一位'):
+            self.assertEqual(self.word('我' + text + '好', 1), text)
+        for text in ('他的', '也是', '這好', '個兩'):
+            self.assertEqual(self.word(text, 0), text[0])
+
     def test_a_character_alone_only_when_no_word_holds_it(self):
         self.assertEqual(self.word('我研究', 0), '我')
         self.assertEqual(self.word('我研究', 1), '研究')
