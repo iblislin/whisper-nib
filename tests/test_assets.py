@@ -285,6 +285,83 @@ class Engraving(unittest.TestCase):
             self.assertEqual(count_near(image, HIGHLIGHT), 0, px)
 
 
+class SoftEngraving(unittest.TestCase):
+    """The READMEs' large picture (#273): the wall and the rim fade out, and the light can turn."""
+
+    PX = 256
+
+    @classmethod
+    def setUpClass(cls):
+        cls.image = make_logo.soft_image(cls.PX).convertToFormat(QImage.Format_ARGB32)
+
+    def lit_share(self, image, x, y):
+        """0 in the shadowed wall, 1 on the floor, by the red channel."""
+        return (image.pixelColor(x, y).red() - SHADOW[0]) / (FLOOR[0] - SHADOW[0])
+
+    def test_the_wall_is_dark_for_half_the_depth_and_then_fades_in_a_straight_line(self):
+        # down through the horizontal stroke of the yoke at its lowest point, 8 px thick here, d = 4:
+        # full strength to 2 px, the floor from 6 px on, a quarter more light per pixel between them.
+        # The stroke's edge lies inside a pixel, so where the fade starts is known to one pixel.
+        x = self.PX // 2
+        hard = make_logo.entry_image(self.PX).convertToFormat(QImage.Format_ARGB32)
+        top = next(y for y in range(140, 200) if near(hard.pixelColor(x, y), SHADOW))
+        shares = [self.lit_share(self.image, x, top + i) for i in range(7)]
+        self.assertLess(shares[0], 0.02, shares)
+        self.assertLess(shares[1], 0.25, shares)
+        for i in (2, 3):
+            self.assertAlmostEqual(shares[i + 1] - shares[i], 0.25, delta=0.03, msg=shares)
+        self.assertGreater(shares[6], 0.98, shares)
+
+    def test_full_strength_is_reached_so_the_mean_lost_nothing_to_rounding(self):
+        # 48 layers at an opacity rounded to 1/256 would leave the rim and the floor at 5/6
+        for name, rgb in (('floor', FLOOR), ('shadow', SHADOW), ('highlight', HIGHLIGHT)):
+            self.assertGreater(count_near(self.image, rgb), 100, name)
+
+    def test_the_light_from_the_left_is_the_mirror_of_the_light_from_the_right(self):
+        left = make_logo.soft_image(96, 45).convertToFormat(QImage.Format_ARGB32)
+        right = make_logo.soft_image(96, -45).convertToFormat(QImage.Format_ARGB32)
+        self.assertLess(mean_abs_diff(left.flipped(Qt.Horizontal), right), 0.3)
+        self.assertGreater(mean_abs_diff(left, right), 1.0, 'control: the two sides differ')
+        # lit from the left, the left wall of a stem is in the shadow: its right one is lit
+        y = 96 * 80 // 256
+        dark = [x for x in range(96) if left.pixelColor(x, y).red() < (SHADOW[0] + FLOOR[0]) // 2]
+        lit = [x for x in range(96) if near(left.pixelColor(x, y), FLOOR, 12)]
+        self.assertTrue(dark and lit, (dark, lit))
+        self.assertLess(min(dark), min(lit))
+
+    def test_a_light_from_the_side_leaves_the_top_of_a_stroke_unshadowed(self):
+        # the shift turns with the light: it does not only gain a sideways part
+        def darkest(light):
+            image = make_logo.soft_image(96, light)
+            return min(image.pixelColor(48, y).red() for y in range(0, 40))
+        self.assertLess(darkest(0), 40, 'control: lit from above, the capsule has a dark upper wall')
+        self.assertGreater(darkest(90), FLOOR[0] - 12)
+
+    def test_the_file_of_the_readmes_is_that_picture_and_large_enough_for_a_dense_screen(self):
+        path = os.path.join(LOGO, 'whispernib-logo-large.png')
+        picture = load(path)
+        self.assertGreaterEqual(picture.width(), 512)
+        # compared at a smaller size: the comparison is per pixel in Python
+        small = picture.scaled(128, 128, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        drawn = make_logo.soft_image(picture.width()).scaled(
+            128, 128, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        self.assertLess(mean_abs_diff(small, drawn.convertToFormat(QImage.Format_ARGB32)), 0.5)
+        for name in ('README.md', 'README.en.md'):
+            with open(os.path.join(REPO, name), encoding='utf-8') as f:
+                self.assertIn('<img src="assets/logo/whispernib-logo-large.png"', f.read(), name)
+
+    def test_the_large_picture_is_not_packaged_with_the_app(self):
+        # the Windows spec (the Linux one runs it too) takes every PNG of assets/ and names the files
+        # of assets/logo/ one by one
+        with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
+            spec = f.read()
+        self.assertIn("os.path.join(ASSETS, '*.png')", spec)
+        self.assertIn("os.path.join(ASSETS, 'logo', 'logo.svg')", spec)
+        self.assertNotIn('logo-large', spec)
+        self.assertNotIn("'logo', '*", spec)
+        self.assertFalse(os.path.exists(os.path.join(ASSETS, 'whispernib-logo-large.png')))
+
+
 class LogoSources(unittest.TestCase):
     def read(self, name):
         with open(os.path.join(LOGO, name), encoding='utf-8') as f:
