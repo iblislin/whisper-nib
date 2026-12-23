@@ -294,13 +294,28 @@ class DeviceLog:
         return None, 'other'
 
 
+def extra_flag_value(extra_args, flags):
+    """The value of the last of `flags` in extra_args, or None. Takes the string the settings
+    store as well as parse_options' list; a string that cannot be split counts as none
+    (parse_options refuses it: no server runs with it)."""
+    if isinstance(extra_args, str):
+        try:
+            extra_args = shlex.split(extra_args)
+        except ValueError:
+            return None
+    args = list(extra_args or [])
+    for flag, value in reversed(list(zip(args, args[1:]))):
+        if flag in flags:
+            return value
+    return None
+
+
+DEVICE_FLAGS = ('-dev', '--device')
+
+
 def gpu_device_index(opts, environ=None):
     """whisper-server's gpu_device: -dev/--device in extra_args, else WHISPER_ARG_DEVICE, else 0."""
-    args = list(opts.get('extra_args') or [])
-    value = None
-    for i, a in enumerate(args):
-        if a in ('-dev', '--device') and i + 1 < len(args):
-            value = args[i + 1]
+    value = extra_flag_value(opts.get('extra_args'), DEVICE_FLAGS)
     if value is None:
         value = (os.environ if environ is None else environ).get('WHISPER_ARG_DEVICE')
     try:
@@ -313,15 +328,9 @@ def threads_in_use(section):
     """(number, origin) of the -t the server runs with, from the settings section as stored:
     origin is 'extra_args' (its -t / --threads comes later on the command line and wins),
     'setting' or 'automatic'."""
-    extra = section.get('extra_args') or []
-    if isinstance(extra, str):
-        try:
-            extra = shlex.split(extra)
-        except ValueError:          # parse_options refuses it: no server runs with it
-            extra = []
-    for flag, value in reversed(list(zip(extra, extra[1:]))):
-        if flag in ('-t', '--threads'):
-            return value, 'extra_args'
+    value = extra_flag_value(section.get('extra_args'), ('-t', '--threads'))
+    if value is not None:
+        return value, 'extra_args'
     if section.get('threads') is not None:
         return section['threads'], 'setting'
     return cpu_threads.automatic(), 'automatic'
