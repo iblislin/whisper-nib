@@ -18,8 +18,9 @@ Since 0.3.4 (#144) an update opens no window: `UpdateController.state` says wher
     verifying    the last byte is in: its checksum, and what else is done before the installation
     waiting      ready to install, but the user is in the middle of something: `blockers` names
                  it, and the installation begins by itself once it is empty; cancel() gives it up
-    installing   the program ends now
-    failed       `failure` is the reason; confirm() (「重試」) tries again
+    installing   the program ends now: a worker lets go of the files and starts the installer
+                 (#250); `step` says which of the two it is at, and `programs` who else holds a file
+    failed      `failure` is the reason; confirm() (「重試」) tries again
     cancelled    by the user; start_update() asks again
 
 The page may not exist, or be hidden, in any of them: it reads the state when it is shown. The
@@ -41,13 +42,14 @@ import os
 import sys
 import threading
 
-from PySide6.QtCore import QCoreApplication, QObject, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QTimer, Signal
 from PySide6.QtGui import QAction
 
 from whisperwriter import icons
 from whisperwriter import install_files
 from whisperwriter import model_delete
 from whisperwriter import models
+from whisperwriter import update_toast
 from whisperwriter import updater
 from whisperwriter.download_queue import DownloadQueue
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -223,6 +225,60 @@ class RestartWarning(Modal):
         return self._main_button()
 
 
+class Handover:
+    """
+    What the installation's worker calls when the program must let go of its files (#250). The
+    part of the release that touches Qt belongs to the GUI thread: the worker asks for it and waits
+    here. The answer is what is left to do off the GUI thread (waiting for whisper-server to
+    end), which the worker then runs; or an error, which it raises. Plain Python (no QObject): a
+    worker holds it (.claude/rules/pyside-pitfalls.md rule 3).
+    """
+
+    def __init__(self, relay):
+        self._relay = relay
+        self._answered = threading.Event()
+        self._rest = self._error = None
+        self.released = False           # the program is half shut down: it cannot go on
+
+    def __call__(self):
+        self._relay.send('_releaseAsked', self)
+        self._answered.wait()
+        if self._error is not None:
+            raise self._error
+        if self._rest is not None:
+            self._rest()
+
+    def answered(self):
+        return self._answered.is_set()
+
+    def answer(self, rest=None, error=None):
+        """GUI thread; the first answer stands."""
+        if not self.answered():
+            self._rest, self._error = rest, error
+            self._answered.set()
+
+
+class NoInput(QObject):
+    """
+    Swallows the user's clicks and keys in the program's own windows while the installation's
+    worker is ending it (#250): the windows still show the progress, but what they would start needs
+    the engine and the listeners that are gone. An application event filter, there for seconds.
+    """
+    EVENTS = frozenset({
+        QEvent.MouseButtonPress, QEvent.MouseButtonRelease, QEvent.MouseButtonDblClick,
+        QEvent.Wheel, QEvent.KeyPress, QEvent.KeyRelease, QEvent.Shortcut, QEvent.ShortcutOverride,
+        QEvent.ContextMenu, QEvent.DragEnter, QEvent.Drop, QEvent.TouchBegin})
+
+    def eventFilter(self, _obj, event):
+        return event.type() in self.EVENTS
+
+    def begin(self):
+        QCoreApplication.instance().installEventFilter(self)
+
+    def end(self):
+        QCoreApplication.instance().removeEventFilter(self)
+
+
 class UpdateController(QObject):
     """
     Owns the updater for one app run: the state of the update (the module docstring), which the
@@ -238,6 +294,10 @@ class UpdateController(QObject):
     downloadFinished = Signal(object, object)       # path, error
     _restartChecked = Signal(object, object)        # (broken files, repairable), error
     _restartRepaired = Signal(object, object)       # whether the repair worked, error
+    # from the installation's worker (#250)
+    _installStep = Signal(str, object)              # updater.STEP_*, names of other programs
+    _releaseAsked = Signal(object)                  # the Handover that waits for an answer
+    _installEnded = Signal(object, object)          # why msiexec did not start, error
     # something the Updates page shows changed: the state, the progress, what is waited for
     stateChanged = Signal()
 
@@ -253,10 +313,11 @@ class UpdateController(QObject):
         # queued for the next restart; None (tests, no installation) checks neither
         self.install_dir = install_dir
         self.restart_modal = None
-        # #77: called on the GUI thread right before msiexec starts, to release everything that
-        # holds a file of the install dir (main.py: cleanup() and the tray icon); then
-        # exit_now(code) ends the process (main.py: updater.hard_exit). Without them (tests)
-        # the update ends with quit_app().
+        # #77: called on the GUI thread before msiexec starts, to release everything that holds a
+        # file of the install dir (main.py: begin_cleanup() and the tray icon). What takes long
+        # and needs no Qt it may return as a function, which the worker runs (#250). Then
+        # exit_now(code) ends the process, called by the worker (main.py: updater.hard_exit).
+        # Without them (tests) the update ends with quit_app().
         self.prepare_exit = prepare_exit
         self.exit_now = exit_now
         # the running version, for the previous update's outcome; the updater's when there is one
@@ -285,6 +346,12 @@ class UpdateController(QObject):
         self.progress = (0, 0)       # bytes of the download, as reported last
         self.failure = ''            # why it failed, as rich text
         self.blockers = []           # what a waiting update waits for (BLOCKERS)
+        self.step, self.programs = None, []     # of the installation (_installStep)
+        self.times = updater.StepTimes()
+        self._handover = None        # of the installation under way
+        self._no_input = NoInput(self)
+        self._outcome_told = False   # the previous update's result, once per run
+        self._loading = False        # it is told while the model is still loading (#250)
         self.cancel_event = None     # of the running worker; kept until it has really ended
         self._ready = None           # the verified file, until it is installed
         self._waited = False         # since the last checks before the installation
@@ -306,6 +373,9 @@ class UpdateController(QObject):
         self.downloadFinished.connect(self.on_download_finished)
         self._restartChecked.connect(self.on_restart_checked)
         self._restartRepaired.connect(self.on_restart_repaired)
+        self._installStep.connect(self.on_install_step)
+        self._releaseAsked.connect(self.on_release_asked)
+        self._installEnded.connect(self.on_install_ended)
         # every worker reports through this; the signals above are emitted on the GUI thread (#134)
         self._relay = WorkerRelay()
         self._relay.ready.connect(self._from_worker)
@@ -329,6 +399,8 @@ class UpdateController(QObject):
         return self._phase == CANCELLED and self.cancel_event is not None
 
     def _enter(self, phase):
+        if phase != self._phase:
+            self.step, self.programs = None, []
         self._phase = phase
         self.stateChanged.emit()
 
@@ -356,8 +428,10 @@ class UpdateController(QObject):
             reason=self.reason)
 
     def start(self):
-        """Report the previous update's outcome; schedule the automatic checks."""
-        self.report_last_result()
+        """Report the previous update's outcome, unless announce_outcome() has; schedule the
+        automatic checks."""
+        if not self._outcome_told:
+            self.report_last_result()
         if self.install_dir and sys.platform == 'win32':
             QTimer.singleShot(RESTART_CHECK_DELAY_S * 1000, self, self.check_restart)
         self._started = True
@@ -443,17 +517,42 @@ class UpdateController(QObject):
             self.update_action.setVisible(False)
         self.stateChanged.emit()
 
+    def announce_outcome(self, loading=True):
+        """As soon as there is a tray icon (#250): the first start after an update takes many
+        seconds until one can dictate, and the installer's window is gone by then. `loading`: a
+        model is being loaded, and the notification says so. True when it said that an update
+        succeeded."""
+        self._loading = loading
+        try:
+            return bool(self.report_last_result())
+        finally:
+            self._loading = False
+
+    def _tell_outcome(self, ok, message):
+        self._outcome_told = True
+        if ok and self._loading:
+            message = translate(
+                'update_ui', '{result} The model is being loaded; you can dictate as soon as that is '
+                             'done.').format(result=message)
+        self.notify(tr(DIALOG_TITLE), message)
+        return ok
+
+    def tell_ready(self):
+        """After announce_outcome(): the model is loaded."""
+        self.notify(tr(DIALOG_TITLE), translate('update_ui', 'Ready: you can dictate now.'))
+
     def report_last_result(self):
+        """Tell the user how the previous update ended; whether it succeeded, None without one."""
         installed = getattr(self.updater, 'installed', None) or self.installed
         result = updater.take_outcome(self.updates_dirs, installed)
         if result is None:
-            return
+            return None
         ok, message = updater.describe_result(result)
         print(f'updater: previous update result {result.get("exit_code")!r} for {result.get("version")!r}')
         if ok:
             for folder in self.updates_dirs:
                 updater.prune(folder, keep=None)   # the installed MSI is no longer needed
-        self.notify(tr(DIALOG_TITLE), message)
+        return self._tell_outcome(ok, message)
 
     # -- what Windows has queued for the next restart (#130) ------------------------------------
 
@@ -604,6 +703,11 @@ class UpdateController(QObject):
         elif self._phase == WAITING:
             self._look_timer.stop()
             self._drop_file(self._ready)
+        elif self._phase == INSTALLING and self._handover is not None:
+            # 「結束」 before the worker got its answer: it must neither wait for ever nor start
+            # the installer behind an exit. Once answered this does nothing.
+            self._handover.answer(error=updater.Cancelled('exit'))
+            return
         else:
             return
         print('updater: update cancelled')
@@ -630,14 +734,21 @@ class UpdateController(QObject):
         never this object."""
         folder, relay = self.install_dir, self._relay
         upd, updates_dir, checks = self.updater, self.updates_dir, self._last_checks()
+        times = self.times = updater.StepTimes()
+
+        def progress(done, total):
+            if total and done >= total:
+                times.begin()                               # #250: from the last byte on
+            relay.send('downloadProgress', done, total)
 
         def work():
             updater.check_installer_allowed()               # #164: a policy forbids it: no download
             if folder:
                 updater.check_nothing_queued(folder)        # #130: before anything is downloaded
-            path = upd.download(update, updates_dir, cancel=event,
-                                progress=functools.partial(relay.send, 'downloadProgress'))
+            path = upd.download(update, updates_dir, cancel=event, progress=progress)
+            times.done('download verified')
             checks()
+            times.done('last checks')
             return path
 
         return work
@@ -647,6 +758,7 @@ class UpdateController(QObject):
         it can go on running when the answer is no: after the download, and once more when the
         update has waited for the user (hours, maybe, and another model may be in use by now)."""
         folder, before_install = self.install_dir, self.before_install
+        waits_for = functools.partial(self._relay.send, '_installStep', updater.STEP_FILES)
 
         def checks():
             updater.check_installer_allowed()               # #164: a policy may have come since
@@ -655,7 +767,7 @@ class UpdateController(QObject):
             if before_install is not None:
                 before_install()
             if folder:
-                updater.check_files_free(folder, children_too=False)
+                updater.check_files_free(folder, children_too=False, on_wait=waits_for)
 
         return checks
 
@@ -706,8 +818,14 @@ class UpdateController(QObject):
         if checks is not None:
             self._waited = False
             self.cancel_event, path = threading.Event(), self._ready
+            times = self.times = updater.StepTimes()        # the wait was the user's
             self._enter(VERIFYING_FILE)
-            self._run(lambda: (checks(), path)[1])
+
+            def work():
+                checks()
+                times.done('last checks')
+                return path
+            self._run(work)
             return
         self.blockers = []
         self._enter(INSTALLING)
@@ -747,31 +865,84 @@ class UpdateController(QObject):
         #77: msiexec is started by this process, which then ends at once
         (updater.install_and_exit; why, in updater's docstring). `prepare_exit` releases
         everything that holds a file of the install dir first; `exit_now` ends the process.
+        All of it runs on a worker (#250), so that the page goes on moving; only the part of the
+        release that needs Qt comes back to this thread (on_release_asked).
         """
-        version = self.pending.version
-        installed = getattr(self.updater, 'installed', None)
+        handover = self._handover = Handover(self._relay)
+        relay, exit_now, times = self._relay, self.exit_now, self.times
+        version, installed = self.pending.version, getattr(self.updater, 'installed', None)
+        updates_dir, install_dir = self.updates_dir, self.install_dir
+        notice = update_toast.Notice(
+            translate('update_ui', 'Updating to {version}').format(version=version),
+            translate('update_ui', 'This takes about half a minute; then WhisperNib opens again by '
+                                   'itself.'),
+            translate('update_ui', 'Close'), updates_dir)
 
-        def launch_failed(error):
-            # everything was already released: say why, then quit normally
-            self._installer_failed(error)
-            if isinstance(error, updater.UpdateError):
+        def end(code):
+            print('updater: msiexec started; quitting')
+            if exit_now is not None:
+                exit_now(code)              # on this thread: every ms counts (install_and_exit)
+
+        def work():
+            failures = []
+            updater.install_and_exit(
+                path, version, installed, updates_dir, prepare_exit=handover,
+                on_launch_failed=failures.append, exit_=end, install_dir=install_dir,
+                on_step=lambda step, programs=(): relay.send('_installStep', step, list(programs)),
+                before_start=notice.show, times=times)
+            if failures:
+                notice.clear()
+                return failures[0]
+            return None
+
+        updater.Worker(work, functools.partial(relay.send, '_installEnded')).start()
+
+    def on_install_step(self, step, programs):
+        if self._phase in (VERIFYING_FILE, INSTALLING) and (step, programs) != (
+                self.step, self.programs):
+            self.step, self.programs = step, programs
+            self.stateChanged.emit()
+
+    def on_release_asked(self, handover):
+        """The worker is ready to install and waits. The last moment to say no: from here on the
+        program cannot go on."""
+        if handover.answered():             # 「結束」 was first
+            return
+        if self.find_blockers():
+            handover.answer(error=updater.Cancelled('begun meanwhile'))
+            return
+        handover.released = True
+        self._no_input.begin()
+        rest = None
+        try:
+            if self.prepare_exit is not None:
+                rest = self.prepare_exit()
+        except Exception as error:      # noqa: BLE001 -- the worker waits; it reports this
+            handover.answer(error=error)
+            raise
+        handover.answer(rest if callable(rest) else None)
+
+    def on_install_ended(self, failure, error):
+        """The worker is done and this process still runs: msiexec did not start, or there is no
+        `exit_now` (tests)."""
+        handover, self._handover = self._handover, None
+        self._no_input.end()
+        if isinstance(error, updater.Cancelled):
+            print('updater: the installation waits after all')
+            self._install_when_free()
+            return
+        reason = error if error is not None else failure
+        if reason is not None:
+            self._installer_failed(reason)
+            if not handover.released:
+                return                      # nothing was released: the program keeps running
+            if isinstance(reason, updater.UpdateError):
                 # #130, files still in use: the tray icon, and its notifications, are gone by now
                 Modal.message(None, tr(DIALOG_TITLE), translate(
                     'update_ui', 'Update failed: {error}. The current version stays in '
-                                 'use.').format(error=error))
+                                 'use.').format(error=reason))
+        if reason is not None or self.exit_now is None:
             self.quit_app()
-
-        try:
-            updater.install_and_exit(path, version, installed, self.updates_dir,
-                                     prepare_exit=self.prepare_exit,
-                                     on_launch_failed=launch_failed, exit_=self._exit_now,
-                                     install_dir=self.install_dir)
-        except updater.UpdateError as e:
-            self._installer_failed(e)       # nothing was released: the program keeps running
-
-    def _exit_now(self, code=0):
-        print('updater: msiexec started; quitting')
-        (self.exit_now or (lambda _code: self.quit_app()))(code)
 
 
 # --- rc.5 item 22, 0.2.1 #65: the model download ---------------------------------------------

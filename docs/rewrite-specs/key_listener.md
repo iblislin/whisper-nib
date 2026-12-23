@@ -201,6 +201,9 @@ is split on its commas the same way, `config_models.list_items`).
   (§3.4). The settings window validates names before saving, so this matters for hand-edited
   configs.
 - `update_activation_keys()` reloads from config; the new chord objects start with nothing held.
+- `leave_to_desktop(chords)` (#49 step 8; only `wayland/shortcut.py` calls it, in a Wayland
+  session): items of the setting that are in `chords` are skipped, now and at every later load,
+  until it is called again. Nothing is skipped by default.
 - `set_activation_keys(keys)` replaces `key_chord` with `KeyChord(keys)`. (No caller today.)
 
 ### 5.4 Event handling — `on_input_event(event)`

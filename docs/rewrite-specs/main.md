@@ -402,7 +402,7 @@ is built last, on a worker thread (§9.1).
    model still loads.
 10. In this order: `setup_updater()`, `setup_model_download()`, `create_tray_icon()`,
     `update_tray_status('loading')` (tooltip 「WhisperWriter — 載入模型中…」, the idle logo),
-    then the timing line `tray shown` (§9.2).
+    then the timing line `tray shown` (§9.2), then `_announce_update` (§14).
 11. On `sys.platform == 'win32'` only: `watch_elevated_windows()` (#159), then
     `setup_correction_hotkey()` (after the tray, so what they find can be announced as a notice;
     neither needs the engine). Its hotkey calls
@@ -541,7 +541,8 @@ then `engine ready` or `engine failed` (§9.1). They are always on: six lines pe
 strongest apply level among the changed settings (`'live'`, `'reload_backend'`, `'restart'`).
 The three checks are independent of each other:
 
-- path `recording_options.activation_key` present → `key_listener.update_activation_keys()` then
+- path `recording_options.activation_key` present → `key_listener.update_activation_keys()`, then (#49
+  step 8, only where there is one) `shortcut_keys.chords_changed(<the chords>)`, then
   `settings_window.show_activation_keys()`;
 - path `misc.status_indicator` present → `self.apply_status_indicator()`;
 - `level == 'reload_backend'` → `self.reload_backend()`;
@@ -668,7 +669,8 @@ there is no backend or no listener attribute), `activation_keys` (the configured
 `x = {'model_options': options}` when the options section is non-empty, **else the empty section
 itself passed through** (**[QUIRK]**: `mode_text` then receives `{}`/`None`, not a wrapper); `windows_on` (#236):
 `wayland.session.windows_on(QApplication.platformName())`, `'xwayland'` or `'wayland'` in a Wayland
-session, else none.
+session, else none; `shortcut` (#49 step 8): `'<state>'` or `'<state> (<reason>)'` of
+`shortcut_keys.status`, none where there is no `shortcut_keys` (X11, Windows, a guest).
 
 ### 12.3 `note_status(status)`
 
@@ -737,11 +739,17 @@ offered to the status page as the fact `last_api_timing`.
   `install_dir` (no installer, no bundled model), `start_args=sys.argv[1:]` and
   `prepare_exit=self.prepare_appimage_exit`.
 - `open_updates_page()` (#144): `_ensure_settings_window().open_updates()`.
-- `prepare_appimage_exit()` (#33): `stop_result_thread()`, `prepare_update_exit()`, then every
-  top-level window is hidden: the process lives on until the new version has reported.
-- `prepare_update_exit()` (#77): `cleanup()`, then `tray_icon.hide()` when there is a
-  `tray_icon` (missing → none). The update controller calls it right before it starts msiexec;
+- `prepare_appimage_exit()` (#33): `stop_result_thread()`, `prepare_update_exit()()` (the rest of
+  the release runs at once, on the GUI thread), then every top-level window is hidden: the process lives on until the new version has reported.
+- `prepare_update_exit()` (#77): `begin_cleanup()` (§16), then `tray_icon.hide()` when there is a
+  `tray_icon` (missing → none); returns the function `begin_cleanup()` returned. The update
+  controller calls it on the GUI thread before msiexec starts and runs the returned function on
+  its worker (#250: closing the engine takes seconds, and the window goes on showing the step);
   `updater.hard_exit` then ends the process without Qt teardown, so the icon is taken away here.
+- `_announce_update(host)` (#250, module function, after the timing line `tray shown`, through
+  `_run_logged`): nothing without an `update_controller`; otherwise `update_toast.clear_old()` and
+  `_say_ready = update_controller.announce_outcome(loading=<not use_api>) and <not use_api>`. When
+  the first engine is then in place without an error, `update_controller.tell_ready()`, once.
 - `preserve_model()`: `models.preserve_bundled_model(models.configured_model_path(<model_options
   section>), log=ConfigManager.console_print)`; exceptions (which stop an update) propagate. Runs
   on the download worker's thread.
@@ -799,13 +807,17 @@ offered to the status page as the fact `last_api_timing`.
 
 ## 16. Shutdown and restart
 
-- `cleanup()` first, under `_engine_lock` (a fresh lock when missing), sets `_shutting_down =
-  True` and takes `_arriving_engine` (default none), setting it to `None`; outside the lock it
+- `cleanup()` is `begin_cleanup()()` (#250): `begin_cleanup()` does the part that belongs to the GUI
+  thread and returns a function with the rest, for any thread: `finish_recordings(
+  RECORDINGS_EXIT_WAIT_S)` (#247; a time-out is printed), closing the arriving engine, then the
+  engine, then the instance lock.
+- `begin_cleanup()` first, under `_engine_lock` (a fresh lock when missing), sets `_shutting_down =
+  True` and takes `_arriving_engine` (default none), setting it to `None`; the returned function
   closes that engine if it has a callable `close` — one the worker handed over but the GUI
-  thread has not adopted; one still being built is closed by its worker (§9.1). Then it releases, in this order, each only if present and truthy: `ipc_server.close()`;
+  thread has not adopted; one still being built is closed by its worker (§9.1). The two release, in this order, each only if present and truthy: `ipc_server.close()`;
   `win_hotkey.unregister()` (released before a restarted process registers it again);
   `key_listener.stop()`; `resource_sampler.close()`; `typist.close()`; `input_simulator.cleanup()`;
-  the engine's `close()` if it has a callable one (the whisper.cpp backend owns a server child
+  `download_queue.close()` (#246); the engine's `close()` if it has a callable one (the whisper.cpp backend owns a server child
   that must stop before a restart starts the next); last, `single_instance.release()` (0.2.1:
   once nothing holds the socket, the hotkey or whisper-server, a restarted or updated process
   can become the primary at once; harmless when no lock is held). `key_listener` and
@@ -879,7 +891,10 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   as `result_thread`.
 - Connections, in this order, all to attributes looked up on `self` now: `statusSignal` →
   `update_tray_status`, then `note_status`; if `rec_indicator` is truthy: `statusSignal` →
-  `rec_indicator.updateStatus`, `levelSignal` → `rec_indicator.push_level` and `partialSignal` →
+  `rec_indicator.updateStatus`, `levelSignal` → `rec_indicator.push_level`, `bandsSignal` →
+  `rec_indicator.push_bands` (#255: the spectrum of each frame; both recorders have the signal, it emits only with
+  `wants_bands`, which is set here, before the start, from `label_style.configured_style().spectrum`; without the
+  label it stays False) and `partialSignal` →
   `rec_indicator.set_partial` (#66 M0: the grey partial text, `(take id, text)`; both recorders have the signal, it
   emits only with `misc.streaming_partials` on) and `previewSignal` → `rec_indicator.set_preview` (#71: the live
   Whisper preview, `(take id, final, provisional)`; both recorders have the signal, it emits only with

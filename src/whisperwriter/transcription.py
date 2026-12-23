@@ -1073,6 +1073,8 @@ class _RecordingWriter:
         self._lock = threading.Lock()
         self._executor = None
         self._names = set()         # (folder, stem) handed out and not written yet
+        self._after = None          # the Future of a task behind everything `writing` asked about
+        self._new = False           # something was handed in since
 
     def reserve(self, folder, suffix):
         """A name from the time now that nothing in the folder has, whatever its suffix."""
@@ -1094,6 +1096,7 @@ class _RecordingWriter:
         with self._lock:
             if self._executor is None:
                 self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='recordings')
+            self._new = True
             try:
                 return self._executor.submit(work, *args)
             except RuntimeError:        # the interpreter is exiting: no thread takes it any more
@@ -1109,14 +1112,27 @@ class _RecordingWriter:
         """Wait for everything handed in so far, the rows its callbacks write included. False when
         that takes longer than `timeout` seconds."""
         with self._lock:
-            executor = self._executor
-        if executor is None:
-            return True
+            if self._executor is None:
+                return True
+            after = self._after = self._executor.submit(int)    # one thread: it runs after the others
+            self._new = False
         try:
-            executor.submit(int).result(timeout)        # one thread: it runs after all the others
+            after.result(timeout)
         except TimeoutError:
             return False
         return True
+
+    def writing(self):
+        """Whether something handed in so far, or a row of it, is not on the disk yet. Never waits.
+        The first question after a recording may say yes a moment too long, never no too early."""
+        with self._lock:
+            if self._new:
+                self._new = False
+                try:
+                    self._after = self._executor.submit(int)
+                except RuntimeError:        # the interpreter is exiting, and joins the thread
+                    self._after = None
+            return self._after is not None and not self._after.done()
 
 
 _writer = _RecordingWriter()
@@ -1126,6 +1142,11 @@ _swept = set()                  # folders whose left-over .part files were looke
 def finish_recordings(timeout=None):
     """Wait until the recordings handed in so far are on the disk (main.cleanup, tests)."""
     return _writer.finish(timeout)
+
+
+def writing_recordings():
+    """Whether a recording is still being written, without waiting (update_blockers.find, #250)."""
+    return _writer.writing()
 
 
 def _sweep_parts(folder):

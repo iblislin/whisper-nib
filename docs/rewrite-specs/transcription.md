@@ -528,6 +528,8 @@ if set and non-empty, else the configured `misc.recordings_dir` (as given to
 - `transcribe()` does not call it: `hand_in_recording(audio, keep, original)` fixes the folder and
   the name and gives the work to one writer thread. `finish_recordings(timeout)` waits for that
   thread; `main.cleanup` calls it, and a normal exit of the interpreter waits as well.
+  `writing_recordings()` says without waiting whether that thread still has something to do; an
+  update does not begin to end the program while it has (`update_blockers.find`, #250).
 
 - **[QUIRK]** pruning is by name, over every `*.wav` in the folder: a file whose name sorts after
   the timestamp names (e.g. `zz.wav`) outlives newer recordings, and with a small `keep` the

@@ -42,8 +42,11 @@ class LabelledProgress(CenteredProgress):
         return self.label_text
 
     def _sync_active(self):
+        # the same percentage again: that is the public call after which the bar looks at `active`
+        # (a private name of the library would be gone one day, and an exception in a show event
+        # crashes PySide, fomantic-qt #60)
         self.active = self.isVisible() and self.percent() > 0
-        self._sync_sheen()
+        super().set_percent(self.percent())
 
     def showEvent(self, event):
         super().showEvent(event)

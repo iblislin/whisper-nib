@@ -682,10 +682,21 @@ class TextInputShape(unittest.TestCase):
                 origin.y() + field.height() - 3, origin.y() + field.height())):
             self.assertEqual(image.pixelColor(origin.x() + 60, y).name(), '#ffffff', y)
 
-    def test_the_editor_takes_its_text_colour_from_the_inputs_palette(self):
-        t = shown(self, TextInput('x'))
-        self.assertIn('palette(text)', t.field.styleSheet())
+    def test_the_text_is_drawn_in_the_colour_of_the_inputs_state(self):
+        """What is drawn, not how fomantic-qt says it (0.16.0 writes the colour out, its #66)."""
+        t = shown(self, TextInput('MMMM'))
+        t.field.clearFocus()                            # no caret, and not the focus colour
+
+        def ink():
+            """The darkest pixel of the text. In the input's picture: the editor has no background,
+            so a picture of it alone is transparent, which reads as black."""
+            APP.processEvents()
+            image, box = t.grab().toImage(), t.field.geometry().adjusted(4, 4, -4, -4)
+            return min((image.pixelColor(x, y) for x in range(box.left(), box.right())
+                        for y in range(box.top(), box.bottom())), key=lambda c: c.lightness())
+        self.assertEqual(ink().name(), '#212121')       # rgba(0,0,0,.87) on white
         t.set_error(True)
+        self.assertEqual(ink().name(), '#9f3a38')
         self.assertEqual(t.field.palette().color(t.field.palette().ColorRole.Text).name(), '#9f3a38')
 
     def test_a_password_input_hides_what_is_typed(self):

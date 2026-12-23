@@ -1062,8 +1062,15 @@ def attach_preview_needs(setting):
     return preview_needs.attach(setting)
 
 
+def attach_style_parts(setting):
+    """What the parts of the status window's style start from, and the way back (#255)."""
+    from whisperwriter.ui import style_parts
+    return style_parts.attach(setting)
+
+
 PANELS = {'model_list': attach_model_list, 'ct2_model_list': attach_ct2_model_list,
-          'api_account': attach_api_account, 'preview_needs': attach_preview_needs}
+          'api_account': attach_api_account, 'preview_needs': attach_preview_needs,
+          'style_parts': attach_style_parts}
 
 
 def attach(name, setting):

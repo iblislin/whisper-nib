@@ -258,10 +258,79 @@ class Exit(unittest.TestCase):
 
     def test_the_program_waits_when_it_cleans_up(self):
         host = SimpleNamespace(key_listener=None, input_simulator=None)
+        host.begin_cleanup = lambda: main.WhisperWriterApp.begin_cleanup(host)
         with mock.patch.object(main, 'finish_recordings') as finish, \
                 mock.patch.object(main.single_instance, 'release'):
+            rest = host.begin_cleanup()
+            finish.assert_not_called()          # #250: not on the GUI thread of an update
+            rest()
+            finish.assert_called_once_with(main.RECORDINGS_EXIT_WAIT_S)
             main.WhisperWriterApp.cleanup(host)
-        finish.assert_called_once_with(main.RECORDINGS_EXIT_WAIT_S)
+            self.assertEqual(finish.call_count, 2)
+
+    # The Updates page's installation up to its os._exit, over the program's own release (#250)
+    UPDATE = textwrap.dedent('''
+        import tempfile
+        from types import SimpleNamespace
+        from PySide6.QtWidgets import QApplication
+        from whisperwriter import main, update_blockers, update_ui, updater
+        app = QApplication([])
+        host = SimpleNamespace(key_listener=None, input_simulator=None)
+        host.begin_cleanup = lambda: main.WhisperWriterApp.begin_cleanup(host)
+        main.single_instance.release = lambda: print('released')
+        updater.installer_present = lambda *a: True
+        updater.installer_needs_elevation = lambda: False
+        updater.check_installer_allowed = lambda **k: None
+        updater.launch_installer = lambda *a, **k: SimpleNamespace(pid=1)
+        ctl = update_ui.UpdateController(
+            lambda *a: None, lambda: os._exit(9), upd=SimpleNamespace(installed='1'),
+            updates_dir=tempfile.mkdtemp(dir={folder!r}), exit_now=updater.hard_exit,
+            prepare_exit=lambda: main.WhisperWriterApp.prepare_update_exit(host),
+            find_blockers=lambda: {blockers})
+        ctl.stateChanged.connect(lambda: print('state', ctl.state, flush=True))
+        ctl.pending = SimpleNamespace(version='2')
+        ctl.before_install = None
+        ctl.on_download_finished('x.msi', None)
+        app.exec()
+    ''')
+
+    def update(self, blockers):
+        with tempfile.TemporaryDirectory() as folder:
+            update = self.UPDATE.format(folder=folder, blockers=blockers)
+            code = self.PROGRAM.format(src=os.path.join(REPO, 'src'), folder=folder, leave=update)
+            done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=120,
+                                  env=dict(os.environ, WHISPER_RECORDINGS_DIR=folder))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn('msiexec started; quitting', done.stdout)
+            with open(os.path.join(folder, 'index.tsv'), encoding='utf-8') as f:
+                rows = [line.split('\t')[0] for line in f]
+            clips = sorted(n for n in os.listdir(folder) if n.endswith('.flac'))
+            self.assertEqual((len(clips), rows), (2, clips))
+            return [line.split()[1] for line in done.stdout.splitlines() if line.startswith('state ')]
+
+    def test_an_update_does_not_begin_to_end_the_program_while_one_is_written(self):
+        states = self.update('update_blockers.find(host)')
+        self.assertEqual((states[0], states[-1]), ('waiting', 'installing'))
+
+    def test_an_update_already_ending_the_program_waits_for_it(self):
+        self.assertEqual(set(self.update('[]')), {'installing'})
+
+    def test_whether_one_is_written_is_said_without_waiting(self):
+        writer, gate = tr._RecordingWriter(), threading.Event()
+        self.addCleanup(gate.set)
+        self.assertFalse(writer.writing(), 'nothing was ever handed in')
+        rows = []
+        writer.submit(gate.wait, WAIT).add_done_callback(lambda _done: (time.sleep(0.2), rows.append(1)))
+        self.assertTrue(writer.writing())
+        gate.set()
+        deadline = time.monotonic() + WAIT
+        while writer.writing():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.01)
+        self.assertEqual(rows, [1], 'its rows are part of it')
+        writer.submit(int)
+        self.assertTrue(writer.finish(WAIT))
+        self.assertFalse(writer.writing(), 'known at once after a wait')
 
 
 class AMixedFolder(Folder):

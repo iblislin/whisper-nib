@@ -43,6 +43,7 @@ from whisperwriter.correction_paste import ReplaceRefused, paste_correction
 from whisperwriter.input_simulation import InputSimulator, ReplaceRequest
 from whisperwriter.key_listener import AnyKeyChord, KeyChord, KeyCode, KeyListener, PynputBackend
 from whisperwriter.last_paste import LastPaste
+from fake_windows_clipboard import RecordingClipboard
 from test_correction_popup import make_recordings
 from wait_support import assert_within
 from whisperwriter.ui.rec_indicator import RecIndicator
@@ -787,9 +788,7 @@ class WindowsRig:
             mock.patch.object(input_simulation, 'active_window_id', foreground),
             mock.patch.object(input_simulation, 'activate_window', lambda hwnd: None),
             mock.patch.object(input_simulation, 'window_class', lambda hwnd: ''),
-            mock.patch.object(input_simulation, 'read_clipboard_for_restore', lambda: 'OLD'),
-            mock.patch.object(input_simulation.pyperclip, 'copy',
-                              lambda t: self.events.append(('copy', t))),
+            mock.patch.object(input_simulation, '_windows_clipboard', RecordingClipboard(self.events)),
             mock.patch.object(input_simulation.time, 'sleep', lambda s: None),
             # (the developer's own screen may be locked)
             mock.patch.object(input_simulation.session_lock, 'is_locked', lambda: None),

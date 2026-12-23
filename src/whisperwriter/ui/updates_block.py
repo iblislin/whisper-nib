@@ -7,9 +7,9 @@ and the whole update (0.3.4 #144), which used to ask and to download in windows 
     available    「有新版本 X（目前 Y）」 and a link to its notes        「下載並更新」
     asking       the size, and that the program closes and opens again   「取消」 「更新」
     downloading  fomantic-qt's DownloadRow: 「已下載 49.5 / 109.8 MB」     「取消」
-    verifying    the same row, full, while the file is checked
+    verifying    the steps until the program closes (update_steps.py, #250)  「取消更新」
     waiting      what the user has to finish first                        「取消更新」
-    installing   that the program closes now
+    installing   the same steps, now without a way back
     failed       the reason, and the row in red                           「重試」
     cancelled    that the installed version stays in use                 「下載並更新」
 
@@ -35,6 +35,7 @@ from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui import theme
+from whisperwriter.ui import update_steps
 
 # (context 'app_window', where these texts were before the block moved out of it)
 NAME_HEADER = QT_TRANSLATE_NOOP('app_window', 'Name')
@@ -108,6 +109,8 @@ class UpdatesBlock(QWidget):
         self.row.cancelRequested.connect(lambda: self._controller.cancel())
         self.row.retryRequested.connect(lambda: self._controller.retry())
         layout.addWidget(self.row)
+        self.steps = update_steps.UpdateSteps(self)
+        layout.addWidget(self.steps)
         self.set_controller(None, '')
 
     def set_controller(self, controller, reason):
@@ -192,13 +195,15 @@ class UpdatesBlock(QWidget):
         self._state = state
         self._show_message(controller, state)
         self._show_row(controller, state)
+        self._show_steps(controller, state)
         self.check_button.setEnabled(self.can_check())
         self.install_button.setVisible(state in (update_ui.AVAILABLE, update_ui.CANCELLED))
         self.install_button.setEnabled(controller is not None and not controller.stopping)
         for button in (self.decline_button, self.confirm_button):
             button.setVisible(state == update_ui.ASKING)
-        self.stop_button.setVisible(state == update_ui.WAITING)
-        self.message.actions_widget.setVisible(state in (update_ui.ASKING, update_ui.WAITING))
+        self.stop_button.setVisible(state in (update_ui.VERIFYING_FILE, update_ui.WAITING))
+        self.message.actions_widget.setVisible(state in (
+            update_ui.ASKING, update_ui.VERIFYING_FILE, update_ui.WAITING))
         if follow:
             self.focus_main()           # the button that had the focus may just have gone
 
@@ -227,19 +232,18 @@ class UpdatesBlock(QWidget):
                 'app_window', 'Version {version} is being downloaded. You can go on working, also on '
                               'another page or with this window closed.').format(
                                   version=controller.pending.version)))
-        elif state == update_ui.VERIFYING_FILE:
+        elif state in (update_ui.VERIFYING_FILE, update_ui.INSTALLING):
             self._say('info', html.escape(translate(
-                'app_window', 'Version {version} has been downloaded and is being checked.').format(
-                    version=controller.pending.version)))
+                'app_window', 'WhisperNib closes by itself and opens again when the update is done, '
+                              'after about half a minute.')),
+                header=translate('app_window', 'Updating to {version}').format(
+                    version=controller.pending.version))
         elif state == update_ui.WAITING:
             self._say('warning', '<br>'.join(
                 [translate('app_window', 'WhisperNib updates itself as soon as:')]
                 + ['• ' + html.escape(update_ui.blocker_text(name)) for name in controller.blockers]),
                 header=translate('app_window', 'Version {version} is ready').format(
                     version=controller.pending.version))
-        elif state == update_ui.INSTALLING:
-            self._say('info', translate(
-                'app_window', 'Installing… WhisperNib closes now and opens again by itself.'))
         elif state == update_ui.FAILED:
             self._say('warning', controller.failure + '<br>' + translate(
                 'app_window', 'The installed version stays in use.'),
@@ -271,17 +275,25 @@ class UpdatesBlock(QWidget):
 
     def _show_row(self, controller, state):
         row = self.row
-        row.setVisible(state in (update_ui.DOWNLOADING, update_ui.VERIFYING_FILE, update_ui.FAILED))
+        row.setVisible(state in (update_ui.DOWNLOADING, update_ui.FAILED))
         if state == update_ui.DOWNLOADING:
             if row.state not in ('waiting', 'running'):
                 row.set_waiting()
             if controller.progress[0]:
                 row.set_bytes(*controller.progress)
-        elif state in (update_ui.VERIFYING_FILE, update_ui.FAILED):
-            wanted = 'checking' if state == update_ui.VERIFYING_FILE else 'failed'
-            if row.state != wanted:
+        elif state == update_ui.FAILED:
+            if row.state != 'failed':
                 row.set_waiting()       # also right when the page was built after the download
                 row.set_bytes(*controller.progress)
-                row.set_checking() if wanted == 'checking' else row.set_failed()
+                row.set_failed()
         elif row.state != 'cancelled':
             row.set_cancelled()         # nothing of this download is left for the next one
+
+    def _show_steps(self, controller, state):
+        installing = state == update_ui.INSTALLING
+        if installing or state == update_ui.VERIFYING_FILE:
+            self.steps.setAccessibleName(self.steps.set_step(
+                update_steps.step_of(controller.step, installing), controller.programs))
+            self.steps.setVisible(True)
+        else:
+            self.steps.setVisible(False)
