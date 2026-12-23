@@ -307,7 +307,7 @@ Qt 與 FFmpeg 是 LGPL、動態連結、每個都是單獨的檔案。使用者�
 
 - 手動觸發：建置、檢查、在四個發行版的容器裡跑，留下 artifact，不發佈。artifact 在建置完就上傳，發行版的檢查沒過時它仍然在，但 release 不會用它。
 - 四個發行版各一個 job（`fail-fast: false`），測的是 `build` job 做出來的那一個檔案：`build` 輸出它的 SHA-256，每個 smoke job 和 release job 用之前都先核對。`smoke-gate` job 要四個發行版都留下「這個 SHA-256 通過」的紀錄才會綠（matrix 少一個項目時，matrix 本身是綠的），release 需要它。
-- `v*` tag：同上，再把檔案附到該 tag 的 release。`win-v*` 不觸發（那個鏡像只給舊的 Windows 更新程式）。
+- `v*` tag：同上，再把檔案附到該 tag 的 release。`win-v*`（0.3.0 以前的舊名稱）不觸發。
 - **不會擋到也不會搶 Windows 的 release**：兩個 workflow 沒有相依；這個失敗，MSI 照發。`windows-msi.yml` 是先列出 release、再建立缺少的那個，如果這裡剛好在兩步之間建立，Windows 那一步就會失敗。所以這裡**從不建立 release**，只等別的 workflow 建好（最多 4.5 小時，逾時就單獨重跑這個 job），也從不改 release 的標題與說明，只碰自己的兩個資產。
 - **檢查碼**：`SHA256SUMS.txt` 是 Windows 那個 job 的，每次由它自己的清單重寫並覆蓋，往裡面加一行會被蓋掉，而 Windows 的更新程式又把它當成「release 已經完整」的訊號。所以另外發 **`SHA256SUMS-linux.txt`**，與伺服器的 `SHA256SUMS-server.txt` 同一個做法，**最後上傳**，AppImage 的更新功能也用它當完整的訊號：Windows 那一半先發佈時，Linux 使用者要等這個檔案出現才會看到新版。
 - 原生部分（whisper.cpp、FFmpeg …，8 核約 10 分鐘）與建置用的容器映像檔以 `packaging/linux/` 相關檔案和 patch 的雜湊快取（基底映像檔的 digest 寫在 `Dockerfile` 裡），所以 snapshot 服務停擺時，快取還在就照樣能發佈。
