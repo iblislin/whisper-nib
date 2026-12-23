@@ -16,6 +16,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import itertools
 import math
 import threading
 import unittest
@@ -39,7 +40,8 @@ from whisperwriter import result_thread as rt_mod  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
 from whisperwriter.ui.label_style import (  # noqa: E402
     SPECTRUM_BANDS, STYLES, USUAL_BANDS, LabelStyle, evened_bands, mirrored_bands)
-from whisperwriter.ui.preview_wave import InventedBands  # noqa: E402
+from whisperwriter.ui.preview_wave import (  # noqa: E402
+    InventedBands, speech_like_stream, stressed_speech_stream)
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 from whisperwriter.ui.round_label import WAVE_BASE  # noqa: E402
 from whisperwriter.ui.style_cards import PaintedLabel  # noqa: E402
@@ -327,6 +329,27 @@ class Showing(unittest.TestCase):
         quiet = [max(voice.next(0.002)) for _ in range(50)]
         self.assertGreater(min(loud), max(quiet))
         self.assertLessEqual(max(loud), 1.0)
+
+    def test_the_invented_bands_are_shaped_like_real_speech(self):
+        """Over a long run, with the levels the cards and the two previews feed them: laid out as
+        the label does it, the ring's upper half holds 50 to 58 %, the bar is highest in the middle,
+        and now and then an s stands out high up."""
+        for name, seed, levels in (('cards', 5, stressed_speech_stream(5)),
+                                   ('round preview', 0, stressed_speech_stream(0)),
+                                   ('bar preview', 0, speech_like_stream(0))):
+            with self.subTest(name):
+                voice = InventedBands(SPECTRUM_BANDS, seed)
+                frames = [voice.next(level) for level in itertools.islice(levels, 6000)]
+                ring = np.mean([evened_bands(frame) for frame in frames], axis=0)
+                upper = ring[:SPECTRUM_BANDS // 2].sum() / ring.sum()
+                self.assertGreater(upper, 0.50)
+                self.assertLess(upper, 0.58)
+                bar = np.mean([mirrored_bands(list(frame)) for frame in frames], axis=0)
+                self.assertGreaterEqual(bar[12], bar.max())
+                voiced = [evened_bands(frame) for frame in frames if max(frame) > 0.2]
+                s_like = sum(max(f[19:]) > 2 * np.mean(f[:6]) for f in voiced) / len(voiced)
+                self.assertGreater(s_like, 0.08)
+                self.assertLess(s_like, 0.3)
 
 
 if __name__ == '__main__':

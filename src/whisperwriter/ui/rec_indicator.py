@@ -644,7 +644,8 @@ class RecIndicator(QWidget):
         self._face.bands_moved()
 
     def bands(self):
-        """The heights (0..1) of the spectrum's bars, low sounds first."""
+        """The heights (0..1) of the spectrum's bands, from low to high: the data. Where each one stands
+        on the screen is the painters' choice (label_style.mirrored_bands, evened_bands)."""
         return list(self._bands)
 
     # -- streaming partial text (#66 option B, M0) -----------------------------------------

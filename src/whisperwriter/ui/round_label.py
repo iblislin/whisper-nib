@@ -177,8 +177,8 @@ class RoundFace:
     def paint(self, painter, centre, radius, fill, mark, shown=(), ring=None, progress=None, bands=()):
         """The label around `centre`. `fill`: the disc's colour (with its opacity), `mark`: the
         logo's. Recording: `shown`, the bars' heights, oldest first, and `bands`, the heights of the
-        spectrum, low sounds first, which a style with a spectrum shows instead. Otherwise `ring` is the colour of
-        the ring around the logo, or None for the track of the progress, with `progress` 0..1 of
+        spectrum's bands from low to high, which a style with a spectrum shows instead. Otherwise
+        `ring` is the colour of the ring around the logo, or None for the track of the progress, with `progress` 0..1 of
         it filled."""
         dpr = painter.device().devicePixelRatioF()
         painter.setRenderHint(QPainter.Antialiasing)
