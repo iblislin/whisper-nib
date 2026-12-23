@@ -130,7 +130,7 @@ class Keys:
 def rows(clipboard, win_clipboard, app, keys, hook, rounds):
     from PySide6.QtCore import QEvent, QPoint, Qt
     from PySide6.QtGui import QContextMenuEvent, QKeyEvent
-    from PySide6.QtWidgets import QMenu, QPlainTextEdit
+    from PySide6.QtWidgets import QPlainTextEdit
     try:
         from whisperwriter.ui.widgets import clipboard_calls
     except ImportError:
@@ -165,10 +165,10 @@ def rows(clipboard, win_clipboard, app, keys, hook, rounds):
             QContextMenuEvent.Mouse, QPoint(5, 5), edit.viewport().mapToGlobal(QPoint(5, 5))))
         app.processEvents()
 
-    def close_menus():
-        for widget in app.topLevelWidgets():
-            if isinstance(widget, QMenu):
-                widget.close()
+    def close_menu():
+        menu = app.activePopupWidget()
+        if menu is not None:
+            menu.close()
 
     raw, plain = box(Raw), box(QPlainTextEdit)
     actions = [
@@ -253,7 +253,7 @@ def rows(clipboard, win_clipboard, app, keys, hook, rounds):
             waited.append(keys.longest() * 1000)
             faulthandler.cancel_dump_traceback_later()
             calls.append(hook.seen - seen)
-            close_menus()
+            close_menu()
         stood.sort()
         waited.sort()
         half = rounds // 2
