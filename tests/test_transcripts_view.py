@@ -1201,6 +1201,28 @@ class Review(Case):
         wait_until(lambda: window.panel.player.source() == '1', what='the second clip')
         self.assertEqual(window.panel.timeline.message(), '')
 
+    def test_a_file_that_cannot_be_read_is_refused_in_the_users_language(self):      # #271
+        record = self.transcript()
+        window = self.window(None)
+        window.open_transcript(record.id)
+        found = os.path.join(self.tmp, 'found.mp4')
+        for error, ffmpeg, said in (
+                (tw.media.MediaError('decode_failed', f'{found}: Invalid data'), self.ffmpeg,
+                 '無法讀取這個檔案的聲音'),
+                (tw.media.MediaError('no_audio', 'the file has no audio stream'), self.ffmpeg, '沒有聲音'),
+                (None, None, 'FFmpeg')):
+            with self.subTest(said=said):
+                self.ffmpeg = ffmpeg
+                with mock.patch.object(QFileDialog, 'getOpenFileName', return_value=(found, '')), \
+                        mock.patch.object(tw.media, 'probe_duration', side_effect=error), \
+                        mock.patch.object(tw.Modal, 'message') as message:
+                    self.assertFalse(window.relocate())
+                _parent, header, text = message.call_args.args
+                self.assertEqual(header, '無法讀取這個檔案')
+                self.assertIn(said, text)
+                for raw in ('Invalid data', 'audio stream', 'no_ffmpeg', found):
+                    self.assertNotIn(raw, text)
+
     def test_missing_source_shows_text_only_and_relocate(self):
         record = self.transcript(n=2)
         os.remove(record.source_path)

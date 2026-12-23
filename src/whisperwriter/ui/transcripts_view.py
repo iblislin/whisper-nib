@@ -977,7 +977,7 @@ class TranscriptsView(QWidget):
                 raise media.MediaError('no_ffmpeg')
             duration = media.probe_duration(path, ffmpeg)
         except media.MediaError as e:
-            Modal.message(self, translate(CONTEXT, RELOCATE_UNREADABLE), e.detail or e.kind)
+            Modal.message(self, translate(CONTEXT, RELOCATE_UNREADABLE), failure_text(str(e)))
             return False
         if not self.store.relocate(transcript.id, path, duration):
             Modal.message(self, translate(CONTEXT, RELOCATE_REFUSED),
