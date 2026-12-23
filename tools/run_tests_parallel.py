@@ -401,15 +401,15 @@ class WatchedResult(unittest.TextTestResult):
     it writes the stack of EVERY thread to the shard log and ends the process, whose log then
     names the wait. The parent reports the shard's modules as having no result.
 
-    When a test and its cleanups are over, what they scheduled for deletion goes, still under the
-    watchdog."""
+    What a test and its cleanups scheduled for deletion goes behind them, as a cleanup of the same test:
+    only that of tests/modal_guard.py comes later, so a modal that a deletion opens has its name."""
 
     def startTest(self, test):
         super().startTest(test)
+        test.addCleanup(flush_deferred_deletes)
         faulthandler.dump_traceback_later(test_limit_s(), exit=True, file=sys.__stderr__)
 
     def stopTest(self, test):
-        flush_deferred_deletes()
         faulthandler.cancel_dump_traceback_later()
         super().stopTest(test)
 

@@ -755,8 +755,14 @@ class ModuleImportTest(unittest.TestCase):
                 APP = QApplication.instance() or QApplication(sys.argv)
                 GONE = []
                 KEPT = []
+                SEEN = []
 
                 class T(unittest.TestCase):
+                    def run(self, result=None):
+                        # as tests/modal_guard.py does: the first cleanup, so the last to run
+                        self.addCleanup(lambda: SEEN.append(list(GONE)))
+                        return super().run(result)
+
                     def test_1_schedule_a_deletion(self):
                         for name in ('window', 'its helper'):
                             KEPT.append(QObject())
@@ -767,6 +773,7 @@ class ModuleImportTest(unittest.TestCase):
 
                     def test_2_it_was_deleted(self):
                         self.assertEqual(GONE, ['window', 'its helper'])
+                        self.assertEqual(SEEN, [GONE])
             ''')
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertIn('Ran 3 tests', proc.stdout)
