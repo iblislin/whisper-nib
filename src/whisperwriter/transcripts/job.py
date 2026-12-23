@@ -116,6 +116,55 @@ def _attempt(audio, engine, unavailable, transcribe, context):
         return None, None, reason or 'reloading'
 
 
+class SentenceSender:
+    """Sends one sentence after another to the engine, each as often as it takes to get an answer.
+
+    Shared by the job of a file and the job of a running recording (live_job, #218). `enter` is
+    the gate's level of the caller (`gate.transcript` or `gate.recording`), `events` has the
+    signals `waiting(str)` and `engineChanged()`, `now()` is the clock of the two readings that
+    `send` returns, `wait(seconds, cancelled)` sleeps until the engine is asked again.
+    """
+
+    def __init__(self, *, enter, engine, unavailable, transcribe, events, now, wait=_wait):
+        self._enter = enter
+        self._engine = engine
+        self._unavailable = unavailable
+        self._transcribe = transcribe
+        self._events = events
+        self._now = now
+        self._wait = wait
+        self._model = None              # the engine of the last answer
+        self._reason_shown = ''
+
+    def send(self, audio, context, cancelled):
+        """(pieces, model, request started, responded) of one sentence; raises _Cancelled when
+        `cancelled()` turns true before the request, and what the engine raised when it failed."""
+        while True:
+            if cancelled():
+                raise _Cancelled()
+            with self._enter(cancelled) as entered:
+                if not entered:
+                    raise _Cancelled()
+                request_started = self._now()
+                pieces, model, reason = _attempt(audio, self._engine, self._unavailable,
+                                                 self._transcribe, context)
+                responded = self._now()
+            if pieces is not None:
+                break
+            self._show(reason)
+            self._wait(WAIT_RETRY_S, cancelled)
+        self._show('')
+        if self._model is not None and model is not self._model:
+            self._events.engineChanged.emit()
+        self._model = model
+        return pieces, model, request_started, responded
+
+    def _show(self, reason):
+        if reason != self._reason_shown:
+            self._reason_shown = reason
+            self._events.waiting.emit(reason)
+
+
 def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=None, events,
             cancelled, resume_after_s=0.0, low_priority=False, clock=time.monotonic, log=None):
     """Transcribe `source_path`, reporting through `events`; always ends with `finished`.
@@ -183,33 +232,13 @@ def _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelle
     events.phase.emit(PHASE_TRANSCRIBING)
     events.progress.emit(resume_after_s, total)
     spans = segmenter.split_sentences(samples, start_at=int(resume_after_s * SAMPLE_RATE))
+    sender = SentenceSender(enter=gate.transcript, engine=engine, unavailable=unavailable,
+                            transcribe=transcribe, events=events, now=timing.now)
     context = ''
     last_end = 0.0
-    model_in_use = None
-    reason_shown = ''
     for index, span in enumerate(spans):
         audio = np.array(samples[span.start:span.end])      # a copy: no view of the mapping lives on
-        while True:
-            if cancelled():
-                raise _Cancelled()
-            with gate.transcript(cancelled) as entered:
-                if not entered:
-                    raise _Cancelled()
-                request_started = timing.now()
-                pieces, model, reason = _attempt(audio, engine, unavailable, transcribe, context)
-                responded = timing.now()
-            if pieces is not None:
-                break
-            if reason != reason_shown:
-                reason_shown = reason
-                events.waiting.emit(reason)
-            _wait(WAIT_RETRY_S, cancelled)
-        if reason_shown:
-            reason_shown = ''
-            events.waiting.emit('')
-        if model_in_use is not None and model is not model_in_use:
-            events.engineChanged.emit()
-        model_in_use = model
+        pieces, model, request_started, responded = sender.send(audio, context, cancelled)
         timing.chunk(index, (span.end - span.start) / SAMPLE_RATE, request_started, responded,
                      model)
         cues, last_end = shape_pieces(pieces, span, last_end)
