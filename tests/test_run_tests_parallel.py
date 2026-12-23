@@ -851,6 +851,28 @@ class ModuleImportTest(unittest.TestCase):
                 names = list(json.load(handle)['modules'])
             self.assertLess(names.index('test_a_leaks'), names.index('test_b_checks'))
 
+    def test_a_module_that_leaves_very_many_widgets_is_the_one_that_fails(self):
+        try:
+            import PySide6.QtWidgets  # noqa: F401
+        except ImportError:
+            self.skipTest('PySide6 is not installed in this interpreter')
+        for count, faults in ((rtp.LEFT_WIDGETS_MAX, 0), (rtp.LEFT_WIDGETS_MAX + 1, 1)):
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as d:
+                proc = self.run_tree(d, test_a_leaves=f'''
+                    import sys
+                    import unittest
+                    from PySide6.QtWidgets import QApplication, QWidget
+
+                    APP = QApplication.instance() or QApplication(sys.argv)
+
+                    class T(unittest.TestCase):
+                        def test_leave_them(self):
+                            sys.modules['kept_probe'] = [QWidget() for _ in range({count})]
+                ''')
+                self.assertEqual(proc.returncode, faults, proc.stdout + proc.stderr)
+                self.assertIn(f'left {count} widgets', proc.stdout)
+                self.assertEqual('close_and_delete()' in proc.stdout, bool(faults))
+
     def test_a_module_that_leaves_an_application_without_widgets_is_the_one_that_fails(self):
         # test_early_notice did, and the shard aborted in whichever widget module came next
         try:

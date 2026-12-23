@@ -371,6 +371,17 @@ def left_without_widgets(name):
                          f'abort it.'}
 
 
+# A module that leaves more than this fails. The program styles every widget again when its style sheet
+# changes: 4000 left behind cost each module after it minutes (#135).
+LEFT_WIDGETS_MAX = 1000
+
+
+def _left_widgets(name, count):
+    return {'id': f'{name} (after its last test)',
+            'traceback': f'{name} left {count} widgets behind, more than {LEFT_WIDGETS_MAX}. close() only '
+                         f'hides a widget: end it with close_and_delete() of tests/widget_support.py.'}
+
+
 def test_limit_s():
     """How long one test may run before the shard dumps every stack and ends (WW_TEST_LIMIT_S
     overrides it, for the test of this very mechanism)."""
@@ -445,7 +456,7 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
             # whole shard (issue #24); now the module is one skip and the shard goes on.
             seconds = time.monotonic() - started
             entry = _module_skip(name, seconds, str(skip))
-            status, run = 'SKIP', 0
+            status, run, left_widgets = 'SKIP', 0, 0
         else:
             result = runner.run(suite)
             seconds = time.monotonic() - started
@@ -459,16 +470,18 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
             left = left_without_widgets(name)
             if left is not None:
                 entry['errors'].append(left)
+            flush_deferred_deletes()
+            collect_garbage_widgets()
+            flush_deferred_deletes()       # what the collected widgets scheduled (their animations)
+            widgets = living_widgets()
+            left_widgets, before = widgets - before, widgets
+            if left_widgets > LEFT_WIDGETS_MAX:
+                entry['errors'].append(_left_widgets(name, left_widgets))
             bad =(len(entry['failures']) + len(entry['errors'])
                    + len(entry['unexpected_successes']))
             status, run = ('FAIL' if bad else 'ok'), result.testsRun
         report['modules'][name] = entry
-        flush_deferred_deletes()
-        collect_garbage_widgets()
-        flush_deferred_deletes()       # what the collected widgets scheduled (their animations)
-        widgets = living_widgets()
-        left, before = widgets - before, widgets
-        left_text = f' left {left} widgets' if left > 0 else ''
+        left_text = f' left {left_widgets} widgets' if left_widgets > 0 else ''
         print(f'{PROGRESS_PREFIX}{index}/{len(modules)} {name} {run} {status} {seconds:.1f} '
               f'({times_text(times, cpu_times())}{left_text})', file=progress, flush=True)
         # Written after every module, so a crash later in the shard keeps what finished.
