@@ -117,9 +117,12 @@ class Tabs(Case):
         for key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_End, Qt.Key_Right, Qt.Key_Home):
             QTest.keyClick(menu, key)
         self.assertEqual(heard, [1, 2, 0])          # nothing before the first or after the last
-        QTest.mouseClick(menu, Qt.LeftButton, pos=menu.item_rect(1).center().toPoint())
-        self.assertEqual(menu.current(), 1)
+        for _twice in range(2):                     # the tab in front says nothing again
+            QTest.mouseClick(menu, Qt.LeftButton, pos=menu.item_rect(1).center().toPoint())
+        self.assertEqual((menu.current(), heard), (1, [1, 2, 0, 1]))
         self.assertEqual(menu.accessibleName(), 'Rules, tab 2 of 3')
+        QTest.keyClick(menu, Qt.Key_Left)
+        self.assertEqual(menu.current(), 0)
 
     def test_the_focus_can_be_seen(self):
         menu = self.shown(TabMenu(['Words', 'Rules']))

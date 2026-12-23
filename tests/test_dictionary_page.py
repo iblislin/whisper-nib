@@ -254,7 +254,8 @@ class TheSwitch(Case):
 
     def test_the_knob_is_where_the_switch_says(self):
         """Set with the signals blocked, a switch was blue with its knob at the left."""
-        self.dictionary.hands.change('Nginx', 'added')
+        for word in ('Kafka', 'Nginx'):
+            self.dictionary.hands.change(word, 'added')
         page = self.page()
         rest = {on: self.knob(dp.Toggle('', on)) for on in (False, True)}
         self.assertNotEqual(rest[False], rest[True])
@@ -275,7 +276,7 @@ class TheSwitch(Case):
     @staticmethod
     def knob(switch):
         """Where the knob is painted now (fomantic-qt's last track)."""
-        return switch.tracks()[-1].value
+        return round(switch.tracks()[-1].value, 3)
 
     def test_the_order_stays_until_the_next_visit(self):
         self.corrections(('用cloud寫', '用Claude寫'), ('用瑞迪斯寫', '用Redis寫'))
