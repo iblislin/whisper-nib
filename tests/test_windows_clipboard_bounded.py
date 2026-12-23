@@ -50,6 +50,7 @@ class Case(unittest.TestCase):
                 (input_simulation, '_windows_clipboard', self.clipboard),
                 (input_simulation, 'WINDOWS_READ_TIMEOUT_S', self.read_timeout_s),
                 (input_simulation, 'activate_window', lambda window: None),
+                (input_simulation, 'active_window_id', lambda: str(WORD)),
                 (input_simulation, 'window_class', lambda window: ''),
                 (input_simulation, 'blocked_reason', lambda: None),
                 (input_simulation, 'wait_for_modifiers_released', lambda: True),

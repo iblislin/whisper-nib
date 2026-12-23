@@ -74,6 +74,13 @@ WINDOWS_SETTLE_DELAY = 0.05
 WINDOWS_FREE_TIMEOUT_S = 2.0
 WINDOWS_READ_TIMEOUT_S = 3.0
 WINDOWS_FREE_AT_KEY_S = 0.3         # the wait for a free clipboard again, with Ctrl already down
+# Windows, the paste into a remote viewer (win_clipboard.VIEWERS): how long the text is on the clipboard
+# before Ctrl goes down (0.3.6: 0.15 s; this is also past the visit of Windows' clipboard service), and how
+# long it stays after V. The old content travels behind the key on the same connection, and a program there
+# that reads later pastes it: 1.7 s for a slow program (Word), and some 3 s for a connection that has to send
+# a lost packet several times (0.2 + 0.4 + 0.8 + 1.6 s). Nobody waits for it.
+WINDOWS_VIEWER_SETTLE_S = 0.25
+WINDOWS_VIEWER_DELAY_S = 5.0
 
 # Paste shortcut in xdotool key syntax, and per-window-class exceptions (lower-case class).
 # urxvt pastes the CLIPBOARD selection on Ctrl+Meta+V; Meta_L is spelled out because on the
@@ -797,10 +804,22 @@ class WindowsRoute(X11Route):
     def settle(self):
         time.sleep(WINDOWS_SETTLE_DELAY)
 
-    def _before_the_chord(self, hold):
+    def _hand_to_a_viewer(self, target):
+        """When the window in front now (`target`: when Windows names none) is a remote viewer's, really
+        put the text on the clipboard and give it time to travel; whether that was done."""
+        loan = self._loan
+        if loan.viewer or not loan.goes_to_viewer(active_window_id() or target):
+            return False
+        if not self._clipboard(loan.hand_to_viewer):
+            return False                # copied just now: _right_before_v() sees to it
+        time.sleep(WINDOWS_VIEWER_SETTLE_S)
+        return True
+
+    def _before_the_chord(self, hold, target):
         """The long waits, with no key down yet: V goes down `hold` seconds after this, when nobody
         should have the clipboard open, nor Windows' clipboard service be about to."""
         if self._loan is not None:
+            self._hand_to_a_viewer(target)
             self._loan.pause_before_key(hold)
             self._wait_until_free(WINDOWS_FREE_TIMEOUT_S)
 
@@ -817,6 +836,9 @@ class WindowsRoute(X11Route):
         self._wait_until_free(WINDOWS_FREE_AT_KEY_S)
         if not self._loan.ours():       # copied just now; that one goes back afterwards
             self._loan = self._clipboard(_windows_clipboard.lend, text)
+        if self._hand_to_a_viewer(target):      # it came to the front only now, or the text is lent again
+            self._loan.pause_before_key(0)
+            self._wait_until_free(WINDOWS_FREE_AT_KEY_S)
         self._loan.key_is_next(target)
 
     def restore(self, saved):
@@ -826,12 +848,15 @@ class WindowsRoute(X11Route):
         another program than the target has read the text, for example a clipboard manager: with one of
         those it would come after every paste, and hold up the next dictation.
 
-        What cannot be kept (#257) is not put back in part: the text stays, and `report` hears of it."""
+        What cannot be kept (#257) is not put back in part: the text stays, and `report` hears of it.
+
+        After a paste into a remote viewer nobody can tell whether the text was read: the old content goes
+        back after WINDOWS_VIEWER_DELAY_S, behind the caller too, and no PasteNotRead comes."""
         loan, self._loan = self._loan, None
         if loan is None:
             return
         report = self.report
-        if (threading.current_thread() is threading.main_thread()
+        if (threading.current_thread() is threading.main_thread() or loan.viewer
                 or not self._take_back(loan, report, sure=False)):
             self._waiting = loan
             threading.Thread(target=self._take_back_later, args=(loan, report),
@@ -842,6 +867,12 @@ class WindowsRoute(X11Route):
         """False: only with `sure` False, and nothing is done yet; nobody knows whether the target has
         read the text."""
         try:
+            if loan.viewer:
+                time.sleep(max(loan.key_at + WINDOWS_VIEWER_DELAY_S - time.monotonic(), 0))
+                # lost: said once, by the last of several pastes, whose text stays
+                if loan.keep() if loan.lost else not loan.give_back() and loan.lost:
+                    report(ClipboardNotKept())
+                return True
             verdict = loan.wait_read(WINDOWS_READ_TIMEOUT_S, sure)
             if verdict == win_clipboard.UNSURE and not sure and not loan.lost:
                 return False
@@ -907,7 +938,7 @@ class WindowsRoute(X11Route):
             # the user's keys sees ours at every step, and the echo margin starts only when the
             # last key (Ctrl up) has gone.
             hold = paste_key_hold_s()
-            self._before_the_chord(max(hold, 0))
+            self._before_the_chord(max(hold, 0), target)
             with typist.last_paste.synthetic():
                 self._press_ctrl_v(typist.keyboard, hold, lambda: self._right_before_v(text, target))
                 typist.last_paste.arm(text, target)
@@ -926,7 +957,7 @@ class WindowsRoute(X11Route):
                 raise _NotOverTheSelection(refusal)
             self._right_before_v(text, target)
         hold = paste_key_hold_s()
-        self._before_the_chord(max(hold, 0))
+        self._before_the_chord(max(hold, 0), target)
         with typist.last_paste.synthetic():
             self._press_ctrl_v(typist.keyboard, hold, right_before_v)
 
