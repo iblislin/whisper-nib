@@ -103,8 +103,9 @@ schema entry gets. `meta` is the entry (type and the optional metadata keys of
 1. `in_window` is explicitly `False` → `None` (the entry is kept only so older files load); a
    truthy `hidden` → `None` too (0.2.1 #59: a real setting the window does not show).
 2. type `bool` with a truthy `mode_switch` → `'button_group'` (0.2.1 #59, options `[False, True]`);
-   other `bool` → `'toggle'`; `int` → `'number'`; `float` → `'decimal'`; any other type that is
-   not `str` (or missing) → `None`.
+   other `bool` → `'toggle'`; `int` → `'number'`; `float` → `'decimal'`; `'place'` → `'place'`
+   (#254: a place on the screen, `{x, y}`, set by a button); any other type that is not `str` (or
+   missing) → `None`.
 3. For `str`:
    - `list == 'hotkeys'` → `'hotkey_list'`; any other truthy `list` → `'list'`; (rc.8: a `list`
      setting has type `'list'`, a list of strings; that type, or `str`, with a truthy `list` gives
@@ -256,6 +257,19 @@ min_control_height=theme.row_min_height(), stretch_control=...)`):
   re-runs `show_option_help()`, which gives the field the help sentence of the currently selected
   option as its hint (`Field.set_hint`; the hint line is hidden when empty), and it is run once at
   the start. A selected option without a sentence clears the hint.
+
+**A setting beside another** (#254, `meta['beside']`, the other setting's dotted path): it has no
+field of its own. Its widget (object name `<prefix>_input`) is added to the named setting's field
+with `Field.add_beside`, and `Setting.field` IS that field, so the orange bar, the error message
+and the tooltip are shared: the field is marked while either setting is unapplied, and shows the
+first error of the two. `Setting.control` is the setting's own widget (else the field's control).
+Its `applies_when` / `requires` enable or grey its own widget only; while greyed, that widget's
+tooltip is the reason, else the field's text. Settings with `beside` are made
+after the others of their tab, add no section header and nothing to the page's layout. The kind
+`place` builds `PlaceButton(value)` (`ui/place_button.py`: `value()`, `set_value()`, `changed`,
+`clicked`), and its `follow(option)` is told what the setting beside it shows: the first time
+`custom` is chosen while the place is still the default, the form takes the place of the fixed
+position shown before.
 
 ### 4.3 A stored value that is not an option
 

@@ -346,7 +346,9 @@ class TheSetting(unittest.TestCase):
 
     def test_only_a_setting_that_declares_an_action_gets_a_button(self):
         w = window(self)
-        with_buttons = [path for path, s in w.settings.items() if s.field.action_buttons]
+        # (#254: a setting with `beside` has no field of its own, so no button of its own)
+        with_buttons = [path for path, s in w.settings.items()
+                        if s.anchor is None and s.field.action_buttons]
         # (0.2.1 #34 added the status position's 「預覽」 beside the sound's 「試聽」)
         # (#10 added the status opacity's 「預覽」 after the position's)
         # (#67 added the Base URL's 「下載伺服器架設 skill」, the form's first setting with one)

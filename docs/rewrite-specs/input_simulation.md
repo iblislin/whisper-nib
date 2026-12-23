@@ -52,6 +52,7 @@ small window/clipboard helpers that other modules use directly.
 | `WINDOWS_READ_TIMEOUT_S` | `3.0` | Windows (#256): how long after `CLIPBOARD_RESTORE_DELAY` a program may take to read the text. |
 | `WINDOWS_VIEWER_SETTLE_S` | `0.25` | Windows, remote viewers (#256): how long the text is on the clipboard before Ctrl goes down. |
 | `WINDOWS_VIEWER_DELAY_S` | `5.0` | Windows, remote viewers (#256): how long after V the old content goes back. |
+| `WINDOWS_OWN_COPY_WAITS_S` | `0.5` | Windows (#278): how long after V a copy in our own window waits for the program in front to read the text first (`let_the_paste_arrive()`). |
 | `DEFAULT_PASTE_KEY` | `'ctrl+v'` | xdotool key name of the usual paste shortcut. |
 | `PASTE_KEY_BY_WINDOW_CLASS` | `{'urxvt': 'ctrl+Meta_L+v'}` | Per-window-class override of the paste shortcut, keyed by lower-case class name. The `Meta_L` (not `alt`) is deliberate: on the user's keyd setup `alt` maps to a keycode outside the Mod1 modifier, so urxvt never sees the chord. |
 
@@ -228,6 +229,11 @@ starts a recording, *before* the status window can take focus, so that the paste
 window the user was in rather than to whatever holds focus when the text is ready. The value
 persists until the next call (it is not cleared after a paste).
 
+`own_targets` (#254, a `frozenset` of window ids, empty by default, replaced as a whole by
+`main.name_own_targets`) are windows of this program that a paste must never go to: those of the
+view that places the status label. When the window seen here is one of them, `target_window_id`
+is `OWN_TARGET` (`'own-target'`) instead: the view is gone by the time the text arrives.
+
 ### 5.3 `typewrite(text, replace=None) -> PasteResult`
 
 The single entry point for inserting text. Callers: `main.py` (`on_transcription_complete`, return
@@ -238,6 +244,9 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
    `last_paste`), and return `PasteResult(False, 0, None)`.
 1a. (0.3.0, #69) `simulate.fire('paste')`: the dev switch's failed paste (`--simulate-error paste`)
    raises here, once, for a non-blank text; with nothing armed it does nothing.
+1aa. (#254) `target_window_id` is `OWN_TARGET` or is in `own_targets`: for every method, put the
+   whole text on the clipboard, send no key and raise `PasteNotSent('own-window')`, in every kind of
+   session.
 1b. (0.3.4) `blocked_reason()` (§4.7a), for every method: a reason raises `PasteNotSent`.
 2. Read `post_processing.writing_key_press_delay` (seconds, float) — this read happens for every
    method, including `clipboard`, which ignores it.
@@ -270,7 +279,8 @@ when the session started (`main.py` keeps it in the session's `SessionBuffer`, s
 `remember_target_window()` or a correction paste, which sets `target_window_id`, cannot change it).
 Holds the same lock as `typewrite`. In order:
 
-1. `target` truthy and (`simulate.take('target-gone')` or not `window_exists(target)`): put `text` on
+1. `target` truthy, not `OWN_TARGET` (#254: §5.3 step 1aa refuses that one) and
+   (`simulate.take('target-gone')` or not `window_exists(target)`): put `text` on
    the clipboard (`pyperclip.copy`), send no keystroke, raise `TargetWindowGone(target)` (its
    `target_gone` attribute is true; `error_log.classify` calls it `('paste', 'target-gone')`). The
    dev switch `--simulate-error target-gone` spends its kind here.
@@ -545,6 +555,12 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   fails the paste, a restore with no answer leaves the pasted text. A caller on the GUI thread goes on
   answering sent messages while it waits: the clipboard may belong to our own Qt.
   Pinned by `tests/test_windows_clipboard_bounded.py` and `tests/test_win_clipboard.py`.
+- **Nobody owns the clipboard after a paste (#278).** Every write has a window of its own, destroyed right
+  after it; only the window of an offer lives on, until the offer is over. Before, the next copy in our own
+  windows waited for our Python window while it kept the GIL, for 3 to 5 s. Our own windows use the clipboard
+  with the GIL free (`ui/widgets/clipboard_calls.py`); a copy there within 0.5 s after the paste key first
+  waits until the program in front has read the text (`let_the_paste_arrive()`).
+  Pinned by `tests/test_win_clipboard.py` and `tests/test_clipboard_calls.py`.
 
 ### 7.5 The exact replacement (#85, Windows, `post_processing.exact_replace`, off by default)
 

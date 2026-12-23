@@ -304,7 +304,9 @@ Steps, in this order (the test records the order):
 - `connect_window()`: `settings_window.settings_closed` → `on_window_closed`;
   `settings_applied` → `on_settings_applied`; `restart_requested` → `restart_app`;
   `correctionPopupRequested` → `open_correction_popup_from_tray`. (Connected to the bound
-  methods, looked up when `connect_window` runs.)
+  methods, looked up when `connect_window` runs.) A window that has them also gets (#254)
+  `set_recording_provider(self._dictation_under_way)`, and its `place_windows_changed` →
+  `name_own_targets`.
 - `attach_window()` hands the window its providers: `set_runtime_provider(self.runtime_facts)`,
   `set_log_folder_opener(self.open_log_folder)`, `set_status_provider(self.status_facts)`,
   `set_resource_sampler(self.resource_sampler)`; `set_model_controller(model_controller)` (the
@@ -680,6 +682,15 @@ Pauses the engine gate's `dictation` reason for `'recording'` / `'transcribing'`
 for anything else (#14). It starts no stopwatch (#26: until 0.2.3 a `'transcribing'` status
 started `_transcribing_since`, which the result then read; the continuous recorder emits
 `'transcribing'` only once its session has ended, so that clock never timed a segment).
+
+For `'recording'` alone it also calls `settings_window.end_place_editor()` (#254): a dictation has
+priority over the view that places the status label, which ends and keeps in the form what was
+dragged so far. No window is built for it, and a host without `settings_window`, or a window
+without that method, is left alone. `note_status` is connected before the label's `updateStatus`
+(§ `start_result_thread`), so no sample is on the screen when REC shows.
+
+`name_own_targets(ids)` stores `frozenset(ids)` as `input_simulator.own_targets` (nothing without a
+simulator); `_dictation_under_way()` is `_thread_running(result_thread)`.
 
 ### 12.4 `note_transcription_timing(timing)` (#26)
 

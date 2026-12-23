@@ -34,7 +34,7 @@ import threading
 from urllib.parse import urlsplit
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QGuiApplication
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from whisperwriter import app_sign_in
@@ -47,6 +47,7 @@ from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whisperwriter.ui import theme
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.buttons import Button
+from whisperwriter.ui.widgets.clipboard_calls import copy_text
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
 from whisperwriter.ui.widgets.toggle import Toggle
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
@@ -364,7 +365,7 @@ class ApiAccountPanel(QWidget):
 
     def copy_link(self):
         if self.attempt is not None:
-            QGuiApplication.clipboard().setText(self.attempt.url)
+            copy_text(self.attempt.url)
 
     def sign_out(self):
         if self._busy or self.attempt is not None:

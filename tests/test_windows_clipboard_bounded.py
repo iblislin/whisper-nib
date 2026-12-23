@@ -408,6 +408,19 @@ class APasteThatBrokeOff(HeldChord):
         self.assertEqual((self.pasted, self.windows.text()), (['second'], 'OLD'))
 
 
+class TheProgramEndsDuringAPaste(Case):
+    def test_no_window_of_ours_is_asked_any_more(self):
+        # a correction is pasted from this thread, and the program in front has not read it yet (#278)
+        self.on_v = lambda: None
+        self.sim.typewrite('NEW')
+        self.assertIsNone(self.windows.text(), 'control: only offered')
+        self.assertEqual(self.windows.left_behind(), {self.windows.owned_by})
+        self.sim._route.leave()
+        self.assertEqual((self.windows.text(), self.windows.left_behind()), ('NEW', set()))
+        self.assertEqual(self.windows.paste(WORD), 'NEW', 'a late reader still gets it')
+        self.windows.copy('newer')          # ends the wait of the thread behind the paste
+
+
 class ATextNobodyReads(Case):
     read_timeout_s = 0.05
 

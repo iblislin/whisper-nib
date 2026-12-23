@@ -44,7 +44,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, QObject, QRectF, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtCore import QSize
 from PySide6.QtGui import (
-    QClipboard, QFont, QFontInfo, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor,
+    QClipboard, QContextMenuEvent, QFont, QFontInfo, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor,
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -59,6 +59,7 @@ from whisperwriter import record_delete, training_exclusion
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter import text_diff
+from whisperwriter.ui.widgets.clipboard_calls import clipboard_key
 from whisperwriter.ui.widgets.detach import detach
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.diff_highlight import DiffPlainTextEdit
@@ -772,18 +773,9 @@ class _TextEdit(DiffPlainTextEdit):
     submitted = Signal()
     verified = Signal()
     row_step = Signal(int)      # -1: the row above (newer), +1: the row below (older)
-    # #242: the keyboard's menu key or Shift+F10 asks for the candidates of the selection (a right
-    # click keeps the usual copy / paste menu)
-    candidates_requested = Signal()
-    candidates_on = False
 
-    def contextMenuEvent(self, event):
-        from PySide6.QtGui import QContextMenuEvent
-        if self.candidates_on and event.reason() == QContextMenuEvent.Keyboard:
-            self.candidates_requested.emit()
-            event.accept()
-            return
-        super().contextMenuEvent(event)
+    # No contextMenuEvent here: Qt reads the clipboard to build the menu, and an override would hold the
+    # GIL meanwhile (#278, clipboard_calls.py). The panel's eventFilter takes what is ours.
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Up, Qt.Key_Down) and event.modifiers() == Qt.AltModifier:
@@ -797,7 +789,8 @@ class _TextEdit(DiffPlainTextEdit):
             else:
                 self.submitted.emit()
             return
-        super().keyPressEvent(event)
+        if not clipboard_key(self, event):
+            super().keyPressEvent(event)
 
 
 HEADER_ROLE = Qt.UserRole + 1       # item data: True on a session header (not an entry)
@@ -1971,8 +1964,6 @@ class CorrectionPanel(QWidget):
         self.edit.installEventFilter(self)
         self.edit.viewport().installEventFilter(self)
         self.edit.selectionChanged.connect(self._selection_changed)
-        self.edit.candidates_on = True
-        self.edit.candidates_requested.connect(self.ask_candidates)
 
     def _warm_candidates(self):
         """Read the dictionary and the model when the view is first shown, so the first list does
@@ -2265,6 +2256,11 @@ class CorrectionPanel(QWidget):
             if watched is self.edit.viewport():
                 if self._candidate_mouse(event):
                     return True
+            elif (watched is self.edit and event.type() == QEvent.ContextMenu
+                    and event.reason() == QContextMenuEvent.Keyboard):
+                # the menu key or Shift+F10; a right click keeps the usual copy / paste menu
+                self.ask_candidates()
+                return True
             elif (watched is self.edit and self.candidate_popup is not None
                     and self.candidate_popup.is_open()):
                 # (an input method's composition replaces the selection: that closes the list)

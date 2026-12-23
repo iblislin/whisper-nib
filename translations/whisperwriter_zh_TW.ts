@@ -783,6 +783,17 @@ Mouse and keyboard pass through it, so it never takes the focus. The tray icon s
     </message>
 </context>
 <context>
+    <name>config:misc.status_place</name>
+    <message>
+        <source>Custom place of the status window</source>
+        <translation>狀態視窗的自訂位置</translation>
+    </message>
+    <message>
+        <source>Where the status window sits while Status window position is Custom: how far across and how far down the screen, each as a share of the room the window leaves free.</source>
+        <translation>「狀態視窗位置」選「自訂」時，狀態視窗放在哪裡：在螢幕上橫向與縱向各有多遠，以視窗以外剩下的空間的比例表示。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.status_position</name>
     <message>
         <source>Top</source>
@@ -801,20 +812,26 @@ Mouse and keyboard pass through it, so it never takes the focus. The tray icon s
         <translation>右方</translation>
     </message>
     <message>
+        <source>Custom</source>
+        <translation>自訂</translation>
+    </message>
+    <message>
         <source>Status window position</source>
         <translation>狀態視窗位置</translation>
     </message>
     <message>
-        <source>Which edge of the screen the status window sits at.
-• Top and Bottom: horizontally centred.
-• Left and Right: vertically centred.
+        <source>Where on the screen the status window sits.
+• Top and Bottom: at that edge, horizontally centred.
+• Left and Right: at that edge, vertically centred.
+• Custom: anywhere on the screen.
 
 It stays on the screen the pointer is on and never covers the taskbar. The next label shown uses the new place.</source>
-        <translation>狀態視窗放在螢幕的哪一邊。
-• 上方與下方：水平置中。
-• 左方與右方：垂直置中。
+        <translation>狀態視窗放在螢幕的哪裡。
+• 上方、下方：靠該邊，水平置中。
+• 左方、右方：靠該邊，垂直置中。
+• 自訂：螢幕上任何地方。
 
-它會出現在滑鼠所在的螢幕，而且不會蓋住工作列。下一次顯示的標籤就會用新的位置。</translation>
+它會留在滑鼠游標所在的螢幕上，不會蓋住工作列。下一個顯示的標籤才套用新位置。</translation>
     </message>
 </context>
 <context>
@@ -996,8 +1013,8 @@ A short text makes it only as wide as the text. Beside the bar it is never narro
         <translation>介面字型</translation>
     </message>
     <message>
-        <source>Transcript box font</source>
-        <translation>逐字稿框字型</translation>
+        <source>Preview box font</source>
+        <translation>預覽框字型</translation>
     </message>
     <message>
         <source>The font of the box that shows, in continuous mode, what you have said so far.
@@ -1015,8 +1032,8 @@ A character the chosen font lacks is drawn from another font of the system. The 
 <context>
     <name>config:misc.transcript_typing_ms</name>
     <message>
-        <source>Transcript typing speed</source>
-        <translation>逐字稿框打字速度</translation>
+        <source>Preview box typing speed</source>
+        <translation>預覽框打字速度</translation>
     </message>
     <message>
         <source>New text in the box that shows, in continuous mode, what you have said so far appears one character at a time, this many milliseconds per character.
@@ -1024,7 +1041,7 @@ A character the chosen font lacks is drawn from another font of the system. The 
 • Recommended: 20.
 
 A backlog of text is always typed out within 0.6 seconds, so the box never falls far behind your speech. The next text shown uses the new speed.</source>
-        <translation>連續模式逐字稿框的新文字一個字一個字出現，每個字間隔這麼多毫秒。
+        <translation>連續模式預覽框的新文字一個字一個字出現，每個字間隔這麼多毫秒。
 • 0：整段直接顯示，沒有打字效果。
 • 建議：20。
 
@@ -2114,6 +2131,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>需要 Ctrl / Alt / Shift / Win 其中至少一個，加上一個字母、數字或 F1～F24（例如 Win+Q）</translation>
     </message>
     <message>
+        <source>Not a place on the screen: x and y must each be a number from 0 to 1</source>
+        <translation>不是螢幕上的位置：x 和 y 都必須是 0 到 1 之間的數字</translation>
+    </message>
+    <message>
         <source>Only the Windows installer (MSI) has the updater; it has no effect when running from source.</source>
         <translation>只有 Windows 安裝版（MSI）有更新程式，從原始碼執行時沒有作用。</translation>
     </message>
@@ -2132,6 +2153,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Needs sherpa-onnx and a streaming model in the models folder.</source>
         <translation>需要 sherpa-onnx，以及模型資料夾裡的串流模型。</translation>
+    </message>
+    <message>
+        <source>This desktop session gives the program no way to place its windows (Wayland without XWayland).</source>
+        <translation>這個桌面工作階段沒有辦法讓程式指定視窗的位置（沒有 XWayland 的 Wayland）。</translation>
     </message>
     <message>
         <source>Only has an effect on {platforms}.</source>
@@ -2164,6 +2189,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Not set: no VAD</source>
         <translation>未指定：不使用 VAD</translation>
+    </message>
+    <message>
+        <source>Only has an effect while Status window position is Custom.</source>
+        <translation>只有「狀態視窗位置」是「自訂」時才有作用。</translation>
     </message>
 </context>
 <context>
@@ -2798,6 +2827,10 @@ This cannot be undone.</source>
         <translation>提示模型（{count}）</translation>
     </message>
     <message>
+        <source>Excluded ({count})</source>
+        <translation>不收錄（{count}）</translation>
+    </message>
+    <message>
         <source>Model</source>
         <translation>提示模型</translation>
     </message>
@@ -2826,16 +2859,16 @@ This cannot be undone.</source>
         <translation>沒有任何詞提示模型。可以到「全部」裡打開。</translation>
     </message>
     <message>
+        <source>No word is excluded.</source>
+        <translation>沒有不收錄的詞。</translation>
+    </message>
+    <message>
         <source>Tell the model</source>
         <translation>提示模型</translation>
     </message>
     <message>
         <source>Stop telling the model</source>
         <translation>不再提示模型</translation>
-    </message>
-    <message>
-        <source>Choose a word in the table to block or remove it.</source>
-        <translation>在表格裡選一個詞，就能封鎖或移除它。</translation>
     </message>
     <message>
         <source>“{word}” is chosen</source>
@@ -2850,20 +2883,44 @@ This cannot be undone.</source>
         <translation>「{word}」已經在清單裡。</translation>
     </message>
     <message>
-        <source>“{word}” is blocked. Unblock it first.</source>
-        <translation>「{word}」已被封鎖，請先解除封鎖。</translation>
+        <source>Exclude</source>
+        <translation>不收錄</translation>
     </message>
     <message>
-        <source>“{word}” was removed, and the model is no longer told.</source>
-        <translation>已移除「{word}」，也不再提示模型。</translation>
+        <source>Take it out of the dictionary; it does not come back by itself. The model can still write this word.</source>
+        <translation>從詞庫拿掉，以後也不會自動加回來。模型仍然可能寫出這個詞。</translation>
     </message>
     <message>
-        <source>“{word}” is blocked.</source>
-        <translation>已封鎖「{word}」。</translation>
+        <source>Include again</source>
+        <translation>重新收錄</translation>
     </message>
     <message>
-        <source>“{word}” is blocked, and the model is no longer told.</source>
-        <translation>已封鎖「{word}」，也不再提示模型。</translation>
+        <source>Put it back into the dictionary.</source>
+        <translation>把它放回詞庫。</translation>
+    </message>
+    <message>
+        <source>Choose a word in the table to exclude it.</source>
+        <translation>在表格裡選一個詞，就能設為不收錄。</translation>
+    </message>
+    <message>
+        <source>Choose a word in the table to include it again.</source>
+        <translation>在表格裡選一個詞，就能重新收錄。</translation>
+    </message>
+    <message>
+        <source>“{word}” is no longer in the dictionary.</source>
+        <translation>詞庫不再收錄「{word}」。</translation>
+    </message>
+    <message>
+        <source>“{word}” is no longer in the dictionary, and the model is no longer told.</source>
+        <translation>詞庫不再收錄「{word}」，也不再提示模型。</translation>
+    </message>
+    <message>
+        <source>“{word}” is in the dictionary again.</source>
+        <translation>詞庫重新收錄「{word}」。</translation>
+    </message>
+    <message>
+        <source>The model is told “{word}” now, but the dictionary could not include it again.</source>
+        <translation>模型現在會被提示「{word}」，但詞庫沒能重新收錄它。</translation>
     </message>
     <message>
         <source>The spelling is now “{word}”, also in what the model is told.</source>
@@ -2938,6 +2995,10 @@ This cannot be undone.</source>
         <translation>無法寫入設定檔，這次沒有儲存。</translation>
     </message>
     <message>
+        <source>The words you added or excluded were saved by a newer version of WhisperNib. This version can neither read nor change them; update it to use them.</source>
+        <translation>你加入或設為不收錄的詞，是由較新版的 WhisperNib 儲存的。這一版無法讀取或修改；更新後才能使用。</translation>
+    </message>
+    <message>
         <source>Search</source>
         <translation>搜尋</translation>
     </message>
@@ -2948,34 +3009,6 @@ This cannot be undone.</source>
     <message>
         <source>Add</source>
         <translation>加入</translation>
-    </message>
-    <message>
-        <source>Blocked ({count})</source>
-        <translation>已封鎖（{count}）</translation>
-    </message>
-    <message>
-        <source>Block</source>
-        <translation>封鎖</translation>
-    </message>
-    <message>
-        <source>Never offer this word again, however often you use it.</source>
-        <translation>不再提供這個詞，不論你多常用到它。</translation>
-    </message>
-    <message>
-        <source>Unblock</source>
-        <translation>解除封鎖</translation>
-    </message>
-    <message>
-        <source>Let this word be offered again.</source>
-        <translation>讓這個詞可以再次出現在建議裡。</translation>
-    </message>
-    <message>
-        <source>Remove</source>
-        <translation>移除</translation>
-    </message>
-    <message>
-        <source>Forget this word. It comes back when you use it often again or correct something to it.</source>
-        <translation>忘掉這個詞。之後又常用到它，或又把別的字修正成它時，它會再回來。</translation>
     </message>
     <message>
         <source>Undo</source>
@@ -3022,10 +3055,6 @@ This cannot be undone.</source>
         <translation>還沒有詞。你修正口述之後，詞會出現在這裡；也可以自己加入。</translation>
     </message>
     <message>
-        <source>No word is blocked.</source>
-        <translation>沒有封鎖任何詞。</translation>
-    </message>
-    <message>
         <source>No word matches “{text}”.</source>
         <translation>沒有符合「{text}」的詞。</translation>
     </message>
@@ -3034,20 +3063,8 @@ This cannot be undone.</source>
         <translation>正在讀取詞庫…</translation>
     </message>
     <message>
-        <source>“{word}” was removed.</source>
-        <translation>已移除「{word}」。</translation>
-    </message>
-    <message>
-        <source>“{word}” is no longer blocked.</source>
-        <translation>已解除封鎖「{word}」。</translation>
-    </message>
-    <message>
         <source>Type the word to add first.</source>
         <translation>請先輸入要加入的詞。</translation>
-    </message>
-    <message>
-        <source>The words you added, removed or blocked were saved by a newer version of WhisperNib. This version can neither read nor change them; update it to use them.</source>
-        <translation>你加入、移除或封鎖的詞是由較新版的 WhisperNib 儲存的，這個版本無法讀取也無法修改。請更新程式後再使用。</translation>
     </message>
     <message>
         <source>Another WhisperNib is changing the dictionary. Nothing was saved; try again.</source>
@@ -4125,6 +4142,13 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     </message>
 </context>
 <context>
+    <name>place_button</name>
+    <message>
+        <source>Adjust the position</source>
+        <translation>調整位置</translation>
+    </message>
+</context>
+<context>
     <name>preview_needs</name>
     <message>
         <source>The live preview cannot run at the moment</source>
@@ -4460,6 +4484,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Off</source>
         <translation>關</translation>
+    </message>
+    <message>
+        <source>Across {x}%, down {y}%</source>
+        <translation>橫向 {x}%、縱向 {y}%</translation>
     </message>
     <message>
         <source>{setting}: {current} → {proposed}</source>
@@ -5213,6 +5241,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Cannot save the API key</source>
         <translation>無法儲存 API 金鑰</translation>
+    </message>
+    <message>
+        <source>A recording is running. Adjust the position when it has ended.</source>
+        <translation>正在錄音。錄音結束後再調整位置。</translation>
     </message>
     <message>
         <source>Choices for the configuration update</source>
@@ -6987,8 +7019,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>選擇檔案</translation>
     </message>
     <message>
-        <source>{title}, tab {number} of {count}</source>
-        <translation>{title}，第 {number} 個分頁，共 {count} 個</translation>
+        <source>{text}, tab {number} of {count}</source>
+        <translation>{text}，第 {number} 個分頁，共 {count} 個</translation>
     </message>
 </context>
 <context>

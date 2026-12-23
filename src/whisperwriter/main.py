@@ -1058,6 +1058,14 @@ class WhisperWriterApp(QObject):
         redownload = getattr(window, 'redownloadModelRequested', None)
         if redownload is not None:
             redownload.connect(self.redownload_failed_model)
+        # #254: the view that places the label does not open during a dictation, and names its
+        # windows while it is open
+        ask_recording = getattr(window, 'set_recording_provider', None)
+        if ask_recording is not None:
+            ask_recording(self._dictation_under_way)
+        place_windows = getattr(window, 'place_windows_changed', None)
+        if place_windows is not None:
+            place_windows.connect(self.name_own_targets)
 
     def _ensure_settings_window(self):
         """The settings window, built now when it does not exist yet (#69: it is built after the
@@ -1814,6 +1822,23 @@ class WhisperWriterApp(QObject):
         # 'idle' and 'error' (and anything else) release it (#14).
         from whisperwriter import engine_gate
         engine_gate.GATE.set_paused('dictation', status in ('recording', 'transcribing'))
+        if status == 'recording':
+            # #254: a dictation has priority over the view that places the label. This runs on the
+            # GUI thread before the label's updateStatus, so the sample is gone before REC shows.
+            # A window that does not exist is not built for it
+            end = getattr(getattr(self, 'settings_window', None), 'end_place_editor', None)
+            if end is not None:
+                end()
+
+    def name_own_targets(self, window_ids):
+        """#254: the windows of the editing view while it is open. A take that begins while one of
+        them has the keyboard is not pasted: that window is gone by the time its text arrives."""
+        simulator = getattr(self, 'input_simulator', None)
+        if simulator is not None:
+            simulator.own_targets = frozenset(window_ids)
+
+    def _dictation_under_way(self):
+        return _thread_running(getattr(self, 'result_thread', None))
 
     # ----------------------------------------------------------------------------------
     # hotkeys

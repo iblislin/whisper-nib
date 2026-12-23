@@ -55,14 +55,17 @@ from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_widgets  # noqa: E402
 from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
+from whisperwriter.ui.place_button import PlaceButton  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 
 ENVIRONMENTS = {
-    'win32': config_models.Environment('win32', frozenset({'updater', 'ctranslate2'})),
-    'linux (nothing installed)': config_models.Environment('linux', frozenset({'ctranslate2'})),
+    'win32': config_models.Environment('win32', frozenset({'updater', 'ctranslate2',
+                                                           'placed_windows'})),
+    'linux (nothing installed)': config_models.Environment(
+        'linux', frozenset({'ctranslate2', 'placed_windows'})),
     'linux (all tools)': config_models.Environment(
-        'linux', frozenset({'ctranslate2', 'ydotool', 'dotool'})),
+        'linux', frozenset({'ctranslate2', 'ydotool', 'dotool', 'placed_windows'})),
 }
 
 
@@ -164,6 +167,8 @@ class WidgetKindRules(unittest.TestCase):
             # 0.2.1 #59: a bool that switches a mode is two attached buttons
             return (ButtonGroup,) if meta.get('mode_switch') else (Toggle,)
         unit = (meta.get('suffix') or '').strip()
+        if kind == 'place':
+            return (PlaceButton,)          # #254: the button 「調整位置」
         if kind == 'int' and meta.get('slider'):
             return (LabeledSlider,)       # #10: a percentage judged by eye between hard bounds
         if kind == 'int':

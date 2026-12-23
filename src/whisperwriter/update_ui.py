@@ -546,7 +546,8 @@ class UpdateController(QObject):
     def report_last_result(self):
         """Tell the user how the previous update ended; whether it succeeded, None without one."""
         installed = getattr(self.updater, 'installed', None) or self.installed
-        result = updater.take_outcome(self.updates_dirs, installed)
+        result = updater.take_outcome(self.updates_dirs, installed,
+                                      failed=updater.UPDATE_FAILED_FLAG in sys.argv[1:])
         if result is None:
             return None
         ok, message = updater.describe_result(result)

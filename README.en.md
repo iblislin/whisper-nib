@@ -9,8 +9,8 @@
 
 [![Release](https://img.shields.io/github/v/release/iblislin/whisper-nib?filter=v*&include_prereleases&label=release)](https://github.com/iblislin/whisper-nib/releases)
 [![License](https://img.shields.io/github/license/iblislin/whisper-nib)](LICENSE)
-[![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
 [![HF: ggml](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ggml-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ggml)
+[![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
 
 WhisperNib is **offline voice typing and dictation for Traditional Chinese (Taiwan, zh-TW)**, on Windows and Linux: press a hotkey, speak, and the recognised text (mixed Chinese and English is fine) is pasted into the window you are working in. Recognition runs on your own computer by default (Whisper, through whisper.cpp or faster-whisper / CTranslate2; the Windows installer uses whisper.cpp, on the graphics card through Vulkan or else on the processor) with whisper-turbo-zhtw, a fine-tune of Whisper large-v3-turbo for Taiwanese Mandarin that is bundled in the installer: no network is needed and recordings never leave the machine. You can also point it at OpenAI or a compatible transcription API.
 
@@ -117,7 +117,7 @@ The Recording page sets the hotkey and the mode.
 
 With "Show status window" (Recording page, under "Feedback") on, a small label at the top centre of the screen shows Recording, Transcribing or Error; it never takes the focus, and mouse and keyboard pass through it. "Status window style" below it offers round styles: the logo in the middle, with the waveform running around it, or ripples that leave it at the stressed syllables.
 
-In Continuous mode a transcript box under the label shows what the session has said so far; while a phrase is being recognised, a small turning pen nib follows the last character (the picture below: the Recording label on top, the transcript box under it; the text in the box is a sample). If the box is too wide for you, "Preview box width" on the Recording page sets how wide it may get (20 % to 100 % of the screen's width, 100 % by default), and "Preview" beside it shows the result.
+In Continuous mode a preview box under the label shows what the session has said so far; while a phrase is being recognised, a small turning pen nib follows the last character (the picture below: the Recording label on top, the preview box under it; the text in the box is a sample). If the box is too wide for you, "Preview box width" on the Recording page sets how wide it may get (20 % to 100 % of the screen's width, 100 % by default), and "Preview" beside it shows the result.
 
 ![The Recording label and its transcript box in Continuous mode](docs/images/en-continuous.png)
 

@@ -668,6 +668,33 @@ class TypedMethodsSpec(Base):
             self.assertEqual(self.dotool.stdin.mock_calls, [], method)
             self.assertEqual(self.console, ['Nothing to insert; skipping.'] * 6)
 
+    def test_a_take_begun_in_a_window_of_own_targets_types_nothing(self):
+        # #254: the text stays on the clipboard, as when one of our windows has the focus
+        sim = self.make('pynput')
+        sim.route.target = mock.Mock(return_value='42')
+        sim.route.set_selections = mock.Mock()
+        sim.own_targets = frozenset({'42'})
+        sim.remember_target_window()
+        sim.own_targets = frozenset()               # the window is gone by the time of the paste
+        with self.assertRaises(sim_mod.PasteNotSent) as refused:
+            sim.typewrite('hello')
+        self.assertEqual(refused.exception.paste_blocked, sim_mod.OWN_WINDOW)
+        with self.assertRaises(sim_mod.PasteNotSent):
+            sim.paste_into(sim.target_window_id, 'a session')       # not TargetWindowGone
+        self.assertEqual(sim.route.set_selections.call_args_list,
+                         [mock.call('hello'), mock.call('a session')])
+        self.assertEqual(self.controller.mock_calls, [])
+
+    def test_a_target_that_is_in_own_targets_now_types_nothing(self):
+        sim = self.make('pynput')
+        sim.route.set_selections = mock.Mock()
+        sim.own_targets = frozenset({'42'})
+        sim.target_window_id = '42'
+        with self.assertRaises(sim_mod.PasteNotSent):
+            sim.typewrite('hello')
+        sim.route.set_selections.assert_called_once_with('hello')
+        self.assertEqual(self.controller.mock_calls, [])
+
     def test_pynput_types_each_character_with_the_delay_after_each(self):
         sim = self.make('pynput')
         self.cfg['writing_key_press_delay'] = 0.25

@@ -9,8 +9,8 @@
 
 [![Release](https://img.shields.io/github/v/release/iblislin/whisper-nib?filter=v*&include_prereleases&label=release)](https://github.com/iblislin/whisper-nib/releases)
 [![License](https://img.shields.io/github/license/iblislin/whisper-nib)](LICENSE)
-[![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
 [![HF: ggml](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ggml-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ggml)
+[![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
 
 WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**，支援 Windows 與 Linux：按下快捷鍵、對著麥克風說話，辨識好的文字（可以中英夾雜）就會貼進你正在使用的視窗。辨識預設在你自己的電腦上執行（Whisper，透過 whisper.cpp 或 faster-whisper／CTranslate2；Windows 安裝版用 whisper.cpp，有顯示卡就走 Vulkan，沒有就用處理器），模型是以 Whisper large-v3-turbo 針對台灣華語微調的 whisper-turbo-zhtw，已經包在安裝檔裡，不需要網路，錄音也不會離開這台電腦。你也可以改接 OpenAI 或相容的轉寫 API。
 
@@ -117,7 +117,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 
 「錄音」頁「提示」底下的「顯示狀態視窗」開著時，螢幕上方中央會有一個小標籤顯示「錄音中」「轉寫中」或「錯誤」；它不會搶走焦點，滑鼠與鍵盤會穿過它。底下的「狀態視窗樣式」可以換成圓形的樣式：中間是 logo，聲音的頻譜圍著它，或是說到重音時有漣漪往外擴散。
 
-連續模式下，標籤底下還會有一個逐字稿框，顯示這一次連續錄音到目前為止說的字；有一段話正在辨識時，最後一個字後面會有一個轉動的小筆尖（下圖，上方是錄音中的標籤，下方是逐字稿框，框裡的字是範例）。覺得這個框太寬，可以用「錄音」頁的「預覽框寬度」調整它最寬能到多寬（螢幕寬度的 20% 到 100%，預設 100%），旁邊的「預覽」可以先看效果。
+連續模式下，標籤底下還會有一個預覽框，顯示這一次連續錄音到目前為止說的字；有一段話正在辨識時，最後一個字後面會有一個轉動的小筆尖（下圖，上方是錄音中的標籤，下方是預覽框，框裡的字是範例）。覺得這個框太寬，可以用「錄音」頁的「預覽框寬度」調整它最寬能到多寬（螢幕寬度的 20% 到 100%，預設 100%），旁邊的「預覽」可以先看效果。
 
 ![連續模式的「錄音中」標籤與逐字稿框](docs/images/zh-TW-continuous.png)
 

@@ -23,6 +23,7 @@ from whisperwriter import config_models
 from whisperwriter import config_review
 from whisperwriter import model_recommendations
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.ui import label_place
 from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui.stylesheet import ROLE
@@ -49,6 +50,7 @@ NONE = QT_TRANSLATE_NOOP('review_dialog', '(none)')
 NO_OVERRIDE = QT_TRANSLATE_NOOP('review_dialog', '(the value for all models)')
 ON = QT_TRANSLATE_NOOP('review_dialog', 'On')
 OFF = QT_TRANSLATE_NOOP('review_dialog', 'Off')
+PLACE = QT_TRANSLATE_NOOP('review_dialog', 'Across {x}%, down {y}%')
 ITEM_LINE = QT_TRANSLATE_NOOP('review_dialog', '{setting}: {current} → {proposed}')
 
 MODEL, IMPORT = 'model', 'import'
@@ -83,6 +85,9 @@ def value_text(keys, value):
     value = config_review.normalised(keys, value)
     if value is None:
         return tr(NOT_SET)
+    if config_models.field_meta(keys).get('place'):      # {x, y}, shares of the screen (#254)
+        place = label_place.read_place(value)
+        return tr(PLACE).format(x=round(place.x * 100), y=round(place.y * 100))
     if isinstance(value, bool):
         return tr(ON) if value else tr(OFF)
     if isinstance(value, list):
