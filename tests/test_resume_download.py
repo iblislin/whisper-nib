@@ -78,23 +78,24 @@ class Release(FakeModelsRelease):
         if h.path == '/blob/2':
             self._send(h, SECOND)
         elif h.path == '/blob/1':
-            self.serve_part(h, self.plan.pop(0) if self.plan else {})
+            self.serve_part(h, self.model, self.plan, self.asked)
         else:
             super().route(h)
 
-    def serve_part(self, h, how):
-        self.asked.append(h.headers.get('Range'))
+    def serve_part(self, h, whole, plan, asked):
+        how = plan.pop(0) if plan else {}
+        asked.append(h.headers.get('Range'))
         found = re.match(r'bytes=(\d+)-$', h.headers.get('Range') or '')
         at = int(found[1]) if found and not how.get('ignore') else 0
-        body = self.model[at:]
+        body = whole[at:]
         status = how.get('status') or (416 if at and not body else 206 if at else 200)
         h.send_response(status)
         if status >= 400:
             h.end_headers()
             return
         if status == 206:
-            h.send_header('Content-Range', f'bytes {how.get("start", at)}-{len(self.model) - 1}/'
-                                           f'{how.get("total", len(self.model))}')
+            h.send_header('Content-Range', f'bytes {how.get("start", at)}-{len(whole) - 1}/'
+                                           f'{how.get("total", len(whole))}')
         h.send_header('ETag', how.get('etag', self.etag))
         h.send_header('Content-Length', str(len(body)))
         h.end_headers()
@@ -108,8 +109,10 @@ class Release(FakeModelsRelease):
 
 
 class Case(unittest.TestCase):
+    RELEASE = Release
+
     def setUp(self):
-        self.gh = Release()
+        self.gh = self.RELEASE()
         self.addCleanup(self.gh.close)
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir, True)
