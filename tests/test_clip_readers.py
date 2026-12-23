@@ -38,6 +38,9 @@ PUBLIC = 'reads a public corpus, never a recording'
 STREAMING = 'a finished streaming experiment on public or 16 kHz test clips; not part of the app'
 
 READS = {
+    'src/whisperwriter/transcripts/session_audio.py':
+        'decodes the FLAC that it has just written, in blocks, to compare every sample with the WAV '
+        'before the WAV is removed',
     'tools/decontam_check.py': 'its first step runs on the training computer with the standard library '
                                'only; it asks audio_clip for a clip that is not 16 kHz',
     'tools/gpu-train/build_train_mix_r4.py': TRAINING + '; resamples other rates with librosa',

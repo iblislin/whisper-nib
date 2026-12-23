@@ -243,6 +243,8 @@ def build_transcript_queue():
     from whisperwriter.transcripts import queue
 
     class Store:
+        listChanged = mock.Mock()           # nothing is deleted here
+
         def load(self, _tid):
             return SimpleNamespace(source_path='x', status='', duration_s=1.0)
 

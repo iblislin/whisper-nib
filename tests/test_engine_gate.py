@@ -287,5 +287,112 @@ class TestEngineGate(GateCase):
         self.assertIsNone(self.gate.state()['holder'])
 
 
+class TestRecording(GateCase):
+    """The sentences of a running recording (#218): after dictation, before every file."""
+
+    def run_recording(self, name, cancelled=never, entered=None, leave=None, polled=None,
+                      result=None):
+        def probe():
+            if polled is not None:
+                polled.set()
+            return cancelled()
+
+        def body():
+            with self.gate.recording(probe, poll_s=POLL_S) as ok:
+                if result is not None:
+                    result.append(ok)
+                if ok:
+                    self.note(name)
+                    if entered:
+                        entered.set()
+                    if leave:
+                        self.assertTrue(leave.wait(TIMEOUT))
+        return self.spawn(body)
+
+    def waiting(self, run, name, **kwargs):
+        """Start a caller that has to wait; returns once it is registered with the gate."""
+        polled = threading.Event()
+        thread = run(name, polled=polled, **kwargs)
+        self.assertTrue(polled.wait(TIMEOUT))
+        return thread
+
+    def test_dictation_then_recording_then_file(self):
+        leave_holder = self.hold_transcript()
+        done = threading.Event()
+        self.waiting(self.run_transcript, 'file', entered=done)     # came first, goes last
+        self.waiting(self.run_recording, 'recording')
+        self.run_dictation('dictation')
+        self.wait_state(lambda s: s['waiting_dictation'] == 1, 'dictation registered')
+        leave_holder.set()
+        self.assertTrue(done.wait(TIMEOUT))
+        self.assertEqual(self.order, ['dictation', 'recording', 'file'])
+
+    def test_a_holder_is_never_interrupted(self):
+        leave_holder = self.hold_transcript()
+        entered, leave = threading.Event(), threading.Event()
+        self.waiting(self.run_recording, 'recording', entered=entered, leave=leave)
+        self.assertFalse(entered.wait(NEGATIVE_S))      # the file's sentence runs to its end
+        self.assertEqual(self.gate.state()['holder'], 'transcript')
+        leave_holder.set()
+        self.assertTrue(entered.wait(TIMEOUT))
+        dictated = threading.Event()
+        self.run_dictation('dictation', entered=dictated)
+        self.assertFalse(dictated.wait(NEGATIVE_S))     # and so does the recording's
+        self.assertEqual(self.gate.state()['holder'], 'recording')
+        leave.set()
+        self.assertTrue(dictated.wait(TIMEOUT))
+
+    def test_a_pause_stops_recording_and_file_alike(self):
+        self.gate.set_paused('dictation', True)
+        recorded, filed = threading.Event(), threading.Event()
+        self.waiting(self.run_recording, 'recording', entered=recorded)
+        self.waiting(self.run_transcript, 'file', entered=filed)
+        self.assertFalse(recorded.wait(NEGATIVE_S))
+        self.assertFalse(filed.is_set())
+        self.gate.set_paused('dictation', False)
+        self.assertTrue(filed.wait(TIMEOUT))
+        self.assertEqual(self.order, ['recording', 'file'])
+
+    def test_files_go_on_when_a_waiting_recording_is_cancelled(self):
+        leave_holder = self.hold_transcript()
+        cancel, result, filed = threading.Event(), [], threading.Event()
+        thread = self.waiting(self.run_recording, 'recording', cancelled=cancel.is_set,
+                              result=result)
+        self.waiting(self.run_transcript, 'file', entered=filed)
+        cancel.set()
+        thread.join(TIMEOUT)
+        self.assertEqual(result, [False])
+        leave_holder.set()
+        self.assertTrue(filed.wait(TIMEOUT))
+        self.assertEqual(self.order, ['file'])
+
+    def test_files_go_on_when_the_waiting_recording_raises(self):
+        self.gate.set_paused('dictation', True)
+
+        def broken():
+            raise OSError('the file is gone')
+        with self.assertRaises(OSError):
+            with self.gate.recording(broken, poll_s=POLL_S):
+                self.fail('entered')
+        self.gate.set_paused('dictation', False)
+        filed = threading.Event()
+        self.run_transcript('file', entered=filed)
+        self.assertTrue(filed.wait(TIMEOUT))
+
+    def test_an_exception_in_a_sentence_releases_the_gate(self):
+        with self.assertRaises(RuntimeError):
+            with self.gate.recording(never, poll_s=POLL_S) as ok:
+                self.assertTrue(ok)
+                raise RuntimeError('boom')
+        self.test_idle()
+
+    def test_idle(self):
+        self.assertEqual(self.gate.state(),
+                         {'holder': None, 'waiting_dictation': 0, 'paused_reasons': []})
+        filed = threading.Event()
+        self.run_transcript('file', entered=filed)
+        self.assertTrue(filed.wait(TIMEOUT))
+
+
 if __name__ == '__main__':
     unittest.main()
