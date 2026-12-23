@@ -910,7 +910,7 @@ class WindowsRoute(X11Route):
 
     def paste_over(self):
         """A paste that broke off leaves its text on the clipboard, as a real one. A take that is never
-        pasted leaves nothing of the clipboard in memory."""
+        pasted leaves nothing of the clipboard in memory, and lets go of it at once."""
         _windows_clipboard.forget()
         self._lending = False
         loan, self._loan = self._loan, None
@@ -1356,7 +1356,9 @@ class InputSimulator:
         self.takes += 1
         take = self.takes
         self.target_window_id = self.route.target()
-        self.route.recording_started()
+        # Windows: text that is typed never takes the clipboard, so nobody is asked for what is there
+        if self.input_method == 'clipboard' or not isinstance(self.route, WindowsRoute):
+            self.route.recording_started()
         return take
 
     def take_over(self, take):

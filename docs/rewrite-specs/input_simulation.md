@@ -227,7 +227,8 @@ construction.
 Sets `target_window_id` to `active_window_id()`. Called by `main.py` when the activation hotkey
 starts a recording, *before* the status window can take focus, so that the paste later goes to the
 window the user was in rather than to whatever holds focus when the text is ready. The value
-persists until the next call (it is not cleared after a paste).
+persists until the next call (it is not cleared after a paste). Then the route hears that a recording began;
+on Windows only when the method is `clipboard`, because that starts to read the user's clipboard (§7).
 
 ### 5.3 `typewrite(text, replace=None) -> PasteResult`
 
@@ -489,6 +490,10 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     is given up from inside the call that waits (`interrupt`, a sent message), the content counts as not
     kept, and the paste goes on. Only an owner whose thread answers nothing at all still costs the paste
     (#197): `EmptyClipboard` waits for it.
+  - Reading ahead never keeps other programs from the clipboard for longer than that either: after 0.5 s
+    for one format (`win_clipboard.READ_S`), or at once when the take is over (cancelled, too short), it
+    closes the clipboard. Nothing is lost by that: the format is asked for once more when the owner has
+    answered, and otherwise by the paste. Only the input method `clipboard` reads ahead (§5.2).
   - Before Ctrl goes down: V must not fall into 170 to 250 ms after any change of the clipboard, our
     own or another program's, because Windows' clipboard service opens it 200 ms after each (wait
     until that is over; the thread listens to `WM_CLIPBOARDUPDATE` from the first recording on); nobody

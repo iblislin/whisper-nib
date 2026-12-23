@@ -622,6 +622,14 @@ class ConstructionSpec(Base):
         sim.remember_target_window()
         self.assertIsNone(sim.target_window_id)
 
+    def test_windows_a_recording_reads_the_clipboard_only_for_the_method_that_lends_it(self):
+        for method, reads in (('clipboard', 1), ('pynput', 0)):
+            with self.subTest(method):
+                sim, _, _ = self.make(method, platform='win32')
+                with mock.patch.object(sim_mod, '_windows_clipboard') as clipboard:
+                    sim.remember_target_window()
+                self.assertEqual(clipboard.read_ahead.call_count, reads)
+
     def test_cleanup_interrupts_dotool_once(self):
         sim, _, popen = self.make('dotool')
         popen.return_value.pid = 4242
