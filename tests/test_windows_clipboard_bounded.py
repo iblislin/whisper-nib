@@ -326,6 +326,79 @@ class WhileCtrlIsHeld(HeldChord):
         self.assertEqual(self.keys, [('down', ctrl), ('up', ctrl)])
 
 
+class AClipboardThatNeverComesToRest(HeldChord):
+    """Another program puts something there again and again, faster than the key's 80 ms gap."""
+
+    read_timeout_s = 0.05
+
+    def setUp(self):
+        super().setUp()
+        self.on_ctrl = lambda: None
+        self.reported, over = [], threading.Event()
+        patch = mock.patch.object(error_log, 'report', lambda error, stage: self.reported.append(error))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.pause = threading.Event()      # set: it takes a rest
+
+        def changes():
+            while not over.wait(0.02):
+                with self.windows.lock:         # (nobody can copy while the clipboard is open)
+                    if not self.pause.is_set() and self.windows.opened is None:
+                        self.windows.copy('another')
+        thread = threading.Thread(target=changes)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(over.set)
+        self.clipboard.watch().wait(RETURNS_WITHIN_S)
+        while not self.clipboard.changes or (           # for so long that the key is in its way at once
+                time.monotonic() - self.clipboard.changes[0] < win_clipboard.SERVICE_S[1]):
+            time.sleep(0.01)
+
+    def test_the_key_goes_out_all_the_same_and_the_text_arrives(self):
+        def on_v():
+            self.pause.set()                # (that the program in front is quicker than the next change)
+            self.pasted.append(self.windows.paste(WORD))
+        lend = self.clipboard.lend
+
+        def lend_and_rest(text):            # the last one, right before V
+            if ('down', input_simulation.Key.ctrl) in self.keys:
+                self.pause.set()
+                time.sleep(0.05)            # (a change that was under way)
+            return lend(text)
+        self.on_v = on_v
+        with mock.patch.object(self.clipboard, 'lend', lend_and_rest):
+            result, error = self.type()
+        self.assertEqual((result.pasted, error, self.pasted, self.reported), (True, None, ['NEW'], []))
+        self.assertEqual(self.windows.text(), 'another')
+
+    def overtaken(self):
+        """Nobody reads the text before the other program's next change. The limit has been reached, which
+        is said here: a computer that stalls for 0.1 s makes a real gap."""
+        def on_v():
+            while self.windows.owned_by != WORD:
+                time.sleep(0.001)
+        self.on_v = on_v
+        patch = mock.patch.object(win_clipboard.Loan, 'pause_before_key',
+                                  lambda loan, hold: setattr(loan, 'crowded', True))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_text_that_was_overtaken_is_told(self):
+        # it is gone from the clipboard, so "nobody read it, it is still there" would be wrong
+        self.overtaken()
+        _result, error = self.type()
+        self.assertIsInstance(error, ClipboardBusy)
+        self.assertNotIn('NEW', str(error))
+        self.assertFalse(self.sim.last_paste.armed, 'nothing to replace')
+
+    def test_also_for_a_correction(self):
+        self.overtaken()
+        self.sim.typewrite('NEW')           # on this thread, which does not wait
+        self.finish()
+        self.assertEqual([type(error) for error in self.reported], [ClipboardBusy])
+        self.assertFalse(self.sim.last_paste.armed)
+
+
 class APasteThatBrokeOff(HeldChord):
     """Another program has the clipboard open for longer than every limit, so no V goes out and the text
     cannot really be put there either. It lets go only after the paste has failed."""

@@ -103,6 +103,10 @@ QUIET_TIMEOUT_S = 1.5
 # From, to (s after a change): when the clipboard service of Windows has it open. Seen between 200 and
 # 212 ms; the rest is room for a computer that is busy, and for a program that needs a moment to read.
 SERVICE_S = (0.17, 0.25)
+# How long the key keeps out of its way. The changes that are known are over after SERVICE_S[1]; as long again
+# is for one that comes meanwhile. Longer than that helps nobody: with a change every 80 ms or less (the length
+# of SERVICE_S) there is never a gap.
+PAUSE_S = 2 * SERVICE_S[1]
 # How long a clipboard manager gets to read a text it was refused before.
 MANAGER_S = 0.3
 # Programs that read every new clipboard and never paste it: the remote desktop's clipboard, and the
@@ -183,6 +187,7 @@ class Loan:
 
     viewer = False              # the text is really there, for a remote viewer (hand_to_viewer)
     key_at = None               # when key_is_next() was called
+    crowded = False             # somebody changes the clipboard all the time (pause_before_key)
     for_everybody = False       # the paste broke off: whoever asks gets the text, before a key or without one
 
     def __init__(self, clipboard, saved):
@@ -238,12 +243,18 @@ class Loan:
 
     def pause_before_key(self, hold):
         """Wait until a key that goes down `hold` seconds from now does not meet the clipboard
-        service."""
+        service. After PAUSE_S it goes down all the same (`crowded`): it may be lost then, and without it
+        the paste certainly is; the text itself would not stay on such a clipboard either."""
         first, last = SERVICE_S
+        end = time.monotonic() + PAUSE_S
         while True:
-            down = time.monotonic() + hold
+            now = time.monotonic()
+            down = now + hold
             meets = [change for change in self._clipboard.changes if first < down - change < last]
             if not meets:
+                return
+            if now >= end:
+                self.crowded = True
                 return
             time.sleep(max(meets) + last - down + POLL_S)
 

@@ -189,9 +189,37 @@ class WhenToPressTheKey(Case):
         for change in (-0.05, 0):
             self.assertFalse(0.19 < down - change < 0.22, down)
 
-    def key_goes_down(self, changes, since, hold):
+    def test_a_clipboard_that_never_comes_to_rest_does_not_hold_the_key_up_for_ever(self):
+        for every in (0.011, 0.03, 0.08):
+            with self.subTest(every=every):
+                loan, clock = self.clipboard.lend(NEW), [0.0]
+
+                def sleep(seconds):
+                    clock[0] += seconds
+                    count = int(clock[0] / every)
+                    self.clipboard.changes = tuple(every * n for n in range(count + 1))[-16:]
+                self.assertFalse(loan.crowded)
+                sleep(1.0)
+                began = clock[0]
+                with mock.patch.object(win_clipboard.time, 'monotonic', lambda: clock[0]), \
+                        mock.patch.object(win_clipboard.time, 'sleep', sleep):
+                    loan.pause_before_key(0.05)
+                self.assertTrue(loan.crowded)
+                first, last = win_clipboard.SERVICE_S
+                self.assertLessEqual(clock[0] - began, win_clipboard.PAUSE_S + last - first + 0.01)
+
+    def test_what_has_happened_before_never_reaches_that_limit(self):
+        # sixteen changes at any distance: the last of them is over after SERVICE_S[1]
+        for every in (0.005, 0.02, 0.07, 0.2):
+            with self.subTest(every=every):
+                loan = self.clipboard.lend(NEW)
+                self.assertLessEqual(self.key_goes_down([-every * n for n in range(16)], 0, 0, loan),
+                                     win_clipboard.SERVICE_S[1] + 0.01)
+                self.assertFalse(loan.crowded)
+
+    def key_goes_down(self, changes, since, hold, loan=None):
         """When V goes down, if pause_before_key(hold) is called at `since`."""
-        loan, clock = self.clipboard.lend(NEW), [since]
+        loan, clock = loan or self.clipboard.lend(NEW), [since]
         self.clipboard.changes = tuple(changes)
         with mock.patch.object(win_clipboard.time, 'monotonic', lambda: clock[0]), \
                 mock.patch.object(win_clipboard.time, 'sleep',

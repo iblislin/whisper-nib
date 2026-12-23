@@ -499,7 +499,10 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     own or another program's, because Windows' clipboard service opens it 200 ms after each (wait
     until that is over; the thread listens to `WM_CLIPBOARDUPDATE` from the first recording on); nobody
     may have the clipboard open (wait up to `WINDOWS_FREE_TIMEOUT_S`, then `ClipboardBusy` and no
-    key).
+    key). When another program changes the clipboard again and again, there is never a gap: after 0.5 s
+    (`win_clipboard.PAUSE_S`, twice the 250 ms) the key goes out all the same, for it may be lost then, and
+    without it the paste certainly is. Only when nobody has read the text and it is not on the clipboard any
+    more is that a failed paste: `last_paste` is disarmed and `ClipboardBusy` is raised or reported.
   - Ctrl is down and *h* is over, V is next: nobody may have opened the clipboard meanwhile (wait up
     to `WINDOWS_FREE_AT_KEY_S`, then Ctrl up, no V, `ClipboardBusy`); and it must still be ours: what
     the user copied in that moment is kept, and the text lent again.

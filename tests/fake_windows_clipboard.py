@@ -42,7 +42,7 @@ class RecordingClipboard:
         return True
 
     ours = keep
-    lost = viewer = False
+    lost = viewer = crowded = False
 
     def goes_to_viewer(self, window):
         return False
