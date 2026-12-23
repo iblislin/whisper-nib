@@ -76,9 +76,9 @@ def clean_parts(folder) -> list[str]                   # removes *.part left by 
 def bytes_needed(rate, channels, seconds) -> int       # WAV plus FLAC side by side
 ```
 
-- WAV, PCM 16 bit, the source's rate and channels. While open, the header's data length is the largest whole-frame value that a 32-bit WAV can say; never updated until `close()`. A write that would pass that size stops with `STOP_FILE_FULL`.
+- WAV, PCM 16 bit, the source's rate and channels. While open, the header's data length is the largest whole-frame value that a 32-bit WAV can say; never updated until `close()`. `max_s=None`: no limit. A recording that may pass 4 GB reserves a chunk in its header (80 bytes, not 44) and becomes RF64 there (design §7, decided 2026-12-23). `STOP_FILE_FULL` is a file system that takes no more, as FAT32.
 - A block may end inside a frame: the rest waits for the next block. Folder mode 0700 on POSIX.
-- `GrowingReader` reads the bytes itself (header parsed once), only whole frames, uses `audio_clip.Resampler`, and never reads past what the writer has flushed.
+- `GrowingReader` reads the bytes itself (the header again when the file passes 4 GB), only whole frames, uses `audio_clip.Resampler`, and never reads past what the writer has flushed.
 - `to_flac`: write `audio.flac.part`, close, decode and compare every sample with the WAV in blocks, rename, only then remove the WAV. Any failure leaves the WAV and removes the part file. `transcription._RecordingWriter` does something alike for dictations; it is private to dictation and stays as it is.
 
 **Tests:**
@@ -86,7 +86,7 @@ def bytes_needed(rate, channels, seconds) -> int       # WAV plus FLAC side by s
 - [ ] `test_the_open_file_is_readable`: `audio_clip.read_original(path, 1.0, 0.5)` during writing is bit-exact. The same through FFmpeg when it is installed (`media.cut_clip`).
 - [ ] `test_reader_equals_read_model`: random block sizes for writer and reader (seeded), 48 kHz stereo, 44.1 kHz mono, 16 kHz mono; concatenated reads plus `finish()` equal `audio_clip.read_model(path)` exactly; `start_at` gives the same tail.
 - [ ] `test_disk_full_in_a_write`: a file object whose `write` raises ENOSPC after k bytes; `append` returns `'disk_full'` once, `close()` leaves a readable file of whole frames.
-- [ ] `test_the_limit_stops_at_max_s`, `test_a_wav_never_passes_4_gb` (seek-based or injected size, no 4 GB file), `test_fsync_at_most_every_5_s` (fake clock).
+- [ ] `test_the_limit_stops_at_max_s`, the class `PastFourGigabytes` (injected size, and a sparse file for the real one: no gigabytes written), `test_fsync_at_most_every_5_s` (fake clock).
 - [ ] `test_flac_that_differs_keeps_the_wav` (one flipped sample injected), `test_flac_ok_removes_the_wav`, `test_a_part_file_from_a_crash_is_removed_and_redone`.
 
 ### T2: Store format 2 (#216)
@@ -254,8 +254,8 @@ class LiveSession(QObject):
 
 | Choice | Default used | Where |
 |---|---|---|
-| Longest recording | 4 h, at most 6 h | `LiveSession(max_s=)` |
+| Longest recording | decided 2026-12-23: 4 h, and the settings offer "no limit" (`None`) | `LiveSession(max_s=)` |
 | Second pass | off | `LiveSession(second_pass=)` |
 | Text while recording | off (decided: after the stop) | `LiveSession(live_text=)` |
-| Free disk space that stops a recording | 500 MB | `session_audio.MIN_FREE_BYTES` |
+| Free disk space that stops a recording | decided 2026-12-23: 500 MB | `session_audio.MIN_FREE_BYTES` |
 | Audio kept as | FLAC, original quality | T6 |

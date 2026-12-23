@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import collections
 import contextlib
+import errno
 import functools
 import gc
 import io
@@ -96,6 +97,26 @@ class FakeCapture:
 
     def event(self, kind, detail=None, run=-1):
         self.runs[run][1](kind, detail)
+
+
+class NoFile:
+    """A SessionWriter that only counts."""
+
+    def __init__(self, rate, channels):
+        self.rate, self.channels, self.frames = rate, channels, 0
+
+    @property
+    def seconds(self):
+        return self.frames / self.rate
+
+    def append(self, pcm):
+        self.frames += len(pcm) // (2 * self.channels)
+
+    def append_silence(self, frames):
+        self.frames += frames
+
+    def close(self):
+        pass
 
 
 class Case(tq.QueueCase):
@@ -487,8 +508,25 @@ class TheFile(Case):
         self.wait_end(session)
         self.assertEqual((session.state().stop_reason, session.state().elapsed_s), ('limit', 10.0))
 
-    def test_no_setting_is_longer_than_the_most(self):
-        self.assertEqual(self.session(max_s=10 ** 9)._max_s, ls.LONGEST_SESSION_S)
+    def test_no_limit(self):
+        """100 h (69 GB, on no disk) of a source that sends nothing, then a block."""
+        asked = []
+
+        def open_writer(_path, rate, channels, *, max_s):
+            asked.append(max_s)
+            return NoFile(rate, channels)
+        session = self.session(max_s=None, open_writer=open_writer)
+        self.begin(session)
+        for _ in range(100 * 3600 // 20):
+            self.clock.now += 20
+            session._sink.fill()
+        self.assertEqual(session.state().elapsed_s, 360000.0)
+        self.assertAlmostEqual(session._sink.seconds, 360000.0 - ls.GAP_S, places=4)
+        self.capture.pcm(value_block(0.1, 7))
+        self.assertAlmostEqual(session._sink.seconds, 360000.0, places=4)
+        self.assertGreater(session.state().bytes, 69 * 10 ** 9)
+        self.assertTrue(session.recording())
+        self.assertEqual(asked, [None])
 
     def test_little_space_on_the_disk(self):
         free = iter([10 ** 12] * 4 + [1000] * 100)
@@ -496,8 +534,9 @@ class TheFile(Case):
                        disk_usage=lambda _folder: Usage(10 ** 12, 0, next(free)))
 
     def test_the_file_is_full(self):
-        with mock.patch.object(session_audio, '_largest_data', lambda frame: RATE * frame):
-            self.ends_with(session_audio.STOP_FILE_FULL, 1.0)
+        def fsync(_fd):
+            raise OSError(errno.EFBIG, 'File too large')    # FAT32 at 4 GB
+        self.ends_with(session_audio.STOP_FILE_FULL, 0.1, fsync=fsync, sync_every_s=0)
 
     def test_the_file_system_fails(self):
         def fsync(_fd):

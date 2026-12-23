@@ -15,7 +15,9 @@ import errno
 import random
 import stat
 import tempfile
+import time
 import unittest
+import wave
 from unittest import mock
 
 import numpy as np
@@ -233,21 +235,14 @@ class Stopping(Folder):
         self.assertEqual(writer.append_silence(48000 * 60), sa.STOP_LIMIT)
         self.assertEqual(writer.seconds, 20)
 
-    def test_a_wav_never_passes_4_gb(self):
-        # the real limit: what the header can say, in whole frames
-        for frame in (2, 4, 6, 12):
-            most = sa._largest_data(frame)
-            self.assertEqual(most % frame, 0)
-            self.assertLessEqual(most + 36, 0xFFFFFFFF)
-            self.assertGreater(most + 36 + frame, 0xFFFFFFFF)
-        # and the writer keeps to it, with a small one in its place
+    def test_a_file_system_with_a_smaller_limit(self):
+        """FAT32 takes 4 GB less one byte."""
         sound = noise(300, 2)
-        with mock.patch.object(sa, '_MAX_RIFF', 36 + 1003):
-            writer = self.writer(max_s=6 * 3600)
-            self.assertIsNone(writer.append(sound[:200].tobytes()))
-            self.assertEqual(writer.append(sound[200:].tobytes()), sa.STOP_FILE_FULL)
-            self.assertIsNone(writer.append(sound.tobytes()))
-            writer.close()
+        writer = self.writer(max_s=None)
+        writer._file = FailingFile(writer._file, 1003, errno.EFBIG)
+        self.assertEqual(writer.append(sound.tobytes()), sa.STOP_FILE_FULL)
+        self.assertIsNone(writer.append(sound.tobytes()))
+        writer.close()
         self.assert_sound(sound[:250])
 
     def test_fsync_at_most_every_5_s(self):
@@ -307,6 +302,228 @@ class Repair(Folder):
                 self.assertEqual(self.contents(), data)
         with self.assertRaises(sa.SessionAudioError):
             sa.repair(os.path.join(self.dir, 'missing.wav'))
+
+
+class WatchedFile:
+    """The writer's file; `states` holds the whole file after every write, as a kill there leaves it."""
+
+    def __init__(self, file, path):
+        self._file, self._path, self.states = file, path, []
+
+    def __getattr__(self, name):
+        return getattr(self._file, name)
+
+    def write(self, data):
+        count = self._file.write(data)
+        with open(self._path, 'rb') as f:
+            self.states.append(f.read())
+        return count
+
+
+class PastFourGigabytes(Folder):
+    """A plain WAV cannot say more than 4 GB. Here it can say MOST bytes of sound; the last test uses
+    the real number, on a file with a hole."""
+
+    MOST = 4000                                         # 1000 stereo frames
+    LONG = 80                                           # the header with the reserved chunk
+
+    def small(self):
+        patch = mock.patch.object(sa, '_MAX_RIFF', self.LONG - 8 + self.MOST)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_recording_that_stays_below_is_the_wav_of_before(self):
+        sound = noise(1000, 2)
+        with wave.open(os.path.join(self.dir, 'plain.wav'), 'wb') as f:
+            f.setparams((2, 2, 48000, 0, 'NONE', ''))
+            f.writeframes(sound.tobytes())
+        writer = self.writer(max_s=4 * 3600)
+        writer.append(sound.tobytes())
+        writer.close()
+        self.assertEqual(self.contents(), self.contents(os.path.join(self.dir, 'plain.wav')))
+
+    def test_only_a_recording_that_can_pass_reserves_the_place(self):
+        for rate, max_s, size in ((48000, 6 * 3600, 44), (48000, 7 * 3600, 80), (96000, 4 * 3600, 80),
+                                  (48000, None, 80)):
+            with self.subTest(rate=rate, max_s=max_s):
+                path = os.path.join(self.dir, f'{rate}-{max_s}.wav')
+                self.writer(rate, max_s=max_s, path=path).close()
+                self.assertEqual(os.path.getsize(path), size)
+                self.assertEqual(ac.info(path).frames, 0)
+
+    def test_without_a_limit_below_4_gb_it_is_a_plain_wav(self):
+        sound = noise(1001, 2)
+        writer = self.writer(max_s=None)
+        writer.append(sound.tobytes())
+        self.assert_sound(sound)
+        writer.close()
+        self.assertEqual(self.contents()[:4], b'RIFF')
+        self.assert_sound(sound)
+        with wave.open(self.path) as f:                 # a reader that knows no RF64
+            self.assertEqual(f.readframes(9999), sound.tobytes())
+
+    def test_it_is_readable_on_both_sides(self):
+        self.small()
+        sound = noise(48000, 2)
+        writer = self.writer(max_s=None)
+        reader = sa.GrowingReader(self.path)            # opened before the file is long
+        self.addCleanup(reader.close)
+        ffmpeg, pieces = media.ffmpeg_path(), []
+        for first, last, form in ((0, 999, b'RIFF'), (999, 1000, b'RIFF'), (1000, 1001, b'RF64'),
+                                  (1001, 48000, b'RF64')):
+            with self.subTest(frames=last):
+                self.assertIsNone(writer.append(sound[first:last].tobytes()))
+                self.assertEqual(self.contents()[:4], form)
+                self.assert_sound(sound[:last])
+                pieces.append(reader.read(10 ** 6))
+                if ffmpeg:
+                    cut = os.path.join(self.dir, 'cut.wav')
+                    media.cut_clip(self.path, ffmpeg, 0.01, 60, cut, 'wav')
+                    self.assert_sound(sound[480:last], cut)
+        writer.append(b'\x55')
+        writer.close()
+        self.assertEqual(self.contents()[:4], b'RF64')
+        self.assertEqual(os.path.getsize(self.path), self.LONG + sound.nbytes)
+        self.assert_sound(sound)
+        if ffmpeg:
+            self.assertAlmostEqual(media.probe_duration(self.path, ffmpeg), 1.0, delta=0.01)
+        got = np.concatenate(pieces + [reader.finish()])
+        self.assertTrue(np.array_equal(got, ac.read_model(self.path)))
+
+    def test_a_kill_at_any_moment(self):
+        self.small()
+        sound = noise(1200, 2)
+        writer = self.writer(max_s=None)
+        writer._file = WatchedFile(writer._file, self.path)
+        pcm = sound.tobytes()
+        for at in range(3900, 4100, 50):                # in the middle of frames
+            writer.append(pcm[:at] if at == 3900 else pcm[at - 50:at])
+        states = writer._file.states
+        writer.close()                                  # adds its own
+        forms = [state[:4] for state in states]
+        self.assertEqual((forms[0], forms[-1]), (b'RIFF', b'RF64'))
+        path = os.path.join(self.dir, 'killed.wav')
+        for number, state in enumerate(states):
+            with self.subTest(number=number):
+                self.check_killed(path, state, sound)
+
+    def check_killed(self, path, state, sound, readable=True):
+        frames = (len(state) - self.LONG) // 4
+        with open(path, 'wb') as f:
+            f.write(state)
+        if readable:
+            self.assert_sound(sound[:frames], path)     # also when nobody repaired it
+        self.assertEqual(sa.repair(path), frames)
+        self.assert_sound(sound[:frames], path)
+        self.assertEqual(self.contents(path)[:4], b'RF64' if frames * 4 > self.MOST else b'RIFF')
+        self.assertEqual(os.path.getsize(path), self.LONG + frames * 4)
+        os.utime(path, (1000, 1000))
+        self.assertEqual(sa.repair(path), frames)
+        self.assertEqual(os.path.getmtime(path), 1000)
+
+    def test_a_power_cut_may_lose_the_header_or_the_sound(self):
+        self.small()
+        sound = noise(1200, 2)
+        writer = self.writer(max_s=None)
+        writer.append(sound[:10].tobytes())
+        plain = self.contents()[:self.LONG]
+        writer.append(sound[10:].tobytes())
+        long = self.contents()[:self.LONG]
+        self.assertEqual((plain[:4], long[:4]), (b'RIFF', b'RF64'))
+        path = os.path.join(self.dir, 'cut.wav')
+        for header in (plain, long):
+            for size in (0, 1, 3999, 4000, 4001, 4004, 4800):
+                with self.subTest(header=header[:4], size=size):
+                    self.check_killed(path, header + sound.tobytes()[:size], sound,
+                                      readable=header is long or size < 4004)
+        for size in (12, 44, 79):                       # cut off inside the header
+            with open(path, 'wb') as f:
+                f.write(long[:size])
+            with self.assertRaises(sa.SessionAudioError):
+                sa.repair(path)
+
+    def test_the_new_length_is_on_the_disk_before_the_sound(self):
+        self.small()
+        sizes = []
+        writer = self.writer(max_s=None, sync_every_s=10 ** 9,
+                             fsync=lambda _fd: sizes.append((self.contents()[:4], len(self.contents()))))
+        writer.append(bytes(4000))
+        self.assertEqual(sizes, [])
+        writer.append(bytes(400))
+        self.assertEqual(sizes, [(b'RF64', self.LONG + 4000)])
+
+    def test_a_full_disk_when_the_header_changes(self):
+        self.small()
+        sound = noise(1200, 2)
+        writer = self.writer(max_s=None)
+        writer.append(sound[:1000].tobytes())
+        writer._file = FailingFile(writer._file, 0, errno.ENOSPC)
+        self.assertEqual(writer.append(sound[1000:].tobytes()), sa.STOP_DISK)
+        writer.close()
+        self.assert_sound(sound[:1000])
+
+    def test_the_time_limit_holds_beyond_it(self):
+        self.small()
+        sound = noise(3000, 2)
+        writer = self.writer(max_s=0.05)
+        self.assertEqual(writer.append(sound.tobytes()), sa.STOP_LIMIT)
+        writer.close()
+        self.assert_sound(sound[:2400])
+
+    def test_its_flac(self):
+        self.small()
+        sound = noise(5000, 2)
+        writer = self.writer(max_s=None)
+        writer.append(sound.tobytes())
+        writer.close()
+        self.assert_sound(sound, sa.to_flac(self.path))
+        self.assertFalse(os.path.exists(self.path))
+
+    @unittest.skipIf(sys.platform == 'win32', 'NTFS would write 4 GB: the hole is no hole there')
+    def test_the_real_number(self):
+        probe = os.path.join(self.dir, 'hole')
+        with open(probe, 'wb') as f:
+            f.truncate(1 << 24)
+        if os.stat(probe).st_blocks * 512 > 1 << 20:
+            self.skipTest('this file system has no holes')
+        sound = noise(4800, 2)
+        most = 0xFFFFFFFF - 72
+        most -= most % 4
+        writer = self.writer(max_s=None)
+        writer._file.truncate(80 + most - 2400 * 4)
+        writer._file.seek(0, os.SEEK_END)
+        writer.frames = most // 4 - 2400
+        self.assertIsNone(writer.append(sound[:2400].tobytes()))
+        frames = most // 4
+        for more, form in ((0, b'RIFF'), (2400, b'RF64')):
+            if more:
+                self.assertIsNone(writer.append(sound[2400:].tobytes()))
+            self.check_the_end(frames + more, sound[:2400 + more], form)
+        writer.close()
+        self.check_the_end(frames + 2400, sound, b'RF64')
+        self.assertEqual(sa.repair(self.path), frames + 2400)
+        self.assertLess(os.stat(self.path).st_blocks * 512, 1 << 24)        # no gigabytes written
+
+    def check_the_end(self, frames, tail, form):
+        with open(self.path, 'rb') as f:
+            self.assertEqual(f.read(4), form)
+        self.assertEqual(ac.info(self.path).frames, frames)
+        start_s = (frames - len(tail)) // 48 / 1000     # a whole millisecond before the tail
+        skip = frames - len(tail) - round(start_s * 48000)
+        got = ac.read_original(self.path, start_s).samples
+        self.assertTrue(np.array_equal(got[skip:], tail))
+        ffmpeg = media.ffmpeg_path()
+        if ffmpeg:
+            cut = os.path.join(self.dir, 'cut.wav')
+            deadline = time.monotonic() + 60            # it can hang on a wrong header
+            media.cut_clip(self.path, ffmpeg, start_s, 60, cut, 'wav',
+                           cancelled=lambda: time.monotonic() > deadline)
+            self.assert_sound(got, cut)
+        start_at = ac.output_length(frames, 48000) - 1000
+        reader = sa.GrowingReader(self.path, start_at=start_at)
+        self.addCleanup(reader.close)
+        self.assertTrue(np.array_equal(np.concatenate((reader.read(10 ** 5), reader.finish())),
+                                       ac.read_model(self.path, start_at / 16000)))
 
 
 class Reading(Folder):

@@ -12,7 +12,13 @@ The sound file of a recording that is still running (#216, docs/superpowers/spec
 The file is a plain WAV, 16 bit, at the source's rate and channels. While it is written, its header
 says the largest length a WAV can have: audio_clip and FFmpeg then read up to the end of the file,
 so it can be played, cut and transcribed at any moment. With 0 or an earlier length they do not
-(measured), so the header is written twice only: at the start and by `close()`.
+(measured), so the header is written at the start and by `close()`, and once in between:
+
+A WAV says its length in 32 bits, about 6.2 h of 48 kHz stereo. A recording that may become longer
+(no time limit, or a long one at a high rate) keeps 36 bytes free in its header, as a chunk that every
+reader skips. When the sound passes 4 GB, that chunk becomes the 64 bit length of an RF64 file, in one
+write of 80 bytes at the start of the file, before the sound that is too much. Below 4 GB it stays a
+plain WAV. A recording that cannot get there has the usual header of 44 bytes.
 
 Every whole frame is given to the operating system before `append` returns, so a crash of the
 program loses none, and a power cut about SYNC_EVERY_S seconds.
@@ -26,6 +32,7 @@ import shutil
 import struct
 import threading
 import time
+from typing import NamedTuple
 
 import numpy as np
 import soundfile as sf
@@ -33,12 +40,17 @@ import soundfile as sf
 from whisperwriter import audio_clip
 
 SYNC_EVERY_S = 5.0
-MIN_FREE_BYTES = 500_000_000            # provisional: maintainer's choice
+MIN_FREE_BYTES = 500_000_000            # less than this free on the disk ends a recording
 STOP_LIMIT, STOP_DISK, STOP_FILE_FULL = 'limit', 'disk_full', 'file_full'
 
-_HEADER = struct.Struct('<4sI4s4sIHHIIHH4sI')
-_RIFF_EXTRA = _HEADER.size - 8          # the RIFF length counts the header after its first 8 bytes
-_MAX_RIFF = 0xFFFFFFFF                  # a WAV says its length in 32 bits
+_RIFF = struct.Struct('<4sI4s')
+_LENGTHS = struct.Struct('<4sIQQQI')    # 'ds64' (or 'JUNK', all zeros): RIFF length, bytes, frames, 0
+_FORMAT = struct.Struct('<4sIHHIIHH4sI')
+_PLAIN = _RIFF.size + _FORMAT.size                      # 44: a header without the free chunk
+_RESERVED = _PLAIN + _LENGTHS.size                      # 80: with it
+_MAX_32 = 0xFFFFFFFF
+_MAX_RIFF = _MAX_32                     # the longest plain WAV, as its RIFF length says it
+_ENDLESS = 1 << 62                      # the length of an RF64 file that still grows
 _SAMPLE_BYTES = 2
 _SILENCE_BYTES = 1 << 20                # silence is written in pieces of this size
 _READ_FRAMES = 1 << 16                  # frames read at a time
@@ -73,25 +85,52 @@ def _io_error(error):
 
 # -- the header ---------------------------------------------------------------------------------
 
-def _largest_data(frame_bytes):
-    """The most sound, in bytes and in whole frames, whose length a WAV header can say."""
-    return (_MAX_RIFF - _RIFF_EXTRA) // frame_bytes * frame_bytes
+class _Header(NamedTuple):
+    size: int               # _PLAIN or _RESERVED: where the sound begins
+    rate: int
+    channels: int
+    data_bytes: int         # the length it says
 
 
-def _header(rate, channels, data_bytes):
+def _largest_data(frame_bytes, header_size=_PLAIN):
+    """The most sound, in bytes and in whole frames, whose length a plain WAV can say. The RIFF
+    length counts the header after its first 8 bytes."""
+    return (_MAX_RIFF - (header_size - 8)) // frame_bytes * frame_bytes
+
+
+def _endless(frame_bytes):
+    return _ENDLESS // frame_bytes * frame_bytes
+
+
+def _header(rate, channels, data_bytes, size=_PLAIN):
+    """The header of `size` bytes in front of `data_bytes` of sound: a plain WAV, or RF64 when that
+    cannot say the length. An endless one says 0 frames: FFmpeg then takes the length of the file."""
     frame = channels * _SAMPLE_BYTES
-    return _HEADER.pack(b'RIFF', data_bytes + _RIFF_EXTRA, b'WAVE', b'fmt ', 16, 1, channels, rate,
-                        rate * frame, frame, 8 * _SAMPLE_BYTES, b'data', data_bytes)
+    riff_bytes, lengths = data_bytes + size - 8, b''
+    long = size == _RESERVED and data_bytes > _largest_data(frame, size)
+    if long:
+        frames = 0 if data_bytes == _endless(frame) else data_bytes // frame
+        lengths = _LENGTHS.pack(b'ds64', _LENGTHS.size - 8, riff_bytes, data_bytes, frames, 0)
+        riff_bytes = data_bytes = _MAX_32
+    elif size == _RESERVED:
+        lengths = _LENGTHS.pack(b'JUNK', _LENGTHS.size - 8, 0, 0, 0, 0)
+    return (_RIFF.pack(b'RF64' if long else b'RIFF', riff_bytes, b'WAVE') + lengths
+            + _FORMAT.pack(b'fmt ', 16, 1, channels, rate, rate * frame, frame, 8 * _SAMPLE_BYTES,
+                           b'data', data_bytes))
 
 
 def _parse_header(raw):
-    """(rate, channels, bytes of sound it says) of a header made by `_header`."""
-    if len(raw) == _HEADER.size:
-        fields = _HEADER.unpack(raw)
-        channels, rate, data_bytes = fields[6], fields[7], fields[12]
+    """The _Header at the start of `raw`, the first _RESERVED bytes of a file, made by `_header`."""
+    size = _RESERVED if raw[_RIFF.size:_RIFF.size + 4] in (b'JUNK', b'ds64') else _PLAIN
+    raw = raw[:size]
+    if len(raw) == size:
+        fields = _FORMAT.unpack_from(raw, size - _FORMAT.size)
+        channels, rate, data_bytes = fields[3], fields[4], fields[9]
+        if raw[:4] == b'RF64' and size == _RESERVED:
+            data_bytes = _LENGTHS.unpack_from(raw, _RIFF.size)[3]
         try:
-            if channels and rate and raw == _header(rate, channels, data_bytes):
-                return rate, channels, data_bytes
+            if channels and rate and raw == _header(rate, channels, data_bytes, size):
+                return _Header(size, rate, channels, data_bytes)
         except struct.error:                        # a number no header can hold: not one of ours
             pass
     raise SessionAudioError('bad_file', 'not the header of a recording')
@@ -120,7 +159,7 @@ class SessionWriter:
     """Writes the sound of a running recording. `append` and `close` may come from different threads.
 
     `path` must not exist; its folder is made when it is missing (mode 0700 on POSIX). Raises
-    SessionAudioError when the file cannot be made.
+    SessionAudioError when the file cannot be made. `max_s` None: no time limit.
     """
 
     def __init__(self, path, rate, channels, *, max_s, sync_every_s=SYNC_EVERY_S,
@@ -129,15 +168,17 @@ class SessionWriter:
         if rate != int(rate) or rate <= 0 or channels != int(channels) or channels <= 0:
             raise ValueError(f'cannot write {channels} channel(s) at {rate} Hz')
         self.rate, self.channels = int(rate), int(channels)
+        self._frame = self.channels * _SAMPLE_BYTES
+        self._limit = None if max_s is None else max(0, int(max_s * self.rate)) * self._frame
+        may_be_long = self._limit is None or self._limit > _largest_data(self._frame)
+        self._start = _RESERVED if may_be_long else _PLAIN      # where the sound begins
+        self._says = _largest_data(self._frame, self._start)    # the length in the header
         try:
-            header = _header(self.rate, self.channels, _largest_data(self.channels * _SAMPLE_BYTES))
+            header = _header(self.rate, self.channels, self._says, self._start)
         except struct.error:
             raise ValueError(f'cannot write {channels} channel(s) at {rate} Hz') from None
         self.frames = 0                 # whole frames written
         self.stopped = None             # the STOP_* reason that append() returned
-        self._frame = self.channels * _SAMPLE_BYTES
-        self._largest = _largest_data(self._frame)
-        self._limit = max(0, int(max_s * self.rate)) * self._frame
         self._sync_every_s, self._min_free = sync_every_s, min_free_bytes
         self._disk_usage, self._fsync, self._monotonic = disk_usage, fsync, monotonic
         self._pending = b''             # the start of a frame whose rest has not come yet
@@ -201,7 +242,7 @@ class SessionWriter:
             try:
                 self._keep_whole_frames()
                 file.seek(0)
-                _put(file, _header(self.rate, self.channels, self.frames * self._frame))
+                _put(file, _header(self.rate, self.channels, self.frames * self._frame, self._start))
                 self._sync()
             except OSError:
                 pass
@@ -211,16 +252,13 @@ class SessionWriter:
 
     def _write(self, data):
         reason = None
-        if self._limit <= self._largest:
-            room = self._limit - self.frames * self._frame
-            if len(data) >= room:
-                reason = STOP_LIMIT
-        else:
-            room = self._largest - self.frames * self._frame
-            if len(data) > room:
-                reason = STOP_FILE_FULL
-        data = data[:room]
+        written = self.frames * self._frame
+        if self._limit is not None and written + len(data) >= self._limit:
+            reason = STOP_LIMIT
+            data = data[:self._limit - written]
         try:
+            if written + len(data) > self._says:
+                self._say_endless()
             _put(self._file, data)
             self.frames += len(data) // self._frame
             if self._monotonic() - self._synced_at >= self._sync_every_s:
@@ -238,6 +276,17 @@ class SessionWriter:
             reason = STOP_DISK
         self.stopped = reason
         return reason
+
+    def _say_endless(self):
+        """The sound is about to pass what a plain WAV can say. A program that dies before or after
+        this leaves a header that is right for the sound that is there. It is on the disk before the
+        sound is: FFmpeg can hang on a plain WAV that is longer than it says."""
+        self._file.seek(0)
+        endless = _endless(self._frame)
+        _put(self._file, _header(self.rate, self.channels, endless, self._start))
+        self._file.seek(0, os.SEEK_END)
+        self._says = endless
+        self._sync()
 
     def _sync(self):
         self._synced_at = self._monotonic()
@@ -262,8 +311,8 @@ class SessionWriter:
     def _keep_whole_frames(self):
         """After a write that failed in the middle: the file ends with its last whole frame."""
         size = self._file.seek(0, os.SEEK_END)
-        self.frames = max(0, size - _HEADER.size) // self._frame
-        end = _HEADER.size + self.frames * self._frame
+        self.frames = max(0, size - self._start) // self._frame
+        end = self._start + self.frames * self._frame
         if size > end:
             self._file.truncate(end)
             self._file.seek(end)
@@ -277,14 +326,16 @@ def repair(path):
     when it is cut off inside its header or is not such a file."""
     try:
         with open(path, 'r+b', buffering=0) as file:
-            rate, channels, said = _parse_header(file.read(_HEADER.size))
+            start, rate, channels, said = _parse_header(file.read(_RESERVED))
             frame = channels * _SAMPLE_BYTES
             size = file.seek(0, os.SEEK_END)
-            data_bytes = min((size - _HEADER.size) // frame * frame, _largest_data(frame))
-            if size != _HEADER.size + data_bytes or said != data_bytes:
-                file.truncate(_HEADER.size + data_bytes)
+            data_bytes = (size - start) // frame * frame
+            if start == _PLAIN:
+                data_bytes = min(data_bytes, _largest_data(frame))
+            if size != start + data_bytes or said != data_bytes:
+                file.truncate(start + data_bytes)
                 file.seek(0)
-                _put(file, _header(rate, channels, data_bytes))
+                _put(file, _header(rate, channels, data_bytes, start))
             return data_bytes // frame
     except OSError as error:
         raise _io_error(error) from error
@@ -301,7 +352,7 @@ class _Frames:
         except OSError as error:
             raise _io_error(error) from error
         try:
-            self.rate, self.channels, self._said = _parse_header(self._file.read(_HEADER.size))
+            self._start, self.rate, self.channels, self._says = self._read_header()
         except OSError as error:
             _close_quietly(self._file)
             raise _io_error(error) from error
@@ -310,13 +361,19 @@ class _Frames:
             raise
         self._frame = self.channels * _SAMPLE_BYTES
 
+    def _read_header(self):
+        self._file.seek(0)
+        return _parse_header(self._file.read(_RESERVED))
+
     def count(self):
         """How many whole frames are in the file now."""
         try:
-            size = os.fstat(self._file.fileno()).st_size
+            data_bytes = max(0, os.fstat(self._file.fileno()).st_size - self._start)
+            if data_bytes > self._says and self._start == _RESERVED:
+                self._says = self._read_header().data_bytes     # it passed 4 GB since
         except OSError as error:
             raise _io_error(error) from error
-        return min(max(0, size - _HEADER.size), self._said) // self._frame
+        return min(data_bytes, self._says) // self._frame
 
     def read(self, first, count):
         """Up to `count` frames from `first`, int16 (frames, channels); empty at the end."""
@@ -324,7 +381,7 @@ class _Frames:
         if count <= 0:
             return np.zeros((0, self.channels), np.int16)
         try:
-            self._file.seek(_HEADER.size + first * self._frame)
+            self._file.seek(self._start + first * self._frame)
             raw = self._file.read(count * self._frame)
         except OSError as error:
             raise _io_error(error) from error
@@ -514,10 +571,11 @@ def clean_parts(folder):
 
 
 def _wav_bytes(channels, frames):
-    return _HEADER.size + frames * channels * _SAMPLE_BYTES
+    return _RESERVED + frames * channels * _SAMPLE_BYTES
 
 
 def bytes_needed(rate, channels, seconds):
     """The disk space that a recording of this length takes for a moment: the WAV, and the FLAC next
-    to it. An estimate: music and games make a larger FLAC than speech. MIN_FREE_BYTES is not in it."""
+    to it. An estimate: music and games make a larger FLAC than speech. MIN_FREE_BYTES is not in it.
+    A recording without a time limit has no such number."""
     return math.ceil(_wav_bytes(channels, math.ceil(rate * seconds)) * (1 + _FLAC_SHARE))
