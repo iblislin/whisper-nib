@@ -540,6 +540,14 @@ def _close_engine(model):
         close()
 
 
+def _finish_recordings():
+    """Wait for the recordings that are still being written (#247), and say so when it was not
+    enough: a hard exit loses them then. An update does not get here with one pending
+    (update_blockers.find)."""
+    if not finish_recordings(RECORDINGS_EXIT_WAIT_S):
+        print(f'Exit: a recording was still being written after {RECORDINGS_EXIT_WAIT_S:.0f} s')
+
+
 def _offer_new_model(host):
     """GUI thread, once the first engine is in place (#78, model_notice.py): a user whose model is
     an older round of the catalogue is told ONCE that a newer one is out. It is recorded as
@@ -571,6 +579,19 @@ def _offer_new_model(host):
     controller = getattr(host, 'model_controller', None)
     if controller is None or not controller.download(model_notice.recommended_asset().key):
         host.notify(TRAY_HINT_TITLE, tr(NEW_MODEL_NOT_STARTED))
+
+
+def _announce_update(host):
+    """GUI thread, once the tray icon exists (#250): the first start after an update says that the
+    update is done and that the model is still loading; `_engine_loaded` says when one can
+    dictate. The notification that stood there during the installation goes."""
+    controller = getattr(host, 'update_controller', None)
+    if controller is None:
+        return
+    from whisperwriter import update_toast
+    update_toast.clear_old()
+    loading = not ConfigManager.get_config_value('model_options', 'use_api')
+    host._say_ready = controller.announce_outcome(loading=loading) and loading
 
 
 def _show_wayland_notice(host):
@@ -1292,6 +1313,9 @@ class WhisperWriterApp(QObject):
         _tray_status_if_any(self, 'loading')
         steps.mark('tray icon')
         log_startup_phase('tray shown', steps.detail())
+        # #250: the first start after an update says so now, not when the model is loaded
+        self._say_ready = False
+        _run_logged('the outcome of the update', lambda: _announce_update(self))
 
         if sys.platform == 'win32':
             # After the tray, so that what they find can be announced as a notice.
@@ -1372,6 +1396,9 @@ class WhisperWriterApp(QObject):
             _run_logged('the live preview model', lambda: _preload_whisper_stream(model))
             _tray_status_if_any(self, 'idle')
             log_startup_phase('engine ready', _engine_load_detail(model))
+            if getattr(self, '_say_ready', False):
+                self._say_ready = False
+                _run_logged('the notice that dictation is ready', self.update_controller.tell_ready)
         _tell_window_the_engine_changed(self)
         _run_logged('the model review notice', self.refresh_model_review)
         controller = getattr(self, 'update_controller', None)
@@ -1883,18 +1910,20 @@ class WhisperWriterApp(QObject):
         """#33: as prepare_update_exit, and out of sight and quiet: this process lives on for some
         seconds, until the new version has reported that it started."""
         self.stop_result_thread()
-        self.prepare_update_exit()
+        self.prepare_update_exit()()
         for window in top_level_widgets(QApplication.instance()):
             window.hide()
 
     def prepare_update_exit(self):
-        """#77: right before msiexec starts, release everything that holds a file of the install
-        dir (whisper-server is stopped and waited for) and take the tray icon away; the process
-        then ends with updater.hard_exit, which runs no Qt teardown."""
-        self.cleanup()
+        """#77: before msiexec starts, release everything that holds a file of the install dir and
+        take the tray icon away; the process then ends with updater.hard_exit, which runs no Qt
+        teardown. Returns the rest of the release (begin_cleanup), which stops whisper-server and
+        waits for it: the updater runs that on its worker, so the window goes on moving (#250)."""
+        finish = self.begin_cleanup()
         tray_icon = getattr(self, 'tray_icon', None)
         if tray_icon is not None:
             tray_icon.hide()
+        return finish
 
     def preserve_model(self):
         """Copy a bundled model out of the install folder before an update replaces it."""
@@ -2272,6 +2301,12 @@ class WhisperWriterApp(QObject):
     # ----------------------------------------------------------------------------------
     def cleanup(self):
         """Release what holds a socket, a hook, a device or a child process (not the recording)."""
+        self.begin_cleanup()()
+
+    def begin_cleanup(self):
+        """The part of cleanup() that belongs to the GUI thread. Returns the rest as a function for
+        any thread: waiting for the recordings that are still being written, closing the engine,
+        which can take seconds, and the instance lock."""
         # The first engine may still be loading. Under the hand-over lock: an engine its worker
         # has already handed over but the GUI thread has not adopted is closed here (the event
         # loop ends with quit(), so _engine_loaded may never run); one that arrives later is
@@ -2280,14 +2315,11 @@ class WhisperWriterApp(QObject):
         with lock:
             self._shutting_down = True
             arriving, self._arriving_engine = getattr(self, '_arriving_engine', None), None
-        _close_engine(arriving)
         # transcript edits and cues the store still holds back are written before anything else
         # can fail (an update exits through here too, without the question of exit_app)
         transcripts = getattr(self, 'transcripts_store', None)
         if transcripts is not None:
             _run_logged('the transcript store', transcripts.flush)
-        # #247: a recording still being written; an update ends the process without joining threads
-        _run_logged('the recordings', lambda: finish_recordings(RECORDINGS_EXIT_WAIT_S))
         ipc = getattr(self, 'ipc_server', None)
         if ipc:
             ipc.close()
@@ -2317,13 +2349,22 @@ class WhisperWriterApp(QObject):
         queue = getattr(self, 'download_queue', None)
         if queue is not None:
             queue.close()
-        # The whisper.cpp backend owns a server process that must be gone before a restart.
-        close = getattr(getattr(self, 'local_model', None), 'close', None)
-        if callable(close):
-            close()
-        # Last, once nothing holds the socket, the hotkey or whisper-server any more: a
-        # restarted or updated process can become the primary at once.
-        single_instance.release()
+        engine = getattr(self, 'local_model', None)
+
+        def finish():
+            # #247: a recording still being written; an update ends the process without joining
+            # threads
+            _run_logged('the recordings', _finish_recordings)
+            _close_engine(arriving)
+            # The whisper.cpp backend owns a server process that must be gone before a restart.
+            close = getattr(engine, 'close', None)
+            if callable(close):
+                close()
+            # Last, once nothing holds the socket, the hotkey or whisper-server any more: a
+            # restarted or updated process can become the primary at once.
+            single_instance.release()
+
+        return finish
 
     def exit_app(self):
         if not self._confirm_transcripts_exit():

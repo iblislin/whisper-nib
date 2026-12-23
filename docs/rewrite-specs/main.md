@@ -402,7 +402,7 @@ is built last, on a worker thread (§9.1).
    model still loads.
 10. In this order: `setup_updater()`, `setup_model_download()`, `create_tray_icon()`,
     `update_tray_status('loading')` (tooltip 「WhisperWriter — 載入模型中…」, the idle logo),
-    then the timing line `tray shown` (§9.2).
+    then the timing line `tray shown` (§9.2), then `_announce_update` (§14).
 11. On `sys.platform == 'win32'` only: `watch_elevated_windows()` (#159), then
     `setup_correction_hotkey()` (after the tray, so what they find can be announced as a notice;
     neither needs the engine). Its hotkey calls
@@ -739,11 +739,17 @@ offered to the status page as the fact `last_api_timing`.
   `install_dir` (no installer, no bundled model), `start_args=sys.argv[1:]` and
   `prepare_exit=self.prepare_appimage_exit`.
 - `open_updates_page()` (#144): `_ensure_settings_window().open_updates()`.
-- `prepare_appimage_exit()` (#33): `stop_result_thread()`, `prepare_update_exit()`, then every
-  top-level window is hidden: the process lives on until the new version has reported.
-- `prepare_update_exit()` (#77): `cleanup()`, then `tray_icon.hide()` when there is a
-  `tray_icon` (missing → none). The update controller calls it right before it starts msiexec;
+- `prepare_appimage_exit()` (#33): `stop_result_thread()`, `prepare_update_exit()()` (the rest of
+  the release runs at once, on the GUI thread), then every top-level window is hidden: the process lives on until the new version has reported.
+- `prepare_update_exit()` (#77): `begin_cleanup()` (§16), then `tray_icon.hide()` when there is a
+  `tray_icon` (missing → none); returns the function `begin_cleanup()` returned. The update
+  controller calls it on the GUI thread before msiexec starts and runs the returned function on
+  its worker (#250: closing the engine takes seconds, and the window goes on showing the step);
   `updater.hard_exit` then ends the process without Qt teardown, so the icon is taken away here.
+- `_announce_update(host)` (#250, module function, after the timing line `tray shown`, through
+  `_run_logged`): nothing without an `update_controller`; otherwise `update_toast.clear_old()` and
+  `_say_ready = update_controller.announce_outcome(loading=<not use_api>) and <not use_api>`. When
+  the first engine is then in place without an error, `update_controller.tell_ready()`, once.
 - `preserve_model()`: `models.preserve_bundled_model(models.configured_model_path(<model_options
   section>), log=ConfigManager.console_print)`; exceptions (which stop an update) propagate. Runs
   on the download worker's thread.
@@ -801,13 +807,17 @@ offered to the status page as the fact `last_api_timing`.
 
 ## 16. Shutdown and restart
 
-- `cleanup()` first, under `_engine_lock` (a fresh lock when missing), sets `_shutting_down =
-  True` and takes `_arriving_engine` (default none), setting it to `None`; outside the lock it
+- `cleanup()` is `begin_cleanup()()` (#250): `begin_cleanup()` does the part that belongs to the GUI
+  thread and returns a function with the rest, for any thread: `finish_recordings(
+  RECORDINGS_EXIT_WAIT_S)` (#247; a time-out is printed), closing the arriving engine, then the
+  engine, then the instance lock.
+- `begin_cleanup()` first, under `_engine_lock` (a fresh lock when missing), sets `_shutting_down =
+  True` and takes `_arriving_engine` (default none), setting it to `None`; the returned function
   closes that engine if it has a callable `close` — one the worker handed over but the GUI
-  thread has not adopted; one still being built is closed by its worker (§9.1). Then it releases, in this order, each only if present and truthy: `ipc_server.close()`;
+  thread has not adopted; one still being built is closed by its worker (§9.1). The two release, in this order, each only if present and truthy: `ipc_server.close()`;
   `win_hotkey.unregister()` (released before a restarted process registers it again);
   `key_listener.stop()`; `resource_sampler.close()`; `typist.close()`; `input_simulator.cleanup()`;
-  the engine's `close()` if it has a callable one (the whisper.cpp backend owns a server child
+  `download_queue.close()` (#246); the engine's `close()` if it has a callable one (the whisper.cpp backend owns a server child
   that must stop before a restart starts the next); last, `single_instance.release()` (0.2.1:
   once nothing holds the socket, the hotkey or whisper-server, a restarted or updated process
   can become the primary at once; harmless when no lock is held). `key_listener` and

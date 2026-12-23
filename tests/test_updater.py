@@ -2040,6 +2040,38 @@ class Controller(unittest.TestCase):
         self.assertEqual(self.notes, ['已更新到 0.1.3。'])
         self.assertEqual(os.listdir(self.tmp.name), [])
 
+    def test_the_first_start_after_an_update_says_at_once_that_it_loads(self):
+        # #250: at the tray icon, not when the engine is ready; start() does not say it again
+        ctl = self.make(auto_check=False)
+        ctl.updater.installed = '0.1.3'
+        updater.write_pending(self.tmp.name, '0.1.3', '0.1.2', '/x/a.msi', '/nonexistent.log')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(ctl.announce_outcome())
+            ctl.start()
+            ctl.tell_ready()
+        self.assertEqual(self.notes, ['已更新到 0.1.3。正在載入模型，載入完成後就可以口述。',
+                                      '準備好了，可以開始口述。'])
+        self.assertIn("previous update result 0 for '0.1.3'", out.getvalue())     # CI reads it
+
+    def test_an_outcome_that_cannot_be_told_yet_is_left_to_the_start(self):
+        ctl = self.make(auto_check=False)
+        updater.write_pending(self.tmp.name, '0.1.3', '0.1.2', '/x/a.msi', '/nonexistent.log')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(ctl.announce_outcome())
+            self.assertEqual(self.notes, [])
+            ctl.updater.installed = '0.1.3'
+            ctl.start()
+        self.assertEqual(self.notes, ['已更新到 0.1.3。'])
+
+    def test_a_failed_update_says_nothing_about_loading(self):
+        ctl = self.make()
+        with open(os.path.join(self.tmp.name, updater.RESULT_FILE), 'w', encoding='utf-8') as f:
+            json.dump({'version': '0.1.3', 'exit_code': 1602}, f)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(ctl.announce_outcome())
+        self.assertNotIn('載入', self.notes[0])
+
     def test_previous_result_reported_and_msi_removed(self):
         ctl = self.make()
         with open(os.path.join(self.tmp.name, updater.RESULT_FILE), 'w', encoding='utf-8') as f:

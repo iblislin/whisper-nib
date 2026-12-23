@@ -897,6 +897,26 @@ class EngineLoadSpec(Base):
         self.notify.assert_not_called()
         self.assertEqual(host._engine_ready_callbacks, [])
 
+    def test_after_an_update_it_says_when_one_can_dictate(self):
+        # #250: said at the tray icon that the model loads, so the end of that is said too, once,
+        # and not after a load that failed; with the API nothing is loaded
+        from whisperwriter import update_toast
+        for use_api, told, error, ready in (
+                (False, True, None, 1), (False, True, RuntimeError('no GPU'), 0),
+                (False, False, None, 0), (True, True, None, 0)):
+            with self.subTest(use_api=use_api, told=told, error=error):
+                self.set('model_options.use_api', use_api)
+                controller = mock.Mock(name='controller')
+                controller.announce_outcome.return_value = told
+                host = self.make(update_controller=controller)
+                with mock.patch.object(update_toast, 'clear_old') as clear_old:
+                    main._announce_update(host)
+                clear_old.assert_called_once_with()
+                controller.announce_outcome.assert_called_once_with(loading=not use_api)
+                host._engine_loaded(None if error else 'ENGINE', error)
+                host._engine_loaded(None if error else 'ENGINE', error)
+                self.assertEqual(controller.tell_ready.call_count, ready)
+
     def test_failure_shows_the_error_state_and_the_failure_notice(self):
         controller = mock.Mock(name='controller')
         host = self.make(update_controller=controller)
@@ -1851,14 +1871,21 @@ class UpdaterSpec(Base):
 
     def test_prepare_update_exit_cleans_up_then_hides_the_tray_icon(self):
         host = self.host()
+        # #250: the GUI thread's part, and the rest comes back for the updater's worker
         order = []
-        host.cleanup = lambda: order.append('cleanup')
+
+        def begin_cleanup():
+            order.append('cleanup')
+            return lambda: order.append('rest')
+        host.begin_cleanup = begin_cleanup
         host.tray_icon = mock.Mock()
         host.tray_icon.hide.side_effect = lambda: order.append('hide')
-        host.prepare_update_exit()
+        rest = host.prepare_update_exit()
         self.assertEqual(order, ['cleanup', 'hide'])
+        rest()
+        self.assertEqual(order[-1], 'rest')
         bare = self.host()
-        bare.cleanup = lambda: order.append('cleanup')
+        bare.begin_cleanup = begin_cleanup
         if hasattr(bare, 'tray_icon'):
             del bare.tray_icon
         bare.prepare_update_exit()           # no tray icon: nothing to hide
@@ -2567,6 +2594,19 @@ class CleanupSpec(Base):
         host.cleanup()
         self.assertEqual(order, ['ipc_server', 'win_hotkey', 'key_listener', 'resource_sampler',
                                  'typist', 'input_simulator', 'local_model'])
+
+    def test_the_engine_and_the_lock_are_left_to_the_function_it_returns(self):
+        # #250: closing whisper-server takes seconds; the updater does it on its worker
+        host, order, _ = self.make()
+        host._arriving_engine = mock.Mock()
+        host._arriving_engine.close.side_effect = lambda: order.append('arriving')
+        with mock.patch.object(main.single_instance, 'release',
+                               lambda: order.append('instance_lock')):
+            finish = host.begin_cleanup()
+            self.assertEqual(order[-1], 'input_simulator')
+            self.assertTrue(host._shutting_down)
+            finish()
+        self.assertEqual(order[-3:], ['arriving', 'local_model', 'instance_lock'])
 
     def test_optional_parts_may_be_absent_or_none(self):
         host, order, _ = self.make(ipc_server=1, win_hotkey=1, resource_sampler=1, typist=1,

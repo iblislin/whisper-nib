@@ -480,10 +480,6 @@ The third-party components shipped with the program and the full texts of their 
         <translation>正在下載 {version}。你可以繼續使用，切到別頁或關掉這個視窗都沒關係。</translation>
     </message>
     <message>
-        <source>Version {version} has been downloaded and is being checked.</source>
-        <translation>{version} 已下載完成，正在檢查。</translation>
-    </message>
-    <message>
         <source>WhisperNib updates itself as soon as:</source>
         <translation>等下面的事情完成，WhisperNib 就會自動更新：</translation>
     </message>
@@ -492,8 +488,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>{version} 已準備好</translation>
     </message>
     <message>
-        <source>Installing… WhisperNib closes now and opens again by itself.</source>
-        <translation>正在安裝… WhisperNib 現在會關閉，裝好再自己打開。</translation>
+        <source>WhisperNib closes by itself and opens again when the update is done, after about half a minute.</source>
+        <translation>WhisperNib 會自動關閉，大約半分鐘後更新完成，再自動開啟。</translation>
+    </message>
+    <message>
+        <source>Updating to {version}</source>
+        <translation>正在更新到 {version}</translation>
     </message>
     <message>
         <source>The installed version stays in use.</source>
@@ -534,6 +534,38 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Open log folder</source>
         <translation>開啟 log 資料夾</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>下載</translation>
+    </message>
+    <message>
+        <source>Check the file</source>
+        <translation>檢查檔案</translation>
+    </message>
+    <message>
+        <source>Close the speech engine</source>
+        <translation>關閉語音引擎</translation>
+    </message>
+    <message>
+        <source>Start the installer</source>
+        <translation>啟動安裝程式</translation>
+    </message>
+    <message>
+        <source>Checking the downloaded file…</source>
+        <translation>正在檢查下載的檔案…</translation>
+    </message>
+    <message>
+        <source>Closing the speech engine…</source>
+        <translation>正在關閉語音引擎…</translation>
+    </message>
+    <message>
+        <source>Starting the installer; this window closes by itself…</source>
+        <translation>正在啟動安裝程式，這個視窗會自動關閉…</translation>
+    </message>
+    <message>
+        <source>Waiting until these programs let go of WhisperNib&apos;s files: {programs}</source>
+        <translation>等待這些程式放開 WhisperNib 的檔案：{programs}</translation>
     </message>
 </context>
 <context>
@@ -3487,10 +3519,6 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>重新讀取每個模型檔，與發行版的檢查碼比對</translation>
     </message>
     <message>
-        <source>Downloading…</source>
-        <translation>下載中…</translation>
-    </message>
-    <message>
         <source>The file does not match the release; downloading it again is recommended</source>
         <translation>檔案與發布版本不符，建議重新下載</translation>
     </message>
@@ -5810,6 +5838,14 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>這個版本無法自動更新（{reason}）</translation>
     </message>
     <message>
+        <source>{result} The model is being loaded; you can dictate as soon as that is done.</source>
+        <translation>{result}正在載入模型，載入完成後就可以口述。</translation>
+    </message>
+    <message>
+        <source>Ready: you can dictate now.</source>
+        <translation>準備好了，可以開始口述。</translation>
+    </message>
+    <message>
         <source>This version cannot update itself ({reason}).</source>
         <translation>這個版本無法自動更新（{reason}）。</translation>
     </message>
@@ -5832,6 +5868,14 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Could not start the installer ({error})</source>
         <translation>無法啟動安裝程式（{error}）</translation>
+    </message>
+    <message>
+        <source>Updating to {version}</source>
+        <translation>正在更新到 {version}</translation>
+    </message>
+    <message>
+        <source>This takes about half a minute; then WhisperNib opens again by itself.</source>
+        <translation>大約半分鐘，完成後 WhisperNib 會自動開啟。</translation>
     </message>
     <message>
         <source>GitHub cannot be reached: the models and checksums are as last fetched.</source>

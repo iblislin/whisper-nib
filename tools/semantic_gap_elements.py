@@ -323,7 +323,7 @@ ELEMENTS = [
                   'flush=True)` under a `top attached` group; the settings of the mode it selects'),
     element('Scroll bar', ['QScrollBar'], 'globals/site: custom scrollbar', STYLED, None,
             S(Y, NA, NA, NA, NA), 'qss-sub', notes='the thumb fades 0.2 s on hover (ScrollbarFade)'),
-    element('Plain text', ['QLabel', 'QLabel[count]', 'QLabel[key-plus]', 'TypingPreview'],
+    element('Plain text', ['QLabel', 'QLabel[count]', 'QLabel[key-plus]', 'NameLabel', 'TypingPreview'],
             'globals/site: body text', STYLED, None, S(NA, NA, NA, Y, NA), 'qss',
             notes='text colour is the palette\'s WindowText',
             fixed='the palette text colour is Semantic\'s rgba(0,0,0,.87), not pure black',
@@ -384,7 +384,7 @@ ELEMENTS = [
             ['AboutPage', 'ActivityHeatmap', 'ApiAccountPanel', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
              'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'PreviewNeeds', '_Shown',      # #235: the Message in it is an element of its own
-             'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'StyleParts','TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
+             'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'StyleParts', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdateSteps', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'widgets.AudioTimeline', 'widgets.ChipEditor',
              'widgets.FieldRow', 'widgets.LabeledSlider', 'widgets.Dropdown', 'widgets.EditableDropdown', 'widgets.ListEditor', 'widgets.InkRoom', 'widgets.DividingHeader', 'widgets._Header', 'widgets.VerticalTabs',
              'widgets._ChipArea',
