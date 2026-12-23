@@ -10,11 +10,14 @@
                    enlarge its KV cache (patch 0014) (Linux, the CPU backend, needs cc): a small LD_PRELOAD library
                    does it, the server has no test hook. It never fills a GPU
 --only       one case; "kv_growth" needs no fork, so it also shows the crash of a stock server
+--kv-min, --alloc-min   the sizes in bytes that count as the KV cache for the beam and as a large allocation. The
+                   defaults fit large-v3-turbo; a tiny model (tiny_model.py) needs smaller ones
 --extra      more server options, last on the line (e.g. --extra -ng)
 
-Exit 0 only if every check passed. Run by hand before a release, like `whisper-stream-decode --api-test`: it
-needs a model. A build with -fsanitize=thread or address works too (slower: --slow, --settle); its reports go to
-the server's log, which the last check reads.
+Exit 0 only if every check passed. Run by hand before a release with a real model, like
+`whisper-stream-decode --api-test`. tools/native-sanitizers.sh runs it in CI with a tiny one, on builds with
+-fsanitize=address,undefined and thread (slower: --slow, --settle); their reports go to the server's log, which
+the last check reads.
 """
 import argparse
 import json
@@ -335,9 +338,9 @@ class Suite:
         with self.server('language', self.a.adapter, ['--stream-language', 'xx']) as s:
             c.same(s.stream_lines()[-1:], ['failed -1 stream: invalid argument'], 'an unknown --stream-language')
 
-    def failing(self, name, adapter, at, times=0, at_least=1000000):
+    def failing(self, name, adapter, at, times=0, at_least=None):
         """A server whose allocations of `at_least` bytes or more fail from number `at` on (`times` of them, 0: all),
-        and a function that says how many it has made."""
+        and a function that says how many it has made. `at_least` None: --alloc-min."""
         src, lib, count = (os.path.join(self.tmp, f) for f in ('fail.c', 'fail.so', name + '.count'))
         if not os.path.exists(lib):
             with open(src, 'w') as f:
@@ -349,23 +352,23 @@ class Suite:
             with open(count) as f:
                 return len(f.readlines())
         return self.server(name, adapter, env={'LD_PRELOAD': lib, 'FAIL_AT': str(at), 'FAIL_FOR': str(times),
-                                               'FAIL_LOG': count, 'FAIL_MIN': str(at_least)}), made
+                                               'FAIL_LOG': count, 'FAIL_MIN': str(at_least or self.a.alloc_min)}), made
 
     def case_kv_growth(self):
         """Patch 0014: whisper_full cannot enlarge its KV cache for the beam (73 MB); it returns an error, and the state
         it was given stays usable. Stock v1.9.6 frees the state and crashes at the second request. Only allocations of
-        50 MB or more fail here: the patch frees the old cache (10 MB) first and allocates it again after the failure,
-        and when even that fails, a request that detects the language still stops the process at an assertion."""
+        --kv-min (50 MB) or more fail here: the patch frees the old cache (10 MB) first and allocates it again after the
+        failure, and when even that fails, a request that detects the language still stops the process at an assertion."""
         if not self.a.alloc_failures:
             return
         c = self.check
-        s, made = self.failing('kv-count', None, 0, at_least=50000000)
+        s, made = self.failing('kv-count', None, 0, at_least=self.a.kv_min)
         before = made()
         want = tokens_of(s.infer(self.clip, NO_VAD)[1])
         c.same(made() - before, 1, 'the first request with a beam makes one large allocation (control)')
         c(len(want) > 10, 'the clip has speech (control)', len(want))
         s.stop()
-        s, made = self.failing('kv-fail', None, before + 1, times=2, at_least=50000000)
+        s, made = self.failing('kv-fail', None, before + 1, times=2, at_least=self.a.kv_min)
         auto = [(k, 'auto' if k == 'language' else v) for k, v in NO_VAD]  # language detection uses the cache first
         for fields, what in [(NO_VAD, 'the KV cache cannot grow'), (auto, 'the same again, after language detection')]:
             try:
@@ -440,6 +443,8 @@ def main():
     p.add_argument('--only', choices=('off', 'kv_growth'), help='one case that needs no other case before it')
     p.add_argument('--settle', type=float, default=0.3, help='seconds until a feed is surely running (default 0.3)')
     p.add_argument('--slow', type=float, default=1.0, help='factor on the time limits, for a sanitizer build')
+    p.add_argument('--kv-min', type=int, default=50000000, metavar='BYTES')
+    p.add_argument('--alloc-min', type=int, default=1000000, metavar='BYTES')
     p.add_argument('--logs', help="keep the server's logs in this folder")
     p.add_argument('--extra', nargs=argparse.REMAINDER, default=[])
     a = p.parse_args()

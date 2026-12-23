@@ -9,10 +9,10 @@ are in [`docs/api/compatibility.md`](api/compatibility.md) and
 
 One tag, `vX.Y.Z` (or `vX.Y.Z-rc.N`), is one release of **both** sides, with one version
 number. From 0.3.0 the tag is `v…`, not `win-v…` (#32): a release covers Windows, Linux and the
-server, so the Windows prefix no longer fits. Push `vX.Y.Z[-rc.N]` and nothing else; the `win-v…`
-twin that older installed apps still look for is made by CI (see "The `win-v` mirror" below). A
+server, so the Windows prefix no longer fits. Push `vX.Y.Z[-rc.N]` and nothing else. A
 `win-v…` tag pushed by hand still triggers both workflows exactly as it did, and gives the same
-image tags.
+image tags. The `win-v…` twin that CI made of every 0.3.x release ended with 0.4.0
+([`windows-msi.md`](windows-msi.md), 「Release tag」).
 
 | Artefact | Where | Made by |
 |---|---|---|
@@ -128,31 +128,6 @@ python3 tools/release_milestone.py close v0.3.6 --repo iblislin/whisper-nib --dr
 ```
 
 `tests/test_release_milestone.py` pins the script and the wiring of the three workflows.
-
-## The `win-v` mirror (until 0.4.0)
-
-Every build older than 0.3.0 only looks at `win-vX.Y.Z` releases, so an installed 0.2.x would never
-be offered a release tagged `v…`. Until 0.4.0, after the `windows-msi.yml` build of a `v…` tag,
-the job `win-v-mirror` creates the tag `win-vX.Y.Z` on the **same commit** and a release for it that
-holds exactly what those updaters fetch: the app MSI under both of its names and a
-`SHA256SUMS.txt` listing them, copied from the `v…` release with every digest checked and read
-back. Its notes are one line pointing at the `v…` release. Notes for the maintainer:
-
-- It is automatic. Never push or edit the `win-v…` tag or release by hand, except to flip it
-  to a regular release together with the `v…` one when you make a release final (the workflow
-  creates both as prereleases; the mirror follows the flag of the `v…` release when the job is
-  re-run).
-- The mirror's tag is created with the run's `GITHUB_TOKEN`, and GitHub starts no workflow for an
-  event made with that token, so the new `win-v…` tag does not start `windows-msi.yml` or
-  `server.yml`. The job must therefore never be given a personal access token: with one, the tag
-  would rebuild and republish the release.
-- A job re-run updates the mirror in place; an existing `win-v…` tag on another commit stops the
-  job, nothing is moved.
-- The current updater reads both tags as one version and offers it once, from the `v…` release.
-- **The mirror ends at 0.4.0.** Then delete the job `win-v-mirror`, `ci.py win-mirror-*`
-  (`WIN_MIRROR_ENDS_AT`) and `tests/test_win_v_mirror.py`; `tests/test_win_v_mirror.py` fails once
-  `pyproject.toml` reaches 0.4.0 with the job still there, and `ci.py win-mirror-assets` refuses
-  such a version.
 
 ## Dry run
 

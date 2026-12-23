@@ -42,7 +42,7 @@ from whisperwriter import update_ui  # noqa: E402
 from whisperwriter import updater  # noqa: E402
 from updater_support import end_controller  # noqa: E402
 
-FOLDER = r'C:\Users\A38767\AppData\Local\Programs\WhisperNib'
+FOLDER = r'C:\Users\someone\AppData\Local\Programs\WhisperNib'
 LIBRARY = FOLDER + r'\_internal\base_library.zip'
 TEMP = FOLDER + r'\_internal\TBM2A37.tmp'
 NOISE = [
@@ -51,7 +51,7 @@ NOISE = [
     r'\??\C:\Config.Msi\d7cf42c0.rbf', '',
     r'\??\C:\ProgramData\Microsoft\EdgeUpdate\Log\MicrosoftEdgeUpdate.log',
     r'!\??\C:\ProgramData\Microsoft\EdgeUpdate\Log\MicrosoftEdgeUpdate.log.bak',
-    r'\??\C:\Users\A38767\AppData\Local\Programs\WhisperNib-other\x.dll', '',
+    r'\??\C:\Users\someone\AppData\Local\Programs\WhisperNib-other\x.dll', '',
 ]
 STALE = NOISE + ['\\??\\' + LIBRARY, '', '\\??\\' + TEMP, '\\??\\' + LIBRARY]
 OLD_PYTHON = (3531).to_bytes(2, 'little') + b'\r\n'       # 3.12, what 0.2.4 bundled
@@ -129,7 +129,7 @@ class Ours(unittest.TestCase):
                          'WhisperNib-other is another folder')
 
     def test_short_names_are_spelled_out(self):
-        short = r'C:\Users\A38767\AppData\Local\Programs\WHISPE~1'
+        short = r'C:\Users\someone\AppData\Local\Programs\WHISPE~1'
 
         def long_name(path, call):
             return path.replace('WHISPE~1', 'WhisperNib') if 'gone' not in path else path
