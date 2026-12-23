@@ -64,7 +64,7 @@
 | 搜狗輸入法（中國） | [未記載] | [未記載] | [未記載] | [未記載] |
 | SpeakSlow | 都沒有（不檢查讀音）[原始碼] | 選字改過、兩個字以上的詞自動記進字典 [文件] | 辨識在電腦上；候選送到使用者設定的 AI 服務，接本機的 Ollama 就不出電腦 [文件] | 有，以臺灣為主；辨識模型是 Paraformer（中國）[文件] |
 | zhtw-voice-typing | 都沒有（只看辨識器的結果）[原始碼] | 手動的修正表 [文件] | 都在電腦上，要 NVIDIA 顯示卡；雲端引擎預設停用 [文件] | 有；用 OpenCC 轉字形，不改用詞 [文件] |
-| LocalDictation | 聲調：不看；沒有列出口音合併，但拼音只差幾個字母的詞會得到部分分數 [原始碼] | 「改這次並記住」寫進個人詞庫，之後影響候選與熱詞 [文件] | 都在電腦上；連網的候選要另外打開 [文件] | [未記載]：文件只談簡體 |
+| LocalDictation | 聲調：不看；沒有列出口音合併，但拼音只差幾個字母的詞會得到部分分數 [原始碼] | 「改這次並記住」寫進個人詞庫，之後影響候選與自訂詞彙（hotwords） [文件] | 都在電腦上；連網的候選要另外打開 [文件] | [未記載]：文件只談簡體 |
 | PurrType | [未記載] | 同音字的選擇會影響之後的排序 [原始碼] | Apple 語音辨識，沒有自家的雲端 [文件] | 有：廣東話（香港）與國語（臺灣）[文件] |
 | XSIME | 不適用（候選來自辨識器） | [未記載] | 裝置支援時在裝置上辨識，否則送到 Apple [文件] | 語音固定用 zh-CN [原始碼] |
 | PhraseFlow | 程式碼把同調、同音節與近音（zh/z、ch/c、sh/s、ang/an、eng/en、ing/in）分成不同等級；看到的是古文校對的模組，沒有確認每一種候選都用它 [原始碼] | 改過的寫法先當候選，在不同錄音再次確認後才自動採用 [文件] | 都在電腦上 [文件] | [未記載]：文件只談簡體 |
@@ -101,7 +101,7 @@
 | [nerd-dictation](https://github.com/ideasman42/nerd-dictation)（`41f3727`，GPL，Linux） | 沒有：只取 Vosk 的最終結果 [原始碼] | — | 依使用者選的 Vosk 模型 |
 | [FUTO Voice Input](https://github.com/futo-org/voice-input)（`cfdd409`，原始碼公開，Android） | 沒有：候選列的函式傳回 null，註解寫語音輸入不需要 [原始碼] | — | README 說繁簡表現不穩定 [文件] |
 | [Handy](https://github.com/cjpais/Handy)（`cbde284`，MIT，桌面三平台） | 沒有：直接貼上 [原始碼] | 使用者詞彙的模糊比對只用於英數字 [原始碼] | 有臺灣繁體的轉換 [原始碼] |
-| [CapsWriter-Offline](https://github.com/HaujetZhao/CapsWriter-Offline)（`84912d5`，MIT） | [未記載] | 熱詞用音素（含聲調）與近音比對，超過門檻就自動替換 [文件]、[原始碼] | 可轉成繁體 [文件] |
+| [CapsWriter-Offline](https://github.com/HaujetZhao/CapsWriter-Offline)（`84912d5`，MIT） | [未記載] | 自訂詞彙（hotwords）用音素（含聲調）與近音比對，超過門檻就自動替換 [文件]、[原始碼] | 可轉成繁體 [文件] |
 | [UTUVO Type](https://github.com/mickyyang-1407/utuvo-type)（`1109b6e`，MIT，手機與 Mac） | [未記載] | iOS 版：LLM 的更正只收同音的替換，自動套用 [原始碼] | 臺灣繁體，附注音鍵盤 [文件] |
 | [breeze-voice-input](https://github.com/juliatsai0605-stack/breeze-voice-input)（`1bd6928`，MIT，Windows） | [未記載] | 選取錯字，按 F10 **重說**正確的詞，換掉並記進名詞表 [文件] | 臺灣華語 [文件] |
 | [WowType](https://github.com/Gloridust/WowType)（`de0aa92`，Linux 等） | 沒有：「語音輸入只有一個識別結果，不能在候選裡改」（原文簡體）[文件] | 打字有模糊音 | 可輸出繁體 [文件] |
