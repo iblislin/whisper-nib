@@ -289,7 +289,7 @@ dictation can be replaced)`. No whole-session replace exists.
 
 When the method is `dotool` and a child is running: send it `SIGINT` (via `os.kill` on its pid) and
 forget it (`dotool_process = None`). For every other method it does nothing. Calling it twice is
-safe. On X11 it first hands over the clipboard (§6b). **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
+safe. On X11 it first hands over the clipboard (§6b), on Windows the text of a paste that broke off (§7). **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
 
 ## 6. The clipboard method (Linux/X11)
 
@@ -516,6 +516,10 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     the one before may still be read, to see how often that is).
   - Nobody read it: the text stays on the clipboard, `last_paste` is disarmed and `PasteNotRead` (a
     `PasteNotSent` with the reason `'paste-not-read'`) is raised. No second Ctrl+V is ever sent.
+  - A paste that breaks off (`ClipboardBusy`, a key that fails) leaves its text on the clipboard. When that
+    cannot be put there because another program keeps the clipboard open, the offer stays, and from then on
+    everybody who asks gets it, `rdpclip.exe` and `svchost.exe` too. An offer ends with the program, so
+    `cleanup()` tries once more to put the text there (at most 2 s). The next paste brings the old content back.
   - On the GUI thread (a correction) all of step 10 after `CLIPBOARD_RESTORE_DELAY` is done on a
     thread `clipboard-later`, which reports a `PasteNotRead` itself.
 - **A remote viewer or the console of a virtual machine gets the real text before the key (#256,

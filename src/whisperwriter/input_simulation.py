@@ -766,11 +766,14 @@ class WindowsRoute(X11Route):
         """The wait for the last text is in restore()."""
 
     def leave(self):
-        """Windows keeps the clipboard."""
+        """Windows keeps the clipboard, but for an offer that nobody has read: the text of a paste that broke
+        off is put there now."""
+        self._keep(self._broken)
 
     _lending = False        # the next set_selections() is a paste's: it lends
     _loan = None            # the text of the paste under way
     _waiting = None         # that of the paste before, while its old content is not back yet
+    _broken = None          # that of a paste that broke off, only on offer: somebody kept the clipboard open
 
     def recording_started(self):
         # while the user speaks: a picture or a large table takes time to read (#257)
@@ -901,9 +904,18 @@ class WindowsRoute(X11Route):
         self._lending = False
         loan, self._loan = self._loan, None
         if loan is not None:
+            loan.for_everybody = True       # when it cannot be put there, the offer has to do
+            self._keep(loan)
+
+    def _keep(self, loan):
+        """Really put the text of `loan` (None: nothing to do) there, if it still is what is on the
+        clipboard. While somebody has that open it cannot be done, and leave() tries again."""
+        self._broken = None
+        if loan is not None:
             try:
                 loan.keep()
             except win_clipboard.Busy as error:
+                self._broken = loan
                 ConfigManager.console_print(f'{error}.')
 
     def press_paste(self, typist, text, target, paste_key, erase, replace, note):

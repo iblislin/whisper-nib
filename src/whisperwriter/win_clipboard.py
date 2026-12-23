@@ -160,6 +160,7 @@ class Loan:
 
     viewer = False              # the text is really there, for a remote viewer (hand_to_viewer)
     key_at = None               # when key_is_next() was called
+    for_everybody = False       # the paste broke off: whoever asks gets the text, before a key or without one
 
     def __init__(self, clipboard, saved):
         self._clipboard, self._api = clipboard, clipboard._api
@@ -171,6 +172,8 @@ class Loan:
     def hand_over_to(self, process):
         """On the clipboard's thread: `process` (None: it gives no name) asks for the text. Does it
         get it?"""
+        if self.for_everybody:
+            return True
         if not self._key_went:
             self._early.add(process)
             return False

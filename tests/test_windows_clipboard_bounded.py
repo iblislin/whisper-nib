@@ -270,8 +270,8 @@ class AProgramBuiltOnChromium(SeveralReadings):
                 self.assertEqual((self.pasted, self.windows.text()), (['NEW', 'NEW'], 'OLD'))
 
 
-class WhileCtrlIsHeld(Case):
-    """The chord holds Ctrl before V (#184), long enough for another program to get in between."""
+class HeldChord(Case):
+    """`on_ctrl`: what happens while Ctrl is held; `keys`: what was sent."""
 
     def setUp(self):
         super().setUp()
@@ -288,6 +288,10 @@ class WhileCtrlIsHeld(Case):
             self.on_v()
         else:
             self.on_ctrl()
+
+
+class WhileCtrlIsHeld(HeldChord):
+    """The chord holds Ctrl before V (#184), long enough for another program to get in between."""
 
     def test_v_waits_for_a_program_that_opens_the_clipboard(self):
         def on_ctrl():
@@ -318,6 +322,88 @@ class WhileCtrlIsHeld(Case):
         self.assertIsInstance(error, ClipboardBusy)
         ctrl = input_simulation.Key.ctrl
         self.assertEqual(self.keys, [('down', ctrl), ('up', ctrl)])
+
+
+class APasteThatBrokeOff(HeldChord):
+    """Another program has the clipboard open for longer than every limit, so no V goes out and the text
+    cannot really be put there either. It lets go only after the paste has failed."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(input_simulation, 'WINDOWS_FREE_TIMEOUT_S', 0.05)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.on_ctrl = lambda: None
+        self.addCleanup(self.let_go)
+
+    def hold(self):
+        self.windows.opened = MANAGER
+
+    def let_go(self):
+        self.windows.opened = None
+
+    def breaks_off(self, since):
+        self.let_go()
+        self.windows.on_change = self.hold if since == 'the change' else None
+        self.on_ctrl = self.hold if since == 'Ctrl' else lambda: None
+        with mock.patch.object(win_clipboard, 'OPEN_S', 0.05):
+            _result, error = self.type()
+        self.assertIsInstance(error, ClipboardBusy)
+        self.assertNotIn(('down', 'v'), self.keys)
+        self.windows.on_change = None
+        self.on_ctrl = lambda: None
+
+    def test_everybody_can_read_the_text_from_then_on(self):
+        for since in ('the change', 'Ctrl'):
+            for window in (WORD, MANAGER, RDPCLIP):
+                with self.subTest(since=since, window=window):
+                    self.breaks_off(since)
+                    self.let_go()
+                    self.assertEqual([self.windows.paste(window), self.windows.paste(WORD)], ['NEW', 'NEW'])
+
+    def test_already_while_the_paste_is_still_trying(self):
+        # the holder lets go and somebody pastes by hand, before the last attempt has given up
+        read, real = [], win_clipboard.Loan.keep
+
+        def keep(loan):
+            self.let_go()
+            read.append(self.windows.paste(WORD))
+            self.hold()
+            return real(loan)
+        with mock.patch.object(win_clipboard.Loan, 'keep', keep):
+            self.breaks_off('the change')
+        self.assertEqual(read, ['NEW'])
+
+    def test_it_is_there_when_the_program_has_ended(self):
+        for since in ('the change', 'Ctrl'):
+            with self.subTest(since=since):
+                self.breaks_off(since)
+                self.let_go()
+                self.assertIsNone(self.windows.text(), 'control: only offered, and an offer ends with us')
+                self.sim._route.leave()
+                self.assertEqual(self.windows.text(), 'NEW')
+
+    def test_the_end_of_the_program_does_not_wait_for_ever(self):
+        self.breaks_off('the change')
+        self.printed.clear()
+        with mock.patch.object(win_clipboard, 'OPEN_S', 0.05):
+            self.sim._route.leave()                 # still held
+        self.assertTrue(any('clipboard' in line for line in self.printed), self.printed)
+
+    def test_what_somebody_copies_then_stays(self):
+        self.breaks_off('the change')
+        self.let_go()
+        self.windows.copy('newer')
+        self.sim._route.leave()
+        self.assertEqual(self.windows.text(), 'newer')
+
+    def test_the_next_paste_brings_the_old_content_back(self):
+        self.breaks_off('the change')
+        self.let_go()
+        self.on_v = lambda: self.pasted.append(self.windows.paste(WORD))
+        self.assertIsNone(self.type('second')[1])
+        self.sim._route.leave()                     # the text that broke off is over
+        self.assertEqual((self.pasted, self.windows.text()), (['second'], 'OLD'))
 
 
 class ATextNobodyReads(Case):
