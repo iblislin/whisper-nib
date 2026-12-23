@@ -377,8 +377,7 @@ class TheGuard(unittest.TestCase):
                     continue    # a removed setting has nothing to migrate to
                 if config_defaults.same_value(old, self.current[path]):
                     continue
-                if path in config_defaults.CHANGED_BY_A_STEP \
-                        or path in config_defaults.KEPT_AS_STORED:
+                if path in config_defaults.CHANGED_BY_A_STEP:
                     continue
                 if not any(config_defaults.same_value(old, listed)
                            for listed in config_defaults.HISTORICAL_DEFAULTS.get(path, ())):

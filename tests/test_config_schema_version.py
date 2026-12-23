@@ -78,10 +78,9 @@ TEMPLATES = ('template_zh_tw', 'template_zh_tw_windows')
 # #86: a stored old default that loads as the new default (config_defaults.HISTORICAL_DEFAULTS).
 # The golden value is the old default for the sources that stored it; there the loaded value is
 # the new one (null: OpenAI's address, the same thing). Any other stored value is compared as is.
-OLD_DEFAULT_NOW_NEW = {('model_options', 'api', 'base_url'): ('https://api.openai.com/v1', None)}
-# #272: a changed default that moves nobody: the golden value changes only for the sources that
-# did not store the setting.
-NEW_DEFAULT_WHERE_UNSTORED = {('model_options', 'whispercpp', 'threads'): (4, None)}
+OLD_DEFAULT_NOW_NEW = {('model_options', 'api', 'base_url'): ('https://api.openai.com/v1', None),
+                       # #272: step 6 -> 7 drops a stored 4
+                       ('model_options', 'whispercpp', 'threads'): (4, None)}
 
 
 def asking_step(config, ask):
@@ -176,15 +175,6 @@ class NoEffectiveValueChanges(Case):
                     for part in parents:
                         golden = golden[part]
                     if golden[key] == old:
-                        golden[key] = new
-                with open(source, encoding='utf-8-sig') as f:
-                    stored = yaml.safe_load(f)
-                for keys, (old, new) in NEW_DEFAULT_WHERE_UNSTORED.items():
-                    *parents, key = keys
-                    golden = expected
-                    for part in parents:
-                        golden = golden[part]
-                    if config_models.lookup(stored, keys) is None and golden[key] == old:
                         golden[key] = new
                 if name in TEMPLATES:
                     with open(source, encoding='utf-8-sig') as f:
@@ -421,6 +411,24 @@ class ThePreviewIsSwitchedOnOnce(Case):
 
     def test_a_new_configuration_has_it_on(self):
         self.assertIs(self.load(self.write('')).get_config_value(*self.KEYS), True)
+
+
+class TheStoredFourGoesOnce(Case):
+    """#272, through files."""
+    KEYS = ('model_options', 'whispercpp', 'threads')
+
+    def test_an_old_4_reads_automatic_and_a_4_set_afterwards_stays(self):
+        path = self.write({'schema_version': 6, 'model_options': {'whispercpp': {'threads': 4}}})
+        self.assertIsNone(self.load(path).get_config_value(*self.KEYS))
+        cm = self.load(path)
+        cm.set_config_value(4, *self.KEYS)              # the user types 4 and applies
+        cm.save_config()
+        self.assertTrue(os.path.isfile(self.path('config.yaml.v6.bak')))
+        for _start in range(2):
+            cm = self.load(path)
+            self.assertEqual(cm.get_config_value(*self.KEYS), 4)
+            self.assertEqual(cm.default_migrations, [])
+            cm.save_config()
 
 
 class ANewerFileIsReadOnly(Case):

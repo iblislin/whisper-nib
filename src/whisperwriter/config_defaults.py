@@ -49,11 +49,7 @@ HISTORICAL_DEFAULTS = {
 # load. The guard of tests/test_default_migration.py accepts a changed default from either place.
 CHANGED_BY_A_STEP = {
     'misc.whisper_stream_preview': 6,       # #235: off until then, on once, then the user's word
-}
-
-# Defaults that changed without moving anybody: a stored old value stays what it is.
-KEPT_AS_STORED = {
-    'model_options.whispercpp.threads',     # #272: was 4, now automatic (null)
+    'model_options.whispercpp.threads': 7,  # #272: 4 until then, automatic once, then the same
 }
 
 
