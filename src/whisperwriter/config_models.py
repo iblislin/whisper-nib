@@ -119,7 +119,13 @@ def ui(**meta):
       typing_sample  True: the value is a typing speed in ms (misc.transcript_typing_ms); a live
                      preview beside the number input types a sample sentence at the value in the
                      input, before Apply (ui/typing_preview.py; maintainer request 2026-12-14)
-      panel          'model_list' | 'ct2_model_list' | 'api_account': a block of its own right after the setting's
+      style_cards    True: the options are styles of the status window (misc.status_style): a card
+                     with a moving picture for each, its option_labels and option_help on it
+                     (#255, ui/style_cards.py)
+      panel          'model_list' | 'ct2_model_list' | 'api_account' | 'preview_needs' (#235, a
+                     message there only while the setting is on and cannot work,
+                     ui/preview_needs.py) | 'style_parts' (#255, the way back to the style as it
+                     was, ui/style_parts.py): a block of its own right after the setting's
                      field (not inside it: the field's hover highlight stays on the control),
                      shown and hidden with the field (ui/model_list.py names the panels; 0.2.1
                      #65: the catalogue models with
@@ -178,7 +184,7 @@ APPLY_LEVELS = ('live', 'reload_backend', 'restart')
 # The version of the configuration file's shape (rc.7 item 1, docs/config-schema.md). 1 is what
 # 0.2.0 wrote before the key existed; every version above it is one upgrade step in
 # config_upgrade.STEPS (a test pins the two together). Raise it only together with a new step.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 # `ui(portability=...)`, on every setting (a test fails for one without it): what may travel
 # with an exported configuration.
@@ -208,6 +214,19 @@ def when(setting, values, reason='', hide=False):
     if hide:
         condition['hide'] = True
     return condition
+
+
+def unless(setting, values, reason=''):
+    """The other way round: the field applies while `setting` is none of `values`. For a number,
+    whose good values cannot be listed (#247)."""
+    return {'setting': setting, 'in': [], 'not_in': list(values), 'reason': reason}
+
+
+def condition_holds(condition, value):
+    """Whether a condition made by when() or unless() holds for its setting's `value`."""
+    if 'not_in' in condition:
+        return value not in condition['not_in']
+    return value in condition['in']
 
 
 # Language = auto-detect (None) keeps these enabled: the condition is unknowable in advance.
@@ -253,6 +272,11 @@ VAD_RECORDING_MODES = when(
         'config_models',
         'Only has an effect in the recording modes that detect pauses: it applies when '
         'Recording mode is continuous or voice_activity_detection.'))
+# #247: with nothing kept there is no file whose quality could be chosen.
+RECORDINGS_KEPT = unless(
+    'misc.save_recordings', [0],
+    QT_TRANSLATE_NOOP(
+        'config_models', 'Only has an effect when recordings are kept: Save recordings is 0 now.'))
 # Only the continuous recorder hands one segment's text to the next transcription.
 CONTINUOUS_MODE = when(
     'recording_options.recording_mode', ['continuous'],
@@ -275,6 +299,22 @@ VAD_FILTER_ON = when('model_options.local.vad_filter', [True],
 STATUS_WINDOW_ON = when('misc.status_indicator', [True],
                         QT_TRANSLATE_NOOP('config_models',
                                           'Only has an effect while Show status window is on.'))
+# #255: the styles of the status window. The playful texts belong to the bar, the ripples to the
+# round styles; the parts are shown only while the user combines them.
+BAR_STYLE = when('misc.status_style', ['bar'],
+                 QT_TRANSLATE_NOOP('config_models',
+                                   'Only has an effect with the Bar style: the round styles show no '
+                                   'text while transcribing.'))
+ROUND_STYLE = when('misc.status_style', ['ring', 'round', 'wavy'],
+                   QT_TRANSLATE_NOOP('config_models',
+                                     'The bar has no ripples: choose one of the round styles first.'))
+STYLE_CUSTOM = when('misc.status_style_custom', [True],
+                    QT_TRANSLATE_NOOP('config_models',
+                                      'Only has an effect while Advanced: combine the parts yourself '
+                                      'is on.'),
+                    hide=True)
+RIPPLES_ON = when('misc.status_ripples', [True],
+                  QT_TRANSLATE_NOOP('config_models', 'Only has an effect while Ripples is on.'))
 # #208: the model precision of the live preview says nothing while the preview is off; hidden then.
 PREVIEW_ON = when('misc.whisper_stream_preview', [True],
                   QT_TRANSLATE_NOOP('config_models',
@@ -717,14 +757,11 @@ CAPABILITIES = {
     'streaming_partials': QT_TRANSLATE_NOOP(
         'config_models',
         'Needs sherpa-onnx and a streaming model in the models folder.'),
-    'whisper_stream': QT_TRANSLATE_NOOP(
-        'config_models',
-        'Needs the preview file of a model in the models folder.'),
 }
 # A missing capability normally greys its setting with the reason; these HIDE it instead
-# (#66 M0: the streaming partials are an experiment that most installations cannot run; #71: the
-# live Whisper preview is one too).
-HIDDEN_WITHOUT = frozenset({'streaming_partials', 'whisper_stream'})
+# (#66 M0: the streaming partials are an experiment that most installations cannot run). The live
+# Whisper preview is neither hidden nor greyed (#235): it says what it needs (ui/preview_needs.py).
+HIDDEN_WITHOUT = frozenset({'streaming_partials'})
 
 
 class Environment(typing.NamedTuple):
@@ -748,11 +785,6 @@ def detect_capabilities():
     from whisperwriter import streaming_partials
     if streaming_partials.available():      # find_spec and a few stat calls, no import
         found.add('streaming_partials')
-    # The live preview has two engines: whisper-server with an adapter (#208), and PyTorch (#71).
-    from whisperwriter import models
-    from whisperwriter import whisper_stream
-    if models.adapter_installed() or whisper_stream.available():    # stat calls, find_spec, /proc
-        found.add('whisper_stream')
     return frozenset(found)
 
 
@@ -835,7 +867,7 @@ def option_availability(keys, environment=None, values=None):
                                        meta.get('option_requires', {}).get(option), environment)
         if verdict is None and get is not None:
             failing = [c for c in meta.get('option_when', {}).get(option, [])
-                       if get(c['setting']) not in c['in']]
+                       if not condition_holds(c, get(c['setting']))]
             if failing:
                 verdict = Applicability(False, True, failing[0]['reason'])
         out[option] = verdict or Applicability(True, False, '')
@@ -883,7 +915,7 @@ def option_shown_as(keys, option, values):
     if same_as is None:
         return option
     condition, other = same_as
-    return other if _getter(values)(condition['setting']) in condition['in'] else option
+    return other if condition_holds(condition, _getter(values)(condition['setting'])) else option
 
 
 def applicability(keys, values, environment=None):
@@ -899,7 +931,7 @@ def applicability(keys, values, environment=None):
     if verdict is not None:
         return verdict
     get = values if callable(values) else (lambda path: lookup(values, path.split('.')))
-    failing = [c for c in conditions_of(keys) if get(c['setting']) not in c['in']]
+    failing = [c for c in conditions_of(keys) if not condition_holds(c, get(c['setting']))]
     if not failing:
         return Applicability(True, False, '')
     hidden = any(c.get('hide') for c in failing)
@@ -1629,7 +1661,7 @@ class Misc(Section):
         True, title='Playful status text',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
-            display_after='misc.status_position', applies_when=[STATUS_WINDOW_ON]),
+            display_after='misc.status_position', applies_when=[STATUS_WINDOW_ON, BAR_STYLE]),
         description=(
             'While the text is being made, the status window shows a different playful phrase '
             'each time (inking, listening, weighing words) instead of the plain Transcribing. '
@@ -1651,16 +1683,18 @@ class Misc(Section):
             'Runs on the processor. The next recording uses the new choice.'))
     # #71 stage 1 (2026-12-18): the live preview of a block-wise Whisper: on whisper-server with the
     # model's adapter (#208, whispercpp_preview.py) or with PyTorch on an NVIDIA GPU
-    # (whisper_stream.py). Off by default and hidden unless one of the two has its files; with it on
-    # it replaces the small model above for the take. MACHINE: it depends on this computer's
-    # graphics card. Live, because only whisper-server has to be started again for it:
-    # main._preview_changes_engine.
+    # (whisper_stream.py). With it on it replaces the small model above for the take. MACHINE: it
+    # depends on this computer's graphics card. Live, because only whisper-server has to be started
+    # again for it: main._preview_changes_engine.
+    # On by default since schema version 6 (#235, config_upgrade.upgrade_5_to_6), and always shown
+    # and never greyed, so that people find it: when it is on and cannot run, `panel` says what it
+    # needs and offers the fix. So the status window is no `applies_when` here but one such reason.
     whisper_stream_preview: bool = Field(
-        False, title='Live Whisper preview while recording',
+        True, title='Live Whisper preview while recording',
         json_schema_extra=ui(
             apply='live', portability=MACHINE, tab='recording_options', section=FEEDBACK,
-            display_after='misc.streaming_partials', applies_when=[STATUS_WINDOW_ON],
-            platforms=['linux', 'win32'], requires=['whisper_stream']),
+            display_after='misc.streaming_partials', platforms=['linux', 'win32'],
+            panel='preview_needs'),
         description=(
             'While you speak, the box beside the recording label shows what a streaming Whisper '
             'model has heard so far: settled text in the normal colour, text that may still change '
@@ -1681,6 +1715,101 @@ class Misc(Section):
             'How opaque the status window is, as the background of its label. The text, the '
             'icon and the waveform always stay fully opaque. At 100% the desktop does not show '
             'through at all.'))
+    # #255: the style of the status window and its parts. The values are the ones of
+    # ui/label_style.py (`style_from`, `parts_of`). New keys with defaults need no schema step.
+    status_style: Literal['bar', 'ring', 'round', 'wavy'] = Field(
+        'bar', title='Status window style',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_position', applies_when=[STATUS_WINDOW_ON],
+            style_cards=True,
+            option_labels={
+                'bar': QT_TRANSLATE_NOOP('config:misc.status_style', 'Bar'),
+                'ring': QT_TRANSLATE_NOOP('config:misc.status_style', 'Ring waveform'),
+                'round': QT_TRANSLATE_NOOP('config:misc.status_style', 'Round ripples'),
+                'wavy': QT_TRANSLATE_NOOP('config:misc.status_style', 'Wavy ripples')},
+            option_help={
+                'bar': QT_TRANSLATE_NOOP(
+                    'config:misc.status_style',
+                    'The word REC, and the waveform running from right to left.'),
+                'ring': QT_TRANSLATE_NOOP(
+                    'config:misc.status_style',
+                    'The waveform runs around the logo, with round ripples.'),
+                'round': QT_TRANSLATE_NOOP(
+                    'config:misc.status_style',
+                    'No waveform: a round ripple leaves the logo at each stressed syllable.'),
+                'wavy': QT_TRANSLATE_NOOP(
+                    'config:misc.status_style',
+                    'Ripples that are nearly round when you speak softly and wavier the louder '
+                    'you speak.')}),
+        description=(
+            'What the status window looks like. The pictures move with an invented voice, never '
+            'with your microphone.\n\n'
+            'The three styles with the logo have no text: a circle fills up while transcribing, and '
+            'an error or a message stands in a box beside them.\n\n'
+            'Without a compositor (some Linux desktops) the ripples cannot be drawn. A white circle '
+            'around the logo then shows how loud you are. The next label shown uses the new style.'))
+    status_style_custom: bool = Field(
+        False, title='Advanced: combine the parts yourself',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_style', applies_when=[STATUS_WINDOW_ON],
+            panel='style_parts'),
+        description=(
+            'Start from the chosen style and change its parts. The picture of the chosen style '
+            'shows the result.'))
+    status_waveform: Literal['none', 'time', 'spectrum'] = Field(
+        'time', title='Waveform',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_style_custom',
+            applies_when=[STATUS_WINDOW_ON, STYLE_CUSTOM],
+            option_when={'none': [ROUND_STYLE]},        # the bar always has a waveform
+            option_same_as={'none': (BAR_STYLE, 'time')},
+            option_labels={
+                'none': QT_TRANSLATE_NOOP('config:misc.status_waveform', 'None'),
+                'time': QT_TRANSLATE_NOOP('config:misc.status_waveform', 'Time'),
+                'spectrum': QT_TRANSLATE_NOOP('config:misc.status_waveform', 'Spectrum')},
+            option_help={
+                'none': QT_TRANSLATE_NOOP('config:misc.status_waveform', 'No waveform.'),
+                'time': QT_TRANSLATE_NOOP('config:misc.status_waveform',
+                                          'How loud the last 3 seconds were.'),
+                'spectrum': QT_TRANSLATE_NOOP(
+                    'config:misc.status_waveform',
+                    'How loud the low and the high sounds are at this moment.')}),
+        description=(
+            'What the bars of the status window show while you speak. What they show is never '
+            'stored or written to a log.\n\n'
+            'The spectrum starts with the next recording.'))
+    status_ripples: bool = Field(
+        True, title='Ripples',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_waveform',
+            applies_when=[STATUS_WINDOW_ON, STYLE_CUSTOM, ROUND_STYLE]),
+        description=(
+            'Ripples leave the round status window at the stressed syllables. In silence a weak one '
+            'every few seconds shows that the recording still runs.'))
+    status_ripple_waves: int = Field(
+        0, ge=0, le=100, title='Irregularity of the ripples',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_ripples',
+            applies_when=[STATUS_WINDOW_ON, STYLE_CUSTOM, ROUND_STYLE, RIPPLES_ON],
+            slider=True, step=1, suffix='%'),
+        description=(
+            'How far the edge of a ripple departs from a circle; 0% is a perfect circle.\n\n'
+            'While the irregularity follows the loudness, this is the irregularity at the '
+            'loudest.'))
+    status_ripples_follow_voice: bool = Field(
+        False, title='The irregularity follows the loudness',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_ripple_waves',
+            applies_when=[STATUS_WINDOW_ON, STYLE_CUSTOM, ROUND_STYLE, RIPPLES_ON]),
+        description=(
+            'A soft syllable sends out a ripple that is nearly round, a loud one a wavy ripple. '
+            'Loud is measured against how you usually speak into this microphone.'))
     # #89: a new key with a default needs no schema step (like status_position).
     transcript_font: Literal['label', 'interface'] = Field(
         'label', title='Transcript box font',
@@ -1725,12 +1854,37 @@ class Misc(Section):
                              unlimited_text=QT_TRANSLATE_NOOP(
                                  'config:misc.save_recordings', 'Keep all')),
         description=(
-            'Keep this many of the latest recordings as WAV files in the recordings folder, '
+            'Keep this many of the latest recordings in the recordings folder, '
             'listed with their text and timing in index.tsv, so a wrong or slow result can be '
             'played and transcribed again.\n'
             '• 0: keeps none.\n'
             '• Unlimited (-1 in the configuration file): keeps all and never deletes one.\n\n'
-            'A recording takes about 32 KB per second of audio.'))
+            'How much space a recording takes depends on Recording quality.'))
+    # #247 (maintainer, 2026-12-22). A new key with a default: no schema step. The sizes are
+    # measured (docs/original-quality-recordings.md). `original` also decides the rate the
+    # microphone is opened at (result_thread.capture_rate); a device that gives 16 kHz only is
+    # recorded as `small` in both cases.
+    recording_quality: Literal['original', 'small'] = Field(
+        'original', title='Recording quality',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='correction_popup', section=KEEPING_RECORDINGS,
+            display_after='misc.save_recordings', applies_when=[RECORDINGS_KEPT],
+            option_labels={
+                'original': QT_TRANSLATE_NOOP('config:misc.recording_quality', 'Original quality'),
+                'small': QT_TRANSLATE_NOOP('config:misc.recording_quality', 'Small files')},
+            option_help={
+                'original': QT_TRANSLATE_NOOP(
+                    'config:misc.recording_quality',
+                    'Keeps the sound as the microphone gives it, with the most detail when you '
+                    'listen again: about 145 to 190 MB per hour of recording.'),
+                'small': QT_TRANSLATE_NOOP(
+                    'config:misc.recording_quality',
+                    'Keeps only what the speech model needs (16 kHz): about 115 MB per hour of '
+                    'recording.')}),
+        description=(
+            'How the kept recordings are stored. Recognition is as accurate either way.\n\n'
+            'Recordings made before keep the quality they have. The next recording uses the new '
+            'choice.'))
     recordings_dir: Optional[str] = Field(
         None, title='Recordings folder', json_schema_extra=ui(apply='restart', portability=MACHINE,
             path='directory', env='WHISPER_RECORDINGS_DIR', default_from='recordings_dir',

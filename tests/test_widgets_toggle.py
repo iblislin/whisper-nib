@@ -25,6 +25,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from fomantic_qt.checkbox import Checkbox  # noqa: E402
 from PySide6.QtCore import QAbstractAnimation, QPoint, QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -323,7 +324,7 @@ class InkMargin(unittest.TestCase):
         toggle = Toggle('Use api')
         self.addCleanup(toggle.deleteLater)
         top, right, bottom, left = toggle.margins()
-        base = Toggle.__mro__[1].sizeHint(toggle)
+        base = Checkbox.sizeHint(toggle)
         self.assertEqual((toggle.sizeHint().width(), toggle.sizeHint().height()),
                          (base.width() - left - right, base.height() - top - bottom))
         self.assertEqual(toggle.minimumSizeHint(), toggle.sizeHint())

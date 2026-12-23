@@ -220,7 +220,7 @@ class Placement(Case):
             self.assertTrue(table.rows[r].cells[0].bold)
         self.assertEqual(table.row_count(), 7)
         self.assertEqual([panel.row_of[k] for k in keys], [1, 3, 5, 6])
-        self.assertEqual(table.cell(5, 0), 'tiny')
+        self.assertEqual(panel.name_text('tiny'), 'tiny')   # #251: a label that breaks at '-'
         self.assertIn('test/tiny', table.tooltip(5, 0))
 
     def test_titles_and_states_are_zh_tw_and_english_is_the_source_text(self):
@@ -353,8 +353,11 @@ class Downloading(Case):
         self.hf.gate = threading.Event()        # the download stays in flight until the test says so
         _w, _setting, panel = self.start('base')
         panel.button('base').click()
-        self.assertFalse(panel.button('tiny').isEnabled())
-        self.assertFalse(self.ctl.download('tiny'))
+        panel.button('tiny').click()                        # #246: it waits its turn
+        self.assertEqual((self.ctl.download_key, self.ctl.queued('tiny')), ('base', True))
+        self.assertEqual(panel.row_state('tiny'), 'waiting')
+        panel.button('tiny').click()                        # 取消
+        self.assertEqual(panel.row_state('tiny'), 'absent')
         self.ctl.cancel()
         self.hf.gate.set()
         self.assertTrue(pump(lambda: not self.ctl.downloading))
@@ -585,8 +588,7 @@ class OurOwnModelRow(Case):
             self.assertEqual(self.asked_tags, ['models-r5', self.older.tag])
             self.assertEqual(panel.keys()[:2], ['whisper-turbo-zhtw-r5', self.older.key])
             self.assertFalse(self.hidden(panel, 'whisper-turbo-zhtw-r5'))
-            self.assertEqual(panel.table.cell(panel.row_of['whisper-turbo-zhtw-r5'], 0),
-                             'zhtw r5')
+            self.assertEqual(panel.name_text('whisper-turbo-zhtw-r5'), 'zhtw r5')
 
 
 class SourceInstall(Case):

@@ -42,10 +42,11 @@ class AppImageUpdateController(update_ui.UpdateController):
     def report_last_result(self):
         image = self.running.path() if self.running is not None else None
         result = appimage_update.take_outcome(self.updates_dir, self.installed, image)
-        if result is not None:
-            ok, message = result
-            print(f'updater: previous update {"succeeded" if ok else "failed"}: {message}')
-            self.notify(update_ui.tr(update_ui.DIALOG_TITLE), message)
+        if result is None:
+            return None
+        ok, message = result
+        print(f'updater: previous update {"succeeded" if ok else "failed"}: {message}')
+        return self._tell_outcome(ok, message)
 
     def refusal(self):
         reason = appimage_update.problem(self.running)

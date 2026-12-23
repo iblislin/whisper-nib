@@ -41,6 +41,7 @@ SCREEN_B = QRect(1920, 0, 2560, 1440)
 def fake_screen(geometry):
     screen = mock.MagicMock()
     screen.availableGeometry.return_value = geometry
+    screen.geometry.return_value = geometry
     return screen
 
 

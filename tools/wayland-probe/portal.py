@@ -15,7 +15,7 @@ from jeepney.io.blocking import open_dbus_connection
 
 # Must be the name of a .desktop file the desktop can find, or the portal knows no application:
 # GlobalShortcuts then refuses, and RemoteDesktop asks without a name.
-APP_ID = os.environ.get('PROBE_APP_ID', 'whispernib')
+APP_ID = os.environ.get('PROBE_APP_ID', 'io.github.iblislin.whispernib')
 BUS, PATH = 'org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop'
 PREFIX = 'org.freedesktop.portal.'
 

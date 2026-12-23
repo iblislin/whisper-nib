@@ -148,7 +148,8 @@ class Listing(ControllerCase):
         self.ctl.ensure_listing()
         pump(lambda: False, limit=10)
         tags = [p for p, _a in self.gh.seen if 'tags/' in p]
-        self.assertEqual(len(tags), len(models.ROUNDS))        # one release per round, once
+        # one release per round and one per preview adapter (#235), once
+        self.assertEqual(len(tags), len(models.ROUNDS) + len(models.ADAPTER_ASSETS))
         self.assertEqual([r.key for r in self.ctl.listing.models], ['q8_0', 'f16'])
 
     def test_a_failed_listing_is_kept_as_its_reason_and_retried_later(self):
@@ -298,9 +299,12 @@ class Download(ControllerCase):
         self.slow_model()
         self.listed()
         self.assertTrue(self.ctl.download('q8_0'))
-        self.assertFalse(self.ctl.download('f16'))
+        self.assertTrue(self.ctl.download('f16'))            # #246: it waits its turn
+        self.assertEqual((self.ctl.download_key, self.ctl.queued('f16')), ('q8_0', True))
+        self.ctl.cancel('f16')
         self.let_it_finish()
         self.assertTrue(pump(lambda: self.installed))
+        self.assertEqual(self.files(), [Q8])
 
     def test_cancel_leaves_no_file_and_does_not_hand_anything_over(self):
         self.slow_model()
@@ -380,7 +384,11 @@ class Placement(ListCase):
     def test_the_list_sits_in_the_model_path_field_with_one_row_per_catalogue_model(self):
         from whisperwriter.ui.model_list import ModelList
         self.assertIsInstance(self.list, ModelList)
-        self.assertEqual(self.list.keys(), [s.key for s in models.MODEL_ASSETS])
+        self.assertEqual([k for k in self.list.keys() if not k.endswith('-preview')],
+                         [s.key for s in models.MODEL_ASSETS])
+        # #235: the live preview's file is a row right after the models of its round
+        self.assertEqual(self.list.keys()[:6], ['r7.1-q8_0', 'r7.1-f16', 'r7.1-preview',
+                                                'r6-q8_0', 'r6-f16', 'r6-preview'])
         self.assertEqual(self.list.title.text(), '可用的模型')
         self.assertEqual(self.list.cell_tooltip('q8_0', 0), Q8)
         self.assertIn('r3.2 q8_0', self.list.cell('q8_0', 0))
@@ -404,21 +412,20 @@ class Placement(ListCase):
         self.window.refresh_conditions()
         self.assertFalse(self.list.isHidden())
 
-    def test_the_size_never_wraps_and_a_name_breaks_only_between_its_words(self):
-        # #56: the list must fit the narrowest English window, so the name column gives way at
-        # a space; the size and the action are never broken (#16 F8: fomantic-qt's `collapsing`
-        # columns, and the name a column as narrow as its longest word)
+    def test_a_name_and_a_size_break_only_between_their_words(self):
+        # #56: the list must fit the narrowest English window, so a name and, since #251, a size
+        # give way at a space. No column is `collapsing`: fomantic-qt's minimum width of a table
+        # leaves those out, and the page believed it fitted while its last button was cut
         from fomantic_qt import table as fomantic_table
         t = self.list.table
-        self.assertEqual(t.collapsing, (1, 3))
+        self.assertEqual(t.collapsing, ())
         self.assertEqual(t.column_width(0), 1.0)
         row = self.list.row_of['q8_0']
         self.assertGreater(len(self.list.cell('q8_0', 0).split(' ')), 1)  # control: a break
-        # at the narrowest the table can be: the name breaks between its words only, the size
-        # stays one line
+        # at the narrowest the table can be: both break between their words only
         narrow = fomantic_table.layout(t.headers, t.rows, t.celled, t.compact, t.very_basic,
-                                       width=0, collapsing=t.collapsing, widths={0: 1.0})
-        self.assertEqual(narrow.lines[row][1], [self.list.cell('q8_0', 1)])
+                                       width=0, widths={0: 1.0})
+        self.assertEqual(' '.join(narrow.lines[row][1]), self.list.cell('q8_0', 1))
         self.assertEqual(' '.join(narrow.lines[row][0]), self.list.cell('q8_0', 0))
         self.assertGreater(len(narrow.lines[row][0]), 1, 'the name gave way at its space')
         # with room, the name is one line too
@@ -432,7 +439,11 @@ class Placement(ListCase):
                  if config_models.field_meta(k).get('panel')}
         self.assertEqual(found, {MODEL_PATH: 'model_list',
                                  ('model_options', 'local', 'model_path'): 'ct2_model_list',
-                                 ('model_options', 'api', 'api_key'): 'api_account'})
+                                 ('model_options', 'api', 'api_key'): 'api_account',
+                                 # #235: what the live preview still needs, no list
+                                 ('misc', 'whisper_stream_preview'): 'preview_needs',
+                                 # #255: what the style's parts start from, no list
+                                 ('misc', 'status_style_custom'): 'style_parts'})
 
     def test_the_download_folder_and_open_folder(self):
         label = self.list.folder_label
@@ -510,11 +521,11 @@ class States(ListCase):
         self.assertEqual(table.cell(self.list.fold_row, 0), '舊版')
         self.assertEqual(table.groups(), [self.list.fold_row])
         self.assertEqual(self.list.group_members[self.list.group_rows[0]],
-                         ['r7.1-q8_0', 'r7.1-f16'])
+                         ['r7.1-q8_0', 'r7.1-f16', 'r7.1-preview'])
         self.assertEqual(self.list.fold_keys,
-                         ['r6-q8_0', 'r6-f16', 'r4-q8_0', 'r4-f16', 'q8_0', 'f16'])
+                         ['r6-q8_0', 'r6-f16', 'r6-preview', 'r4-q8_0', 'r4-f16', 'q8_0', 'f16'])
         # r7.1 on top, then r6, r4 and r3.2: the older rounds under 「舊版」 in order, newest first
-        newest = [self.list.row_of[k] for k in ('r7.1-q8_0', 'r7.1-f16')]
+        newest = [self.list.row_of[k] for k in ('r7.1-q8_0', 'r7.1-f16', 'r7.1-preview')]
         older = [self.list.row_of[k] for k in self.list.fold_keys]
         self.assertEqual(newest, sorted(newest))
         self.assertEqual(older, sorted(older))
@@ -538,18 +549,18 @@ class States(ListCase):
             self.assertEqual(table.cell_rect(r, 0).right(), last.right())
 
     def test_a_long_group_title_wraps_and_never_widens_the_table(self):
-        # a title wider than the table wraps in its row (a long translation); the size and the
-        # action keep their width and the table stays as wide as its layout (#16 F8: in
-        # fomantic-qt a title row is a span, so unlike the old grid it may make the name give
-        # way at its space, as a browser's table does)
+        # a title wider than the table wraps in its row (a long translation); the table stays
+        # as wide as it was and every button still has its room (#16 F8: in fomantic-qt a title
+        # row is a span, so unlike the old grid it may move the columns, as a browser's does)
         self.show_list()
         table = self.list.table
-        widths, width = list(table.layout().col_w), table.width()
+        width = table.width()
         for r in self.list.group_rows:
             table.set_text(r, 0, 'Wide ' * 80)
         self.list.refresh()
         lay = table.layout()
-        self.assertEqual([lay.col_w[c] for c in (1, 3)], [widths[c] for c in (1, 3)])
+        widest = max(self.list.button(key).sizeHint().width() for key in self.list.keys())
+        self.assertGreater(lay.col_w[3], widest)
         self.assertEqual(table.width(), width)
         self.assertGreater(len(lay.lines[self.list.group_rows[0]][0]), 1, 'the title wrapped')
 
@@ -607,7 +618,7 @@ class States(ListCase):
         self.assertEqual(self.list.status_text('q8_0'), '檢查中…')
         cell.show_text('未下載')
         cell.show_download(0, 0)                    # the next download begins at nothing
-        self.assertEqual(self.list.status_text('q8_0'), '下載中…')
+        self.assertEqual(self.list.status_text('q8_0'), '0%')   # #251: no word, no room for one
 
     def test_cancel_in_the_row_stops_it_and_leaves_nothing(self):
         self.slow_model()
@@ -710,7 +721,7 @@ class ProgressReports(ListCase):
         self.slow_model()
         self.show_list()
         self.list.button('q8_0').click()
-        self.assertFalse(self.list.button('f16').isEnabled(), 'one download at a time')
+        self.assertTrue(self.list.button('f16').isEnabled(), '#246: a click would queue it')
         self.ctl.on_download_progress('q8_0', 42, 100)
         self.list.button('q8_0').click()                     # 取消
         self.let_it_finish()
@@ -772,9 +783,9 @@ class FoldedOlder(ControllerCase):
         self.assertEqual(self.phase(panel), 'closed')
         self.assertFalse(panel.folded_open())
         self.assertEqual(table.focusPolicy(), Qt.TabFocus)
-        # one table: 「最新」, its two rows, 「舊版」 and its six rows
-        self.assertEqual(table.row_count(), 1 + 2 + 1 + 6)
-        self.assertEqual(len(table.group_rows(panel.fold_row)), 6)
+        # one table: 「最新」, its two models and their preview file, 「舊版」, its six models and one
+        self.assertEqual(table.row_count(), 1 + 3 + 1 + 7)
+        self.assertEqual(len(table.group_rows(panel.fold_row)), 7)
         panel.show()
         self.assertFalse(panel.button('q8_0').isVisible())
         self.assertTrue(panel.button('r7.1-q8_0').isVisible())
@@ -783,9 +794,9 @@ class FoldedOlder(ControllerCase):
         panel = self.make()
         self.assertEqual(list(panel.table.headers), ['模型', '大小', '狀態', '動作'])
         self.assertEqual([panel.cell(k, 0) for k in panel.keys()],
-                         ['r7.1 q8_0', 'r7.1 f16', 'r6 q8_0', 'r6 f16', 'r4 q8_0', 'r4 f16', 'r3.2 q8_0',
-                          'r3.2 f16'])
-        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 8)
+                         ['r7.1 q8_0', 'r7.1 f16', 'r7.1 即時預覽', 'r6 q8_0', 'r6 f16', 'r6 即時預覽',
+                          'r4 q8_0', 'r4 f16', 'r3.2 q8_0', 'r3.2 f16'])
+        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 10)
 
     def test_the_folded_rows_line_up_with_the_ones_above(self):
         # the newest model is in use and an older one is downloaded: its 「使用」 button is wider

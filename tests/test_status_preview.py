@@ -28,8 +28,10 @@ _TODAY = []
 
 def setUpModule():  # noqa: N802
     """The preview asserts the normal `record` icon: pin the date outside the Dec 20-30
-    Christmas icons (#82)."""
+    Christmas icons (#82), and the label's size to the reference one (#253)."""
     import datetime
+    from label_scale_support import reference_label_size
+    reference_label_size()
     from whisperwriter import seasonal
     patcher = mock.patch.object(seasonal, 'today', lambda: datetime.date(2026, 6, 15))
     patcher.start()
@@ -324,7 +326,8 @@ class RealPathIsUntouched(unittest.TestCase):
                 if 'preview_wave' in text or 'speech_like' in text:
                     referring.append(os.path.relpath(full, src))
         self.assertEqual(sorted(referring), [os.path.join('ui', 'preview_wave.py'),
-                                             os.path.join('ui', 'setting_actions.py')])
+                                             os.path.join('ui', 'setting_actions.py'),
+                                             os.path.join('ui', 'style_cards.py')])     # (#255)
 
     def test_main_and_the_recorder_keep_their_real_path(self):
         src = os.path.join(REPO, 'src', 'whisperwriter')

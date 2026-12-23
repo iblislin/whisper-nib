@@ -24,7 +24,7 @@ import subprocess
 import threading
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout
 
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import run_as_admin
@@ -32,7 +32,7 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui import theme
-from whisperwriter.ui.widgets.toggle import Toggle
+from whisperwriter.ui.widgets.toggle import InkColumn, InkRoom, Toggle
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'run_as_admin_block'
@@ -89,7 +89,7 @@ def change_task(exe, system, on, environ=None):
     return None if code == 0 else tr(TASK_EXIT).format(code=code)
 
 
-class RunAsAdminBlock(QWidget):
+class RunAsAdminBlock(InkRoom):
     """The header, two toggles (their notes are their tooltips), and a message for the restart or
     a failure.
 
@@ -106,7 +106,7 @@ class RunAsAdminBlock(QWidget):
         self._busy = False
         self._again = False
         self._following = False
-        layout = QVBoxLayout(self)
+        layout = InkColumn(self)
         layout.setContentsMargins(0, 0, 0, 0)
         base = max(1, self.fontInfo().pixelSize())
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
