@@ -62,6 +62,7 @@ from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.settings_widgets import (  # noqa: E402
     HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, WinHotkeyPanel,
 )
+from whisperwriter.ui.place_button import PlaceButton  # noqa: E402
 from whisperwriter.ui.rec_indicator import composited, transcript_font  # noqa: E402
 from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
 from whisperwriter.ui.token_budget import TokenBudget  # noqa: E402
@@ -204,6 +205,8 @@ def widget_kind(meta, offered=None, fits_one_row=None):
         return 'number'
     if kind == 'float':
         return 'decimal'
+    if kind == 'place':
+        return 'place'         # #254: a place on the screen, set by a button
     if kind != 'str':
         return None
     if meta.get('hotkey'):
@@ -505,6 +508,14 @@ class Setting:
             self.kind = widget_kind(meta, max(states, key=len), self.fits_every_state(states))
         self.greyed = greyed
         self.widget = self.build_widget(stored, offered, greyed)
+        # `ui(beside=...)`: no field of its own, its control stands in the named setting's row
+        self.anchor = window.settings[meta['beside']] if meta.get('beside') else None
+        if self.anchor is not None:
+            self.widget.setObjectName(f'{self.prefix}_input')
+            self.field = self.anchor.field
+            self.field.add_beside(self.widget)
+            self.panel = self.scope_toggle = self.unlimited_toggle = None
+            return
         if self.option_controller is not None and self.kind in ('button_group', 'dropdown'):
             self.keep(stored)
         self.widget.setObjectName(f'{self.prefix}_input')
@@ -707,6 +718,11 @@ class Setting:
         self.field.refresh_enabled()
 
     @property
+    def control(self):
+        """The widget that is this setting's own: the field's control, or the one beside it."""
+        return self.field.control if self.anchor is None else self.widget
+
+    @property
     def is_unlimited(self):
         return self.unlimited_toggle is not None and self.unlimited_toggle.isChecked()
 
@@ -824,6 +840,8 @@ class Setting:
 
     def build_widget(self, stored, offered, greyed):
         meta, window, kind = self.meta, self.window, self.kind
+        if kind == 'place':
+            return PlaceButton(stored)
         if kind == 'toggle':
             return Toggle(self.label, bool(stored))
         if kind == 'number':
@@ -935,7 +953,7 @@ class Setting:
             return [widget.changed]
         if kind == 'hotkey_list':
             return [widget.editor.changed]
-        if kind in ('hotkey', 'sound_device', 'path'):
+        if kind in ('hotkey', 'sound_device', 'path', 'place'):
             return [widget.changed]
         return [widget.textChanged]
 
@@ -949,7 +967,7 @@ class Setting:
                 return str(self.unlimited)
             return self.spin.lineEdit().text()
         if kind in ('button_group', 'dropdown', 'editable_dropdown', 'sound_device', 'slider',
-                    'style_cards'):
+                    'style_cards', 'place'):
             return widget.value()
         if kind == 'textarea':
             return widget.toPlainText()
@@ -982,6 +1000,8 @@ class Setting:
             return float(self.spin.value())
         if kind == 'slider':
             return int(self.widget.value())
+        if kind == 'place':
+            return self.widget.value()
         if kind in ('button_group', 'dropdown', 'sound_device'):
             shown = self.widget.value()
             if self.kept is not None and shown == self._shown_kept:
@@ -1016,6 +1036,8 @@ class Setting:
             self.spin.setValue(float(value) if value else 0.0)
         elif kind == 'slider':
             widget.setValue(int(value) if value else widget.minimum())
+        elif kind == 'place':
+            widget.set_value(value)
         elif kind in ('button_group', 'style_cards'):
             widget.set_value(on_off(value, widget.options()))
         elif kind in ('dropdown', 'editable_dropdown'):
@@ -1181,8 +1203,15 @@ class SettingsWindow(Window):
         # page) -> widgets. Collected first and laid out at the end, because a mode's settings
         # may be declared before their switch (the backend comes after the ctranslate2 ones).
         items = {None: []}
+        # `ui(beside=...)`: after the others, so that the field it stands in exists
+        entries.sort(key=lambda entry: bool(entry[3].get('beside')))
         for category, sub_category, key, meta in entries:
             keys = tuple(part for part in (category, sub_category, key) if part)
+            if meta.get('beside'):      # nothing of its own on the page: no field, no header
+                setting = Setting(self, category, sub_category, key, meta)
+                self.settings[setting.path] = setting
+                self.category_settings[tab].append(setting)
+                continue
             container = mode_container(keys, switches)
             target = items.setdefault(container, [])
             section = meta.get('section')
@@ -1384,6 +1413,10 @@ class SettingsWindow(Window):
         self.option_ruled = [s for s in self.settings.values()
                              if s.option_controller is not None]
         controlling |= {s.option_controller for s in self.option_ruled}
+        # a control beside a setting may follow what that one shows (`follow`, place_button.py)
+        for setting in self.settings.values():
+            if setting.anchor is not None and hasattr(setting.widget, 'follow'):
+                self.wire_follower(setting)
         for path in controlling:
             if path in self.settings:
                 for signal in self.settings[path].changed_signals():
@@ -1392,6 +1425,13 @@ class SettingsWindow(Window):
             if hasattr(panel, 'wire'):
                 panel.wire()
         self.refresh_conditions()
+
+    def wire_follower(self, setting):
+        def follow(*_):
+            setting.widget.follow(setting.anchor.peek())
+        follow()
+        for signal in setting.anchor.changed_signals():
+            signal.connect(follow)
 
     def wire_validation(self):
         for setting in self.settings.values():
@@ -1424,6 +1464,9 @@ class SettingsWindow(Window):
         for setting in self.ruled:
             verdict = config_models.applicability(setting.keys, self.shown_value,
                                                   self.environment)
+            if setting.anchor is not None:      # its own control only: the field is another's
+                setting.widget.setEnabled(verdict.applies)
+                continue
             setting.field.setVisible(not verdict.hidden)
             setting.field.set_enabled_with_reason(verdict.applies or verdict.hidden,
                                                   reason_text(verdict.reason))
@@ -1487,11 +1530,14 @@ class SettingsWindow(Window):
         shows its own error, a hidden or greyed one just does not block."""
         errors = self.model_errors()
         invalid = []
+        shown = {}          # field -> its message: settings beside one another share a field
         for setting in self.settings.values():
             message = setting.validate() or errors.get(setting.path)
-            setting.field.set_error(message)
-            if message and not setting.field.isHidden() and setting.field.control.isEnabled():
+            shown[setting.field] = shown.get(setting.field) or message
+            if message and not setting.field.isHidden() and setting.control.isEnabled():
                 invalid.append((setting, message))
+        for field, message in shown.items():
+            field.set_error(message)
         return invalid
 
     def refresh_validation(self, *_):
@@ -1558,8 +1604,9 @@ class SettingsWindow(Window):
         """The unapplied marks (#94): an orange dot on each tab with some, and a bar on each such
         field. Updated in place (pages are built once, #88), with each Apply-state refresh."""
         changed = set(self.unapplied_settings())
+        marked = {setting.field for setting in changed}     # (a field may hold two settings)
         for setting in self.settings.values():
-            setting.field.set_bar(theme.ORANGE if setting in changed else None)
+            setting.field.set_bar(theme.ORANGE if setting.field in marked else None)
         for category in self.tab_categories:
             count = sum(1 for setting in self.category_settings[category] if setting in changed)
             index = self.tabs.indexOf(self.tab_pages[category])

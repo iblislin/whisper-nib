@@ -4,8 +4,8 @@
 rc.8 item 4: `misc.status_position`, where the floating status label sits (top, bottom, left or
 right of the screen the pointer is on), shown right after 「顯示狀態視窗」.
 
-- the setting: a four-option string, default top, live, portable, greyed with the reason while the
-  status window is off, a button group because the labels fit one row in both languages;
+- the setting: a five-option string (#254 added `custom`), default top, live, portable, greyed with
+  the reason while the status window is off, a dropdown;
 - the label: top and bottom centred horizontally, left and right centred vertically, the same
   rem-based margin from the edge, on the available area (never over the taskbar); the REC ->
   Transcribing width animation keeps the anchored side still.
@@ -36,10 +36,8 @@ APP = QApplication.instance() or QApplication([])
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
-from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
-from test_settings_conformance import (  # noqa: E402
-    ENVIRONMENTS, env_window, minimum_control_width, option_labels, themed, width_of,
-)
+from whisperwriter.ui.widgets.inputs import Dropdown  # noqa: E402
+from test_settings_conformance import ENVIRONMENTS, env_window, option_labels  # noqa: E402
 from test_settings_layout import tab_order  # noqa: E402
 from whisperwriter.ui import label_place, rec_indicator  # noqa: E402
 from whisperwriter.ui.label_style import BAR, STYLES  # noqa: E402
@@ -57,9 +55,9 @@ def schema_meta(path):
 
 
 class TheSetting(unittest.TestCase):
-    def test_four_options_top_by_default(self):
+    def test_five_options_top_by_default(self):
         meta = schema_meta(PATH)
-        self.assertEqual(meta['options'], ['top', 'bottom', 'left', 'right'])
+        self.assertEqual(meta['options'], ['top', 'bottom', 'left', 'right', 'custom'])
         self.assertEqual(meta['value'], 'top')
 
     def test_live_and_portable_and_shown_on_the_recording_tab_after_the_switch(self):
@@ -88,30 +86,20 @@ class TheSetting(unittest.TestCase):
 
 
 class TheWidget(unittest.TestCase):
-    """ui-design.md: exactly four options is a button group only if the labels fit ONE row at the
-    window's minimum width in every language; measured here with the real buttons."""
+    """ui-design.md: five or more options are a dropdown (#254 added `custom` to the four)."""
 
-    def test_the_labels_fit_one_row_in_both_languages_so_it_is_a_button_group(self):
-        themed(self)
+    def test_five_options_are_a_dropdown(self):
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
-        budget = minimum_control_width(self, w)
         setting = w.settings[PATH]
-        measured = {language: width_of(labels)
-                    for language, labels in option_labels(setting, setting.meta['options']).items()}
-        self.assertEqual(sorted(measured), sorted(i18n.LANGUAGES))
-        print(f'\nstatus_position labels at the minimum width: budget {budget} px, '
-              f'needs {measured}')
-        for language, width in measured.items():
-            self.assertLessEqual(width, budget, language)
-        self.assertIsInstance(setting.widget, ButtonGroup)
-        self.assertEqual(setting.kind, 'button_group')
+        self.assertIsInstance(setting.widget, Dropdown)
+        self.assertEqual(setting.kind, 'dropdown')
 
     def test_the_labels_in_both_languages(self):
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
         setting = w.settings[PATH]
         labels = option_labels(setting, setting.meta['options'])
-        self.assertEqual(labels['zh_TW'], ['上方', '下方', '左方', '右方'])
-        self.assertEqual(labels['en'], ['Top', 'Bottom', 'Left', 'Right'])
+        self.assertEqual(labels['zh_TW'], ['上方', '下方', '左方', '右方', '自訂'])
+        self.assertEqual(labels['en'], ['Top', 'Bottom', 'Left', 'Right', 'Custom'])
 
     def test_the_title_is_translated(self):
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])

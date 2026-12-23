@@ -119,6 +119,7 @@ INSTALL_SERVER_SKILL = 'install_server_skill'
 IMPORT_CONNECTION = 'import_connection'
 BASE_URL_PATH = 'model_options.api.base_url'
 POSITION_PATH = 'misc.status_position'
+PLACE_PATH = 'misc.status_place'
 OPACITY_PATH = 'misc.status_opacity'
 # How long the previewed status label stays (user 2026-12-07: "about 3 seconds").
 STATUS_PREVIEW_MS = 3000
@@ -174,11 +175,13 @@ class StatusPreview:
         self.opacity = BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
         self.style = BAR
         self.box_width = None                     # None: the preview shows no transcript box
+        self.place = None                         # {x, y}, for the position `custom` (#254)
         self._bands = InventedBands(SPECTRUM_BANDS, PREVIEW_WAVE_SEED)
         self.indicator = RecIndicator(position_source=lambda: self.position,
                                       opacity_source=lambda: self.opacity,
                                       style_source=lambda: self.style,
                                       box_width_source=lambda: self.box_width,
+                                      place_source=lambda: self.place,
                                       transcript_typing_source=lambda: 0)
         self.timer = QTimer()
         self.timer.setSingleShot(True)
@@ -190,8 +193,9 @@ class StatusPreview:
         self._levels = None                       # the simulated levels; None when not shown
 
     def show(self, position, opacity=BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, style=BAR,
-             box_width=None):
-        """Show the label at `position` (a rec_indicator.POSITIONS value) with its background
+             box_width=None, place=None):
+        """Show the label at `position` (a rec_indicator.POSITIONS value, or `custom` at `place`,
+        {x, y}) with its background
         `opacity` percent (#10), in `style` (a LabelStyle, #255), and (re)start the timer that hides
         it. The wave starts again from its first level. With `box_width` (percent of the screen's
         width, #254) the transcript box shows too, with an invented text."""
@@ -199,6 +203,7 @@ class StatusPreview:
         self.opacity = opacity
         self.style = style
         self.box_width = box_width
+        self.place = place
         self.indicator.updateStatus('recording')
         self.indicator.set_session_text(
             '' if box_width is None else translate(SAMPLE_CONTEXT, SAMPLE_TEXT))
@@ -247,7 +252,8 @@ def _preview_status(field, position, opacity, box_width=None):
     status_preview().show(
         position if position is not None else _selected(field, POSITION_PATH, RecIndicator._configured_position),
         opacity if opacity is not None else _selected(field, OPACITY_PATH, RecIndicator._configured_opacity),
-        _shown_style(field), box_width)
+        _shown_style(field), box_width,
+        _selected(field, PLACE_PATH, RecIndicator._configured_place))
 
 
 def _shown_style(field):

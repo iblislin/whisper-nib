@@ -116,6 +116,12 @@ def ui(**meta):
       font_sample    True: the value names a font (misc.transcript_font's label / interface); a
                      line of sample text beside the control is drawn in that font and redrawn as
                      the choice changes (#93)
+      place          True: the value is a place on the screen, {x, y} with shares 0 to 1
+                     (misc.status_place, #254): its control is the button 「調整位置」
+                     (ui/place_button.py), and it is checked with place_error
+      beside         <dotted path>: the setting has no field of its own; its control stands in
+                     the row of that setting's field, whose orange bar, error and tooltip are
+                     then both settings'. Its applies_when / requires grey its own control only
       typing_sample  True: the value is a typing speed in ms (misc.transcript_typing_ms); a live
                      preview beside the number input types a sample sentence at the value in the
                      input, before Apply (ui/typing_preview.py; maintainer request 2026-12-14)
@@ -526,6 +532,15 @@ def language_error(code):
     return option_error(code)
 
 
+def place_error(value):
+    """Why `value` is no place on the screen ({x, y}, ui/label_place.py), or None."""
+    from whisperwriter.ui import label_place        # a module without widgets
+    if label_place.is_place(value):
+        return None
+    return translate('config_models',
+                     'Not a place on the screen: x and y must each be a number from 0 to 1')
+
+
 # UI metadata (key, value) -> the value check it stands for: a rule driven by the metadata,
 # never by a setting's name, so the loader and the settings window apply the same function.
 VALUE_CHECKS = {
@@ -534,6 +549,7 @@ VALUE_CHECKS = {
     ('list', 'hotkeys'): activation_keys_error,
     ('hotkey', 'windows'): win_hotkey_error,
     ('options_from', 'whisper_languages'): language_error,
+    ('place', True): place_error,
 }
 FORMAT_CHECKS = {'url': url_error}   # the `format` subset, for the settings window
 
@@ -565,7 +581,9 @@ class Section(BaseModel):
 
 def _ui_type(annotation):
     """The rc.3 schema's `type` for an annotation: bool / int / float, a list of strings 'list'
-    (rc.8), anything else 'str'."""
+    (rc.8), a place on the screen 'place' (#254), anything else 'str'."""
+    if annotation is dict:      # the one mapping setting: ui(place=True)
+        return 'place'
     if typing.get_origin(annotation) is list:
         return 'list'
     args = [a for a in typing.get_args(annotation) if a is not type(None)]
@@ -762,6 +780,10 @@ CAPABILITIES = {
     'streaming_partials': QT_TRANSLATE_NOOP(
         'config_models',
         'Needs sherpa-onnx and a streaming model in the models folder.'),
+    'placed_windows': QT_TRANSLATE_NOOP(
+        'config_models',
+        'This desktop session gives the program no way to place its windows (Wayland without '
+        'XWayland).'),
 }
 # A missing capability normally greys its setting with the reason; these HIDE it instead
 # (#66 M0: the streaming partials are an experiment that most installations cannot run). The live
@@ -779,7 +801,10 @@ def detect_capabilities():
     import importlib.util
     import shutil
     from whisperwriter import app_paths
+    from whisperwriter.wayland import session as wayland_session
     found = set()
+    if wayland_session.can_place_windows():     # main has chosen XWayland before this is asked
+        found.add('placed_windows')
     if app_paths.is_frozen() and sys.platform == 'win32':
         found.add('updater')
     if importlib.util.find_spec('ctranslate2') is not None:
@@ -1655,25 +1680,41 @@ class Misc(Section):
             '• Error: when it failed.\n\n'
             'Mouse and keyboard pass through it, so it never takes the focus. The tray icon '
             'shows the same states either way.'))
-    # rc.8 item 4. Four short labels: they fit one button row in both languages at the window's
-    # minimum width (tests/test_status_position.py measures it), so the window shows a button group.
-    status_position: Literal['top', 'bottom', 'left', 'right'] = Field(
+    # rc.8 item 4; #254 added `custom`. Five options are a dropdown (ui-design.md).
+    status_position: Literal['top', 'bottom', 'left', 'right', 'custom'] = Field(
         'top', title='Status window position',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
             display_after='misc.status_indicator', applies_when=[STATUS_WINDOW_ON],
-            action='preview_status_position',
+            action='preview_status_position', option_requires={'custom': ['placed_windows']},
             option_labels={
                 'top': QT_TRANSLATE_NOOP('config:misc.status_position', 'Top'),
                 'bottom': QT_TRANSLATE_NOOP('config:misc.status_position', 'Bottom'),
                 'left': QT_TRANSLATE_NOOP('config:misc.status_position', 'Left'),
-                'right': QT_TRANSLATE_NOOP('config:misc.status_position', 'Right')}),
+                'right': QT_TRANSLATE_NOOP('config:misc.status_position', 'Right'),
+                'custom': QT_TRANSLATE_NOOP('config:misc.status_position', 'Custom')}),
         description=(
-            'Which edge of the screen the status window sits at.\n'
-            '• Top and Bottom: horizontally centred.\n'
-            '• Left and Right: vertically centred.\n\n'
+            'Where on the screen the status window sits.\n'
+            '• Top and Bottom: at that edge, horizontally centred.\n'
+            '• Left and Right: at that edge, vertically centred.\n'
+            '• Custom: anywhere on the screen.\n\n'
             'It stays on the screen the pointer is on and never covers the taskbar. The next '
             'label shown uses the new place.'))
+    # #254: where `custom` is. One key with one value, so that import shows one row and Apply
+    # writes one thing; no field of its own (`beside`). A new key with a default needs no schema
+    # step (like status_position).
+    status_place: dict = Field(
+        {'x': 0.5, 'y': 0.0}, title='Custom place of the status window',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            place=True, beside='misc.status_position', requires=['placed_windows'],
+            applies_when=[STATUS_WINDOW_ON, when(
+                'misc.status_position', ['custom'],
+                QT_TRANSLATE_NOOP('config_models',
+                                  'Only has an effect while Status window position is Custom.'))]),
+        description=(
+            'Where the status window sits while Status window position is Custom: how far across '
+            'and how far down the screen, each as a share of the room the window leaves free.'))
     # #66 option B, milestone M0 (2026-12-11): an experiment, off by default and hidden unless
     # sherpa-onnx and a streaming model are present. A new key with a default needs no schema
     # step (like status_position).
@@ -1832,7 +1873,7 @@ class Misc(Section):
             'Loud is measured against how you usually speak into this microphone.'))
     # #89: a new key with a default needs no schema step (like status_position).
     transcript_font: Literal['label', 'interface'] = Field(
-        'label', title='Transcript box font',
+        'label', title='Preview box font',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
             display_after='misc.status_opacity', applies_when=[STATUS_WINDOW_ON], font_sample=True,
@@ -1849,7 +1890,7 @@ class Misc(Section):
     # once. The default is the UI's TYPING_CHAR_MS (20), not imported here: the model layer does not
     # import the UI. A new key with a default needs no schema step (like transcript_font).
     transcript_typing_ms: int = Field(
-        20, ge=0, le=1000, title='Transcript typing speed',
+        20, ge=0, le=1000, title='Preview box typing speed',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
             display_after='misc.transcript_font', applies_when=[STATUS_WINDOW_ON], step=10, suffix=' ms',

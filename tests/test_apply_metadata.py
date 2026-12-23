@@ -98,6 +98,7 @@ TABLE = {
     'misc.transcript_font': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
     'misc.transcript_typing_ms': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
     'misc.transcript_box_width': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
+    'misc.status_place': (LIVE, 'RecIndicator reads it every time a label is shown'),
     'misc.streaming_partials': (LIVE, 'streaming_partials.start_for_take reads it per recording'),
     'misc.whisper_stream_preview': (LIVE, 'result_thread.start_preview reads it per recording; '
                                           'main._preview_changes_engine for whisper-server (#208)'),
@@ -129,7 +130,7 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
 
     def test_the_review_table_is_the_models_and_covers_all_of_them(self):
         got = {p: config_models.field_meta(p.split('.')).get('apply') for p in self.paths()}
-        self.assertEqual(len(TABLE), 77)     # control: the review covers all 77 (#254: +1, #85: +1, #255: +6, #247: +1, #208: +1,0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1, #71: +1, #5 numerals_to_digits: +1, #184 paste_key_hold_ms: +1)
+        self.assertEqual(len(TABLE), 78)     # control: the review covers all 78 (#254: +2, #85: +1, #255: +6, #247: +1, #208: +1,0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1, #71: +1, #5 numerals_to_digits: +1, #184 paste_key_hold_ms: +1)
         self.assertEqual(got, {p: level for p, (level, _why) in TABLE.items()})
 
     def test_the_levels_are_ordered_weakest_to_strongest(self):
@@ -218,6 +219,8 @@ PROOFS = {
         ('test_transcript_box:E_Font.test_the_default_source_is_the_setting',),
     'misc.transcript_typing_ms':
         ('test_transcript_box:N_TypingSetting.test_a_change_applies_to_the_next_text_without_a_restart',),
+    'misc.status_place':
+        ('test_status_position:CustomPlace.test_the_default_reads_the_setting',),
     'misc.transcript_box_width':
         ('test_box_width:TheSettingIsRead.test_the_next_text_uses_a_changed_setting',),
     'misc.streaming_partials':

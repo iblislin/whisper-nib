@@ -88,15 +88,22 @@ def text_on_left(place):
     return place.x > .5
 
 
-def read_place(value):
-    """The Place of the settings' {x, y}, each a number 0 to 1; DEFAULT_PLACE for anything else."""
+def is_place(value):
+    """Whether `value` is a place as the settings hold one: a mapping with x and y, each a number
+    0 to 1 (other keys are not looked at)."""
     if not isinstance(value, Mapping):
-        return DEFAULT_PLACE
-    shares = [value.get('x'), value.get('y')]
-    for share in shares:        # nan and inf fail the comparison
+        return False
+    for share in (value.get('x'), value.get('y')):      # nan and inf fail the comparison
         if isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 <= share <= 1:
-            return DEFAULT_PLACE
-    return Place(*(float(share) for share in shares))
+            return False
+    return True
+
+
+def read_place(value):
+    """The Place of the settings' {x, y}; DEFAULT_PLACE for anything is_place() refuses."""
+    if not is_place(value):
+        return DEFAULT_PLACE
+    return Place(float(value['x']), float(value['y']))
 
 
 def place_for(position, custom):

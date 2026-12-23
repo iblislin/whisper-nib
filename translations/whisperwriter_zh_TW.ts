@@ -783,6 +783,17 @@ Mouse and keyboard pass through it, so it never takes the focus. The tray icon s
     </message>
 </context>
 <context>
+    <name>config:misc.status_place</name>
+    <message>
+        <source>Custom place of the status window</source>
+        <translation>狀態視窗的自訂位置</translation>
+    </message>
+    <message>
+        <source>Where the status window sits while Status window position is Custom: how far across and how far down the screen, each as a share of the room the window leaves free.</source>
+        <translation>「狀態視窗位置」選「自訂」時，狀態視窗放在哪裡：在螢幕上橫向與縱向各有多遠，以視窗以外剩下的空間的比例表示。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.status_position</name>
     <message>
         <source>Top</source>
@@ -801,20 +812,26 @@ Mouse and keyboard pass through it, so it never takes the focus. The tray icon s
         <translation>右方</translation>
     </message>
     <message>
+        <source>Custom</source>
+        <translation>自訂</translation>
+    </message>
+    <message>
         <source>Status window position</source>
         <translation>狀態視窗位置</translation>
     </message>
     <message>
-        <source>Which edge of the screen the status window sits at.
-• Top and Bottom: horizontally centred.
-• Left and Right: vertically centred.
+        <source>Where on the screen the status window sits.
+• Top and Bottom: at that edge, horizontally centred.
+• Left and Right: at that edge, vertically centred.
+• Custom: anywhere on the screen.
 
 It stays on the screen the pointer is on and never covers the taskbar. The next label shown uses the new place.</source>
-        <translation>狀態視窗放在螢幕的哪一邊。
-• 上方與下方：水平置中。
-• 左方與右方：垂直置中。
+        <translation>狀態視窗放在螢幕的哪裡。
+• 上方、下方：靠該邊，水平置中。
+• 左方、右方：靠該邊，垂直置中。
+• 自訂：螢幕上任何地方。
 
-它會出現在滑鼠所在的螢幕，而且不會蓋住工作列。下一次顯示的標籤就會用新的位置。</translation>
+它會留在滑鼠游標所在的螢幕上，不會蓋住工作列。下一個顯示的標籤才套用新位置。</translation>
     </message>
 </context>
 <context>
@@ -996,8 +1013,8 @@ A short text makes it only as wide as the text. Beside the bar it is never narro
         <translation>介面字型</translation>
     </message>
     <message>
-        <source>Transcript box font</source>
-        <translation>逐字稿框字型</translation>
+        <source>Preview box font</source>
+        <translation>預覽框字型</translation>
     </message>
     <message>
         <source>The font of the box that shows, in continuous mode, what you have said so far.
@@ -1015,8 +1032,8 @@ A character the chosen font lacks is drawn from another font of the system. The 
 <context>
     <name>config:misc.transcript_typing_ms</name>
     <message>
-        <source>Transcript typing speed</source>
-        <translation>逐字稿框打字速度</translation>
+        <source>Preview box typing speed</source>
+        <translation>預覽框打字速度</translation>
     </message>
     <message>
         <source>New text in the box that shows, in continuous mode, what you have said so far appears one character at a time, this many milliseconds per character.
@@ -1024,7 +1041,7 @@ A character the chosen font lacks is drawn from another font of the system. The 
 • Recommended: 20.
 
 A backlog of text is always typed out within 0.6 seconds, so the box never falls far behind your speech. The next text shown uses the new speed.</source>
-        <translation>連續模式逐字稿框的新文字一個字一個字出現，每個字間隔這麼多毫秒。
+        <translation>連續模式預覽框的新文字一個字一個字出現，每個字間隔這麼多毫秒。
 • 0：整段直接顯示，沒有打字效果。
 • 建議：20。
 
@@ -2114,6 +2131,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>需要 Ctrl / Alt / Shift / Win 其中至少一個，加上一個字母、數字或 F1～F24（例如 Win+Q）</translation>
     </message>
     <message>
+        <source>Not a place on the screen: x and y must each be a number from 0 to 1</source>
+        <translation>不是螢幕上的位置：x 和 y 都必須是 0 到 1 之間的數字</translation>
+    </message>
+    <message>
         <source>Only the Windows installer (MSI) has the updater; it has no effect when running from source.</source>
         <translation>只有 Windows 安裝版（MSI）有更新程式，從原始碼執行時沒有作用。</translation>
     </message>
@@ -2132,6 +2153,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Needs sherpa-onnx and a streaming model in the models folder.</source>
         <translation>需要 sherpa-onnx，以及模型資料夾裡的串流模型。</translation>
+    </message>
+    <message>
+        <source>This desktop session gives the program no way to place its windows (Wayland without XWayland).</source>
+        <translation>這個桌面工作階段沒有辦法讓程式指定視窗的位置（沒有 XWayland 的 Wayland）。</translation>
     </message>
     <message>
         <source>Only has an effect on {platforms}.</source>
@@ -2164,6 +2189,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Not set: no VAD</source>
         <translation>未指定：不使用 VAD</translation>
+    </message>
+    <message>
+        <source>Only has an effect while Status window position is Custom.</source>
+        <translation>只有「狀態視窗位置」是「自訂」時才有作用。</translation>
     </message>
 </context>
 <context>
@@ -4106,6 +4135,13 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     </message>
 </context>
 <context>
+    <name>place_button</name>
+    <message>
+        <source>Adjust the position</source>
+        <translation>調整位置</translation>
+    </message>
+</context>
+<context>
     <name>preview_needs</name>
     <message>
         <source>The live preview cannot run at the moment</source>
@@ -4441,6 +4477,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Off</source>
         <translation>關</translation>
+    </message>
+    <message>
+        <source>Across {x}%, down {y}%</source>
+        <translation>橫向 {x}%、縱向 {y}%</translation>
     </message>
     <message>
         <source>{setting}: {current} → {proposed}</source>
