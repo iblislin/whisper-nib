@@ -685,7 +685,7 @@ class TheInstallation(Case):
             self.download()
             assert_within(self, lambda: 'exit' in self.order, 'the end')
         self.assertEqual(shown, ['大約半分鐘，完成後 WhisperNib 會自動開啟。如果過了幾分鐘還沒有開啟，請從「開始」'
-                                 '功能表開啟它，它會告訴你發生了什麼事。'])
+                                 '功能表開啟，或重新安裝一次。'])
 
     def test_an_exit_before_the_answer_starts_no_installer(self):
         handover = update_ui.Handover(SimpleNamespace(send=lambda *_a: None))
