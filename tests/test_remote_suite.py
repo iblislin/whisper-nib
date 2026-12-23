@@ -16,6 +16,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import re
 import shutil
 import stat
 import subprocess
@@ -119,7 +120,8 @@ class RemoteSuiteScript(unittest.TestCase):
                    REAL_RSYNC=shutil.which('rsync'), STUB_LOG=self.log, STUB_RESULT=result,
                    WN_SUITE_REMOTE_BASE=self.base, TMPDIR=self.tmpdir, WN_SUITE_SLOT_WAIT='5',
                    WN_SUITE_CPUS='1', FOMANTIC_QT_DIR=os.path.join(self.tmp.name, 'none'))
-        env.pop('WN_SUITE_HOST', None)
+        for name in ('WN_SUITE_HOST', 'MALLOC_PERTURB_', 'GLIBC_TUNABLES'):    # (the runner sets two)
+            env.pop(name, None)
         env.update(env_extra or {})
         cmd = ['bash', SCRIPT, '--worktree', self.checkout]
         if host:
@@ -259,6 +261,18 @@ class RemoteSuiteScript(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
         self.assertIn('uncommitted changes', done.stderr)
         self.assertEqual(self.run_script('--allow-dirty').returncode, 0)
+
+    def test_the_callers_heap_variables_reach_the_container(self):
+        # #268: the runner in the container keeps them; unset ones stay unset, so it sets its own
+        for values in ({}, {'MALLOC_PERTURB_': '0', 'GLIBC_TUNABLES': 'glibc.malloc.arena_max=2'}):
+            with self.subTest(values):
+                open(self.log, 'w').close()
+                self.assertEqual(self.run_script(env_extra=values).returncode, 0)
+                with open(self.log, encoding='utf-8') as handle:
+                    run = [line for line in handle if line.startswith('stand-in docker run:')]
+                self.assertEqual(len(run), 1)
+                self.assertEqual(re.findall(r'-e (MALLOC_PERTURB_|GLIBC_TUNABLES)=(\S*)', run[0]),
+                                 list(values.items()))
 
     def test_untracked_files_need_include_and_secrets_never_go(self):
         for name in ('new_test.py', '.env', 'src/config.yaml'):

@@ -10,6 +10,9 @@ touches the transcript store, recordings/index.tsv or the correction files: the 
 (queue.TranscriptQueue, on the GUI thread) is the only writer, which is the single-writer rule
 (plan Review Focus 1).
 
+The WAV of a recording (#216) gets no temp file: FFmpeg's output is cut as it comes, and the sound of
+each sentence is read from the WAV itself.
+
 A job survives the engine going away: when `engine()` has nothing to give (API mode, no model,
 a rebuild in flight) the job waits and retries the same sentence, telling the window why
 (`waiting`), instead of failing (spec 5.3.1, plan open question 9).
@@ -29,7 +32,8 @@ import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from whisperwriter import engine_gate
-from whisperwriter.transcripts import chunk_timing, media, segmenter, store, subtitles
+from whisperwriter.transcripts import (chunk_timing, failure, media, segmenter, session_audio, store,
+                                       subtitles)
 
 SAMPLE_RATE = media.SAMPLE_RATE
 WAIT_RETRY_S = 0.5          # how long a job waits for the engine before asking again
@@ -116,8 +120,58 @@ def _attempt(audio, engine, unavailable, transcribe, context):
         return None, None, reason or 'reloading'
 
 
+class SentenceSender:
+    """Sends one sentence after another to the engine, each as often as it takes to get an answer.
+
+    Shared by the job of a file and the job of a running recording (live_job, #218). `enter` is
+    the gate's level of the caller (`gate.transcript` or `gate.recording`), `events` has the
+    signals `waiting(str)` and `engineChanged()`, `now()` is the clock of the two readings that
+    `send` returns, `wait(seconds, cancelled)` sleeps until the engine is asked again.
+    """
+
+    def __init__(self, *, enter, engine, unavailable, transcribe, events, now, wait=_wait):
+        self._enter = enter
+        self._engine = engine
+        self._unavailable = unavailable
+        self._transcribe = transcribe
+        self._events = events
+        self._now = now
+        self._wait = wait
+        self._model = None              # the engine of the last answer
+        self._reason_shown = ''
+
+    def send(self, audio, context, cancelled):
+        """(pieces, model, request started, responded) of one sentence; raises _Cancelled when
+        `cancelled()` turns true before the request, and what the engine raised when it failed."""
+        while True:
+            if cancelled():
+                raise _Cancelled()
+            with self._enter(cancelled) as entered:
+                if not entered:
+                    raise _Cancelled()
+                request_started = self._now()
+                pieces, model, reason = _attempt(audio, self._engine, self._unavailable,
+                                                 self._transcribe, context)
+                responded = self._now()
+            if pieces is not None:
+                break
+            self._show(reason)
+            self._wait(WAIT_RETRY_S, cancelled)
+        self._show('')
+        if self._model is not None and model is not self._model:
+            self._events.engineChanged.emit()
+        self._model = model
+        return pieces, model, request_started, responded
+
+    def _show(self, reason):
+        if reason != self._reason_shown:
+            self._reason_shown = reason
+            self._events.waiting.emit(reason)
+
+
 def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=None, events,
-            cancelled, resume_after_s=0.0, low_priority=False, clock=time.monotonic, log=None):
+            cancelled, resume_after_s=0.0, low_priority=False, clock=time.monotonic, log=None,
+            recording=False):
     """Transcribe `source_path`, reporting through `events`; always ends with `finished`.
 
     `engine()` returns the running engine or None, `unavailable()` says why it is None (see the
@@ -129,9 +183,11 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
     at low CPU priority (the thread's own priority is the caller's: queue._thread_main).
     `clock` (monotonic seconds) and `log` (one line per call) are the timing lines' clock and
     sink (#101, chunk_timing): time.monotonic and ConfigManager.console_print by default.
+    `recording`: `source_path` is the closed WAV of a session_audio.SessionWriter; no temp file.
 
     The error in `finished` is a MediaError's text (`no_audio`, `decode_failed: <ffmpeg's last
-    line>`, `no_ffmpeg: ...`) or `<ExceptionName>: <message>`.
+    line>`, `no_ffmpeg: ...`), a SessionAudioError's (`io: ...`, `bad_file: ...`), `engine_lost` or
+    `<ExceptionName>: <message>` (see `failure`).
     """
     if transcribe is None:
         from whisperwriter import transcription
@@ -148,6 +204,12 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
     audio_s = None
     try:
         events.phase.emit(PHASE_DECODING)
+        if recording:
+            samples, spans = _cut_recording(source_path, ffmpeg, events, cancelled, low_priority)
+            audio_s = len(samples) / SAMPLE_RATE
+            _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelled,
+                        resume_after_s, timing, spans)
+            return                      # `finished` comes from the finally clause
         total = media.probe_duration(source_path, ffmpeg, low_priority=low_priority) or 0.0
         events.progress.emit(0.0, total)
         pcm_path = media.temp_pcm_path()
@@ -160,15 +222,18 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
             samples = np.memmap(pcm_path, dtype=np.int16, mode='r')
             _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelled,
                         resume_after_s, timing)
-    except (_Cancelled, media.MediaError) as e:
+    except (_Cancelled, media.MediaError, session_audio.SessionAudioError) as e:
         if isinstance(e, _Cancelled) or e.kind == 'cancelled':
             status = store.CANCELLED
         else:
             status, error = store.FAILED, str(e)
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        status, error = store.FAILED, f'{type(e).__name__}: {e}'
+        status, error = store.FAILED, failure.error_of(e)
+        if error == failure.ENGINE_LOST:
+            log(f'transcripts: the engine was lost: {failure.detail(e)}')
+        else:
+            import traceback
+            traceback.print_exc()
     finally:
         samples = None              # release the mapping first: Windows cannot delete a mapped file
         if pcm_path:
@@ -177,40 +242,60 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
         events.finished.emit(status, error)
 
 
+def _after(start_at, spans):
+    """The spans without the sound before `start_at`, which has its text already.
+
+    A no-op for a file: it is cut the same way each time, so no span lies across that place. The text
+    of a recording can begin with live_segmenter, which cuts at other places (#218). What is left of
+    such a span is dropped when it is too short to be speech."""
+    shortest = segmenter.MIN_SPEECH_MS * SAMPLE_RATE // 1000
+    out = []
+    for span in spans:
+        if span.start < start_at:
+            span = segmenter.Span(start_at, span.end)
+            if span.end - span.start < shortest:
+                continue
+        out.append(span)
+    return out
+
+
+def _cut_recording(path, ffmpeg, events, cancelled, low_priority):
+    """(the sound, its sentences) of a recording. The whole sound is read once, for its levels: from
+    FFmpeg, which is about ten times faster than our own exact resampler, or without FFmpeg from the
+    WAV. After that only the sentence that goes to the engine is read."""
+    sound = session_audio.RecordingSound(path)
+    total = len(sound) / SAMPLE_RATE
+    events.progress.emit(0.0, total)
+
+    def on_read(end):
+        if cancelled():
+            raise _Cancelled()
+        events.progress.emit(end / SAMPLE_RATE, total)
+    try:
+        with media.PcmStream(path, ffmpeg, len(sound), cancelled, on_read, low_priority) as stream:
+            return sound, segmenter.split_sentences(stream)
+    except media.MediaError:
+        pass                            # after a cancel on_read() raises at once
+    return sound, segmenter.split_sentences(session_audio.RecordingSound(path, on_read))
+
+
 def _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelled,
-                resume_after_s, timing):
+                resume_after_s, timing, spans=None):
     total = len(samples) / SAMPLE_RATE
     events.phase.emit(PHASE_TRANSCRIBING)
     events.progress.emit(resume_after_s, total)
     # round(): int() can give one sample less (32480 / 16000), and the last sentence comes twice
-    spans = segmenter.split_sentences(samples, start_at=round(resume_after_s * SAMPLE_RATE))
+    start_at = round(resume_after_s * SAMPLE_RATE)
+    if spans is None:
+        spans = segmenter.split_sentences(samples, start_at=start_at)
+    spans = _after(start_at, spans)
+    sender = SentenceSender(enter=gate.transcript, engine=engine, unavailable=unavailable,
+                            transcribe=transcribe, events=events, now=timing.now)
     context = ''
     last_end = 0.0
-    model_in_use = None
-    reason_shown = ''
     for index, span in enumerate(spans):
         audio = np.array(samples[span.start:span.end])      # a copy: no view of the mapping lives on
-        while True:
-            if cancelled():
-                raise _Cancelled()
-            with gate.transcript(cancelled) as entered:
-                if not entered:
-                    raise _Cancelled()
-                request_started = timing.now()
-                pieces, model, reason = _attempt(audio, engine, unavailable, transcribe, context)
-                responded = timing.now()
-            if pieces is not None:
-                break
-            if reason != reason_shown:
-                reason_shown = reason
-                events.waiting.emit(reason)
-            _wait(WAIT_RETRY_S, cancelled)
-        if reason_shown:
-            reason_shown = ''
-            events.waiting.emit('')
-        if model_in_use is not None and model is not model_in_use:
-            events.engineChanged.emit()
-        model_in_use = model
+        pieces, model, request_started, responded = sender.send(audio, context, cancelled)
         timing.chunk(index, (span.end - span.start) / SAMPLE_RATE, request_started, responded,
                      model)
         cues, last_end = shape_pieces(pieces, span, last_end)

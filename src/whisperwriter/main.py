@@ -2264,7 +2264,8 @@ class WhisperWriterApp(QObject):
         if status == 'done':
             self.notify(TRAY_HINT_TITLE, tr(TRANSCRIPT_DONE).format(name=name))
         elif status == 'failed':
-            reason = self.transcripts_store.load(tid).error or ''
+            from whisperwriter.ui.transcripts_view import failure_text
+            reason = failure_text(self.transcripts_store.load(tid).error)
             self.notify(TRAY_HINT_TITLE, tr(TRANSCRIPT_FAILED).format(name=name, reason=reason))
 
     def _confirm_transcripts_exit(self):
