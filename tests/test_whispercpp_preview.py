@@ -13,6 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import socket
+import threading
 import unittest
 from unittest import mock
 
@@ -24,7 +25,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import test_whispercpp_backend as twb  # noqa: E402
 from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
-from whisperwriter import main, models, transcription, whisper_stream  # noqa: E402
+from whisperwriter import main, models, shipped_files, transcription, whisper_stream  # noqa: E402
 from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
 from whisperwriter import whispercpp_preview as wp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -536,6 +537,60 @@ class NoAnswerInTime(Files):
                          wp.State(False, wp.FAILED))
         self.assertEqual(wp.state_of_info({'status': wp.NO_ANSWER}).reason, wp.FAILED)
         self.assertIsNone(wp.serves_preview({'status': wp.NO_ANSWER}))
+
+
+class ShippedFileOnASlowDisk(Files):
+    """A configured server or VAD file on a disk that answers late (#252): the engine starts with
+    the shipped one, and the take after the answer does not load the model a second time."""
+
+    def setUp(self):
+        super().setUp()
+        self.put(Q8)
+        self.mine, self.own = self.path('my-vad.bin'), self.path('shipped-vad.bin')
+        for name in (self.mine, self.own, self.path('other-vad.bin')):
+            with open(name, 'wb') as f:
+                f.write(b'x')
+        self.late = threading.Event()
+        real = os.path.exists
+
+        def exists(path):
+            if path == self.mine:
+                self.late.wait(30)
+            return real(path)
+        exists.__name__ = 'exists'
+        for patch in (mock.patch.object(shipped_files.os.path, 'exists', exists),
+                      mock.patch.object(shipped_files, 'shipped',
+                                        lambda key, *a: self.own if key == 'vad_model_path' else None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(self.late.set)
+
+    def vad_files(self):
+        return [os.path.basename(argv[argv.index('-vm') + 1]) for argv in self.argvs()]
+
+    def built(self):
+        cm = self.configure(Q8, preview=False)
+        cm.config['model_options']['whispercpp']['vad_model_path'] = self.mine
+        return self.build(), cm.config['model_options']['whispercpp']
+
+    def answer(self):
+        self.late.set()
+        assert_within(self, lambda: shipped_files.is_there(self.mine) is True, 'the late answer')
+
+    def test_the_first_take_does_not_start_the_server_again(self):
+        backend, _section = self.built()
+        self.assertEqual(self.vad_files(), ['shipped-vad.bin'], 'no answer yet: the shipped one')
+        self.answer()
+        for _ in range(2):
+            transcription.transcribe_local(twb.SILENCE, backend)
+        self.assertEqual(self.vad_files(), ['shipped-vad.bin'])
+
+    def test_another_path_in_the_settings_is_still_taken(self):
+        backend, section = self.built()
+        self.answer()
+        section['vad_model_path'] = self.path('other-vad.bin')
+        transcription.transcribe_local(twb.SILENCE, backend)
+        self.assertEqual(self.vad_files(), ['shipped-vad.bin', 'other-vad.bin'])
 
 
 class Host:

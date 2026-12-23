@@ -20,6 +20,10 @@ Content-Range of the answer are compared here. What does not fit starts again fr
 A connection that breaks is taken up again by itself (`keep_trying`). Every new try asks the API
 again, because the signed URL of its redirect expires. The first request, for SHA256SUMS.txt, has
 one try only: without a network the user hears it at once.
+
+There are two ways to the same file: `_Plain` fetches the asset itself, `_Packed` its packed copy
+(docs/packed-models.md), whose plain bytes go into the same part. A part is finished the way it was
+begun, never the other. A fault of the packed file itself ends in the plain asset, from zero, once.
 """
 import contextlib
 import hashlib
@@ -31,6 +35,7 @@ import shutil
 import threading
 import time
 
+from whisperwriter import packed_model
 from whisperwriter import updater
 from whisperwriter.i18n import translate
 
@@ -38,8 +43,10 @@ PART_SUFFIX = '.part'
 NOTE_SUFFIX = PART_SUFFIX + '.json'
 LOCK_SUFFIX = PART_SUFFIX + '.lock'
 SUFFIXES = (NOTE_SUFFIX + '.tmp', NOTE_SUFFIX, LOCK_SUFFIX, PART_SUFFIX)
-# A note of another version is not read, and its part is not used.
+# A note of another version is not read, and its part is not used. The packed way has its own, so that
+# a program that knows only the first never goes on with such a part.
 NOTE_VERSION = 1
+PACKED_NOTE_VERSION = 2
 
 # Seconds before each new try; given up after this many tries without a new byte.
 WAITS = (1, 2, 4, 8, 15)
@@ -71,12 +78,17 @@ class Broken(Exception):
 
 
 class _Useless(Exception):
-    """The bytes in hand cannot become the file: they do not fit the server's answer, or their
-    SHA-256 is wrong. `error` is what to show when starting again is no answer."""
+    """The bytes in hand cannot become the file: their SHA-256 is wrong, there are too many, or the
+    asset is gone. `error` is what to show when starting again is no answer."""
 
     def __init__(self, error):
         super().__init__(str(error))
         self.error = error
+
+
+class _Misfit(_Useless):
+    """The server's answer is not the rest of the file whose first bytes are in hand. That says
+    nothing against the file."""
 
 
 # --- trying again ---------------------------------------------------------------------------
@@ -142,7 +154,13 @@ def read_note(final):
         there = os.path.getsize(final + PART_SUFFIX)
     except (OSError, ValueError):
         return None
-    if not isinstance(note, dict) or note.get('version') != NOTE_VERSION:
+    if not isinstance(note, dict):
+        return None
+    packed, offset = note.get('packed'), note.get('offset')
+    if packed is None:
+        if note.get('version') != NOTE_VERSION:
+            return None
+    elif note.get('version') != PACKED_NOTE_VERSION or type(offset) is not int:
         return None
     asset, etag, written = note.get('asset'), note.get('etag'), note.get('written')
     if (not isinstance(asset, dict) or not isinstance(asset.get('size'), int)
@@ -191,13 +209,17 @@ def discard(final):
 
 
 class Part:
-    """`<final>.part`, open for writing, its note, and the SHA-256 of what is in it."""
+    """`<final>.part`, open for writing, its note, and the SHA-256 of what is in it: always bytes of
+    the plain file, whichever way they came."""
 
     def __init__(self, final, clock=time.monotonic):
         self.final = final
         self.length = 0             # the bytes in it, all of them hashed
         self.hash = hashlib.sha256()
-        self.asset = self.etag = None
+        self.asset = None
+        self.packed = None          # the packed asset they were unpacked from, or None
+        self.offset = 0             # how far into it: where the chunk ends that was written last
+        self.etag = None            # of the asset that travels
         self._clock = clock
         self._file = self._lock = None
         self._saved = self._due = 0
@@ -207,12 +229,13 @@ class Part:
         self._lock = _take_lock(self.final)
         return self._lock is not None
 
-    def take_up(self, asset, check):
+    def take_up(self, asset, packed, check):
         """Go on with the part on the disk if its note is about `asset`; False when it is not, or
-        when the part cannot be read. It is read once, for the hash; `check()` is called between
+        when the part cannot be read. One that was unpacked must be from `packed`, the packed asset
+        of today (None: there is none). It is read once, for the hash; `check()` is called between
         two blocks and may raise: the part is then as it was."""
         note = read_note(self.final)
-        if note is None or note['asset'] != asset:
+        if note is None or note['asset'] != asset or note.get('packed') not in (None, packed):
             return False
         file, digest = None, hashlib.sha256()
         try:
@@ -229,10 +252,11 @@ class Part:
             raise
         self._file, self.hash, self.length = file, digest, note['written']
         self.asset, self.etag = asset, note['etag']
+        self.packed, self.offset = note.get('packed'), note.get('offset', 0)
         self._note_saved()
         return True
 
-    def begin(self, asset):
+    def begin(self, asset, packed=None):
         """An empty part for `asset`, in place of what there was. The note comes with the first
         bytes that are safe on the disk."""
         self._close_file()
@@ -240,12 +264,15 @@ class Part:
         self._file = open(self.final + PART_SUFFIX, 'wb')
         self.length, self.hash = 0, hashlib.sha256()
         self.asset, self.etag = asset, None
+        self.packed, self.offset = packed, 0
         self._note_saved()
 
-    def write(self, block):
+    def write(self, block, offset=0):
+        """Append `block`; `offset`: where the chunk it was unpacked from ends."""
         self._file.write(block)
         self.hash.update(block)
         self.length += len(block)
+        self.offset = offset
         if self._clock() >= self._due:
             self.save()
 
@@ -258,6 +285,8 @@ class Part:
         path = self.final + NOTE_SUFFIX
         note = {'version': NOTE_VERSION, 'asset': self.asset, 'etag': self.etag,
                 'written': self.length}
+        if self.packed is not None:
+            note |= {'version': PACKED_NOTE_VERSION, 'packed': self.packed, 'offset': self.offset}
         try:
             with open(path + '.tmp', 'w', encoding='utf-8') as f:
                 json.dump(note, f, indent=1)
@@ -308,21 +337,75 @@ class Part:
             self._file = None
 
 
+# --- the two ways ---------------------------------------------------------------------------
+
+class _Plain:
+    """The asset itself: what travels is what is written."""
+
+    def __init__(self, asset, part):
+        self.asset, self._part = asset, part
+        self.total = int(asset.get('size') or 0)        # bytes that travel; 0: not known
+
+    @property
+    def at(self):
+        """How many of them are here."""
+        return self._part.length
+
+    def take(self, block):
+        self._part.write(block)
+
+    def end(self):
+        """All of them are here."""
+
+
+class _Packed:
+    """The packed copy: its chunks are unpacked into the part as they come. A chunk that is not
+    complete yet waits in the reader, so a connection that breaks loses nothing of it; on the disk
+    the part ends where a chunk ends."""
+
+    def __init__(self, asset, facts, part):
+        self.asset, self._facts, self._part = asset, facts, part
+        self.total, self.at = int(asset['size']), part.offset
+        # the note need not hold the head: its three values are the release's, or it is refused
+        head = packed_model.Head(facts['name'], facts['size'], facts['sha256'])
+        self._reader = (packed_model.Reader(head.name, head.size, head, part.offset, part.length)
+                        if part.offset else packed_model.Reader(head.name, head.size))
+
+    def take(self, block):
+        self.at += len(block)
+        for plain in self._reader.feed(block):
+            if self._reader.head.sha256 != self._facts['sha256']:
+                raise packed_model.PackedError('the head names another SHA-256 than the release')
+            self._part.write(plain, self._reader.packed_offset)
+
+    def end(self):
+        self._reader.finish()
+
+
 # --- the download ---------------------------------------------------------------------------
 
 class Download:
     """One run of the download of `asset` to `final`. `slack` is the free space to leave beyond
     the bytes that are still missing. `retrying()` is called when a wait for the next try begins;
-    the next `progress(done, total)` says that bytes arrive again."""
+    the next `progress(done, total)`, of the bytes that travel, says that they arrive again.
+    `packed` is the asset of the packed copy, or None; `fell_back()` is called when that turns out
+    to be useless and the plain asset is fetched instead, from zero."""
 
     def __init__(self, client, asset, sums_asset, final, slack, progress=None, cancel=None,
-                 disk_usage=shutil.disk_usage, verified=None, retrying=None):
+                 disk_usage=shutil.disk_usage, verified=None, retrying=None, packed=None,
+                 fell_back=None):
         self.client, self.asset, self.sums_asset, self.final = client, asset, sums_asset, final
         self.name, self.size = asset['name'], int(asset.get('size') or 0)
         self.slack, self.disk_usage = slack, disk_usage
         self.cancel, self.verified, self.retrying = cancel, verified, retrying
+        self.fell_back = fell_back
+        self.packed = None
+        if packed is not None and packed.get('size') and packed_model.available():
+            self.packed = {'id': packed.get('id'), 'name': packed['name'],
+                           'size': int(packed['size'])}
         self.report = updater.LimitedProgress(progress)
         self.part = Part(final)
+        self.way = None             # _Plain or _Packed
         self.facts = None           # what the note says of the asset
         self.received = 0           # bytes that came in this run, those thrown away included
         self.resumed = False        # the part has bytes of more than one connection
@@ -386,16 +469,35 @@ class Download:
             raise updater.UpdateError(updater._not_in_sums(self.name, self._sums_file()))
         self.facts = {'id': self.asset.get('id'), 'name': self.name, 'size': self.size,
                       'sha256': sums[self.name]}
-        if self.part.take_up(self.facts, self._check_cancel):
+        if self._take_up():
             self.resumed = True
         else:
-            self.part.begin(self.facts)
-            self._check_space(0)
-        self.client.log(f'updater: downloading {self.name} ({self.size} bytes, '
-                        f'{self.part.length} of them are here) to {os.path.dirname(self.final)}')
-        if self.part.length:
-            self.report(self.part.length, self.size)
+            self._begin()
+        self.client.log(f'updater: downloading {self.way.asset["name"]} ({self.way.total} bytes, '
+                        f'{self.way.at} of them are here) to {os.path.dirname(self.final)}')
+        if self.way.at:
+            self.report(self.way.at, self.way.total)
         return keep_trying(self._attempt, lambda: self.received, self._pause)
+
+    def _take_up(self):
+        """Go on with the part on the disk, the way it was begun; False when it cannot be used."""
+        if not self.part.take_up(self.facts, self.packed, self._check_cancel):
+            return False
+        try:
+            self._set_way()
+        except packed_model.PackedError:        # a note with impossible numbers
+            return False
+        return True
+
+    def _begin(self):
+        """From zero: the packed copy where there is one."""
+        self.part.begin(self.facts, self.packed)
+        self._set_way()
+        self._check_space(0)
+
+    def _set_way(self):
+        self.way = (_Plain(self.asset, self.part) if self.part.packed is None
+                    else _Packed(self.part.packed, self.facts, self.part))
 
     def _sums(self):
         """The text of SHA256SUMS.txt, the first request of a download. One try: a user without
@@ -414,54 +516,72 @@ class Download:
             try:
                 self._transfer()
                 return self._finish()
-            except _Useless as e:
-                self.part.begin(self.facts)
+            except (_Useless, packed_model.PackedError) as e:
+                if self.part.packed is not None and not isinstance(e, _Misfit):
+                    self._fall_back(e)
+                    continue
                 if self.restarted or not self.resumed:
+                    self.part.discard()
                     raise e.error from None
                 self.client.log(f'updater: {self.name}: the bytes kept cannot be used '
                                 f'({e.error}); starting again')
                 self.restarted, self.resumed = True, False
-                self._check_space(0)
-                self.report(0, self.size)
+                self._begin()
+                self.report(0, self.way.total)
+
+    def _fall_back(self, reason):
+        """The packed copy is at fault: fetch the plain asset, as if there were no other."""
+        self.client.log(f'updater: {self.part.packed["name"]} cannot be used ({reason}); '
+                        f'downloading {self.name} instead')
+        self.packed = None
+        self.restarted = self.resumed = False
+        self._begin()
+        if self.fell_back is not None:
+            self.fell_back()
+        self.report(0, self.way.total)
 
     def _transfer(self):
-        """Ask for the missing bytes and append them to the part."""
-        part, at = self.part, self.part.length
+        """Ask for the missing bytes and hand them to the way."""
+        way, at = self.way, self.way.at
         self._check_cancel()
-        if at and at == self.size:
-            return                      # it ended between the last byte and the rename
+        if at and at == way.total:
+            way.end()                   # it ended between the last byte and the rename
+            return
         self.resumed = self.resumed or at > 0
         try:
             with connection():
-                reply = (self.client.open_asset(self.asset, extra=self._range(at)) if at
-                         else self.client.open_asset(self.asset))
+                reply = (self.client.open_asset(way.asset, extra=self._range(at)) if at
+                         else self.client.open_asset(way.asset))
         except updater.HttpStatusError as e:
             if at and e.code == 416:
-                raise _Useless(self.last_break or e) from None
+                raise _Misfit(self.last_break or e) from None
+            if e.code == 404 and self.part.packed is not None:
+                raise _Useless(e) from None
             raise
         with reply:
             if at:
                 self._check_continues(reply, at)
             else:
-                part.etag = reply.headers.get('ETag')
-            total = self.size or at + int(reply.headers.get('Content-Length') or 0)
+                self.part.etag = reply.headers.get('ETag')
+            total = way.total or at + int(reply.headers.get('Content-Length') or 0)
             while True:
                 self._check_cancel()
                 with connection():
                     block = reply.read(updater.CHUNK)
                 if not block:
                     break
-                part.write(block)
+                way.take(block)
                 self.received += len(block)
-                if total and part.length > total:
+                if total and way.at > total:
                     raise _Useless(self._mismatch())
-                self.report(part.length, total)
+                self.report(way.at, total)
         self.report.finish()
-        if part.length < total:
+        if way.at < total:
             from fomantic_qt.contrib.download import format_progress    # as in fetch_verified
             raise Broken(updater.UpdateError(translate(
                 'updater', 'Incomplete download: {progress}').format(
-                    progress=format_progress(part.length, total))))
+                    progress=format_progress(way.at, total))))
+        way.end()
 
     def _range(self, at):
         headers = {'Range': f'bytes={at}-'}
@@ -471,12 +591,12 @@ class Download:
         return headers
 
     def _check_continues(self, reply, at):
-        """Raise _Useless unless `reply` is the rest of this very file from byte `at` on."""
+        """Raise _Misfit unless `reply` is the rest of this very file from byte `at` on."""
         found = CONTENT_RANGE.match(reply.headers.get('Content-Range') or '')
         if (reply.status != 206 or found is None or int(found[1]) != at
-                or (self.size and int(found[3]) != self.size)
+                or (self.way.total and int(found[3]) != self.way.total)
                 or reply.headers.get('ETag') != self.part.etag):
-            raise _Useless(self.last_break or self._mismatch())
+            raise _Misfit(self.last_break or self._mismatch())
 
     def _mismatch(self):
         return updater.UpdateError(translate(

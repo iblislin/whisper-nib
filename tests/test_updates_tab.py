@@ -677,6 +677,16 @@ class TheInstallation(Case):
         # said in a window: the tray icon, which shows the notifications, is gone (#130)
         self.assertEqual(self.said, ['更新失敗：refused。仍使用目前的版本。'])
 
+    def test_the_notification_says_what_to_do_when_the_program_does_not_come_back(self):
+        """A failed msiexec shows no error and starts nothing: this text is all that is left."""
+        shown = []
+        self.rest.set()
+        with mock.patch.object(update_toast.Notice, 'show', lambda notice: shown.append(notice.text)):
+            self.download()
+            assert_within(self, lambda: 'exit' in self.order, 'the end')
+        self.assertEqual(shown, ['大約半分鐘，完成後 WhisperNib 會自動開啟。如果過了幾分鐘還沒有開啟，請從「開始」'
+                                 '功能表開啟，或重新安裝一次。'])
+
     def test_an_exit_before_the_answer_starts_no_installer(self):
         handover = update_ui.Handover(SimpleNamespace(send=lambda *_a: None))
         self.ctl._phase, self.ctl._handover = 'installing', handover

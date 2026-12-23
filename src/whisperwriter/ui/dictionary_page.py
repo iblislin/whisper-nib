@@ -330,6 +330,7 @@ class DictionaryPage(QWidget):
         self._limit = ROWS
         self._key = None            # the chosen word
         self._undo = None           # what 「復原」 calls
+        self._undo_list = None      # the hotword list it changes (`_list_in_use`); None: none
         self._swap = ''             # the word that found no room
         self._keeps = {}            # number of a 'keep' request -> Keep
         self._spellings = {}        # number of a 'respell' request -> `_mark` then
@@ -563,6 +564,7 @@ class DictionaryPage(QWidget):
                 taken = []
             if taken:
                 self.listsChanged.emit()
+        self._drop_stale_undo()
         self._show_rules()
         self.refresh()
 
@@ -644,12 +646,32 @@ class DictionaryPage(QWidget):
             quiet, told = DONE_TEXTS[answer.done.what]
             took = answer.done.taken is not None and answer.done.taken.items
             self._say(tr(told if took else quiet).format(word=answer.done.word), 'undo')
+            if not took:
+                self._undo_list = None      # the dictionary's own change: the same for every model
         elif answer.problem:
             self._say(tr(PROBLEMS[answer.problem]))
 
     # -- the strip -----------------------------------------------------------------------------------
     def _say(self, text, *shown):
+        if 'undo' in shown:
+            self._undo_list = self._list_in_use()
         self.strip.say(text, *shown)
+
+    @staticmethod
+    def _list_in_use():
+        """Which list the hotwords are read from and written to: a model's own, or () for the one
+        of all models."""
+        source, model, _profile = ConfigManager.get_scope(word_lists.HOTWORDS)
+        return (model.variant, model.family) if source == 'model' else ()
+
+    def _drop_stale_undo(self):
+        """「復原」 of a change of the hotwords is for the list in use then. With another one in use
+        it would write there, so it goes; True when it did."""
+        if self._undo is None or self._undo_list in (None, self._list_in_use()):
+            return False
+        self._undo = None
+        self._idle()
+        return True
 
     def _idle(self):
         """Nothing was just done: the chosen word, or how to choose one."""
@@ -1138,6 +1160,9 @@ class DictionaryPage(QWidget):
 
     def undo(self):
         """Take back the last change, once."""
+        if self._drop_stale_undo():
+            self._show_words()
+            return
         change, self._undo = self._undo, None
         if change is not None and change():
             self._say(tr(UNDONE))
@@ -1210,6 +1235,7 @@ class DictionaryPage(QWidget):
             self._undo = functools.partial(self._store, functools.partial(
                 self._save_rules, wanted, shown))
             self._say(tr(RULE_SAVED), 'undo')
+            self._undo_list = None      # the replacements are not a model's
         self._show_rules()          # as stored: not at all, or with what someone else added
 
     @staticmethod

@@ -195,31 +195,17 @@ def weights(modules, durations, sizes):
     return {m: durations[m] if m in durations else sizes.get(m, 0) * rate for m in modules}
 
 
-# The module that runs behind one of these in the same process can need 50 to 300 s of CPU for its first
-# window, and its waits then fail (measured in the full suites of 2026-12-23, #135). So nothing runs
-# behind them while there are enough lists. The program is not affected: it builds one window. When the
-# cause in these tests is repaired, the name goes.
-RUNS_LAST = frozenset({'test_correction_panel', 'test_correction_sessions', 'test_review_dialog',
-                       'test_settings_models'})
-
-
 def partition(modules, weight, count):
     """Longest-processing-time-first: each module, heaviest first, goes to the list with the
     least weight so far (ties: the lowest index). Returns exactly `count` lists (an empty one
-    when there are fewer modules than lists), each keeping the heaviest-first order, except that
-    the modules of RUNS_LAST are spread over the lists first and end their list."""
+    when there are fewer modules than lists), each keeping the heaviest-first order."""
     lists = [[] for _ in range(count)]
-    last = [[] for _ in range(count)]
     loads = [0.0] * count
-    for module in sorted(modules, key=lambda m: (m not in RUNS_LAST, -weight[m], m)):
-        if module in RUNS_LAST:
-            i = min(range(count), key=lambda k: (len(last[k]), loads[k], k))
-            last[i].append(module)
-        else:
-            i = min(range(count), key=lambda k: (loads[k], k))
-            lists[i].append(module)
+    for module in sorted(modules, key=lambda m: (-weight[m], m)):
+        i = min(range(count), key=lambda k: (loads[k], k))
+        lists[i].append(module)
         loads[i] += weight[module]
-    return [first + end for first, end in zip(lists, last)]
+    return lists
 
 
 def shard(modules, weight, jobs):
@@ -291,18 +277,27 @@ def reset_fomantic_config():
 
 
 def flush_deferred_deletes():
-    """Really delete what the last module scheduled with `deleteLater()`.
+    """Really delete what was scheduled with `deleteLater()`: after each test, and between modules.
 
     unittest never runs an event loop, so a test's `addCleanup(widget.deleteLater)` leaves the
     widget alive; a settings window kept like that is still a live object with timers and a
     stylesheet to restyle when the next module starts work (measured 2026-12-12: test_keycap_fit
     took 181 s instead of 10 s after test_settings_widgets, and test_debug_trace counted a second
-    stall after test_settings_rc4d). Honouring the request between modules is what the test
-    meant. Only when Qt was already imported, and only objects already scheduled for deletion.
+    stall after test_settings_rc4d). Honouring the request is what the test meant. Only when Qt was
+    already imported, and only objects already scheduled for deletion.
+
+    After each test, because many windows at once cost far more than one by one. For each animation
+    that dies PySide 6.12 looks through all connections to plain Python functions that the process has
+    (measured 2026-12-23: 1000 objects with one such connection 0.02 s, 20,000 of them 7.5 s). The
+    45 settings windows of test_review_dialog cost the module behind it 100 to 280 s (#135).
+
+    Three times, because Qt leaves what a deletion schedules for the next call: a window, then the
+    helpers of its animations, then what those schedule. A call with nothing to do costs nothing.
     """
     core = sys.modules.get('PySide6.QtCore')
     if core is not None and core.QCoreApplication.instance() is not None:
-        core.QCoreApplication.sendPostedEvents(None, core.QEvent.Type.DeferredDelete)
+        for _ in range(3):
+            core.QCoreApplication.sendPostedEvents(None, core.QEvent.Type.DeferredDelete)
 
 
 def collect_garbage_widgets():
@@ -317,6 +312,22 @@ def collect_garbage_widgets():
     imported: nothing else is at risk."""
     if 'PySide6.QtWidgets' in sys.modules:
         gc.collect()
+
+
+def living_widgets():
+    """How many widgets the process has (0 without a QApplication). Call it behind
+    collect_garbage_widgets(): a widget that the collector frees while Qt walks its list is a crash."""
+    widgets = sys.modules.get('PySide6.QtWidgets')
+    app = None if widgets is None else widgets.QApplication.instance()
+    if app is None or not app.inherits('QApplication'):
+        return 0
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        return len(app.allWidgets())
+    finally:
+        if enabled:
+            gc.enable()
 
 
 def reset_application_look():
@@ -360,6 +371,17 @@ def left_without_widgets(name):
                          f'abort it.'}
 
 
+# A module that leaves more than this fails. The program styles every widget again when its style sheet
+# changes: 4000 left behind cost each module after it minutes (#135).
+LEFT_WIDGETS_MAX = 1000
+
+
+def _left_widgets(name, count):
+    return {'id': f'{name} (after its last test)',
+            'traceback': f'{name} left {count} widgets behind, more than {LEFT_WIDGETS_MAX}. close() only '
+                         f'hides a widget: end it with close_and_delete() of tests/widget_support.py.'}
+
+
 def test_limit_s():
     """How long one test may run before the shard dumps every stack and ends (WW_TEST_LIMIT_S
     overrides it, for the test of this very mechanism)."""
@@ -377,10 +399,14 @@ class WatchedResult(unittest.TextTestResult):
     whole shard timeout (an hour) at 0.3 % CPU, and its log held nothing but the name of the
     test. The watchdog is C code on its own thread, so it fires while the main thread is stuck:
     it writes the stack of EVERY thread to the shard log and ends the process, whose log then
-    names the wait. The parent reports the shard's modules as having no result."""
+    names the wait. The parent reports the shard's modules as having no result.
+
+    What a test and its cleanups scheduled for deletion goes behind them, as a cleanup of the same test:
+    only that of tests/modal_guard.py comes later, so a modal that a deletion opens has its name."""
 
     def startTest(self, test):
         super().startTest(test)
+        test.addCleanup(flush_deferred_deletes)
         faulthandler.dump_traceback_later(test_limit_s(), exit=True, file=sys.__stderr__)
 
     def stopTest(self, test):
@@ -418,10 +444,9 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     loader = unittest.TestLoader()
     runner = unittest.TextTestRunner(stream=sys.stderr, verbosity=2, resultclass=WatchedResult)
     report = {'modules': {}}
+    before = living_widgets()
     for index, name in enumerate(modules, 1):
         started, times = time.monotonic(), cpu_times()
-        flush_deferred_deletes()
-        collect_garbage_widgets()
         reset_application_look()
         reset_fomantic_config()        # before the import: a module may apply the theme there
         try:
@@ -431,7 +456,7 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
             # whole shard (issue #24); now the module is one skip and the shard goes on.
             seconds = time.monotonic() - started
             entry = _module_skip(name, seconds, str(skip))
-            status, run = 'SKIP', 0
+            status, run, left_widgets = 'SKIP', 0, 0
         else:
             result = runner.run(suite)
             seconds = time.monotonic() - started
@@ -445,12 +470,20 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
             left = left_without_widgets(name)
             if left is not None:
                 entry['errors'].append(left)
+            flush_deferred_deletes()
+            collect_garbage_widgets()
+            flush_deferred_deletes()       # what the collected widgets scheduled (their animations)
+            widgets = living_widgets()
+            left_widgets, before = widgets - before, widgets
+            if left_widgets > LEFT_WIDGETS_MAX:
+                entry['errors'].append(_left_widgets(name, left_widgets))
             bad =(len(entry['failures']) + len(entry['errors'])
                    + len(entry['unexpected_successes']))
             status, run = ('FAIL' if bad else 'ok'), result.testsRun
         report['modules'][name] = entry
+        left_text = f' left {left_widgets} widgets' if left_widgets > 0 else ''
         print(f'{PROGRESS_PREFIX}{index}/{len(modules)} {name} {run} {status} {seconds:.1f} '
-              f'({times_text(times, cpu_times())})', file=progress, flush=True)
+              f'({times_text(times, cpu_times())}{left_text})', file=progress, flush=True)
         # Written after every module, so a crash later in the shard keeps what finished.
         with open(result_path + '.tmp', 'w', encoding='utf-8') as handle:
             json.dump(report, handle)

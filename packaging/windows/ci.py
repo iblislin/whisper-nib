@@ -1397,6 +1397,16 @@ def check_accessibility(rep):
     ok('accessibility: the backend starts, nothing generated')
 
 
+def check_packed_model(rep):
+    """#274: the frozen app packed and unpacked a few KB (compression.zstd, _zstd and numpy are in the
+    bundle). A fault already fails the selftest itself; a report that says nothing fails here."""
+    found = rep.get('packed_model_problems')
+    if found != []:
+        fail(f'the frozen app cannot read packed models: {found!r} '
+             '(compression.zstd or _zstd missing from whisperwriter.spec?)')
+    ok('packed models: packed and unpacked')
+
+
 def check_library_not_held(rep):
     """#130: the running program must not keep _internal\\base_library.zip open. Windows Installer
     can then replace that file only at a restart, and the queued replace outlives later updates:
@@ -1435,6 +1445,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     check_skill(rep)
     check_keyring(rep)
     check_accessibility(rep)
+    check_packed_model(rep)
     check_library_not_held(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
@@ -1509,6 +1520,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
     check_skill(rep)
     check_keyring(rep)
     check_accessibility(rep)
+    check_packed_model(rep)
     check_library_not_held(rep)
     if rep.get('no_model') is not True:
         fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "

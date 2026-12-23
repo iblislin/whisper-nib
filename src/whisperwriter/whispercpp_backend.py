@@ -501,6 +501,9 @@ def parse_options(model_options):
         'server_path': shipped_files.used('server_path', server_path),
         'model_path': app_paths.resolve_install_path(model_path),
         'vad_model_path': vad_model_path,
+        # what the settings say for the two paths above, which may name shipped stand-ins
+        # (transcription.whispercpp_options keeps a running engine's while this is the same)
+        'configured_files': {key: section.get(key) for key in shipped_files.SHIPPED},
         # model_options.whispercpp.device (rc.6 item 6): 'cpu' is what use_gpu=false was (-ng);
         # a file that still has use_gpu is migrated at load (config_models.migrate_stored)
         'use_gpu': section.get('device', 'gpu') != 'cpu',

@@ -3936,6 +3936,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>連線中斷，重試中…</translation>
     </message>
     <message>
+        <source>Packed file unusable, downloading the original…</source>
+        <translation>壓縮檔無法使用，改為下載原檔…</translation>
+    </message>
+    <message>
         <source>Check again</source>
         <translation>重新檢查</translation>
     </message>
@@ -4138,6 +4142,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Switch on &quot;Show status window&quot;; it is used once you apply the settings</source>
         <translation>開啟「顯示狀態視窗」，套用設定後就會生效</translation>
+    </message>
+    <message>
+        <source>The packed file could not be used, so the original is being downloaded.</source>
+        <translation>壓縮檔無法使用，改為下載原檔。</translation>
     </message>
     <message>
         <source>Cancel the queued download</source>
@@ -6421,8 +6429,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>正在更新到 {version}</translation>
     </message>
     <message>
-        <source>This takes about half a minute; then WhisperNib opens again by itself.</source>
-        <translation>大約半分鐘，完成後 WhisperNib 會自動開啟。</translation>
+        <source>This takes about half a minute; then WhisperNib opens again by itself. If it has not opened after a few minutes, start it from the Start menu, or install it again.</source>
+        <translation>大約半分鐘，完成後 WhisperNib 會自動開啟。如果過了幾分鐘還沒有開啟，請從「開始」功能表開啟，或重新安裝一次。</translation>
     </message>
     <message>
         <source>GitHub cannot be reached: the models and checksums are as last fetched.</source>
