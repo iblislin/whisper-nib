@@ -412,6 +412,8 @@ class MeanwhileSomethingElse(Case):
         clipboard = sim_mod._x11_clipboard
         loan = clipboard.lend(NEW, OLD)
         self.copy('newer')
+        # (xclip comes back before it has the clipboard)
+        self.within(lambda: self.on_the_clipboard() == 'newer', 'xclip to have it')
         with mock.patch.object(x11_loan.Clipboard, 'holds', lambda *_: True):
             self.assertFalse(loan.give_back())
         self.assertEqual(self.on_the_clipboard(), 'newer')
@@ -583,10 +585,11 @@ class AnEcho(Case):
 
     def test_after_the_old_content_went_back(self):
         # it asked for our text in time, and offers it late
-        clipboard = sim_mod._x11_clipboard
-        with mock.patch.object(x11_loan, 'GUARD_S', LONG_S):
+        read, looked = x11_clipboard.read_text, []
+        with mock.patch.object(x11_loan, 'GUARD_S', LONG_S), \
+                mock.patch.object(x11_clipboard, 'read_text', lambda s: (read(s), looked.append(1))[0]):
             self.paste(Program(self, '0'))
-            self.within(lambda: clipboard.last().back and not clipboard.loan(), 'a tool to have the old text')
+            self.within(lambda: looked, 'a tool to have the old text, and to have been looked at')
             self.copy(NEW)                  # xclip as that client
             self.within(lambda: self.on_the_clipboard() == OLD, 'the old text once more')
             self.join()
