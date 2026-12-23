@@ -11,10 +11,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import collections
+import contextlib
 import errno
+import io
 import random
 import stat
 import tempfile
+import threading
 import time
 import unittest
 import wave
@@ -185,9 +188,12 @@ class Stopping(Folder):
             raise OSError(errno.ENOSPC, 'full')
         sound = noise(100, 2)
         writer = self.writer(sync_every_s=0, fsync=fsync)
-        self.assertEqual(writer.append(sound.tobytes()), sa.STOP_DISK)
+        self.assertIsNone(writer.append(sound.tobytes()))
+        writer._syncing.join()
+        self.assertEqual(writer.append(sound.tobytes()), sa.STOP_DISK)      # the next block tells
+        self.assertIsNone(writer.append(sound.tobytes()))
         writer.close()
-        self.assert_sound(sound)
+        self.assert_sound(np.concatenate((sound, sound)))
 
     def test_too_little_free_space_stops_before_the_disk_is_full(self):
         free = [sa.MIN_FREE_BYTES]
@@ -251,9 +257,136 @@ class Stopping(Folder):
         for _ in range(200):                            # 20 s in blocks of 0.1 s
             clock.now = round(clock.now + 0.1, 1)
             writer.append(bytes(400))
+            if writer._syncing is not None:
+                writer._syncing.join()
         self.assertEqual(synced, [105.0, 110.0, 115.0, 120.0])
         writer.close()
+        writer._syncing.join()
         self.assertEqual(len(synced), 5)
+
+
+class SlowDisk(Folder):
+    """An fsync can take seconds. Nobody waits for it: neither the capture's thread nor, through its
+    lock, the GUI thread that stops the recording."""
+
+    def setUp(self):
+        super().setUp()
+        self.began, self.go_on = threading.Semaphore(0), threading.Semaphore(0)
+        self.seen, self.ended = [], []
+        self.running, self.most = 0, 0
+
+    def fsync(self, fd):
+        self.running += 1
+        self.most = max(self.most, self.running)
+        self.seen.append((os.fstat(fd), fd, self.contents()))
+        self.began.release()
+        self.go_on.acquire(timeout=5)           # a limit: a wrong writer waits here for ever
+        self.running -= 1
+        self.ended.append(fd)
+
+    def slow_writer(self, **options):
+        writer = self.writer(fsync=self.fsync, **options)
+        self.addCleanup(lambda: writer._syncing and writer._syncing.join())
+        self.addCleanup(self.go_on.release, 100)
+        return writer
+
+    def test_nobody_waits_for_a_sync(self):
+        sound = noise(3000, 2)
+        writer = self.slow_writer(sync_every_s=0)
+        for first in (0, 1000, 2000):
+            self.assertIsNone(writer.append(sound[first:first + 1000].tobytes()))
+        self.assertTrue(self.began.acquire(timeout=20))
+        writer.close()
+        self.assertEqual(self.ended, [])
+        # whoever reads it now has all of it, with its true length
+        self.assertEqual(int.from_bytes(self.contents()[40:44], 'little'), sound.nbytes)
+        self.assert_sound(sound)
+
+    def test_the_last_sync_comes_after_the_others_and_sees_everything(self):
+        sound = noise(2000, 2)
+        writer = self.slow_writer(sync_every_s=0)
+        writer.append(sound[:1000].tobytes())
+        self.assertTrue(self.began.acquire(timeout=20))
+        writer.append(sound[1000:].tobytes())
+        writer.close()
+        self.assertFalse(self.began.acquire(timeout=0.3), 'the last one began beside the first')
+        self.go_on.release()
+        self.assertTrue(self.began.acquire(timeout=20))
+        self.go_on.release()
+        writer._syncing.join(20)
+        self.assertEqual((len(self.seen), self.most), (2, 1))
+        self.assertEqual(self.seen[-1][2], self.contents())
+        self.assertEqual(len(self.contents()), HEADER + sound.nbytes)
+
+    def test_a_sync_has_the_file_and_a_descriptor_of_its_own(self):
+        writer = self.slow_writer(sync_every_s=0)
+        own = writer._file.fileno()
+        writer.append(bytes(4000))
+        self.assertTrue(self.began.acquire(timeout=20))
+        writer.close()
+        self.go_on.release(2)
+        writer._syncing.join(20)
+        self.assertEqual(len(self.seen), 2)
+        for info, fd, _contents in self.seen:
+            self.assertTrue(os.path.samestat(info, os.stat(self.path)))
+        self.assertNotEqual(self.seen[0][1], own)
+        with self.assertRaises(OSError):
+            os.fstat(self.seen[-1][1])                  # closed again
+
+    def test_a_file_that_is_gone_is_not_synced(self):
+        writer = self.slow_writer(sync_every_s=0)
+        writer.append(bytes(4000))
+        self.assertTrue(self.began.acquire(timeout=20))
+        writer.close()
+        os.remove(self.path)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.go_on.release(2)
+            writer._syncing.join(20)
+        self.assertEqual((len(self.seen), err.getvalue()), (1, ''))
+
+    def test_a_sync_that_cannot_open_the_file_ends_no_recording(self):
+        writer = self.slow_writer(sync_every_s=0)
+        with mock.patch.object(sa.os, 'open', side_effect=OSError(errno.EMFILE, 'too many')) as opened:
+            for _ in range(3):
+                self.assertIsNone(writer.append(bytes(4000)))
+                writer._syncing.join(20)
+        self.assertEqual((opened.call_count, self.seen, writer.frames), (3, [], 3000))
+
+    def test_a_recording_without_a_frame_is_not_synced(self):
+        """It is deleted at once, which Windows refuses while it is open."""
+        writer = self.slow_writer()
+        writer.close()
+        self.assertIsNone(writer._syncing)
+
+    def test_the_flac_waits_for_it_before_the_wav_goes(self):
+        sound = noise(1000, 2)
+        writer = self.slow_writer()
+        writer.append(sound.tobytes())
+        writer.close()
+        self.assertTrue(self.began.acquire(timeout=20))
+        removed, remove = [], os.remove
+
+        def noted(path):
+            if path == self.path:
+                removed.append(len(self.ended))
+            remove(path)
+        renamed, replace = threading.Event(), os.replace
+
+        def noted_replace(*args):
+            replace(*args)
+            renamed.set()
+        with mock.patch.object(sa.os, 'remove', noted), \
+                mock.patch.object(sa.os, 'replace', noted_replace), \
+                mock.patch.object(sa.os, 'fsync', lambda _fd: None):
+            worker = threading.Thread(target=sa.to_flac, args=(self.path,))
+            worker.start()
+            self.assertTrue(renamed.wait(20))
+            worker.join(0.3)
+            self.assertEqual((removed, worker.is_alive()), ([], True))
+            self.go_on.release()
+            worker.join(20)
+        self.assertEqual(removed, [1])
+        self.assert_sound(sound, os.path.join(self.dir, 'audio.flac'))
 
 
 class Repair(Folder):
