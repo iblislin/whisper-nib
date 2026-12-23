@@ -13,6 +13,7 @@
 #   - the Qt runtime libraries that the PySide6-Essentials wheel does not bundle (EGL, GL, fontconfig,
 #     xkbcommon, dbus), for QT_QPA_PLATFORM=offscreen;
 #   - Xvfb: pynput connects to $DISPLAY when it is imported, even for a test that never types;
+#   - xclip: the program that copies and pastes in tests/test_x11_clipboard.py, which fails without it;
 #   - ffmpeg: tests/test_transcript_media.py decodes real media and fails without it;
 #   - libportaudio2 / libsndfile1: sounddevice and soundfile load them at import;
 #   - git and jq: tests read `git ls-files`, build throwaway repositories, and run the release
@@ -45,7 +46,7 @@ ARG PIP_INDEX_URL=
 RUN set -eu; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
-        xvfb xauth ffmpeg libportaudio2 libsndfile1 git jq procps \
+        xvfb xauth xclip ffmpeg libportaudio2 libsndfile1 git jq procps \
         gcc libc6-dev linux-libc-dev docker-cli docker-compose rsync util-linux shellcheck \
         fontconfig fonts-noto-core fonts-noto-mono fonts-noto-cjk fonts-wqy-zenhei \
         libegl1 libgl1 libopengl0 libglib2.0-0 libfontconfig1 libfreetype6 libdbus-1-3 \

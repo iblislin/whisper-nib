@@ -42,14 +42,15 @@ class WhichTypes(unittest.TestCase):
                          ['text/uri-list'])
 
 
-@unittest.skipUnless(sys.platform.startswith('linux') and shutil.which('Xvfb') and shutil.which('xclip'),
-                     'needs Xvfb and xclip (the suite\'s container has both)')
+@unittest.skipUnless(sys.platform.startswith('linux'), 'X11 only')
 class OnAnXServer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        for tool in ('Xvfb', 'xclip'):      # a missing one is a failure: skipped, nobody would notice
+            assert shutil.which(tool), f'{tool} is not installed'
         read_end, write_end = os.pipe()
         cls.server = subprocess.Popen(['Xvfb', '-displayfd', str(write_end), '-screen', '0', '64x64x24',
-                                       '-nolisten', 'tcp'], pass_fds=[write_end], stderr=subprocess.DEVNULL)
+                                       '-nolisten', 'tcp', '-noreset'], pass_fds=[write_end], stderr=subprocess.DEVNULL)
         os.close(write_end)
         with open(read_end) as pipe:
             number = pipe.readline().strip()
