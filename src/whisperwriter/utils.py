@@ -21,6 +21,7 @@ takes effect at call time. There is no GUI in here and no locking.
 import copy
 import os
 import shutil
+import tempfile
 import typing
 
 import yaml
@@ -86,6 +87,15 @@ _ABSENT = object()
 
 class ConfigReadOnlyError(RuntimeError):
     """The configuration file is newer than this program and must not be written."""
+
+
+class ConfigUnreadableError(RuntimeError):
+    """The configuration file is there but cannot be read (someone may be editing it): it is not
+    overwritten for the sake of one word."""
+
+
+class ProfileListError(RuntimeError):
+    """The active profile (its name is the argument) sets this list."""
 
 
 class UpgradeState(typing.NamedTuple):
@@ -606,11 +616,114 @@ class ConfigManager:
                 self._overrides[name].pop(keys)
             else:
                 self._overrides.setdefault(name, {})[keys] = value
+            if value is None:       # what is on disk now is known: only the next change counts
+                before.pop(layer)
+            else:
+                before[layer] = list(value)
             if keys not in adopted:
                 adopted.append(keys)
         if adopted:
             self._resolve_scoped()
         return adopted
+
+    @classmethod
+    def follow_lists(cls):
+        """Take over what someone else changed in the file's OUTSIDE_LISTS lists; nothing is written.
+        Returns the keys of the lists taken."""
+        instance = cls._require()
+        path = app_paths.user_config_path()
+        if _version_on_disk(path) != config_models.SCHEMA_VERSION:
+            return []
+        return instance._adopt_outside_lists(path)
+
+    @classmethod
+    def change_list(cls, keys, change):
+        """Change one OUTSIDE_LISTS list in the file and in force, at once and nothing else (#224):
+        `change(list)` gives the new one. It gets the list as the FILE has it now, in the layer that
+        is in force (the model's own or the global one). Unsaved changes of other settings stay
+        unsaved. Returns (the list before, the list now).
+
+        Raises ProfileListError when the active profile sets the list, ConfigReadOnlyError for a
+        newer file, ConfigUnreadableError for one that cannot be read, ValueError for a list the
+        setting refuses, OSError when the file cannot be written; then nothing has changed."""
+        keys = tuple(keys)
+        if keys not in OUTSIDE_LISTS:
+            raise ValueError(f"{'.'.join(keys)} is not one of OUTSIDE_LISTS")
+        instance = cls._require()
+        if keys in instance._profile_undo:
+            raise ProfileListError(instance.active_profile)
+        path = app_paths.user_config_path()
+        parsed = {}
+        if os.path.isfile(path):
+            try:
+                parsed = _read_yaml(path) or {}
+            except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+                raise ConfigUnreadableError(type(error).__name__) from None
+            if not isinstance(parsed, dict):
+                raise ConfigUnreadableError('not a mapping')
+        version = config_upgrade.stored_version(parsed) if parsed else None
+        if instance.read_only or (version or 0) > config_models.SCHEMA_VERSION:
+            raise ConfigReadOnlyError(_newer_file_message(instance.file_version))
+        current = version == config_models.SCHEMA_VERSION
+        if current:
+            instance._adopt_outside_lists(path)
+        name = instance._winning_override(keys) if config_models.is_model_scoped(keys) else None
+        before = instance._list_layers().get((name, keys), [])
+        after = config_models.list_items(change(list(before)))
+        if after == before:
+            return before, after
+        error = config_models.field_error(keys, after)
+        if error:
+            raise ValueError(f"{'.'.join(keys)}: {error}")
+
+        rollback = instance._snapshot()
+        if name is None:
+            instance._set_file_list(keys, after)
+        else:
+            instance._overrides[name][keys] = after
+        instance._resolve_scoped()
+        try:
+            if current:
+                instance._write_one_list(path, parsed, name, keys, after)
+            else:           # no file yet, or one still to be upgraded: the whole of it is written
+                cls.save_config()
+        except Exception:
+            instance._restore(rollback)
+            raise
+        if current and instance._lists_on_disk is not None:
+            instance._lists_on_disk[1][name, keys] = list(after)
+        return before, after
+
+    @staticmethod
+    def _write_one_list(path, parsed, name, keys, value):
+        """Write `parsed` (the file as read) with one list replaced: a temporary file, one rename."""
+        node = parsed
+        if name is not None:
+            sections = parsed.setdefault(OVERRIDES_KEY, {})
+            # the file may still have the model under a name from before #42
+            own = [key for key in sections if model_ids.canonical(str(key)) == name
+                   and config_models.lookup(sections[key], keys, _ABSENT) is not _ABSENT]
+            node = sections[name if name in own or not own else own[0]]
+        for key in keys[:-1]:
+            if not isinstance(node.get(key), dict):
+                node[key] = {}
+            node = node[key]
+        node[keys[-1]] = value
+        data = {key: item for key, item in parsed.items() if key != config_upgrade.VERSION_KEY}
+        path = os.path.realpath(path)       # a link stays a link
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + '.', suffix='.tmp',
+                                   dir=os.path.dirname(path))
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+                handle.write(f'{config_upgrade.VERSION_KEY}: {config_models.SCHEMA_VERSION}\n')
+                yaml.dump(data, handle, default_flow_style=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            shutil.copymode(path, tmp)
+            os.replace(tmp, path)
+        except BaseException:
+            os.remove(tmp)
+            raise
 
     def _set_file_list(self, keys, value):
         """The global value of a list; a profile's stays in force."""
