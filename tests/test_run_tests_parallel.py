@@ -21,6 +21,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
@@ -444,6 +445,43 @@ class ADeadShardTest(unittest.TestCase):
         self.assertIn('test_b_dies_here', text)
 
     @unittest.skipIf(sys.platform == 'win32', 'no such signals')
+    def test_it_names_every_test_that_had_failed(self):
+        """Their results die with the shard, and the guilty one may be among them."""
+        dies = self.DIES.replace('def test_a_fine(self):', '''def test_a1(self):
+                self.fail('plain')
+
+            def test_a2(self):
+                print('IT PRINTED', file=sys.stderr)
+                raise ValueError
+
+            def test_a3(self):
+                """It has a docstring."""
+                self.fail('x')
+
+            def test_a4(self):
+                with self.subTest(n=4):
+                    self.fail('x')
+
+            def test_a5_fine(self):
+                for n in range(200):
+                    print('line', n, file=sys.stderr)
+
+            def test_a6_fine(self):''')
+        for signal in ('signal.SIGSEGV', 'signal.SIGKILL'):
+            with self.subTest(signal), mock.patch.object(type(self), 'DIES', dies):
+                lines = self.run_it(signal).splitlines()
+                begin = lines.index('Failed before that:') + 1
+                self.assertEqual(lines[begin:lines.index('', begin)], [
+                    'FAIL: test_a1 (test_dies.T.test_a1)', 'ERROR: test_a2 (test_dies.T.test_a2)',
+                    'FAIL: test_a3 (test_dies.T.test_a3)', 'FAIL: test_a4 (test_dies.T.test_a4) (n=4)'])
+        self.assertNotIn('Failed before that:', self.run_it('signal.SIGKILL'), 'control: none failed')
+
+    def test_a_failure_of_a_module_that_was_over_is_named_once(self):
+        self.assertEqual(rtp.failed_before(
+            ['test_x (m.T.test_x) ... FAIL', '', '=' * 70, 'FAIL: test_x (m.T.test_x)', '-' * 70,
+             'ERROR: something else', 'Ran 1 test']), ['FAIL: test_x (m.T.test_x)'])
+
+    @unittest.skipIf(sys.platform == 'win32', 'no such signals')
     def test_the_summary_says_how_freed_memory_was_filled(self):
         for name, environment, values in (
                 ('the default', {}, ('165', 'glibc.malloc.tcache_count=0')),
@@ -461,9 +499,10 @@ class ADeadShardTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             log = os.path.join(d, 'log')
             for name, content, wanted in (
-                    ('a report at the end', lines + report, lines[-5:] + report),
+                    ('a report at the end', lines + report, lines[-rtp.CRASH_BEFORE:] + report),
                     ("a child's report long before", report + lines, lines[-rtp.CRASH_TAIL:]),
-                    ('a child\'s and its own', report + lines + report, lines[-5:] + report),
+                    ('a child\'s and its own', report + lines + report,
+                     lines[-rtp.CRASH_BEFORE:] + report),
                     ('a short log', ['one'], ['one'])):
                 with self.subTest(name):
                     write(log, '\n'.join(content))

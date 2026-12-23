@@ -40,6 +40,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter import install_files as files  # noqa: E402
 from whisperwriter import update_ui  # noqa: E402
 from whisperwriter import updater  # noqa: E402
+from updater_support import end_controller  # noqa: E402
 
 FOLDER = r'C:\Users\A38767\AppData\Local\Programs\WhisperNib'
 LIBRARY = FOLDER + r'\_internal\base_library.zip'
@@ -613,6 +614,7 @@ class TheTray(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         ctl = update_ui.UpdateController(lambda t, m: None, lambda: None, upd=None, installed='0.3.0',
                                          updates_dir=tmp.name, install_dir=install_dir)
+        self.addCleanup(end_controller, ctl)
         self.addCleanup(lambda: ctl.restart_modal and ctl.restart_modal.deleteLater())
         return ctl
 

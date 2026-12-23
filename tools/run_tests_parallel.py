@@ -98,8 +98,9 @@ SHARD_DURATIONS_FILE = os.path.join(REPO, 'tools', 'test-durations.json')
 DEFAULT_JOBS = 12
 DEFAULT_TIMEOUT = 3600
 TEST_LIMIT_S = 300      # one test; the longest module of the suite takes 102 s (#194)
-# Of a dead shard's log: how long a report of faulthandler may be, and what is shown without one.
-CRASH_LINES, CRASH_TAIL = 400, 40
+# Of a dead shard's log: how long a report of faulthandler may be, what is shown without one, and
+# how much before one.
+CRASH_LINES, CRASH_TAIL, CRASH_BEFORE = 400, 40, 30
 PERTURB = '165'         # of MALLOC_PERTURB_: any value but 0; this one is 10100101 in bits
 TUNABLES = 'glibc.malloc.tcache_count=0'    # without it a small freed block is not filled
 
@@ -517,8 +518,9 @@ def summarize(shard_results):
 
 
 def crash_text(log):
-    """What the log of a dead shard says of its end: from faulthandler's report on, or else its last
-    lines. The log itself is often gone with the machine or the container that ran it."""
+    """What the log of a dead shard says of its end: from shortly before faulthandler's report on, or
+    else its last lines; before that, every test that had failed until then, whose results died with
+    the shard. The log itself is often gone with the machine or the container that ran it."""
     try:
         with open(log, encoding='utf-8', errors='replace') as handle:
             lines = handle.read().splitlines()
@@ -529,8 +531,32 @@ def crash_text(log):
                if re.search(r'Fatal Python error: |Windows fatal exception: |Timeout \(\d+:', line)]
     # (one far from the end is a child's, in a test that looks at such a crash)
     if not reports or len(lines) - reports[-1] > CRASH_LINES:
-        return '\n'.join(lines[-CRASH_TAIL:])
-    return '\n'.join(lines[max(0, reports[-1] - 5):])      # the lines before it name the test
+        begin = max(0, len(lines) - CRASH_TAIL)
+    else:
+        begin = max(0, reports[-1] - CRASH_BEFORE)         # the lines before it name the test
+    failed = failed_before(lines[:begin])
+    if failed:
+        failed = ['Failed before that:', *failed, '']
+    return '\n'.join(failed + lines[begin:])
+
+
+def failed_before(lines):
+    """'FAIL: test_x (id)' for each test that failed. unittest writes that line only at the end of a
+    module; until then there is "test_x (id) ... FAIL", in which the verdict stands on a line of its
+    own when the test printed something, and the id on the line before when it has a docstring."""
+    failed, name = {}, '(a test without a name)'
+    for line in lines:
+        verdict = re.match(r'(FAIL|ERROR): \w+ \([\w.]+\)', line)
+        if verdict:
+            failed[line] = None
+            continue
+        test = re.match(r'\s*(\w+ \([\w.]+\).*?)( \.\.\. |$)', line)
+        if test:
+            name = test[1]
+        verdict = re.match(r'(?:.* \.\.\. )?(FAIL|ERROR)$', line)
+        if verdict:
+            failed[f'{verdict[1]}: {name}'] = None
+    return list(failed)
 
 
 def format_summary(summary, wall):
