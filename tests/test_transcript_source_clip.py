@@ -24,6 +24,7 @@ import gc
 import subprocess
 import tempfile
 import threading
+import types
 import unittest
 import weakref
 from unittest import mock
@@ -163,6 +164,42 @@ class AJobKeepsNothing(Case):
 
     def test_nor_do_the_ones_the_user_has_left(self):
         self.assertEqual(self.left(lambda *a: b'', load=3), [0, 0])
+
+    def test_a_running_job_reaches_no_source_and_no_panel(self):
+        """pyside-pitfalls.md rule 3, while the job is in its decode: from the job, over everything
+        it refers to, there is no way to the source or to the callback of the panel."""
+        started, gate, jobs, reached = threading.Event(), threading.Event(), [], []
+
+        def slow(*_a):
+            started.set()
+            gate.wait(20)
+            return b''
+
+        def answered(*_answer):
+            pass
+
+        original = tsource._ClipJob.__init__
+        with mock.patch.object(tsource._ClipJob, '__init__',
+                               lambda job, *args: (original(job, *args), jobs.append(job))[0]):
+            source = self.source(clip_loader=slow)
+            source.load_audio('1', answered)
+        self.addCleanup(source.wait_for_clips)
+        self.addCleanup(gate.set)
+        self.assertTrue(started.wait(20), 'the job is in the decode')
+        todo, seen = [vars(jobs[0])], set()
+        while todo:
+            obj = todo.pop()
+            if id(obj) in seen or isinstance(obj, (type, types.ModuleType)):
+                continue
+            seen.add(id(obj))
+            if obj is source or obj is answered:
+                reached.append(obj)
+            elif isinstance(obj, types.FunctionType):       # its closure, not its module's globals
+                todo += obj.__closure__ or ()
+            else:
+                todo += gc.get_referents(obj)
+        self.assertIn(id(source._relay), seen, 'control: the walk follows what the job holds')
+        self.assertEqual(reached, [])
 
     def test_a_source_forgets_the_requests_that_are_over(self):
         gate = threading.Event()
