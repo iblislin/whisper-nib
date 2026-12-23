@@ -4932,7 +4932,7 @@ Claude Code stops offering the skill in a new session.</source>
     <name>setting_actions:preview_box_width</name>
     <message>
         <source>This is sample text to show how wide the preview box is. While you speak, what has been said so far appears here, one sentence after another. A wide box shows long sentences on one line and covers more of the screen. A narrow box breaks them into several lines and leaves the sides free, but since it shows at most five lines, the oldest words leave it sooner.</source>
-        <translation>這是一段範例文字，用來讓你看到預覽框有多寬。錄音的時候，你已經說過的話會一句接著一句出現在這裡。框越寬，長句子越能排在同一行，但它遮住的螢幕也越多。框越窄，句子會分成好幾行，兩邊的畫面就空出來了；不過框最多只顯示五行，所以越早說的字越快看不到。想要多大的寬度，拉一拉滑桿再按一次預覽就知道了。</translation>
+        <translation>這是一段範例文字，用來讓你看到預覽框有多寬。錄音的時候，你已經說過的話會一句接著一句出現在這裡。框越寬，長句子越能排在同一行，但它遮住的螢幕也越多。框越窄，句子會分成好幾行，兩邊的畫面就空出來了；不過框最多只顯示五行，所以越早說的字越快看不到。</translation>
     </message>
     <message>
         <source>Preview</source>

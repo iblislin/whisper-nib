@@ -422,6 +422,21 @@ class TheToolbar(Case):
                         self.assert_clear((language, size, style, percent, 'opened'))
                         self.editor.end(False)
 
+    def test_it_stays_where_it_went(self):
+        themed(self)
+        self.open((.5, .2), 30)         # five lines: the box reaches the toolbar in the upper half
+        first = self.bar.geometry()
+        self.press()
+        x = self.label.geometry().left()
+        for y in range(200, 500, 4):
+            self.drag(QPoint(x, y))
+            if self.bar.geometry() != first:
+                break
+        second = self.bar.geometry()
+        self.assertGreater(second.top(), first.top())       # pushed down, in the same half
+        self.drag(QPoint(x, 210))                           # the label goes back, the toolbar stays
+        self.assertEqual(self.bar.geometry(), second)
+
     def test_it_changes_sides_at_most_once_in_a_slow_drag_from_top_to_bottom(self):
         themed(self)
         for size in ((1920, 1080), (2560, 1440)):

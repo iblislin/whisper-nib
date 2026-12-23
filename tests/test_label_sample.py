@@ -79,6 +79,11 @@ class TheEdgeUnderThePointer(unittest.TestCase):
                     self.assertLessEqual(abs(self.edges(label, percent)[side] - pointer), step,
                                          (x, side, pointer, percent))
 
+    def test_the_screen_holds_the_box(self):
+        for x, edges in ((60, {'left': 11, 'right': 11 + 938}), (1600, {'left': 1909 - 938, 'right': 1909}),
+                         (835, {'left': 491, 'right': 491 + 938})):
+            self.assertEqual(self.edges(QRect(x, 10, 250, 40), 50), edges)
+
     def test_a_pointer_beyond_the_ends_gives_the_ends(self):
         label = QRect(835, 10, 250, 40)
         for side, outward in (('left', -1), ('right', 1)):
@@ -205,7 +210,7 @@ class TheWindowManager(Case):
             right = widget.asked()
             for showing in range(2):
                 wrong = right.translated(37, 21)
-                for turn in range(ASK_AGAIN):
+                for turn in range(2):
                     QWidget.setGeometry(widget, wrong)          # what a window manager's answer does
                     self.assertEqual(widget.geometry(), wrong)
                     assert_within(self, lambda: widget.geometry() == right, f'turn {turn}')

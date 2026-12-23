@@ -275,13 +275,11 @@ class LabelEditor(QObject):
         margin = px(EDITOR_PADDING_EM, bar.em())
         size = bar.fitted(area.width() - 2 * margin)
         half = area.height() // 2
-        spots, corners = [], []
+        spots = []
         for lower in (self._lower, not self._lower):
             top = area.top() + (area.height() - half if lower else 0)
             spots.append((lower, spot(QRect(area.left(), top, area.width(), half), 0, MIDDLE, size)))
             spots.append((lower, spot(area, margin, Place(.5, lower), size)))
-            corners += [(lower, spot(area, margin, Place(x, lower), size)) for x in (0., 1.)]
-        spots += corners        # (for a small screen)
         lower, corner = next(((lower, at) for lower, at in spots if self._free(QRect(at, size))),
                              min(spots, key=lambda s: self._covered(QRect(s[1], size))))
         self._lower = lower
