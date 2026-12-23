@@ -18,6 +18,10 @@ What a finished job becomes in the store:
     interrupted     the app is exiting (`cancel_all`), or the app died: `resume` continues it
                     after the last finished sentence (`processed_s`)
 
+A recording (#216) that has ended is a job like a file: `add_recording` queues the transcript that
+`live_session.LiveSession` made. When its text has ended (not when it is interrupted: the rest still
+reads the sound) `keeper.keep(id)` turns the sound into a FLAC.
+
 `engineNotice(str)` carries what the status line should say, as a code (the window translates):
 a `job.JobEvents.waiting` reason (`api`, `no_model`, `reloading`, `error`), `'changed'` when a
 later sentence is using another engine than the earlier ones, and `''` to clear.
@@ -62,7 +66,8 @@ class TranscriptQueue(QObject):
     a path or a callable returning one (looked up when a job starts); `low_priority()` says
     whether the job's thread and FFmpeg run at low CPU priority (#79; asked when a job starts,
     default: yes); `transcribe`, `gate` and `runner` default to transcription.transcribe_timed,
-    engine_gate.GATE and job.run_job."""
+    engine_gate.GATE and job.run_job; `keeper` (recording_files.FlacKeeper) keeps the sound of a
+    recording, None: the WAV stays."""
 
     queueChanged = Signal()
     jobProgress = Signal(str, float, float)     # transcript id, processed_s, total_s
@@ -70,7 +75,7 @@ class TranscriptQueue(QObject):
     engineNotice = Signal(str)
 
     def __init__(self, transcript_store, *, ffmpeg, engine, unavailable, engine_info=None,
-                 transcribe=None, gate=None, runner=None, low_priority=None,
+                 transcribe=None, gate=None, runner=None, low_priority=None, keeper=None,
                  monotonic=time.monotonic, parent=None):
         super().__init__(parent)
         self._store = transcript_store
@@ -82,6 +87,7 @@ class TranscriptQueue(QObject):
         self._gate = gate
         self._runner = runner or job_module.run_job
         self._low_priority = low_priority or (lambda: True)
+        self._keeper = keeper
         self._monotonic = monotonic
         self._pending = collections.deque()
         self._current = None
@@ -106,14 +112,32 @@ class TranscriptQueue(QObject):
             self._pump()
         return ids
 
+    def add_recording(self, tid):
+        """Queue a recording whose sound file is closed, after the last sentence it has. Returns
+        False for anything else, and for a recording without sound."""
+        transcript = self._load(tid)
+        if transcript is None or transcript.kind != store.KIND_RECORDING:
+            return False
+        return self._queue_again(transcript, (store.RECORDING, store.INTERRUPTED))
+
     def resume(self, tid):
         """Queue an INTERRUPTED transcript again, after the last sentence it finished.
-        Returns False for anything else."""
+        Returns False for anything else, and for a recording without sound."""
+        transcript = self._load(tid)
+        return transcript is not None and self._queue_again(transcript, (store.INTERRUPTED,))
+
+    def _load(self, tid):
         try:
-            transcript = self._store.load(tid)
+            return self._store.load(tid)
         except (KeyError, OSError, ValueError):
+            return None
+
+    def _queue_again(self, transcript, statuses):
+        tid = transcript.id
+        if transcript.status not in statuses or self._known(tid):
             return False
-        if transcript.status != store.INTERRUPTED or self._known(tid):
+        if (transcript.kind == store.KIND_RECORDING
+                and self._store.source_state(transcript) != 'ok'):
             return False
         self._store.set_status(tid, store.QUEUED)
         self._pending.append(_Entry(tid, resume_after_s=transcript.processed_s))
@@ -280,6 +304,9 @@ class TranscriptQueue(QObject):
         # deleteLater(): the thread may still be inside the emit that brought us here (#134).
         running.events.blockSignals(True)
         self._current = None
+        if (self._keeper is not None and final != store.INTERRUPTED
+                and self._store.load(tid).kind == store.KIND_RECORDING):
+            self._keeper.keep(tid)
         self.engineNotice.emit('')
         self.jobFinished.emit(tid, final)
         self.queueChanged.emit()
