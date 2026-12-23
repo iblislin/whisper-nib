@@ -345,7 +345,7 @@ class DictionaryPage(QWidget):
         layout.setSpacing(theme.px(theme.LABELS_GAP_EM, self._base))
         self.tabs = TabMenu([tr(MY_WORDS), tr(RULES)])
         self.tabs.setObjectName('dictionary_tabs')
-        self.tabs.currentChanged.connect(self._tab_changed)
+        self.tabs.activeChanged.connect(self._tab_changed)
         layout.addWidget(self.tabs)
         self.stack = QStackedWidget()
         self.area = QScrollArea()
@@ -567,7 +567,7 @@ class DictionaryPage(QWidget):
         self.refresh()
 
     def show_tab(self, name):
-        self.tabs.set_current(TABS.index(name))
+        self.tabs.set_active_index(TABS.index(name))
 
     def _tab_changed(self, index):
         self.stack.setCurrentIndex(index)
@@ -654,7 +654,7 @@ class DictionaryPage(QWidget):
     def _idle(self):
         """Nothing was just done: the chosen word, or how to choose one."""
         entry = self.chosen()
-        if self.tabs.current() != 0:
+        if self.tabs.active_index() != 0:
             self._say(tr(RULES_IDLE))
         elif entry is None:
             self._say(tr(CHOOSE))
