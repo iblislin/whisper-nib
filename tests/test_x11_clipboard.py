@@ -41,6 +41,11 @@ class WhichTypes(unittest.TestCase):
                          ['image/png', 'image/svg+xml', 'text/html'])
         self.assertEqual(worth_keeping(['image/tiff', 'image/bmp']), ['image/tiff'])
 
+    def test_what_xsel_lists_is_a_plain_text(self):
+        # it holds the old text after a paste of the AppImage
+        self.assertEqual(worth_keeping(['TIMESTAMP', 'MULTIPLE', 'TARGETS', 'DELETE', 'INCR', 'TEXT',
+                                        'UTF8_STRING', 'STRING']), ['TEXT', 'UTF8_STRING', 'STRING'])
+
     def test_no_questions_and_no_live_links(self):
         self.assertEqual(worth_keeping(['TIMESTAMP', 'MULTIPLE', 'SAVE_TARGETS', 'text/uri-list',
                                         'application/x-openoffice-link;windows_formatname="Link"']),
@@ -94,6 +99,12 @@ class OnAnXServer(unittest.TestCase):
             self.assertEqual(x11_clipboard.read(LONG_S), text)
         self.assertTrue(offer(None), 'the clipboard is let go')
         self.assertIsNone(x11_clipboard.read(LONG_S))
+
+    def test_the_text_alone(self):
+        text = {'UTF8_STRING': ('UTF8_STRING', 8, b'x'), 'x-hint': ('STRING', 8, b'1')}
+        for content, found in ((text, 'x'), (COPY, None), (None, None)):
+            self.assertTrue(offer(content))
+            self.assertEqual(x11_clipboard.read_text(LONG_S), found)
 
     def test_bytes_that_are_no_text_are_lost(self):
         self.xclip('-i', data=b'\xff\xfe\x00')

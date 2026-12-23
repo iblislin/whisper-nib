@@ -532,10 +532,7 @@ class X11Route:
         """The program ends, and with it what it holds on the clipboard: a tool that stays gets it."""
         text = _x11_clipboard.text_to_leave()
         if text is not None:
-            try:
-                pyperclip.copy(text)
-            except pyperclip.PyperclipException as error:       # no such tool
-                ConfigManager.console_print(f'The clipboard ends with the program ({type(error).__name__}).')
+            _copy_with_a_tool(text)
 
     def target(self):
         """The window in front, or None when the desktop does not say."""
@@ -622,9 +619,12 @@ class X11Route:
                 report(PasteNotRead())
             elif loan.told:
                 report(ClipboardNotKept())
-            if back and loan.guard(x11_loan.GUARD_S):
-                ConfigManager.console_print('Clipboard: another program had put the text there again; '
-                                            'the old content is back once more.')
+            if back:
+                _x11_clipboard.hand_over(loan, _copy_with_a_tool)
+                if loan.guard(x11_loan.GUARD_S):
+                    ConfigManager.console_print('Clipboard: another program had put the text there again; '
+                                                'the old content is back once more.')
+                    _x11_clipboard.hand_over(loan, _copy_with_a_tool)
         except x11_loan.Busy as error:
             ConfigManager.console_print(f'Clipboard: {error}; the pasted text stays there.')
         finally:
@@ -674,6 +674,14 @@ class X11Route:
         if self._loan is not None:
             self._loan.sent = pasted
         return pasted, replaced, note
+
+
+def _copy_with_a_tool(text):
+    """Let xclip or xsel hold `text`; without one it ends with this program."""
+    try:
+        pyperclip.copy(text)
+    except Exception as error:
+        ConfigManager.console_print(f'Clipboard: no tool took it over ({type(error).__name__}).')
 
 
 def _what_became_of(loan, verdict, back, ours):

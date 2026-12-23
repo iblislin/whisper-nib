@@ -10,16 +10,24 @@ Electron program that is busy is. How often does it get the dictated text, how o
 Everything runs on an X server of its own (Xvfb), with a throwaway browser profile; the display it is
 started from is never touched. --src: the src/ directory whose InputSimulator pastes, to compare two
 versions. The texts are made up. Needs Xvfb, xclip and xdotool, and the program's Python environment.
+
+  --also COMMAND   (may be repeated) a program to run on that display too: a window manager, a clipboard
+                   manager
+  --ask COMMAND    a shell command to run at the end, to see that a clipboard manager did read
+  --picture        the user has a picture on the clipboard, once, before all the pastes
+  --no-sandbox     for a browser inside a container
 """
 import argparse
 import collections
 import http.server
 import os
 import queue
+import shlex
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 PAGE = '''<!doctype html><title>paste target</title><textarea id=t autofocus></textarea><script>
 const t = document.getElementById('t');
@@ -35,6 +43,10 @@ t.addEventListener('paste', e => {
 });
 fetch('/ready', {method: 'POST', body: ''});
 </script>'''
+
+
+# not a real picture, but nobody here opens it
+PICTURE = b'\x89PNG\r\n\x1a\n' + bytes(range(256)) * 2000
 
 
 def server(hold_ms, heard):
@@ -59,12 +71,12 @@ def server(hold_ms, heard):
     return made.server_port
 
 
-def command(browser, profile, address):
+def command(browser, profile, address, more=()):
     name = os.path.basename(browser)
     if name == 'firefox':
         return [browser, '--no-remote', '--profile', profile, address]
     chromium = [f'--user-data-dir={profile}', '--no-first-run', '--ozone-platform=x11', '--disable-gpu',
-                '--password-store=basic', '--window-size=600,400']
+                '--password-store=basic', '--window-size=600,400', *more]
     if name != 'electron':
         return [browser, *chromium, address]
     app = os.path.join(profile, 'app')
@@ -90,12 +102,26 @@ def start_x_server():
     return process, f':{number}'
 
 
+def copy(data, *arguments):
+    subprocess.run(['xclip', '-selection', 'clipboard', '-i', *arguments], input=data,
+                   stdout=subprocess.DEVNULL, check=True)
+
+
+def paste(*arguments):
+    return subprocess.run(['xclip', '-selection', 'clipboard', '-o', *arguments], capture_output=True,
+                          timeout=10).stdout
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--src', default=os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
     parser.add_argument('--pastes', type=int, default=50)
     parser.add_argument('--hold-ms', type=int, default=1000)
     parser.add_argument('--browser', default='chromium')
+    parser.add_argument('--also', action='append', default=[], metavar='COMMAND')
+    parser.add_argument('--ask', metavar='COMMAND')
+    parser.add_argument('--picture', action='store_true')
+    parser.add_argument('--no-sandbox', action='store_true')
     options = parser.parse_args()
 
     x_server, display = start_x_server()
@@ -113,12 +139,18 @@ def main():
     for name in ('_report_paste', '_paste_not_read'):       # now, and before #257
         setattr(input_simulation.InputSimulator, name, lambda self, error: problems.append(error))
 
-    heard, browser = queue.Queue(), None
+    heard, browser, others = queue.Queue(), None, []
     results = collections.Counter()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         try:
+            for each in options.also:
+                shown = {name: value for name, value in os.environ.items() if name != 'QT_QPA_PLATFORM'}
+                others.append(subprocess.Popen(shlex.split(each), stdout=subprocess.DEVNULL,
+                                               stderr=subprocess.DEVNULL, env=shown))
+                time.sleep(3)               # (none of them says when it is ready)
             browser = subprocess.Popen(
-                command(options.browser, profile, f'http://127.0.0.1:{server(options.hold_ms, heard)}/'),
+                command(options.browser, profile, f'http://127.0.0.1:{server(options.hold_ms, heard)}/',
+                        ['--no-sandbox'] * options.no_sandbox),
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             heard.get(timeout=60)
             window = subprocess.run(['xdotool', 'search', '--sync', '--onlyvisible', '--name', 'paste target'],
@@ -126,10 +158,12 @@ def main():
             subprocess.run(['xdotool', 'windowfocus', '--sync', window], timeout=30, check=True)
             typist = input_simulation.InputSimulator()
             typist.target_window_id = window
+            if options.picture:
+                copy(PICTURE, '-t', 'image/png')
             for number in range(options.pastes):
                 old, new = f'old {number}', f'dictated {number}'
-                subprocess.run(['xclip', '-selection', 'clipboard'], input=old.encode(),
-                               stdout=subprocess.DEVNULL, check=True)
+                if not options.picture:
+                    copy(old.encode())
                 thread = threading.Thread(target=typist.typewrite, args=(new,))
                 thread.start()
                 try:
@@ -140,14 +174,21 @@ def main():
                 for later in threading.enumerate():
                     if later.name == 'clipboard-later':
                         later.join()
-                after = subprocess.run(['xclip', '-selection', 'clipboard', '-o'], capture_output=True,
-                                       text=True, timeout=10).stdout
-                results[{new: 'the dictated text', old: 'THE OLD CLIPBOARD', None: 'nothing'}.get(got, 'else')] += 1
-                results['old content back afterwards'] += after == old
+                results[{new: 'the dictated text', old: 'THE OLD CLIPBOARD', None: 'nothing'}.get(
+                    got, 'SOMETHING ELSE, an earlier dictation?')] += 1
+                results['old content back afterwards'] += (
+                    paste('-t', 'image/png') == PICTURE if options.picture else paste() == old.encode())
+            for other in others:
+                results[f'{" ".join(other.args)} still runs'] = other.poll() is None
+            if options.ask:
+                print('   ', options.ask, '->', subprocess.run(
+                    options.ask, shell=True, capture_output=True, text=True, timeout=30).stdout.strip()[-300:])
         finally:
             if browser is not None:
                 browser.terminate()
                 browser.wait(30)
+            for other in others:
+                other.kill()
             x_server.kill()
             x_server.wait()
     print(f'{options.pastes} pastes, page held up for {options.hold_ms} ms:', dict(results),
