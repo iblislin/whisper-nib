@@ -36,7 +36,8 @@ There is no GUI here and no threading; the module imports only `PySide6.QtCore` 
 Imports (all by module, so a patch on the other module's attribute takes effect):
 
 - `yaml` (PyYAML): `safe_load` for reading, `dump` for writing (§12), `YAMLError`.
-- `copy`, `shutil` (`copy2` for the backup), `os`, `typing` (for the `UpgradeState` named tuple).
+- `copy`, `shutil` (`copy2` for the backup), `os`, `typing` (for the `UpgradeState` named tuple),
+  `datetime`, `re`, `tempfile` and `contextlib` (the backup's name and its whole-or-nothing copy).
 - `app_paths` — called as `app_paths.user_config_path()`, `app_paths.configure(...)`,
   `app_paths.folder_problem(...)`. They MUST be looked up on the module at call time: tests patch
   `app_paths.user_config_path` to point at a temp file and `app_paths.configure` to a recorder.
@@ -346,9 +347,15 @@ current-version file with no profile prints nothing.
    to a setting the active profile covers is lost in the saved file: the base value comes back.
    A setting the profile covers and the user file never held is saved as the model default.
 4. **Backup.** Look at the file on disk: if it does not exist, or declares a version equal to or
-   above the program's, do nothing. Otherwise copy it (bytes and timestamps, `shutil.copy2`) to
-   `<config_path>.v<N>.bak` where N is the version it had, unless that backup already exists (the
-   older copy wins; later saves never touch it). A file on disk that cannot be parsed
+   above the program's (and no value moved from an old default is unsaved), do nothing.
+   Otherwise keep a copy of it (bytes and timestamps, `shutil.copy2`), N being the version it had:
+   if `<config_path>.v<N>.bak`, `.v<N>.<YYYY-MM-DD>.bak` or `.v<N>.<YYYY-MM-DD>-<n>.bak` already
+   holds the same bytes, no copy; else the first free name of `<config_path>.v<N>.bak`,
+   `.v<N>.<today, local>.bak`, `...-2.bak`, `...-3.bak`. An existing backup is never written
+   (#235: a user who goes back takes the newest, so the present file must be among them). The copy
+   is made under a temporary `.tmp` name and renamed; if it fails, the temporary file is removed,
+   the exception goes up and nothing is written. `backup_for(config_path, version)` returns
+   `(path, exists already)`; diagnostics names that path. A file on disk that cannot be parsed
    (YAML error, not UTF-8, unreadable) and a file that is not a mapping or declares no valid
    version count as version 1, so the garbage is backed up before it is replaced. A declared
    version is valid only when it is an `int` that is not a `bool` and at least 1; anything else
@@ -431,8 +438,9 @@ called from the audio callback's thread; there is no locking anywhere in this mo
 - `tests/test_config_schema_version.py`: no effective value changes on the committed templates and
   rc.4/rc.5 shaped files (golden file), the version never becomes a setting, empty file = defaults,
   templates carry the version, first line of a saved file is the version, save/reload round trip,
-  backup `.v<N>.bak` behaviour (created on first save, never overwritten, none for a current or new
-  file, named for the file's version), newer files (loads what it understands, no step runs, save
+  backup `.v<N>.bak` behaviour (created on first save, never overwritten, dated names beside an
+  existing one, no copy of bytes already kept, none half written, none for a current or new file,
+  named for the file's version), newer files (loads what it understands, no step runs, save
   refused with the file untouched, notice names both versions, writable again after a replace and
   a reload), questions (headless defaults and nothing written, notice mentions Settings, answering
   saves and backs up, the next start does not ask, an unanswered question is asked again, reload

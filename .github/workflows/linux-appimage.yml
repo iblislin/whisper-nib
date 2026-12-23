@@ -12,8 +12,8 @@
 #   caches of its own tag and of main, nothing else, so tag runs save none and main has to have
 #   them (#241). GitHub drops a cache that nothing read for 7 days.
 # - tag vX.Y.Z (or vX.Y.Z-rc.N): as workflow_dispatch, then attaches WhisperNib-<version>-x86_64.AppImage and
-#   SHA256SUMS-linux.txt to the release of the tag. Not for win-v tags: that mirror serves only the
-#   old Windows updaters.
+#   SHA256SUMS-linux.txt to the release of the tag. Not for win-v tags, the old name:
+#   no AppImage ever looked at them.
 #
 # Independent of the Windows release (windows-msi.yml), in both directions:
 #   - no job there waits for this workflow, and a failure here leaves the MSIs published;

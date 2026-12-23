@@ -230,7 +230,7 @@ class WorkflowWiring(unittest.TestCase):
             self.assertIn(f"needs.{published}.result == 'success'", condition)
             self.assertIn("!contains(needs.*.result, 'failure')", condition)
             self.assertIn("!contains(needs.*.result, 'cancelled')", condition)
-            # success() is false when a needed job was skipped (win-v-mirror, on a win-v tag).
+            # success() is false when a needed job was skipped.
             self.assertNotIn('success()', condition)
             runs = [s.get('run', '') for s in close['steps']]
             self.assertIn('python3 tools/release_milestone.py close "$TAG"', [r.strip() for r in runs])

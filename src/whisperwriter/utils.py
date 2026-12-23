@@ -18,8 +18,11 @@ tests/rewrite_specs/test_utils_spec.py. Other modules are used through their mod
 (`app_paths.user_config_path()`, `config_models.SCHEMA_VERSION`, ...) so that a patch on them
 takes effect at call time. There is no GUI in here and no locking.
 """
+import contextlib
 import copy
+import datetime
 import os
+import re
 import shutil
 import tempfile
 import typing
@@ -156,6 +159,56 @@ def _version_on_disk(path):
         return config_upgrade.stored_version(_read_yaml(path))
     except Exception:
         return 1
+
+
+def _bytes_of(path):
+    """The content of the file at `path`, or None when it cannot be read."""
+    try:
+        with open(path, 'rb') as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def backup_for(config_path, version):
+    """(path, there): the backup of schema version `version` that keeps the file at `config_path`
+    as it is now, and whether it exists already.
+
+    One that holds the same bytes serves; else the first free name of `<file>.v<N>.bak`,
+    `<file>.v<N>.<date>.bak`, `<file>.v<N>.<date>-2.bak`, ... An existing backup is never
+    overwritten, and a user who goes back takes the newest one (#235)."""
+    stem = f'{config_path}.v{version}'
+    current = _bytes_of(config_path)
+    if current is not None:
+        folder = os.path.dirname(config_path) or '.'
+        pattern = re.compile(re.escape(os.path.basename(stem)) +
+                             r'(\.\d{4}-\d{2}-\d{2}(-\d+)?)?\.bak')
+        with contextlib.suppress(OSError):
+            for name in sorted(os.listdir(folder)):
+                path = os.path.join(folder, name)
+                if pattern.fullmatch(name) and _bytes_of(path) == current:
+                    return path, True
+    path = f'{stem}.bak'
+    if os.path.lexists(path):
+        dated = f'{stem}.{datetime.date.today().isoformat()}'
+        path, number = f'{dated}.bak', 2
+        while os.path.lexists(path):
+            path, number = f'{dated}-{number}.bak', number + 1
+    return path, False
+
+
+def _copy_whole(source, target):
+    """shutil.copy2 (bytes and timestamps) that leaves all of `target` or nothing of it."""
+    handle, partial = tempfile.mkstemp(prefix=os.path.basename(target) + '.', suffix='.tmp',
+                                       dir=os.path.dirname(target) or '.')
+    os.close(handle)
+    try:
+        shutil.copy2(source, partial)
+        os.replace(partial, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(partial)
+        raise
 
 
 def _joined(findings):
@@ -547,12 +600,11 @@ class ConfigManager:
         data = instance.file_data()
 
         # the old file is kept before an upgrade rewrites it, and (#68) before the first save
-        # that writes values moved from an old default (the same name: it is the file as that
-        # version wrote it, and an existing backup is never overwritten)
+        # that writes values moved from an old default
         if on_disk is not None and (on_disk < program_version or instance._migrations_unsaved):
-            backup = f'{config_path}.v{on_disk}.bak'
-            if not os.path.exists(backup):
-                shutil.copy2(config_path, backup)
+            backup, there = backup_for(config_path, on_disk)
+            if not there:
+                _copy_whole(config_path, backup)
 
         with open(config_path, 'w', encoding='utf-8') as handle:
             handle.write(f'{config_upgrade.VERSION_KEY}: {program_version}\n')
