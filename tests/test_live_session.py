@@ -521,8 +521,10 @@ class TheFile(Case):
             self.clock.now += 20
             session._sink.fill()
         self.assertEqual(session.state().elapsed_s, 360000.0)
-        self.assertAlmostEqual(session._sink.seconds, 360000.0 - ls.GAP_S, places=4)
+        self.assertAlmostEqual(session._sink.seconds, 360000.0 - ls.HOLD_UP_S, places=4)
         self.capture.pcm(value_block(0.1, 7))
+        self.clock.now += ls.HOLD_S         # nothing more came: it was a pause, not late sound
+        session._sink.fill()
         self.assertAlmostEqual(session._sink.seconds, 360000.0, places=4)
         self.assertGreater(session.state().bytes, 69 * 10 ** 9)
         self.assertTrue(session.recording())
