@@ -207,6 +207,20 @@ class Opening(Case):
         self.assertFalse(self.is_open())
         self.assertEqual(self.selected(), '好', 'the character, not the whole run of them')
 
+    def test_a_word_is_selected_at_once_and_without_candidates_too(self):
+        # 時間: a word; nothing in this dictionary sounds like it
+        self.edit.setPlainText('我好時間好')
+        asked = []
+        with mock.patch.object(self.panel, 'ask_candidates', asked.append):
+            self.double_click(3)
+            QApplication.processEvents()
+            self.assertEqual(asked, [3])
+            self.assertEqual(self.selected(), '時間', 'before any answer')
+        self.double_click(3)
+        self.settle()
+        self.assertFalse(self.is_open())
+        self.assertEqual(self.selected(), '時間')
+
     def test_an_emoji_before_the_word_does_not_shift_the_selection(self):
         self.edit.setPlainText('\U0001f600' + DRAFT)
         self.double_click(6)        # 提: Qt counts the emoji as two
@@ -427,7 +441,7 @@ class LearnsFromTheUser(Case):
         return engine(liked=(), learned=learned_corrections.LearnedFile(cpn.recordings_dir).get)
 
     def test_a_submitted_correction_leads_the_next_list_and_says_so(self):
-        self.double_click(4)
+        self.drag(3, 5)
         self.assertEqual(self.list_open().rows()[0][0], '問題')
         self.key(Qt.Key_Escape)
         cpn.append_jsonl('corrections.jsonl', {
@@ -436,6 +450,41 @@ class LearnsFromTheUser(Case):
         self.double_click(4)
         assert_within(self, lambda: self.is_open() and self.panel.candidate_popup.rows()[0]
                       == ('文體', cpn.tr('corrected before')), 'the correction leads the list')
+
+
+class DictionaryOnItsWay(Case):
+    """The first double click while the worker still reads the dictionary."""
+    draft = '我好時間好'
+
+    def make_engine(self):
+        self.release = threading.Event()
+        self.addCleanup(self.release.set)
+
+        def load():
+            self.release.wait(10)
+            if self.fails:
+                raise OSError('offline')
+            return hc.Lexicon(hc.parse_cedict(CEDICT_LINES))
+        self.fails = False
+        return hc.CandidateEngine(load, FakeRanker, can_warm=lambda: False)
+
+    def test_the_character_is_selected_and_the_word_once_it_is_read(self):
+        self.double_click(3)
+        QApplication.processEvents()
+        self.assertFalse(self.release.is_set(), 'the click did not wait for the dictionary')
+        self.assertEqual(self.selected(), '間')
+        self.assertTrue(self.panel.candidate_popup.is_open(), 'the line that says it is read')
+        self.release.set()
+        self.settle()
+        self.assertEqual(self.selected(), '時間')
+        self.assertFalse(self.panel.candidate_popup.is_open())
+
+    def test_a_dictionary_that_cannot_be_had_leaves_the_character(self):
+        self.fails = True
+        self.release.set()
+        self.double_click(3)
+        self.settle()
+        self.assertEqual(self.selected(), '間')
 
 
 class SlowAnswers(Case):

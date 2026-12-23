@@ -16,7 +16,7 @@ is a homophone substitution. For each one the list is asked for as a user would:
 
 The engine learns only from the corrections made BEFORE the clip (`--no-learning`: from none), as it
 would have on that day. A hit at rank k means a suggestion that turns the draft into the draft with
-exactly that fix. Reported: top-1 / top-5 / top-9 hit rates, the reachable share (the fix is among
+exactly that fix. Reported: top-1 / 3 / 5 / 9 hit rates, the reachable share (the fix is among
 ALL candidates, before the cut to nine), the time per list, and the estimated user actions (clicks
 and keys) per correction, `actions`:
 
@@ -25,16 +25,24 @@ and keys) per correction, `actions`:
   list     2 when the fix is in the nine rows (double click, then a digit, Enter or a click); else
            the double click and the typing of the word it selected.
 
+With `--node NODE` also what a double click selects in a CORRECT text (the corrections themselves),
+against the word a browser selects there (`selection`): NODE is a Node.js program, whose
+Intl.Segmenter is ICU's, the one Chromium uses.
+
 Only numbers are printed or written; no text of a label leaves the recordings folder.
 
     python tools/candidate_hit_rate.py RECORDINGS --cedict FILE [--lm MODEL.klm] [--no-learning]
-        [--model r6] [--json OUT]
+        [--model r6] [--node node] [--json OUT]
 """
 import argparse
+import bisect
 import difflib
+import itertools
 import json
 import os
+import random
 import statistics
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
@@ -42,7 +50,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from whisperwriter import homophone_candidates as hc  # noqa: E402
 from whisperwriter import learned_corrections  # noqa: E402
 
-TOPS = (1, 5, 9)
+TOPS = (1, 3, 5, 9)
 MODES = ('word', 'select', 'loose')
 # A Zhuyin syllable is one to three symbols and mostly a tone key: an assumption, not measured.
 KEYS_PER_HAN = 3
@@ -160,8 +168,44 @@ def measure(rows, lexicon, ranker, learning=True, wanted=None):
         if ts:
             result[mode]['ms_median'] = round(statistics.median(ts), 2)
             result[mode]['ms_p90'] = round(ts[int(0.9 * (len(ts) - 1))], 2)
+            result[mode]['ms_p95'] = round(ts[int(0.95 * (len(ts) - 1))], 2)
             result[mode]['ms_max'] = round(ts[-1], 2)
     return result
+
+
+SEGMENTER_JS = """
+const words = new Intl.Segmenter('zh-TW', {granularity: 'word'});
+const texts = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+console.log(JSON.stringify(texts.map(t => [...words.segment(t)].map(w => [...w.segment].length))));
+"""
+
+
+def icu_lengths(texts, node):
+    """For each text the lengths, in characters, of the pieces ICU cuts it into."""
+    done = subprocess.run([node, '-e', SEGMENTER_JS], input=json.dumps(texts), text=True,
+                          capture_output=True, check=True)
+    return json.loads(done.stdout)
+
+
+def selection(engine, texts, lengths, clicks=2500):
+    """What a double click selects, against the pieces in `lengths` (icu_lengths), for `clicks` Han
+    characters drawn evenly (a fixed seed). The shares are of the clicks."""
+    places = [(t, i) for t, text in enumerate(texts) for i, c in enumerate(text) if hc.is_han(c)]
+    if len(places) > clicks:
+        places = random.Random(5).sample(places, clicks)
+    ends = [list(itertools.accumulate(row)) for row in lengths]
+    same = one = longer = shorter = 0
+    for t, i in places:
+        start, end = engine.word_at(texts[t], i)
+        at = bisect.bisect_right(ends[t], i)
+        theirs = ends[t][at] - lengths[t][at], ends[t][at]
+        same += (start, end) == theirs
+        one += end - start == 1 < lengths[t][at]
+        shorter += end - start < lengths[t][at]
+        longer += end - start > lengths[t][at]
+    n = len(places)
+    return {'clicks': n} | {name: round(count / n, 3) if n else None for name, count in (
+        ('same', same), ('one_character_of_more', one), ('shorter', shorter), ('longer', longer))}
 
 
 def main(argv=None):
@@ -173,11 +217,22 @@ def main(argv=None):
                         help='do not learn from the earlier corrections')
     parser.add_argument('--model', help='only clips decode.jsonl says this model decoded '
                                         '(the model folder name, e.g. whisper-turbo-zhtw-r6)')
+    parser.add_argument('--node', help='also compare a double click with ICU, through this Node.js')
     parser.add_argument('--json', help='also write the result here')
     a = parser.parse_args(argv)
-    result = measure(learned_corrections.read_rows(a.recordings), hc.load_cedict(a.cedict),
-                     hc.KenLMRanker(a.lm) if a.lm else hc.PriorRanker(), not a.no_learning,
+    rows, lexicon = learned_corrections.read_rows(a.recordings), hc.load_cedict(a.cedict)
+    ranker = hc.KenLMRanker(a.lm) if a.lm else hc.PriorRanker()
+    result = measure(rows, lexicon, ranker, not a.no_learning,
                      clips_of_model(a.recordings, a.model) if a.model else None)
+    if a.node:
+        learned = learned_corrections.Learned()
+        for row in rows:
+            learned.add(row)
+        texts = sorted({(row.get('corrected') or '').strip() for row in rows} - {''})
+        result['selection'] = selection(
+            hc.CandidateEngine(lambda: lexicon, lambda: ranker,
+                               None if a.no_learning else lambda: learned),
+            texts, icu_lengths(texts, a.node))
     text = json.dumps(result, indent=1)
     print(text)
     if a.json:

@@ -1808,7 +1808,9 @@ class CorrectionPanel(QWidget):
 
     # -- #242: pick a candidate instead of typing (dev mode only) -------------------------------
     #
-    # A double click on a wrong word (it selects the word, `CandidateEngine.word_at`) or a selection
+    # A double click on a wrong word (it selects the word as a browser does, at once; the answer may
+    # make it longer, `CandidateEngine.word_at`; the character while the dictionary is not read yet,
+    # the word as soon as it is) or a selection
     # made with the mouse opens the list at once; the menu key asks for the word at the caret or a
     # selection made with the keyboard. A click elsewhere lets go of both. The box keeps the focus:
     # the list only takes the keys below, and everything else, an input method's composition
@@ -1829,6 +1831,7 @@ class CorrectionPanel(QWidget):
         self.candidate_popup = None
         self._candidate_token = 0       # which request may still answer
         self._asked = None              # (text, selection start, end) of that request
+        self._asked_at = None           # and the position of its double click
         self._suggestions = []          # what the open list shows; [] while a new one is made
         self._suggested_by = ''
         self._selecting = False         # the selection is being set by code
@@ -1875,6 +1878,7 @@ class CorrectionPanel(QWidget):
         text = self.edit.toPlainText()
         self._candidate_token += 1
         self._asked = (text, start, end)
+        self._asked_at = position
         self._suggestions = []
         if self.candidates.lexicon is None:
             self._open_candidates([], tr(CANDIDATES_LOADING))
@@ -1905,6 +1909,8 @@ class CorrectionPanel(QWidget):
             self._open_candidates([], tr(CANDIDATES_FAILED))
             return
         if not found:
+            if self._asked_at is not None:      # the dictionary may have come after the click
+                self._select_word(self._asked_at)
             self._close_candidates()
             return
         self._select(found[0].start, found[0].end)
@@ -1949,6 +1955,16 @@ class CorrectionPanel(QWidget):
         finally:
             self._selecting = False
 
+    def _select_word(self, position):
+        """Select the word at the text position `position`; False: there is none. It never waits:
+        while the worker has not read the dictionary yet, the word is the character there."""
+        from whisperwriter.homophone_candidates import dictionary_word
+        text = self.edit.toPlainText()
+        word = dictionary_word(self.candidates.lexicon, text, text_index(text, position))
+        if word is not None:
+            self._select(*word)
+        return word is not None
+
     def _selection_changed(self):
         """The list goes with its selection. A selection changed from the keyboard while it is up
         (Shift+arrows) gets the list of the new one."""
@@ -1969,15 +1985,11 @@ class CorrectionPanel(QWidget):
 
     def _mouse_selected(self):
         """The left button was let go, and Qt has set the selection. After a double click Qt has
-        selected the whole run of Han characters: take the character under it (the engine finds the
-        word), unless the pointer was dragged on."""
+        selected the whole run of Han characters: take the word under it, unless the pointer was
+        dragged on."""
         twice, self._clicked_twice = self._clicked_twice, None
         if twice is not None:
-            from whisperwriter.homophone_candidates import unit_at
-            text = self.edit.toPlainText()
-            unit = unit_at(text, text_index(text, twice))
-            if unit is not None:
-                self._select(*unit)
+            if self._select_word(twice):
                 self.ask_candidates(twice)
         elif self.edit.textCursor().hasSelection():
             self.ask_candidates()

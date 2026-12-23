@@ -671,7 +671,10 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   the word, past the edge of our window if need be; where the screen ends above it with the rows turned
   round; one column, wholly on the screen, and on the same side as long as it is open. The box keeps the focus, takes 1-9, Enter, Up, Down and Esc from its own key events
   while the list is up, and every other key, an input method's composition included, edits the text. It
-  opens for a double click or a mouse selection, never for a single click. All rows replace the one
+  opens for a double click or a mouse selection, never for a single click. **A double click selects the
+  word, as in a browser** (maintainer, 2026-12-23): the dictionary word under the pointer, at once and
+  never less; more when an error has cut a word in two; the character alone only where no word holds
+  it, or while the dictionary is still being read. All rows replace the one
   span that is shown as selected. Guarded by `tests/test_candidate_popup.py`.
 - There is no pause: once started the program always listens for the activation key; to stop it,
   exit from the tray.
