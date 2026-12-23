@@ -211,9 +211,33 @@ tools/build-whispercpp-fork.sh [--out DIR] [--test-programs] [--cache DIR]
       server_path: /home/USER/.local/share/whispernib/whisper.cpp-fork/whisper.cpp/whisper-server
   ```
 
-- `--test-programs` 另外建 `whisper-stream-encode` 與 `whisper-stream-decode`（patch 加的測試程式，放在 `whisper.cpp/test-programs/`，帶自己的函式庫：它們不呼叫 `ggml_backend_load_all()`，所以用另一次把 backend 連結進去的建置，而不是 server 那份 `GGML_BACKEND_DL` 的建置）。發版前手動跑 `--api-test`（不在 CI 跑，因為要下載約 1 GB 的模型）：`test-programs/whisper-stream-decode -m <r6 的 ggml 模型> --adapter <adapter.gguf> --api-test`，應該是 61/61。這兩個程式不會進 MSI 或 AppImage。
+- `--test-programs` 另外建 `whisper-stream-encode` 與 `whisper-stream-decode`（patch 加的測試程式，放在 `whisper.cpp/test-programs/`，帶自己的函式庫：它們不呼叫 `ggml_backend_load_all()`，所以用另一次把 backend 連結進去的建置，而不是 server 那份 `GGML_BACKEND_DL` 的建置）。發版前用真的模型手動跑 `--api-test`（CI 只用很小的合成模型跑，見下面的「用 sanitizer 檢查 fork」；真的模型要下載約 1 GB）：`test-programs/whisper-stream-decode -m <r6 的 ggml 模型> --adapter <adapter.gguf> --api-test`，應該是 61/61。這兩個程式不會進 MSI 或 AppImage。
 - 指到舊的原版 `whisper-server`（沒有 fork）的 `server_path` 仍然照舊可用，只是沒有即時預覽。app 把它當成「沒有預覽」，開關下方的訊息會說這個 `whisper-server` 是沒有即時預覽的版本；要預覽就用這個腳本建 fork，再把 `server_path` 指過去。要在原始碼執行上用預覽，還要設 `model_options.local.backend: whispercpp`。
 - Windows：`build-whispercpp.ps1 -TestPrograms` 另外建一份 backend 連結進去的版本，把兩個測試程式與它們的 DLL 放在輸出資料夾的 `test-programs\`；`ci.py stage` 一律不把它們放進 MSI，而且 stage 會讀 `whisper.cpp-fork.txt`，與 checkout 的 patch 清單不同（例如快取了舊的原版建置）就失敗。MSVC 建置在 #168 之前從未編譯過這些 patch 的 C++。
+
+### 用 sanitizer 檢查 fork（#269）
+
+patch 加的 C++ 有多個執行緒，也自己管理記憶體。`tools/native-sanitizers.sh` 用 sanitizer 重建 fork，再跑 `/stream` 路由的測試（`tools/streaming-d/wcpp_server_test.py`）與兩個 `--api-test`。`.github/workflows/native-sanitizers.yml` 在 patch、`packaging/linux/pins.env` 的版本、這些測試或 workflow 本身有改動的 push 時跑同一個腳本（`asan` 與 `tsan` 兩個 job 同時跑），也可以手動啟動。在自己的電腦上：
+
+```bash
+tools/native-sanitizers.sh asan      # 釋放後使用、越界、記憶體洩漏、未定義行為
+tools/native-sanitizers.sh tsan      # 執行緒之間的資料競爭
+```
+
+- 需要 git、cmake、ninja、有 sanitizer 函式庫的 gcc，以及有 numpy 的 Python（不是 `python3` 時用 `--python` 指定）。只用 CPU。預設用掉所有核心，`--jobs N` 限制編譯時的數量；`--work DIR` 指定原始碼、建置結果與 `logs/` 放哪裡，不指定就用新的暫存資料夾，用完要自己刪。
+- 只下載固定版本的 whisper.cpp 原始碼（commit 與套完 patch 的 tree hash 都會檢查；`--source DIR` 改用已有的 clone）。不下載模型：`tools/streaming-d/tiny_model.py` 用 whisper.cpp 的 repository 裡的詞彙檔做一個約 10 MB 的合成模型。它聽不懂任何話，只用來執行每一條程式路徑。
+- 結束碼 0 表示沒有任何回報，而且每一項檢查都通過；有回報時內容會印出來。`tsan` 若一開始就停在 `unexpected memory mapping`，是核心的位址隨機化位元太多，先執行 `sudo sysctl vm.mmap_rnd_bits=28`（CI 也這樣做）。
+
+改了 patch、測試或腳本之後，用對照組確認 sanitizer 還抓得到錯。它把一個已知的錯放回去，**抓到了才算通過**：
+
+```bash
+tools/native-sanitizers.sh asan --control      # 拿掉 patch 0014：KV cache 的釋放後使用
+tools/native-sanitizers.sh tsan --control      # `/stream` 的 begin 不上鎖：資料競爭
+```
+
+CI 上的對照組要手動啟動，勾選 `control`。
+
+這裡沒有檢查到的：Vulkan 與 CUDA、量化模型（q8_0）、Windows，以及發佈版使用的 OpenMP（它的函式庫沒有 sanitizer 的標記，ThreadSanitizer 會把它的每個同步點誤報成競爭，所以這裡關掉，改用 ggml 自己的執行緒）。`tsan` 不測「記憶體配置失敗」的情況。合成模型也看不出辨識結果對不對，所以發版前仍要用真的模型手動測。
 
 ## Vulkan 建置
 

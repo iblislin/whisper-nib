@@ -93,6 +93,9 @@ python tools/streaming-d/wcpp_server_test.py --server build/bin/whisper-server -
     --adapter <r6 的 adapter> --wrong-adapter <別的底模的 adapter> --clip <12 s 以上的 16 kHz wav>       # /stream 路由
 ```
 
+CI 用 sanitizer 建置與很小的合成模型跑同樣的測試；本機的指令是 `tools/native-sanitizers.sh asan`（或 `tsan`），見
+[`docs/whispercpp-backend.md`](../../docs/whispercpp-backend.md)「用 sanitizer 檢查 fork」。
+
 server 的 `/inference` 與原版逐 token 相同、以及 HTTP 的額外時間，用 `tools/streaming-d/wcpp_server.py` 的 `infer`／`compare` 與
 `stream` 量。
 
