@@ -30,10 +30,11 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, Qt, QUrl, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QLabel  # noqa: E402
+from shiboken6 import isValid  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -641,6 +642,48 @@ class Lists(Case):
         window.refresh_engine()
         resume = self.buttons(window.past_table.cell_widget(0, 5))['繼續']
         self.assertFalse(resume.isEnabled(), 'resuming needs the local engine too')
+
+    def test_a_step_of_the_queue_that_changes_no_row_does_not_build_the_list(self):
+        self.transcript(name='a.mp4')
+        self.transcript(name='b.mp4', status=tstore.INTERRUPTED)
+        window = self.window(None)
+        for shown in (True, False):
+            window.setVisible(shown)
+            with mock.patch.object(window.past_table, 'set_rows') as set_rows:
+                self.queue.queueChanged.emit()
+                self.queue.jobFinished.emit('gone', tstore.DONE)
+            set_rows.assert_not_called()
+        self.transcript(name='c.mp4')               # the control
+        self.queue.queueChanged.emit()
+        self.assertEqual(window.past_table.row_count(), 3)
+
+    def test_a_row_that_changes_leaves_the_widgets_and_the_focus_of_the_others(self):
+        kept = self.transcript(name='kept.mp4', status=tstore.INTERRUPTED)
+        other = self.transcript(name='other.mp4')
+        gone = self.transcript(name='gone.mp4')
+        window = self.window(None)
+
+        def cells(record):
+            row = window._past_ids.index(record.id)
+            return [window.past_table.cell_widget(row, column) for column in (0, 5)]
+        before, others, lost = cells(kept), cells(other), cells(gone)[0]
+        window.activateWindow()
+        before[0].setChecked(True)
+        before[0].setFocus()
+        self.assertTrue(before[0].hasFocus())
+        self.store.set_status(other.id, tstore.INTERRUPTED)
+        self.store.delete([gone.id])
+        self.queue.queueChanged.emit()
+        APP.processEvents()
+        APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertEqual(cells(kept), before)
+        self.assertTrue(before[0].isChecked() and before[0].hasFocus())
+        self.assertIs(cells(other)[0], others[0])
+        self.assertIsNone(others[1])
+        self.buttons(cells(other)[1])['繼續'].click()
+        self.assertEqual(self.queue.resumed, [other.id])
+        self.assertFalse(isValid(lost))
+        self.assertEqual(window._checked, {kept.id})
 
     OLD_LOST = ('WhisperCppError: whisper-server failed again after a restart: Remote end closed '
                 'connection without response')

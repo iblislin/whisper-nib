@@ -312,6 +312,8 @@ class TranscriptsView(QWidget):
         self._audio_what = None     # (format, number of clips, target) of it, for the log line
         self._checked = set()       # ids ticked in the list, for 「刪除選取」
         self._past_ids = []         # the id of each row of the list
+        self._past_said = None      # what each row of the list says, to build it only for a change
+        self._past_cells = {}       # id -> (its check box, what its last cell says, that cell)
         self._offered = {}          # id -> (what it was made of, whether 「繼續」 is offered)
         self._items = {}            # id -> the QueueItem of a queue row
         self._last_progress = {}    # id -> (processed_s, total_s) the queue last reported
@@ -569,7 +571,7 @@ class TranscriptsView(QWidget):
                 self._show_review(None)
 
     def refresh_lists(self):
-        """Rebuild the queue's items and the list from the queue and the store."""
+        """The queue's items and the list, from the queue and the store."""
         current = self.queue.current_id()
         active = ([current] if current is not None else []) + list(self.queue.queued_ids())
         rows = []
@@ -597,19 +599,34 @@ class TranscriptsView(QWidget):
 
         shown = [t for t in self.store.list() if t.id not in set(active)]
         self._checked &= {t.id for t in shown}
-        past_rows = []
-        for transcript in shown:
-            past_rows.append([self._check_box(transcript.id), self._name_text(transcript),
-                              time.strftime('%Y-%m-%d', time.localtime(transcript.created)),
-                              hms(transcript.duration_s), str(len(transcript.cues)),
-                              self._past_actions(transcript)])
-        self._past_ids = [t.id for t in shown]
-        self.past_table.set_rows(past_rows)
+        self._show_past(shown)
         self._sync_open_row()
-        self.past_table.setVisible(bool(past_rows))
+        self.past_table.setVisible(bool(shown))
         self.delete_button.setEnabled(bool(self._checked))
-        self.empty_hint.setVisible(not rows and not past_rows)
+        self.empty_hint.setVisible(not rows and not shown)
         self._update_status_line()
+
+    def _show_past(self, shown):
+        """The rows of the list. Every step of the queue comes here, also while the page is hidden, and
+        hardly any changes a row: the table is built only for a change, and a transcript that stays
+        keeps its widgets (300 rows took 0.2 s at each step)."""
+        can_start = self.can_start()
+        said = []
+        for t in shown:
+            action = (translate(CONTEXT, RESUME), can_start) if self._can_continue(t) else None
+            said.append((t.id, self._name_text(t), time.strftime('%Y-%m-%d', time.localtime(t.created)),
+                         hms(t.duration_s), str(len(t.cues)), action))
+        if said != self._past_said:
+            cells = {}
+            for tid, *_texts, action in said:
+                box, was, cell = self._past_cells.get(tid) or (self._check_box(tid), None, '')
+                cells[tid] = box, action, cell if action == was else self._past_action(tid, action)
+            self._past_said, self._past_cells = said, cells
+            self._past_ids = [tid for tid, *_rest in said]
+            self.past_table.set_rows([[cells[tid][0], *texts, cells[tid][2]]
+                                      for tid, *texts, _action in said])
+        for tid, (box, _action, _cell) in self._past_cells.items():
+            box.setChecked(tid in self._checked)
 
     def _clear_queue(self):
         for item in self._items.values():
@@ -668,14 +685,14 @@ class TranscriptsView(QWidget):
             layout.addWidget(button)
         return host
 
-    def _past_actions(self, transcript):
+    def _past_action(self, tid, action):
         """The last cell: 「繼續」 for a transcript that the queue can continue (interrupted, or failed
-        on the way, #271), nothing otherwise (a click on the row opens it, #122)."""
-        if not self._can_continue(transcript):
+        on the way, #271), nothing otherwise (a click on the row opens it, #122). `action`: (the word,
+        whether it can be pressed), or None."""
+        if action is None:
             return ''
-        tid = transcript.id
-        host = self._buttons([('play', translate(CONTEXT, RESUME),
-                               lambda _=False, t=tid: self._resume(t), self.can_start())])
+        word, enabled = action
+        host = self._buttons([('play', word, lambda _=False: self._resume(tid), enabled)])
         host.setProperty('tid', tid)
         return host
 
