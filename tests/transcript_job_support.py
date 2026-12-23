@@ -262,6 +262,18 @@ class LiveWorld:
                     wait=self.wait, read_span=self.read_span, transcribe=self.transcribe)
 
 
+class FakeKeeper:
+    """recording_files.FlacKeeper for the queue and the session: it notes what it was asked, and
+    what the transcript was like at that moment."""
+
+    def __init__(self, transcript_store):
+        self._store = transcript_store
+        self.kept = []              # (transcript id, its status then)
+
+    def keep(self, tid):
+        self.kept.append((tid, self._store.load(tid).status))
+
+
 from PySide6.QtCore import Qt  # noqa: E402
 
 _DIRECT = Qt.ConnectionType.DirectConnection
