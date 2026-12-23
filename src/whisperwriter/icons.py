@@ -351,10 +351,21 @@ def logo_nib_centre():
     return _logo_split()[2]
 
 
-_logo_images = {}
+_logo_images = {}       # (physical px, light) -> the resting logo
+_logo_layer_cache = []
+
+# The soft engraving of a logo lit from a given side (#273), as make_logo.soft_image draws the large
+# picture: the mean of the engraving over shifts from 0.5 to 1.5 of its depth. Five steps look like 48
+# at these sizes (tests/test_logo_light.py), and a fifth of 255 is a whole number, so the layers add up
+# to full strength in 8 bits. While the nib turns each picture is on the screen for one frame and is
+# drawn in that frame: three steps (a third of 255 is whole too), at most 5 of 255 away from five.
+LOGO_SOFT_START = 0.5
+LOGO_SOFT_LENGTH = 1.0
+LOGO_SOFT_STEPS = 5
+LOGO_SOFT_STEPS_TURNING = 3
 
 
-def _logo_image(physical, nib_angle=0.0):
+def _logo_image(physical, nib_angle=0.0, light=None):
     """The engraved logo as a physical x physical QImage, the nib turned `nib_angle` degrees
     about the vertical (screen up-down) axis through the centre of its bounding box, in
     perspective, while everything else stays. The microphone stands upright in the user's
@@ -365,11 +376,16 @@ def _logo_image(physical, nib_angle=0.0):
     rendered each time from the SVG (the nib painted under a QTransform with a Y-axis
     rotation), never kept. The light stays above the screen: the highlight shift is applied
     after the turn.
+
+    `light` (#273): None is the logo as it is, lit from straight above. A number draws the soft
+    engraving lit from that many degrees from straight above, positive from the left; each resting
+    picture is kept (at most 41 angles, ui/logo_light.py).
     """
     resting = nib_angle % 360.0 == 0.0
-    image = _logo_images.get(physical) if resting else None
+    image = _logo_images.get((physical, light)) if resting else None
     if image is not None:
         return image
+    import math
     from PySide6.QtCore import QByteArray, QRectF, Qt
     from PySide6.QtGui import QColor, QImage, QPainter
     from PySide6.QtSvg import QSvgRenderer
@@ -380,11 +396,11 @@ def _logo_image(physical, nib_angle=0.0):
         out.fill(Qt.transparent)
         return out
 
-    def render(svg, dy=0.0):
+    def render(svg, dy=0.0, dx=0.0):
         out = blank()
         painter = QPainter(out)
         painter.setRenderHint(QPainter.Antialiasing, True)
-        QSvgRenderer(QByteArray(svg)).render(painter, QRectF(0, dy, hi, hi))
+        svg.render(painter, QRectF(dx, dy, hi, hi))
         painter.end()
         return out
 
@@ -398,26 +414,42 @@ def _logo_image(physical, nib_angle=0.0):
         painter.end()
         return out
 
-    background, glyph = _logo_layers(_logo_enlarged(_logo_source()))
+    if not _logo_layer_cache:       # once: a paintEvent gets here, and it must not read a file
+        _logo_layer_cache.append(_logo_layers(_logo_enlarged(_logo_source())))
+    background, glyph = (QSvgRenderer(QByteArray(svg)) for svg in _logo_layer_cache[0])
     if resting:
-        def glyph_mask(dy=0.0):
-            return render(glyph, dy)
+        def glyph_mask(dy=0.0, dx=0.0):
+            return render(glyph, dy, dx)
     else:
         mic_svg, nib_svg, (cx, cy) = _logo_split()
-        nib_renderer = QSvgRenderer(QByteArray(nib_svg))
+        mic, nib_renderer = QSvgRenderer(QByteArray(mic_svg)), QSvgRenderer(QByteArray(nib_svg))
         scale = hi / 256.0
 
-        def glyph_mask(dy=0.0):
-            out = render(mic_svg, dy)       # the nib is painted last, as in the one-piece SVG
+        def glyph_mask(dy=0.0, dx=0.0):
+            out = render(mic, dy, dx)       # the nib is painted last, as in the one-piece SVG
             # A turn about the VERTICAL axis through the nib's centre, in perspective, then the
-            # screen-space shift dy that the engraving needs (see _paint_nib_turn).
+            # screen-space shift that the engraving needs (see _paint_nib_turn).
             painter = QPainter(out)
-            _paint_nib_turn(painter, nib_renderer, cx, cy, scale, nib_angle, (0, dy), hi)
+            _paint_nib_turn(painter, nib_renderer, cx, cy, scale, nib_angle, (dx, dy), hi)
             painter.end()
             return out
 
+    def mean_shifted():
+        """The mean of the shifted masks, away from the light."""
+        out = blank()
+        painter = QPainter(out)
+        painter.setCompositionMode(QPainter.CompositionMode_Plus)
+        right, down = math.sin(math.radians(light)), math.cos(math.radians(light))
+        steps = LOGO_SOFT_STEPS if resting else LOGO_SOFT_STEPS_TURNING
+        share = QColor(0, 0, 0, 255 // steps)       # not setOpacity: it rounds to 1/256
+        for i in range(steps):
+            way = depth * (LOGO_SOFT_START + LOGO_SOFT_LENGTH * (i + 0.5) / steps)
+            painter.drawImage(0, 0, tint(glyph_mask(way * down, way * right), share))
+        painter.end()
+        return out
+
     depth = max(1.0, LOGO_THIN_STROKE * hi / 256.0 / 2.0)    # half the stroke, at least 1 px
-    mask, shifted = glyph_mask(), glyph_mask(depth)
+    mask, shifted = glyph_mask(), glyph_mask(depth) if light is None else mean_shifted()
     wall = tint(mask, LOGO_SHADOW)
     painter = QPainter(wall)
     painter.setCompositionMode(QPainter.CompositionMode_DestinationOut)
@@ -432,17 +464,17 @@ def _logo_image(physical, nib_angle=0.0):
     painter.end()
     image = out.scaled(physical, physical, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
     if resting:
-        _logo_images[physical] = image
+        _logo_images[physical, light] = image
     return image
 
 
-def logo_pixmap(logical_px, dpr=None, nib_angle=0.0):
+def logo_pixmap(logical_px, dpr=None, nib_angle=0.0, light=None):
     """The app logo, C2-high engraved, logical_px logical px square at device ratio dpr.
 
     Rendered from the SVG at round(logical_px * dpr) physical pixels for that ratio, never
     scaled from another one. Meant for 24 physical px and up, where the .ico is engraved too.
     `nib_angle` turns the pen nib that many degrees about the vertical axis through its own
-    centre (the status page easter egg); 0 is the logo at rest.
+    centre (the status page easter egg); 0 is the logo at rest. `light`: see `_logo_image`.
     """
     from PySide6.QtGui import QPixmap
     if dpr is None:
@@ -452,7 +484,7 @@ def logo_pixmap(logical_px, dpr=None, nib_angle=0.0):
     except ImportError:
         _warn_no_qtsvg()
         return QPixmap()
-    pm = QPixmap.fromImage(_logo_image(max(1, round(logical_px * dpr)), nib_angle))
+    pm = QPixmap.fromImage(_logo_image(max(1, round(logical_px * dpr)), nib_angle, light))
     pm.setDevicePixelRatio(dpr)
     return pm
 
