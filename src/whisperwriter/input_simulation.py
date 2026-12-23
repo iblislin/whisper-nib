@@ -88,6 +88,9 @@ WINDOWS_OWN_COPY_WAITS_S = 0.5
 # same rules as ever: CLIPBOARD_RESTORE_DELAY + WINDOWS_READ_TIMEOUT_S, and 0.4 s until the reader is through
 # (win_clipboard.QUIET_S), with some room. Shorter than the 5 s after which Windows calls a window hung.
 WINDOWS_LEAVE_S = 4.0
+# Windows: when it took longer than this to get the clipboard from its owner, the user has had the time to
+# go to another window, and the paste looks which one is in front.
+WINDOWS_LOOK_AGAIN_S = 0.3
 
 # Paste shortcut in xdotool key syntax, and per-window-class exceptions (lower-case class).
 # urxvt pastes the CLIPBOARD selection on Ctrl+Meta+V; Meta_L is spelled out because on the
@@ -117,6 +120,8 @@ NO_PASTE_KEY = 'no-paste-key'       # Wayland: no way to press the paste key wor
 PASTE_NOT_SET_UP = 'paste-not-set-up'
 # X11 and Windows (#263, #256): the keys went out, and nobody read the text
 PASTE_NOT_READ = 'paste-not-read'
+# Windows: another window came to the front while the paste waited for the clipboard
+ANOTHER_WINDOW = 'another-window'
 
 
 class PasteResult(NamedTuple):
@@ -156,8 +161,8 @@ class PasteNotSent(Exception):
     """A key would have gone to the lock screen or into a window of our own (`paste_blocked`:
     SCREEN_LOCKED or OWN_WINDOW), so none was sent (#141, #142); or a Wayland desktop gave us no way
     to send one (NO_PASTE_KEY, #49); or GNOME's paste permission is not set up (PASTE_NOT_SET_UP,
-    #180). The text is on the clipboard; error_log reports this as a paste failure with its own
-    code."""
+    #180); or another window is in front after a long wait (ANOTHER_WINDOW). The text is on the
+    clipboard; error_log reports this as a paste failure with its own code."""
 
     def __init__(self, reason):
         self.paste_blocked = reason
@@ -201,6 +206,10 @@ class ReplaceRequest(NamedTuple):
 
 class _NotOverTheSelection(Exception):
     """Something changed between the selection and V: no V went out. Its text is a fixed reason."""
+
+
+class _AnotherWindow(Exception):
+    """After a long wait with Ctrl down the target is not in front any more: no V went out."""
 
 
 # --- X11 / Windows helpers ------------------------------------------------------------------
@@ -777,6 +786,7 @@ class WindowsRoute(X11Route):
 
     def prepare(self):
         """The wait for the last text is in restore()."""
+        self._waited = False
 
     def leave(self):
         """Windows keeps the clipboard, but for an offer that nobody has read. A paste that is not over gets
@@ -792,6 +802,7 @@ class WindowsRoute(X11Route):
     _loan = None            # the text of the paste under way
     _waiting = None         # that of a paste whose keys are out, while its old content is not back yet
     _broken = None          # that of a paste that broke off, only on offer: somebody kept the clipboard open
+    _waited = False         # this paste had to wait for the clipboard
 
     def recording_started(self):
         # while the user speaks: a picture or a large table takes time to read (#257)
@@ -816,11 +827,42 @@ class WindowsRoute(X11Route):
             if self._waiting is not None:
                 # said for its frequency (#256): a page held up now pastes this text twice, the other never
                 ConfigManager.console_print('Pasting while the paste before may still be read.')
-            self._loan = self._clipboard(_windows_clipboard.lend, text)
+            self._lend(text)
             self._waiting = None
         else:
             self._loan = None
             self._clipboard(_windows_clipboard.put, text)
+
+    def _lend(self, text):
+        began = time.monotonic()
+        self._loan = self._clipboard(_windows_clipboard.lend, text)
+        if time.monotonic() - began > WINDOWS_LOOK_AGAIN_S:
+            self._waited = True
+
+    def _back_to_the_target(self, text, target):
+        """No key is down. When this paste had to wait for the clipboard and the user has gone to another
+        window: bring the target to the front, as at the start of the paste. When that does not work, raise,
+        with the text on the clipboard for good: it must not go to a window it was not dictated into.
+
+        A window of our own is not brought back from the worker: that needs the GUI thread, which may be
+        waiting for this very paste to end (a correction, _TYPING_LOCK)."""
+        if not self._waited or not target or active_window_id() == target:
+            return
+        there = window_exists(target)
+        if there and (threading.current_thread() is threading.main_thread()
+                      or not self._loan.is_our_own(target)):
+            self.activate(target)
+            if active_window_id() == target:
+                return
+        self._leave_there(text)
+        raise PasteNotSent(ANOTHER_WINDOW) if there else TargetWindowGone(target)
+
+    def _leave_there(self, text):
+        loan = self._loan
+        try:
+            self.set_selections(text)
+        except ClipboardBusy:
+            self._loan = loan           # paste_over() lets everybody read the offer
 
     def settle(self):
         time.sleep(WINDOWS_SETTLE_DELAY)
@@ -857,8 +899,10 @@ class WindowsRoute(X11Route):
         self._wait_until_free(WINDOWS_FREE_AT_KEY_S)
         if not self._loan.ours():       # copied just now; that one goes back afterwards
             crowded = self._loan.crowded
-            self._loan = self._clipboard(_windows_clipboard.lend, text)
+            self._lend(text)
             self._loan.crowded = crowded
+            if self._waited and target and active_window_id() != target:
+                raise _AnotherWindow
         if self._hand_to_a_viewer(target):      # it came to the front only now, or the text is lent again
             self._loan.pause_before_key(0)
             self._wait_until_free(WINDOWS_FREE_AT_KEY_S)
@@ -961,6 +1005,7 @@ class WindowsRoute(X11Route):
         """
         replaced = 0
         try:
+            self._back_to_the_target(text, target)
             if erase:
                 def guard():
                     refusal = replace.guard() if replace.guard else None
@@ -981,16 +1026,27 @@ class WindowsRoute(X11Route):
             # The sleeps of a held chord (#184) stay inside the bracket: the hook that reports
             # the user's keys sees ours at every step, and the echo margin starts only when the
             # last key (Ctrl up) has gone.
-            hold = paste_key_hold_s()
-            self._before_the_chord(max(hold, 0), target)
-            with typist.last_paste.synthetic():
-                self._press_ctrl_v(typist.keyboard, hold, lambda: self._right_before_v(text, target))
-                typist.last_paste.arm(text, target)
+            try:
+                self._press_the_chord(typist, text, target)
+            except _AnotherWindow:              # Ctrl is up again
+                self._back_to_the_target(text, target)
+                try:
+                    self._press_the_chord(typist, text, target)
+                except _AnotherWindow:          # and again: the user wants to be there
+                    self._leave_there(text)
+                    raise PasteNotSent(ANOTHER_WINDOW) from None
         except BaseException:
             # A key that would not send leaves the caret anywhere: nothing may stay armed.
             typist.last_paste.disarm('the paste did not go out cleanly')
             raise
         return True, replaced, note
+
+    def _press_the_chord(self, typist, text, target):
+        hold = paste_key_hold_s()
+        self._before_the_chord(max(hold, 0), target)
+        with typist.last_paste.synthetic():
+            self._press_ctrl_v(typist.keyboard, hold, lambda: self._right_before_v(text, target))
+            typist.last_paste.arm(text, target)
 
     def press_over_selection(self, typist, text, target, guard):
         """Ctrl+V over a selected text (#85). `guard()`: None, or why not; asked with Ctrl already down,
@@ -999,7 +1055,10 @@ class WindowsRoute(X11Route):
             refusal = guard()
             if refusal:
                 raise _NotOverTheSelection(refusal)
-            self._right_before_v(text, target)
+            try:
+                self._right_before_v(text, target)
+            except _AnotherWindow:      # the ordinary paste, which comes now, brings the target back
+                raise _NotOverTheSelection('the target window lost the focus') from None
         hold = paste_key_hold_s()
         self._before_the_chord(max(hold, 0), target)
         with typist.last_paste.synthetic():

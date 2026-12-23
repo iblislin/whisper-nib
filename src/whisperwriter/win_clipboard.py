@@ -50,6 +50,8 @@ whether it is still the same content when the paste comes. `Loan.lost` says that
 An owner that does not hand over a format within READ_S costs the old content, not the paste
 (Clipboard._interrupt). What stays impossible: an owner whose thread answers nothing at all. To take the
 clipboard over, Windows itself asks it (EmptyClipboard) and waits, so that paste fails (#197).
+An owner that is only busy (Excel, which makes a large format on its window's thread) lets lend() wait in the same
+place; the user may have gone to another window by then, so the caller looks again (WindowsRoute._back_to_the_target).
 While an owner makes a format the clipboard is open in our hands, and no other program can paste. A take that
 is over therefore lets go at once; one that goes on does not, however long it takes, because WHOEVER GIVES UP
 THE WAIT GIVES UP THE CONTENT: a format that is handed over after the asker has closed the clipboard is
@@ -231,6 +233,10 @@ class Loan:
     def goes_to_viewer(self, window):
         """Is `window` that of a remote viewer?"""
         return Target(self._api, window).is_viewer()
+
+    def is_our_own(self, window):
+        """Is `window` one of this program's?"""
+        return self._api.process_of(window) == os.getpid()
 
     def hand_to_viewer(self):
         """Really put the text there, before the key. False when the clipboard is not ours any more."""
