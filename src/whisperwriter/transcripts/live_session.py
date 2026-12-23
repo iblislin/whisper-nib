@@ -25,6 +25,7 @@ By default the text comes after the end, through `queue.TranscriptQueue`, as tha
 
 A log line carries lengths, times and codes: never the name of the program, a title or text.
 """
+import collections
 import functools
 import os
 import re
@@ -43,8 +44,11 @@ from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 # provisional, all of these: maintainer's choice
 MAX_SESSION_S = 4 * 3600.0      # the longest recording, when the settings say nothing
 LONGEST_SESSION_S = 6 * 3600.0  # ... and the most that they can ask for
-GAP_S = 0.5                     # a source that sent nothing for this long is paused, not late
-MAX_BEHIND_S = 1.0              # the file is never further behind the clock than this
+GAP_S = 0.5                     # nothing came for this long: the source paused, or its sound is late
+HOLD_S = 0.3                    # how long the first sound after a gap waits until we know which
+CAUGHT_UP_S = 0.25              # late sound has caught up when no more than this is missing
+HOLD_UP_S = 3.0                 # after this long without sound the silence goes into the file
+MAX_BEHIND_S = 1.0              # short pauses put the file no further behind the clock than this
 SLEEP_S = 30.0                  # no thread ran for this long: the computer slept, write no silence
 START_TIMEOUT_S = 10.0          # a capture that has not started by then has failed
 QUIET_DBFS = segmenter.ABSOLUTE_FLOOR_DBFS      # at or below this level the row says "no sound"
@@ -123,7 +127,9 @@ class SessionState(NamedTuple):
     elapsed_s: float = 0.0              # by the clock while recording, then the length of the sound
     bytes: int = 0
     level_dbfs: float = NO_LEVEL_DBFS   # of the last block
-    lag_s: float = 0.0                  # speech recorded but not transcribed (live text only)
+    # Speech recorded but not transcribed (live text only). Not exact: it stands still while a request
+    # runs, which can take a minute on a slow engine.
+    lag_s: float = 0.0
     silent_since_s: float = None        # the place in the recording where the silence began
     source_gone: bool = False
     engine_notice: str = ''             # as queue.engineNotice (live text only)
@@ -146,6 +152,14 @@ class _Sink:
     The place of a block in the file is its place in time. While a source sends, its own clock
     counts: blocks are joined as they come. After a pause the file is filled with silence up to the
     time at which the block began, counted from the start of the recording, so errors do not add up.
+
+    A gap between two blocks is a pause of the source, or the capture's thread was held up and hands
+    over everything late. The first block does not tell which. Late sound comes faster than real time,
+    so blocks are held back after a gap: until they have filled it (late: no silence), or for HOLD_S
+    (a pause: the silence that is missing goes before them). A held block is lost only when the program
+    is killed. After HOLD_UP_S without a block the clock thread writes the silence, HOLD_UP_S behind
+    the clock. Sound that is held up for longer is therefore late in the file by what is above
+    HOLD_UP_S, until the next pause, which is made shorter by as much.
     """
 
     def __init__(self, open_writer, relay, clock):
@@ -158,6 +172,12 @@ class _Sink:
         self._origin = 0.0          # the time of the first frame
         self._heard = 0.0           # when the last block came
         self._seen = 0.0            # when any thread was here last
+        self._held = []             # blocks after a gap, in order
+        self._held_frames = 0
+        self._hold_until = 0.0
+        # How far the file was behind the clock at the last blocks. The least of them is the normal
+        # state: one block may have come late.
+        self._behind = collections.deque([0.0], maxlen=10)
         self.level = NO_LEVEL_DBFS
         self.silent_since = None
         self.closed = threading.Event()
@@ -176,8 +196,10 @@ class _Sink:
     def close(self):
         """Nothing is written any more; the file has its true length. May be called again."""
         with self._lock:
-            if self._accepting:
-                self._fill(self._clock(), 0.0)
+            now = self._clock()
+            self._release()
+            if self._accepting and now - self._heard > GAP_S:
+                self._silence(self._missing(now))
             self._run += 1
             self._accepting = False
             if self._writer is not None:
@@ -214,6 +236,9 @@ class _Sink:
                     return
             elif kind in (CaptureEvents.VIOLATION, CaptureEvents.ERROR,
                           CaptureEvents.TARGET_EXITED):
+                if kind == CaptureEvents.VIOLATION:
+                    self._drop()
+                self._release()
                 self._accepting = False         # here and now, not when the GUI thread has time
         self._relay.send('event', run, kind, detail)
 
@@ -246,39 +271,75 @@ class _Sink:
             self._rest = data[whole:]
             if not whole:
                 return
-            data = data[:whole]
-            self._fill(now, whole // frame / self._writer.rate)
+            gap = now - self._heard > GAP_S
             self._heard = now
-            if self._accepting:
-                self._measure(_level_dbfs(np.frombuffer(data, '<i2')))     # before the file grows
-                self._write(self._writer.append, data)
+            self._held.append(data[:whole])
+            self._held_frames += whole // frame
+            if len(self._held) == 1:
+                self._hold_until = now + HOLD_S
+                if not gap and self._missing(now) <= MAX_BEHIND_S:
+                    self._append_held()         # the normal case: nothing to find out
+                    return
+            if self._is_late() or now >= self._hold_until:
+                self._release()
 
     # -- the clock thread ------------------------------------------------------------------
 
     def fill(self):
-        """Silence for a source that sends nothing. It stays GAP_S behind the clock: a block that
-        is on its way has its place there."""
+        """Silence for a source that sends nothing, and the end of a hold that no block ends."""
         with self._lock:
             now = self._clock()
             self._look(now)
-            if self._accepting and now - self._heard > GAP_S:
+            if self._held:
+                if now >= self._hold_until:
+                    self._release()
+            elif self._accepting and now - self._heard > GAP_S:
                 self._measure(NO_LEVEL_DBFS)
-                self._fill(now, GAP_S)
+                if now - self._heard > HOLD_UP_S:
+                    self._silence(self._missing(now) - HOLD_UP_S)
 
     # -- with the lock held ------------------------------------------------------------------
 
     def _look(self, now):
         if now - self._seen > SLEEP_S:          # nothing was recorded, so there is no time to fill
+            self._release()
             self._origin += now - self._seen
             self._heard = now
         self._seen = now
 
-    def _fill(self, now, following_s):
-        """After a pause, write the silence that is missing before the last `following_s` seconds.
-        Pauses that are too short to notice add up to MAX_BEHIND_S at most."""
-        behind = now - following_s - self._origin - self._writer.seconds
-        if behind > MAX_BEHIND_S or (behind > 0 and now - self._heard > GAP_S):
-            self._write(self._writer.append_silence, round(behind * self._writer.rate))
+    def _missing(self, now):
+        """Seconds between the end of the sound that is here and `now`; less than 0: it is ahead."""
+        return (now - self._origin - self._writer.seconds
+                - self._held_frames / self._writer.rate)
+
+    def _is_late(self):
+        """Whether the held blocks have filled the gap, up to the state before it."""
+        missing = self._missing(self._heard)
+        return missing <= min(self._behind) + CAUGHT_UP_S and missing <= MAX_BEHIND_S
+
+    def _release(self):
+        """End the hold: the silence that is missing, if it was a pause, then the held blocks."""
+        if self._held:
+            if not self._is_late():
+                # Counted at the last block, not now: the source can have paused again since.
+                self._silence(self._missing(self._heard))
+            self._append_held()
+
+    def _append_held(self):
+        for data in self._held:
+            if self._accepting:
+                self._measure(_level_dbfs(np.frombuffer(data, '<i2')))     # before the file grows
+                self._write(self._writer.append, data)
+        self._drop()
+        self._behind.append(self._missing(self._heard))
+
+    def _drop(self):
+        self._held.clear()
+        self._held_frames = 0
+
+    def _silence(self, seconds):
+        if seconds > 0 and self._accepting:
+            self._write(self._writer.append_silence, round(seconds * self._writer.rate))
 
     def _write(self, write, what):
         try:
@@ -333,6 +394,19 @@ def _read_span(path, start, end):
         return sound
     finally:
         reader.close()
+
+
+def run_text(path, relay, low_priority, kwargs):
+    """The body of a thread that runs live_job.run_live_job(**kwargs) on the recording `path`, also
+    for the queue, which continues one. Each signal of LiveEvents comes as `relay.send(name, ...)`."""
+    reports = _Reports(relay)
+    try:
+        if low_priority:
+            priority.lower_current_thread()     # from inside the thread: it is per-thread
+        live_job.run_live_job(session_audio.GrowingReader(path), events=reports,
+                              read_span=functools.partial(_read_span, path), **kwargs)
+    except BaseException as e:      # run_live_job reports its own failures; this is a bug net
+        reports.finished.emit(store.FAILED, type(e).__name__)
 
 
 # -- the owner ----------------------------------------------------------------------------------
@@ -534,6 +608,7 @@ class LiveSession(QObject):
         # Now and not at the end only: a line can be played while the recording goes on.
         self._store.set_audio(self.tid, AUDIO_NAME, None)
         if self._live_text:
+            self._store.mark_live_text(self.tid)
             self._start_text()
 
     def _on_ended(self, reason):
@@ -626,19 +701,9 @@ class LiveSession(QObject):
                       unavailable=self._unavailable, cancelled=self._cancel_text.is_set,
                       transcribe=self._transcribe, gate=self._gate, context_window_s=window_s,
                       second_pass=second, log=self._log)
-        threading.Thread(target=self._text_main,
-                         args=(path, _Reports(self._relay), bool(self._low_priority()), kwargs),
+        threading.Thread(target=run_text,
+                         args=(path, self._relay, bool(self._low_priority()), kwargs),
                          name='recording-text', daemon=True).start()
-
-    @staticmethod
-    def _text_main(path, reports, low_priority, kwargs):
-        try:
-            if low_priority:
-                priority.lower_current_thread()     # from inside the thread: it is per-thread
-            live_job.run_live_job(session_audio.GrowingReader(path), events=reports,
-                                  read_span=functools.partial(_read_span, path), **kwargs)
-        except BaseException as e:      # run_live_job reports its own failures; this is a bug net
-            reports.finished.emit(store.FAILED, type(e).__name__)
 
     def _on_sentence(self, cues, processed_s, span):
         if self._text_running and self._transcript() is not None:

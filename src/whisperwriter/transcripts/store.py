@@ -49,7 +49,7 @@ KIND_FILE, KIND_RECORDING = 'file', 'recording'
 # A status no worker can own after a restart: reported as INTERRUPTED when read from disk.
 _LIVE = (QUEUED, RUNNING, RECORDING)
 # The keys of a Transcript that a file transcript's JSON does not have.
-_RECORDING_FIELDS = ('kind', 'audio', 'audio_removed', 'reviewed_s', 'pending')
+_RECORDING_FIELDS = ('kind', 'audio', 'audio_removed', 'live_text', 'reviewed_s', 'pending')
 # The names that sound of a recording can have in its folder (transcripts.session_audio).
 _AUDIO_NAMES = ('audio.wav', 'audio.flac', 'audio.flac.part')
 _ID_PATTERN = re.compile(r'^[0-9a-f-]+$')
@@ -108,6 +108,8 @@ class Transcript:
     # The user deleted the sound: written before the first file goes, and it stays, so sound that a
     # crash or a conversion left in the folder is removed at the next start (finish_audio_removal).
     audio_removed: bool = False
+    # The text was begun while the recording ran: live_job cut it, and must also continue it.
+    live_text: bool = False
     reviewed_s: float = 0.0     # how far the second pass is done
     # [[start_s, end_s, first_cue, end_cue], ...]: sentences not reviewed; end_cue is exclusive
     pending: list = field(default_factory=list)
@@ -140,6 +142,7 @@ class Transcript:
                     raise ValueError('the audio of a recording is not a file name')
                 extra = dict(kind=KIND_RECORDING, audio=audio,
                              audio_removed=bool(data.get('audio_removed', False)),
+                             live_text=bool(data.get('live_text', False)),
                              reviewed_s=float(data['reviewed_s']),
                              pending=[[float(start), float(end), int(first), int(last)]
                                       for start, end, first, last in data['pending']])
@@ -313,6 +316,15 @@ class TranscriptStore(QObject):
         transcript.duration_s = duration_s
         self._save(transcript, immediate=True)
         self.transcriptChanged.emit(tid)
+
+    def mark_live_text(self, tid):
+        """The live job begins to make the text of this recording."""
+        gui_thread.assert_gui_thread('TranscriptStore.mark_live_text')
+        transcript = self.load(tid)
+        if transcript.kind != KIND_RECORDING:
+            raise ValueError('only a recording has live text')
+        transcript.live_text = True
+        self._save(transcript, immediate=True)
 
     def append_cues(self, tid, cues, processed_s, sentence=None):
         """`sentence` (start_s, end_s), for a recording: these cues are a sentence that the

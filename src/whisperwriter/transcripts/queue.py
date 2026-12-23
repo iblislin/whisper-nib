@@ -22,6 +22,11 @@ A recording (#216) that has ended is a job like a file: `add_recording` queues t
 `live_session.LiveSession` made. When its text has ended (not when it is interrupted: the rest still
 reads the sound) `keeper.keep(id)` turns the sound into a FLAC.
 
+A recording whose text began while it ran (`live_text`, #218) is continued by the live job on the
+closed file: the same cuts as before, and with a second pass the sentences that still wait for it get
+it. What nobody will review any more is not left waiting in a transcript that is done: `pending` is
+then emptied, with a line in the log.
+
 `engineNotice(str)` carries what the status line should say, as a code (the window translates):
 a `job.JobEvents.waiting` reason (`api`, `no_model`, `reloading`, `error`), `'changed'` when a
 later sentence is using another engine than the earlier ones, and `''` to clear.
@@ -35,15 +40,27 @@ from PySide6.QtCore import QObject, Signal, Slot
 from whisperwriter.transcripts import job as job_module
 from whisperwriter.transcripts import priority
 from whisperwriter.transcripts import store
+from whisperwriter.transcripts.context_window import ContextWindowError
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 CHANGED = 'changed'
 ETA_WINDOW_S = 60.0         # the remaining time is estimated from the last minute of transcribing
 
 
 class _Entry:
-    def __init__(self, tid, resume_after_s=0.0):
+    def __init__(self, tid, resume_after_s=0.0, recording=False):
         self.tid = tid
         self.resume_after_s = resume_after_s
+        self.recording = recording
+
+
+def _always():
+    return True
+
+
+def _log(line):
+    from whisperwriter.utils import ConfigManager
+    ConfigManager.console_print(line)
 
 
 class _Running:
@@ -53,6 +70,7 @@ class _Running:
         self.entry = entry
         self.events = events
         self.cancel = threading.Event()
+        self.reviewing = False          # a live job with a second pass
         self.stop_kind = None           # store.CANCELLED or store.INTERRUPTED, once asked to stop
         self.phase = ''
         self.processed_s = 0.0
@@ -67,7 +85,12 @@ class TranscriptQueue(QObject):
     whether the job's thread and FFmpeg run at low CPU priority (#79; asked when a job starts,
     default: yes); `transcribe`, `gate` and `runner` default to transcription.transcribe_timed,
     engine_gate.GATE and job.run_job; `keeper` (recording_files.FlacKeeper) keeps the sound of a
-    recording, None: the WAV stays."""
+    recording, None: the WAV stays.
+
+    `second_pass()` says whether the settings want the second pass for live text that is continued
+    here (asked when a job starts; None: no). `context_window()` returns the window of the model in
+    seconds or raises ContextWindowError; `busy()` returns the indexes of the lines that the user is
+    editing, which the second pass leaves alone."""
 
     queueChanged = Signal()
     jobProgress = Signal(str, float, float)     # transcript id, processed_s, total_s
@@ -76,6 +99,7 @@ class TranscriptQueue(QObject):
 
     def __init__(self, transcript_store, *, ffmpeg, engine, unavailable, engine_info=None,
                  transcribe=None, gate=None, runner=None, low_priority=None, keeper=None,
+                 second_pass=None, context_window=None, busy=None,
                  monotonic=time.monotonic, parent=None):
         super().__init__(parent)
         self._store = transcript_store
@@ -88,6 +112,9 @@ class TranscriptQueue(QObject):
         self._runner = runner or job_module.run_job
         self._low_priority = low_priority or (lambda: True)
         self._keeper = keeper
+        self._second_pass = second_pass
+        self._context_window = context_window
+        self._busy = busy or (lambda: ())
         self._monotonic = monotonic
         self._pending = collections.deque()
         self._current = None
@@ -140,7 +167,8 @@ class TranscriptQueue(QObject):
                 transcript.audio_removed or self._store.source_state(transcript) != 'ok'):
             return False
         self._store.set_status(tid, store.QUEUED)
-        self._pending.append(_Entry(tid, resume_after_s=transcript.processed_s))
+        self._pending.append(_Entry(tid, resume_after_s=transcript.processed_s,
+                                    recording=transcript.kind == store.KIND_RECORDING))
         self.queueChanged.emit()
         self._pump()
         return True
@@ -221,6 +249,10 @@ class TranscriptQueue(QObject):
     def _start(self, entry):
         transcript = self._store.load(entry.tid)
         self._store.set_status(entry.tid, store.RUNNING)
+        # The live job cannot read a FLAC.
+        if entry.recording and transcript.live_text and transcript.audio == 'audio.wav':
+            self._start_live(entry, transcript)
+            return
         # No parent, and nobody deletes it: the thread emits on it, so it lives until the thread
         # lets go, whatever happens to this queue (pyside-pitfalls rule 3, #134).
         events = job_module.JobEvents()
@@ -251,6 +283,69 @@ class TranscriptQueue(QObject):
             runner(source_path, **kwargs)
         except BaseException as e:      # run_job reports its own failures; this is a bug net
             events.finished.emit(store.FAILED, f'{type(e).__name__}: {e}')
+
+    # -- a recording whose text began while it ran --------------------------------------------
+
+    def _start_live(self, entry, transcript):
+        """Continue both passes where they stopped, on the closed file."""
+        from whisperwriter.transcripts import live_session
+        from whisperwriter.transcripts.second_pass import SecondPass
+        second = None
+        if (self._second_pass is not None and self._second_pass()
+                and self._context_window is not None):
+            try:
+                second = SecondPass(self._context_window())
+            except ContextWindowError:          # its text could carry a path
+                _log('transcripts: the window of the model is unknown: no second pass')
+        # The recognised text of the lines that wait, and of the line before each as its context.
+        lines = {i for _start, _end, first, last in transcript.pending
+                 for i in range(max(0, first - 1), last)}
+        relay = WorkerRelay()
+        relay.ready.connect(self._on_live)
+        running = self._current = _Running(entry, relay)
+        running.reviewing = second is not None
+        running.phase = job_module.PHASE_TRANSCRIBING
+        # Without `context_window_s` the job does not catch up in whole windows: nobody waits for the
+        # text line by line now, and the lines are those that the recording would have had.
+        kwargs = dict(recording_ended=_always, engine=self._engine, unavailable=self._unavailable,
+                      cancelled=running.cancel.is_set, transcribe=self._transcribe, gate=self._gate,
+                      resume_after_s=entry.resume_after_s, second_pass=second,
+                      pending=[tuple(sentence) for sentence in transcript.pending],
+                      texts={i: transcript.cues[i].recognized for i in lines},
+                      cue_count=len(transcript.cues))
+        threading.Thread(target=live_session.run_text,
+                         args=(transcript.source_path, relay, bool(self._low_priority()), kwargs),
+                         name='transcript-job', daemon=True).start()
+        self.queueChanged.emit()
+
+    @Slot(object)
+    def _on_live(self, message):
+        """A signal of live_job.LiveEvents, by name."""
+        name, args = message
+        running = self._current
+        if running is None:
+            return
+        tid = running.entry.tid
+        if name == 'sentence':
+            cues, processed_s, span = args
+            self._store.append_cues(tid, cues, processed_s,
+                                    sentence=span if running.reviewing else None)
+            self._on_progress(processed_s, self._store.load(tid).duration_s or 0.0)
+        elif name == 'reviewed':
+            self._store.review(tid, *args, busy=self._busy())
+        elif name == 'waiting':
+            self._on_waiting(*args)
+        elif name == 'engineChanged':
+            self._on_engine_changed()
+        elif name == 'finished':
+            self._on_finished(*args)
+
+    def _drop_pending(self, tid):
+        """The transcript is done: no job comes that would review what still waits."""
+        pending = self._store.load(tid).pending
+        if pending:
+            _log(f'transcripts: no second pass for {len(pending)} sentence(s)')
+            self._store.review(tid, {}, pending[-1][1])
 
     # -- the job's events, on the GUI thread -----------------------------------------------
 
@@ -305,6 +400,8 @@ class TranscriptQueue(QObject):
         final = status
         if status == store.CANCELLED and running.stop_kind is not None:
             final = running.stop_kind
+        if final == store.DONE and running.entry.recording:
+            self._drop_pending(tid)
         self._store.set_status(tid, final, error)
         # This job has nothing more to say: a late emit must not reach the next one. Not
         # deleteLater(): the thread may still be inside the emit that brought us here (#134).

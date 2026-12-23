@@ -44,10 +44,11 @@ def recover(store):
     """Repair what the last run left behind; returns the ids that `queue.resume` can continue.
 
     An INTERRUPTED recording gets a true header, the name of the sound that is really there and its
-    true length. It becomes DONE when its text already reaches the end, and FAILED with an error code
-    when it has no readable sound (INTERRUPTED with code `io` when the file system refused: the next
-    start tries again). A finished one only gets the right name, for a conversion that ended just
-    before the program did. Where the user deleted the sound, what is left of it goes, whatever the
+    true length. It becomes DONE when its text already reaches the end and no sentence waits for the
+    second pass (the queue knows whether there is one), and FAILED with an error code when it has no
+    readable sound (INTERRUPTED with code `io` when the file system refused: the next start tries
+    again). A finished one only gets the right name, for a conversion that ended just before the
+    program did. Where the user deleted the sound, what is left of it goes, whatever the
     status, which stays. Reads headers only. Nothing may be recording or converting."""
     gui_thread.assert_gui_thread('recording_files.recover')
     resumable = []
@@ -79,7 +80,7 @@ def _recordings(store):
 
 
 def _recover_interrupted(store, transcript):
-    """Whether there is sound without text."""
+    """Whether there is sound without text, or text that waits for its second pass."""
     tid = transcript.id
     folder = store.folder(tid)
     sounds, error = [], None
@@ -103,7 +104,7 @@ def _recover_interrupted(store, transcript):
     session_audio.clean_parts(folder)           # only now: the sound is proven to be elsewhere
     if (transcript.audio, transcript.duration_s) != (name, duration):
         store.set_audio(tid, name, duration)
-    if transcript.processed_s + _TEXT_END_S < duration:
+    if transcript.processed_s + _TEXT_END_S < duration or transcript.pending:
         return True
     store.set_status(tid, transcript_store.DONE)
     return False
