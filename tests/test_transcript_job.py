@@ -292,6 +292,17 @@ class Resume(JobCase):
         self.assertGreaterEqual(rec.cues()[0].start, after)
         self.assertEqual(rec.of('progress')[1][0], after)       # the bar starts where it stopped
 
+    def test_resume_does_not_repeat_a_sentence_whose_end_rounds_down(self):
+        pcm = support.tone_pcm(bursts=(1.32, 2.0))
+        first, second = segmenter.split_sentences(np.frombuffer(pcm, dtype=np.int16))
+        after = first.end / RATE
+        self.assertEqual(int(after * RATE), first.end - 1)      # else this test shows nothing
+        fake = support.FakeTranscribe()
+        rec = self.run_job(self.ffmpeg_dir.make(pcm, duration_s=len(pcm) / 2 / RATE),
+                           transcribe=fake, resume_after_s=after)
+        self.assertEqual([n for n, _m, _c in fake.calls], [second.end - second.start])
+        self.assertEqual([p for _c, p in rec.of('cues')], [second.end / RATE])
+
     def test_resume_after_everything_transcribes_nothing(self):
         fake = support.FakeTranscribe()
         rec = self.run_job(transcribe=fake, resume_after_s=self.spans[-1].end / RATE)
