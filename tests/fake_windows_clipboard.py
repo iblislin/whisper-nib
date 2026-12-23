@@ -42,7 +42,10 @@ class RecordingClipboard:
         return True
 
     ours = keep
-    lost = False
+    lost = viewer = False
+
+    def goes_to_viewer(self, window):
+        return False
 
     def read_ahead(self):
         pass
