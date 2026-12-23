@@ -35,7 +35,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-from whisperwriter.ui import motion, rec_indicator, round_label, tokens  # noqa: E402
+from whisperwriter.ui import motion, rec_indicator, round_label, tokens, transcript_box  # noqa: E402
 from whisperwriter.ui.label_style import BAR, STYLES, LabelStyle, style_named  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 
@@ -486,9 +486,12 @@ class Ring(Case):
         self.assertTrue(badge.isVisible())
         self.tick(badge, rec_indicator.PROGRESS_FILL_MS / 1000)
         self.assertEqual(badge.progress_shown(), 1.0)
-        self.assertTrue(badge.isVisible(), 'the full ring gets a frame')
         self.assertEqual(len(filled(badge)), 360)
-        self.tick(badge)
+        dwell = transcript_box.CLOSE_DWELL_MS / 1000
+        self.tick(badge, dwell - 0.01)
+        self.assertTrue(badge.isVisible(), 'the full ring stays for the dwell')
+        self.assertEqual((badge.progress_shown(), len(filled(badge))), (1.0, 360))
+        self.tick(badge, 0.02)
         self.assertFalse(badge.isVisible())
         self.assertFalse(badge._level_timer.isActive())
 
@@ -510,6 +513,8 @@ class Ring(Case):
             badge = self.transcribing()
             badge.set_progress(0.3)
             self.succeed(badge)
+            self.tick(badge, 0.2)            # the ring is full and stays
+            self.assertEqual((badge.isVisible(), badge.progress_shown()), (True, 1.0), name)
             show(badge)
             self.assertEqual((badge.isVisible(), badge._closing), (name != 'cancel', False), name)
             self.assertIsNone(badge.progress(), name)
