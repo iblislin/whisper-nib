@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 from whisperwriter import input_simulation  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -91,6 +92,7 @@ class ModifierReleaseTests(unittest.TestCase):
                 mock.patch.object(input_simulation, 'read_clipboard_for_restore',
                                   lambda: order.append('read') or None), \
                 mock.patch.object(input_simulation, '_xdotool', lambda *a: order.append('xdotool')), \
+                mock.patch.object(input_simulation, '_x11_clipboard', NoX11Clipboard()), \
                 mock.patch.object(input_simulation.pyperclip, 'copy', lambda t: None), \
                 mock.patch.object(input_simulation.subprocess, 'run',
                                   lambda *a, **k: order.append('run') or subprocess.CompletedProcess(a, 0)), \

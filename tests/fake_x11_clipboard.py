@@ -1,0 +1,22 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#263: for tests that press the paste key with everything faked. An X11Route that found a display would
+take the clipboard of the screen the tests run on; with this in place of input_simulation._x11_clipboard
+it cannot have it, and sets the clipboard with the (faked) pyperclip. The real one is tested on a
+display of its own, tests/test_x11_loan.py.
+"""
+from whisperwriter.x11_loan import Busy
+
+
+class NoX11Clipboard:
+    def loan(self):
+        return None
+
+    text_to_leave = loan
+
+    def wait_for_the_last(self, seconds):
+        pass
+
+    def lend(self, text, saved, why=''):
+        raise Busy('not in this test')
