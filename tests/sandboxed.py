@@ -18,12 +18,15 @@ this is enough in each of those invocations.
 
 (a module in a sub-directory of tests/ puts the parent of its own directory on the path).
 
-It also makes the process refuse to start the real Windows installer (tests/no_installer.py).
+It also makes the process refuse to start the real Windows installer (tests/no_installer.py),
+and a modal that a test did not expect fail that test (tests/modal_guard.py).
 """
 try:
-    from . import no_installer, user_dirs_sandbox       # imported as tests.sandboxed
+    from . import modal_guard, no_installer, user_dirs_sandbox      # imported as tests.sandboxed
 except ImportError:
-    import no_installer, user_dirs_sandbox  # noqa: E401  a top-level module, tests/ on sys.path
+    # a top-level module, tests/ on sys.path
+    import modal_guard, no_installer, user_dirs_sandbox  # noqa: E401
 
 ROOT = user_dirs_sandbox.install()
 no_installer.install()
+modal_guard.install()

@@ -109,6 +109,11 @@ The underlying facts:
    holds the window during the call. A `QTimer` may stay a child: Qt does not touch it after its
    signal. To find an owner's animations: `animations_of(owner)`, not `findChildren`. Scan:
    `tests/test_live_animation.py`.
+   What `while_alive` returns is a method of a QObject, not a closure, for the cost: PySide 6.12 keeps
+   each connection to another Python callable (a lambda, a closure, a method of an object that is no
+   QObject) in one table and reads all of it for each sender in it that dies (`senderDestroyed` in
+   libpyside's `dynamicslot.cpp`). 20,000 animations: 28.7 s to delete with closures, 0.8 s without. So
+   connect what exists in number, one for each row, to a method of a QObject.
 10. **A `QEventLoop` that you `exec()` has no parent.** Give it a parent and it dies with that parent
     while it runs, for example when the window is deleted under an open question; `exec()` then
     returns into freed memory (#268: `Modal.exec()`, 10 of 10 runs died with freed memory
