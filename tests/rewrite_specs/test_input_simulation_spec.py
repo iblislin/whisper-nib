@@ -168,6 +168,7 @@ class Base(unittest.TestCase):
     """Common fakes: config, console, sleep, Qt clipboard (not owned), Xlib (nothing held)."""
 
     config = {'input_method': 'clipboard', 'writing_key_press_delay': 0.005,
+              'exact_replace': False,       # its default (#85: tests/test_exact_replace.py)
               'paste_key_hold_ms': 0}       # 0: the chord these specs pin (#184: tests/test_paste_hold.py)
 
     def setUp(self):
@@ -229,11 +230,11 @@ class ConstantsSpec(unittest.TestCase):
 
     def test_record_types_are_named_tuples_with_these_fields(self):
         r = PasteResult(True, 3, None)
-        self.assertEqual(r._fields, ('pasted', 'replaced', 'note'))
-        self.assertEqual(tuple(r), (True, 3, None))
+        self.assertEqual(r._fields, ('pasted', 'replaced', 'note', 'exact'))        # exact, old: #85
+        self.assertEqual(tuple(r), (True, 3, None, None))
         q = ReplaceRequest(4, None)
-        self.assertEqual(q._fields, ('chars', 'guard'))
-        self.assertEqual((q.chars, q.guard), (4, None))
+        self.assertEqual(q._fields, ('chars', 'guard', 'old'))
+        self.assertEqual((q.chars, q.guard, q.old), (4, None, None))
 
 
 # --------------------------------------------------------------------------------------------

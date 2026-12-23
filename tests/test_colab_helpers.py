@@ -217,9 +217,11 @@ class CommandsMatchTheRecipe(unittest.TestCase):
         self.assertGreater(len(fixed), 20)
         self.assertEqual({k: ours[k] for k in fixed}, fixed)
 
-    def test_the_recipe_is_the_newest_pipelines_without_its_noise(self):
-        rounds = [int(m.group(1)) for m in (re.match(r'pipeline_r(\d+)\.sh$', n) for n in os.listdir(TOOLS)) if m]
-        pipeline = read(os.path.join(TOOLS, f'pipeline_r{max(rounds)}.sh'))
+    def test_the_recipe_is_the_released_rounds_pipelines_without_its_noise(self):
+        """The round the app recommends, which the notebook starts from: a pipeline of a round that is still
+        being trained or judged (r8, #145) is not the users' recipe. r7.1 -> pipeline_r7.sh."""
+        released = ch.load_skill(TOOLS, 'newest_round').newest(REPO)['round']
+        pipeline = read(os.path.join(TOOLS, f"pipeline_{released.split('.')[0]}.sh"))
         block = pipeline.split('train_lora_r32.py" \\\n', 1)[1].split('>> "$LOG_DIR', 1)[0].replace('\\\n', ' ')
         theirs = self.pairs(['x', 'x'] + shlex.split(block))
         ours = self.pairs(list(('x', 'x') + ch.RECIPE_FLAGS))

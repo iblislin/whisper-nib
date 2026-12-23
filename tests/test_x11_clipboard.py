@@ -20,6 +20,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
+import x11_user  # noqa: E402
 from whisperwriter import x11_clipboard, x11_loan  # noqa: E402
 from whisperwriter.clipboard_types import LOST, worth_keeping  # noqa: E402
 
@@ -73,9 +74,10 @@ class OnAnXServer(unittest.TestCase):
 
     def xclip(self, *arguments, data=None):
         """xclip as the program that pastes (or, with `data`, copies one type)."""
-        out = {'stdout': subprocess.PIPE} if data is None else {'stdout': subprocess.DEVNULL}
-        return subprocess.run(['xclip', '-selection', 'clipboard', *arguments], input=data,
-                              stderr=subprocess.DEVNULL, timeout=LONG_S, **out)
+        if data is not None:
+            return x11_user.copy(self, data, *arguments[1:])
+        return subprocess.run(['xclip', '-selection', 'clipboard', *arguments], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=LONG_S)
 
     def test_every_type_comes_back_a_large_one_too(self):
         self.assertTrue(offer(COPY))
