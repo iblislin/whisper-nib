@@ -2859,6 +2859,10 @@ This cannot be undone.</source>
         <translation>在表格裡選一個詞，就能設為不收錄。</translation>
     </message>
     <message>
+        <source>Choose a word in the table to include it again.</source>
+        <translation>在表格裡選一個詞，就能重新收錄。</translation>
+    </message>
+    <message>
         <source>“{word}” is no longer in the dictionary.</source>
         <translation>詞庫不再收錄「{word}」。</translation>
     </message>

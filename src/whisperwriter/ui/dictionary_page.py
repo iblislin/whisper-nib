@@ -148,6 +148,8 @@ INCLUDE_TIP = QT_TRANSLATE_NOOP('dictionary_page', 'Put it back into the diction
 UNDO = QT_TRANSLATE_NOOP('dictionary_page', 'Undo')
 
 CHOOSE = QT_TRANSLATE_NOOP('dictionary_page', 'Choose a word in the table to exclude it.')
+CHOOSE_EXCLUDED = QT_TRANSLATE_NOOP('dictionary_page',
+                                    'Choose a word in the table to include it again.')
 CHOSEN = QT_TRANSLATE_NOOP('dictionary_page', '“{word}” is chosen')
 ADDED = QT_TRANSLATE_NOOP(
     'dictionary_page', '“{word}” was added. Its switch tells the model about it.')
@@ -676,7 +678,7 @@ class DictionaryPage(QWidget):
         if self.tabs.current() != 0:
             self._say(tr(RULES_IDLE))
         elif entry is None:
-            self._say(tr(CHOOSE))
+            self._say(tr(CHOOSE_EXCLUDED if self.view.value() == 'excluded' else CHOOSE))
         else:
             self._say(tr(CHOSEN).format(word=entry.text), 'excluded' if entry.blocked else 'word')
 
@@ -1093,7 +1095,7 @@ class DictionaryPage(QWidget):
     def _change_chosen(self, what):
         entry = self.chosen()
         if entry is None:
-            self._say(tr(CHOOSE))
+            self._idle()
             return
         taken = None
         if what != 'restore' and word_lists.told(entry.text):

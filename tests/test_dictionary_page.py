@@ -521,6 +521,11 @@ class ChangesOfTheDictionary(Case):
         page.search.setText('zzz')
         self.assertIsNone(page.chosen())
         self.assertIn('選一個詞', self.said(page))
+        page.search.setText('')
+        page.view.buttons[2].click()
+        self.assertEqual(self.said(page), '在表格裡選一個詞，就能重新收錄。')
+        page.view.buttons[0].click()
+        self.assertEqual(self.said(page), '已選「Claude」')    # it was only out of view
 
     def test_excluding_a_told_word_takes_both_and_undo_gives_both_back(self):
         self.HOTWORDS = ('Kafka', 'Claude', 'Vim')
@@ -583,6 +588,43 @@ class ChangesOfTheDictionary(Case):
         self.assertIn(('Kafka', 'added'), self.states())
         self.click(page, page.undo_button)
         self.assertEqual(self.told(), ['Kafka'])
+
+    def restart(self):
+        """What the program reads at its next start: the configuration and the dictionary's file."""
+        ConfigManager._instance = None
+        self.load(self.path('config.yaml'))
+        self.dictionary = pd.PersonalDictionary(
+            self.path('personal-dictionary.json'), lambda: self.tmp,
+            vocabulary=lambda: ConfigManager.get_config_value(*HOTWORDS))
+        page = dp.DictionaryPage(self.dictionary, lambda: self.context)
+        self.addCleanup(self.drop, page)
+        page.resize(900, 700)
+        page.show()
+        self.answered(page)
+        return page
+
+    def test_a_removed_line_of_a_told_word_counts_as_included(self):
+        self.dictionary.hands.change('Kafka', 'removed')
+        page = self.page()
+        self.assertWords(page, 'Kafka')
+        self.assertSwitches(page, 'Kafka')
+        page.view.buttons[2].click()
+        self.assertWords(page)
+
+    def test_a_told_word_excluded_is_still_out_after_a_restart(self):
+        self.HOTWORDS = ('Kafka', 'Vim')            # Kafka with a `removed` line of rc.1 as well
+        self.dictionary.hands.change('Kafka', 'removed')
+        page = self.page()
+        for word in self.HOTWORDS:
+            self.choose(page, word)
+            self.click(page, page.exclude_button)
+        page = self.restart()
+        self.assertEqual(self.told(), [])
+        self.assertEqual(sorted(self.states()), [('Kafka', 'blocked'), ('Vim', 'blocked')])
+        self.assertWords(page)
+        page.view.buttons[2].click()
+        self.assertWords(page, 'Kafka', 'Vim')
+        self.assertSwitches(page)
 
     def block_and_unblock(self, page, word):
         self.choose(page, word)
