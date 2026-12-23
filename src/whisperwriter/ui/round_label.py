@@ -37,6 +37,7 @@ from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QBrush, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
 
 from whisperwriter import icons
+from whisperwriter.ui.label_style import evened_bands
 from whisperwriter.ui.voice_ripples import (
     MIN_GAP_S, Ripple, RippleTrigger, irregularity_of, reach,
 )
@@ -189,11 +190,11 @@ class RoundFace:
               turn=None, engraved=False):
         """The label around `centre`. `fill`: the disc's colour (with its opacity), `mark`: the
         logo's. Recording: `shown`, the bars' heights, oldest first, and `bands`, the heights of the
-        spectrum, low sounds first, which a style with a spectrum shows instead. Otherwise `ring` is the colour of
-        the ring around the logo, or None for the track of the progress, with `progress` 0..1 of
-        it filled. `turn` (0..1, how far round) draws the turning arc instead of the progress.
-        The logo stands out of the disc while recording, is carved into it with `engraved`
-        (transcribing), and is flat in `mark` otherwise (an error, a notice)."""
+        spectrum's bands from low to high, which a style with a spectrum shows instead. Otherwise
+        `ring` is the colour of the ring around the logo, or None for the track of the progress,
+        with `progress` 0..1 of it filled. `turn` (0..1, how far round) draws the turning arc instead
+        of the progress. The logo stands out of the disc while recording, is carved into it with
+        `engraved` (transcribing), and is flat in `mark` otherwise (an error, a notice)."""
         dpr = painter.device().devicePixelRatioF()
         painter.setRenderHint(QPainter.Antialiasing)
         recording = bool(shown)
@@ -263,12 +264,13 @@ class RoundFace:
                                      centre.y() + dy * (base + height)))
 
     def _paint_spectrum(self, painter, centre, radius, bands):
-        """One bar per band on each side, low sounds at the top, high ones at the bottom."""
+        """One bar per band on each side, low sounds at the top, high ones at the bottom, each
+        lifted by the same fixed curve (label_style.evened_bands)."""
         base, tall = WAVE_BASE * radius, WAVE_HEIGHT * radius
         pen = QPen(qcolor(WHITE), max(2.0, SPECTRUM_PEN * 2 * radius))
         pen.setCapStyle(Qt.FlatCap)
         painter.setPen(pen)
-        for i, height in enumerate(bands):
+        for i, height in enumerate(evened_bands(bands)):
             angle = math.pi * (i + 0.5) / len(bands)
             far = base + tall * max(SPECTRUM_LEAST, height)
             for side in (1, -1):

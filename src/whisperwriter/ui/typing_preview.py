@@ -43,7 +43,7 @@ class TypingPreview(QLabel):
         self._ends = []             # grapheme_ends(self._text)
         self._count = 0             # how many of its characters are shown
         self._pausing = False       # the sample is complete and kept for the pause
-        self._active = False        # shown: the timer may run (showEvent / hideEvent)
+        self._active = False        # shown in the active window: the timer may run
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.advance)
@@ -54,6 +54,26 @@ class TypingPreview(QLabel):
         super().changeEvent(event)
         if event.type() in (QEvent.FontChange, QEvent.StyleChange):
             self._reserve()
+
+    def event(self, event):
+        done = super().event(event)
+        # (a child hears its window come and go by these two; ActivationChange stays at the window)
+        if (event.type() in (QEvent.WindowActivate, QEvent.WindowDeactivate)
+                and hasattr(self, '_timer')):
+            self._follow_activation()
+        return done
+
+    def _follow_activation(self):
+        """With another window in front the line stands as it is; it types on when this one is
+        active again."""
+        active = self.isVisible() and self.isActiveWindow()
+        if active == self._active:
+            return
+        self._active = active
+        if active:
+            self._schedule_next()
+        else:
+            self._timer.stop()
 
     def _reserve(self):
         size = self._reserved_size()
@@ -108,7 +128,7 @@ class TypingPreview(QLabel):
             self._schedule(self._typing_ms)
 
     def _schedule(self, ms):
-        """Arm the timer for the next step; while hidden nothing runs."""
+        """Arm the timer for the next step; while hidden or behind another window nothing runs."""
         if self._active:
             self._timer.start(ms)
         else:
@@ -120,7 +140,7 @@ class TypingPreview(QLabel):
 
     def showEvent(self, event):
         super().showEvent(event)
-        self._active = True
+        self._active = self.isActiveWindow()
         self._restart()
 
     def hideEvent(self, event):

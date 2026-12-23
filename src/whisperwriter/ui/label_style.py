@@ -13,6 +13,32 @@ from dataclasses import dataclass
 
 SPECTRUM_BANDS = 26             # the bars of the spectrum (voice_spectrum.py measures them)
 
+# The mean height of each band while a voice speaks, low sounds first: 60 public zh-TW clips of many
+# speakers, the frames with a voice. A constant: nothing is learned from the user's own voice.
+USUAL_BANDS = (0.527, 0.568, 0.526, 0.513, 0.476, 0.406, 0.357, 0.327, 0.297, 0.273, 0.273, 0.268,
+               0.244, 0.218, 0.226, 0.242, 0.237, 0.236, 0.227, 0.203, 0.172, 0.158, 0.158, 0.153,
+               0.137, 0.103)
+_USUAL_TOP = max(USUAL_BANDS)
+
+
+# How the labels lay the bands out. Speech is strongest in the low ones, which in their measured
+# order makes the bar heavy on the left and fills mostly the upper part of the round label.
+
+
+def mirrored_bands(heights):
+    """The bar's heights, left to right: each two neighbouring bands as one (their mean), the lowest
+    in the middle and both sides the same; as many as `heights`, which is even."""
+    side = [(low + high) / 2 for low, high in zip(heights[0::2], heights[1::2])]
+    return side[::-1] + side
+
+
+def evened_bands(heights):
+    """The round label's heights, in the order of `heights`: each band lifted by what its usual one
+    lacks against the strongest usual one, so that ordinary speech fills the ring evenly. The lift
+    grows with the height up to the usual one, so a silent band stays silent."""
+    return [min(1.0, max(0.0, height + (_USUAL_TOP - usual) * min(1.0, max(0.0, height / usual))))
+            for height, usual in zip(heights, USUAL_BANDS)]
+
 
 @dataclass(frozen=True)
 class LabelStyle:

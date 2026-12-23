@@ -116,7 +116,8 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion
 from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
 from whisperwriter.ui.label_scale import label_scale
-from whisperwriter.ui.label_style import BAR, SPECTRUM_BANDS as BANDS, configured_style
+from whisperwriter.ui.label_style import (BAR, SPECTRUM_BANDS as BANDS, configured_style,
+                                        mirrored_bands)
 from whisperwriter.ui.round_label import (
     DIAMETER_EM, RoundFace, centre_of, lay_out, text_room,
 )
@@ -665,7 +666,8 @@ class RecIndicator(QWidget):
         self._face.bands_moved()
 
     def bands(self):
-        """The heights (0..1) of the spectrum's bars, low sounds first."""
+        """The heights (0..1) of the spectrum's bands, from low to high: the data. Where each one stands
+        on the screen is the painters' choice (label_style.mirrored_bands, evened_bands)."""
         return list(self._bands)
 
     # -- streaming partial text (#66 option B, M0) -----------------------------------------
@@ -1412,15 +1414,16 @@ class RecIndicator(QWidget):
         self._paint_progress(painter)
 
     def _paint_bands(self, painter, rect, color):
-        """The spectrum in the bar's waveform area (#255): one bar per band, low sounds left, growing
-        up and down from the middle line, on whole device pixels."""
+        """The spectrum in the bar's waveform area (#255): as many bars as bands, the low sounds in
+        the middle and both sides the same (label_style.mirrored_bands), growing up and down from
+        the middle line, on whole device pixels."""
         dpr = self.devicePixelRatioF()
         pitch = max(2, int(rect.width() * dpr / len(self._bands)))
         thick = max(1, round(pitch * SPECTRUM_BAR_SHARE)) / dpr
         left = round((rect.left() + (rect.width() - pitch * len(self._bands) / dpr) / 2) * dpr) / dpr
         painter.setPen(Qt.NoPen)
         painter.setBrush(color)
-        for i, level in enumerate(self._bands):
+        for i, level in enumerate(mirrored_bands(self._bands)):
             height = max(thick, level * rect.height())
             painter.drawRoundedRect(QRectF(left + i * pitch / dpr, rect.center().y() - height / 2,
                                            thick, height), thick / 2, thick / 2)
