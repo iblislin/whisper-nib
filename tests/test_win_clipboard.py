@@ -346,6 +346,22 @@ class NobodyHasToAskUsAfterwards(Case):
         self.assertTrue(loan.give_back())
         self.assertEqual(self.windows.text(), OLD)
 
+    def test_a_mere_read_that_counts_as_a_change_does_not_keep_the_old_content_away(self):
+        # Microsoft says so of an offered text, and nothing of what Windows makes itself (ANSI text)
+        real = self.windows.paste
+
+        def paste(window):
+            text = real(window)
+            self.windows.number += 1
+            return text
+        self.windows.on_change = lambda: paste(MANAGER)     # it reads the text while it is really there
+        with mock.patch.object(win_clipboard, 'MANAGER_S', SHORT_S):
+            loan = self.clipboard.lend(NEW)
+            loan.key_is_next(WORD)
+            paste(WORD)
+            self.assertTrue(loan.give_back())
+        self.assertEqual(self.windows.closed_with, [None, NEW, OLD])
+
     def test_another_text_that_nobody_owns_is_not_ours(self):
         loan = self.clipboard.lend(NEW)
         loan.keep()

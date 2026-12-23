@@ -776,8 +776,10 @@ class WindowsRoute(X11Route):
 
     def leave(self):
         """Windows keeps the clipboard, but for an offer that nobody has read: the text of a paste that broke
-        off is put there now."""
-        self._keep(self._broken)
+        off, or that is still waiting for its reader, is put there now. Also because no window of ours may own
+        the clipboard while Python shuts down: its thread gets the GIL no more, and whoever copies then would
+        wait for it (#278)."""
+        self._keep(self._loan or self._waiting or self._broken)     # (the newest: only that one can be there)
 
     _lending = False        # the next set_selections() is a paste's: it lends
     _loan = None            # the text of the paste under way

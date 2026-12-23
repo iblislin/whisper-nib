@@ -10,8 +10,11 @@ Under Wine the deadlock and its end were seen, without Qt and without a hook: `w
 
 ## What it needs
 
-- Windows 10 or 11 with a desktop session: somebody is logged in and the screen is not locked. Started
-  over ssh it has no desktop, and the hook and the key presses mean nothing.
+- Windows 10 or 11, started INSIDE a logged-on session whose state is Active and not locked (`query session`).
+  The key presses, the hook and the target window in front need the input desktop. Started over plain ssh it
+  has none; in a disconnected session we expect the same, and that is not tried. The row "the GIL is kept"
+  tells: if no key waited and "hook calls" is 0, only the column "it stands" counts, which needs no key.
+  With "not tried" pastes the paste test says nothing.
 - The Python and PySide of the program: Python 3.14, PySide6 6.12.1. Another PySide may treat the GIL
   differently, so the first line of the output says which it was.
 - The Python packages the program's source imports for the clipboard and the widgets: `PySide6`, `fomantic-qt`.
@@ -64,8 +67,11 @@ are slow in that time. A row that stands for 90 s ends the probe and prints the 
 The lines before the table, after the repair:
 
 - `after put()`: no owner; the text is there: True; ANSI text too: True. Before the repair: an owner.
-- `the sequence number changed by reading: 0`, `within 1 s: 0`. Another number is no failure: the module then
-  looks at the text itself. But it has to say `the module still knows it as its own: True` in the usual case.
+- `the sequence number changed by reading: 0`, `within 1 s: 0`. The reading includes the ANSI text that Windows
+  makes itself. Microsoft says that the number changes when an OFFERED format is rendered (an offer is therefore
+  known by its owner), and nothing about formats that Windows makes. Another number than 0 is no failure: the
+  module then compares the text itself. But we want to know it.
+- `the module still knows it as its own: True`, if the two numbers are 0.
 
 The paste test (#256), before and after alike: `new 20` and `old content back 20` for both targets, `OLD 0`,
 `NOTHING 0`. One OLD is a failure. With pastes "not tried", bring the target window to the front and run again.

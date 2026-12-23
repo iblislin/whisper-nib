@@ -194,7 +194,7 @@ class TheKeysDoWhatQtsOwnDo(unittest.TestCase):
 class NoRawCall(unittest.TestCase):
     # file -> why it may
     CLIPBOARD = {
-        'input_simulation.py': 'X11 only: what our own window has on the clipboard',
+        'input_simulation.py': 'X11 and Wayland only (test_the_reads_of_input_simulation_are_not_for_windows)',
         'ui/correction_panel.py': 'the selection of X11 (supportsSelection() is False on Windows)',
     }
     RAW = re.compile(r'\.clipboard\(\)|\.(?:cut|paste|canPaste|createStandardContextMenu)\('
@@ -220,6 +220,17 @@ class NoRawCall(unittest.TestCase):
                             found[os.path.relpath(path, top).replace(os.sep, '/')] = hits
         self.assertEqual(sorted(found), sorted(self.CLIPBOARD),
                          'use copy_text() or clipboard_key() of ui/widgets/clipboard_calls.py')
+
+    def test_the_reads_of_input_simulation_are_not_for_windows(self):
+        readers = {'_qt_owned_clipboard_text', '_qt_owned_primary_text', 'read_clipboard_for_restore'}
+
+        def called(code):
+            return set(code.co_names).union(*(called(c) for c in code.co_consts if inspect.iscode(c)))
+        for route, reads in ((input_simulation.X11Route, True), (input_simulation.WaylandRoute, True),
+                             (input_simulation.WindowsRoute, False)):
+            names = set().union(*(called(method.__code__) for name in dir(route)
+                                  if inspect.isfunction(method := getattr(route, name))))
+            self.assertEqual(bool(names & readers), reads, route.__name__)
 
     def test_the_search_finds_them(self):
         for text in ('QApplication.clipboard().setText(x)', 'self.edit.paste()', 'self.edit.copy()'):
