@@ -402,10 +402,17 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     the user copied in that moment is kept, and the text lent again.
   - Whoever asks before the key gets nothing. After the key everybody gets the text who is not
     `rdpclip.exe` or `svchost.exe` (the remote desktop's clipboard and Windows' clipboard history read
-    every change and paste nothing), and that is the proof that it was read.
+    every change and paste nothing). The proof that it was read is a request of the target only: a
+    process of its window or of a window inside it, one of the same program file, or one it started
+    (not for Explorer, which starts every program). An asker without a window counts only when the
+    target's window class begins with `Chrome_WidgetWin` and no nameless one asked before the key.
   - Step 10: after `CLIPBOARD_RESTORE_DELAY`, wait up to `WINDOWS_READ_TIMEOUT_S` for that proof,
-    then until nobody has had the clipboard open for 0.4 s (at most 1.5 s; Word reads twice), then put the old content back, unless somebody has copied something else meanwhile. If another
-    clipboard manager was refused before the key, it gets the text for 0.3 s first.
+    then until nobody has had the clipboard open for 0.4 s (at most 1.5 s; Word reads twice), then put
+    the old content back, unless somebody has copied something else meanwhile. If another clipboard
+    manager was refused before the key, it gets the text for 0.3 s first.
+  - Another program read it: Windows then tells of no other reader. The paste returns at once, and the
+    thread `clipboard-later` waits until the target is seen with the clipboard open, or up to
+    `WINDOWS_READ_TIMEOUT_S`, and puts the old content back. Nothing is reported.
   - Nobody read it: the text stays on the clipboard, `last_paste` is disarmed and `PasteNotRead` (a
     `PasteNotSent` with the reason `'paste-not-read'`) is raised. No second Ctrl+V is ever sent.
   - On the GUI thread (a correction) all of step 10 after `CLIPBOARD_RESTORE_DELAY` is done on a

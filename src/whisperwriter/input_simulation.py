@@ -604,34 +604,40 @@ class WindowsRoute(X11Route):
         self._wait_until_free(WINDOWS_FREE_AT_KEY_S)
         if not self._loan.ours():       # copied just now; that one goes back afterwards
             self._loan = self._clipboard(_windows_clipboard.lend, text)
-        self._loan.key_is_next(_windows_clipboard.process_of(target) if target else None)
+        self._loan.key_is_next(target)
 
     def restore(self, saved):
         """Take the text off the clipboard once it has been read. Raises PasteNotRead when nobody did:
         the text stays there. A correction is pasted on the GUI thread, which does not wait for other
-        programs: all this is done behind it, and `not_read_later` hears of a failure."""
+        programs: all this is done behind it, and `not_read_later` hears of a failure. So is the wait
+        when another program than the target has read the text, for example a clipboard manager: with one
+        of those it would come after every paste, and hold up the next dictation."""
         loan, self._loan = self._loan, None
         if loan is None:
             return
-        if threading.current_thread() is not threading.main_thread():
-            self._take_back(loan, WINDOWS_READ_TIMEOUT_S)
-        else:
+        if threading.current_thread() is threading.main_thread() or not self._take_back(loan, sure=False):
             threading.Thread(target=self._take_back_later, args=(loan, self.not_read_later),
                              name='clipboard-later', daemon=True).start()
 
     @staticmethod
-    def _take_back(loan, seconds):
+    def _take_back(loan, sure=True):
+        """False: only with `sure` False, and nothing is done yet; nobody knows whether the target has
+        read the text."""
         try:
-            if loan.wait_read(seconds) != win_clipboard.UNREAD:
+            verdict = loan.wait_read(WINDOWS_READ_TIMEOUT_S, sure)
+            if verdict == win_clipboard.UNSURE and not sure:
+                return False
+            if verdict != win_clipboard.UNREAD:
                 loan.give_back()
             elif loan.keep():           # (not when somebody has copied something else meanwhile)
                 raise PasteNotRead
         except win_clipboard.Busy as error:
             ConfigManager.console_print(f'{error}; the pasted text stays on the clipboard.')
+        return True
 
     def _take_back_later(self, loan, not_read):
         try:
-            self._take_back(loan, WINDOWS_READ_TIMEOUT_S)
+            self._take_back(loan)
         except PasteNotRead as error:
             not_read(error)
 

@@ -15,19 +15,20 @@ own has a hidden window and makes every call:
   rendering: SetClipboardData without data). Windows asks our window for it at the moment somebody
   reads, and tells whose window has the clipboard open.
 - `Loan.free()` is the moment for Ctrl+V: nobody has the clipboard open, and it is still ours.
-- `Loan.key_is_next(process)`, the key, and `Loan.wait_read()` says whether the text was read.
+- `Loan.key_is_next(window)`, the key, and `Loan.wait_read()` says whether the text was read.
 - `Loan.give_back()` puts the old content back, only while the clipboard is still ours: what the user
   or another program copied meanwhile is newer and stays.
 
 WHO reads. Windows asks for an offered text until it gets it, and then never again; so the first to
 be served is the last we hear of. Measured on Windows Server 2022: the remote desktop's rdpclip.exe
 asks within 20 ms of every change, always before the key. Therefore nobody is served before the key
-goes out, and after it nobody who is known to read without pasting (MANAGERS). Whoever else asks after
-the key is the paste, whatever program it is: Notepad, WordPad and Word say who they are, Chrome
-opens the clipboard without naming a window. What cannot be told apart is a clipboard manager that
-asks for the first time only after the key; it counts as the paste, and the old content then goes
-back although the program in front may not have read yet. One read is not the end either: Word reads
-again a moment later (QUIET_S).
+goes out, and after it nobody who is known to read without pasting (MANAGERS). Everybody else is served
+after the key, but only the program the key went to (Target) is the proof of the paste. When another
+one took the text first (a clipboard manager, a translator), the target's own reading can only be seen
+by chance, while it has the clipboard open; otherwise the old content waits for the caller's limit.
+An asker who names no window (0) is nobody we know, so the same holds, with one exception: a target
+built on Chromium never names one, and there a nameless asker counts as the target, unless a nameless
+one asked before the key too. One read is not the end either: Word reads again a moment later (QUIET_S).
 
 WHEN to press. The clipboard service of Windows (cbdhsvc, in a svchost.exe) opens the clipboard 200 ms
 after a change, whoever made it, and a program that pastes in that moment gets nothing. The key used to
@@ -73,12 +74,40 @@ MANAGERS = frozenset({'rdpclip.exe', 'svchost.exe'})
 
 # wait_read()'s answers
 READ = 'read'           # the text was pasted
-UNSURE = 'unsure'       # somebody has read it, perhaps a clipboard manager
+UNSURE = 'unsure'       # another program has read it; whether the target has, nobody can tell
 UNREAD = 'unread'       # nobody has read it since the key
 
 
 class Busy(Exception):
     """The clipboard did not answer in time."""
+
+
+class Target:
+    """The program the paste key goes to; `window` None: not known. It is more than the process of its
+    window: a Store program's window belongs to ApplicationFrameHost and only a child window to the
+    program, and a browser is many processes of one program file."""
+
+    def __init__(self, api, window):
+        self._api = api
+        self._processes = set(api.processes_of(window)) if window else set()
+        self._programs = {api.program_of(process) for process in self._processes} - {None}
+        self._others = set()
+        # Programs built on Chromium open the clipboard without naming a window.
+        self.nameless = bool(window) and api.class_of(window).startswith('Chrome_WidgetWin')
+
+    def has(self, process):
+        """Is `process` (None: unknown) this program's: its own, one of the same program file, or one it
+        started? What Explorer started is every program of the user, so that does not count."""
+        if process is None or process in self._others:
+            return False
+        if process not in self._processes:
+            shell = any(ntpath.basename(program).lower() == 'explorer.exe' for program in self._programs)
+            if self._api.program_of(process) in self._programs or (
+                    not shell and self._api.parent_of(process) in self._processes):
+                self._processes.add(process)
+            else:
+                self._others.add(process)
+        return process in self._processes
 
 
 class Loan:
@@ -87,7 +116,7 @@ class Loan:
     def __init__(self, clipboard, saved):
         self._clipboard, self._api = clipboard, clipboard._api
         self.saved = saved
-        self._key_went, self._target = False, None
+        self._key_went, self._target = False, Target(self._api, None)
         self._early = set()         # who asked before the key (None: one who gives no name)
         self._readers = []          # who was served
 
@@ -97,7 +126,7 @@ class Loan:
         if not self._key_went:
             self._early.add(process)
             return False
-        if process != self._target and self._clipboard.is_manager(process):
+        if self._clipboard.is_manager(process):
             return False
         self._readers.append(process)
         return True
@@ -134,31 +163,48 @@ class Loan:
             time.sleep(POLL_S)
 
     def key_is_next(self, target=None):
-        """The paste key goes out now, to a window of the process `target`."""
-        self._target = target
+        """The paste key goes out now, to the window `target`."""
+        self._target = Target(self._api, target)
         self._key_went = True
 
-    def wait_read(self, seconds):
-        """Was the text read since key_is_next()? Waits at most `seconds` for it, and then until the
-        reader is through."""
+    def wait_read(self, seconds, sure=True):
+        """Was the text read since key_is_next()? Waits at most `seconds` for the program the key went
+        to, and then until it is through. `sure` False: UNSURE is an answer too, at once."""
         end = time.monotonic() + seconds
-        while self._verdict() != READ and time.monotonic() < end:
+        while True:
+            verdict = self._verdict()
+            if verdict == UNSURE and not sure:
+                return verdict
+            if verdict == READ or time.monotonic() >= end:
+                break
             time.sleep(POLL_S)
-        verdict = self._verdict()
         if verdict != UNREAD:
             self.free(QUIET_TIMEOUT_S, calm=QUIET_S)
         return verdict
 
     def _verdict(self):
         readers = list(self._readers)
-        # Who asked before the key as well reads every new clipboard, unless it is the target itself.
-        if any(process == self._target or process not in self._early for process in readers):
+        if any(self._is_target(process) for process in readers):
             return READ
-        return UNSURE if readers else UNREAD
+        if not readers:
+            return UNREAD
+        # Somebody else has the text, and Windows asks no more. The target can only be seen now while
+        # it has the clipboard open.
+        window = self._api.open_window()
+        if window and self._is_target(self._api.process_of(window)):
+            self._readers.append(self._api.process_of(window))
+            return READ
+        return UNSURE
+
+    def _is_target(self, process):
+        if process is None:
+            return self._target.nameless and None not in self._early
+        return self._target.has(process)
 
     def give_back(self):
         """Put the old content back, unless the clipboard has got another one; whether it was."""
-        if any(not self._clipboard.is_manager(process) for process in self._early - {self._target}):
+        if any(not self._clipboard.is_manager(process) and not self._target.has(process)
+               for process in self._early):
             # A clipboard manager was refused, and collects texts for the user: it gets this one now.
             if not self.keep():
                 return False
@@ -325,10 +371,6 @@ class Clipboard:
             self._names[process] = ntpath.basename(program or '').lower() in MANAGERS
         return self._names[process]
 
-    def process_of(self, window):
-        """The process a window belongs to, or None."""
-        return self._api.process_of(window) if self._api is not None else None
-
     def lend(self, text):
         """Offer `text`, and keep what is there now for Loan.give_back(); the Loan."""
         return self._ask(self._lend, text)
@@ -378,12 +420,14 @@ class Win32:
     WM_WAKE = 0x8001                                    # WM_APP + 1
     GMEM_MOVEABLE = 2
     PEEK_SENT_ONLY = 0x40 << 16                         # PM_NOREMOVE | PM_QS_SENDMESSAGE
-    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    PROCESS_QUERY_LIMITED_INFORMATION, TH32CS_SNAPPROCESS = 0x1000, 2
 
     def __init__(self, asked, run_jobs, changed):
         from ctypes import wintypes as w
         self._w, self._asked, self._run_jobs, self._changed = w, asked, run_jobs, changed
+        self._each_window = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
         self._user, self._kernel = self._declare(w)
+        self._user.EnumChildWindows.argtypes = [w.HWND, self._each_window, w.LPARAM]
         result = ctypes.c_ssize_t
         kind = ctypes.WINFUNCTYPE(result, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
         self._procedure = kind(self._message)           # kept: Windows calls it as long as we live
@@ -425,6 +469,10 @@ class Win32:
                 (user.GetClipboardData, w.HANDLE, [w.UINT]),
                 (user.SetClipboardData, w.HANDLE, [w.UINT, w.HANDLE]),
                 (user.GetWindowThreadProcessId, w.DWORD, [w.HWND, pointer]),
+                (user.GetClassNameW, number, [w.HWND, w.LPWSTR, number]),
+                (kernel.CreateToolhelp32Snapshot, w.HANDLE, [w.DWORD, w.DWORD]),
+                (kernel.Process32FirstW, w.BOOL, [w.HANDLE, pointer]),
+                (kernel.Process32NextW, w.BOOL, [w.HANDLE, pointer]),
                 (kernel.GetModuleHandleW, w.HMODULE, [w.LPCWSTR]),
                 (kernel.OpenProcess, w.HANDLE, [w.DWORD, w.BOOL, w.DWORD]),
                 (kernel.CloseHandle, w.BOOL, [w.HANDLE]),
@@ -527,6 +575,44 @@ class Win32:
         pid = self._w.DWORD()
         self._user.GetWindowThreadProcessId(int(window), ctypes.byref(pid))
         return pid.value or None
+
+    def processes_of(self, window):
+        """The processes of a window and of the windows inside it."""
+        found = {self.process_of(window)}
+
+        def child(handle, _):
+            found.add(self.process_of(handle))
+            return True
+        self._user.EnumChildWindows(int(window), self._each_window(child), 0)
+        return found - {None}
+
+    def class_of(self, window):
+        name = ctypes.create_unicode_buffer(256)
+        self._user.GetClassNameW(int(window), name, 256)
+        return name.value
+
+    def parent_of(self, process):
+        """The process that started `process`, if Windows still knows it and it still runs."""
+        w = self._w
+
+        class Entry(ctypes.Structure):
+            _fields_ = [('size', w.DWORD), ('usage', w.DWORD), ('process', w.DWORD),
+                        ('heap', ctypes.c_size_t), ('module', w.DWORD), ('threads', w.DWORD),
+                        ('parent', w.DWORD), ('priority', w.LONG), ('flags', w.DWORD),
+                        ('file', w.WCHAR * 260)]
+        snapshot = self._kernel.CreateToolhelp32Snapshot(self.TH32CS_SNAPPROCESS, 0)
+        if snapshot in (None, w.HANDLE(-1).value):
+            return None
+        try:
+            entry = Entry(size=ctypes.sizeof(Entry))
+            more = self._kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+            while more:
+                if entry.process == process:
+                    return entry.parent
+                more = self._kernel.Process32NextW(snapshot, ctypes.byref(entry))
+            return None
+        finally:
+            self._kernel.CloseHandle(snapshot)
 
     def program_of(self, process):
         """The path of a process's program, or None when Windows does not tell."""

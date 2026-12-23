@@ -50,7 +50,7 @@ class Case(unittest.TestCase):
     def pressed(self, target=WORD):
         """A Loan whose paste key has just gone out to `target`'s window."""
         loan = self.clipboard.lend(NEW)
-        loan.key_is_next(target * 10)
+        loan.key_is_next(target)
         return loan
 
 
@@ -67,7 +67,7 @@ class WhoHasReadIt(Case):
         # rdpclip.exe asks after every change; served, it would be the last we hear of
         loan = self.clipboard.lend(NEW)
         self.assertEqual(self.windows.paste(RDPCLIP), '')
-        loan.key_is_next(WORD * 10)
+        loan.key_is_next(WORD)
         self.assertEqual(self.windows.paste(RDPCLIP), '')
         self.assertEqual(loan.wait_read(SHORT_S), UNREAD)
         self.assertEqual(self.windows.paste(WORD), NEW)
@@ -78,33 +78,77 @@ class WhoHasReadIt(Case):
         self.assertEqual(self.windows.paste(SERVICE), '')
         self.assertEqual(loan.wait_read(SHORT_S), UNREAD)
 
-    def test_a_program_that_does_not_say_who_it_is(self):
-        loan = self.pressed()                       # Chrome
-        self.assertEqual(self.windows.paste(WORD, named=False), NEW)
-        self.assertEqual(loan.wait_read(SHORT_S), READ)
+    def test_one_that_does_not_say_who_it_is(self):
+        # programs built on Chromium never do; from any other target it is somebody unknown
+        for window_class, verdict in (('Chrome_WidgetWin_1', READ), ('Notepad', UNSURE)):
+            with self.subTest(window_class):
+                self.windows.classes[WORD] = window_class
+                loan = self.pressed()
+                self.assertEqual(self.windows.paste(WORD, named=False), NEW)
+                self.assertEqual(loan.wait_read(SHORT_S), verdict)
 
-    def test_a_program_whose_window_belongs_to_another_process(self):
-        # a Store program: its frame is ApplicationFrameHost's
-        loan = self.pressed(target=77)
-        self.assertEqual(self.windows.paste(WORD), NEW)
-        self.assertEqual(loan.wait_read(SHORT_S), READ)
+    def test_nor_when_somebody_nameless_reads_every_change(self):
+        self.windows.classes[WORD] = 'Chrome_WidgetWin_1'
+        loan = self.clipboard.lend(NEW)
+        self.windows.paste(MANAGER, named=False)
+        loan.key_is_next(WORD)
+        self.assertEqual(self.windows.paste(MANAGER, named=False), NEW)
+        self.assertEqual(loan.wait_read(SHORT_S), UNSURE)
+
+    def test_the_other_processes_of_the_program(self):
+        helper = 8
+        for name, prepare in (
+                ('a window inside the window: a Store program', lambda: self.windows.inside.update({WORD: [helper]})),
+                ('started by it', lambda: self.windows.parents.update({helper * 10: WORD * 10})),
+                ('the same program file', lambda: self.windows.programs.update({helper: 'winword.exe'}))):
+            with self.subTest(name):
+                self.windows.inside, self.windows.parents = {}, {}
+                self.windows.programs = {WORD: 'winword.exe'}
+                loan = self.pressed()
+                self.assertEqual(self.windows.paste(helper), NEW)
+                self.assertEqual(loan.wait_read(SHORT_S), UNSURE, 'control: a stranger')
+                prepare()
+                loan = self.pressed()
+                self.assertEqual(self.windows.paste(helper), NEW)
+                self.assertEqual(loan.wait_read(SHORT_S), READ)
+
+    def test_what_explorer_started_is_not_explorer(self):
+        # the user's programs all are
+        self.windows.programs[WORD] = 'explorer.exe'
+        self.windows.parents[MANAGER * 10] = WORD * 10
+        loan = self.pressed()
+        self.windows.paste(MANAGER)
+        self.assertEqual(loan.wait_read(SHORT_S), UNSURE)
+
+    def test_the_target_seen_with_the_clipboard_open_after_another_took_the_text(self):
+        loan = self.pressed()
+        self.assertEqual(self.windows.paste(MANAGER), NEW)
+        self.later(0.1, self.windows.paste, WORD, open_for=0.3)
+        self.assertEqual(loan.wait_read(LONG_S), READ)
+        self.assertIsNone(self.windows.opened)
+
+    def test_who_is_not_sure_need_not_wait(self):
+        loan = self.pressed()
+        self.windows.paste(MANAGER)
+        self.assertEqual(loan.wait_read(LONG_S * 100, sure=False), UNSURE)
 
     def test_the_target_looks_at_every_new_clipboard_itself(self):
         loan = self.clipboard.lend(NEW)
         self.assertEqual(self.windows.paste(WORD), '', 'before the key nobody gets it')
-        loan.key_is_next(WORD * 10)
+        loan.key_is_next(WORD)
         self.assertEqual(loan.wait_read(SHORT_S), UNREAD)
         self.assertEqual(self.windows.paste(WORD), NEW)
         self.assertEqual(loan.wait_read(SHORT_S), READ)
         loan.give_back()
         self.assertEqual(self.windows.closed_with, [None, OLD], 'it is no clipboard manager')
 
-    def test_another_clipboard_manager_that_reads_after_the_key_is_not_taken_for_the_paste(self):
-        for named in (True, False):
-            with self.subTest(named=named):
+    def test_another_program_that_reads_after_the_key_is_not_taken_for_the_paste(self):
+        for named, before in ((True, True), (False, True), (True, False), (False, False)):
+            with self.subTest(named=named, before=before):
                 loan = self.clipboard.lend(NEW)
-                self.windows.paste(MANAGER, named=named)
-                loan.key_is_next(WORD * 10)
+                if before:
+                    self.windows.paste(MANAGER, named=named)
+                loan.key_is_next(WORD)
                 self.assertEqual(self.windows.paste(MANAGER, named=named), NEW)
                 self.assertEqual(loan.wait_read(SHORT_S), UNSURE)
                 loan.give_back()
@@ -215,14 +259,14 @@ class WhatComesBack(Case):
         second = self.clipboard.lend(NEW)
         self.assertFalse(first.give_back())
         self.assertFalse(first.keep())
-        second.key_is_next(WORD * 10)
+        second.key_is_next(WORD)
         self.assertEqual(self.windows.paste(WORD), NEW)
 
     def test_a_clipboard_manager_still_gets_the_text(self):
         with mock.patch.object(win_clipboard, 'MANAGER_S', SHORT_S):
             loan = self.clipboard.lend(NEW)
             self.windows.paste(MANAGER)             # refused: before the key
-            loan.key_is_next(WORD * 10)
+            loan.key_is_next(WORD)
             self.windows.paste(WORD)
             loan.give_back()
             self.assertEqual(self.windows.closed_with, [None, NEW, OLD])
@@ -230,7 +274,7 @@ class WhatComesBack(Case):
     def test_without_one_the_clipboard_changes_only_twice(self):
         loan = self.clipboard.lend(NEW)
         self.windows.paste(RDPCLIP)
-        loan.key_is_next(WORD * 10)
+        loan.key_is_next(WORD)
         self.windows.paste(WORD)
         loan.give_back()
         self.assertEqual(self.windows.closed_with, [None, OLD])

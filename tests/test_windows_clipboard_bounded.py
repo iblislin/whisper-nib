@@ -187,6 +187,62 @@ class ThePaste(Case):
         self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'newer'))
 
 
+class WithAnotherProgramThatReads(Case):
+    """A clipboard manager, a translator: it asks for the text after the key, and Windows then tells us of
+    no other reader. The target is slow."""
+
+    read_timeout_s = 2.0
+
+    def reads(self, *steps):
+        """After the key each (seconds, window, named) reads the clipboard, one behind the other."""
+        def run():
+            for seconds, window, named in steps:
+                time.sleep(seconds)
+                text = self.windows.paste(window, named=named, open_for=0.1)
+                if window == WORD:
+                    self.pasted.append(text)
+
+        def on_v():
+            self.threads.append(threading.Thread(target=run))
+            self.threads[-1].start()
+        self.on_v = on_v
+
+    def finish(self):
+        for thread in (*self.threads, *threading.enumerate()):
+            if thread in self.threads or thread.name == 'clipboard-later':
+                thread.join()
+
+    def test_before_the_target(self):
+        for named in (True, False):
+            with self.subTest(named=named):
+                self.pasted.clear()
+                self.reads((0.05, MANAGER, named), (1.0, WORD, True))
+                self.assertIsNone(self.type()[1])
+                self.assertEqual(self.windows.text(), 'NEW', 'the paste is over, the old text not back')
+                self.finish()
+                self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'OLD'))
+
+    def test_after_the_target(self):
+        self.reads((0.05, WORD, True), (0.1, MANAGER, True))
+        self.assertIsNone(self.type()[1])
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'OLD'))
+
+    def test_when_the_target_never_reads(self):
+        # nobody can know: the old text comes back at the limit, and nothing is reported
+        self.reads((0.05, MANAGER, True))
+        self.assertIsNone(self.type()[1])
+        self.finish()
+        self.assertEqual(self.windows.text(), 'OLD')
+
+    def test_the_next_dictation_does_not_wait_and_loses_nothing(self):
+        self.reads((0.05, MANAGER, True))
+        self.type('first')
+        self.reads((0.05, WORD, True))
+        self.type('second')
+        self.finish()
+        self.assertEqual((self.pasted, self.windows.text()), (['second'], 'OLD'))
+
+
 class WhileCtrlIsHeld(Case):
     """The chord holds Ctrl before V (#184), long enough for another program to get in between."""
 

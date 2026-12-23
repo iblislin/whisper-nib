@@ -45,13 +45,13 @@ class RecordingClipboard:
     def free(self, seconds):
         return True
 
-    def wait_read(self, seconds):
+    def wait_read(self, seconds, sure=True):
         return self.verdict
 
     def pause_before_key(self, hold):
         pass
 
-    key_is_next = process_of = pause_before_key
+    key_is_next = pause_before_key
 
 
 class FakeWindows:
@@ -62,6 +62,9 @@ class FakeWindows:
         self.lock = threading.RLock()
         self.wakes = threading.Semaphore(0)
         self.over = False
+        self.programs = dict(PROGRAMS)
+        self.classes, self.inside, self.parents = {}, {}, {}    # window -> its class, the windows in it;
+        #                                                         process -> the one that started it
         self.noticed = None         # tells the Clipboard of a change; None until it listens
         self.hang = None            # an Event: EmptyClipboard waits for it, as for an owner that hangs
         self.on_change = None       # called after every change of the clipboard
@@ -124,8 +127,17 @@ class FakeWindows:
         return int(window) * 10
 
     def program_of(self, process):
-        name = PROGRAMS.get(process // 10)
+        name = self.programs.get(process // 10)
         return 'C:\\Programs\\' + name if name else None
+
+    def processes_of(self, window):
+        return {self.process_of(each) for each in (window, *self.inside.get(int(window), ()))}
+
+    def class_of(self, window):
+        return self.classes.get(int(window), '')
+
+    def parent_of(self, process):
+        return self.parents.get(process)
 
     # -- the other programs -----------------------------------------------------------------------
 
