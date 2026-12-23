@@ -106,6 +106,12 @@ The underlying facts:
    holds the window during the call. A `QTimer` may stay a child: Qt does not touch it after its
    signal. To find an owner's animations: `animations_of(owner)`, not `findChildren`. Scan:
    `tests/test_live_animation.py`.
+10. **A `QEventLoop` that you `exec()` has no parent.** Give it a parent and it dies with that parent
+    while it runs, for example when the window is deleted under an open question; `exec()` then
+    returns into freed memory (#268: `Modal.exec()`, 10 of 10 runs died with freed memory
+    overwritten, 0 of 10 after). Write `QEventLoop()` and hold it in a local variable. The loop still
+    has to be told to quit when the window goes: connect the window's `destroyed`. Pinned by
+    `tests/test_widgets_modal.py`, `test_the_window_does_not_own_the_loop_that_runs`.
 
 ## When a test shard dies with -11
 
