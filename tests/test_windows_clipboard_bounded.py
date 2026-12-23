@@ -29,8 +29,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from fake_windows_clipboard import MANAGER, RDPCLIP, SERVICE, WORD, FakeWindows  # noqa: E402
 from whisperwriter import error_log, input_simulation, win_clipboard  # noqa: E402
 from whisperwriter.input_simulation import (ClipboardBusy, InputSimulator, PasteNotRead,  # noqa: E402
-                                            WindowsRoute)
+                                            PasteNotSent, TargetWindowGone, WindowsRoute)
 from whisperwriter.last_paste import LastPaste  # noqa: E402
+from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 
 RETURNS_WITHIN_S = 20   # a call that waits forever never gets here; a stalled one may take longer
 
@@ -324,6 +325,238 @@ class WhileCtrlIsHeld(HeldChord):
         self.assertIsInstance(error, ClipboardBusy)
         ctrl = input_simulation.Key.ctrl
         self.assertEqual(self.keys, [('down', ctrl), ('up', ctrl)])
+
+
+class Busy:
+    """In place of `windows.hang`: the next EmptyClipboard waits `seconds` for an owner whose thread is busy,
+    and `meanwhile()` happens. Once."""
+
+    def __init__(self, seconds, meanwhile=lambda: None):
+        self.seconds, self.todo = seconds, [meanwhile]
+
+    def wait(self, _most):
+        while self.todo:
+            self.todo.pop()()
+            time.sleep(self.seconds)
+
+    def set(self):
+        self.todo.clear()
+
+
+class TheWindowAfterALongWait(HeldChord):
+    """The target is brought to the front, then the clipboard is taken, and the owner lets us wait for it. Who
+    has gone to another window meanwhile must not get the text there."""
+
+    long_s = 0.4                        # (more than WINDOWS_LOOK_AGAIN_S)
+
+    def setUp(self):
+        super().setUp()
+        self.front, self.obeys, self.closed, self.looks = str(WORD), True, False, 0
+        self.on_ctrl = lambda: None
+        for target, name, value in (
+                (win_clipboard, 'ANSWER_S', RETURNS_WITHIN_S), (input_simulation, 'active_window_id', self.look),
+                (input_simulation, 'activate_window', self.activate),
+                (input_simulation, 'window_exists', lambda window: not self.closed)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.on_v = lambda: self.pasted.append((self.front, self.windows.paste(int(self.front or WORD))))
+        self.sim.last_paste.arm('the one before', str(WORD))
+
+    def look(self):
+        self.looks += 1
+        return self.front
+
+    def activate(self, window):
+        self.keys.append('activate')
+        if self.obeys or len(self.keys) == 1:       # (Windows may refuse it, but not at the start here)
+            self.front = window
+
+    def goes_away(self):
+        self.front = str(MANAGER)
+
+    def not_pasted(self, error, kind, keys=('activate', 'activate')):
+        self.assertIsInstance(error, kind)
+        self.assertNotIn('NEW', str(error))
+        self.assertEqual((self.keys, self.pasted), (list(keys), []))
+        self.assertFalse(self.sim.last_paste.armed)
+        self.assertEqual((self.windows.text(), self.windows.left_behind()), ('NEW', set()))
+
+    def test_it_is_brought_to_the_front_again(self):
+        self.windows.hang = Busy(self.long_s, self.goes_away)
+        self.assertIsNone(self.type()[1])
+        self.assertEqual(self.pasted, [(str(WORD), 'NEW')])
+        self.assertEqual(self.keys.count('activate'), 2)
+        self.assertEqual(self.windows.text(), 'OLD')
+
+    def test_no_key_when_windows_refuses(self):
+        self.obeys, self.windows.hang = False, Busy(self.long_s, self.goes_away)
+        error = self.type()[1]
+        self.not_pasted(error, PasteNotSent)
+        self.assertEqual(error_log.classify(error, 'paste'), ('paste', 'another-window'))
+        # and the text stays for good: the next paste brings IT back, not what was there before it
+        self.obeys = True
+        self.assertIsNone(self.type('next')[1])
+        self.assertEqual(self.windows.text(), 'NEW')
+
+    def test_nor_a_backspace(self):
+        self.obeys, self.windows.hang = False, Busy(self.long_s, self.goes_away)
+        raised = []
+
+        def run():
+            try:
+                self.sim.typewrite('NEW', input_simulation.ReplaceRequest(3, lambda: None))
+            except PasteNotSent as error:
+                raised.append(error)
+        worker = threading.Thread(target=run)
+        worker.start()
+        worker.join()
+        self.not_pasted(raised[0], PasteNotSent)
+
+    def test_no_key_when_windows_names_no_window(self):
+        def nothing():
+            self.front = None
+        self.obeys, self.windows.hang = False, Busy(self.long_s, nothing)
+        self.not_pasted(self.type()[1], PasteNotSent)
+
+    def test_nor_when_the_target_is_closed(self):
+        def closed():
+            self.closed = True
+            self.goes_away()
+        self.windows.hang = Busy(self.long_s, closed)
+        self.not_pasted(self.type()[1], TargetWindowGone, keys=['activate'])
+
+    def test_when_the_text_cannot_be_put_there_either_everybody_is_offered_it(self):
+        def goes_away():
+            self.goes_away()
+            self.windows.on_change = lambda: setattr(self.windows, 'opened', MANAGER)
+        self.obeys, self.windows.hang = False, Busy(self.long_s, goes_away)
+        with mock.patch.object(win_clipboard, 'OPEN_S', 0.05):
+            self.assertIsInstance(self.type()[1], PasteNotSent)
+        self.windows.on_change = self.windows.opened = None
+        self.assertEqual(self.windows.paste(MANAGER), 'NEW')
+
+    def test_nothing_happens_when_it_is_still_in_front(self):
+        self.windows.hang = Busy(self.long_s)
+        self.assertIsNone(self.type()[1])
+        self.assertEqual((self.pasted, self.keys.count('activate')), ([(str(WORD), 'NEW')], 1))
+
+    def test_nor_when_nobody_knows_the_target(self):
+        self.sim.target_window_id = self.front = None
+        self.windows.hang = Busy(self.long_s, self.goes_away)
+        self.assertIsNone(self.type()[1])
+        self.assertEqual(self.pasted, [(str(MANAGER), 'NEW')])
+
+    def test_without_a_wait_nobody_looks(self):
+        self.windows.hang = Busy(0, self.goes_away)
+        with mock.patch.object(input_simulation, 'WINDOWS_LOOK_AGAIN_S', RETURNS_WITHIN_S):
+            self.type()
+        # 2: whether a remote viewer is in front, before Ctrl and right before V
+        self.assertEqual((self.looks, self.keys.count('activate')), (2, 1))
+
+    def test_the_wait_counts_also_when_the_text_is_lent_once_more_before_the_key(self):
+        # as when the exact replacement waited, gave up, and leaves the paste to the ordinary way (#85)
+        route = self.sim._route
+        self.obeys, self.windows.hang = False, Busy(self.long_s)
+        route.prepare()
+        for text in ('EXACT', 'NEW'):
+            route.read_selections()
+            route.set_selections(text)
+        self.goes_away()
+        self.keys.append('activate')
+        with self.assertRaises(PasteNotSent):
+            route.press_paste(self.sim, 'NEW', str(WORD), 'ctrl+v', 0, None, None)
+        route.paste_over()
+        self.assertEqual((self.keys, self.windows.text()), (['activate', 'activate'], 'NEW'))
+
+    def test_a_wait_belongs_to_one_paste(self):
+        self.windows.hang = Busy(self.long_s)
+        self.type()
+        self.looks = 0
+        self.assertIsNone(self.type('next')[1])
+        self.assertEqual(self.looks, 2)
+
+    # -- with Ctrl down ----------------------------------------------------------------------------
+
+    CTRL = [('down', input_simulation.Key.ctrl), ('up', input_simulation.Key.ctrl)]
+    CHORD = [CTRL[0], ('down', 'v'), ('up', 'v'), CTRL[1]]
+
+    def copies_with_ctrl_down(self, *meanwhile):
+        """Each time Ctrl is down somebody copies, and the text is lent again with a long wait."""
+        meanwhile = list(meanwhile)
+
+        def on_ctrl():
+            if meanwhile:
+                self.windows.copy('newer')
+                self.windows.hang = Busy(self.long_s, meanwhile.pop(0))
+        self.on_ctrl = on_ctrl
+
+    def test_ctrl_comes_up_before_the_window_is_brought_back(self):
+        self.copies_with_ctrl_down(self.goes_away)
+        self.assertIsNone(self.type()[1])
+        self.assertEqual(self.keys, ['activate', *self.CTRL, 'activate', *self.CHORD])
+        self.assertEqual((self.pasted, self.windows.text()), ([(str(WORD), 'NEW')], 'newer'))
+
+    def test_and_stays_up_when_windows_refuses(self):
+        self.obeys = False
+        self.copies_with_ctrl_down(self.goes_away)
+        self.not_pasted(self.type()[1], PasteNotSent, ['activate', *self.CTRL, 'activate'])
+
+    def test_it_is_brought_back_only_once(self):
+        self.copies_with_ctrl_down(self.goes_away, self.goes_away)
+        self.not_pasted(self.type()[1], PasteNotSent, ['activate', *self.CTRL, 'activate', *self.CTRL])
+        self.assertIsNone(self.type('next')[1])
+        self.assertEqual(self.windows.text(), 'NEW', 'it was there for good')
+
+    def test_v_goes_out_when_the_window_is_still_the_same(self):
+        self.copies_with_ctrl_down(lambda: None)
+        self.assertIsNone(self.type()[1])
+        self.assertEqual(self.keys, ['activate', *self.CHORD])
+
+    def test_no_v_over_a_selection_in_another_window(self):
+        self.copies_with_ctrl_down(self.goes_away)
+        route = self.sim._route
+        route.prepare()
+        route.read_selections()
+        route.set_selections('NEW')
+        with self.assertRaises(input_simulation._NotOverTheSelection):
+            route.press_over_selection(self.sim, 'NEW', str(WORD), lambda: None)
+        self.assertEqual(self.keys, self.CTRL)
+        route.paste_over()
+
+    # -- our own window as the target --------------------------------------------------------------
+
+    def our_own(self):
+        patch = mock.patch.object(win_clipboard.os, 'getpid', lambda: WORD * 10)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_worker_does_not_bring_our_own_window_back(self):
+        # that needs the GUI thread, which may be waiting for this very paste to end (_TYPING_LOCK)
+        self.our_own()
+        self.windows.hang = Busy(self.long_s, self.goes_away)
+        self.not_pasted(self.type()[1], PasteNotSent, keys=['activate'])
+
+    def test_the_gui_thread_does(self):
+        self.our_own()
+        self.windows.hang = Busy(self.long_s, self.goes_away)
+        self.assertTrue(self.sim.typewrite('NEW').pasted)
+        self.assertEqual((self.pasted, self.keys.count('activate')), ([(str(WORD), 'NEW')], 2))
+
+    # -- a second dictation ------------------------------------------------------------------------
+
+    def test_a_dictation_that_begins_meanwhile_neither_overtakes_nor_redirects(self):
+        typist = OrderedWorker('typing')
+        self.addCleanup(typist.close)
+
+        def second():
+            self.goes_away()
+            self.sim.remember_target_window()           # as on_activation() does
+            typist.submit(self.sim.typewrite, 'second')
+        self.windows.hang = Busy(self.long_s, second)
+        typist.submit(self.sim.typewrite, 'first')
+        self.assertTrue(typist.drain(RETURNS_WITHIN_S * 3))
+        self.assertEqual(self.pasted, [(str(WORD), 'first'), (str(MANAGER), 'second')])
 
 
 class APasteThatBrokeOff(HeldChord):
