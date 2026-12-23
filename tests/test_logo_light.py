@@ -3,7 +3,8 @@
 """
 #273: the status page's logo lit by a lamp over the middle of the screen's upper edge, so that its
 shadows turn while the window moves: the angle (ui/logo_light.py), the picture for an angle
-(icons._logo_image with `light`), and that nothing is drawn or repainted without need. It is off in
+(icons._logo_image with `light`, and the blend between two of them), the glide from one angle to the
+next, the wish for reduced motion, and that nothing is drawn or repainted without need. It is off in
 the program until the maintainer has tried it (tools/try_logo_light.py).
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_logo_light
@@ -16,24 +17,28 @@ import importlib.util
 import json
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest import mock
+
+import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(REPO, 'src'), os.path.join(REPO, 'tools')]
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRect  # noqa: E402
+import shiboken6  # noqa: E402
+from PySide6.QtCore import QAbstractAnimation, QCoreApplication, QEvent, QObject, QPointF, QRect  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication, QScrollArea, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
 from whisperwriter import icons  # noqa: E402
-from whisperwriter.ui import app_window as aw, logo_light  # noqa: E402
+from whisperwriter.ui import app_window as aw, logo_light, motion, tokens  # noqa: E402
 from whisperwriter.ui.logo_light import MOST, STEP, light_angle  # noqa: E402
 import try_logo_light  # noqa: E402
-from wait_support import assert_within  # noqa: E402
+from wait_support import assert_within, wait_out_timers  # noqa: E402
 
 SCREEN = QRect(0, 0, 1920, 1080)
 
@@ -53,6 +58,29 @@ def largest_difference(a, b):
                for y in range(a.height()) for x in range(a.width())
                for p, q in ((a.pixelColor(x, y), b.pixelColor(x, y)),)
                for c in ('red', 'green', 'blue', 'alpha'))
+
+
+def pixels(image):
+    """The image's premultiplied bytes as an integer array (height, width, 4)."""
+    image = image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+    return np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.width(), 4).astype(int)
+
+
+def answer_reduced_motion(testcase, enabled):
+    """`enabled()` answers for the desktop, on motion.py's own worker thread, from no answer at all."""
+    def join():
+        if motion._asking is not None:
+            motion._asking.join(20)
+    join()                          # a question an earlier test's window asked
+    for name in ('_last_answer', '_asked_at', '_asking'):
+        patcher = mock.patch.object(motion, name, None)
+        patcher.start()
+        testcase.addCleanup(patcher.stop)
+    for patcher in (mock.patch.object(motion.sys, 'platform', 'linux'),
+                    mock.patch.object(motion, 'client_animations_enabled', enabled)):
+        patcher.start()
+        testcase.addCleanup(patcher.stop)
+    testcase.addCleanup(join)
 
 
 class Angle(unittest.TestCase):
@@ -118,11 +146,43 @@ class Picture(unittest.TestCase):
             icons._logo_image(96, 0.0, 6)
             icons._logo_image(96, 30.0, 6)
 
+    def test_a_blend_is_close_to_the_picture_drawn_at_that_angle(self):
+        worst = {}
+        for physical in (96, 144, 192):
+            for below in (-60, -33, -3, 0, 30, 57):
+                for part in (0.25, 0.5, 0.75):
+                    light = below + part * STEP
+                    blend = pixels(icons._logo_image_between(physical, light))
+                    exact = pixels(icons._logo_image(physical, 0.0, light))
+                    worst[physical] = max(worst.get(physical, 0), abs(blend - exact).max())
+            a_step = abs(pixels(icons._logo_image(physical, 0.0, 0)) - pixels(icons._logo_image(physical, 0.0, 3)))
+            self.assertGreater(a_step.max(), 2 * worst[physical], 'control: without a blend it is a visible step')
+        self.assertLessEqual(max(worst.values()), 5, worst)
 
-class Following(unittest.TestCase):
+    def test_a_blend_is_a_real_mix_also_at_the_half_transparent_corners(self):
+        first, second = (pixels(icons._logo_image(96, 0.0, light)) for light in (30, 33))
+        half = (first[..., 3] > 0) & (first[..., 3] < 255)
+        self.assertGreater(half.sum(), 10, 'control: the corners have such pixels')
+        self.assertTrue((first[..., 3] == second[..., 3]).all(), 'control: the light changes no outline')
+        for part in (0.1, 0.5, 0.9):
+            blend = pixels(icons._logo_image_between(96, 30 + part * STEP))
+            self.assertLessEqual(abs(blend - (first * (1 - part) + second * part)).max(), 1.5, part)
+            self.assertLessEqual(abs(blend[half] - first[half])[:, 3].max(), 1, part)
+            self.assertEqual(blend[48, 48, 3], 255, 'the middle stays opaque')
+
+    def test_a_blend_keeps_only_the_two_pictures_beside_it(self):
+        for light in (30.4, 31.0, 32.9, 30, 33.0):
+            icons.logo_pixmap(96, 1.0, 0.0, light)
+        self.assertEqual(set(icons._logo_images), {(96, 30), (96, 33)})
+        self.assertEqual(icons.logo_pixmap(96, 1.0, 0.0, 33.0).toImage(), icons._logo_image(96, 0.0, 33))
+
+
+class WindowCase(unittest.TestCase):
     """A real window with a logo in a page that scrolls, on the offscreen platform, which moves windows."""
 
     def setUp(self):
+        self.animations = True          # what the desktop says
+        answer_reduced_motion(self, lambda: self.animations)
         icons._logo_images.clear()
         self.addCleanup(icons._logo_images.clear)
         self.window = QWidget()
@@ -140,13 +200,28 @@ class Following(unittest.TestCase):
         self.window.resize(300, 300)
         self.screen = self.window.screen().geometry()
         self.place(self.screen.center().x())
+        self.light = self.logo.light
+        self.glide = self.light.glide
         self.window.show()
-        APP.processEvents()
+        self.wait_until_painted()
 
     def tear_down(self):
-        self.window.close()
-        self.window.deleteLater()
+        if shiboken6.isValid(self.window):
+            self.window.close()
+            self.window.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def wait_until_painted(self):
+        assert_within(self, lambda: self.light._seen, 'the logo to be painted')
+
+    def at(self, ms):
+        """The angle shown `ms` after the start of the glide."""
+        self.glide.animation.pause()
+        self.glide.animation.setCurrentTime(ms)
+        return self.light.shown()
+
+    def wait_until_at_rest(self):
+        assert_within(self, lambda: not self.glide.is_running(), 'the glide to end')
 
     def place(self, x, y=100):
         """Move the window so that its middle is at `x`."""
@@ -174,6 +249,8 @@ class Following(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return asked
 
+
+class Following(WindowCase):
     def test_the_light_follows_the_window(self):
         self.assertEqual(self.logo.light.angle, 0)
         self.place(self.screen.left())
@@ -183,6 +260,7 @@ class Following(unittest.TestCase):
 
     def test_the_picture_painted_is_the_one_of_the_angle(self):
         self.place(self.screen.left())
+        self.wait_until_at_rest()
         APP.processEvents()
         angle = self.logo.light.angle
         self.assertIn((round(self.logo.width() * self.logo.devicePixelRatioF()), angle), icons._logo_images)
@@ -194,19 +272,23 @@ class Following(unittest.TestCase):
         middle = self.screen.center().x()
         for x in range(middle, middle + 6):
             self.place(x)
+        self.assertFalse(self.glide.is_running())
         self.assertEqual(asked, [])
         self.place(self.screen.left())
-        self.assertEqual(len(asked), 1, 'control: a move that changes it asks for one')
+        assert_within(self, lambda: asked, 'control: a repaint after a move that changes it')
 
-    def test_each_angle_is_drawn_once(self):
+    def test_each_angle_is_drawn_once_and_a_glide_needs_no_others(self):
         calls = self.drawn()
         for _ in range(3):
-            for x in range(self.screen.left(), self.screen.right(), 20):
+            for x in range(self.screen.left(), self.screen.right(), 10):
                 self.place(x)
-                APP.processEvents()
-        self.assertGreater(len(calls), 5, 'control: the angle changed on the way')
+                if self.glide.is_running():
+                    self.at(100)
+                self.logo.repaint()
+        self.assertGreater(len(calls), 20, 'control: the angle changed on the way')
         self.assertEqual(len(calls), len(set(calls)), calls)
         self.assertLessEqual(len(calls), 41)
+        self.assertLessEqual({light for _, light in icons._logo_images}, set(range(-MOST, MOST + 1, STEP)))
 
     def test_nothing_happens_while_it_is_hidden_and_the_next_show_catches_up(self):
         for hide, show in ((self.scroll.hide, self.scroll.show), (self.window.hide, self.window.show)):
@@ -266,6 +348,206 @@ class Following(unittest.TestCase):
         self.assertEqual(self.logo.light.angle, -MOST)
 
 
+class Gliding(WindowCase):
+    MS = tokens.LOGO_LIGHT_MS
+
+    def test_it_passes_between_the_steps_and_ends_exactly_at_the_new_angle(self):
+        self.assertTrue(200 <= self.MS <= 250, self.MS)
+        self.place(self.screen.left())
+        to = self.light.angle
+        self.assertLess(to, -20)
+        way = [self.at(ms) for ms in range(0, self.MS, 16)]
+        self.assertEqual(way[0], 0)
+        self.assertEqual(way, sorted(way, reverse=True))
+        self.assertGreater(len([a for a in way if a % STEP]), 8, way)
+        self.assertEqual(self.logo.logo_pixmap(1.0).toImage(),
+                         icons.logo_pixmap(self.logo.width(), 1.0, 0.0, way[-1]).toImage())
+        self.assertEqual(self.at(self.MS), to)
+        self.assertFalse(self.glide.is_running())
+
+    def test_a_new_target_on_the_way_keeps_the_place_and_the_direction(self):
+        self.place(self.screen.left())
+        self.at(self.MS // 2 - 2)
+        here = self.at(self.MS // 2)
+        self.place(self.screen.right())
+        self.assertGreater(self.light.angle, 20)
+        self.assertAlmostEqual(self.at(0), here, delta=0.01)
+        self.assertLess(self.at(8), here, 'it bends round, it does not turn on the spot')
+        self.assertEqual(self.at(self.MS), self.light.angle)
+
+    def test_it_never_swings_over_the_limit(self):
+        self.light.angle = MOST
+        self.glide.start(20)
+        self.assertEqual(self.light.shown(), MOST)
+        self.light.angle = -MOST
+        self.glide.start(-20)
+        self.assertEqual(self.light.shown(), -MOST)
+
+    def test_nothing_runs_and_nothing_is_painted_once_it_is_at_rest(self):
+        with mock.patch.object(motion, 'ASK_AGAIN_S', 0.05):
+            asked = self.paints()
+            self.place(self.screen.left())
+            assert_within(self, lambda: len(asked) > 2, 'control: the repaints of the glide')
+            self.wait_until_at_rest()
+            assert_within(self, lambda: not self.light._look_again.isActive(), 'the last question')
+            self.assertEqual(self.glide.animation.state(), QAbstractAnimation.Stopped)
+            asked.clear()
+            wait_out_timers(self, 200)
+            self.assertEqual(asked, [])
+            self.assertFalse(self.light._look_again.isActive())
+
+    def test_the_first_show_puts_it_in_place_at_once(self):
+        window = QWidget()
+        self.addCleanup(window.deleteLater)
+        QVBoxLayout(window)
+        light = aw.add_logo(window, light=True).light
+        window.move(self.screen.left(), 100)
+        window.grab()               # a picture nobody saw
+        window.show()
+        self.assertLess(light.angle, -20)
+        self.assertEqual(light.shown(), light.angle)
+        window.move(self.screen.right() - window.width(), 100)      # a window manager places it
+        self.assertGreater(light.angle, 20)
+        self.assertEqual(light.shown(), light.angle)
+        assert_within(self, lambda: light._seen, 'the logo to be painted')
+        window.move(self.screen.left(), 100)
+        self.assertTrue(light.glide.is_running(), 'control: after that it glides')
+
+    def test_hiding_ends_it_and_the_next_show_is_in_place(self):
+        for hide, show in ((self.scroll.hide, self.scroll.show), (self.window.hide, self.window.show)):
+            self.place(self.screen.center().x())
+            self.wait_until_at_rest()
+            self.wait_until_painted()
+            self.place(self.screen.left())
+            APP.processEvents()     # offscreen drops a move while hidden that follows another too closely
+            self.assertTrue(self.glide.is_running(), 'control')
+            hide()
+            self.assertFalse(self.glide.is_running())
+            self.assertEqual(self.glide.animation.state(), QAbstractAnimation.Stopped)
+            self.assertFalse(self.light._look_again.isActive())
+            self.place(self.screen.right())
+            glided = []
+            self.glide.moved.connect(lambda: glided.append(self.light.shown()))
+            APP.processEvents()
+            show()
+            self.assertGreater(self.light.angle, 20)
+            self.assertEqual(self.light.shown(), self.light.angle)
+            self.wait_until_painted()
+            self.assertEqual(glided, [])
+
+    def test_minimising_ends_it_and_the_old_picture_does_not_come_back(self):
+        self.place(self.screen.left())
+        self.assertTrue(self.glide.is_running(), 'control')
+        asked = self.paints()
+        self.window.showMinimized()
+        assert_within(self, lambda: not self.glide.is_running(), 'the glide to end')
+        self.assertTrue(self.window.isMinimized())
+        self.assertEqual(self.glide.animation.state(), QAbstractAnimation.Stopped)
+        self.assertTrue(asked, 'the picture of the way is replaced')
+        self.assertFalse(self.light._look_again.isActive())
+        self.window.showNormal()
+        assert_within(self, lambda: not self.window.isMinimized(), 'the window to come back')
+        self.assertEqual(self.light.shown(), self.light.angle)
+
+    def test_a_logo_scrolled_out_of_the_view_does_not_glide(self):
+        self.scroll.verticalScrollBar().setValue(1000)
+        self.assertTrue(self.logo.isVisible())
+        self.place(self.screen.left())
+        self.assertLess(self.light.angle, -20)
+        self.assertFalse(self.glide.is_running())
+
+    def test_the_turning_nib_is_drawn_at_the_exact_angle_and_not_kept(self):
+        self.place(self.screen.left())
+        shown = self.at(100)
+        self.assertTrue(shown % STEP, 'control')
+        icons._logo_images.clear()
+        self.logo._nib_angle = 40.0
+        self.assertEqual(self.logo.logo_pixmap(1.0).toImage(),
+                         icons._logo_image(self.logo.width(), 40.0, shown))
+        self.assertEqual(icons._logo_images, {})
+
+
+class ReducedMotion(WindowCase):
+    def test_the_light_is_straight_above_wherever_the_window_is(self):
+        self.animations = False
+        motion._asked_at = None
+        motion.ask_for_reduced_motion()
+        motion._asking.join(20)
+        for x in (self.screen.left(), self.screen.right()):
+            self.place(x)
+            self.assertEqual((self.light.angle, self.light.shown()), (0, 0))
+        self.assertFalse(self.glide.is_running())
+
+    def test_an_answer_that_comes_after_the_show_is_used_without_a_move(self):
+        go = threading.Event()
+        self.addCleanup(go.set)
+        self.window.hide()
+        self.place(self.screen.left())
+        motion._asking.join(20)
+        motion._asking = motion._asked_at = motion._last_answer = None
+        with mock.patch.object(motion, 'client_animations_enabled', lambda: go.wait(20) and False):
+            self.window.show()
+            self.wait_until_painted()
+            self.assertLess(self.light.angle, -20, 'control: the answer is not in and nothing waits for it')
+            wait_out_timers(self, 3 * motion.ANSWER_LOOK_MS)
+            go.set()
+            assert_within(self, lambda: self.light.angle == 0, 'the light to go straight above')
+            self.assertFalse(self.glide.is_running(), 'without a glide')
+
+    def test_a_change_of_the_setting_is_used_after_the_next_move(self):
+        with mock.patch.object(motion, 'ASK_AGAIN_S', 0.3):
+            self.place(self.screen.left())
+            self.wait_until_at_rest()
+            motion._asking.join(20)
+            motion._asked_at = motion.time.monotonic()      # asked a moment ago: a move asks nothing
+            self.animations = False
+            self.place(self.screen.left() + 1)
+            self.assertLess(self.light.angle, -20, 'control')
+            assert_within(self, lambda: self.light.angle == 0, 'the light to go straight above')
+            assert_within(self, lambda: not self.light._look_again.isActive(), 'the last question')
+            self.animations = True
+            self.place(self.screen.left())
+            assert_within(self, lambda: self.light.angle < -20, 'the light to follow the window again')
+
+    def test_a_glide_on_its_way_ends_at_once(self):
+        self.place(self.screen.left())
+        self.at(100)
+        with mock.patch.object(motion, 'motion_reduced', return_value=True):
+            self.light.follow()
+        self.assertEqual((self.light.shown(), self.glide.is_running()), (0, False))
+
+
+class TearingDown(WindowCase):
+    def errors(self):
+        """What Python prints for an error in a slot or an event filter."""
+        seen = []
+        for hook in ('excepthook', 'unraisablehook'):
+            patcher = mock.patch.object(sys, hook, lambda *args: seen.append(args))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return seen
+
+    def test_the_window_is_destroyed_in_the_middle_of_a_glide(self):
+        errors = self.errors()
+        self.place(self.screen.left())
+        self.at(100)
+        self.glide.animation.resume()
+        animation = self.glide.animation
+        shiboken6.delete(self.window)
+        self.assertFalse(shiboken6.isValid(self.logo))
+        wait_out_timers(self, 50)
+        self.assertFalse(shiboken6.isValid(animation))
+        self.assertEqual(errors, [])
+
+    def test_an_event_after_the_end_does_not_raise(self):
+        light, move = self.light, QEvent(QEvent.Move)
+        shiboken6.delete(self.logo)
+        self.assertIs(light.eventFilter(self.window, move), False)      # the light went with the logo
+        orphan = QObject.__new__(logo_light.LogoLight)                  # its attributes are gone
+        QObject.__init__(orphan)
+        self.assertIs(orphan.eventFilter(self.window, move), False)
+
+
 class InTheProgram(unittest.TestCase):
     def test_it_is_off_until_the_maintainer_has_tried_it(self):
         self.assertIs(logo_light.FOLLOWS_THE_WINDOW, False)
@@ -274,7 +556,7 @@ class InTheProgram(unittest.TestCase):
         logo = aw.LogoBanner(spin=True)
         self.addCleanup(logo.deleteLater)
         self.assertIsNone(logo.light)
-        self.assertEqual(logo.findChildren(logo_light.LogoLight), [])
+        self.assertEqual(logo.findChildren(QObject), [], 'no filter, no Glide, no timer')
         self.assertEqual(logo.logo_pixmap(1.0).toImage(), icons.logo_pixmap(logo.width(), 1.0).toImage())
 
 
@@ -288,6 +570,8 @@ from PySide6.QtWidgets import QApplication
 app = QApplication([])
 import try_logo_light
 from whisperwriter import icons
+from whisperwriter.ui import motion
+motion.client_animations_enabled = lambda: True
 window = try_logo_light.build(try_logo_light.TEXTS['en'])
 window.show()
 seen = []
@@ -323,6 +607,24 @@ app.processEvents()
 
 
 class TheTrial(unittest.TestCase):
+    def setUp(self):
+        answer_reduced_motion(self, lambda: True)
+
+    def test_the_control_for_reduced_motion_puts_the_light_straight_above(self):
+        texts = try_logo_light.TEXTS['zh_TW']
+        window = try_logo_light.build(texts)
+        self.addCleanup(window.deleteLater)
+        self.addCleanup(window.close)
+        window.show()
+        try_logo_light.check(window)
+        self.assertGreater(window.lit.light.angle, 0, 'control')
+        window.still.setChecked(True)
+        self.assertEqual(window.lit.light.shown(), 0)
+        self.assertEqual(window.where.text(), texts['reduced'])
+        window.still.setChecked(False)
+        self.assertGreater(window.lit.light.angle, 0)
+        self.assertNotEqual(window.where.text(), texts['reduced'])
+
     def test_the_check_runs_and_the_switch_shows_todays_logo(self):
         window = try_logo_light.build(try_logo_light.TEXTS['zh_TW'])
         self.addCleanup(window.deleteLater)

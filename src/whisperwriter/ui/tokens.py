@@ -352,6 +352,10 @@ TOAST_DISPLAY_MS = 8000
 # The status page logo's easter egg (#75): a click spins the pen nib one turn about the
 # vertical axis through its own centre. WhisperWriter's own, Fomantic has no such thing; one step of the duration scale.
 LOGO_SPIN_MS = DURATION_SLOW_MS
+# The logo's light turning to the lamp's new side while the window moves (#273), with EASE_IN_OUT.
+# WhisperNib's own and below the scale's smallest step: it answers a hand that is still moving the
+# window, and every 3 degrees on the way bend it again.
+LOGO_LIGHT_MS = 240
 # WhisperWriter values (Fomantic has no label pulse / see-through label):
 PULSE_MS = DURATION_EXTRA_SLOW_MS        # one breath; was 1600, the user found it too fast
 PULSE_MIN_OPACITY = 0.35

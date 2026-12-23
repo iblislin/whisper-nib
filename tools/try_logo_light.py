@@ -23,15 +23,18 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 TEXTS = {
     'zh_TW': {
         'help': '把這個視窗拖到螢幕的左邊、中間、右邊：左邊的 logo 由螢幕正上方的燈照亮，'
-                '陰影會跟著位置轉；右邊是現在的樣子。按一下 logo，筆尖會轉一圈。',
+                '陰影會跟著位置平順地轉過去；右邊是現在的樣子。按一下 logo，筆尖會轉一圈。',
         'lit': '燈固定在螢幕上方', 'today': '現在的樣子', 'switch': '左邊的 logo 用固定的燈',
+        'still': '模擬系統設定「減少動態效果」', 'reduced': '減少動態效果：光一直從正上方來',
         'left': '光從左上方來，{} 度', 'right': '光從右上方來，{} 度', 'above': '光從正上方來',
         'wayland': '這個桌面（Wayland）不告訴程式視窗在哪裡，所以光一直從正上方來'},
     'en': {
         'help': 'Drag this window to the left, the middle and the right of the screen: a lamp over the '
-                'middle of the screen lights the logo on the left, so its shadows turn; the one on the '
-                'right is as it is today. A click on a logo turns its nib.',
+                'middle of the screen lights the logo on the left, so its shadows turn smoothly; the one '
+                'on the right is as it is today. A click on a logo turns its nib.',
         'lit': 'Lamp over the screen', 'today': 'As it is today', 'switch': 'Lamp for the logo on the left',
+        'still': 'As if the system asked for reduced motion',
+        'reduced': 'Reduced motion: light always from straight above',
         'left': 'Light from the upper left, {} degrees', 'right': 'Light from the upper right, {} degrees',
         'above': 'Light from straight above',
         'wayland': 'This desktop (Wayland) does not tell a program where its window is, so the light '
@@ -40,11 +43,12 @@ TEXTS = {
 
 
 def build(texts):
-    """The window: `lit` and `today` are its two logos, `switch` the comparison."""
+    """The window: `lit` and `today` are its two logos, `switch` the comparison, `still` the system's
+    wish for reduced motion."""
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtWidgets import QGridLayout, QLabel, QLayout, QWidget
-    from whisperwriter.ui import theme
+    from whisperwriter.ui import motion, theme
     from whisperwriter.ui.app_window import LogoBanner
     from whisperwriter.ui.widgets.toggle import Toggle
 
@@ -56,6 +60,9 @@ def build(texts):
             self._lamp = self.lit.light
             self.switch = Toggle(texts['switch'], checked=True)
             self.switch.toggled.connect(self._switched)
+            self.still = Toggle(texts['still'])
+            self.still.toggled.connect(self._stilled)
+            self._lamp.reduced_motion = lambda: self.still.isChecked() or motion.motion_reduced()
             self.where = QLabel()
             text = QLabel(texts['help'])
             text.setWordWrap(True)
@@ -66,7 +73,8 @@ def build(texts):
                 layout.addWidget(logo, 1, column, Qt.AlignHCenter)
                 layout.addWidget(QLabel(texts[name]), 2, column, Qt.AlignHCenter)
             layout.addWidget(self.switch, 3, 0, 1, 2)
-            layout.addWidget(self.where, 4, 0, 1, 2)
+            layout.addWidget(self.still, 4, 0, 1, 2)
+            layout.addWidget(self.where, 5, 0, 1, 2)
             layout.setSizeConstraint(QLayout.SetFixedSize)      # a tiling window manager lets it float
             self._say()
 
@@ -74,10 +82,16 @@ def build(texts):
             self.lit.light = self._lamp if on else None
             self.lit.update()
 
+        def _stilled(self, _on):
+            self._lamp.follow()
+            self._say()
+
         def _say(self):
             angle = self._lamp.angle
             if QGuiApplication.platformName().startswith('wayland'):
                 self.where.setText(texts['wayland'])
+            elif self._lamp.reduced_motion():
+                self.where.setText(texts['reduced'])
             else:
                 name = 'left' if angle > 0 else 'right' if angle < 0 else 'above'
                 self.where.setText(texts[name].format(abs(angle)))

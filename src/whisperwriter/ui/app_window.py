@@ -120,8 +120,8 @@ class LogoBanner(QWidget):
     during the turn is ignored; with the system's animations off it does not turn.
 
     `light=True` (#273, off in the program: logo_light.FOLLOWS_THE_WINDOW) lights it from a lamp over
-    the screen's upper edge, so its shadows turn as the window moves; the turning nib has the same
-    light.
+    the screen's upper edge, so its shadows turn smoothly as the window moves; the turning nib
+    has the same light.
     """
 
     def __init__(self, parent=None, spin=False, light=False):
@@ -171,7 +171,7 @@ class LogoBanner(QWidget):
         `nib_angle` degrees (the current one by default)."""
         return icons.logo_pixmap(self._side, self.devicePixelRatioF() if dpr is None else dpr,
                                  self._nib_angle if nib_angle is None else nib_angle,
-                                 None if self.light is None else self.light.angle)
+                                 None if self.light is None else self.light.shown())
 
     def _on_logo(self, pos):
         """Whether `pos` is on the rounded square rather than a transparent corner."""
@@ -192,6 +192,8 @@ class LogoBanner(QWidget):
         painter = QPainter(self)
         painter.drawPixmap(0, 0, self.logo_pixmap())
         painter.end()
+        if self.light is not None:
+            self.light.was_painted()
 
 
 def add_logo(page, spin=False, light=False):

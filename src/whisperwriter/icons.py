@@ -351,6 +351,7 @@ def logo_nib_centre():
     return _logo_split()[2]
 
 
+LOGO_LIGHT_STEP = 3     # degrees between two kept pictures of the logo lit from a side (#273)
 _logo_images = {}       # (physical px, light) -> the resting logo
 _logo_layer_cache = []
 
@@ -468,13 +469,37 @@ def _logo_image(physical, nib_angle=0.0, light=None):
     return image
 
 
+def _logo_image_between(physical, light):
+    """The resting logo lit from `light` degrees. Between two steps of LOGO_LIGHT_STEP it is the
+    linear blend of the two kept pictures beside it (at most 5 of 255 away from the picture drawn at
+    that angle, tests/test_logo_light.py), so a light on its way needs no pictures of its own."""
+    import math
+    from PySide6.QtGui import QPainter
+    below = math.floor(light / LOGO_LIGHT_STEP) * LOGO_LIGHT_STEP
+    part = (light - below) / LOGO_LIGHT_STEP
+    first = _logo_image(physical, 0.0, below)
+    if part == 0.0:
+        return first
+    second = _logo_image(physical, 0.0, below + LOGO_LIGHT_STEP)
+    out = first.copy()
+    painter = QPainter(out)
+    # Source with an opacity is new * part + old * (1 - part), alpha included. Not Plus: Qt limits its
+    # sum to 255 BEFORE it applies the opacity, and the opaque middle would come out see-through.
+    painter.setCompositionMode(QPainter.CompositionMode_Source)
+    painter.setOpacity(part)
+    painter.drawImage(0, 0, second)
+    painter.end()
+    return out
+
+
 def logo_pixmap(logical_px, dpr=None, nib_angle=0.0, light=None):
     """The app logo, C2-high engraved, logical_px logical px square at device ratio dpr.
 
     Rendered from the SVG at round(logical_px * dpr) physical pixels for that ratio, never
     scaled from another one. Meant for 24 physical px and up, where the .ico is engraved too.
     `nib_angle` turns the pen nib that many degrees about the vertical axis through its own
-    centre (the status page easter egg); 0 is the logo at rest. `light`: see `_logo_image`.
+    centre (the status page easter egg); 0 is the logo at rest. `light`: see `_logo_image`; between
+    two steps the resting logo is a blend (`_logo_image_between`), a turned one is drawn at that angle.
     """
     from PySide6.QtGui import QPixmap
     if dpr is None:
@@ -484,7 +509,12 @@ def logo_pixmap(logical_px, dpr=None, nib_angle=0.0, light=None):
     except ImportError:
         _warn_no_qtsvg()
         return QPixmap()
-    pm = QPixmap.fromImage(_logo_image(max(1, round(logical_px * dpr)), nib_angle, light))
+    physical = max(1, round(logical_px * dpr))
+    if light is None or nib_angle % 360.0 != 0.0:
+        image = _logo_image(physical, nib_angle, light)
+    else:
+        image = _logo_image_between(physical, light)
+    pm = QPixmap.fromImage(image)
     pm.setDevicePixelRatio(dpr)
     return pm
 
