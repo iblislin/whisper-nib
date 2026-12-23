@@ -3219,12 +3219,36 @@ def check_failed_report(text, version):
         fail(f'expected one report that the update to {version} failed, found {lines}')
 
 
+def check_failed_after_removal(text):
+    """
+    The log of an update that was to fail late (#211): status 1603, and only after the removal of the
+    older version was done. 'Doing action: RemoveExistingProducts' says that it began. Its end is
+    'Return value 1'; the removal's own log, which stands inside this one, ends that action with 0.
+    """
+    from whisperwriter import updater
+    status = updater.msiexec_log_status_text(text)
+    about = [line.strip()[:300] for line in text.splitlines()
+             if os.path.basename(UPDATE_ONLY_FILE) in line or re.search(r'\bError 1\d{3}\b', line)]
+    print('--- the file that cannot be written, in the log ---\n  ' + '\n  '.join(about[-20:]), flush=True)
+    if status in (0, 3010):
+        fail(f'the update did NOT fail (status {status}): the folder in the place of {UPDATE_ONLY_FILE} '
+             'stopped nothing')
+    if status != 1603:
+        fail(f'the update was to fail with 1603, not {status!r}')
+    if not re.search(r'Action ended [\d:]+: RemoveExistingProducts\. Return value 1\.', text):
+        fail('the update failed TOO EARLY (1603), before the older version was removed: this says nothing '
+             'about what is left after a late failure')
+
+
 def check_failed_update(args, exe, msi, sums, app_log):
     """
     #211: the same update, but one file of the newer package cannot be written: a folder stands in
-    its place, with a file in it that this process holds. By then the older version is removed.
-    Asserted: msiexec ends with 1603; the older version is back, file by file, and registered; msiexec
-    started it again; it says once that the update failed.
+    its place (Windows Installer error 1301, "A directory with this name already exists"; /passive
+    shows no message). By then the older version is removed. The folder is not empty, so the removal
+    leaves it (RemoveFolders takes empty ones only). Nobody holds a file in it: the program's own check
+    for files in use would refuse the update before msiexec starts.
+    Asserted: msiexec ends with 1603 after the removal; the older version is back, file by file, and
+    registered; msiexec started it again; it says once that the update failed.
     """
     from whisperwriter import updater
     install, products, version = install_dir(), installed_products(), bundle_version(install_dir())
@@ -3232,18 +3256,20 @@ def check_failed_update(args, exe, msi, sums, app_log):
     log_start = os.path.getsize(app_log) if os.path.exists(app_log) else 0
     obstacle = os.path.join(install, UPDATE_ONLY_FILE)
     os.mkdir(obstacle)
+    inside = os.path.join(obstacle, 'not-empty.txt')
+    with open(inside, 'w', encoding='utf-8') as f:      # closed again before the update
+        f.write('ci.py update-test\n')
     since = utc_now()
-    with open(os.path.join(obstacle, 'held'), 'w', encoding='utf-8'):
-        app, _, argv = run_install_step(exe, msi, sums, args.new_version, os.path.join(
-            os.path.abspath(args.log_dir), 'update-fails.json'))
-        msi_log = argv[argv.index('/l*v') + 1]
-        text = wait_for('the final status in the msiexec log', lambda: finished_log(msi_log), UPDATE_TIMEOUT_S)
+    app, _, argv = run_install_step(exe, msi, sums, args.new_version, os.path.join(
+        os.path.abspath(args.log_dir), 'update-fails.json'))
+    msi_log = argv[argv.index('/l*v') + 1]
+    text = wait_for('the final status in the msiexec log', lambda: finished_log(msi_log), UPDATE_TIMEOUT_S)
     shutil.copyfile(msi_log, os.path.join(args.log_dir, 'update-1-fails-msiexec.log'))
     print_relaunch_lines(msi_log)
+    check_failed_after_removal(text)
+    if not os.path.isfile(inside):
+        fail(f'the folder in the place of {UPDATE_ONLY_FILE} did not survive the update')
     shutil.rmtree(obstacle)
-    status = updater.msiexec_log_status_text(text)
-    if status != 1603 or action_clock(text, 'RemoveExistingProducts') is None:
-        fail(f'the update was to fail after the removal of the older version; msiexec final status {status!r}')
     relaunched = []
 
     def started_again():

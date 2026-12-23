@@ -1709,6 +1709,41 @@ class AnUpdateThatFails(unittest.TestCase):
             ci.restage_version(stage, '1.0.1', out)
             self.assertEqual(ci.tree_digest(out).keys() - ci.tree_digest(stage).keys(), {ci.UPDATE_ONLY_FILE})
 
+    # The lines of a real log (docs/windows-msi.md, the test product), an update that failed late. The
+    # removal writes its own log into the middle, and skips its own RemoveExistingProducts.
+    LATE = ('MSI (s) (84:70) [22:49:51:076]: Doing action: RemoveExistingProducts\r\n'
+            'Action start 22:49:51: RemoveExistingProducts.\r\n'
+            'MSI (s) (84:AC) [22:49:51:216]: Doing action: RemoveExistingProducts\r\n'
+            'Action ended 22:49:51: RemoveExistingProducts. Return value 0.\r\n'
+            'Action ended 22:49:52: INSTALL. Return value 1.\r\n'
+            'Action ended 22:49:52: RemoveExistingProducts. Return value 1.\r\n'
+            'Action ended 22:49:52: InstallFiles. Return value 1.\r\n'
+            'MSI (s) (84:70) [22:49:53:000]: MainEngineThread is returning 1603\r\n')
+
+    def test_the_update_must_fail_and_only_after_the_removal(self):
+        def said(text):
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+                try:
+                    ci.check_failed_after_removal(text)
+                except SystemExit as error:
+                    return f'{out.getvalue()} {error}'
+            return ''
+        self.assertEqual(said(self.LATE), '')
+        self.assertIn('did NOT fail', said(self.LATE.replace('returning 1603', 'returning 0')))
+        self.assertIn('did NOT fail', said(self.LATE.replace('returning 1603', 'returning 3010')))
+        self.assertIn('not 1602', said(self.LATE.replace('returning 1603', 'returning 1602')))
+        begun = self.LATE.replace('RemoveExistingProducts. Return value 1.', 'RemoveExistingProducts. Return value 3.')
+        self.assertIn('TOO EARLY', said(begun))
+        self.assertIn('TOO EARLY', said('MainEngineThread is returning 1603\r\n'))
+
+    def test_nobody_holds_a_file_in_the_folder_that_is_in_the_way(self):
+        # the program's own check for files in use would refuse the update before msiexec starts
+        import inspect
+        source = inspect.getsource(ci.check_failed_update)
+        written, started = source.index("f.write('ci.py update-test"), source.index('run_install_step(')
+        self.assertLess(written, started)
+        self.assertIn('\n    app, _, argv = run_install_step(', source, 'inside a `with`, the file is still open')
+
     def test_the_older_version_must_be_back_file_by_file(self):
         before = {'a': '1', 'b': '2'}
         ci.check_same_tree(before, dict(before))
