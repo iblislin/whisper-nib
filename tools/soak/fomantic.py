@@ -163,7 +163,7 @@ def uses():
     return {
         'accordion': lambda w, i: w.toggle(i % 2),
         'calendar': lambda w, i: w.show_popup() if i % 2 else w.hide_popup(),
-        'button': lambda w, i: (w.set_text(f'text {i}'), w.set_loading(i % 2 == 0)),
+        'button': lambda w, i: (w.setText(f'text {i}'), w.set_loading(i % 2 == 0)),
         'checkbox': lambda w, i: w.setChecked(i % 2 == 0),
         'dropdown': lambda w, i: (w.open(), w.close_menu()),
         'form field': lambda w, i: w.set_error(i % 2 == 0, f'wrong {i}'),
@@ -193,6 +193,101 @@ def use(name):
     return prepare
 
 
+def bare(make):
+    """What PySide itself keeps for calls that both programs make often: no component at all."""
+    def prepare(program):
+        once = make()
+
+        def turn(i):
+            once(i)
+            program.loop(1)
+        return turn
+    return prepare
+
+
+def single_shot():
+    from PySide6.QtCore import QObject, QTimer
+
+    class Owner(QObject):
+        def slot(self):
+            pass
+    owner = Owner()
+    return lambda _i: QTimer.singleShot(0, owner.slot)
+
+
+def single_shot_function():
+    from PySide6.QtCore import QTimer
+    return lambda _i: QTimer.singleShot(0, lambda: None)
+
+
+def single_shot_context():
+    from PySide6.QtCore import QObject, QTimer
+    owner = QObject()
+    return lambda _i: QTimer.singleShot(0, owner, lambda: None)
+
+
+def single_shot_qt_slot():
+    from PySide6.QtCore import QEventLoop, QTimer
+
+    def once(_i):
+        run = QEventLoop()
+        QTimer.singleShot(0, run.quit)
+        run.exec()
+    return once
+
+
+def connect_qt_slot():
+    from PySide6.QtCore import QObject
+
+    def once(_i):
+        one, other = QObject(), QObject()
+        one.destroyed.connect(other.deleteLater)
+    return once
+
+
+def connect_function():
+    from PySide6.QtCore import QObject
+
+    def once(_i):
+        one = QObject()
+        one.destroyed.connect(lambda: None)
+    return once
+
+
+def connect_and_disconnect():
+    from PySide6.QtCore import QObject, Signal
+
+    class Owner(QObject):
+        done = Signal(int)
+
+        def slot(self, _value):
+            pass
+    owner = Owner()
+
+    def once(i):
+        owner.done.connect(owner.slot)
+        owner.done.emit(i)
+        owner.done.disconnect(owner.slot)
+    return once
+
+
+def animation():
+    from PySide6.QtCore import QVariantAnimation
+
+    def once(_i):
+        animation = QVariantAnimation()
+        animation.valueChanged.connect(lambda _value: None)
+        animation.setCurrentTime(1)
+    return once
+
+
+for _name, _make in (('singleShot, a method', single_shot), ('singleShot, a function', single_shot_function),
+                     ('singleShot, a context', single_shot_context),
+                     ('singleShot, a slot of Qt', single_shot_qt_slot),
+                     ('connect to a slot of Qt', connect_qt_slot),
+                     ('connect to a function', connect_function),
+                     ('connect and disconnect', connect_and_disconnect), ('animation', animation)):
+    ACTIONS[f'pyside: {_name}'] = (bare(_make), 25)
 for _name in components():
     ACTIONS[f'{_name}: build and delete'] = (build(_name, drop=False), 25)
     ACTIONS[f'{_name}: drop'] = (build(_name, drop=True), 25)

@@ -9,7 +9,7 @@ The soak test (#268): repeat one user action many times and say what stays behin
 
 Suites: `controls` (leaks made on purpose, and none), `window` (WhisperNib) and `fomantic` (each component of
 fomantic-qt). measure.py explains the figures. It runs offscreen in a temporary home directory with
-invented data, never against a running program; Linux only (docs/soak.md has the plan for Windows).
+invented data, never against a running program. docs/soak.md has the results and the plan for Windows.
 Exit status of one action: 0 nothing grows, 1 something grows, 2 the action failed.
 """
 import argparse
@@ -49,26 +49,22 @@ class Bare:
     """The stand-in for window.Program in the suites that need only an application."""
 
     def __init__(self, app):
-        self.app = app
-
-    def loop(self, ms=0):
-        from PySide6.QtCore import QEventLoop, QTimer
-        run = QEventLoop()
-        QTimer.singleShot(ms, run.quit)
-        run.exec()
+        self.app, self.loop = app, measure.Loop()
 
     def settle(self):
         self.loop(400)
 
 
-def run_one(suite, name, rounds, repeats, verbose):
+def run_one(suite, name, rounds, repeats, verbose=False, where=False):
     root = tempfile.mkdtemp(prefix='soak-')
     try:
         import readme_screenshot as shared
         shared.isolate_environment(root)
-        os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+        # (offscreen has no GDI or USER objects: on Windows the real windows appear on the desktop)
+        os.environ['QT_QPA_PLATFORM'] = 'windows' if sys.platform == 'win32' else 'offscreen'
         sys.path.insert(0, os.path.join(REPO, 'src'))
-        live = measure.LiveQObjects()           # before the application and all it makes
+        # before the application and all it makes
+        live = None if sys.platform == 'win32' else measure.LiveQObjects()
         from PySide6.QtWidgets import QApplication
         app = QApplication(sys.argv[:1])
         if suite == 'window':
@@ -86,6 +82,9 @@ def run_one(suite, name, rounds, repeats, verbose):
         once = make(program)
         if once is None:
             return None
+        if where:
+            print(measure.trace(once, settle=program.settle, repeats=repeats or usual))
+            return None
         return measure.soak(name, once, settle=program.settle, reader=measure.Reader(live),
                             rounds=rounds, repeats=repeats or usual,
                             log=(lambda text: print(text, flush=True)) if verbose else None)
@@ -95,7 +94,7 @@ def run_one(suite, name, rounds, repeats, verbose):
 
 def table(results):
     """A Markdown table: growth per 100 repeats, a figure that grows in bold."""
-    figures = ('qobjects', 'objects', 'blocks', 'native', 'uss', 'threads', 'files')
+    figures = [f for f in measure.LIMITS if any(f in r.get('per_100', ()) for r in results)]
     lines = ['| action | ' + ' | '.join(figures) + ' | verdict |', '|---|' + '---:|' * len(figures) + '---|']
     for r in results:
         if 'failed' in r:
@@ -163,6 +162,8 @@ def main():
     parser.add_argument('--limit', type=int, default=1200, help='seconds for one action')
     parser.add_argument('--out', default='soak-results')
     parser.add_argument('--json')
+    parser.add_argument('--where', action='store_true',
+                        help='instead of the figures: where Python allocated what stays (slow)')
     parser.add_argument('-v', '--verbose', action='store_true')
     args = parser.parse_args()
     if args.list:
@@ -172,7 +173,7 @@ def main():
     if args.all:
         return run_all(args.suite, [n for n in actions(args.suite) if args.match in n], args)
     try:
-        result = run_one(args.suite, args.action, args.rounds, args.repeats, args.verbose)
+        result = run_one(args.suite, args.action, args.rounds, args.repeats, args.verbose, args.where)
     except Exception:
         traceback.print_exc()
         return 2

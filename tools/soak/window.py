@@ -31,23 +31,21 @@ class Program:
     """The application and its windows, with the stand-ins; the parts are built when first used."""
 
     def __init__(self, app, root):
+        import measure
         import semantic_gap
         import tab_switch_probe
+        self.loop = measure.Loop()
         self.app, self.root, self.probe = app, root, tab_switch_probe
         self.scenes = semantic_gap.Scenes()
         for patch in self.scenes.patches():
             patch.start()
+        from whisperwriter import sound_devices     # (theirs is a Mock, which keeps every call)
+        mock.patch.object(sound_devices, 'list_input_devices',
+                          lambda *_a, **_k: (['Built-in Mic', 'USB Mic'], 'Built-in Mic')).start()
         self.scenes.recordings()
         self._window = self._host = None
 
     # -- the event loop ---------------------------------------------------------------------
-    def loop(self, ms=0):
-        """A real event loop for `ms`: it runs the timers, and what waits for deletion."""
-        from PySide6.QtCore import QEventLoop, QTimer
-        run = QEventLoop()
-        QTimer.singleShot(ms, run.quit)
-        run.exec()
-
     def until(self, condition, what, timeout_s=30):
         end = time.monotonic() + timeout_s
         while not condition():

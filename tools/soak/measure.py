@@ -17,11 +17,13 @@ What one reading holds:
   Bytes in use, not pages, so the allocator's free lists do not count as growth.
 - `uss`, `pss`: the memory of the process as the system sees it (`smaps_rollup`).
 - `threads`, `files`.
+- On Windows `gdi`, `user` and `handles` instead of `qobjects`, `native`, `pss` and `files`.
 
 **Growth is a slope, not two points.** The first rounds warm up (caches, fonts, classes used for the
 first time) and do not count. Of the rounds after them the SECOND HALF decides, by the median of the
 slopes between every two readings (Theil-Sen), and only when nearly every later reading is higher
-than the earlier ones. A cache with a limit grows and then stands still, so it is not reported.
+than the earlier ones. A cache with a limit is no leak: the known ones are emptied before each
+reading (`empty_caches`), and another one that is full stands still.
 
 `python tools/soak ... --action control-leak` and its neighbours are the controls: leaks made on purpose,
 which must be found, and churn, which must not be.
@@ -41,10 +43,12 @@ import time
 
 # A figure grows when its slope per 100 repeats is at least this much ...
 LIMITS = {'qobjects': 2, 'objects': 5, 'blocks': 20, 'native': 4096, 'uss': 200_000, 'threads': 1,
-          'files': 1}
+          'files': 1, 'gdi': 1, 'user': 1, 'handles': 2}
+# ... and in each round at least this much, which is what the reading itself moves the figure by ...
+FLOOR = {'native': 4096, 'blocks': 5}
 # ... and this share of the pairs of readings rises (1.0: every later one is higher).
 RISING = 0.8
-DECIDES = ('qobjects', 'objects', 'blocks', 'native', 'threads', 'files')     # `uss` only informs
+DECIDES = tuple(name for name in LIMITS if name != 'uss')       # (`uss` only informs)
 
 
 class _Mallinfo2(ctypes.Structure):
@@ -100,6 +104,31 @@ class LiveQObjects:
             for address in addresses & self.alive())
 
 
+def windows_figures():
+    """The figures of this process on Windows: `gdi` and `user` objects (a process may have 10,000 of
+    each; at the limit it can no longer draw), kernel `handles`, `uss` (its private bytes)."""
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):       # PROCESS_MEMORY_COUNTERS_EX
+        _fields_ = [('cb', wintypes.DWORD), ('PageFaultCount', wintypes.DWORD)] + [
+            (name, ctypes.c_size_t) for name in (
+                'PeakWorkingSetSize', 'WorkingSetSize', 'QuotaPeakPagedPoolUsage',
+                'QuotaPagedPoolUsage', 'QuotaPeakNonPagedPoolUsage', 'QuotaNonPagedPoolUsage',
+                'PagefileUsage', 'PeakPagefileUsage', 'PrivateUsage')]
+
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    user = ctypes.WinDLL('user32', use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    process = wintypes.HANDLE(kernel.GetCurrentProcess())
+    held, counters = wintypes.DWORD(), Counters(cb=ctypes.sizeof(Counters))
+    user.GetGuiResources.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    if not kernel.GetProcessHandleCount(process, ctypes.byref(held)) \
+            or not kernel.K32GetProcessMemoryInfo(process, ctypes.byref(counters), counters.cb):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return {'gdi': user.GetGuiResources(process, 0), 'user': user.GetGuiResources(process, 1),
+            'handles': held.value, 'uss': counters.PrivateUsage}
+
+
 def memory():
     """(pss, uss) of this process in bytes."""
     values = collections.Counter()
@@ -111,6 +140,41 @@ def memory():
     return values['Pss'], values['Private_Clean'] + values['Private_Dirty'] + values['Private_Hugetlb']
 
 
+class Loop:
+    """`loop(ms)` runs a real event loop for that long: its timers, and what waits for deletion. One
+    loop and one timer for the whole run: a new QEventLoop ended by `QTimer.singleShot(ms, run.quit)`
+    keeps about one block of Python's memory each time, which counted as growth of every action."""
+
+    def __init__(self):
+        from PySide6.QtCore import QEventLoop, QTimer
+        self._run, self._timer = QEventLoop(), QTimer()
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._run.quit)
+
+    def __call__(self, ms=0):
+        self._timer.start(ms)
+        self._run.exec()
+
+
+def empty_caches():
+    """Empty the caches that have a limit. One that is still filling looks exactly like a leak: Qt's
+    pixmap cache takes 10 MB of small icons first, a memo of fomantic-qt up to 4096 texts. A cache
+    WITHOUT a limit is left alone, so it does show up."""
+    import functools
+
+    from PySide6.QtGui import QPixmapCache
+    QPixmapCache.clear()
+    for obj in gc.get_objects():
+        if isinstance(obj, functools._lru_cache_wrapper):
+            if obj.cache_parameters()['maxsize'] is not None:
+                obj.cache_clear()
+        elif type(obj).__name__ == 'Memo' and type(obj).__module__ == 'fomantic_qt._box':
+            obj._values.clear()
+    bold = sys.modules.get('fomantic_qt._synth_bold')
+    if bold is not None:
+        bold.clear()
+
+
 class Reader:
     def __init__(self, qobjects=None):
         self.qobjects = qobjects
@@ -118,14 +182,18 @@ class Reader:
 
     def read(self):
         """One reading: ({figure: number}, {type name: number of Python objects})."""
+        empty_caches()
         for _ in range(3):              # a pass can free what keeps the next one's garbage
             gc.collect()
         types = collections.Counter()
         for obj in gc.get_objects():
             types[f'{type(obj).__module__}.{type(obj).__qualname__}'] += 1
-        figures = {'objects': sum(types.values()), 'blocks': sys.getallocatedblocks(),
-                   'threads': len(os.listdir('/proc/self/task')),
-                   'files': len(os.listdir('/proc/self/fd'))}
+        figures = {'objects': sum(types.values()), 'blocks': sys.getallocatedblocks()}
+        if sys.platform == 'win32':
+            figures.update(windows_figures(), threads=threading.active_count())
+            return figures, types
+        figures.update(threads=len(os.listdir('/proc/self/task')),
+                       files=len(os.listdir('/proc/self/fd')))
         if self.qobjects is not None:
             figures['qobjects'] = self.qobjects.count()
         if self.libc is not None:
@@ -164,7 +232,8 @@ class Result:
         for figure in DECIDES:
             if figure in self.readings[0]:
                 rate, rising = self.per_100(figure)
-                if rate >= LIMITS[figure] and rising >= RISING:
+                least = max(LIMITS[figure], FLOOR.get(figure, 0) * 100 / self.repeats)
+                if rate >= least and rising >= RISING:
                     found[figure] = rate
         return found
 
@@ -187,6 +256,39 @@ class Result:
                 'per_100_all_rounds': {f: round(self.per_100(f, half=False)[0], 1) for f in figures},
                 'types': self.growing_types(), 'qobjects_stayed': dict(self.stayed.most_common(12)),
                 'readings': self.readings}
+
+
+def trace(once, *, settle, repeats, rounds=6, warm_up=6, frames=12, limit=8):
+    """Where Python allocated what is still there after the later rounds, as text (`tracemalloc`; slow).
+    A place counts only when it holds more blocks after EVERY round than after the one before."""
+    import tracemalloc
+    number, held = 10_000, []
+    tracemalloc.start(frames)
+    for turn in range(warm_up + rounds):
+        for _ in range(repeats):
+            once(number)
+            number += 1
+        settle()
+        empty_caches()
+        for _ in range(3):
+            gc.collect()
+        if turn >= warm_up:
+            taken = tracemalloc.take_snapshot().filter_traces(
+                (tracemalloc.Filter(False, __file__), tracemalloc.Filter(False, tracemalloc.__file__)))
+            held.append({s.traceback: (s.count, s.size) for s in taken.statistics('traceback')})
+            del taken
+    found = []
+    for place, (count, size) in held[-1].items():
+        counts = [h.get(place, (0, 0))[0] for h in held]
+        if all(b > a for a, b in zip(counts, counts[1:])):
+            scale = 100 / (repeats * (rounds - 1))
+            found.append(((count - counts[0]) * scale, (size - held[0].get(place, (0, 0))[1]) * scale,
+                          place))
+    lines = []
+    for count, size, place in sorted(found, key=lambda f: -f[0])[:limit]:
+        lines.append(f'{count:.0f} blocks, {size:.0f} bytes per 100 repeats, allocated at')
+        lines += place.format(limit=frames)
+    return '\n'.join(lines) or 'no place grows in every round'
 
 
 def soak(name, once, *, settle, reader, rounds=12, repeats=25, warm_up=4, log=None):
@@ -238,7 +340,7 @@ def controls():
         return once
 
     def native_leak():
-        libc = ctypes.CDLL('libc.so.6')
+        libc = ctypes.CDLL(None)            # (not libc.so.6: heaptrack would not see the calls)
         libc.malloc.restype = ctypes.c_void_p
         return lambda _i: libc.malloc(300)
 
