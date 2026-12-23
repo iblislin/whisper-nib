@@ -185,19 +185,21 @@ class RoundFace:
     # -- painting ------------------------------------------------------------------------------
 
     def paint(self, painter, centre, radius, fill, mark, shown=(), ring=None, progress=None, bands=(),
-              turn=None):
+              turn=None, engraved=False):
         """The label around `centre`. `fill`: the disc's colour (with its opacity), `mark`: the
         logo's. Recording: `shown`, the bars' heights, oldest first, and `bands`, the heights of the
         spectrum, low sounds first, which a style with a spectrum shows instead. Otherwise `ring` is the colour of
         the ring around the logo, or None for the track of the progress, with `progress` 0..1 of
-        it filled. `turn` (0..1, how far round) draws the turning arc instead of the progress."""
+        it filled. `turn` (0..1, how far round) draws the turning arc instead of the progress.
+        `engraved` (transcribing): the logo is carved into the disc instead of drawn in `mark`."""
         dpr = painter.device().devicePixelRatioF()
         painter.setRenderHint(QPainter.Antialiasing)
         recording = bool(shown)
         if recording and self.outward:
             self._paint_ripples(painter, centre, radius)
         alone = recording and not self.shows_wave() and not self.shows_level_ring()
-        disc = self._disc_pixmap(radius, dpr, fill, mark, LOGO_HEIGHT if alone else LOGO_HEIGHT_IN_RING)
+        disc = self._disc_pixmap(radius, dpr, fill, mark, LOGO_HEIGHT if alone else LOGO_HEIGHT_IN_RING,
+                                 engraved)
         half = disc.width() / dpr / 2
         painter.drawPixmap(QPointF(centre.x() - half, centre.y() - half), disc)
         if recording and self.shows_wave() and self.style.spectrum:
@@ -302,9 +304,9 @@ class RoundFace:
         painter.setPen(QPen(colour, width))
         painter.drawEllipse(centre, radius, radius)
 
-    def _disc_pixmap(self, radius, dpr, fill, mark, logo):
+    def _disc_pixmap(self, radius, dpr, fill, mark, logo, engraved):
         """The disc with the logo in it: the same picture in nearly every frame, so it is kept."""
-        key = (radius, dpr, fill.rgba(), mark.rgba(), logo)
+        key = (radius, dpr, fill.rgba(), mark.rgba(), logo, engraved)
         if self._disc is None or self._disc[0] != key:
             half = math.ceil(radius) + 1
             pixmap = QPixmap(round(2 * half * dpr), round(2 * half * dpr))
@@ -316,7 +318,11 @@ class RoundFace:
             painter.setBrush(fill)
             middle = pixmap.width() / dpr / 2
             painter.drawEllipse(QPointF(middle, middle), radius, radius)
-            glyph = icons.flat_logo_pixmap(logo * 2 * radius, dpr, mark)
+            if engraved:        # the tones come from the disc's own, opaque colour
+                glyph = icons.round_engraved_logo_pixmap(
+                    logo * 2 * radius, dpr, fill.rgb(), icons.ROUND_ENGRAVED_RIM * 2 * radius)
+            else:
+                glyph = icons.flat_logo_pixmap(logo * 2 * radius, dpr, mark)
             left = round((middle - glyph.width() / dpr / 2) * dpr) / dpr
             top = round((middle - glyph.height() / dpr / 2) * dpr) / dpr
             painter.drawPixmap(QPointF(left, top), glyph)

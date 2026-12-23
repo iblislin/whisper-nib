@@ -8,7 +8,8 @@
   clear of the ripples;
 - only what moved is painted again, and that gives the same picture as painting everything;
 - less motion, and a window without a compositor: no ripples, the loudness still shows;
-- while transcribing: a turning arc with no progress to show, a ring with one, full before it goes;
+- while transcribing: a turning arc with no progress to show, a ring with one, full before it goes,
+  and the logo engraved (recording, error and notice keep the flat one);
 - the playful texts and the seasonal icons belong to the bar.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_round_label
@@ -29,12 +30,14 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
-from PySide6.QtCore import QAbstractAnimation, QPoint, QRect, Qt  # noqa: E402
-from PySide6.QtGui import QImage, QPainter, QRegion  # noqa: E402
+from PySide6.QtCore import QAbstractAnimation, QByteArray, QPoint, QPointF, QRect, QRectF, Qt  # noqa: E402
+from PySide6.QtGui import QColor, QImage, QPainter, QRegion  # noqa: E402
+from PySide6.QtSvg import QSvgRenderer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
+from whisperwriter import icons  # noqa: E402
 from whisperwriter.ui import motion, rec_indicator, round_label, tokens, transcript_box  # noqa: E402
 from whisperwriter.ui.label_style import BAR, STYLES, LabelStyle, style_named  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
@@ -556,6 +559,134 @@ class Ring(Case):
         badge.set_progress(0.3)
         badge.updateStatus('idle')
         self.assertFalse(badge.isVisible())
+
+
+def alpha_of(image):
+    return [[image.pixelColor(x, y).alpha() for x in range(image.width())] for y in range(image.height())]
+
+
+def near(image, colour, within=8):
+    """How many opaque pixels of `image` are `colour`, give or take `within` a channel."""
+    want = QColor(colour).getRgb()[:3]
+    return sum(1 for x in range(image.width()) for y in range(image.height())
+               for c in [image.pixelColor(x, y)] if c.alpha() > 240
+               and max(abs(a - b) for a, b in zip(c.getRgb()[:3], want)) <= within)
+
+
+class Engraving(Case):
+    """#255: while transcribing, the round label's logo is engraved."""
+
+    GLYPH = round_label.LOGO_HEIGHT_IN_RING * 170
+
+    def engraved(self, rim=0.0, dpr=1.0, height=None, disc=tokens.LABEL_BACKGROUND):
+        return icons.round_engraved_logo_pixmap(height or self.GLYPH, dpr, QColor(disc), rim).toImage()
+
+    def plain(self, height, stroke):
+        """The glyph in one colour with `stroke`, drawn here, 4 times larger and reduced."""
+        source = icons._logo_glyph_svg()
+        own = QSvgRenderer(QByteArray(source)).boundsOnElement('glyph')
+        renderer = QSvgRenderer(QByteArray(source.replace(
+            b'stroke-width="8"', ('stroke-width="%s"' % stroke).encode())))
+        bounds = renderer.boundsOnElement('glyph')
+        renderer.setViewBox(bounds)
+        per_unit = height * 4 / own.height()
+        w, h = bounds.width() * per_unit, bounds.height() * per_unit
+        image = QImage(math.ceil(w / 4) * 4, math.ceil(h / 4) * 4, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        renderer.render(painter, QRectF((image.width() - w) / 2, (image.height() - h) / 2, w, h))
+        painter.end()
+        return image.scaled(image.width() // 4, image.height() // 4, Qt.IgnoreAspectRatio,
+                            Qt.SmoothTransformation)
+
+    def test_the_shadow_makes_the_line_no_wider(self):
+        for height in (self.GLYPH, 200.0):
+            ours, plain = self.engraved(height=height), self.plain(height, icons.ROUND_ENGRAVED_STROKE)
+            self.assertEqual(ours.size(), plain.size(), height)
+            pairs = [(a, b) for row, other in zip(alpha_of(ours), alpha_of(plain))
+                     for a, b in zip(row, other)]
+            self.assertLessEqual(max(abs(a - b) for a, b in pairs), 1, height)
+        # control: a line of another width is told apart
+        wider = alpha_of(self.plain(200.0, 8))
+        self.assertNotEqual(sum(map(sum, wider)), sum(map(sum, alpha_of(self.engraved(height=200.0)))))
+
+    def test_three_tones_at_170_px_and_the_rim_is_below(self):
+        rim = icons.ROUND_ENGRAVED_RIM * 170
+        image = self.engraved(rim=rim)
+        # the shadow is about 1 px here, so its pixels are blends: nearer to it than to the floor
+        for colour, within in (('#3A3A3A', 40), ('#8B8B8B', 8), ('#FFFFFF', 8)):
+            self.assertGreater(near(image, colour, within), 20, colour)
+        rows = [y for y, row in enumerate(alpha_of(image)) if any(row)]
+        bare = [y for y, row in enumerate(alpha_of(self.engraved())) if any(row)]
+        self.assertEqual(rows[0], bare[0] + (image.height() - self.engraved().height()) // 2)
+        self.assertGreaterEqual(rows[-1] - rows[0], bare[-1] - bare[0] + 2)
+
+    def test_the_shadow_comes_from_the_discs_colour(self):
+        floor, shadow = icons.round_engraved_tones(QColor(tokens.LABEL_BACKGROUND))
+        for channel in shadow.getRgb()[:3]:
+            self.assertAlmostEqual(channel, 0x3A, delta=2)
+        self.assertEqual(floor, rec_indicator._over(tokens.ENGRAVE_INK, QColor(tokens.LABEL_BACKGROUND)))
+        red = icons.round_engraved_tones(QColor(tokens.RED))[1]
+        self.assertGreater(red.red(), 3 * red.green(), 'a shadow on red is a dark red')
+
+    def transcribing(self):
+        self.style = STYLES['ring']             # (with a waveform: one logo size in every state)
+        badge = self.make()
+        badge.updateStatus('recording')
+        badge.updateStatus('transcribing')
+        badge.morph.stop()
+        return badge
+
+    def disc_of(self, badge):
+        painted(badge)
+        return badge.face()._disc[1].toImage()
+
+    def flat_disc(self, badge, mark):
+        """The disc as it is with the flat logo, drawn here."""
+        radius = badge._disc_radius()
+        half = math.ceil(radius) + 1
+        image = QImage(2 * half, 2 * half, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(badge._label_fill())
+        painter.drawEllipse(QPointF(half, half), radius, radius)
+        glyph = icons.flat_logo_pixmap(round_label.LOGO_HEIGHT_IN_RING * 2 * radius, 1.0, mark)
+        painter.drawPixmap(QPointF(round(half - glyph.width() / 2), round(half - glyph.height() / 2)), glyph)
+        painter.end()
+        return image
+
+    def test_only_transcribing_is_engraved(self):
+        badge = self.transcribing()
+        mark = rec_indicator._over(badge.text_color(), badge.background_color())
+        self.assertNotEqual(self.disc_of(badge), self.flat_disc(badge, mark))
+        badge.updateStatus('recording')
+        mark = rec_indicator._over(badge.text_color(), badge.background_color())
+        self.assertEqual(self.disc_of(badge), self.flat_disc(badge, mark))
+        for show, colour in ((lambda: badge.updateStatus('error'), tokens.RED),
+                             (lambda: badge.show_notice('已複製', '#21BA45'), '#21BA45')):
+            show()
+            self.assertEqual(self.disc_of(badge), self.flat_disc(badge, QColor(colour)), colour)
+
+    def test_it_stays_engraved_while_the_ring_fills(self):
+        badge = self.transcribing()
+        badge.set_progress(0.3)
+        engraved = self.disc_of(badge)
+        badge.set_progress(None)
+        badge.updateStatus('idle')
+        self.assertTrue(badge._closing)
+        self.assertEqual(self.disc_of(badge), engraved)
+
+    def test_the_picture_is_made_once_not_in_every_frame(self):
+        with mock.patch.object(icons, 'round_engraved_logo_pixmap',
+                               wraps=icons.round_engraved_logo_pixmap) as made:
+            badge = self.transcribing()
+            for _ in range(10):
+                self.now += 0.033
+                badge._repaint_levels()
+                painted(badge)
+        self.assertEqual(made.call_count, 1)
 
 
 class Unchanged(unittest.TestCase):

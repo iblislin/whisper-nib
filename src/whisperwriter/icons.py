@@ -10,6 +10,7 @@ grey; Regular strokes are twice as thick. The same 16 px icon is therefore Regul
 display scaling and Thin at 150 %.
 """
 import logging
+import math
 import os
 
 from whisperwriter import app_paths
@@ -190,6 +191,11 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
 
 
 FLAT_LOGO_STROKE = 11           # on logo.svg's 256 grid; the artwork's own Thin stroke is 8
+# The round label's engraved logo while transcribing (#255, maintainer 2026-12-23):
+ROUND_ENGRAVED_STROKE = 6.5         # finer than the artwork's 8: the engraving keeps it delicate
+ROUND_ENGRAVED_SHADOW_SHARE = 0.4   # of the line's width, from its upper edge, inside the line
+ROUND_ENGRAVED_SHADOW_ALPHA = 0.75  # black over the disc's colour: #3A3A3A on LABEL_BACKGROUND
+ROUND_ENGRAVED_RIM = 2.6 / 170      # the white rim below the line, a share of the disc's diameter
 
 
 def flat_logo_pixmap(height_px, dpr, color):
@@ -222,6 +228,90 @@ def flat_logo_pixmap(height_px, dpr, color):
     finally:
         painter.end()
     pixmap = QPixmap.fromImage(image)
+    pixmap.setDevicePixelRatio(dpr)
+    return pixmap
+
+
+def round_engraved_tones(disc):
+    """(floor, shadow) of the round label's engraved line on a disc of the colour `disc`: the
+    floor is ENGRAVE_INK over it, as in the bar label, the shadow black at
+    ROUND_ENGRAVED_SHADOW_ALPHA over it. Both opaque."""
+    from PySide6.QtGui import QColor
+    from whisperwriter.ui import tokens
+    from whisperwriter.ui.widgets.colour import qcolor
+    under, ink = QColor(disc), qcolor(tokens.ENGRAVE_INK)
+
+    def over(colour, alpha):
+        return QColor(*(round(f * alpha + b * (1 - alpha)) for f, b in
+                        ((colour.red(), under.red()), (colour.green(), under.green()),
+                         (colour.blue(), under.blue()))))
+
+    return over(ink, ink.alphaF()), over(QColor(0, 0, 0), ROUND_ENGRAVED_SHADOW_ALPHA)
+
+
+def round_engraved_logo_pixmap(height_px, dpr, disc, rim_px):
+    """The logo glyph engraved into the round label's disc (#255), lit from straight above: a
+    floor line of ROUND_ENGRAVED_STROKE, its upper ROUND_ENGRAVED_SHADOW_SHARE in shadow (inside
+    the line, which gets no wider) and a white rim `rim_px` (logical) below it. height_px is the
+    glyph's height with its own strokes, as for flat_logo_pixmap. The pixmap has room for the rim
+    above and below alike, so centring it centres the glyph. Drawn LOGO_SUPERSAMPLE times larger
+    and reduced."""
+    from PySide6.QtCore import QByteArray, QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+    try:
+        from PySide6.QtSvg import QSvgRenderer
+    except ImportError:
+        _warn_no_qtsvg()
+        return QPixmap()
+    source = _logo_glyph_svg()
+    own = QSvgRenderer(QByteArray(source)).boundsOnElement('glyph')
+    renderer = QSvgRenderer(QByteArray(source.replace(
+        b'stroke-width="8"', b'stroke-width="%g"' % ROUND_ENGRAVED_STROKE)))
+    bounds = renderer.boundsOnElement('glyph')
+    renderer.setViewBox(bounds)
+    over = LOGO_SUPERSAMPLE
+    per_unit = height_px * dpr * over / own.height()
+    glyph_w, glyph_h = bounds.width() * per_unit, bounds.height() * per_unit
+    rim = round(rim_px * dpr * over)
+    pad = math.ceil(rim / over) * over
+    width = math.ceil(glyph_w / over) * over
+    height = math.ceil(glyph_h / over) * over + 2 * pad
+
+    def blank():
+        image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        return image
+
+    def draw(image, what, mode=QPainter.CompositionMode_SourceOver):
+        painter = QPainter(image)
+        painter.setCompositionMode(mode)
+        what(painter)
+        painter.end()
+        return image
+
+    def tinted(mask, colour):
+        return draw(mask.copy(), lambda p: p.fillRect(mask.rect(), colour),
+                    QPainter.CompositionMode_SourceIn)
+
+    line = draw(blank(), lambda p: renderer.render(p, QRectF(
+        (width - glyph_w) / 2, (height - glyph_h) / 2, glyph_w, glyph_h)))
+    depth = max(1, round(ROUND_ENGRAVED_STROKE * per_unit * ROUND_ENGRAVED_SHADOW_SHARE))
+    def swept(painter):
+        for dy in range(1, rim + 1):
+            painter.drawImage(0, dy, line)
+
+    floor, shadow = round_engraved_tones(disc)
+    # the shadow: everywhere the line moved down by `depth` does not reach, and laid ATOP the floor,
+    # which keeps the line's own alpha, so the line gets no wider
+    wall = blank()
+    wall.fill(shadow)
+    draw(wall, lambda p: p.drawImage(0, depth, line), QPainter.CompositionMode_DestinationOut)
+    carved = draw(tinted(line, floor), lambda p: p.drawImage(0, 0, wall),
+                  QPainter.CompositionMode_SourceAtop)
+    out = draw(tinted(draw(blank(), swept), QColor(LOGO_HIGHLIGHT)),
+               lambda p: p.drawImage(0, 0, carved))
+    pixmap = QPixmap.fromImage(out.scaled(width // over, height // over, Qt.IgnoreAspectRatio,
+                                          Qt.SmoothTransformation))
     pixmap.setDevicePixelRatio(dpr)
     return pixmap
 
