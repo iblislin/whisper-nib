@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from whisperwriter import engine_gate, gui_thread, transcription  # noqa: E402
 from whisperwriter.transcription import TimedText  # noqa: E402
-from whisperwriter.transcripts import job, store  # noqa: E402
+from whisperwriter.transcripts import job, session_audio, store  # noqa: E402
 from whisperwriter.transcripts import queue as tqueue  # noqa: E402
 from whisperwriter.transcripts.store import TranscriptCue  # noqa: E402
 
@@ -439,6 +439,122 @@ class LowPriority(QueueCase):
             seen = self.run_stub()
         self.assertIn('kwargs', seen)
         self.assertEqual([s for _t, s in self.finished], ['done'])
+
+
+class Recordings(QueueCase):
+    """#216: a transcript of kind recording, whose sound is in its own folder."""
+
+    def recording(self, status='recording', pcm=None):
+        tid = self.store.create_recording('Program 1', 'ggml-small.bin', 'whisper.cpp').id
+        writer = session_audio.SessionWriter(
+            os.path.join(self.store.folder(tid), 'audio.wav'), RATE, 1, max_s=3600)
+        self.assertIsNone(writer.append(self.pcm if pcm is None else pcm))
+        writer.close()
+        self.store.set_audio(tid, 'audio.wav', writer.seconds)
+        self.store.set_status(tid, status)
+        return tid
+
+    def test_a_recording_that_ended_is_transcribed_as_a_file_is_and_then_kept(self):
+        keeper = support.FakeKeeper(self.store)
+        queue = self.make_queue(keeper=keeper)
+        tid = self.recording()
+        self.assertTrue(queue.add_recording(tid))
+        self.assertEqual((queue.current_id(), self.status(tid)), (tid, 'running'))
+        self.assertEqual(keeper.kept, [])
+        self.run_to_idle(queue)
+        self.assertEqual(self.finished, [(tid, 'done')])
+        self.assertEqual(len(self.store.load(tid).cues), 3)
+        self.assertEqual(self.store.load(tid).duration_s, self.total_s)
+        self.assertEqual(keeper.kept, [(tid, 'done')])
+        self.assertNoViolations()
+
+    def test_it_waits_behind_a_file_that_is_running(self):
+        blocker = Blocker(at=0)
+        self.addCleanup(blocker.release.set)
+        queue = self.make_queue(transcribe=support.FakeTranscribe(blocker))
+        (first,) = queue.add([self.source('a.mp4')])
+        tid = self.recording()
+        self.assertTrue(queue.add_recording(tid))
+        self.assertEqual((queue.queued_ids(), self.status(tid)), ([tid], 'queued'))
+        blocker.release.set()
+        self.run_to_idle(queue)
+        self.assertEqual(self.finished, [(first, 'done'), (tid, 'done')])
+
+    def test_what_is_no_waiting_recording_is_refused(self):
+        queue = self.make_queue()
+        (file_tid,) = queue.add([self.source('a.mp4')])
+        self.run_to_idle(queue)
+        self.store.set_status(file_tid, 'interrupted')
+        self.assertFalse(queue.add_recording(file_tid), 'a file')
+        self.assertFalse(queue.add_recording('not-there'))
+        self.assertFalse(queue.add_recording(self.recording(status='done')))
+        self.assertEqual(queue.queued_ids(), [])
+        tid = self.recording()
+        self.assertTrue(queue.add_recording(tid))
+        self.assertFalse(queue.add_recording(tid), 'twice')
+        self.run_to_idle(queue)
+
+    def test_resume_continues_a_recording_after_its_last_sentence(self):
+        blocker = Blocker(at=1)
+        self.addCleanup(blocker.release.set)
+        fake = support.FakeTranscribe(blocker)
+        keeper = support.FakeKeeper(self.store)
+        queue = self.make_queue(transcribe=fake, keeper=keeper)
+        tid = self.recording()
+        queue.add_recording(tid)
+        wait_until(blocker.reached.is_set, what='the second sentence')
+        queue.cancel_all()
+        blocker.release.set()
+        self.run_to_idle(queue)
+        self.assertEqual(self.status(tid), 'interrupted')
+        self.assertEqual(keeper.kept, [], 'the rest of the text still needs the WAV')
+        self.assertTrue(queue.resume(tid))
+        self.run_to_idle(queue)
+        self.assertEqual([c.recognized for c in self.store.load(tid).cues], ['句0', '句1', '句2'])
+        self.assertEqual(keeper.kept, [(tid, 'done')])
+
+    def test_a_recording_without_sound_is_not_resumed(self):
+        queue = self.make_queue()
+        gone = self.recording(status='interrupted')
+        os.remove(self.store.load(gone).source_path)
+        never = self.store.create_recording('Program 1', 'm', 'b').id
+        self.store.set_status(never, 'interrupted')
+        deleted = self.recording(status='interrupted')      # a deletion that has not ended (#216)
+        self.store.load(deleted).audio_removed = True
+        for tid in (gone, never, deleted):
+            self.assertFalse(queue.resume(tid))
+            self.assertFalse(queue.add_recording(tid))
+            self.assertEqual(self.status(tid), 'interrupted')
+        self.assertFalse(queue.active())
+
+    def test_the_sound_of_one_that_is_cancelled_while_it_waits_is_kept(self):
+        blocker = Blocker(at=0)
+        self.addCleanup(blocker.release.set)
+        keeper = support.FakeKeeper(self.store)
+        queue = self.make_queue(transcribe=support.FakeTranscribe(blocker), keeper=keeper)
+        queue.add([self.source('a.mp4'), self.source('b.mp4')])
+        tid = self.recording()
+        queue.add_recording(tid)
+        for waiting in queue.queued_ids():
+            queue.cancel(waiting)
+        self.assertEqual(keeper.kept, [(tid, 'cancelled')])
+        blocker.release.set()
+        self.run_to_idle(queue)
+
+    def test_the_sound_of_a_cancelled_or_failed_one_is_kept_and_a_file_never(self):
+        keeper = support.FakeKeeper(self.store)
+        ends = iter(['failed', 'cancelled', 'done'])
+
+        def runner(_path, *, events, **_kwargs):
+            events.finished.emit(next(ends), None)
+        queue = self.make_queue(runner=runner, keeper=keeper)
+        tids = [self.recording(), self.recording()]
+        for tid in tids:
+            queue.add_recording(tid)
+        queue.add([self.source('a.mp4')])
+        self.run_to_idle(queue)
+        self.assertEqual([s for _t, s in self.finished], ['failed', 'cancelled', 'done'])
+        self.assertEqual(keeper.kept, list(zip(tids, ['failed', 'cancelled'])))
 
 
 if __name__ == '__main__':

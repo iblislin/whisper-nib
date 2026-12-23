@@ -108,6 +108,28 @@ def _split_island(speech, a, b, max_frames):
     return pieces
 
 
+def padded(s, e, prev_end, next_start, n):
+    """The sentence [s, e) (samples) with PAD_MS on each side, as (start, end).
+
+    The padding never passes the middle of the gap to the sentence before (``prev_end``) or after
+    (``next_start``), either None when there is none, nor the ends of the ``n`` samples, and gives
+    way when it would make the sentence longer than MAX_SENTENCE_S.
+    """
+    pad = PAD_MS * SAMPLE_RATE // 1000
+    lo = max(s - pad, (prev_end + s) // 2) if prev_end is not None else max(s - pad, 0)
+    hi = min(e + pad, (e + next_start) // 2) if next_start is not None else min(e + pad, n)
+    lo, hi = min(lo, s), max(hi, e)
+    excess = (hi - lo) - int(MAX_SENTENCE_S * SAMPLE_RATE)
+    if excess > 0:
+        # the raw span fits; only the padding may be what pushes it over the cap
+        left, right = s - lo, hi - e
+        cut_l = min(left, (excess + 1) // 2)
+        cut_r = min(right, excess - cut_l)
+        cut_l += excess - cut_l - cut_r
+        lo, hi = lo + cut_l, hi - cut_r
+    return lo, hi
+
+
 def split_sentences(samples, start_at=0):
     """Sentence spans of a 16 kHz int16 stream, in order; see the module docstring.
 
@@ -130,7 +152,6 @@ def split_sentences(samples, start_at=0):
             islands.append([a, b])
 
     max_frames = int(MAX_SENTENCE_S * SAMPLE_RATE) // _FRAME
-    max_samples = int(MAX_SENTENCE_S * SAMPLE_RATE)
     min_frames = -(-MIN_SPEECH_MS * SAMPLE_RATE // 1000 // _FRAME)
     raw = []
     for a, b in islands:
@@ -139,22 +160,11 @@ def split_sentences(samples, start_at=0):
         for p0, p1 in _split_island(speech, a, b, max_frames):
             raw.append((p0 * _FRAME, min(p1 * _FRAME, n)))
 
-    pad = PAD_MS * SAMPLE_RATE // 1000
     spans = []
     for i, (s, e) in enumerate(raw):
         prev_end = raw[i - 1][1] if i else None
         next_start = raw[i + 1][0] if i + 1 < len(raw) else None
-        lo = max(s - pad, (prev_end + s) // 2) if prev_end is not None else max(s - pad, 0)
-        hi = min(e + pad, (e + next_start) // 2) if next_start is not None else min(e + pad, n)
-        lo, hi = min(lo, s), max(hi, e)
-        excess = (hi - lo) - max_samples
-        if excess > 0:
-            # the raw span fits; only the padding may be what pushes it over the cap
-            left, right = s - lo, hi - e
-            cut_l = min(left, (excess + 1) // 2)
-            cut_r = min(right, excess - cut_l)
-            cut_l += excess - cut_l - cut_r
-            lo, hi = lo + cut_l, hi - cut_r
+        lo, hi = padded(s, e, prev_end, next_start, n)
         if hi > lo and hi > start_at:
             spans.append(Span(lo, hi))
     return spans
