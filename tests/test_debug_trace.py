@@ -643,21 +643,40 @@ ticker.setInterval(70)
 ticker.timeout.connect(stall)
 ticker.start()
 loop = QEventLoop()
-QTimer.singleShot(5000, loop.quit)
+started = time.perf_counter()
+
+def enough():
+    # at least 5 s, then until the watchdog has written 5 dumps, and never longer than 60 s.
+    # With four busy threads the watchdog gets the GIL less often: on a loaded machine a fixed
+    # 5 s may see fewer dumps, so the child waits for them (#262)
+    elapsed = time.perf_counter() - started
+    return elapsed >= 60 or (elapsed >= 5 and detector.dumps >= 5)
+
+def poll():
+    if enough():
+        loop.quit()
+
+checker = QTimer()
+checker.setInterval(50)
+checker.timeout.connect(poll)
+checker.start()
 loop.exec()
+checker.stop()
 ticker.stop()
 detector.stop()
 stop.set()
 for worker in workers:
     worker.join(2)
-print('stress done', detector.beats)
+print('stress done', detector.beats, detector.dumps, round(time.perf_counter() - started, 1))
 '''
 
 
 class StallStress(Isolated):
     def test_a_10_ms_threshold_with_four_busy_threads_does_not_crash(self):
         # #54: the faulthandler watchdog crashed the process at a low threshold with several
-        # Python threads running; the Python watchdog must survive the same for ~5 s
+        # Python threads running; the Python watchdog must survive the same, and every dump it
+        # writes must be complete. How many dumps a loaded machine lets it write in a fixed time
+        # is not the point, so the child runs until it has written five, for 60 s at most (#262)
         import subprocess
         log = os.path.join(self.folder, 'stall-traces.log')
         result = subprocess.run(
