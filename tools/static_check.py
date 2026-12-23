@@ -23,9 +23,9 @@ its line and its message, not by its line number: code may move inside a functio
 its file. Only what is new fails. An entry whose finding is gone is a warning, so that nobody turns main red
 by a repair; the baseline is renewed before each release (docs/windows-msi.md), so the list gets shorter.
 
-What it does not see: a private name of fomantic-qt that the locked version has. `Progress._sync_sheen`, whose
-renaming crashed the program on 2026-12-23, exists again in 0.17.0, so a call of it is no finding today;
-it becomes one in the commit that bumps the library to a version without it.
+What it does not see: a private name of fomantic-qt that the locked version has. A development version renamed
+`Progress._sync_sheen`, and the program crashed with it on 2026-12-23. The released versions have the name, so a
+call of it is no finding; it becomes one in the commit that bumps the library to a version without it.
 
 A check that looks at nothing also reports nothing. Every run therefore reads
 tests/fixtures/static_check_planted.py as well and fails (exit 2) when a fault planted there is not found, when
