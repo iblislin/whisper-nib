@@ -79,6 +79,26 @@ def place_at(area, margin, top_left, size):
                  share_at(area.top() + margin, area.height() - 2 * margin, top_left.y(), size.height()))
 
 
+def place_near(area, margin, top_left, size, snap):
+    """place_at(), except that on each axis alone a corner within `snap` px of where the shares 0, .5
+    or 1 put it goes there."""
+    def share(first, length, at, size):
+        at = min(max(at, along(first, length, 0., size)), along(first, length, 1., size))
+        far, exact = min((abs(along(first, length, s, size) - at), s) for s in _EXACT)
+        return exact if far <= snap else share_at(first, length, at, size)
+    return Place(share(area.left() + margin, area.width() - 2 * margin, top_left.x(), size.width()),
+                 share(area.top() + margin, area.height() - 2 * margin, top_left.y(), size.height()))
+
+
+def stepped(area, margin, place, size, right, down):
+    """`place` moved by whole pixels, limited to the range. An axis that does not move keeps its share
+    as it is."""
+    def share(first, length, old, size, step):
+        return share_at(first, length, along(first, length, old, size) + step, size) if step else old
+    return Place(share(area.left() + margin, area.width() - 2 * margin, place.x, size.width(), right),
+                 share(area.top() + margin, area.height() - 2 * margin, place.y, size.height(), down))
+
+
 def box_above(place):
     """Whether the preview box stands above the label (in the lower half), else below."""
     return place.y > .5

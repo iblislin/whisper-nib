@@ -24,7 +24,7 @@ from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
 
 from whisperwriter.i18n import translate
 from whisperwriter.ui import motion
-from whisperwriter.ui.label_place import CUSTOM
+from whisperwriter.ui.label_place import CUSTOM, percent_for_edge
 from whisperwriter.ui.preview_wave import SpeechFeed
 from whisperwriter.ui.rec_indicator import RecIndicator
 from whisperwriter.ui.round_label import inset_of
@@ -46,7 +46,8 @@ def take_input(widget):
 
 
 class Sample:
-    """What the two samples have in common (a mixin, before the widget's class)."""
+    """What the windows of the view have in common (a mixin, before the widget's class): input, a place
+    that is only computed, and reports of keys and of a close by the system."""
 
     def _take_part(self):
         """Called by the widget's __init__, once the QWidget is there."""
@@ -206,9 +207,10 @@ class SampleLabel(Sample, RecIndicator):
         off = inset - (self._layout.centre.x() - self._layout.window.left())
         return area, 0, QSize(2 * inset, 2 * inset), QPoint(off, off)
 
-    def least_box(self):
-        """The width the limit of the box does not go under."""
-        return self._rec_width
+    def percent_at(self, side, x):
+        """The width of the box, in percent, that puts its `side` edge at `x` on the screen."""
+        return percent_for_edge(self._screen_rect, self._box.screen_margin(), self._room_taken(), side, x,
+                                self._rec_width, self.sample_percent)
 
     # -- differences from the recording label ----------------------------------------------------
 

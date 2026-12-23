@@ -305,6 +305,9 @@ SNAP_PX = 8                              # logical px: this near to a side or th
 KEY_STEP_PX = 1                          # an arrow key ...
 KEY_LONG_STEP_PX = 10                    # ... and with Shift
 EDITOR_GAP_EM = 1.0                      # kept free between the toolbar and the samples
+# Inside the toolbar, and to the edge of the screen. Less than a segment's 1em: on a screen 540 px high
+# the samples leave hardly more than the toolbar's height.
+EDITOR_PADDING_EM = 0.6
 # Transcribing: the logo glyph engraved in Semantic's @lightTextColor (= LIGHT_TEXT)
 ENGRAVE_INK = LIGHT_TEXT
 # The floating label's progress bar is carved into the label like the logo (0.3.0 #60, user
