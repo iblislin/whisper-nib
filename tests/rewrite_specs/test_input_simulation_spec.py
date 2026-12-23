@@ -324,6 +324,7 @@ class ReadClipboardSpec(unittest.TestCase):
         qt = qt or FakeQtClipboard(False)
         run = run or mock.Mock(side_effect=AssertionError('xclip must not run'))
         with mock.patch.object(QApplication, 'clipboard', lambda *a: qt), \
+                mock.patch.object(sim_mod.x11_clipboard, 'read', lambda seconds: None), \
                 mock.patch.object(sim_mod.subprocess, 'run', run), \
                 mock.patch.object(sim_mod.sys, 'platform', platform), \
                 mock.patch.object(sim_mod.pyperclip, 'paste', paste or (lambda: 'PYPERCLIP')):

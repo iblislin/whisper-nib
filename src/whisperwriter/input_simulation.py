@@ -33,7 +33,8 @@ from typing import Callable, NamedTuple, Optional
 import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
-from whisperwriter import session_lock, simulate, win_clipboard
+from whisperwriter import session_lock, simulate, win_clipboard, x11_clipboard
+from whisperwriter.clipboard_types import LOST
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
 from whisperwriter.wayland import data_control, remote_keys, session as wayland_session
@@ -270,14 +271,18 @@ def _qt_owned_primary_text():
 
 
 def read_clipboard_for_restore():
-    """Current clipboard text to put back after a paste, or None if it cannot or need not be. (X11;
-    Windows has win_clipboard.py.)
+    """What to put back after a paste: a text (str), everything a richer copy offers (#257, a dict of
+    x11_clipboard.py), LOST when that cannot be kept, or None when there is nothing. (X11; Windows has
+    win_clipboard.py.)
 
-    Bounded in time: an external read is cut off after CLIPBOARD_READ_TIMEOUT_S.
+    Bounded in time: each external read is cut off after CLIPBOARD_READ_TIMEOUT_S.
     """
     owned = _qt_owned_clipboard_text()
     if owned is not None:
         return owned
+    content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S)
+    if content is not None:
+        return content
     return _read_x11_selection('clipboard')
 
 
@@ -481,6 +486,8 @@ class X11Route:
     and the keys. InputSimulator decides the order of the steps and asks one route for each
     (docs/wayland-design.md section 3). This one is an X server's; the others say what differs."""
 
+    report = staticmethod(lambda error: None)       # InputSimulator sets it for each paste
+
     def recording_started(self):
         """A recording began (on the key listener's thread): what must be ready for its paste."""
 
@@ -502,7 +509,8 @@ class X11Route:
         return paste_key_for_window(target)
 
     def read_selections(self):
-        """What the user had copied, for restore(); None when there is nothing to put back."""
+        """What the user had copied, for restore(); None when there is nothing to put back. LOST: there
+        is something, and it cannot be kept."""
         return read_clipboard_for_restore()
 
     def set_selections(self, text):
@@ -513,7 +521,10 @@ class X11Route:
         time.sleep(CLIPBOARD_SETTLE_DELAY)
 
     def restore(self, saved):
-        pyperclip.copy(saved)
+        if saved == LOST or not isinstance(saved, str) and not x11_clipboard.offer(saved):
+            self.report(ClipboardNotKept())
+        elif isinstance(saved, str):
+            pyperclip.copy(saved)
 
     def press_paste(self, typist, text, target, paste_key, erase, replace, note):
         """Optional BackSpace burst, then the paste chord; returns (pasted, replaced, note).
@@ -565,7 +576,6 @@ class WindowsRoute(X11Route):
 
     _lending = False        # the next set_selections() is a paste's: it lends
     _loan = None            # the text of the paste under way
-    report = staticmethod(lambda error: None)       # InputSimulator sets it for each paste
 
     def recording_started(self):
         # while the user speaks: a picture or a large table takes time to read (#257)
@@ -852,6 +862,9 @@ class WaylandRoute(X11Route):
             super().settle()
 
     def restore(self, saved):
+        if saved[CLIPBOARD] == LOST:            # (of a marked text nobody expects to be told)
+            self.report(ClipboardNotKept())
+        saved = {which: None if content == LOST else content for which, content in saved.items()}
         if self._by_compositor:
             try:
                 self.compositor.restore(saved)

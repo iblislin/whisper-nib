@@ -12,6 +12,11 @@
       keeps the clipboard open for MS milliseconds, --wait after every change of it, as a clipboard
       manager does. Title `clipboard-probe holder`; it never becomes the window in front.
 
+  programs.py manager --wait MS [--null]
+      reads the text MS milliseconds after every change of the clipboard, as a clipboard manager or a
+      translator does, and forgets it. Run it with a copy of pythonw.exe under another name: a program of
+      the same file as the target counts as the target.
+
 Close the window, or end the process, to stop. Neither writes what it reads anywhere but into its
 own title.
 """
@@ -51,7 +56,7 @@ kernel32.GlobalLock.argtypes = kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p
 kernel32.GetModuleHandleW.restype = W.HMODULE
 kernel32.GetModuleHandleW.argtypes = [W.LPCWSTR]
 
-READER, HOLDER = 'clipboard-probe reader:', 'clipboard-probe holder'
+READER, HOLDER, MANAGER = 'clipboard-probe reader:', 'clipboard-probe holder', 'clipboard-probe manager'
 
 
 def run(title, handle, visible):
@@ -123,18 +128,26 @@ def holder(options):
             time.sleep(options.hold / 1000)
             user32.CloseClipboard()
 
+    after_every_change(options.wait, hold, HOLDER)
+
+
+def manager(options):
+    after_every_change(options.wait, lambda window: read_text(None if options.null else window), MANAGER)
+
+
+def after_every_change(wait, do, title):
     def handle(window, message, wparam):
         if message is None:
             user32.AddClipboardFormatListener(window)
         elif message == WM_CLIPBOARDUPDATE:
-            user32.SetTimer(window, 1, max(1, options.wait), None)
+            user32.SetTimer(window, 1, max(1, wait), None)
         elif message == WM_TIMER:
             user32.KillTimer(window, 1)
-            hold(window)
+            do(window)
             return True
         return False
 
-    run(HOLDER, handle, visible=False)
+    run(title, handle, visible=False)
 
 
 def main():
@@ -146,8 +159,11 @@ def main():
     two = kinds.add_parser('holder')
     two.add_argument('--hold', type=int, required=True)
     two.add_argument('--wait', type=int, default=0)
+    three = kinds.add_parser('manager')
+    three.add_argument('--wait', type=int, required=True)
+    three.add_argument('--null', action='store_true')
     options = parser.parse_args()
-    {'reader': reader, 'holder': holder}[options.kind](options)
+    {'reader': reader, 'holder': holder, 'manager': manager}[options.kind](options)
 
 
 if __name__ == '__main__':

@@ -119,13 +119,25 @@ class TheClipboard(WaylandCase):
         ours.set_text('dictated')
         self.assertEqual(self.server.paste(name='x-kde-passwordManagerHint'), b'')
         ours.restore(old)
-        for name in ('text/plain', 'text/html', 'x-kde-passwordManagerHint'):
+        for name in copied:             # the picture too (#257)
             self.assertEqual(self.server.paste(name=name), copied[name])
         self.assertEqual(self.server.paste('primary', 'text/uri-list'), b'file:///x')
 
-    def test_an_empty_clipboard_and_a_picture_are_nothing_to_put_back(self):
+    def test_all_or_nothing(self):
         ours = self.fake()
-        self.server.user_copies('primary', {'image/png': b'PNG'})
+        self.server.user_copies('clipboard', {'text/plain': b'text', 'image/png': b'PNG', 'image/bmp': b'BMP'})
+        with mock.patch.object(data_control, 'MAX_BYTES', 7):
+            old = ours.read_selections()
+        self.assertEqual(old['clipboard'], dict.fromkeys(data_control.TEXT_TYPES, b'text') | {'image/png': b'PNG'})
+        with mock.patch.object(data_control, 'MAX_BYTES', 6):
+            old = ours.read_selections()
+        self.assertEqual(old, {'clipboard': data_control.LOST, 'primary': None})
+        ours.set_text('dictated')
+        ours.restore(old)
+        self.assertEqual(self.server.paste(), b'dictated')
+
+    def test_an_empty_clipboard_is_nothing_to_put_back(self):
+        ours = self.fake()
         old = ours.read_selections()
         self.assertEqual(old, {'clipboard': None, 'primary': None})
         ours.set_text('dictated')
@@ -142,7 +154,7 @@ class TheClipboard(WaylandCase):
         started = time.monotonic()
         with mock.patch.object(data_control, 'READ_TIMEOUT_S', 0.05), \
                 mock.patch.object(wire.Client, 'send', self.without_receive(wire.Client.send)):
-            self.assertEqual(ours.read_selections()['clipboard'], None)
+            self.assertEqual(ours.read_selections()['clipboard'], data_control.LOST)
         self.assertGreaterEqual(time.monotonic() - started, 0.05)
         self.assertEqual(ours.read_selections()['clipboard'], text_content('old'))      # the control
 

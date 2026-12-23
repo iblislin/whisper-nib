@@ -84,10 +84,17 @@ check, without sleeping), `False` once the deadline passes with something still 
   them again afterwards; if the user released a modifier in between, xdotool leaves it logically
   stuck. Starting the paste with nothing held avoids that.
 
-### 4.3 `read_clipboard_for_restore() -> str | None`
+### 4.3 `read_clipboard_for_restore() -> str | dict | LOST | None`
 
-Returns the current clipboard text so it can be put back after a paste, or `None` when it cannot or
-should not be restored. Must never block indefinitely.
+Returns what is on the clipboard so it can be put back after a paste, or `None` when there is nothing
+to restore. Must never block indefinitely.
+
+Since #257, between step 1 and step 2: when the owner offers more than text, `x11_clipboard.read()`
+returns every type that matters (`clipboard_types.worth_keeping`: one picture type, no live links), and
+`restore()` offers them all again from a thread of this program until somebody copies something else.
+Not all read within `CLIPBOARD_READ_TIMEOUT_S`, or more than 200 MB: `LOST`, nothing is put back, and
+`ClipboardNotKept` is reported. A plain text goes on to step 2 as before. Wayland (`data_control.py`)
+follows the same rules.
 
 1. If a Qt application instance exists **and Qt owns the clipboard**, return Qt's clipboard text and
    do not run any external program (asking an external tool would deadlock: the external tool waits
