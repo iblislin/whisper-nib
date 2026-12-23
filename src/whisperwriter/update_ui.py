@@ -36,6 +36,7 @@ opens. The updater itself always fetches the app-only MSI, and copies the model 
 models folder first when it is the one the full MSI bundles (UpdateController's
 `before_install`).
 """
+import contextlib
 import functools
 import html
 import os
@@ -852,10 +853,16 @@ class UpdateController(QObject):
         else:
             self.install(self._ready)
 
-    def _installer_failed(self, error):
-        print(f'updater: could not start the installer: {error}')
+    def _installer_failed(self, error, released):
+        updater.say(f'updater: could not start the installer: {error}')
         self._fail(html.escape(translate('update_ui', 'Could not start the installer ({error})').format(
             error=error)))
+        if released:
+            # the tray icon, and its notifications, are gone by now (#130)
+            Modal.message(None, tr(DIALOG_TITLE), translate(
+                'update_ui', 'Update failed: {error}. The current version stays in '
+                             'use.').format(error=error))
+            return
         self.notify(tr(DIALOG_TITLE), translate(
             'update_ui', 'Could not start the installer ({error}); the current version '
                          'stays in use.').format(error=error))
@@ -879,7 +886,7 @@ class UpdateController(QObject):
             translate('update_ui', 'Close'), updates_dir)
 
         def end(code):
-            print('updater: msiexec started; quitting')
+            updater.say('updater: msiexec started; quitting')
             if exit_now is not None:
                 exit_now(code)              # on this thread: every ms counts (install_and_exit)
 
@@ -891,7 +898,8 @@ class UpdateController(QObject):
                 on_step=lambda step, programs=(): relay.send('_installStep', step, list(programs)),
                 before_start=notice.show, times=times)
             if failures:
-                notice.clear()
+                with contextlib.suppress(Exception):
+                    notice.clear()
                 return failures[0]
             return None
 
@@ -928,21 +936,30 @@ class UpdateController(QObject):
         handover, self._handover = self._handover, None
         self._no_input.end()
         if isinstance(error, updater.Cancelled):
-            print('updater: the installation waits after all')
+            updater.say('updater: the installation waits after all')
             self._install_when_free()
             return
         reason = error if error is not None else failure
-        if reason is not None:
-            self._installer_failed(reason)
-            if not handover.released:
-                return                      # nothing was released: the program keeps running
-            if isinstance(reason, updater.UpdateError):
-                # #130, files still in use: the tray icon, and its notifications, are gone by now
-                Modal.message(None, tr(DIALOG_TITLE), translate(
-                    'update_ui', 'Update failed: {error}. The current version stays in '
-                                 'use.').format(error=reason))
-        if reason is not None or self.exit_now is None:
+        if reason is None:
+            if self.exit_now is None:
+                self.quit_app()
+            return
+        try:
+            self._installer_failed(reason, handover.released)
+        finally:
+            if handover.released:           # else the program keeps running
+                self._quit_half_shut_down()
+
+    def _quit_half_shut_down(self):
+        """The engine and the tray icon are gone: the program must end. quit_app() does the clean-up
+        again, so what failed in the release may fail there too."""
+        try:
             self.quit_app()
+        except Exception as error:      # noqa: BLE001 -- see above
+            updater.say(f'updater: could not quit: {type(error).__name__}: {error}')
+            if self.exit_now is None:
+                raise
+            self.exit_now(1)
 
 
 # --- rc.5 item 22, 0.2.1 #65: the model download ---------------------------------------------

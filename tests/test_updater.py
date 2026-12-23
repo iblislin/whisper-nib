@@ -13,6 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import contextlib
+import errno
 import hashlib
 import http.server
 import io
@@ -33,7 +34,7 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.dont_write_bytecode = True
 
-from wait_support import assert_within  # noqa: E402
+from wait_support import assert_within, wait_for  # noqa: E402
 from whisperwriter import updater  # noqa: E402
 
 
@@ -1328,6 +1329,21 @@ class Installer(unittest.TestCase):
             self.assertFalse(os.path.exists(updater.pending_path(tmp)), 'a broken file is removed')
 
 
+class FullDisk(io.StringIO):
+    """The program's log on a disk that is full from the line on that contains `since`: the Windows
+    program has no console, print() and tracebacks go to one file (app_paths)."""
+
+    def __init__(self, since):
+        super().__init__()
+        self.since, self.full = since, False
+
+    def write(self, text):
+        self.full = self.full or self.since in text
+        if self.full:
+            raise OSError(errno.ENOSPC, 'No space left on device')
+        return super().write(text)
+
+
 class InstallAndExit(unittest.TestCase):
     """The order of install_and_exit: record, release, start msiexec, end."""
 
@@ -1379,6 +1395,55 @@ class InstallAndExit(unittest.TestCase):
         self.assertEqual(self.order, ['release'])
         self.assertEqual(len(failed), 1)
         self.assertFalse(os.path.exists(updater.pending_path(self.dest)))
+
+    def steps(self):
+        return [step[0] if isinstance(step, tuple) else step for step in self.order]
+
+    def test_nothing_that_cannot_be_logged_after_the_release_stops_the_update(self):
+        """msiexec replaces the files of a program that must be gone by then."""
+        for since in ('files released', 'before the start', 'msiexec started', 'msiexec pid'):
+            with self.subTest(since=since):
+                self.order.clear()
+                self.run_it(log=FullDisk(since).write, before_start=lambda: 1 / 0)
+                self.assertEqual(self.steps(), ['release', 'msiexec', 'exit'])
+                self.assertTrue(os.path.exists(updater.pending_path(self.dest)))
+
+    def test_a_log_that_cannot_be_written_before_the_release_releases_nothing(self):
+        failed = []
+        with self.assertRaises(updater.UpdateError) as caught:
+            self.run_it(log=FullDisk('ready to install').write, on_launch_failed=failed.append)
+        self.assertIn('No space left', str(caught.exception))
+        self.assertEqual((self.order, failed), ([], []))
+        self.assertFalse(os.path.exists(updater.pending_path(self.dest)))
+
+    def test_whatever_stops_the_start_is_a_failed_launch(self):
+        def popen(argv, creationflags, **kw):
+            raise ValueError('refused')
+        for since in ('never', 'could not start'):
+            with self.subTest(since=since):
+                failed = []
+                self.order.clear()
+                self.run_it(popen=popen, on_launch_failed=failed.append, log=FullDisk(since).write)
+                self.assertEqual([type(e) for e in failed], [ValueError])
+                self.assertEqual(self.order, ['release'])
+                self.assertFalse(os.path.exists(updater.pending_path(self.dest)))
+
+    def test_the_cli_ends_too_when_its_log_cannot_be_written(self):
+        msi = os.path.join(self.dest, 'WhisperNib-0.2.3-app.msi')
+        os.makedirs(self.dest)
+        with open(msi, 'wb') as f:
+            f.write(b'msi bytes')
+        sums = os.path.join(self.tmp.name, 'SHA256SUMS.txt')
+        with open(sums, 'w') as f:
+            f.write(f'{hashlib.sha256(b"msi bytes").hexdigest()}  WhisperNib-0.2.3-app.msi\n')
+        from whisperwriter import app_paths
+        argv = [updater.CLI_INSTALL_FLAG, msi, '--sums', sums, '--version', '0.2.3',
+                '--report', os.path.join(self.tmp.name, 'r.json')]
+        with mock.patch.object(app_paths, 'log_dir', return_value=self.logs), \
+                contextlib.redirect_stdout(FullDisk('msiexec started')):
+            updater.cli_install_main(argv, exit_=lambda code: self.order.append(('exit', code)),
+                                     popen=self.popen)
+        self.assertEqual(self.steps(), ['msiexec', 'exit'])
 
     def test_the_cli_verifies_then_installs(self):
         msi = os.path.join(self.dest, 'WhisperNib-0.2.3-app.msi')
@@ -2025,12 +2090,89 @@ class Controller(unittest.TestCase):
         with mock.patch('whisperwriter.updater.installer_present', return_value=True), \
                 mock.patch('whisperwriter.updater.launch_installer', side_effect=OSError('refused')), \
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
+                mock.patch('whisperwriter.update_ui.Modal.message') as message, \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.on_download_finished('/x/a.msi', None)
             assert_within(self, lambda: self.quits, 'the program to quit')
-        self.assertIn('無法啟動安裝程式', self.notes[-1])
+        # in a window: the tray icon, which shows the notifications, is gone after the release
+        self.assertEqual([call.args[2] for call in message.call_args_list],
+                         ['更新失敗：refused。仍使用目前的版本。'])
+        self.assertNotIn('無法啟動安裝程式', self.notes[-1])
         self.assertEqual(self.quits, [1])
         self.assertFalse(os.path.exists(updater.pending_path(self.tmp.name)))
+
+    def install(self, since='never', prepare_exit=None, quit_app=None, message=None):
+        """An update up to its end, msiexec and the end of the process being fakes. The names of
+        what happened, in order; `since`: from where on the log cannot be written."""
+        ctl = self.make()
+        did = self.did = []
+        self.said = []
+
+        def started(*_args, **_kwargs):
+            did.append('msiexec')
+            return SimpleNamespace(pid=9)
+
+        def said(_parent, _title, text):
+            self.said.append(text)
+            if message is not None:
+                message()
+        ctl.prepare_exit = prepare_exit or (lambda: did.append('release'))
+        ctl.exit_now = lambda code: did.append(f'exit {code}')
+        ctl.quit_app = quit_app or (lambda: did.append('quit'))
+        ctl.on_check_finished(self.update(), None, False)
+        self.notes.clear()
+        from whisperwriter import app_paths, update_ui
+        log = FullDisk(since)
+        with mock.patch.object(updater, 'installer_present', return_value=True), \
+                mock.patch.object(updater, 'launch_installer', started), \
+                mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
+                mock.patch.object(update_ui.Modal, 'message', said), \
+                contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+            ctl.on_download_finished('/x/a.msi', None)
+            came = wait_for(lambda: ctl.state == 'failed' or any(d.startswith(('exit', 'quit')) for d in did),
+                            timeout_s=5)
+            for worker in [t for t in threading.enumerate() if isinstance(t, updater.Worker)]:
+                worker.join(5)
+            self.qapp.processEvents()
+        self.assertTrue(came, 'the program neither ended nor said that it failed')
+        self.pending = os.path.exists(updater.pending_path(self.tmp.name))
+        return ctl
+
+    def test_the_process_ends_once_msiexec_runs_whatever_the_log_does(self):
+        for since in ('msiexec started', 'msiexec pid', 'msiexec started; quitting', 'files released'):
+            with self.subTest(since=since):
+                self.install(since)
+                self.assertEqual((self.did, self.said, self.pending),
+                                 (['release', 'msiexec', 'exit 0'], [], True))
+
+    def test_a_full_disk_before_the_release_keeps_the_program(self):
+        ctl = self.install('ready to install')
+        self.assertEqual((self.did, self.said, self.pending), ([], [], False))
+        self.assertEqual(ctl.state, 'failed')
+        self.assertIn('No space left', ctl.failure)
+        self.assertEqual(len(self.notes), 1)
+        self.assertIn('無法啟動安裝程式', self.notes[0])
+
+    def test_a_release_that_fails_is_said_once_and_the_program_quits(self):
+        def on_the_worker():
+            raise RuntimeError('the engine did not end')
+
+        def on_the_gui_thread():
+            return on_the_worker
+        for since in ('never', 'Traceback'):
+            with self.subTest(since=since):
+                self.install(since, prepare_exit=on_the_gui_thread)
+                self.assertEqual((self.did, self.pending), (['quit'], False))
+                self.assertEqual(self.said, ['更新失敗：更新發生錯誤（RuntimeError）。仍使用目前的版本。'])
+                self.assertEqual(self.notes, [], 'the tray icon is gone by now')
+
+    def test_after_the_release_the_program_ends_even_when_quitting_fails(self):
+        def fails():
+            raise RuntimeError('the engine did not end')
+        self.install(prepare_exit=lambda: fails, quit_app=fails)
+        self.assertEqual((self.did, len(self.said)), (['exit 1'], 1))
+        self.install(prepare_exit=lambda: fails, message=fails)     # the window cannot be shown
+        self.assertEqual(self.did, ['quit'])
 
     def test_previous_pending_update_reported_from_the_installed_version(self):
         ctl = self.make()
