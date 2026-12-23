@@ -119,7 +119,7 @@ class LogoBanner(QWidget):
     `ease-in-out`. There is no hover cue (no cursor, no tooltip); a click
     during the turn is ignored; with the system's animations off it does not turn.
 
-    `light=True` (#273, off in the program: logo_light.FOLLOWS_THE_WINDOW) lights it from a lamp over
+    `light=True` (#273, logo_light.FOLLOWS_THE_WINDOW) lights it from a lamp over
     the screen's upper edge, so its shadows turn smoothly as the window moves; the turning nib
     has the same light.
     """

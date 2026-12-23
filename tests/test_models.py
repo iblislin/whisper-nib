@@ -25,6 +25,7 @@ import tempfile
 import threading
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -514,6 +515,10 @@ class Download(unittest.TestCase):
         self.logged = []
         self.client = updater.Updater(SENTINEL, '0.2.0', 'app', log=self.logged.append,
                                       api_base=self.gh.base)
+        # #274: a broken connection is taken up again (tests/test_resume_download.py), without a wait
+        patcher = mock.patch('whisperwriter.resumable._wait')
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def listing(self):
         return models.fetch_listing(self.client)
@@ -565,7 +570,8 @@ class Download(unittest.TestCase):
         with open(final, 'rb') as f:
             self.assertEqual(f.read(), self.gh.model)
         self.assertEqual(self.models_dir_files(), [Q8], 'no partial file is left')
-        self.assertTrue(seen_part and all(files == [Q8 + '.part'] for files in seen_part),
+        self.assertTrue(seen_part and all(name.startswith(Q8 + '.part')      # with note and lock
+                                          for files in seen_part for name in files),
                         'while it downloads the bytes sit in a temp file, not under the model name')
         self.assertEqual(progress[-1], (len(self.gh.model), len(self.gh.model)))
 
@@ -640,8 +646,9 @@ class Download(unittest.TestCase):
     def listing_from(self, remote):
         return models.Listing([remote], {'id': 4, 'name': 'SHA256SUMS.txt', 'size': 1})
 
-    def test_a_connection_that_breaks_mid_body_leaves_nothing(self):
+    def test_a_host_that_always_breaks_and_knows_no_ranges_leaves_nothing(self):
         class Broken:
+            status = 200
             headers = {'Content-Length': '100'}
 
             def __init__(self):
@@ -660,7 +667,8 @@ class Download(unittest.TestCase):
                 return False
 
         real_open = self.client.open_asset
-        self.client.open_asset = lambda asset: Broken() if asset['name'] == Q8 else real_open(asset)
+        self.client.open_asset = lambda asset, extra=None: (
+            Broken() if asset['name'] == Q8 else real_open(asset))
         remote = models.RemoteModel(ASSET['q8_0'], {'id': 1, 'name': Q8, 'size': 100}, 100)
         with self.assertRaises(updater.UpdateError) as cm:
             models.download_model(self.client, self.listing(), remote, self.lay.dir, disk_usage=plenty)
@@ -1185,10 +1193,10 @@ class ModelDirsAcrossTheRename(unittest.TestCase):
         touch(os.path.join(self.old, OLD_Q8))                     # the folder in use is the legacy one
         seen = {}
 
-        def fetch_verified(asset, sums, final, **kw):
+        def fetch_resumable(asset, sums, final, slack, **kw):
             seen['final'] = final
             return final
-        client = mock.Mock(fetch_verified=fetch_verified)
+        client = mock.Mock(fetch_resumable=fetch_resumable)
         listing = mock.Mock(sums={'name': 'SHA256SUMS.txt'})
         with mock.patch.dict(os.environ, self.lay.environ):      # download_model() asks models_dir()
             models.download_model(client, listing, self.q8, disk_usage=plenty)
@@ -1420,7 +1428,7 @@ class Rounds(unittest.TestCase):
         seen = {}
 
         class Recording:
-            def fetch_verified(self, asset, sums, final, **kw):
+            def fetch_resumable(self, asset, sums, final, slack, **kw):
                 seen.update(asset=asset['name'], sums=sums['id'], final=final)
                 return final
         listing = models.fetch_listing(self.client())

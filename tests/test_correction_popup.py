@@ -26,6 +26,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
+from widget_support import close_and_delete  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -109,7 +110,7 @@ class PopupCase(unittest.TestCase):
         self.popup.paste_requested.connect(lambda text, target: self.pasted.append((text, target)))
 
     def tearDown(self):
-        self.popup.close()
+        close_and_delete(self.popup)
         cp.active_window_id = self._orig_active
         os.environ.pop(cp.RECORDINGS_DIR_ENV, None)
         if self._orig_appdata is None:

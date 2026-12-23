@@ -36,8 +36,8 @@ from typing import NamedTuple, Protocol
 import numpy as np
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 
-from whisperwriter import gui_thread
-from whisperwriter.transcripts import live_job, priority, segmenter, session_audio, store
+from whisperwriter import error_log, gui_thread
+from whisperwriter.transcripts import failure, live_job, priority, segmenter, session_audio, store
 from whisperwriter.transcripts.context_window import ContextWindowError
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
@@ -406,7 +406,7 @@ def run_text(path, relay, low_priority, kwargs):
         live_job.run_live_job(session_audio.GrowingReader(path), events=reports,
                               read_span=functools.partial(_read_span, path), **kwargs)
     except BaseException as e:      # run_live_job reports its own failures; this is a bug net
-        reports.finished.emit(store.FAILED, type(e).__name__)
+        reports.finished.emit(store.FAILED, failure.Stored(type(e).__name__, e))
 
 
 # -- the owner ----------------------------------------------------------------------------------
@@ -646,6 +646,8 @@ class LiveSession(QObject):
             status = store.CANCELLED if wanted else store.FAILED
             self._store.set_status(self.tid, status, None if wanted else self._stop_reason)
             self._store.delete_audio(self.tid)          # a header without sound
+            if status == store.FAILED:
+                error_log.report_transcript(self._stop_reason)     # 診斷's list (#271)
             self._finish(status)
         elif self._text_status == store.DONE:
             self._store.set_status(self.tid, store.DONE)

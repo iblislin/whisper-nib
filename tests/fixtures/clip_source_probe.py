@@ -14,13 +14,13 @@ exits 0, or dies of a signal (SIGSEGV) or hangs.
 `ffmpeg` (the decode runs tests/fake_ffmpeg.py through `media.decode_clip`, as in the app).
 
 It is the shape of #116 / #117 (worker_emit_probe.py): the job used to emit on a QObject the GUI
-thread deletes. One CPU, because the window is a preemption right after a GIL release, which a
-free CPU almost never gives. The process pins itself to the first CPU it may use.
+thread deletes; now it reports on a WorkerRelay that it holds. One CPU, because the window is a
+preemption right after a GIL release, which a free CPU almost never gives. The process pins itself to
+the first CPU it may use.
 
 In `loader` mode the pool thread is held in the decode (it has set `decoding`) while the GUI
 thread closes and deletes the source, so the job's emit and the source's destruction race; the
-destructor of the source's QThreadPool waits for the job (Qt deletes the children of a QObject in
-the order they were created, and the pool is created before the relay).
+destructor of the source's QThreadPool waits for the job.
 """
 import os
 import shutil

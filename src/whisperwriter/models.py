@@ -30,7 +30,8 @@ install is replaced. Everything about where a model lives and how it gets there 
   SHA256SUMS.txt whose release lists the same digest is not requested at all, and with no
   network the stored copies are used (`Listing.offline` says so);
 - `download_model()`: to a temp file, SHA-256 against the release's SHA256SUMS.txt, then an
-  atomic rename; a failed or cancelled download leaves no partial file;
+  atomic rename; one that broke goes on where it stopped (#274, resumable.py), a cancelled one
+  leaves no partial file;
 - `preserve_bundled_model()`: the copy made before the updater runs the app-only MSI.
 
 ROUNDS, MODELS_TAG (the newest round's release, which the MSI bundles) and MODEL_ASSETS are THE
@@ -38,7 +39,7 @@ constant the CI workflow and the app share (packaging/windows/ci.py imports this
 else spells a model name out. The HTTP side is
 `updater.Updater` (same read-only token, redirects followed by hand, token never logged): the
 client passed to the functions below is an Updater, or anything with its `release_by_tag`,
-`open_asset` and `fetch_verified`.
+`open_asset` and `fetch_resumable`.
 
 Importing this module needs nothing but the standard library (CI imports it before Qt exists);
 updater, i18n and app_paths are imported where they are used.
@@ -50,6 +51,7 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 
 # --- the constant shared by CI and the app --------------------------------------------------
 
@@ -418,11 +420,12 @@ def no_model_notice():
 
 # --- the models release ---------------------------------------------------------------------
 
-class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size sums',
-                                         defaults=(None,))):
+class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size sums packed',
+                                         defaults=(None, None))):
     """One model of a models release: its constant entry, the GitHub asset, the size in bytes
-    and the SHA256SUMS.txt asset of ITS release (each round has its own; None where a caller
-    builds one by hand, then `Listing.sums` is used)."""
+    (of the model, also when a smaller packed copy travels) and the SHA256SUMS.txt asset of ITS
+    release (each round has its own; None where a caller builds one by hand, then `Listing.sums`
+    is used). `packed`: the asset of its packed copy (#274), or None."""
     __slots__ = ()
 
     @property
@@ -489,6 +492,7 @@ def list_models(release, specs=None):
     current name. A release without SHA256SUMS.txt offers nothing (a download that cannot be
     verified is not offered). Raises UpdateError for the wrong shape, no checksums or no model.
     """
+    from whisperwriter import packed_model
     from whisperwriter import updater
     from whisperwriter.i18n import translate
     assets = _release_assets(release)
@@ -500,7 +504,8 @@ def list_models(release, specs=None):
     for spec in (MODEL_ASSETS if specs is None else specs):
         name = next((n for n in asset_names(spec) if n in assets), None)
         if name is not None:
-            found.append(RemoteModel(spec, assets[name], int(assets[name].get('size') or 0), sums))
+            found.append(RemoteModel(spec, assets[name], int(assets[name].get('size') or 0), sums,
+                                     assets.get(name + packed_model.SUFFIX)))
     if not found:
         raise updater.UpdateError(translate('models', 'The models release lists no model'))
     return Listing(found, sums)
@@ -994,22 +999,64 @@ def check_local(remote, expected, cache=None, environ=None, frozen=None, executa
     return verdict(remote, expected, digests)
 
 
-def remove_partial_files(folder):
-    """Delete the partial downloads a crashed run may have left in `folder`."""
+KEEP_PARTS_S = 14 * 24 * 3600       # how long an interrupted download waits to be taken up (#274)
+
+
+def _own_file_names():
+    """Every file name the program itself writes into a models directory."""
+    return {BUNDLED_FILE, *(name for asset in MODEL_ASSETS + ADAPTER_ASSETS
+                            for name in asset_names(asset))}
+
+
+def _installed_since(final, note, noted_at, digests):
+    """Whether `final` is the file that the part with this `note` was to become. Its digest says
+    so where it is known, and a damaged file that is being replaced is then no reason to drop the
+    part. Else a file of the right size that is newer than the part."""
+    known = digests.known(final) if digests is not None else None
+    if known is not None:
+        return known == note['asset'].get('sha256')
+    try:
+        there = os.stat(final)
+    except OSError:
+        return False
+    return there.st_size == note['asset']['size'] and there.st_mtime > noted_at
+
+
+def remove_partial_files(folder, keep=None, digests=None, now=None):
+    """
+    Delete the interrupted downloads in `folder` that nobody will take up again (#274): the model
+    is here by now, the last byte came more than KEEP_PARTS_S ago, or there is no note that says
+    what the bytes are (a crash; a version before 0.4.0). `keep` is the file name about to be
+    downloaded, whose part is used now. A part that another download is writing stays, and so does
+    one without a note under a name that is not the program's: another program's file.
+    """
+    from whisperwriter import resumable
+    now = time.time() if now is None else now
     try:
         names = os.listdir(folder)
     except OSError:
         return
-    for name in names:
-        if name.endswith(PART_SUFFIX):
-            try:
-                os.remove(os.path.join(folder, name))
-            except OSError:
-                pass
+    # of `x.part.json` and its like the first suffix that fits is the longest one
+    of = {name[:-len(suffix)] for name in names
+          for suffix in [next((s for s in resumable.SUFFIXES if name.endswith(s)), None)] if suffix}
+    for name in sorted(of - {keep}):
+        final = os.path.join(folder, name)
+        note = resumable.read_note(final)
+        if note is None:
+            if name in _own_file_names():
+                resumable.discard(final)
+            continue
+        try:
+            noted_at = os.path.getmtime(final + resumable.NOTE_SUFFIX)
+        except OSError:
+            continue                    # its download has just ended
+        if now - noted_at > KEEP_PARTS_S or _installed_since(final, note, noted_at, digests):
+            resumable.discard(final)
 
 
 def download_model(client, listing, remote, dest_dir=None, progress=None, cancel=None,
-                   disk_usage=shutil.disk_usage, name=None, digests=None):
+                   disk_usage=shutil.disk_usage, name=None, digests=None, retrying=None,
+                   fell_back=None):
     """
     Download `remote` into the models directory and return its path.
 
@@ -1022,20 +1069,24 @@ def download_model(client, listing, remote, dest_dir=None, progress=None, cancel
     a folder the user pointed the model path at.
 
     The bytes go to <name>.part, are checked against the release's SHA256SUMS.txt and renamed
-    over the final name in one step; any failure (Cancelled, a network error, a mismatch, a
-    full disk) removes the partial file and leaves a model that was already there untouched.
+    over the final name in one step; until then a model that was already there is untouched.
+    #274 (resumable.py): a connection that breaks is taken up again, `retrying()` says so, and
+    after an error or the end of the program the part stays for the next time. A cancel, and a
+    mismatch of the whole file, remove it. Where the release has a packed copy, that one travels and
+    is unpacked while it comes; `progress` counts its bytes. If it is damaged, `fell_back()` says so
+    and the model itself is downloaded from zero.
     Raises updater.Cancelled or updater.UpdateError; neither carries the token.
     """
     dest_dir = dest_dir or models_dir()
     os.makedirs(dest_dir, exist_ok=True)
     if name is None:
-        remove_partial_files(dest_dir)
+        remove_partial_files(dest_dir, keep=remote.file, digests=digests)
     final = os.path.join(dest_dir, name or remote.file)
     sums = remote.sums or listing.sums         # the release the model itself is in
     extra = {} if digests is None else {'verified': digests.record}
-    return client.fetch_verified(remote.asset, sums, final, need=remote.size + DISK_SLACK,
-                                 progress=progress, cancel=cancel, disk_usage=disk_usage,
-                                 **extra)
+    return client.fetch_resumable(remote.asset, sums, final, DISK_SLACK, progress=progress,
+                                  cancel=cancel, disk_usage=disk_usage, retrying=retrying,
+                                  packed=remote.packed, fell_back=fell_back, **extra)
 
 
 # --- the copy made before the app-only MSI replaces a full install ---------------------------

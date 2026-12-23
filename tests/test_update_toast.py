@@ -15,6 +15,7 @@ import contextlib
 import io
 import subprocess
 import tempfile
+import threading
 import unittest
 import xml.etree.ElementTree as ElementTree
 from unittest import mock
@@ -85,6 +86,26 @@ class ShowAndClear(unittest.TestCase):
             self.run_quietly(toast.clear)
         self.assertIsNone(self.registered, 'the registration goes all the same')
         self.assertEqual(self.out.getvalue().count('no service'), 2)
+
+    def test_a_windows_that_does_not_answer_does_not_stop_the_update(self):
+        """By then the engine, the tray icon and the hotkey are gone."""
+        gate, ended = threading.Event(), []
+
+        def silent(*_args):
+            gate.wait(60)
+            ended.append(1)
+        with mock.patch.object(toast, 'WAIT_S', 0.05), mock.patch.object(toast, '_show', silent), \
+                mock.patch.object(toast, '_clear', silent):
+            for step in (self.notice.show, self.notice.clear):
+                self.run_quietly(step)
+                self.assertEqual(ended, [], 'it came back although Windows is silent')
+            waiting = [t for t in threading.enumerate() if t.name == 'update-notice']
+            self.assertEqual([t.daemon for t in waiting], [True, True], 'they do not hold the process')
+            gate.set()
+            with contextlib.redirect_stdout(self.out):
+                for thread in waiting:
+                    thread.join(20)
+        self.assertEqual(self.out.getvalue().count('did not answer'), 2)
 
 
 class Import(unittest.TestCase):

@@ -4,7 +4,8 @@
 #255: the cards that choose the status label's style by a moving picture (ui/style_cards.py).
 
 - a choice like the button group: mouse, arrow keys, one keyboard stop, one signal per change;
-- the pictures move only while the cards are on screen, from invented speech; still with less motion;
+- the pictures move only while the cards are on screen in the active window, from invented speech;
+  still with less motion;
 - no label ever appears on the screen; a frame paints the pictures and nothing around them.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_style_cards
@@ -20,7 +21,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
-from wait_support import assert_within  # noqa: E402
+from wait_support import assert_within, wait_out_timers  # noqa: E402
 
 from PySide6.QtCore import QEvent, QObject, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -59,6 +60,11 @@ class Case(unittest.TestCase):
         self.cards = StyleCards(OPTIONS, 'bar', self.page)
         QVBoxLayout(self.page).addWidget(self.cards)
         self.page.resize(900, 400)
+
+    def activate(self):
+        """Make the page's window the active one, as a shown window is on a desktop."""
+        self.page.activateWindow()
+        APP.processEvents()
 
     def pictures(self):
         return [picture.grab().toImage() for picture in self.cards.pictures]
@@ -129,6 +135,7 @@ class Moving(Case):
     def test_the_pictures_move_only_while_they_are_on_screen(self):
         self.assertFalse(self.cards.moving())
         self.page.show()
+        self.activate()
         self.assertTrue(self.cards.moving())
         first = self.pictures()
         frames = self.cards._frames
@@ -136,6 +143,40 @@ class Moving(Case):
         for before, after, (name, *_rest) in zip(first, self.pictures(), OPTIONS):
             self.assertNotEqual(before, after, name)
         self.page.hide()
+        self.assertFalse(self.cards.moving())
+
+    def test_the_pictures_stand_while_another_window_is_in_front(self):
+        other = QWidget()
+        self.addCleanup(other.deleteLater)
+        self.addCleanup(other.close)
+        other.show()
+        self.page.show()
+        self.activate()
+        self.assertTrue(self.cards.moving())
+        other.activateWindow()
+        APP.processEvents()
+        self.assertFalse(self.cards.isActiveWindow())
+        self.assertFalse(self.cards.moving())
+        still, frames = self.pictures(), self.cards._frames
+        wait_out_timers(self, 3 * style_cards.FRAME_MS, 'the frames that must not come')
+        self.assertEqual((self.cards._frames, self.pictures()), (frames, still))
+        self.activate()
+        self.assertTrue(self.cards.moving())
+        assert_within(self, lambda: self.cards._frames > frames, 'a frame more')
+
+    def test_hidden_cards_stay_still_when_their_window_becomes_active(self):
+        other = QWidget()
+        self.addCleanup(other.deleteLater)
+        self.addCleanup(other.close)
+        self.page.show()
+        other.show()
+        other.activateWindow()
+        self.cards.hide()                           # as on another page of the settings window
+        APP.processEvents()
+        self.activate()
+        self.assertTrue(self.page.isActiveWindow())
+        self.assertFalse(self.cards.moving())
+        APP.sendEvent(self.cards, QEvent(QEvent.WindowActivate))     # even when it is told
         self.assertFalse(self.cards.moving())
 
     def test_less_motion_gives_one_still_picture_that_is_not_empty(self):

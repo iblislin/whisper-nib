@@ -41,7 +41,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 
 import numpy as np
-from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QRectF, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtCore import QSize
 from PySide6.QtGui import (
     QClipboard, QFont, QFontInfo, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor,
@@ -1141,6 +1141,10 @@ def _candidate_pool():
 # takes some 10 ms here, a take of five minutes 140 ms, and a slow computer several times that. A WAV
 # of any length is only copied.
 LONG_CLIP_BYTES = 1_000_000
+# A source that answers later (a transcript's line, cut by FFmpeg): the row before is silent at once, but
+# its waveform stays this long, so going through the lines does not flicker. A line from an hour of
+# M4A, MP4, MP3 or FLAC took 0.10 to 0.24 s on a slow server core (2026-12-23).
+BLANK_AFTER_MS = 300
 # How long a deletion waits for a decode in progress: Windows does not delete an open file.
 CLIP_READ_WAIT_S = 2.0
 _CLIP_POOL = []
@@ -1203,8 +1207,12 @@ class CorrectionPanel(QWidget):
         # of the newest one, so that the worker leaves out the rows the user has already left.
         self._clip_wanted = [0]
         self._clip_reading = None
-        self._clip_awaited = False      # the shown row's long clip is still being read
+        self._clip_awaited = False      # the shown row's clip is not here yet
         self._play_when_read = False    # and play was pressed meanwhile
+        self._blank_timer = QTimer(self)
+        self._blank_timer.setSingleShot(True)
+        self._blank_timer.setInterval(BLANK_AFTER_MS)
+        self._blank_timer.timeout.connect(self._blank_timeline)
         self._clip_relay = WorkerRelay()
         self._clip_relay.ready.connect(self._clip_ready)
         self._loading = False       # the box is being filled by code, not typed in
@@ -1595,30 +1603,50 @@ class CorrectionPanel(QWidget):
         unreadable file, shows a message in the timeline instead.
 
         Only the latest request may answer: a source can call back after the user has moved to
-        another row (or back to this one), and that answer is dropped."""
+        another row (or back to this one), and that answer is dropped. Until it comes there is
+        nothing to play: never the row before."""
         self._audio_token += 1
         token = self._clip_wanted[0] = self._audio_token
-        self._clip_awaited = False
+        self._clip_awaited = True
         self._set_play_when_read(False)
         self.state.load_audio(
             self.state.entries[row][0],
             lambda key, data, message: self._audio_ready(token, key, data, message))
+        if self._clip_awaited:
+            self.player.stop()
+            with QSignalBlocker(self.player):       # the drawing goes a little later, see BLANK_AFTER_MS
+                self.player.clearSource()
+            if not self._blank_timer.isActive():    # rows passed quickly do not put it off for ever
+                self._blank_timer.start()
+
+    def _blank_timeline(self):
+        """The shown row's clip takes its time: do not draw the one of the row before any longer."""
+        if self._clip_awaited:
+            self.timeline.setDuration(0)
+            self.timeline.setPeaks([])
+            self.timeline.setMessage('')
+
+    def _clip_arrived(self):
+        """The shown row's answer is here. Whether play was pressed while it was awaited."""
+        play = self._play_when_read
+        self._clip_awaited = False
+        self._blank_timer.stop()
+        self._set_play_when_read(False)
+        return play
 
     def _audio_ready(self, token, key, data, message):
         """A source's answer for `key`, as load_audio describes it."""
         if token != self._audio_token or key != self._shown_wav:
             return
-        if data is None:
-            self.player.clearSource()
-        elif isinstance(data, str) and is_long_clip(data):
-            # until it is decoded there is nothing to play: never the row before
-            self.player.clearSource()
-            self.timeline.setPeaks([])
-            self.timeline.setMessage('')
-            self._clip_awaited = True
+        if isinstance(data, str) and is_long_clip(data):
+            self.player.clearSource()       # the row goes on waiting, for _clip_ready
+            self._blank_timeline()
             self._clip_reading = _clip_pool().submit(
                 CorrectionPanel._read_long_clip, data, token, self._clip_wanted, self._clip_relay)
             return
+        play = self._clip_arrived()
+        if data is None:
+            self.player.clearSource()
         elif isinstance(data, str):
             message = '' if self.player.setSource(data) else tr(UNREADABLE_AUDIO)
         else:
@@ -1628,6 +1656,8 @@ class CorrectionPanel(QWidget):
             message = message or ''
         self.timeline.setPeaks(waveform_peaks(self.player.samples()))
         self.timeline.setMessage(message)
+        if play and self.player.source() is not None:
+            self.player.play()
 
     @staticmethod
     def _read_long_clip(path, token, wanted, relay):
@@ -1647,9 +1677,7 @@ class CorrectionPanel(QWidget):
         token, path, clip = answer
         if token != self._audio_token or self._shown_wav is None:
             return              # the newest row wins, and a deleted one shows nothing
-        play = self._play_when_read
-        self._clip_awaited = False
-        self._set_play_when_read(False)
+        play = self._clip_arrived()
         if clip is None:
             self.timeline.setMessage(tr(UNREADABLE_AUDIO))
             return

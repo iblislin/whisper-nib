@@ -10,8 +10,9 @@ other, as the width allows.
 
 The picture is the real label's painting: a `RecIndicator` that is never shown, drawn into the card
 at a size that fits. All of them hear the same invented speech (`preview_wave`), never the
-microphone. One timer moves them, only while the cards can be seen; with less motion asked for there
-is no timer and each card has one still picture. Only the pictures are painted again, on a
+microphone. One timer moves them, only while the cards can be seen in the active window: with another
+program in front they stand on the picture of that moment. With less motion asked for there is no
+timer and each card has one still picture. Only the pictures are painted again, on a
 background of their own, so nothing behind them is.
 """
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
@@ -248,8 +249,23 @@ class StyleCards(QWidget):
     def showEvent(self, event):         # noqa: N802
         super().showEvent(event)
         self._restart()
-        if not motion.motion_reduced():
-            self._timer.start()
+        self._move_or_stand()
+
+    def event(self, event):             # noqa: N802
+        done = super().event(event)
+        # (a child hears its window come and go by these two; ActivationChange stays at the window)
+        if (event.type() in (QEvent.WindowActivate, QEvent.WindowDeactivate)
+                and hasattr(self, '_timer')):
+            self._move_or_stand()
+        return done
+
+    def _move_or_stand(self):
+        """Run the timer while the cards are shown in the active window and motion is wanted."""
+        if self.isVisible() and self.isActiveWindow() and not motion.motion_reduced():
+            if not self._timer.isActive():
+                self._timer.start()
+        else:
+            self._timer.stop()
 
     def hideEvent(self, event):         # noqa: N802
         super().hideEvent(event)

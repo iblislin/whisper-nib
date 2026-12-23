@@ -958,6 +958,68 @@ class ANewSpelling(Case):
         self.assertFalse(page.undo_button.isHidden())
 
 
+class UndoAfterAnotherModel(Case):
+    """「復原」 takes back a change of the list the model used then, never of another one."""
+    OWN = ('Kafka', 'Claude')
+
+    def switched_off(self, **over):
+        page = self.page(over)
+        self.switch(page, 'Claude' if over else 'Kafka').click()
+        self.answered(page)
+        self.assertFalse(page.undo_button.isHidden(), 'there is something to take back')
+        return page
+
+    def own_list(self):
+        return self.switched_off(model_overrides={R32: lists(self.OWN)})
+
+    def other_model(self):
+        ConfigManager.set_config_value('/models/some-other-model',
+                                       'model_options', 'local', 'model_path')
+        ConfigManager.save_config()
+
+    def test_it_is_gone_when_the_page_comes_back(self):
+        page = self.own_list()
+        self.other_model()
+        page.hide()
+        page.show()
+        self.answered(page)
+        self.assertTrue(page.undo_button.isHidden())
+        self.assertNotIn('Claude', self.said(page))
+
+    def test_pressed_before_the_page_saw_the_change_it_touches_nothing(self):
+        page = self.own_list()
+        self.other_model()
+        page.undo_button.click()
+        self.answered(page)
+        self.assertEqual(self.told(), ['Kafka'])
+        self.assertNotIn('已復原', self.said(page))
+        self.assertTrue(page.undo_button.isHidden())
+
+    def test_two_models_of_one_list_keep_it(self):
+        page = self.switched_off()
+        self.other_model()
+        page.hide()
+        page.show()
+        self.answered(page)
+        self.click(page, page.undo_button)
+        self.assertEqual(self.told(), ['Kafka'])
+
+    def test_a_rule_is_of_every_model(self):
+        page = self.page({'model_overrides': {R32: lists(self.OWN)}})
+        page.show_tab('rules')
+        page.rules.remove_row(0)
+        page.rules.flush()
+        self.other_model()
+        page.hide()
+        page.show()
+        self.answered(page)
+        page.show_tab('words')
+        page.show_tab('rules')
+        page.undo_button.click()
+        self.answered(page)
+        self.assertEqual(at(self.saved(), RULES), list(self.RULES))
+
+
 class TheRules(Case):
     RULES = ('Darker=>Docker', '~git lab=>GitLab')
 

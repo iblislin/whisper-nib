@@ -45,6 +45,20 @@ def preview_at(ms):
     return preview
 
 
+def activate(widget):
+    """Make `widget`'s window the active one, as a shown window is on a desktop. Offscreen, a
+    window that was hidden and shown again is only told after another one had the focus."""
+    other = QWidget()
+    other.show()
+    other.activateWindow()
+    APP.processEvents()
+    widget.window().activateWindow()
+    APP.processEvents()
+    other.close()
+    other.deleteLater()
+    APP.processEvents()
+
+
 def page_minimum_width(page, preview):
     """The page's minimum width, measured fresh. Qt caches item sizes per widget, and a hidden child
     does not refresh the layouts above it: without this, a hidden preview would still count and the
@@ -116,6 +130,36 @@ class ChangingTheValue(ThemedCase):
         self.assertEqual(preview.text(), sample[:1])
 
 
+class BehindAnotherWindow(ThemedCase):
+    """Typing goes on only in the active window (it cost time behind other programs)."""
+
+    def test_the_line_stands_while_another_window_is_in_front_and_goes_on_after(self):
+        other = QWidget()
+        self.addCleanup(other.close)
+        other.show()
+        preview = preview_at(120)
+        self.addCleanup(preview.close)
+        preview.show()
+        preview.activateWindow()
+        APP.processEvents()
+        preview.advance()
+        preview.advance()
+        shown = preview.text()
+        self.assertEqual(preview.pending_ms(), 120)
+        other.activateWindow()
+        APP.processEvents()
+        self.assertIsNone(preview.pending_ms())
+        self.assertEqual(preview.text(), shown)
+        preview.activateWindow()
+        APP.processEvents()
+        self.assertEqual(preview.pending_ms(), 120)
+        self.assertEqual(preview.text(), shown)
+        preview.hide()
+        preview.activateWindow()
+        APP.processEvents()
+        self.assertIsNone(preview.pending_ms())
+
+
 class CompletionAndThePause(ThemedCase):
     """A complete sentence stays for TYPING_PREVIEW_PAUSE_MS, then the next sample starts empty."""
 
@@ -124,6 +168,7 @@ class CompletionAndThePause(ThemedCase):
         first = samples[0]
         preview = preview_at(120)
         preview.show()
+        activate(preview)
         for _ in range(len(grapheme_ends(first))):
             preview.advance()
         self.assertEqual(preview.text(), first)
@@ -143,6 +188,7 @@ class RunsOnlyWhileShown(ThemedCase):
         preview = preview_at(120)
         self.assertIsNone(preview.pending_ms())
         preview.show()
+        activate(preview)
         self.assertEqual(preview.pending_ms(), 120)
         preview.hide()
         self.assertIsNone(preview.pending_ms())
@@ -158,10 +204,12 @@ class RunsOnlyWhileShown(ThemedCase):
         preview = TypingPreview(QFont(), parent)
         preview.set_typing_ms(120)
         parent.show()
+        activate(parent)
         self.assertEqual(preview.pending_ms(), 120)
         parent.hide()
         self.assertIsNone(preview.pending_ms())
         parent.show()
+        activate(parent)
         self.assertEqual(preview.pending_ms(), 120)
 
     def test_another_page_and_a_minimised_window_stop_it(self):
@@ -174,13 +222,13 @@ class RunsOnlyWhileShown(ThemedCase):
                              lambda: w.tabs.setCurrentIndex(recording)),
                             (w.showMinimized, w.showNormal)):
             w.tabs.setCurrentIndex(recording)
-            APP.processEvents()
+            activate(w)
             self.assertIsNotNone(preview.pending_ms())      # control: it types on its own page
             leave()
             APP.processEvents()
             self.assertIsNone(preview.pending_ms())
             back()
-            APP.processEvents()
+            activate(w)
             self.assertIsNotNone(preview.pending_ms())
 
 
@@ -207,7 +255,7 @@ class FollowsTheNumberInput(ThemedCase):
         w.show()
         self.addCleanup(w.hide)
         w.tabs.setCurrentIndex(w.tab_categories.index('recording_options'))
-        APP.processEvents()
+        activate(w)
         setting = w.settings['misc.transcript_typing_ms']
         preview = setting.typing_preview
         self.assertTrue(preview.isVisible())        # control: the preview is on the tab shown
@@ -258,6 +306,7 @@ class TypingLaysNothingOut(ThemedCase):
         w.tabs.setCurrentIndex(w.tab_categories.index('recording_options'))
         for _ in range(10):
             APP.processEvents()
+        activate(w)
         preview = w.settings['misc.transcript_typing_ms'].typing_preview
         self.assertTrue(preview.isVisible())
         requests = LayoutRequests()

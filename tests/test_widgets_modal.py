@@ -76,6 +76,7 @@ def label_of(modal):
 
 
 class Base(unittest.TestCase):
+    REAL_MODALS = True          # tests/modal_guard.py
     animated = False
 
     def setUp(self):

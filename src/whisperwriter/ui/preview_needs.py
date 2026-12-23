@@ -57,6 +57,9 @@ USE_MODEL_TIP = QT_TRANSLATE_NOOP(
 SHOW_LABEL = QT_TRANSLATE_NOOP('preview_needs', 'Show the status window')
 SHOW_LABEL_TIP = QT_TRANSLATE_NOOP(
     'preview_needs', 'Switch on "Show status window"; it is used once you apply the settings')
+# #274: why the bar begins again at zero
+FELL_BACK = QT_TRANSLATE_NOOP(
+    'preview_needs', 'The packed file could not be used, so the original is being downloaded.')
 # #246: the file waits for the downloads before it
 LEAVE_QUEUE = QT_TRANSLATE_NOOP('preview_needs', 'Cancel the queued download')
 QUEUED_TIP = QT_TRANSLATE_NOOP(
@@ -109,6 +112,7 @@ class PreviewNeeds(QWidget):
         self._text = ''
         self._asked = None              # the key whose download was started here
         self._reading = self._again = False
+        self._fell_back = False         # the message says that the download began again (#274)
         layout = QVBoxLayout(self)
         margins = self._field.layout().contentsMargins()
         layout.setContentsMargins(margins.left(), 0, margins.right(), 0)
@@ -222,6 +226,9 @@ class PreviewNeeds(QWidget):
             cannot = '' if controller is None else controller.cannot_download_text()
             if cannot:
                 text = f'{text} {cannot}'
+        self._fell_back = controller is not None and key is not None and controller.fell_back(key)
+        if self._fell_back:
+            text = f'{text} {tr(FELL_BACK)}'
         if text != self._text:
             self._text = text
             self.message.setText(text)
@@ -259,7 +266,10 @@ class PreviewNeeds(QWidget):
 
     def _show_progress(self, key):
         done, total = self.controller.progress(key) or (0, 0)
-        if total and done >= total:
+        if self.controller.retrying(key):           # #274: 「連線中…」 until bytes come again
+            if self.download.state != 'waiting':
+                self.download.set_waiting()
+        elif total and done >= total:
             if self.download.state != 'checking':
                 self.download.set_bytes(done, total)
                 self.download.set_checking()
@@ -302,7 +312,8 @@ class PreviewNeeds(QWidget):
         """The controller has news of one file. Its progress moves the bar and nothing else."""
         if key != self._key():
             return
-        if self.controller.download_key == key and not self.download.isHidden():
+        if (self.controller.download_key == key and not self.download.isHidden()
+                and self.controller.fell_back(key) == self._fell_back):
             self._show_progress(key)
         else:
             self._show()

@@ -30,6 +30,10 @@ NOT_WRITTEN = QT_TRANSLATE_NOOP(
 WHAT_AND_ADVICE = QT_TRANSLATE_NOOP('transcripts', '{what}. {advice}.')
 DETAIL_HINT = QT_TRANSLATE_NOOP(
     'transcripts', 'Rest the mouse here to see the details; add them when you report a problem.')
+# a failed transcript is also in the diagnostics page's list, an interrupted one is not
+FAILED_DETAIL_HINT = QT_TRANSLATE_NOOP(
+    'transcripts', 'Rest the mouse here to see the details. To report a problem, copy them from '
+    'the Diagnostics page, under Recent errors.')
 
 # code: sentence. tests/test_failure_words.py finds the codes in src/ and wants each of them here.
 SENTENCES = {

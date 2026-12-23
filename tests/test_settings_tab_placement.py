@@ -175,6 +175,7 @@ class RecordingTab(unittest.TestCase):
         self.assertEqual(tail, [('header', '提示'), ('field', 'misc.noise_on_completion'),
                                 ('field', 'misc.status_indicator'), ('field', 'misc.status_position'),
                                 ('field', 'misc.status_style'),            # #255: beside the position
+                                ('field', 'misc.playful_status_text'),     # under the style (#255)
                                 ('field', 'misc.status_style_custom'),
                                 ('field', 'misc.status_waveform'),
                                 ('field', 'misc.status_ripples'),
@@ -183,7 +184,6 @@ class RecordingTab(unittest.TestCase):
                                 ('field', 'misc.status_opacity'),
                                 ('field', 'misc.transcript_font'),    # #89
                                 ('field', 'misc.transcript_typing_ms'),    # 2026-12-14
-                                ('field', 'misc.playful_status_text'),
                                 ('field', 'misc.streaming_partials'),      # #66 M0
                                 ('field', 'misc.whisper_stream_preview')])      # #71
 

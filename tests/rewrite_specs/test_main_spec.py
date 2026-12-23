@@ -3447,6 +3447,7 @@ class NotRespondingReportSpec(Base):
 
     def activations(self, platform):
         """What the real dialog of a report asks the window system for, once shown."""
+        self.REAL_MODALS = True         # it ends by itself (tests/modal_guard.py)
         asked, shown = [], []
 
         class Dialog(main.Modal):
