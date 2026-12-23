@@ -76,6 +76,9 @@ gateway:
 backend:
   # HF_HUB_OFFLINE: the backend never downloads at request time.
   hfHubOffline: true
+  # cuda: seconds without a request after which the model is unloaded; the next request then waits
+  # until it is loaded again. -1: never (no wait, its GPU memory stays taken). 0: after every request.
+  modelIdleTimeoutSeconds: 300
   # Decode on the CPU on purpose (WHISPERNIB_ALLOW_CPU=1, int8). For CI and local checks only; on
   # a GPU cluster it would hide a missing GPU.
   allowCpu: false
