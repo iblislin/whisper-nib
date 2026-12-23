@@ -111,8 +111,10 @@ class PasteResult(NamedTuple):
     pasted   -- whether the insertion keystrokes were sent
     replaced -- number of characters removed by BackSpace before the paste (0 for an insert)
     note     -- None, or a short reason why a requested replace did not happen
-    exact    -- None; EXACT_DONE: the old text itself was replaced (#85); EXACT_UNKNOWN: that was begun,
-                and nobody can tell what is on the screen now; the text is on the clipboard
+    exact    -- None; EXACT_DONE: the old text itself was replaced (#85); EXACT_CARET_BEHIND: that too,
+                but the caret could not go back to where it was and is behind the new text;
+                EXACT_UNKNOWN: that was begun, and nobody can tell what is on the screen now; the text
+                is on the clipboard
     """
     pasted: bool
     replaced: int
@@ -120,7 +122,7 @@ class PasteResult(NamedTuple):
     exact: Optional[str] = None
 
 
-EXACT_DONE, EXACT_UNKNOWN = 'done', 'unknown'
+EXACT_DONE, EXACT_CARET_BEHIND, EXACT_UNKNOWN = 'done', 'caret-behind', 'unknown'
 
 
 class TargetWindowGone(Exception):
@@ -1337,7 +1339,8 @@ class InputSimulator:
             last.disarm('the paste did not go out cleanly')
             exact.forget()
             raise
-        if not exact.arrived(new):
+        seen = exact.arrived(new)
+        if not seen:
             # as above; and no Ctrl+Z either (docs/research/accessibility-replace.md, section 7)
             last.disarm('nobody saw whether the correction arrived')
             reason = 'the new text was not seen after the paste'
@@ -1347,7 +1350,8 @@ class InputSimulator:
             route.restore(True)
         except PasteNotRead:            # the text is there, so somebody has read it
             pass
-        return PasteResult(True, len(replace.old), None, EXACT_DONE), None, None
+        done = EXACT_CARET_BEHIND if seen == rules.CARET_BEHIND else EXACT_DONE
+        return PasteResult(True, len(replace.old), None, done), None, None
 
     def _report_paste(self, error):
         """What typewrite() does not raise (any thread): a PasteNotRead that became known after it had

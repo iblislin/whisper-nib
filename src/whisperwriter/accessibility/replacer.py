@@ -19,7 +19,8 @@ The calls, all from the thread that pastes (typing_worker.py), only while the se
            inside last_paste.synthetic(guard): Ctrl+V. The guard refuses unless target is still the
                window in front, no key or click came since select(), and replacer.still_selected()
            if the guard refused or no key was sent:   replacer.cancel(); treat it as rules.PLAIN
-           elif replacer.arrived(new):                put the old clipboard back; replaced
+           elif replacer.arrived(new):                put the old clipboard back; replaced (and with
+                                                      rules.CARET_BEHIND: say where the caret is)
            else:                                      as rules.NOTIFY
        elif answer.action == rules.BACKSPACE:         what the program does today, with its guards
        elif answer.action == rules.PLAIN:             a plain paste; never a BackSpace
@@ -151,8 +152,9 @@ class Replacer:
         return bool(self._ask(lambda backend: backend.still_selected(), False))
 
     def arrived(self, new):
-        """`new` was pasted over the selection: True when it is there; waits for it."""
-        return bool(self._ask(lambda backend: backend.arrived(new), False))
+        """`new` was pasted over the selection; waits for it. False: it was not seen. True: it is
+        there and the caret is back. rules.CARET_BEHIND: it is there, and the caret behind it."""
+        return self._ask(lambda backend: backend.arrived(new), False)
 
     def cancel(self):
         """Nothing was pasted over the selection: undo it."""

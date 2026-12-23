@@ -20,7 +20,7 @@ import functools
 from dataclasses import dataclass, field
 
 from whisperwriter.accessibility import programs
-from whisperwriter.accessibility.rules import Refused, core, settled, wanted
+from whisperwriter.accessibility.rules import CARET_BEHIND, Refused, core, settled, wanted
 
 # UIAutomationClient.h
 START, END, CHARACTER = 0, 1, 0
@@ -243,10 +243,11 @@ class Backend:
     @_sealed
     def arrived(self, new):
         """`new` was pasted over the selection: is it there? Then the caret goes back to where it
-        was and `new` is the last paste. False: we do not know what the field holds now."""
+        was and `new` is the last paste. CARET_BEHIND: it is there, but the caret stayed behind it.
+        False: we do not know what the field holds now."""
         if self._mark is None or self._caret is None:
             return False
-        part, (side, away) = wanted(new), self._caret
+        part, caret = wanted(new), self._caret
         old, self._mark, self._caret = self._mark, None, None
 
         def look():
@@ -265,20 +266,37 @@ class Backend:
         if span is None:
             return False
         self._mark = Mark(old.element, part)
+        return True if self._caret_back(span, caret) else CARET_BEHIND
+
+    def _caret_back(self, span, caret):
+        """Put the caret where it was, seen from the new text `span`; False: it is still behind it."""
+        side, away, known = caret
         try:
             _put_caret(span, side, away)
-        except Exception:           # the text is right; the caret stays behind it
-            pass
-        return True
+        except Exception:
+            pass                    # whether it moved is asked below
+        if not known:
+            return False
+        if (side, away) == (END, 0):
+            return True             # behind the new text is where it belongs
+
+        def moved():                # a program may ignore Select() without an error
+            try:
+                now = _selection(self._pattern(self._system.focused()))
+                return now is not None and now.CompareEndpoints(START, span, END) != 0
+            except Exception:
+                return False
+
+        return settled(moved, SELECT_S)
 
     @_sealed
     def cancel(self):
         """Nothing was pasted over the selection: the caret goes back beside the old text."""
         if self._mark is not None and self._caret is not None:
-            caret, self._caret = self._caret, None
+            (side, away, _known), self._caret = self._caret, None
             element = self._system.focused()
             if element and self._system.same(element, self._mark.element):
-                _put_caret(_only(self._pattern(element), self._mark.text), *caret)
+                _put_caret(_only(self._pattern(element), self._mark.text), side, away)
 
 
 def _patiently(look, seconds):
@@ -345,10 +363,11 @@ def _span_before_caret(pattern, text):
 
 
 def _caret_beside(pattern, text):
-    """Where the caret is, seen from the only `text`: (START or END of it, characters away)."""
+    """Where the caret is, seen from the only `text`: (START or END of it, characters away, True), or
+    (END, 0, False) when that cannot be measured."""
     span, caret = _only(pattern, text), _selection(pattern)
     if caret is None:
-        return END, 0
+        return END, 0, False
     between = span.Clone()
     if caret.CompareEndpoints(START, span, END) >= 0:
         between.MoveEndpointByRange(START, span, END)
@@ -359,7 +378,7 @@ def _caret_beside(pattern, text):
         between.MoveEndpointByRange(START, caret, START)
         side = START
     else:
-        return END, 0                       # inside the text that goes away
+        return END, 0, True                 # inside the text that goes away
     read = between.GetText(-1)
     # How far that is, only the program can tell: an emoji is one character to one and two to
     # another (WordPad), a line break one or two. So each length is tried on it, and has to end at
@@ -367,8 +386,8 @@ def _caret_beside(pattern, text):
     for text_of in (read, read.replace('\r\n', '\n')):
         for away in (len(text_of), len(text_of.encode('utf-16-le')) // 2):
             if _beside(span, side, away).CompareEndpoints(START, caret, START) == 0:
-                return side, away
-    return END, 0
+                return side, away, True
+    return END, 0, False
 
 
 def _beside(span, side, away):

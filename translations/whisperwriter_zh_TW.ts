@@ -2173,6 +2173,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>已取代 {count} 個字元</translation>
     </message>
     <message>
+        <source>replaced {count} chars; the cursor is now behind the corrected text</source>
+        <translation>已取代 {count} 個字元；游標現在在修正後的文字後面</translation>
+    </message>
+    <message>
         <source>deleted {count} chars but the paste failed; the corrected text is on the clipboard, press Ctrl+V</source>
         <translation>已刪除 {count} 個字元，但貼上失敗；修正後的文字在剪貼簿裡，請按 Ctrl+V</translation>
     </message>

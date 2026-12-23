@@ -515,7 +515,10 @@ switching the setting off ends its thread. The setting is read for each paste.
     Right before V, with Ctrl down: the target is in front, `LastPaste.moves` has not changed since
     before the selection, and the text is still selected. Otherwise no V, `cancel()`, a plain paste.
     Then `arrived()`: seen, the old clipboard goes back and the result is `exact='done'`; the paste is
-    remembered but not armed, because the caret need not be behind it. Not seen: `exact='unknown'`,
+    remembered but not armed, because the caret need not be behind it. When the caret's old place could
+    not be measured, or the program did not move it back, the result is `exact='caret-behind'`: replaced
+    all the same, and the notice says that the cursor is behind the corrected text. A caret that stood
+    inside the old text belongs there, so that is `'done'`. Not seen: `exact='unknown'`,
     nothing more is sent (no Ctrl+Z), the text stays on the clipboard, the user is told.
   - `backspace` (nothing is known): §7.4 with all its guards.
   - `plain` (the text changed, or is there twice): a plain paste, never a BackSpace, also when armed.

@@ -14,6 +14,10 @@ BACKSPACE = 'backspace'     # we know nothing: today's BackSpace, with its own c
 PLAIN = 'plain'             # we know that a BackSpace count would be wrong: paste, replace nothing
 NOTIFY = 'notify'           # we do not know what is on the screen: send nothing more, tell the user
 
+# What arrived() says when the new text is there and the caret is not back where the user had it. True
+# like the plain True: the text is right.
+CARET_BEHIND = 'caret-behind'
+
 # Every reason there is, and what it means for the caller. A reason is shown and logged by others,
 # so it is one of these words and never a text.
 ACTIONS = {

@@ -7,7 +7,8 @@ Kept out of main.py so it can be tested with a stub InputSimulator; main.py only
 the real simulator and the `announce` callback that shows the user what happened.
 """
 from whisperwriter.i18n import translate
-from whisperwriter.input_simulation import EXACT_DONE, EXACT_UNKNOWN, ReplaceRequest
+from whisperwriter.input_simulation import (EXACT_CARET_BEHIND, EXACT_DONE, EXACT_UNKNOWN,
+                                            ReplaceRequest)
 from whisperwriter.last_paste import NOT_SUPPORTED
 
 
@@ -95,6 +96,11 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     if result.exact == EXACT_DONE:
         announce('replaced', translate('correction_paste', 'replaced {count} chars').format(
             count=result.replaced))
+        return
+    if result.exact == EXACT_CARET_BEHIND:
+        announce('replaced', translate(
+            'correction_paste', 'replaced {count} chars; the cursor is now behind the corrected '
+                                'text').format(count=result.replaced))
         return
     # The fixed wording is translated; a guard's reason (last_paste.py) is a diagnostic and
     # stays as it is.

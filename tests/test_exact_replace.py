@@ -23,7 +23,7 @@ from fake_windows_clipboard import WORD  # noqa: E402
 from test_windows_clipboard_bounded import RETURNS_WITHIN_S  # noqa: E402
 from test_windows_clipboard_bounded import Case as RouteCase  # noqa: E402
 from whisperwriter import input_simulation, main  # noqa: E402
-from whisperwriter.accessibility.rules import Answer, core  # noqa: E402
+from whisperwriter.accessibility.rules import CARET_BEHIND, Answer, core  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
 from whisperwriter.input_simulation import InputSimulator, Key  # noqa: E402
 from whisperwriter.key_listener import KeyCode  # noqa: E402
@@ -60,7 +60,7 @@ class StandIn:
         self.case.selected = None
 
     def arrived(self, new):
-        return self.sees and new in self.case.field
+        return self.sees if new in self.case.field else False
 
     def close(self):
         self.calls.append(('close',))
@@ -138,6 +138,24 @@ class ItIsReplacedWhereItIs(Case):
         self.assertEqual([kind for kind, _ in self.announced], ['replaced'])
         self.assertEqual(self.reports, [])
         self.assertEqual(self.windows.text(), 'OLD', 'the clipboard is the user\'s again')
+
+    def test_a_caret_that_could_not_go_back_is_said_and_nothing_else_changes(self):
+        for sees, said in ((True, False), (CARET_BEHIND, True)):
+            with self.subTest(sees):
+                self.exact.sees = sees
+                self.field = 'before '
+                self.dictate()
+                self.user_types('and more')
+                self.announced.clear()
+                self.assertIsNone(self.correct())
+                self.assertEqual(self.field, 'before the corrected text and more')
+                (kind, message), = self.announced
+                self.assertEqual(kind, 'replaced')
+                self.assertIn(f'replaced {len(SAID)} chars', message)
+                self.assertEqual('the cursor is now behind the corrected text' in message, said)
+                self.assertEqual(self.reports, [], 'the correction did not fail')
+                self.assertEqual(self.windows.text(), 'OLD')
+                self.assertFalse(self.sim.last_paste.armed)
 
     def test_a_second_correction_finds_the_first(self):
         self.user_types('and more')

@@ -222,7 +222,7 @@ class Replacing(Quick):
             with self.subTest(want):
                 field, _system, backend = self.pasted()
                 move(field)
-                self.assertTrue(self.replace(field, backend))
+                self.assertIs(self.replace(field, backend), True, 'nothing to say about the caret')
                 self.assertEqual(field.shown(), want)
 
     def test_the_space_behind_a_dictation_stays(self):
@@ -356,12 +356,64 @@ class Replacing(Quick):
         backend.cancel()
         self.assertEqual(field.shown(), f'before {PASTED} and on|')
 
-    def test_a_caret_that_cannot_be_put_back_is_still_a_replacement(self):
+    def test_a_caret_that_cannot_be_put_back_is_still_a_replacement_and_said(self):
+        for how, select in (('an error', mock.Mock(side_effect=ComError(SECRET))),
+                            ('nothing happens', mock.Mock())):
+            for typed, want in ((' and on', rules.CARET_BEHIND), ('', True)):
+                with self.subTest(how, typed=typed):
+                    field, _system, backend = self.pasted()
+                    field.put(typed)
+                    backend.select(PASTED, WINDOW)
+                    field.put(FIXED)
+                    with mock.patch.object(Range, 'Select', select):
+                        self.assertEqual(backend.arrived(FIXED), want)
+                    self.assertEqual(field.shown(), f'before {FIXED}|{typed}')
+                    backend.select(FIXED, WINDOW)       # it is the last paste all the same
+
+    def test_a_caret_that_shows_late_is_waited_for(self):
         field, _system, backend = self.pasted()
+        field.put(' and on')
         backend.select(PASTED, WINDOW)
         field.put(FIXED)
-        with mock.patch.object(Range, 'Select', mock.Mock(side_effect=ComError(SECRET))):
-            self.assertTrue(backend.arrived(FIXED))
+        real, asked, late = field.pattern, [], []
+
+        def pattern():
+            if late:
+                asked.append(1)
+                if len(asked) == 4:
+                    field.selected = late[0]
+            return real()
+
+        field.pattern = pattern
+        with mock.patch.object(uia, 'SELECT_S', 30), \
+                mock.patch.object(Range, 'Select', lambda place: late.append(tuple(place.ends))):
+            self.assertIs(backend.arrived(FIXED), True)
+        self.assertEqual(field.shown(), f'before {FIXED} and on|')
+
+    def test_a_caret_whose_place_cannot_be_measured_is_said(self):
+        def no_selection(field):
+            real = field.pattern
+            field.pattern = lambda: SimpleNamespace(DocumentRange=real().DocumentRange,
+                                                    GetSelection=lambda: None)
+            return lambda: setattr(field, 'pattern', real)
+
+        def odd_count(field):       # no length we try ends at the caret
+            patch = mock.patch.object(Range, 'Move', lambda place, unit, count: None)
+            patch.start()
+            self.addCleanup(patch.stop)
+            return patch.stop
+
+        for how in (no_selection, odd_count):
+            with self.subTest(how.__name__):
+                field, _system, backend = self.pasted()
+                field.put(' and on')
+                again = how(field)
+                with mock.patch.object(backend, 'still_selected', lambda: True):
+                    backend.select(PASTED, WINDOW)
+                again()
+                field.put(FIXED)
+                self.assertEqual(backend.arrived(FIXED), rules.CARET_BEHIND)
+                self.assertEqual(field.shown(), f'before {FIXED}| and on')
 
     def test_how_far_the_caret_is_away_is_what_the_program_counts(self):
         behind, moves = '\r\n\U0001f600ab', Range.Move
@@ -477,6 +529,18 @@ class Interface(Quick):
         field.put(FIXED)
         self.assertTrue(replacer.arrived(FIXED))
         self.assertEqual(field.shown(), f'before {FIXED}|')
+
+    def test_a_caret_that_stays_behind_is_told_to_the_caller(self):
+        field = Field('before ')
+        replacer = self.replacer(System(field))
+        field.put(PASTED)
+        replacer.pasted(PASTED, WINDOW)
+        replacer.still_selected()               # answers when pasted() is done
+        field.put(' and on')
+        self.assertEqual(replacer.select(PASTED, WINDOW).action, rules.SELECTED)
+        field.put(FIXED)
+        field.takes_selections = False
+        self.assertEqual(replacer.arrived(FIXED), rules.CARET_BEHIND)
 
     def test_a_refusal_says_what_to_do(self):
         field = Field('before ')
