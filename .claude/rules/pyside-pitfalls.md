@@ -93,10 +93,12 @@ The underlying facts:
    segmentation fault, not a traceback: until the exception is back in Python, PySide 6.12.1 takes a
    reference too many from every other override it looks up, and frees one that its class still holds.
    Two incidents on 2026-12-23: a mixin METHOD `margins` hid a fomantic-qt TUPLE, so `heightForWidth`
-   raised (#249; 4 widgets in one layout are enough); fomantic-qt renamed `Progress._sync_sheen`, which
-   `LabelledProgress.showEvent` called (6 of 6 runs crashed). So: no private name of fomantic-qt in an
-   override, and no name in a mixin that the widget has already (`tests/test_toggle_ink.py`,
-   `NoNameHidesAnother`). `Error calling Python override of` in a log is this fault before the crash.
+   raised (#249; 4 widgets in one layout are enough); a development version of fomantic-qt renamed
+   `Progress._sync_sheen`, which `LabelledProgress.showEvent` called (6 of 6 runs crashed; the check
+   before the release of 0.15.0 found it, no released version had it). So: no private name of
+   fomantic-qt in an override, and no name in a mixin that the widget has already
+   (`tests/test_toggle_ink.py`, `NoNameHidesAnother`). `Error calling Python override of` in a log is
+   this fault before the crash.
 9. **Never make an animation a child of its widget: `live_animation(owner)`, and connect it through
    `while_alive(owner, slot)`** (`ui/widgets/live_animation.py`). Python can run the collector at the
    first instruction of a slot that Qt's animation timer called. If only a reference cycle holds the
