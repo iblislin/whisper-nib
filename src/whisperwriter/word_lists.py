@@ -43,7 +43,7 @@ def tell(word, count, cap):
     def change(words):
         if key_of(word) in {key_of(w) for w in words}:
             return words
-        longer = words + [word.strip()]
+        longer = words + [word]
         needed = count(config_models.items_text(longer))
         if needed > cap:
             raise NoRoomError(needed, cap)

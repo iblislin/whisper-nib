@@ -196,6 +196,8 @@ class TheFile(Case):
             self.tell('Docker')
         self.assertEqual(self.bytes(), before)
         self.assertFalse(wl.told('Docker'))
+        self.outside(hotwords('Nginx'))
+        self.assertEqual(ConfigManager.follow_lists(), [])
 
     def test_a_file_someone_is_editing_is_not_overwritten(self):
         self.start()
@@ -249,6 +251,23 @@ class TheFile(Case):
         self.assertEqual(cm.follow_lists(), [])
         self.assertEqual(self.bytes(), before)
         self.assertWords('Nginx')
+        self.outside(hotwords('Nginx', 'Docker'))       # and again, and a model's own list
+        self.assertEqual(cm.follow_lists(), [HOTWORDS])
+        self.assertWords('Nginx', 'Docker')
+        for data in (own('Emacs'), own('Emacs', 'Vim')):
+            self.outside(data)
+            self.assertEqual(cm.follow_lists(), [HOTWORDS])
+            self.assertEqual(cm.get_config_value(*HOTWORDS), at(data['model_overrides'][R32], HOTWORDS))
+        for _ in range(2):              # it goes, comes and goes
+            del self.data['model_overrides']
+            self.write(self.data)
+            self.assertEqual(cm.follow_lists(), [HOTWORDS])
+            self.assertWords('Nginx', 'Docker')
+            self.outside(own('Emacs'))
+            self.assertEqual(cm.follow_lists(), [HOTWORDS])
+        del self.data['model_overrides']
+        self.write(self.data)
+        cm.follow_lists()
         cm.set_config_value(['Mine'], *HOTWORDS)        # a later change here is one, not the file's
         cm.save_config()
         self.assertWords('Mine')
@@ -272,6 +291,8 @@ class Rules(Case):
         self.outside(rules('c => d', 'o => p'))         # they removed a => b and added o => p
         wl.change_rules(['a => b', 'c => d'], ['a => b', 'e => f'])     # the user: c => d for e => f
         self.assertEqual(self.stored(), ['o => p', 'e => f'])
+        wl.change_rules([], ['o => p', 'x => y'])       # a rule they added already is added once
+        self.assertEqual(self.stored(), ['o => p', 'e => f', 'x => y'])
 
     def test_the_rules_check_holds(self):
         self.start()
