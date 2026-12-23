@@ -23,7 +23,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:model_options.use_api', 'Recognition'),
     QT_TRANSLATE_NOOP('config:model_options.use_api', 'Where the recordings are transcribed.\n• Local model: a Whisper model runs on this computer.\n• API: recordings are sent to a transcription API (OpenAI API or a compatible server).'),
     QT_TRANSLATE_NOOP('config:model_options.common.language', 'Language'),
-    QT_TRANSLATE_NOOP('config:model_options.common.language', 'What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). Auto-detect leaves the choice to Whisper for every recording.\n\nThere is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC conversion on the Post processing tab then produce Traditional characters.'),
+    QT_TRANSLATE_NOOP('config:model_options.common.language', 'What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). Auto-detect leaves the choice to Whisper for every recording.\n\nWithout a graphics card, choose the language you speak: Auto-detect computes the sound a second time, so a short recording takes nearly twice as long.\n\nThere is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC conversion on the Post processing tab then produce Traditional characters.'),
     QT_TRANSLATE_NOOP('config:model_options.common.temperature', 'Temperature'),
     QT_TRANSLATE_NOOP('config:model_options.common.temperature', 'Sampling temperature of the decoder. 0 always picks the most likely text; higher values allow less likely wording. The local model starts here and only raises it for a segment it could not decode cleanly.'),
     QT_TRANSLATE_NOOP('config:model_options.common.initial_prompt', 'Initial prompt'),

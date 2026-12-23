@@ -45,14 +45,14 @@ READS = {
                                'only; it asks audio_clip for a clip that is not 16 kHz',
     'tools/gpu-train/build_train_mix_r4.py': TRAINING + '; resamples other rates with librosa',
     'tools/gpu-train/build_train_mix_r31.py': TRAINING + '; resamples other rates with librosa',
-    'tools/gpu-train/build_train_mix_r6.py': TRAINING + '; it asks audio_clip for a clip that is not 16 kHz',
+    'tools/gpu-train/pcm16.py': TRAINING + '; the 16-bit samples of a file at its own rate, float files '
+                                          'scaled, for build_train_mix_r6.py, package_dataset.py and '
+                                          'fetch_ntuml_subset.py',
     'tools/gpu-train/build_joined_rows.py': TRAINING + '; resamples other rates with librosa',
     'tools/gpu-train/splice_rows.py': TRAINING + '; resamples other rates with librosa',
     'tools/gpu-train/train_lora_r32.py': TRAINING + '; mixes channels and resamples with librosa',
     'tools/gpu-train/noise_mix.py': TRAINING + '; only the noise pool, which is 16 kHz by design',
-    'tools/gpu-train/package_dataset.py': PUBLIC + ': the training set that is published, 16 kHz only',
     'tools/gpu-train/cv_extra.py': PUBLIC,
-    'tools/gpu-train/fetch_ntuml_subset.py': PUBLIC,
     'tools/gpu-train/skill/whisper-personal-training/scripts/check_data.py':
         'standard library only, run by an agent before anything is installed; it reads the two headers '
         'itself, and test_kept_recordings.py compares them with libsndfile',

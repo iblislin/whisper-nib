@@ -1147,8 +1147,12 @@ The local model always uses them; in API mode they are sent to any server except
     <message>
         <source>What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). Auto-detect leaves the choice to Whisper for every recording.
 
+Without a graphics card, choose the language you speak: Auto-detect computes the sound a second time, so a short recording takes nearly twice as long.
+
 There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC conversion on the Post processing tab then produce Traditional characters.</source>
         <translation>說話的語言，用 Whisper 的語言名稱（存的是 ISO-639-1 代碼）。「自動偵測」讓 Whisper 每段錄音自己判斷。
+
+沒有顯示卡時，請選你說的語言：「自動偵測」要把聲音多算一次，短錄音會花將近兩倍的時間。
 
 沒有另外的繁體中文選項：請選 中文（zh），zh-TW 模型和「後處理」分頁的 OpenCC 轉換會產生繁體字。</translation>
     </message>
