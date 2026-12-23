@@ -394,7 +394,8 @@ class FromTheFolders(unittest.TestCase):
         self.assertEqual(self.dictionary.blocked(), {'redis', 'kafka'})
         self.dictionary.restore('Redis')
         self.dictionary.add('Vim')
-        self.assertEqual({t.text for t in self.dictionary.terms()}, {'Claude', 'Nginx', 'Vim'})
+        self.assertEqual({t.text for t in self.dictionary.terms()},
+                         {'Claude', 'Nginx', 'Redis', 'Vim'})   # no source names Redis: it stays
 
     def test_undo_puts_back_exactly_what_there_was(self):
         self.rows(('a.wav', 'edit', '用cloud寫', '用Claude寫'))
@@ -405,6 +406,13 @@ class FromTheFolders(unittest.TestCase):
             self.assertEqual(self.dictionary.hands.read(), before)
         self.dictionary.undo('Kafka', self.dictionary.add('Kafka'))
         self.assertEqual(self.dictionary.hands.read(), before)
+
+    def test_unblocking_keeps_the_readings_the_user_typed(self):
+        self.dictionary.add('Nginx', ('engine x',))
+        self.dictionary.block('nginx')
+        self.dictionary.restore('nginx')
+        self.assertEqual([(h.state, h.readings) for h in self.dictionary.hands.read()],
+                         [('added', ('engine x',))])
 
     def test_removing_a_word_no_text_holds_leaves_no_line(self):
         self.dictionary.add('Nginx')

@@ -70,8 +70,13 @@ already valid.
   answers.
 * Loading never writes. The file is rewritten by the next save (Apply / OK in the settings
   window), and **before** that rewrite a file of an older version is copied to
-  `config.yaml.v<N>.bak` (N = the version it had). A backup that already exists is kept: it is the
-  older copy.
+  `config.yaml.v<N>.bak` (N = the version it had). A backup that already exists is never
+  overwritten: the file then goes to `config.yaml.v<N>.<YYYY-MM-DD>.bak` (local date; then `-2`,
+  `-3`, ...). No copy is made when a backup of the same version holds exactly the same bytes.
+* Going back to the older program (#235): first copy the present `config.yaml` somewhere else
+  (changes made since the upgrade are only there), then copy the **newest** `config.yaml.v<N>*.bak`
+  over `config.yaml`. Newest means the file's own modification date: a backup keeps the date of the
+  last save of the file it was made from.
 * Old defaults (0.2.1 #68, `config_defaults.py`): a stored value equal to an earlier default of
   its setting (`HISTORICAL_DEFAULTS`) and different from the current default is loaded as the
   current default, in memory only (not a schema step: the version does not change). The first

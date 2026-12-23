@@ -3,7 +3,7 @@
 # CI of the transcription server and of the API contract between it and the app (#19).
 # Linux only, CPU only: no test job here needs a GPU or an identity provider. Only the last two
 # jobs, `publish` and `release-assets`, touch a registry or a release, and only for a `v*` (or,
-# until 0.4.0, a hand-pushed `win-v*`) tag push (docs/server-release.md); every other run, a manual one included, builds against a
+# the old name, a hand-pushed `win-v*`) tag push (docs/server-release.md); every other run, a manual one included, builds against a
 # throw-away registry on the runner and publishes nothing.
 # (docs/superpowers/plans/2026-12-09-server-0.3.0.md)
 #
@@ -14,10 +14,8 @@ name: server
 on:
   push:
     branches: ['**']
-    # v* is the release tag (#32); win-v* stays for the transition to 0.4.0: a hand-pushed one
-    # still builds and publishes, and the win-v mirror CI makes of every v release never starts
-    # this workflow (it is created with GITHUB_TOKEN, see windows-msi.yml). The compatibility
-    # gate checks a release against the previous one.
+    # v* is the release tag (#32); win-v* is the old name, and a hand-pushed one still builds and
+    # publishes. The compatibility gate checks a release against the previous one.
     tags: ['v*', 'win-v*']
   pull_request:
     branches: [main]

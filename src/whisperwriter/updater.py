@@ -69,6 +69,7 @@ Everything but the HTTP calls and the process launch is a pure function, testabl
 Linux (tests/test_updater.py).
 """
 import collections
+import contextlib
 import hashlib
 import json
 import os
@@ -1160,6 +1161,13 @@ def check_nothing_queued(folder):
                        'restarts. Restart Windows first, then update'))
 
 
+def say(line, log=print):
+    """`log(line)` where a line that cannot be written may stop nothing: between the release and the
+    end of the process. The Windows program prints into a file, and its disk can be full."""
+    with contextlib.suppress(Exception):
+        log(line)
+
+
 class StepTimes:
     """
     The time each step of an update takes, in the log (#250): from the last downloaded byte to
@@ -1261,9 +1269,9 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     pending file is taken back and Cancelled goes on to the caller.
 
     Raises UpdateError, with nothing released, when msiexec.exe is missing, when a policy forbids
-    the installation (check_installer_allowed, #164) or the pending file cannot be written: the
-    program keeps running. When starting msiexec fails AFTER the
-    release, the pending file is removed and `on_launch_failed(error)` decides (the program is
+    the installation (check_installer_allowed, #164) or the pending file or the log cannot be
+    written: the program keeps running. When starting msiexec fails AFTER the release, whatever was
+    raised, the pending file is removed and `on_launch_failed(error)` decides (the program is
     already half shut down; the tray quits normally). Never returns otherwise.
 
     With `install_dir`, msiexec is not started while another program, or a child of this one that
@@ -1289,7 +1297,11 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
         write_pending(dest_dir, version, installed, msi, msi_log)
     except OSError as e:
         raise UpdateError(_safe_reason(e)) from None
-    times.done('ready to install')
+    try:
+        times.done('ready to install')
+    except (OSError, ValueError) as e:      # a full disk: say no while the program still runs
+        drop_pending(dest_dir)
+        raise UpdateError(_safe_reason(e)) from None
     step(STEP_RELEASE)
     if prepare_exit is not None:
         try:
@@ -1297,27 +1309,30 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
         except Exception:
             drop_pending(dest_dir)      # nothing is being installed
             raise
-    times.done('files released')
+    # The program cannot go on from here: it ends with msiexec running, or after on_launch_failed. So
+    # every line is best effort (say), and whatever is raised is a start that failed.
+    say('files released', times.done)
     try:
         if install_dir:
             check_files_free(install_dir, on_wait=lambda programs: step(STEP_FILES, programs))
-            times.done('no other program uses a file')
+            say('no other program uses a file', times.done)
         step(STEP_START)
         if before_start is not None:
             try:
                 before_start()
             except Exception as e:      # noqa: BLE001 -- a notification must not stop an update
-                log(f'updater: before the start of msiexec: {type(e).__name__}: {e}')
+                say(f'updater: before the start of msiexec: {type(e).__name__}: {e}', log)
         proc = launch_installer(argv, popen=popen, elevate=elevate)
-    except (OSError, UpdateError) as e:
+    except Exception as e:              # noqa: BLE001 -- see above
         drop_pending(dest_dir)
-        log(f'updater: could not start msiexec: {e}')
+        say(f'updater: could not start msiexec: {e}', log)
         if on_launch_failed is not None:
             on_launch_failed(e)
         return None
-    times.done('msiexec started')
-    log(f'updater: msiexec pid {getattr(proc, "pid", "?")} installs {msi} '
-        f'({installed} -> {version}); this process ends now')
+    # msiexec replaces the files that this process holds: nothing may keep it from ending
+    say('msiexec started', times.done)
+    say(f'updater: msiexec pid {getattr(proc, "pid", "?")} installs {msi} '
+        f'({installed} -> {version}); this process ends now', log)
     exit_(0)
     return proc
 
@@ -1538,7 +1553,8 @@ class Worker(threading.Thread):
             self.done(None, e)
         except Exception as e:   # anything unexpected still ends in a notification
             import traceback
-            traceback.print_exc()   # code lines and the exception, no local values
+            with contextlib.suppress(Exception):    # a full disk: done() must be called all the same
+                traceback.print_exc()   # code lines and the exception, no local values
             self.done(None, UpdateError(translate('updater', 'Update error ({error})').format(
                 error=type(e).__name__)))
         else:

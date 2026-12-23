@@ -156,11 +156,25 @@ class Publishing(unittest.TestCase):
         self.wf = load()
         self.jobs = self.wf['jobs']
 
-    def test_only_the_release_and_the_mirror_may_write_the_repository(self):
+    def test_the_release_tags_and_the_version_and_title_they_give(self):
+        # #32: v* is the release tag, win-v* the old name; the title names no system
+        triggers = self.wf['on'] if 'on' in self.wf else self.wf[True]   # YAML reads `on` as True
+        self.assertEqual(triggers['push']['tags'], ['v*', 'win-v*'])
+        publish = step(self.jobs['release'], 'Publish the MSIs, source zip, checksums and notes')['run']
+        self.assertIn('--title "WhisperNib $env:VERSION"', publish)
+        found = [m for s in self.jobs['msi']['steps']
+                 for m in re.findall(r"\$version = \$env:REF_NAME -replace '([^']+)', ''", s.get('run', ''))]
+        self.assertEqual(len(found), 1)
+        for ref, version in (('v0.4.0', '0.4.0'), ('v0.4.0-rc.1', '0.4.0-rc.1'),
+                             ('win-v0.3.0-rc.1', '0.3.0-rc.1')):
+            self.assertEqual(re.sub(found[0], '', ref), version, ref)
+
+    def test_only_the_release_may_write_the_repository(self):
+        # no job makes a second release any more: the win-v mirror (#32) ended with 0.4.0
         self.assertEqual(self.wf['permissions'], {'contents': 'read'})
         writers = [name for name, job in self.jobs.items()
                    if job.get('permissions', {}).get('contents') == 'write']
-        self.assertEqual(writers, ['release', 'win-v-mirror'])
+        self.assertEqual(writers, ['release'])
         for name, job in self.jobs.items():
             if name not in writers:
                 self.assertNotRegex('\n'.join(s.get('run', '') for s in job['steps']),
