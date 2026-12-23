@@ -180,6 +180,7 @@ COSMIC 與其他桌面沒有測。
 - **KWin 的快捷鍵**：KWin 預設把修飾鍵（Ctrl、Alt …）也送給 XWayland（系統設定的 Legacy X11 App Support），所以預設的右 Ctrl 在哪裡都收得到；改成一般按鍵就不一定。
 - **KDE 的貼上**：第一次會跳出「xdotool 希望控制輸入裝置」。按「允許」之後，等著的那一次貼上會補進去。「總是允許宣稱是 xdotool 的應用程式」記在 `kwinrc` 的 `XwaylandEisNoPromptApps`，它放行的是**任何**自稱 xdotool 的程式，可以在系統設定收回。
 - **KDE 的剪貼簿**：原本的內容若是 Wayland 程式複製的，而前景也是 Wayland 程式，X11 這邊讀到的剪貼簿是空的；0.3.3 因此放不回去。0.3.4 起用 data-control 協定直接問 KWin，放得回去。GNOME 沒有這個協定，但從 X11 這邊讀得到。
+- **忙碌的程式（#267）**：貼上鍵送出後，程式等到有人讀走文字才放回原本的內容，最多等 3.4 秒。Wayland 不會說是哪個程式讀的，所以沒有人讀時也會放回，不會通知。有剪貼簿管理程式時，啟動後的前兩次貼上仍然是固定約 0.4 秒。
 - **GNOME 在按「設定」之前不送貼上鍵（#180）**：程式在 GNOME 上、RemoteDesktop 權限還沒設定時，不再用 xdotool 貼上，文字留在剪貼簿（不放回原本的內容），並說明要到「設定 › 錄音 › Wayland」按「設定」。原因是下面這一條：那個對話框會在口述中途跳出，按鍵與文字都會遺失，而且程式無法知道 Xwayland 當下有沒有許可（`docs/wayland-design.md` 第 8 節）。
 - **GNOME 51 的 Xwayland 與 xdotool**（#180 之前的行為）：它用 `-enable-ei-portal` 啟動 Xwayland，xdotool 的按鍵因此要經過 XDG 的「遠端桌面」portal。對話框的標題是「遠端桌面」，不會寫是哪個程式要求的，也沒有「記住」可以選：打開「允許遠端互動」，再按「分享」，等著的那一次貼上會補進去，上方列會出現橘色的分享圖示。Xwayland 在 xdotool 最後一次使用的十分鐘後收回許可（`xwayland-xtest.c` 的 `disconnect_timer`），所以會再問。GNOME 46 的容器裡沒有這個步驟；哪一版開始的沒有查。
 - **沒有類別的視窗（#140）**：前景是 Wayland 程式時，KDE 給 X11 的焦點視窗沒有 `WM_CLASS`，內附的 xdotool 讀它的類別會當掉（`getwindowclassname`，4.20251130.1 才修好）。`window_class()` 現在自己用 python-xlib 讀，讀不到就當成不認識的程式，用預設的 Ctrl+V。

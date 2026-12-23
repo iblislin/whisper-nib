@@ -90,8 +90,7 @@ import weakref
 from collections import deque, namedtuple
 
 from PySide6.QtCore import (
-    QAbstractAnimation, QEasingCurve, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation,
-    Slot,
+    QAbstractAnimation, QEasingCurve, QPointF, QRect, QRectF, QSize, Qt, QTimer, Slot,
 )
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF,
@@ -117,6 +116,7 @@ from whisperwriter.ui.tokens import (
     DURATION_FAST_MS, EASE, EASE_IN_OUT, TYPING_CHAR_MS, WATER_FPS, px, scaled,
 )
 from whisperwriter.ui.widgets import groove
+from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
 from whisperwriter.ui.widgets.waveform import LevelEnvelope, paint_peak_bars
 from whisperwriter.ui import status_phrases
 from whisperwriter.ui.transcript_box import TranscriptBox, wrap_lines  # noqa: F401 (re-exported)
@@ -423,12 +423,12 @@ class RecIndicator(QWidget):
         self.pulse = self._looping(1.0, 1.0, PULSE_MS)    # icon opacity
         self.pulse.setKeyValueAt(0.5, PULSE_MIN_OPACITY)
         self.pulse.setEasingCurve(QEasingCurve.InOutSine)
-        self.morph = QVariantAnimation(self)         # REC -> Transcribing, progress 0..1
+        self.morph = live_animation(self)            # REC -> Transcribing, progress 0..1
         self.morph.setStartValue(0.0)
         self.morph.setEndValue(1.0)
         self.morph.setDuration(DURATION_FAST_MS)
         self.morph.setEasingCurve(MORPH_EASING)
-        self.morph.valueChanged.connect(self._morph_frame)
+        self.morph.valueChanged.connect(while_alive(self, self._morph_frame))
         self._morph_from = (0, QColor(), QColor())   # (width px, background, text colour) it started from
         self._morph_progress = 0.0
         self._anchor = ('top', 0, 0)                 # (position, x, y) the label is laid out around
@@ -492,12 +492,12 @@ class RecIndicator(QWidget):
 
     def _looping(self, start, end, ms):
         """An endless animation from start to end in ms that repaints the badge's icon."""
-        animation = QVariantAnimation(self)
+        animation = live_animation(self)
         animation.setStartValue(start)
         animation.setEndValue(end)
         animation.setDuration(ms)
         animation.setLoopCount(-1)
-        animation.valueChanged.connect(self._breathe)
+        animation.valueChanged.connect(while_alive(self, self._breathe))
         return animation
 
     def text(self):

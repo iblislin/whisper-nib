@@ -18,12 +18,13 @@ first is `round(width * first / (first + second))` px and the second takes the r
 is lost. With nothing counted the bar is an empty track and divides by nothing. Each segment has a
 tooltip (its `text`, `Popup` look through `show_tip`) that the caller supplies as plain text.
 """
-from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, QVariantAnimation
+from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QPainter, QPainterPath
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from whisperwriter.ui import motion, tokens
 from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
 from whisperwriter.ui.widgets.tooltip_popup import hide_tip, show_tip
 
 # Not narrower than this (em of the base font) so the bar stays a bar in a very narrow window.
@@ -48,10 +49,10 @@ class RatioBar(QWidget):
         self._counts = (0, 0)
         self._tips = ('', '')
         self._shown_first = 0.0         # the first segment's share as painted (eased)
-        self._animation = QVariantAnimation(self)
+        self._animation = live_animation(self)
         self._animation.setDuration(tokens.PROGRESS_FILL_MS)
         self._animation.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE))     # CSS `ease`
-        self._animation.valueChanged.connect(self._eased)
+        self._animation.valueChanged.connect(while_alive(self, self._eased))
         self._base = max(1, self.fontInfo().pixelSize())
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setAttribute(Qt.WA_Hover, False)
