@@ -1,0 +1,168 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Child process of tests/test_live_animation.py: a window that only a reference cycle refers to is
+freed inside a tick of its own animation. Prints `survived <arm> <windows freed>` and exits 0, or
+dies of SIGSEGV.
+
+    python animation_gc_probe.py <arm> [rounds]
+
+It runs the collector at the entry of the slot, at the animation's last frame. That is where CPython
+runs a pass that is due (measured with 3.14.10: `gc.callbacks` finds the slot's frame at its RESUME).
+
+Why it crashed: the animation was a C++ child of the widget, so it died with the window while Qt was
+emitting its `valueChanged`. At the last frame QAbstractAnimation::setCurrentTime then calls stop() on
+the freed object. The windows are never shown, so no paint or event handler takes part: a window
+collected inside one of those is another fault (an owner must hold its window).
+
+Run it with MALLOC_PERTURB_=165 (glibc): freed memory is overwritten, and luck plays no part.
+"""
+import faulthandler
+import gc
+import os
+import sys
+import weakref
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+if sys.platform != 'win32':
+    import resource
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))    # a crash here is no news: leave no core
+faulthandler.enable()
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src'))
+
+from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QScrollBar, QWidget  # noqa: E402
+
+app = QApplication([])
+
+from whisperwriter.ui import app_window, motion, ratio_bar, rec_indicator, theme  # noqa: E402
+from whisperwriter.ui.widgets import form_state, scrollbar, vertical_tabs  # noqa: E402
+
+DURATION_MS = 40
+
+
+class Window(QWidget):
+    pass
+
+
+def glide(window):
+    window.glide = motion.Glide(DURATION_MS, theme.EASE_IN_OUT, window)
+    window.glide.start(100)
+    return window.glide.animation
+
+
+def logo(window):
+    banner = app_window.LogoBanner(window, spin=True)
+    banner._spin.start()
+    return banner._spin
+
+
+def ratio(window):
+    bar = ratio_bar.RatioBar((theme.BLUE, theme.GREEN), window)
+    bar.set_counts(1, 9)
+    bar.set_counts(9, 1)
+    return bar._animation
+
+
+def tab(window):
+    owner = vertical_tabs.VerticalTabs()
+    owner.setParent(window)
+    owner.addTab(QWidget(), 'One', window.windowIcon())
+    button = owner.findChild(vertical_tabs._TabButton)
+    button._fade.start()
+    return button._fade
+
+
+def scroll(window):
+    fade = scrollbar.ScrollbarFade.install(QScrollBar(window))
+    fade.set_hovered(True)
+    return fade.animation
+
+
+def focus(window):
+    edit = QLineEdit(window)
+    fade = form_state.FocusFade.install(edit)
+    fade._current = fade.focus_color()      # as if it had the focus until now
+    fade.refresh(animate=True)
+    return fade.animation
+
+
+def morph(window):
+    window.badge = rec_indicator.RecIndicator()
+    window.badge.setParent(window)
+    window.badge.morph.start()
+    return window.badge.morph
+
+
+def pulse(window):
+    window.badge = rec_indicator.RecIndicator()
+    window.badge.setParent(window)
+    window.badge.pulse.setLoopCount(1)      # an endless one has no last frame
+    window.badge.pulse.start()
+    return window.badge.pulse
+
+
+class Ticking(QWidget):
+    """The control for a QTimer: a child of its widget, deleted inside its own timeout."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._timer_slot)
+        self.timer.start(10)
+
+    def _timer_slot(self):
+        pass
+
+
+def timer(window):
+    window.ticking = Ticking(window)
+
+
+ARMS = {'glide': glide, 'logo': logo, 'ratio': ratio, 'tab': tab, 'scroll': scroll, 'focus': focus,
+        'morph': morph, 'pulse': pulse, 'timer': timer}
+SLOTS = {'_tick', '_set_nib_angle', '_eased', '_fade_tick', '_apply', '_morph_frame', '_breathe',
+         '_timer_slot', 'slot'}
+
+
+def loop(ms):
+    run = QEventLoop()
+    QTimer.singleShot(ms, run.quit)
+    run.exec()
+
+
+def collect_at(animation):
+    """Run the collector at the entry of the first slot Qt calls at the animation's last frame."""
+    def entered(frame, event, _arg):
+        if event != 'call' or frame.f_code.co_name not in SLOTS or frame.f_back.f_code is not loop.__code__:
+            return
+        if animation is not None and animation.currentTime() < animation.duration():
+            return
+        sys.setprofile(None)
+        gc.collect()
+    sys.setprofile(entered)
+
+
+def main(arm, rounds):
+    freed = 0
+    gc.collect()
+    gc.disable()                            # the scene says when the collector runs
+    for _ in range(rounds):
+        window = Window()
+        window.me = window
+        animation = ARMS[arm](window)
+        if animation is not None:
+            animation.setDuration(DURATION_MS)
+        gone = weakref.ref(window)
+        collect_at(animation)
+        del window, animation
+        loop(3 * DURATION_MS)
+        sys.setprofile(None)
+        freed += gone() is None
+        gc.collect()
+        loop(1)
+    print(f'survived {arm} {freed}', flush=True)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 5)
