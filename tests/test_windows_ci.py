@@ -1541,7 +1541,15 @@ class ClosedWhileStarting(unittest.TestCase):
     TOO_EARLY = ci.Closed('at the first window', 2, 351, 5.0, None, None, 'app start', OBSERVERS, 0, False)
     HELD = ci.Closed('held', 2, 0, 3.0, 3.4, 0, 'app start', [OURS, *OBSERVERS], 0, True)
     UP = ci.Closed('when it was up', 2, 0, 0.5, 0.8, 0, 'engine ready', [TRAY, OURS, *OBSERVERS], 0, True)
-    ROWS = len(ci.CLOSE_HELD_S) + 1 + len(ci.CLOSE_AFTER_S)
+    CANCELLED = UP._replace(when=f'3 s, by a {ci.CANCELLED}', ended_s=None, code=None, told=False)
+    ROWS = len(ci.CLOSE_HELD_S) + 2 + len(ci.CLOSE_AFTER_S)
+
+    def test_a_cancelled_log_off_must_not_end_it(self):
+        self.assertEqual(ci.judge_closed([self.HELD, self.CANCELLED, self.UP]), [])
+        for bad in ({'ended_s': 0.3, 'code': 0, 'told': True}, {'told': True}):
+            with self.subTest(bad):
+                (wrong,) = ci.judge_closed([self.HELD, self.CANCELLED._replace(**bad), self.UP])
+                self.assertIn('it ended or was about to', wrong)
 
     def test_a_program_with_a_window_that_hears_it_must_end(self):
         self.assertEqual(ci.judge_closed([self.TOO_EARLY, self.HELD, self.NO_WINDOW, self.UP]), [])
@@ -1582,7 +1590,9 @@ class ClosedWhileStarting(unittest.TestCase):
             self.assertEqual(source.count(f"log_startup_phase('{phase}')"), 1, phase)
         self.assertEqual(source.count(f"print('{ci.ENDED_LINE}"), 1)
 
-    def walk(self, ends=lambda row: True, phase='app start'):
+    STAYS = len(ci.CLOSE_HELD_S)        # the row of the cancelled log-off
+
+    def walk(self, ends=lambda row: row != ClosedWhileStarting.STAYS, phase='app start'):
         """Run the step; `ends(row)`: whether the program ends; `phase`: what its log says last.
         Returns (status, the text, what was done to each program)."""
         done = []
@@ -1621,6 +1631,7 @@ class ClosedWhileStarting(unittest.TestCase):
         with mock.patch.object(ci.subprocess, 'Popen', App), mock.patch.object(ci.subprocess, 'run') as run, \
                 mock.patch.object(ci.time, 'sleep', sleep), mock.patch.object(ci, 'ask_to_close', ask), \
                 mock.patch.object(ci, 'say_log_off', lambda app: ask(app, 'log-off')), \
+                mock.patch.object(ci, 'say_cancelled', lambda app: ask(app, 'cancelled')), \
                 mock.patch.object(ci, 'windows_of', lambda pid: [self.OURS]), \
                 mock.patch.object(ci, 'set_suspended', lambda app, on: done[-1].append('stop' if on else 'go')), \
                 mock.patch.object(ci, 'servers_running', lambda: 0), \
@@ -1638,19 +1649,20 @@ class ClosedWhileStarting(unittest.TestCase):
         status, text, done = self.walk()
         self.assertEqual(status, 0, text)
         self.assertEqual(done, [[held, 'stop', 'asked', 'go'] for held in ci.CLOSE_HELD_S]
-                         + [[3, 'log-off']] + [[after, 'asked'] for after in ci.CLOSE_AFTER_S])
+                         + [[3, 'cancelled'], [3, 'log-off']] + [[after, 'asked'] for after in ci.CLOSE_AFTER_S])
+        self.assertEqual(text.count(f'STILL RUNS after {ci.STAYS_S} s'), 1)
         self.assertEqual(text.count('phase "app start"'), self.ROWS)
 
     def test_every_moment_is_tried_and_printed_also_after_a_wrong_one(self):
-        status, text, done = self.walk(ends=lambda row: row != 1)
+        status, text, done = self.walk(ends=lambda row: row not in (1, self.STAYS))
         self.assertNotEqual(status, 0)
         self.assertEqual((len(done), text.count('the answer 0'), text.count('STILL RUNS')),
-                         (self.ROWS, self.ROWS, 1))
+                         (self.ROWS, self.ROWS, 2))
 
     def test_it_fails_when_it_always_came_too_late(self):
         status, text, _done = self.walk(phase='tray shown')
         self.assertNotEqual(status, 0)
-        self.assertNotIn('STILL RUNS', text)
+        self.assertEqual(text.count('STILL RUNS'), 1, 'the cancelled log-off only')
 
     def test_the_workflow_runs_it_as_a_step_of_its_own(self):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:

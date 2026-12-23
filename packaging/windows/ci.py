@@ -1897,7 +1897,8 @@ BEFORE_THE_LOOP = ('app start', 'Qt ready')     # the phases of main.log_startup
 # and for the tray icon. Its observer windows, the first to exist, do not (runs 51426455363, 51426460762).
 HEARS_THE_END, HEARS_A_CLOSE = 'QWindow', 'TrayIconMessageWindow'
 ENDED_LINE = 'Ended from outside'       # main.py, _about_to_quit()
-LOG_OFF = 'log-off'                     # say_log_off() instead of the Restart Manager
+LOG_OFF, CANCELLED = 'log-off', 'cancelled log-off'     # instead of the Restart Manager: say_log_off()
+STAYS_S = 5                             # after a cancelled log-off it runs on: looked at for so long
 RM_KINDS = {0: 'unknown, closed by force only', 1: 'main window', 2: 'other window', 3: 'service',
             4: 'explorer', 5: 'console', 1000: 'critical'}
 # when: what was asked for; took_s: RmShutdown's own time; code: the exit code; phase: the last start-up
@@ -1994,9 +1995,10 @@ def ask_to_close(app):
         rm.RmEndSession(session)
 
 
-def say_log_off(app):
+def say_log_off(app, cancelled=False):
     """What Windows sends at a log-off, to every top-level window of `app`, without a log-off:
-    WM_QUERYENDSESSION to all, then WM_ENDSESSION to all. In the form of ask_to_close()."""
+    WM_QUERYENDSESSION to all, then WM_ENDSESSION to all, with wParam 0 when another program has
+    `cancelled` the log-off. In the form of ask_to_close()."""
     import ctypes
     from ctypes import wintypes
     user, windows, begin = ctypes.WinDLL('user32', use_last_error=True), [], time.monotonic()
@@ -2013,7 +2015,7 @@ def say_log_off(app):
                                          wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
     log_off = ctypes.c_long(0x80000000).value       # ENDSESSION_LOGOFF
     refused = 0
-    for message, wparam in ((0x0011, 0), (0x0016, 1)):
+    for message, wparam in ((0x0011, 0), (0x0016, 0 if cancelled else 1)):
         for window in windows:
             answer = ctypes.c_size_t(0)
             done = user.SendMessageTimeoutW(window, message, wparam, log_off, 0, 5000, ctypes.byref(answer))
@@ -2023,14 +2025,23 @@ def say_log_off(app):
     return 2, f'"yes" of {len(windows)} windows', round(time.monotonic() - begin, 1)
 
 
+def say_cancelled(app):
+    return say_log_off(app, cancelled=True)
+
+
 def judge_closed(rows):
     """What is wrong with the rows (Closed), the last of them asked when the program was up. Before a
     window exists that answers (HEARS_THE_END, HEARS_A_CLOSE) nothing closes the program but force, so
     the first moments of a start are printed and no fault. From then on it has to end, with 0, without
-    leaving whisper-server and through _about_to_quit(). And one row at least must have been asked with
-    such a window and before the event loop: without one nothing here is about #248."""
+    leaving whisper-server and through _about_to_quit(); only a log-off that was cancelled must not end
+    it. And one row at least must have been asked with such a window and before the event loop: without
+    one nothing here is about #248."""
     wrong = []
     for row in rows:
+        if CANCELLED in row.when:
+            if row.ended_s is not None or row.told:
+                wrong.append(f'asked {row.when}, it ended or was about to')
+            continue
         hears = any(name in window for window in row.windows for name in (HEARS_THE_END, HEARS_A_CLOSE))
         if row.ended_s is None:
             if hears:
@@ -2070,7 +2081,7 @@ def close_once(exe, after=None, held=None, ask=None):
             fail(f'the program ended by itself with {app.returncode}, before it was asked {when}')
         if held is not None:
             set_suspended(app, True)
-        asked = time.monotonic()
+        asked, limit = time.monotonic(), STAYS_S if ask is say_cancelled else CLOSE_WAIT_S
         windows = windows_of(app.pid)
         phases = re.findall(r'^Startup: (.*?) at \+', app_log_since(offset)[0], re.M)
         with concurrent.futures.ThreadPoolExecutor(1) as pool:
@@ -2080,13 +2091,14 @@ def close_once(exe, after=None, held=None, ask=None):
                 set_suspended(app, False)
             kind, answer, took = question.result()
         try:
-            app.wait(max(0, asked + CLOSE_WAIT_S - time.monotonic()))
+            app.wait(max(0, asked + limit - time.monotonic()))
             ended = round(time.monotonic() - asked, 1)
         except subprocess.TimeoutExpired:
             ended = None
         if ended is not None:
             time.sleep(1)               # whisper-server ends with its job object
-        row = Closed(when + (f', by the messages of a {LOG_OFF}' if ask else ''), kind, answer, took, ended,
+        how = f', by the messages of a {CANCELLED if ask is say_cancelled else LOG_OFF}' if ask else ''
+        row = Closed(when + how, kind, answer, took, ended,
                      app.returncode, phases[-1] if phases else 'none', windows,
                      servers_running() if ended is not None else 0, ENDED_LINE in app_log_since(offset)[0])
         print(f'asked {row.when}: phase "{row.phase}"; {RM_KINDS.get(kind, kind)} {windows}; '
@@ -2094,7 +2106,7 @@ def close_once(exe, after=None, held=None, ask=None):
               + (f'ended {ended} s after the question with {row.code}, "{ENDED_LINE}" '
                  f'{"in the log" if row.told else "NOT in the log"}, '
                  f'{row.servers} whisper-server left' if ended is not None
-                 else f'STILL RUNS after {CLOSE_WAIT_S} s'), flush=True)
+                 else f'STILL RUNS after {limit} s'), flush=True)
         return row
     finally:
         subprocess.run(['taskkill', '/T', '/F', '/PID', str(app.pid)], capture_output=True)
@@ -2108,7 +2120,7 @@ def cmd_close_while_starting(args):
     if servers_running():
         fail('a whisper-server runs already: the count of those left behind would be wrong')
     rows = [close_once(exe, held=held) for held in CLOSE_HELD_S]
-    rows.append(close_once(exe, after=3, ask=say_log_off))
+    rows += [close_once(exe, after=3, ask=ask) for ask in (say_cancelled, say_log_off)]
     rows += [close_once(exe, after=after) for after in CLOSE_AFTER_S]
     app_log_tail(150)
     wrong = judge_closed(rows)
