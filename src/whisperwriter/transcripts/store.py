@@ -189,11 +189,11 @@ class TranscriptStore(QObject):
         self._last_write = {}         # id -> monotonic time of the last write
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
-        self._timer.timeout.connect(lambda: self._write_held_back(recordings=False))
+        self._timer.timeout.connect(self._write_running)
         # A timer of its own: neither interval can shorten or lengthen the other.
         self._recording_timer = QTimer(self)
         self._recording_timer.setSingleShot(True)
-        self._recording_timer.timeout.connect(lambda: self._write_held_back(recordings=True))
+        self._recording_timer.timeout.connect(self._write_recording)
 
     # -- reading ---------------------------------------------------------------------------
 
@@ -468,6 +468,13 @@ class TranscriptStore(QObject):
 
     def _path(self, tid):
         return os.path.join(self.root, tid, FILE_NAME)
+
+    # Two methods and no lambda over `self`: a connected lambda keeps the store alive for ever.
+    def _write_running(self):
+        self._write_held_back(recordings=False)
+
+    def _write_recording(self):
+        self._write_held_back(recordings=True)
 
     def _write_held_back(self, recordings=None):
         """Write what is held back: all of it, or only what one of the two timers is for."""

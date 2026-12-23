@@ -10,11 +10,13 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import gc
 import json
 import os
 import shutil
 import unittest
 import uuid
+import weakref
 from unittest import mock
 
 from test_transcript_store import StoreCase, TranscriptCue, store
@@ -312,6 +314,15 @@ class Coalescing(RecordingCase):
         self.store.set_status(t.id, store.DONE)
         self.store.review(t.id, {0: 'b'}, 1.0)
         self.assertEqual(self.on_disk(t.id)['cues'][0]['recognized'], 'b')
+
+
+class Lifetime(StoreCase):
+    def test_the_timers_do_not_keep_a_store_alive(self):
+        made = store.TranscriptStore(root=self.root)
+        alive = weakref.ref(made)
+        del made
+        gc.collect()
+        self.assertIsNone(alive())
 
 
 if __name__ == '__main__':
