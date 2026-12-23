@@ -104,8 +104,8 @@ class LogoLight(QObject):
         return icons.logo_lights_missing(logo.width(), logo.devicePixelRatioF(), near)
 
     def _may_draw_ahead(self):
-        logo = self.parent()
-        return (self._seen and not self._above and logo.isVisible() and logo.window().isActiveWindow()
+        logo = self.parent()        # the visible region of a hidden widget is empty
+        return (self._seen and not self._above and logo.window().isActiveWindow()
                 and not logo.window().isMinimized() and not self.glide.is_running()
                 and not logo.is_spinning() and not logo.visibleRegion().isEmpty())
 
