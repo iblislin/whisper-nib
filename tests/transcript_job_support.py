@@ -10,12 +10,16 @@ Shared fakes of tests/test_transcript_job.py and tests/test_transcript_queue.py 
 * `FakeTranscribe`: a `transcribe(audio, model, context=None)` that answers one TimedText per
   call and records what it was given.
 * `Recorder`: collects every JobEvents signal as (name, args).
+
+For tests/test_live_job.py (#218): `LiveRecorder` and `LiveWorld`, a recording that grows in the
+time of a fake clock, with fakes of the reader and of the segmenter.
 """
 import json
 import os
 import stat
 import sys
 import threading
+import weakref
 
 import numpy as np
 
@@ -123,6 +127,139 @@ class Recorder:
 
     def cues(self):
         return [cue for (batch, _processed) in self.of('cues') for cue in batch]
+
+
+class LiveRecorder(Recorder):
+    """The same for live_job.LiveEvents (#218)."""
+
+    NAMES = ('waiting', 'engineChanged', 'sentence', 'reviewed', 'lag', 'finished')
+
+    def cues(self):
+        return [cue for (batch, _processed, _span) in self.of('sentence') for cue in batch]
+
+    def lags(self):
+        return [value for (value,) in self.of('lag')]
+
+
+def live_sound(start, end):
+    """The sound of a LiveWorld from sample `start` to `end`: each sample says where it is."""
+    return (np.arange(start, end, dtype=np.int64) % 30011).astype(np.int16)
+
+
+class GrowingFakeReader:
+    """session_audio.GrowingReader over live_sound(): `available()` samples are in the file.
+    The last TAIL samples come only from finish(), as those of the resampler do."""
+
+    TAIL = 100
+
+    def __init__(self, available, ended):
+        self._available, self._ended = available, ended
+        self.position = 0
+        self.finished = 0
+        self.closed = False
+
+    def read(self, max_samples):
+        assert not self.closed and not self.finished
+        end = min(self.position + max_samples, self._available() - self.TAIL)
+        out = live_sound(self.position, max(end, self.position))
+        self.position += len(out)
+        return out
+
+    def finish(self):
+        assert self._ended() and not self.closed
+        assert self.position == max(0, self._available() - self.TAIL), 'sound was not read'
+        self.finished += 1
+        out = live_sound(self.position, self._available())
+        self.position += len(out)
+        return out
+
+    def close(self):
+        self.closed = True
+
+
+class ScriptedSegmenter:
+    """live_segmenter.LiveSegmenter that knows the sentences beforehand, in seconds. Each comes
+    out when half a second of pause followed it. It checks that it hears the sound in order."""
+
+    PAUSE = SAMPLE_RATE // 2
+
+    def __init__(self, sentences, start_at=0):
+        from whisperwriter.transcripts.segmenter import Span
+        self._left = [Span(round(a * SAMPLE_RATE), round(b * SAMPLE_RATE)) for a, b in sentences]
+        self._left = [span for span in self._left if span.end > start_at]
+        self.position = 0
+
+    @property
+    def settled(self):
+        return min([self.position] + [span.start for span in self._left])
+
+    def push(self, samples):
+        assert np.array_equal(samples, live_sound(self.position, self.position + len(samples)))
+        self.position += len(samples)
+        return self._take(self.position - self.PAUSE)
+
+    def finish(self):
+        return self._take(self.position)
+
+    def _take(self, limit):
+        out = [span for span in self._left if span.end <= limit]
+        self._left = self._left[len(out):]
+        return out
+
+
+class LiveWorld:
+    """A recording of `total_s` seconds in the time of a fake clock, on the calling thread: time
+    passes only while the job sleeps (`wait`) or the engine works (`engine_s`)."""
+
+    MAX_WAITS = 200000      # a job that never ends fails the test instead of hanging it
+
+    def __init__(self, sentences, total_s, *, answer=None, engine_s=lambda audio_s: 0.0,
+                 start_at=0, now=0.0):
+        self.now = now
+        self.total_s = total_s
+        self.sentences = list(sentences)
+        self.engine_s = engine_s
+        self.waits = 0
+        self.fake = FakeTranscribe(answer)
+        self.reader = GrowingFakeReader(self.available, self.ended)
+        self.segmenter = ScriptedSegmenter(sentences, start_at)
+        self.requests = []          # (start_s, end_s) of each request, from the sound itself
+        self.sent_at = []           # the clock when each request started
+        self._spans = {}
+        self.last = lambda: None    # a weak reference to the sound that was read last
+
+    def available(self):
+        return round(min(self.now, self.total_s) * SAMPLE_RATE)
+
+    def ended(self):
+        return self.now >= self.total_s
+
+    def clock(self):
+        return self.now
+
+    def wait(self, seconds, cancelled):
+        self.waits += 1
+        assert self.waits < self.MAX_WAITS, 'the job never ends'
+        self.now += seconds
+
+    def read_span(self, start, end):
+        assert end <= self.reader.position, 'sound that the reader has not returned yet'
+        assert self.last() is None, 'the job still holds the sound of another request'
+        sound = live_sound(start, end)
+        self._spans[id(sound)] = (start / SAMPLE_RATE, end / SAMPLE_RATE)
+        self.last = weakref.ref(sound)
+        return sound
+
+    def transcribe(self, audio, model, context=None):
+        assert audio is self.last(), 'not the sound that was read last'
+        self.requests.append(self._spans[id(audio)])
+        self.sent_at.append(self.now)
+        self.now += self.engine_s(len(audio) / SAMPLE_RATE)
+        return self.fake(audio, model, context)
+
+    def arguments(self):
+        return dict(recording_ended=self.ended, segmenter=self.segmenter, clock=self.clock,
+                    wait=self.wait, read_span=self.read_span, transcribe=self.transcribe)
 
 
 from PySide6.QtCore import Qt  # noqa: E402
