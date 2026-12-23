@@ -745,6 +745,11 @@ def waiting_helper(stop):
 
 
 class ReplayFeed(unittest.TestCase):
+    # A ring longer than any stall of the machine. The stall helper holds a process for 150 to
+    # 400 ms and a loaded machine holds it longer, so a ring of a few tenths of a second drops
+    # blocks in a test that is not about overflow (#262).
+    LONG_RING_S = 5.0
+
     def signal(self, blocks):
         return (np.arange(blocks * replay_input.BLOCK) % 30011).astype(np.int16)
 
@@ -756,17 +761,20 @@ class ReplayFeed(unittest.TestCase):
             self.assertTrue(feed.finished.wait(20))
 
     def test_the_callback_receives_the_samples_of_the_file_in_order(self):
+        # checks order and content, not overflow: the ring outlasts any stall, so no block is
+        # lost however the machine behaves (#262)
         signal = self.signal(12)
         got, flags = [], []
 
         def callback(indata, frames, time_info, status):
             got.append(np.array(indata[:, 0]))
             flags.append(bool(status))
-        feed = replay_input.Feed(signal)
+        feed = replay_input.Feed(signal, ring_s=self.LONG_RING_S)
         self.play(feed, callback)
         self.assertEqual(len(got), 12)
         self.assertTrue(np.array_equal(np.concatenate(got), signal))
-        self.assertEqual((feed.dropped, feed.flags_sent, any(flags)), (0, 0, False))
+        self.assertEqual(feed.dropped, 0)
+        self.assertEqual((feed.flags_sent, any(flags)), (0, False))
 
     def test_it_is_paced_in_real_time(self):
         feed = replay_input.Feed(self.signal(10))
@@ -786,8 +794,10 @@ class ReplayFeed(unittest.TestCase):
         feed = replay_input.Feed(signal, ring_s=0.1)
         self.play(feed, callback)
         self.assertGreater(feed.dropped, 5)
-        self.assertEqual(feed.flags_sent, 1)
-        self.assertEqual(sum(1 for _, flag in seen if flag), 1)
+        # a stall of the machine beside the held callback gives a further overflow (#262): every
+        # overflow sent must reach the callback as a flag, and no block may go missing uncounted
+        self.assertGreaterEqual(feed.flags_sent, 1)
+        self.assertEqual(sum(1 for _, flag in seen if flag), feed.flags_sent)
         self.assertEqual(feed.delivered + feed.dropped, 30)
         # the block after the hole carries the flag, and the blocks that did arrive are in order
         firsts = [value for value, _ in seen]
@@ -795,9 +805,9 @@ class ReplayFeed(unittest.TestCase):
         self.assertIsNotNone(sd)
 
     def test_a_callback_within_the_ring_loses_nothing(self):
-        # a ring of half a second: a loaded machine (12 test shards) can stall the pacing thread
-        # for longer than the 100 ms the held-callback case above is built around (#90)
-        feed = replay_input.Feed(self.signal(20), ring_s=0.5)
+        # the callback is quick, so it is within the ring; the ring outlasts any stall, so a stall
+        # of the pacing thread cannot drop a block either (#90, #262)
+        feed = replay_input.Feed(self.signal(20), ring_s=self.LONG_RING_S)
         self.play(feed, lambda *args: time.sleep(0.015))
         self.assertEqual((feed.dropped, feed.flags_sent), (0, 0))
 
