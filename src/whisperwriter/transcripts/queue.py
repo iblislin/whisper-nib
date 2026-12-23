@@ -306,6 +306,8 @@ class TranscriptQueue(QObject):
                       transcribe=self._transcribe, gate=self._gate, events=events,
                       cancelled=running.cancel.is_set, resume_after_s=entry.resume_after_s,
                       low_priority=low_priority)
+        if entry.recording and transcript.audio == 'audio.wav':
+            kwargs['recording'] = True          # read where it is; a FLAC goes through FFmpeg
         threading.Thread(target=self._thread_main,
                          args=(self._runner, transcript.source_path, kwargs, events, low_priority),
                          name='transcript-job', daemon=True).start()

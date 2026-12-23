@@ -471,6 +471,22 @@ class Recordings(QueueCase):
         self.assertEqual(keeper.kept, [(tid, 'done')])
         self.assertNoViolations()
 
+    def test_only_its_own_wav_is_read_without_ffmpeg(self):
+        seen = []
+
+        def runner(path, *, events, **kwargs):
+            seen.append((os.path.basename(path), kwargs.get('recording')))
+            events.finished.emit('done', None)
+        queue = self.make_queue(runner=runner)
+        wav, flac = self.recording(), self.recording()
+        self.store.set_audio(flac, 'audio.flac', 1.0)
+        os.rename(os.path.join(self.store.folder(flac), 'audio.wav'), self.store.load(flac).source_path)
+        self.assertTrue(queue.add_recording(wav))
+        self.assertTrue(queue.add_recording(flac))
+        queue.add([self.source('a.mp4')])
+        self.run_to_idle(queue)
+        self.assertEqual(seen, [('audio.wav', True), ('audio.flac', None), ('a.mp4', None)])
+
     def test_it_waits_behind_a_file_that_is_running(self):
         blocker = Blocker(at=0)
         self.addCleanup(blocker.release.set)

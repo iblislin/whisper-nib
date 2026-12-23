@@ -551,8 +551,10 @@ class TranscriptStore(QObject):
         tmp = f'{path}.tmp'
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
+            # Not json.dump(): it writes piece by piece, which takes longer than all the rest.
+            text = json.dumps(transcript.to_json(), indent=1, ensure_ascii=False)
             with open(tmp, 'w', encoding='utf-8') as f:
-                json.dump(transcript.to_json(), f, indent=1, ensure_ascii=False)
+                f.write(text)
             os.replace(tmp, path)
         except OSError as e:
             print(f'transcripts: could not save {transcript.id}: {e}')
