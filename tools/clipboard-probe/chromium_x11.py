@@ -110,7 +110,8 @@ def main():
     ConfigManager.console_print = classmethod(lambda cls, line: print('   ', line))
     input_simulation.blocked_reason = lambda: None
     problems = []
-    input_simulation.InputSimulator._paste_not_read = lambda self, error: problems.append(error)
+    for name in ('_report_paste', '_paste_not_read'):       # now, and before #257
+        setattr(input_simulation.InputSimulator, name, lambda self, error: problems.append(error))
 
     heard, browser = queue.Queue(), None
     results = collections.Counter()

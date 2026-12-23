@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QInputMethodEvent, QWheelEvent  # noqa: E402
+from PySide6.QtGui import QColor, QInputMethodEvent, QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget  # noqa: E402
 
@@ -694,9 +694,17 @@ class TextInputShape(unittest.TestCase):
             image, box = t.grab().toImage(), t.field.geometry().adjusted(4, 4, -4, -4)
             return min((image.pixelColor(x, y) for x in range(box.left(), box.right())
                         for y in range(box.top(), box.bottom())), key=lambda c: c.lightness())
-        self.assertEqual(ink().name(), '#212121')       # rgba(0,0,0,.87) on white
+
+        def assert_ink(wanted):
+            """Another FreeType mixes the stroke's edge a little differently (#232125 on GitHub's
+            runner); black and the focus colour are 20 and more away."""
+            got = ink()
+            for channel in ('red', 'green', 'blue'):
+                self.assertAlmostEqual(getattr(got, channel)(), getattr(QColor(wanted), channel)(),
+                                       delta=12, msg=f'{got.name()} is not {wanted}')
+        assert_ink('#212121')                           # rgba(0,0,0,.87) on white
         t.set_error(True)
-        self.assertEqual(ink().name(), '#9f3a38')
+        assert_ink('#9f3a38')
         self.assertEqual(t.field.palette().color(t.field.palette().ColorRole.Text).name(), '#9f3a38')
 
     def test_a_password_input_hides_what_is_typed(self):
