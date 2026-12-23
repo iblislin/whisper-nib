@@ -209,6 +209,16 @@ class TheTable(Case):
             self.click(page, page.add_button)
             set_rows.assert_called()
 
+    def test_a_page_too_narrow_for_the_table_leaves_the_last_column_out(self):
+        self.corrections(('用瑞迪斯寫', '用OpenTelemetry寫'), times=3)
+        page = self.page()
+        self.assertEqual(page.table.column_count(), 5)
+        whole = page.table.min_layout_width()
+        for width, columns in ((whole - 20, 4), (900, 5)):
+            page.resize(width, 700)
+            assert_within(self, lambda: page.table.column_count() == columns, f'{columns} columns')
+            self.assertLessEqual(page.table.min_layout_width(), page.area.viewport().width())
+
     def test_what_a_column_means_is_in_its_title_and_each_switch(self):
         page = self.page()
         self.assertIn('先告訴模型', page.table.header_tooltip(0))
@@ -314,6 +324,26 @@ class TheSwitch(Case):
         self.assertEqual(self.told(), [full, 'ab', 'Nginx'])
         self.click(page, page.undo_button)
         self.assertEqual(self.told(), ['Kafka', full, 'ab'])
+
+    def test_a_word_given_up_stays_in_the_dictionary_and_a_failed_swap_changes_nothing(self):
+        self.HOTWORDS = tuple(c * 53 for c in 'abcd')
+        self.dictionary.hands.change('Kubernetes', 'added')
+        page = self.page()
+        self.switch(page, 'Kubernetes').click()
+        offered = [b for b in page.swap_buttons if not b.isHidden()]
+        self.assertEqual([b.text() for b in offered], list(self.HOTWORDS[:dp.SWAPS]))
+        with mock.patch.object(word_lists, 'tell', side_effect=OSError('x')):
+            self.click(page, offered[0])
+        self.assertIn('無法寫入', self.said(page))
+        self.assertEqual(self.told(), list(self.HOTWORDS))
+        self.switch(page, 'Kubernetes').click()
+        self.click(page, offered[0])
+        self.assertEqual(self.told(), [*self.HOTWORDS[1:], 'Kubernetes'])
+        self.assertEqual(len(self.words(page)), 5)
+        self.click(page, page.undo_button)
+        self.assertEqual(self.told(), list(self.HOTWORDS))
+        page.undo()                             # once
+        self.assertEqual(self.told(), list(self.HOTWORDS))
 
     def test_no_word_alone_makes_enough_room(self):
         self.HOTWORDS = tuple(f'w{n:02d}' for n in range(44))
@@ -540,6 +570,7 @@ class TheConfiguration(Case):
             act()
             self.answered(page)
             self.assertIn('work', self.said(page))
+            self.assertEqual('「Work」' in self.said(page), act != page.scope.click)
             self.assertSwitches(page, 'Work')
         self.assertEqual(self.saved(), before)
         self.assertEqual(self.dictionary.hands.read(), ())
@@ -568,11 +599,30 @@ class TheConfiguration(Case):
 
     def test_an_outside_change_is_shown_when_the_window_is_looked_at_again(self):
         page = self.page()
+        heard = []
+        page.listsChanged.connect(lambda: heard.append(1))      # the links of the other pages count
         self.write(deep(self.data, lists(['Vim'], ['x=>y'])))
         QApplication.sendEvent(page, QEvent(QEvent.WindowActivate))
         self.answered(page)
         self.assertSwitches(page, 'Vim')
         self.assertEqual(page.rules.value(), ['x=>y'])
+        self.assertEqual(heard, [1])
+
+    def test_a_word_only_the_models_own_list_named_stays(self):
+        page = self.page({'model_overrides': {R32: lists(['Kafka', 'Zed'])}})
+        self.assertTrue(page.scope.isChecked())
+        page.scope.click()
+        self.answered(page)
+        self.assertSwitches(page, 'Kafka')
+        self.assertWords(page, 'Kafka', 'Zed')
+
+    def test_no_list_of_its_own_without_a_known_model(self):
+        page = self.page()
+        with mock.patch.object(ConfigManager, 'get_scope', return_value=('global', None, None)):
+            page.scope.click()
+        self.assertEqual(self.said(page), dp.tr(dp.NO_MODEL))
+        self.assertFalse(page.scope.isChecked())
+        self.assertNotIn('model_overrides', self.saved())
 
 
 class TheRules(Case):
@@ -595,6 +645,7 @@ class TheRules(Case):
 
     def test_each_change_is_stored_and_can_be_undone(self):
         page = self.rules_page()
+        self.assertEqual(self.said(page), '每次改動都會立刻儲存，也可以復原。')
         self.add(page, 'cooper', 'Kubernetes')
         self.assertEqual(self.stored(), [*self.RULES, 'cooper=>Kubernetes'])
         self.assertEqual(self.said(page), '已儲存規則。')
@@ -663,6 +714,11 @@ class Suggestions(Case):
         self.assertEqual(self.suggested(page), ['Redis'])
         self.click(page, page.undo_button)
         self.assertEqual(self.suggested(page), ['Claude', 'Redis'])
+
+    def test_nothing_is_suggested_for_a_profiles_list(self):
+        self.corrections(('用cloud寫', '用Claude寫'), times=2)
+        self.write(lists(['Work']), 'profiles/work.yaml')
+        self.assertEqual(self.suggested(self.page(profile='work', suggestions=True)), [])
 
     def test_nothing_to_suggest_takes_no_room(self):
         page = self.page(suggestions=True)

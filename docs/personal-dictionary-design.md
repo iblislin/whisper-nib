@@ -127,8 +127,9 @@ cannot be written, the configuration is put back and the page says that nothing 
 
 **A profile with its own hotwords.** The profile's list is in force, so the switches show that list.
 They do not change anything: a click says which profile sets the words. The base file's
-own words are neither shown as on nor written. Removing or blocking works for the dictionary; a
-word of the profile stays with the model. The same holds for a profile's replacements.
+own words are neither shown as on nor written. A word of the profile cannot be removed or blocked
+here either, because the model would go on being told; other words can. The same holds for a profile's
+replacements.
 
 **A list for one model only** (「只用於目前的模型」, `model_overrides`). The page changes the list in force,
 in the layer it comes from, as the form does today. The switch for that scope stays beside the bar.
