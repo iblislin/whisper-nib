@@ -780,7 +780,9 @@ class DictionaryPage(QWidget):
         cells = [self._cells(e) for e in self._rows]
         if cells != self._cells_shown:      # a visit that brings nothing new lays out nothing
             self._cells_shown = cells
-            self.switches = [self._switch(e) for e in self._rows]
+            # a word that stays keeps its switch, and with it the keyboard focus
+            kept = {switch.property('word'): switch for switch in self.switches}
+            self.switches = [kept.get(e.text) or self._switch(e) for e in self._rows]
             self._lay_rows(cells, len(HEADERS))
             whole = self.table.natural_width()
             self._widths = whole, whole - self.table.column_max_content(len(HEADERS) - 1)

@@ -31,6 +31,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
+from shiboken6 import isValid  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -231,6 +232,36 @@ class TheTable(Case):
             self.assertEqual(table.cell_rect(row, 2).height(), height, room)
             self.assertEqual(table.active_row(), row)
             self.assertLessEqual(table.natural_width(), page.area.viewport().width())
+
+    def test_a_word_that_stays_keeps_its_switch_and_the_focus(self):
+        self.dictionary.hands.change('Grafana', 'added')
+        page = self.page()
+        page.activateWindow()
+        kafka, grafana = self.switch(page, 'Kafka'), self.switch(page, 'Grafana')
+        kafka.setFocus()
+        self.assertTrue(kafka.hasFocus())
+        with mock.patch.object(page, '_switch', wraps=page._switch) as made:
+            page.new_word.setText('Aaa')
+            self.click(page, page.add_button)
+            self.assertWords(page, 'Aaa', 'Grafana', 'Kafka')
+            self.assertEqual([call.args[0].text for call in made.call_args_list], ['Aaa'])
+            self.assertIs(self.switch(page, 'Kafka'), kafka)
+            self.assertIs(self.switch(page, 'Grafana'), grafana)
+            self.assertEqual([page.table.cell(row, 0) for row in range(3)], page.switches)
+            self.assertSwitches(page, *self.told())
+            self.assertIn('Kafka', self.told())
+            page.search.setText('Kaf')
+            self.assertWords(page, 'Kafka')
+            APP.sendPostedEvents(None, QEvent.DeferredDelete)
+            self.assertFalse(isValid(grafana))
+            self.assertIs(self.switch(page, 'Kafka'), kafka)
+            made.reset_mock()
+            page.search.setText('')
+            self.assertEqual(sorted(call.args[0].text for call in made.call_args_list), ['Aaa', 'Grafana'])
+        kafka.click()                               # it still says its own word
+        self.answered(page)
+        self.assertNotIn('Kafka', self.told())
+        self.assertSwitches(page, *self.told())
 
     def test_another_width_keeps_the_switches_and_the_focus(self):
         page = self.page()
