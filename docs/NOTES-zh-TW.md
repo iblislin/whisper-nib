@@ -58,8 +58,10 @@ venv (built from source); `pyproject.toml` lists it in the `linux` group.
 
 Two consequences worth remembering:
 
-- **`compute_type` must be `float16`, never `int8`.** CTranslate2's int8 tensor-core
-  path needs padding that sm_120 does not provide.
+- **`compute_type` can be `float16` or `int8_float16`.** An older note here said "never int8", because
+  an earlier CTranslate2 failed on sm_120. That is out of date: with CTranslate2 4.8.1 on an RTX 5060 Ti
+  both run. One encoder pass of a turbo model, warm: 0.151 s with `int8_float16`, 0.168 s with `float16`
+  (2026-12-23). A stored plain `int8` runs as `int8_float16` on CUDA (#51).
 - **CUDA comes from pip, not from pacman.** CTranslate2 ships precompiled kernels and
   needs only the cuBLAS and cuDNN 9 runtime libraries, so `nvidia-cublas-cu12` and
   `nvidia-cudnn-cu12` live inside the venv. There is no system `cuda` package and none
