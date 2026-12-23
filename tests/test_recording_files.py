@@ -295,14 +295,83 @@ class Recover(RecordingCase):
         repair.assert_not_called()
         self.assertEqual(self.store.load(tid).status, store.RECORDING)
 
-    def test_sound_that_the_user_removed_does_not_come_back(self):
+    def leftovers(self, tid):
+        """The other files that can be there when the user deletes the sound."""
+        for name in ('audio.flac', 'audio.flac.part', 'other.part'):
+            with open(self.path(tid, name), 'wb') as f:
+                f.write(b'fLaC')
+
+    def test_a_deletion_that_was_cut_off_is_finished(self):
+        class Died(BaseException):
+            pass
+
+        real = os.remove
+        for step in ('marked', 'one file gone', 'files gone', 'all done'):
+            for status in (store.DONE, store.FAILED, store.CANCELLED, store.INTERRUPTED):
+                with self.subTest(step=step, status=status):
+                    tid = self.finished(status)
+                    self.leftovers(tid)
+                    room = {'marked': 0, 'one file gone': 1}.get(step, 99)
+                    calls = []
+
+                    def remove(path):
+                        if len(calls) == room:
+                            raise Died
+                        calls.append(path)
+                        real(path)
+
+                    set_audio = {'side_effect': Died} if step == 'files gone' else {
+                        'wraps': self.store.set_audio}
+                    with mock.patch.object(os, 'remove', remove), \
+                            mock.patch.object(self.store, 'set_audio', **set_audio), \
+                            contextlib.suppress(Died):
+                        self.store.delete_audio(tid)
+                        self.assertEqual(step, 'all done')
+                    self.assertEqual(self.restart(), [])
+                    self.assertEqual(self.files(tid), ['transcript.json'])
+                    self.assertEqual(rf.unkept(self.store), [])
+                    transcript = self.make_store().load(tid)
+                    self.assertEqual((transcript.status, transcript.audio, transcript.duration_s),
+                                     (status, None, 1.0))
+
+    def test_a_deletion_that_fails_again_is_tried_at_the_next_start(self):
+        for status in (store.DONE, store.INTERRUPTED):
+            with self.subTest(status=status):
+                tid = self.finished(status)
+                self.store.load(tid).audio_removed = True
+                self.store.set_status(tid, status)
+                with mock.patch.object(os, 'remove', side_effect=PermissionError(13, 'no')):
+                    self.assertEqual(self.restart(), [])
+                self.assertEqual(rf.unkept(self.store), [])
+                keeper, answers = rf.FlacKeeper(self.store), []
+                keeper.kept.connect(lambda *answer: answers.append(answer))
+                keeper.keep(tid)
+                self.assertEqual(answers, [(tid, False)])
+                self.assertIn('audio.wav', self.files(tid))
+                self.assertTrue(self.make_store().load(tid).audio_removed)
+                self.assertEqual(self.restart(), [])
+                self.assertEqual(self.files(tid), ['transcript.json'])
+
+    def test_a_file_without_a_name_and_without_the_mark_is_left_alone(self):
         tid = self.finished()
-        self.assertTrue(self.store.delete_audio(tid))
-        self.writer(tid)                            # a file that nobody named
+        self.store.set_audio(tid, None, 1.0)
+        self.leftovers(tid)
+        before = self.files(tid)
         self.assertEqual(self.restart(), [])
-        transcript = self.store.load(tid)
-        self.assertEqual((transcript.status, transcript.audio), (store.DONE, None))
+        self.assertEqual(self.files(tid), before)
+        self.assertIsNone(self.store.load(tid).audio)
         self.assertEqual(rf.unkept(self.store), [])
+
+    def test_what_is_offered_for_a_conversion(self):
+        ids = [self.finished(status) for status in (store.DONE, store.FAILED, store.CANCELLED)]
+        for error in ('no_audio', 'bad_file'):
+            self.store.set_status(self.finished(), store.DONE)
+            self.store.set_status(self.finished(), store.FAILED, error)
+        engine = self.finished()
+        self.store.set_status(engine, store.FAILED, 'RuntimeError: the engine')
+        self.finished(store.INTERRUPTED)
+        done = [t.id for t in self.store.list() if t.status == store.DONE]
+        self.assertEqual(sorted(rf.unkept(self.store)), sorted({*ids, *done, engine}))
 
     def test_file_transcripts_are_left_alone(self):
         tid = self.create().id
@@ -505,6 +574,20 @@ class Keeper(RecordingCase):
 
     @unittest.skipIf(os.name == 'nt', 'Windows removes no open file: see release()')
     def test_the_flac_appears_while_the_sound_is_deleted(self):
+        tid = self.delete_while_the_flac_appears()
+        self.wait()
+        self.assertEqual(self.answers, [(tid, False)])
+        self.assertEqual(self.files(tid), ['transcript.json'])
+
+    @unittest.skipIf(os.name == 'nt', 'Windows removes no open file: see release()')
+    def test_the_program_dies_after_that(self):
+        tid = self.delete_while_the_flac_appears()
+        self.assertEqual(self.files(tid), ['audio.flac', 'transcript.json'])
+        self.assertEqual(self.restart(), [])                # the worker's report was never read
+        self.assertEqual(self.files(tid), ['transcript.json'])
+        self.assertIsNone(self.store.load(tid).audio)
+
+    def delete_while_the_flac_appears(self):
         tid, pause = self.finished(), self.pause('compared')
         self.keep(tid)
         self.reach(pause)
@@ -520,9 +603,7 @@ class Keeper(RecordingCase):
 
         with mock.patch.object(os, 'remove', remove):
             self.assertTrue(self.store.delete_audio(tid))
-        self.wait()
-        self.assertEqual(self.answers, [(tid, False)])
-        self.assertEqual(self.files(tid), ['transcript.json'])
+        return tid
 
     def test_a_deletion_cancels_the_work(self):
         tid, pause = self.finished(), self.pause('before the part')

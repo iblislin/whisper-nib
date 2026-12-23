@@ -30,7 +30,8 @@ from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 WAV, FLAC = 'audio.wav', 'audio.flac'
 NO_AUDIO = 'no_audio'           # the error of a recording without any sound, as media.MediaError's
-STOP_WAIT_S = 2.0               # a cancelled conversion ends within one block, unless the disk hangs
+BAD_FILE = 'bad_file'           # as session_audio.SessionAudioError's
+STOP_WAIT_S = 2.0              # a cancelled conversion ends within one block, unless the disk hangs
 _TEXT_END_S = 0.001             # text up to this close to the end of the sound is all of it
 
 # No job reads the sound of a recording in one of these, and `queue.resume` cannot start one.
@@ -46,12 +47,15 @@ def recover(store):
     true length. It becomes DONE when its text already reaches the end, and FAILED with an error code
     when it has no readable sound (INTERRUPTED with code `io` when the file system refused: the next
     start tries again). A finished one only gets the right name, for a conversion that ended just
-    before the program did. Reads headers only. Nothing may be recording or converting."""
+    before the program did. Where the user deleted the sound, what is left of it goes, whatever the
+    status, which stays. Reads headers only. Nothing may be recording or converting."""
     gui_thread.assert_gui_thread('recording_files.recover')
     resumable = []
     for transcript in _recordings(store):
         try:
-            if transcript.status == transcript_store.INTERRUPTED:
+            if transcript.audio_removed:
+                store.finish_audio_removal(transcript.id)   # one that fails: at the next start
+            elif transcript.status == transcript_store.INTERRUPTED:
                 if _recover_interrupted(store, transcript):
                     resumable.append(transcript.id)
             elif transcript.status in _OVER:
@@ -62,9 +66,11 @@ def recover(store):
 
 
 def unkept(store):
-    """The ids of the DONE recordings whose sound is still a WAV, for `FlacKeeper.keep`."""
+    """The ids of the finished recordings whose sound is still a WAV, for `FlacKeeper.keep`: not
+    those whose sound the user deleted, or that failed because it cannot be read."""
     return [t.id for t in _recordings(store)
-            if t.status == transcript_store.DONE and t.audio == WAV and t.duration_s != 0
+            if t.status in _OVER and t.audio == WAV and not t.audio_removed and t.duration_s != 0
+            and not (t.status == transcript_store.FAILED and t.error in (NO_AUDIO, BAD_FILE))
             and store.source_state(t) == 'ok']
 
 
@@ -104,7 +110,7 @@ def _recover_interrupted(store, transcript):
 
 
 def _recover_name(store, transcript):
-    if transcript.audio not in (WAV, FLAC):     # None: the user removed the sound
+    if transcript.audio not in (WAV, FLAC):     # None: a file without a name is left alone
         return
     folder = store.folder(transcript.id)
     if store.source_state(transcript) != 'ok':
@@ -129,7 +135,7 @@ def _length(path):
 
 
 def _code(error):
-    return getattr(error, 'kind', 'bad_file')   # a ClipError has none, and its text has the path
+    return getattr(error, 'kind', BAD_FILE)     # a ClipError has none, and its text has the path
 
 
 def _log(tid, what, code):
@@ -212,10 +218,11 @@ class FlacKeeper(QObject):
         while self._current is None and self._waiting:
             tid = self._waiting.popleft()
             transcript = self._load(tid)
-            if transcript is not None and transcript.audio == FLAC:
+            if transcript is None or transcript.audio_removed:
+                self.kept.emit(tid, False)
+            elif transcript.audio == FLAC:
                 self.kept.emit(tid, True)
-            elif (self._stopped or transcript is None or transcript.audio != WAV
-                    or transcript.status not in _OVER):
+            elif self._stopped or transcript.audio != WAV or transcript.status not in _OVER:
                 self.kept.emit(tid, False)
             else:
                 conversion = self._current = _Conversion(tid, transcript.source_path)
@@ -254,8 +261,8 @@ class FlacKeeper(QObject):
         transcript = self._load(tid)
         if transcript is None:
             return False
-        if transcript.audio is None:            # the user removed the sound just before the rename
-            self._store.delete_audio(tid)
+        if transcript.audio is None:
+            self._store.finish_audio_removal(tid)   # deleted by the user just before the rename
             return False
         self._store.set_audio(tid, FLAC, transcript.duration_s)
         return True
