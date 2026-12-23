@@ -251,7 +251,8 @@ class HandFile:
 
     def change(self, text, state, readings=(), now=None):
         """Store the decision `state` for the word `text`, in place of an earlier one; None takes
-        the decision back and leaves no trace of the word. Raises HandFileError."""
+        the decision back and leaves no trace of the word. Returns the earlier `Hand`, None when
+        there was none. Raises HandFileError."""
         from PySide6.QtCore import QLockFile
         if state is not None and state not in STATES:
             raise ValueError(f'unknown state {state!r}')
@@ -271,11 +272,12 @@ class HandFile:
             try:
                 hands, readable = self._load()
                 hands = {key_of(h.text): h for h in hands}
-                hands.pop(key_of(text), None)
+                before = hands.pop(key_of(text), None)
                 if state is not None:
                     hands[key_of(text)] = Hand(text, state, tuple(readings),
                                                time.time() if now is None else now)
                 self._write(path, hands.values(), keep_old=not readable)
+                return before
             finally:
                 lock.unlock()
 
@@ -401,21 +403,46 @@ class PersonalDictionary:
                 self._stamp = stamp
             return self._entries
 
-    # -- the user's own hand: each raises HandFileError ---------------------------------------
+    # -- the user's own hand ------------------------------------------------------------------
+    # Each returns the earlier `Hand` of the word or None, for `undo`, and raises HandFileError.
 
     def add(self, text, readings=()):
-        self.hands.change(text, ADDED, readings)
+        return self.hands.change(text, ADDED, readings)
 
     def block(self, text):
-        self.hands.change(text, BLOCKED)
+        return self.hands.change(text, BLOCKED)
 
     def remove(self, text):
-        """Forget the word: what the sources said about it until now no longer counts."""
-        self.hands.change(text, REMOVED)
+        """Forget the word: what the sources said about it until now no longer counts. A word that
+        no source names leaves no line in the file."""
+        key = key_of(text)
+        named = any(key_of(e.text) == key and (e.uses or e.corrections) for e in self.entries())
+        return self.hands.change(text, REMOVED if named else None)
 
     def restore(self, text):
         """Take the user's decision about the word back: only the sources speak again."""
-        self.hands.change(text, None)
+        return self.hands.change(text, None)
+
+    def undo(self, text, before):
+        """Put back what a change of `text` returned."""
+        if before is None:
+            return self.hands.change(text, None)
+        return self.hands.change(before.text, before.state, before.readings, before.at)
+
+
+_DEFAULT = []
+
+
+def default_dictionary():
+    """The app's one dictionary: every reader and the page share it."""
+    if not _DEFAULT:
+        from whisperwriter import app_paths
+        from whisperwriter.transcripts.store import transcripts_dir
+        from whisperwriter.utils import ConfigManager
+        _DEFAULT.append(PersonalDictionary(
+            app_paths.personal_dictionary_path, app_paths.recordings_dir, transcripts_dir,
+            lambda: ConfigManager.get_config_value('model_options', 'common', 'hotwords')))
+    return _DEFAULT[0]
 
 
 # -- words for the recogniser's vocabulary -----------------------------------------------------

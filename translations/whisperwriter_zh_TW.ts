@@ -364,6 +364,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>逐字稿</translation>
     </message>
     <message>
+        <source>Dictionary</source>
+        <translation>詞庫</translation>
+    </message>
+    <message>
         <source>Reloading the engine…</source>
         <translation>正在重新載入引擎…</translation>
     </message>
@@ -2477,6 +2481,205 @@ This cannot be undone.</source>
     <message>
         <source>Regular clicking noise, recordings in a row: {n}. Unplug the microphone and plug it in again.</source>
         <translation>有規律的爆音，連續 {n} 段錄音。請把麥克風拔掉再重新插上。</translation>
+    </message>
+</context>
+<context>
+    <name>dictionary_page</name>
+    <message>
+        <source>The words you use, collected from your hotwords, your corrections and the transcript lines you edited. They stay on this computer.</source>
+        <translation>你常用的詞，從自訂詞彙、修正紀錄和你改過的逐字稿整理而來。這些詞只留在這台電腦。</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>搜尋</translation>
+    </message>
+    <message>
+        <source>All words</source>
+        <translation>所有的詞</translation>
+    </message>
+    <message>
+        <source>New word</source>
+        <translation>新詞</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>加入</translation>
+    </message>
+    <message>
+        <source>In use ({count})</source>
+        <translation>使用中（{count}）</translation>
+    </message>
+    <message>
+        <source>Blocked ({count})</source>
+        <translation>已封鎖（{count}）</translation>
+    </message>
+    <message>
+        <source>Block</source>
+        <translation>封鎖</translation>
+    </message>
+    <message>
+        <source>Never offer this word again, however often you use it.</source>
+        <translation>不再提供這個詞，不論你多常用到它。</translation>
+    </message>
+    <message>
+        <source>Unblock</source>
+        <translation>解除封鎖</translation>
+    </message>
+    <message>
+        <source>Let this word be offered again.</source>
+        <translation>讓這個詞可以再次出現在建議裡。</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>移除</translation>
+    </message>
+    <message>
+        <source>Forget this word. It comes back when you use it often again or correct something to it.</source>
+        <translation>忘掉這個詞。之後又常用到它，或又把別的字修正成它時，它會再回來。</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>復原</translation>
+    </message>
+    <message>
+        <source>Open the hotwords</source>
+        <translation>開啟自訂詞彙</translation>
+    </message>
+    <message>
+        <source>Show more ({count} left)</source>
+        <translation>顯示更多（還有 {count} 個）</translation>
+    </message>
+    <message>
+        <source>Word</source>
+        <translation>詞</translation>
+    </message>
+    <message>
+        <source>From</source>
+        <translation>來源</translation>
+    </message>
+    <message>
+        <source>Used</source>
+        <translation>用過</translation>
+    </message>
+    <message>
+        <source>Last used</source>
+        <translation>最近使用</translation>
+    </message>
+    <message>
+        <source>added by you</source>
+        <translation>自己加入</translation>
+    </message>
+    <message>
+        <source>hotwords</source>
+        <translation>自訂詞彙</translation>
+    </message>
+    <message>
+        <source>corrections ({count})</source>
+        <translation>修正（{count}）</translation>
+    </message>
+    <message>
+        <source>frequent</source>
+        <translation>常用</translation>
+    </message>
+    <message>
+        <source>, </source>
+        <translation>、</translation>
+    </message>
+    <message>
+        <source>No words yet. They appear here as you correct dictations; you can also add one yourself.</source>
+        <translation>還沒有詞。你修正口述之後，詞會出現在這裡；也可以自己加入。</translation>
+    </message>
+    <message>
+        <source>No word is blocked.</source>
+        <translation>沒有封鎖任何詞。</translation>
+    </message>
+    <message>
+        <source>No word matches “{text}”.</source>
+        <translation>沒有符合「{text}」的詞。</translation>
+    </message>
+    <message>
+        <source>Reading the dictionary…</source>
+        <translation>正在讀取詞庫…</translation>
+    </message>
+    <message>
+        <source>“{word}” was added.</source>
+        <translation>已加入「{word}」。</translation>
+    </message>
+    <message>
+        <source>“{word}” is already in the dictionary.</source>
+        <translation>「{word}」已經在詞庫裡。</translation>
+    </message>
+    <message>
+        <source>“{word}” is blocked. Unblock it to use it again.</source>
+        <translation>「{word}」已被封鎖。解除封鎖後才能再使用。</translation>
+    </message>
+    <message>
+        <source>“{word}” was removed.</source>
+        <translation>已移除「{word}」。</translation>
+    </message>
+    <message>
+        <source>“{word}” is blocked and will not be offered any more.</source>
+        <translation>已封鎖「{word}」，之後不再提供這個詞。</translation>
+    </message>
+    <message>
+        <source>“{word}” is no longer blocked.</source>
+        <translation>已解除封鎖「{word}」。</translation>
+    </message>
+    <message>
+        <source>Choose a word in the table first.</source>
+        <translation>請先在表格裡選一個詞。</translation>
+    </message>
+    <message>
+        <source>Type the word to add first.</source>
+        <translation>請先輸入要加入的詞。</translation>
+    </message>
+    <message>
+        <source>“{word}” is one of your hotwords, so it stays here as long as it is in that setting. Take it out there, or block it here.</source>
+        <translation>「{word}」在自訂詞彙設定裡，所以會一直留在這裡。請到設定裡刪除它，或在這裡封鎖它。</translation>
+    </message>
+    <message>
+        <source>The words you added, removed or blocked were saved by a newer version of WhisperNib. This version can neither read nor change them; update it to use them.</source>
+        <translation>你加入、移除或封鎖的詞是由較新版的 WhisperNib 儲存的，這個版本無法讀取也無法修改。請更新程式後再使用。</translation>
+    </message>
+    <message>
+        <source>Another WhisperNib is changing the dictionary. Nothing was saved; try again.</source>
+        <translation>另一個 WhisperNib 正在修改詞庫，這次沒有儲存。請再試一次。</translation>
+    </message>
+    <message>
+        <source>The dictionary file could not be read or written. Nothing was saved.</source>
+        <translation>無法讀取或寫入詞庫檔案，這次沒有儲存。</translation>
+    </message>
+    <message>
+        <source>Suggested hotwords</source>
+        <translation>建議加入自訂詞彙</translation>
+    </message>
+    <message>
+        <source>You corrected dictations to these words, and they are not in your hotwords. With them there, the model is more likely to get them right. Hotwords take {used} of {cap} tokens now; all of these fit.</source>
+        <translation>你曾把口述修正成這些詞，但自訂詞彙裡還沒有。加入之後，模型比較容易寫對。自訂詞彙目前用了 {used} / {cap} 個 token，下面的詞全部加入也放得下。</translation>
+    </message>
+    <message>
+        <source>Nothing to suggest now. Words appear here once you have corrected dictations to them more than once.</source>
+        <translation>目前沒有建議。同一個詞修正過不只一次之後，就會出現在這裡。</translation>
+    </message>
+    <message>
+        <source>Your hotwords take {used} of {cap} tokens, so no more words fit. Take out some you no longer need to see suggestions here.</source>
+        <translation>自訂詞彙已用了 {used} / {cap} 個 token，放不下更多詞。刪掉一些不再需要的詞，這裡才會有建議。</translation>
+    </message>
+    <message>
+        <source>No suggestions: their length cannot be counted. {reason}</source>
+        <translation>無法計算詞的長度，所以沒有建議。{reason}</translation>
+    </message>
+    <message>
+        <source>No suggestions: api.openai.com does not take hotwords.</source>
+        <translation>沒有建議：api.openai.com 不接受自訂詞彙。</translation>
+    </message>
+    <message>
+        <source>Add “{word}” to the hotwords</source>
+        <translation>把「{word}」加入自訂詞彙</translation>
+    </message>
+    <message>
+        <source>“{word}” is now in the hotwords. Press Apply to save it.</source>
+        <translation>已把「{word}」加入自訂詞彙。按「套用」即可儲存。</translation>
     </message>
 </context>
 <context>

@@ -374,6 +374,21 @@ class FromTheFolders(unittest.TestCase):
         self.dictionary.block('Claude')
         self.assertEqual([e.blocked for e in self.dictionary.entries()], [True])
 
+    def test_undo_puts_back_exactly_what_there_was(self):
+        self.rows(('a.wav', 'edit', '用cloud寫', '用Claude寫'))
+        self.dictionary.hands.change('CLAUDE', 'added', ('klod',), now=NOW)
+        before = self.dictionary.hands.read()
+        for change in (self.dictionary.remove, self.dictionary.block, self.dictionary.restore):
+            self.dictionary.undo('claude', change('claude'))
+            self.assertEqual(self.dictionary.hands.read(), before)
+        self.dictionary.undo('Kafka', self.dictionary.add('Kafka'))
+        self.assertEqual(self.dictionary.hands.read(), before)
+
+    def test_removing_a_word_no_text_holds_leaves_no_line(self):
+        self.dictionary.add('Nginx')
+        self.dictionary.remove('Nginx')
+        self.assertEqual(self.dictionary.hands.read(), ())
+
     def test_a_newer_file_is_said_and_the_other_sources_still_count(self):
         self.rows(('a.wav', 'edit', '用cloud寫', '用Claude寫'))
         with open(self.dictionary.hands.path, 'w') as f:

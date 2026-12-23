@@ -110,4 +110,4 @@ calls. If this becomes too slow, the pass can continue from the end of the file.
 - The settings export does not contain the dictionary. An export of the hand-made entries needs a
   choice of its own, off by default. This is a later step.
 - A word accepted into the vocabulary becomes a setting and then follows the rules of the settings:
-  it is exported with them, and in API mode it is sent to the server. The page says so.
+  it is exported with them, and in API mode it is sent to the server, as the setting's help says.
