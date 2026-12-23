@@ -3,14 +3,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # The correction window (#258) under real X11 window managers, in a container: is it floated, does
 # it have the keyboard, does it open at the pointer at its default size each time, does its content
-# follow a size the window manager gives it.
+# follow a size the window manager gives it. With --view (#254) the view that places the status label
+# instead: is it where it belongs, above other windows, does it follow a drag and the keys, does it
+# leave nothing behind.
 #
-#   tools/wm-test/run.sh [--shots DIR] [awesome|awesome-free|i3|openbox ...]     # default: all
+#   tools/wm-test/run.sh [--shots DIR] [--view] [awesome|awesome-free|i3|openbox ...]    # default: all
 #
 # awesome-free is awesome told not to obey size hints (`size_hints_honor = false`).
 #
 # Needs docker. The source is mounted read-only; the container has no network and is removed after
 # the run. It uses synthetic sentences only. Exit 0 when every check of every manager passed.
+# WM_TEST_PREFIX: put before the command in the container, e.g. 'nice -n 19 taskset -c 20-31'.
 set -euo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 repo=$(cd "$here/../.." && pwd -P)
@@ -19,6 +22,11 @@ if [ "${1:-}" = --shots ]; then
     shots=$(readlink -f "$2")
     mkdir -p "$shots"
     shift 2
+fi
+view=
+if [ "${1:-}" = --view ]; then
+    view=--view
+    shift
 fi
 [ $# -gt 0 ] || set -- awesome awesome-free i3 openbox
 
@@ -31,7 +39,7 @@ import sys
 import tomllib
 wanted = {'pyside6-essentials', 'shiboken6', 'fomantic-qt', 'numpy', 'pydantic', 'pydantic-core',
           'annotated-types', 'typing-extensions', 'typing-inspection', 'pyyaml', 'pynput', 'six',
-          'python-xlib', 'pyperclip'}
+          'python-xlib', 'pyperclip', 'soundfile', 'cffi', 'pycparser'}
 with open(sys.argv[1], 'rb') as f:
     packages = tomllib.load(f)['package']
 seen = set()
@@ -45,12 +53,15 @@ EOF
 docker build -q -t whisper-nib-wm-test ${WM_TEST_BASE:+--build-arg BASE="$WM_TEST_BASE"} \
     ${PIP_INDEX_URL:+--build-arg PIP_INDEX_URL="$PIP_INDEX_URL"} "$context" >/dev/null
 
+# the message bus wants a name for the user it runs as, whom /etc/passwd does not know on every machine
+echo "user:x:$(id -u):$(id -g)::/tmp:/bin/sh" > "$context/passwd"
+chmod 644 "$context/passwd"
 failed=0
 for manager in "$@"; do
-    # (the passwd file: the message bus wants a name for the user it runs as)
+    # shellcheck disable=SC2086  # WM_TEST_PREFIX is several words
     docker run --init --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
-        -v /etc/passwd:/etc/passwd:ro -v "$repo:/src:ro" ${shots:+-v "$shots:/shots"} whisper-nib-wm-test \
-        dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1200x24' \
-        python -B /src/tools/wm-test/check.py "$manager" ${shots:+--shots /shots} || failed=1
+        -v "$context/passwd:/etc/passwd:ro" -v "$repo:/src:ro" ${shots:+-v "$shots:/shots"} whisper-nib-wm-test \
+        ${WM_TEST_PREFIX:-} dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1200x24' \
+        python -B /src/tools/wm-test/check.py "$manager" ${view:+--view} ${shots:+--shots /shots} || failed=1
 done
 exit $failed
