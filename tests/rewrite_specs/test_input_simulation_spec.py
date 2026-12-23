@@ -685,6 +685,12 @@ class TypedMethodsSpec(Base):
                          [mock.call('hello'), mock.call('a session')])
         self.assertEqual(self.controller.mock_calls, [])
 
+    def test_target_for_marks_the_windows_of_own_targets_only(self):
+        sim = sim_mod.InputSimulator.__new__(sim_mod.InputSimulator)
+        self.assertEqual([sim.target_for(w) for w in ('42', None)], ['42', None])
+        sim.own_targets = frozenset({'42'})
+        self.assertEqual([sim.target_for(w) for w in ('42', '43', None)], [sim_mod.OWN_TARGET, '43', None])
+
     def test_a_target_that_is_in_own_targets_now_types_nothing(self):
         sim = self.make('pynput')
         sim.route.set_selections = mock.Mock()

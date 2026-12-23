@@ -305,8 +305,8 @@ Steps, in this order (the test records the order):
   `settings_applied` → `on_settings_applied`; `restart_requested` → `restart_app`;
   `correctionPopupRequested` → `open_correction_popup_from_tray`. (Connected to the bound
   methods, looked up when `connect_window` runs.) A window that has them also gets (#254)
-  `set_recording_provider(self._dictation_under_way)`, and its `place_windows_changed` →
-  `name_own_targets`.
+  `set_recording_provider(self._dictation_under_way)`, and `watch_place_windows(window)`: its
+  `place_windows_changed` → `name_own_targets`, its `destroyed` → `forget_own_targets` (no names).
 - `attach_window()` hands the window its providers: `set_runtime_provider(self.runtime_facts)`,
   `set_log_folder_opener(self.open_log_folder)`, `set_status_provider(self.status_facts)`,
   `set_resource_sampler(self.resource_sampler)`; `set_model_controller(model_controller)` (the
@@ -332,8 +332,9 @@ On Windows B the tray appeared 3 s after "Qt ready", 2.4 s of it building `AppWi
 - `_ensure_correction_popup()`: returns `correction_popup` when there is one; else makes sure
   the window exists (the popup shares its `correction_state`), builds
   `CorrectionPopup(state=<that state if it is a CorrectionState, else None>)`, connects
-  `paste_requested` to `paste_correction`, sets `last_paste.popup_active = popup.in_use`, and
-  prints `correction popup ready`.
+  `paste_requested` to `paste_correction`, sets `popup.target_for = input_simulator.target_for`
+  (#254: the window it was opened over is noted as a dictation's is) and
+  `last_paste.popup_active = popup.in_use`, and prints `correction popup ready`.
 - `_build_deferred()` (queued by `_schedule_deferred_build()` at the end of `_engine_loaded`,
   once, with `QTimer.singleShot(0, ...)`, when `initialize_components` left
   `_deferred_build_pending` set): the two `_ensure_*` calls, window first. **After the first

@@ -1063,9 +1063,8 @@ class WhisperWriterApp(QObject):
         ask_recording = getattr(window, 'set_recording_provider', None)
         if ask_recording is not None:
             ask_recording(self._dictation_under_way)
-        place_windows = getattr(window, 'place_windows_changed', None)
-        if place_windows is not None:
-            place_windows.connect(self.name_own_targets)
+        if getattr(window, 'place_windows_changed', None) is not None:
+            self.watch_place_windows(window)
 
     def _ensure_settings_window(self):
         """The settings window, built now when it does not exist yet (#69: it is built after the
@@ -1100,6 +1099,7 @@ class WhisperWriterApp(QObject):
         popup = self.correction_popup = CorrectionPopup(
             state=shared if isinstance(shared, CorrectionState) else None)
         popup.paste_requested.connect(self.paste_correction)
+        popup.target_for = self.input_simulator.target_for      # #254: noted as a dictation's is
         self.input_simulator.last_paste.popup_active = popup.in_use
         steps.mark('correction popup')
         log_startup_phase('correction popup ready', steps.detail())
@@ -1829,6 +1829,15 @@ class WhisperWriterApp(QObject):
             end = getattr(getattr(self, 'settings_window', None), 'end_place_editor', None)
             if end is not None:
                 end()
+
+    def watch_place_windows(self, window):
+        """`window` names the windows of its editing view. The names go with it if it is deleted:
+        the system gives the id of a window that is gone to a new one, perhaps another program's."""
+        window.place_windows_changed.connect(self.name_own_targets)
+        window.destroyed.connect(self.forget_own_targets)
+
+    def forget_own_targets(self, *_):
+        self.name_own_targets(())
 
     def name_own_targets(self, window_ids):
         """#254: the windows of the editing view while it is open. A take that begins while one of

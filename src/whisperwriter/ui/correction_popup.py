@@ -264,6 +264,9 @@ class CorrectionPopup(QWidget):
         self._save_timer.setInterval(SAVE_POSITION_DELAY_MS)
         self._save_timer.timeout.connect(self._save_position)
         self._prev = None
+        # What to note for the window that has the focus: main.py gives the simulator's target_for,
+        # which knows the windows that no text may go to (#254).
+        self.target_for = lambda window: window
         # Set for the duration of a paste_requested emission (None otherwise); a slot reads
         # it to learn whether this was Shift+Enter and which row. The signal itself keeps
         # its two arguments so existing connections are unaffected.
@@ -531,7 +534,7 @@ class CorrectionPopup(QWidget):
             # A second request while open must not re-read prev: it would now be us.
             self._take_focus()
             return
-        self._prev = prev if prev else active_window_id()
+        self._prev = prev if prev else self.target_for(active_window_id())
 
         self.shortcuts.set_hotkey(popup_hotkey_keys())  # it may have changed in Settings
         # Read fresh on every open, so a new label shows; both views follow the state.
@@ -564,7 +567,7 @@ class CorrectionPopup(QWidget):
         else:
             # The window the user is in right now is where the next paste should go.
             if prev:
-                self._prev = prev
+                self._prev = self.target_for(prev)
             self._take_focus()
 
     def _take_focus(self):

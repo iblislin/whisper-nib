@@ -233,6 +233,8 @@ persists until the next call (it is not cleared after a paste).
 `main.name_own_targets`) are windows of this program that a paste must never go to: those of the
 view that places the status label. When the window seen here is one of them, `target_window_id`
 is `OWN_TARGET` (`'own-target'`) instead: the view is gone by the time the text arrives.
+`target_for(window)` is that rule (`OWN_TARGET` for one of `own_targets`, else `window` itself); the
+correction window notes the window it is opened over through it as well.
 
 ### 5.3 `typewrite(text, replace=None) -> PasteResult`
 

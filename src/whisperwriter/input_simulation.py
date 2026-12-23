@@ -1362,11 +1362,14 @@ class InputSimulator:
         """
         self.takes += 1
         take = self.takes
-        self.target_window_id = self.route.target()
-        if self.own_targets and self.target_window_id in self.own_targets:
-            self.target_window_id = OWN_TARGET      # marked now: the view ends before the paste
+        self.target_window_id = self.target_for(self.route.target())
         self.route.recording_started()
         return take
+
+    def target_for(self, window):
+        """What to note as the target of a later paste while `window` has the focus: `window`, or
+        OWN_TARGET for one of own_targets. Marked now: that window is gone before the paste."""
+        return OWN_TARGET if window in self.own_targets else window
 
     def take_over(self, take):
         """Take number `take` has ended, pasted or not (#180): a cancelled or too short take never

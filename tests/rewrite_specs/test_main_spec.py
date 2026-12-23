@@ -730,6 +730,10 @@ class InitializeSpec(Base):
         self.init()
         self.assertIs(self.sim.last_paste.popup_active, self.popup.in_use)
 
+    def test_the_popup_notes_its_target_as_the_simulator_says(self):
+        self.init()
+        self.assertEqual(self.popup.target_for, self.sim.target_for)        # (#254)
+
     def test_the_local_engine_is_built_unless_the_api_is_used(self):
         self.set('model_options.use_api', False)
         host = self.init()

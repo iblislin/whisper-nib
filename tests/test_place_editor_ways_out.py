@@ -11,6 +11,10 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import json
+import shutil
+import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -34,8 +38,12 @@ from whisperwriter.input_simulation import InputSimulator  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui.label_sample import Sample  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
+from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
+from test_correction_popup import make_recordings  # noqa: E402
 from test_settings_conformance import env_window  # noqa: E402
+from wait_support import assert_within  # noqa: E402
+from widget_support import close_and_delete  # noqa: E402
 
 POSITION, PLACE, WIDTH = 'misc.status_position', 'misc.status_place', 'misc.transcript_box_width'
 LINUX = config_models.Environment('linux', frozenset({'ctranslate2', 'placed_windows'}))
@@ -268,6 +276,26 @@ class OtherWaysBack(Case):
         APP.processEvents()
         self.assertEqual(self.window.geometry().size(), self.geometry.size())
 
+    def test_the_whole_way_on_the_second_of_two_real_screens(self):
+        # Qt's own QScreens, which only a process of its own can have (the platform's start)
+        done = subprocess.run([sys.executable, os.path.join(REPO, 'tests', 'fixtures',
+                                                            'place_two_screens_probe.py')],
+                              capture_output=True, text=True, timeout=240)
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        seen = json.loads(done.stdout.splitlines()[-1])
+        self.assertEqual(seen['screens'], ['one', 'two'])
+        self.assertEqual(len(seen['ways']), 4)
+        for name, way in seen['ways'].items():
+            with self.subTest(way=name):
+                self.assertEqual(way['screen'], 'two')
+                self.assertEqual(way['opened on'], ['two'] * 3)
+                self.assertEqual(way['dragged to'], ['one'] * 3)
+                self.assertTrue(way['smaller there'])       # the size that screen asks for
+                self.assertEqual((way['after'], way['screen_after']), (way['before'], 'two'))
+                self.assertEqual(way['maximised'], name.startswith('maximised'))
+                self.assertTrue(way['visible'] and way['taken'])
+                self.assertTrue(way['normal'], 'the size before it was maximised')
+
     def test_a_window_whose_screen_is_gone_comes_back_on_one_that_exists(self):
         self.window.setGeometry(QRect(9000, 7000, 640, 480))        # a screen that is no more
         APP.processEvents()
@@ -405,7 +433,7 @@ class ADictationInTheView(Case):
         self.running = False
         self.host = application(settings_window=self.window, input_simulator=self.simulator,
                                 result_thread=None)
-        self.window.place_windows_changed.connect(self.host.name_own_targets)
+        self.host.watch_place_windows(self.window)
         engine_gate.GATE.set_paused('dictation', False)
         self.addCleanup(engine_gate.GATE.set_paused, 'dictation', False)
         for patch in (mock.patch.object(input_simulation, 'blocked_reason', return_value=None),
@@ -472,6 +500,64 @@ class ADictationInTheView(Case):
             self.simulator.typewrite('a correction')
         self.assertEqual(self.simulator.route.clipboard, 'a correction')
         self.assertEqual(self.typed(), '')
+
+    def correction_window(self):
+        """The program's own one, as Win+Q builds it, over synthetic sentences."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        make_recordings(folder)
+        patcher = mock.patch.dict(os.environ, {cp.RECORDINGS_DIR_ENV: folder, 'APPDATA': folder})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        popup = self.host._ensure_correction_popup()
+        self.addCleanup(close_and_delete, popup)
+        return popup
+
+    def test_a_correction_window_opened_over_the_view_loses_no_text_after_it(self):
+        self.host.correction_popup = None
+        for way in ('open_popup', 'toggle'):
+            with self.subTest(way=way):
+                popup = self.correction_window()
+                self.open()
+                if way == 'toggle':         # it was open before, for another window
+                    popup.open_popup('111')
+                front = str(int(self.label.winId()))
+                with mock.patch.object(cp, 'active_window_id', lambda: front), \
+                        mock.patch.object(popup, 'isActiveWindow', return_value=False):
+                    getattr(popup, way)()
+                self.toolbar.done.click()           # the view, and with it that window, goes
+                self.assertEqual(self.simulator.own_targets, frozenset())
+                self.simulator.route.clipboard = None
+                with mock.patch.object(main.error_log, 'report') as told:
+                    popup._submitted('the corrected text', None)
+                    assert_within(self, lambda: told.called, 'the paste to be refused')
+                self.assertEqual(told.call_args.args[0].paste_blocked, input_simulation.OWN_WINDOW)
+                self.assertIn('the corrected text', self.simulator.route.clipboard)
+                self.assertEqual(self.typed(), '')
+                self.host.correction_popup = None
+
+    def test_a_correction_window_opened_over_another_program_pastes_there(self):
+        self.host.correction_popup = None
+        popup = self.correction_window()
+        self.open()
+        with mock.patch.object(cp, 'active_window_id', lambda: '111'):
+            popup.open_popup()
+        self.toolbar.done.click()
+        popup._submitted('ok', None)
+        assert_within(self, lambda: self.typed(), 'the correction to be typed')
+        self.assertEqual(self.simulator.target_window_id, '111')
+
+    def test_the_names_go_with_a_window_that_is_deleted(self):
+        # X11 and Windows give the id of a window that is gone to a new one: a program of the user
+        # with that id would get no text any more
+        window = sw.SettingsWindow(environment=LINUX)       # a window of its own: it is deleted here
+        host = application(settings_window=window, input_simulator=self.simulator, result_thread=None)
+        host.watch_place_windows(window)
+        window.settings[PLACE].widget.click()
+        self.assertEqual(len(self.simulator.own_targets), 3)
+        window.deleteLater()
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.assertEqual(self.simulator.own_targets, frozenset())
 
     def test_a_window_of_ours_that_is_no_sample_is_a_target_as_before(self):
         self.open()
