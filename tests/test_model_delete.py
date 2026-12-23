@@ -337,6 +337,7 @@ class Flow(ListCase):
 
 class Dialog(ListCase):
     """The real modal: Enter cancels, the red button deletes."""
+    REAL_MODALS = True          # tests/modal_guard.py
 
     def setUp(self):
         super().setUp()

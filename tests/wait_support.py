@@ -25,6 +25,7 @@ has used 1 s of its limit, and what it waits for has its turn before the test gi
 1 s or less gains nothing. In real time a wait ends at HARD_END_FACTOR times its limit, or at
 HARD_END_MAX_S if that is sooner: a test that really hangs ends with its own message, before the
 runner ends the whole shard. The hard end is looked at between two steps: nothing here ends a step.
+A modal that opens inside a step does not hold it: tests/modal_guard.py refuses it, and the wait fails.
 
 When the program does the same thing by itself later (a popup that removes itself after 10 s), a limit
 below that shows on a machine that does not stall that the thing was done in time. After a stall it
@@ -45,6 +46,11 @@ positive control that shows the event does happen (see the notes at each such wa
 for a plain thread, with no event loop, passes `pump=sleep_pump`.
 """
 import time
+
+try:
+    from .modal_guard import fail_on_unexpected     # imported as tests.wait_support
+except ImportError:
+    from modal_guard import fail_on_unexpected      # a top-level module, tests/ on sys.path
 
 LIMIT_S = 20.0      # far above what any wait in the suite needs in a normal run (the longest is
                     # under 1 s), far below the shard timeout; a wait that succeeds never pays it
@@ -82,6 +88,7 @@ def _wait(condition, timeout_s, step_ms, pump):
         if counted >= timeout_s or now - started >= hard_end_s:
             return bool(condition()), counted, now - started
         pump(step_ms)
+        fail_on_unexpected()
     return True, counted, time.monotonic() - started
 
 
