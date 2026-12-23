@@ -881,8 +881,10 @@ class UpdateController(QObject):
         updates_dir, install_dir = self.updates_dir, self.install_dir
         notice = update_toast.Notice(
             translate('update_ui', 'Updating to {version}').format(version=version),
+            # msiexec shows no error (/passive), and nobody is left who could
             translate('update_ui', 'This takes about half a minute; then WhisperNib opens again by '
-                                   'itself.'),
+                                   'itself. If it has not opened after a few minutes, start it from '
+                                   'the Start menu; it then says what happened.'),
             translate('update_ui', 'Close'), updates_dir)
 
         def end(code):
