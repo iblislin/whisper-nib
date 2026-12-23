@@ -226,7 +226,7 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
         if isinstance(e, _Cancelled) or e.kind == 'cancelled':
             status = store.CANCELLED
         else:
-            status, error = store.FAILED, str(e)
+            status, error = store.FAILED, failure.Stored(str(e), e)
             log(f'transcripts: the sound could not be read: {e.kind}')      # the rest can hold a path
     except Exception as e:
         status, error = store.FAILED, failure.error_of(e)

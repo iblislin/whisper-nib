@@ -6089,6 +6089,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>把滑鼠停在這裡，會顯示詳細內容；回報問題時請一併附上。</translation>
     </message>
     <message>
+        <source>Rest the mouse here to see the details. To report a problem, copy them from the Diagnostics page, under Recent errors.</source>
+        <translation>把滑鼠停在這裡，會顯示詳細內容；回報問題時，可以到「診斷」頁的「最近的錯誤」複製。</translation>
+    </message>
+    <message>
         <source>There is no sound in it, so there is nothing to transcribe.</source>
         <translation>裡面沒有聲音，所以沒有內容可以轉寫。</translation>
     </message>
