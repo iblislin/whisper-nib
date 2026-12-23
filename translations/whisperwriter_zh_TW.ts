@@ -2851,6 +2851,14 @@ This cannot be undone.</source>
         <translation>已封鎖「{word}」，也不再提示模型。</translation>
     </message>
     <message>
+        <source>The spelling is now “{word}”, also in what the model is told.</source>
+        <translation>「{word}」的寫法改好了，提示模型的詞也一起改了。</translation>
+    </message>
+    <message>
+        <source>The model is told “{word}” now, but the dictionary could not be changed to this spelling.</source>
+        <translation>模型現在用「{word}」這個寫法，但詞庫沒能改成這個寫法。</translation>
+    </message>
+    <message>
         <source>The model is told “{word}” now.</source>
         <translation>「{word}」現在會提示模型。</translation>
     </message>

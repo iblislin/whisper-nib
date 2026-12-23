@@ -163,6 +163,11 @@ WAS_BLOCKED = QT_TRANSLATE_NOOP('dictionary_page', '“{word}” is blocked.')
 WAS_BLOCKED_TOLD = QT_TRANSLATE_NOOP(
     'dictionary_page', '“{word}” is blocked, and the model is no longer told.')
 WAS_UNBLOCKED = QT_TRANSLATE_NOOP('dictionary_page', '“{word}” is no longer blocked.')
+SPELLED = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'The spelling is now “{word}”, also in what the model is told.')
+SPELLED_ONLY_MODEL = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'The model is told “{word}” now, but the dictionary could not be changed to '
+                       'this spelling.')
 NOW_TOLD = QT_TRANSLATE_NOOP('dictionary_page', 'The model is told “{word}” now.')
 NOT_TOLD = QT_TRANSLATE_NOOP('dictionary_page', 'The model is no longer told “{word}”.')
 SWAPPED = QT_TRANSLATE_NOOP('dictionary_page', 'The model is told “{word}” now, and no longer “{old}”.')
@@ -215,15 +220,17 @@ Answer = namedtuple('Answer', 'number entries problem tokenizer uncounted done f
 # text of the reason. done: the Change it made, with the earlier Hand; failed: (the Change, why).
 
 Change = namedtuple('Change', 'what word before taken')
-# what: 'add', 'keep' (add without a word about it), 'block', 'remove', 'restore' or 'undo' (before: the
-# Hand to put back). taken: what word_lists.take_out took from the hotwords for it, or None
+# what: 'add', 'keep' (add without a word about it), 'respell' (add, after the hotword got the new
+# spelling), 'block', 'remove', 'restore' or 'undo' (before: the Hand to put back). taken: what
+# word_lists.take_out or respell took from the hotwords for it, or None
 
 Keep = namedtuple('Keep', 'word taken new scope mark new_mark')
 # How to take back the switching off behind a 'keep' request that fails. word: no longer told; taken:
 # what word_lists.take_out took (a switch, a swap); new: the word told instead (a swap); scope: the
 # arguments of `_undo_scope` (the switch of the list for one model); mark, new_mark: `_mark` then
 
-DONE_TEXTS = {'add': (ADDED, ADDED), 'remove': (WAS_REMOVED, WAS_REMOVED_TOLD),
+DONE_TEXTS = {'add': (ADDED, ADDED), 'respell': (SPELLED, SPELLED),
+              'remove': (WAS_REMOVED, WAS_REMOVED_TOLD),
               'block': (WAS_BLOCKED, WAS_BLOCKED_TOLD), 'restore': (WAS_UNBLOCKED, WAS_UNBLOCKED)}
 
 
@@ -325,6 +332,7 @@ class DictionaryPage(QWidget):
         self._undo = None           # what 「復原」 calls
         self._swap = ''             # the word that found no room
         self._keeps = {}            # number of a 'keep' request -> Keep
+        self._spellings = {}        # number of a 'respell' request -> `_mark` then
         self._touched = Counter()   # key -> how often the user changed what the model is told of it
         self._scoped = 0            # the same for the whole list: the switch for one model
         self._lost = []             # the words named by NOT_KEPT since the user's last change
@@ -591,7 +599,7 @@ class DictionaryPage(QWidget):
                     if change.what == 'undo':
                         dictionary.undo(change.word, change.before)
                     else:
-                        what = 'add' if change.what == 'keep' else change.what
+                        what = 'add' if change.what in ('keep', 'respell') else change.what
                         done = change._replace(before=getattr(dictionary, what)(change.word))
                 except pd.HandFileError as error:
                     failed = change, error.reason
@@ -612,9 +620,13 @@ class DictionaryPage(QWidget):
 
     def _apply(self, answer):
         keep = self._keeps.pop(answer.number, None)
+        spelled = self._spellings.pop(answer.number, None)
         order = list(self._order)
         self.answer = answer
         self._show_words()
+        if spelled is not None and answer.failed:
+            self._spelling_failed(*answer.failed, spelled)
+            return
         if keep is not None and answer.failed:
             self._keep_failed(keep, answer.failed[1])
             self._order = order         # a word that is told again comes back in its row
@@ -1064,8 +1076,41 @@ class DictionaryPage(QWidget):
         self._touch(entry.text)
         self.refresh(Change(what, entry.text, None, taken))
 
+    def _respell(self, word):
+        """A new spelling of a word the model is told: the hotword first, then the dictionary."""
+        if self._locked(word):
+            return
+        taken = []
+        try:
+            stored = self._store(lambda: taken.append(
+                word_lists.respell(word, self._count, prompt_budget.PROMPT_CAP)))
+        except word_lists.NoRoomError:     # no swaps: the word itself would be among them
+            self._say(tr(NO_ROOM_AT_ALL).format(word=word))
+            return
+        if stored:
+            self._touch(word)
+            self.refresh(Change('respell', word, None, taken[0]))
+            self._spellings[self._asked] = self._mark(word)
+            self.new_word.setText('')
+
+    def _spelling_failed(self, change, reason, mark):
+        """The hotword has the new spelling and the dictionary did not take it: the old one comes
+        back, unless the user did something with the word since."""
+        if change.word not in hotwords() or self._mark(change.word) != mark:
+            return
+        if self._store(functools.partial(word_lists.unspell, change.word, change.taken)):
+            self.refresh()
+            self._show_words()
+            self._say(tr(PROBLEMS[reason]))
+        else:
+            self._show_words()
+            self._say(tr(SPELLED_ONLY_MODEL).format(word=change.word))
+
     def _undo_change(self, change):
-        if change.taken is not None and not self._undo_quiet(change.taken):
+        if change.what == 'respell':
+            if not self._store(functools.partial(word_lists.unspell, change.word, change.taken)):
+                return False
+        elif change.taken is not None and not self._undo_quiet(change.taken):
             return False
         self.refresh(Change('undo', change.word, change.before, None))
         return True
@@ -1085,6 +1130,8 @@ class DictionaryPage(QWidget):
             self._say(tr(IS_BLOCKED).format(word=known.text))
         elif known is not None and known.text == word:
             self._say(tr(ALREADY).format(word=word))
+        elif any(pd.key_of(w) == pd.key_of(word) and w != word for w in hotwords()):
+            self._respell(word)
         else:                       # a new word, or a new spelling of a known one
             self.refresh(Change('add', word, None, None))
             self.new_word.setText('')

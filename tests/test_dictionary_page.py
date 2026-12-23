@@ -819,6 +819,128 @@ class AWordThatCannotBeKept(Case):
         self.assertEqual(at(self.saved(), HOTWORDS), ['Vim', 'Zed'])
 
 
+class ANewSpelling(Case):
+    """Typing a word the model is told with other capitals changes what the model is told."""
+    HOTWORDS = ('Vim', 'Github', 'Zed')
+    CHANGED = '「GitHub」的寫法改好了，提示模型的詞也一起改了。'
+
+    def type(self, page, word, answers=True):
+        page.new_word.setText(word)
+        page.add_button.click()
+        if answers:
+            self.answered(page)
+
+    def spellings(self, page):
+        page.view.buttons[0].click()
+        return sorted(self.words(page))
+
+    def test_the_hotword_is_replaced_at_its_place_and_undo_brings_both_back(self):
+        self.dictionary.hands.change('Github', 'added')
+        page = self.page()
+        self.type(page, 'GitHub')
+        self.assertEqual(self.told(), ['Vim', 'GitHub', 'Zed'])
+        self.assertEqual(self.said(page), self.CHANGED)
+        self.assertEqual(page.new_word.text(), '')
+        self.assertSwitches(page, 'Vim', 'GitHub', 'Zed')
+        self.click(page, page.undo_button)
+        self.assertEqual(self.told(), ['Vim', 'Github', 'Zed'])
+        self.assertEqual(self.spellings(page), ['Github', 'Vim', 'Zed'])
+
+    def test_a_word_only_the_hotwords_named(self):
+        page = self.page()
+        self.type(page, 'GitHub')
+        self.assertEqual(self.told(), ['Vim', 'GitHub', 'Zed'])
+        self.click(page, page.undo_button)
+        self.assertEqual(self.told(), ['Vim', 'Github', 'Zed'])
+        self.assertEqual(self.dictionary.hands.read(), ())
+
+    def test_two_capitals_in_the_list_become_one_at_the_first_place(self):
+        self.HOTWORDS = ('Github', 'Vim', 'GITHUB')
+        page = self.page()
+        self.type(page, 'GitHub')
+        self.assertEqual(self.told(), ['GitHub', 'Vim'])
+        self.click(page, page.undo_button)
+        self.assertEqual(self.told(), ['Github', 'Vim', 'GITHUB'])
+
+    def test_a_word_that_is_not_told_changes_in_the_dictionary_only(self):
+        self.dictionary.hands.change('Redis', 'added')
+        page = self.page()
+        self.type(page, 'REDIS')
+        self.assertEqual(self.told(), list(self.HOTWORDS))
+        self.assertEqual(self.spellings(page), ['Github', 'REDIS', 'Vim', 'Zed'])
+        self.assertIn('打開它的開關', self.said(page))
+
+    def test_a_profiles_word_is_not_changed(self):
+        self.write(deep(lists(['Github'])), 'profiles/work.yaml')
+        page = self.page(profile='work')
+        before = self.saved()
+        self.type(page, 'GitHub')
+        self.assertIn('work', self.said(page))
+        self.assertEqual(self.saved(), before)
+        self.assertEqual(self.dictionary.hands.read(), ())
+        self.assertEqual(page.new_word.text(), 'GitHub')
+
+    def test_a_configuration_that_cannot_be_written_changes_nothing(self):
+        page = self.page()
+        with mock.patch.object(ConfigManager, 'change_list',
+                               side_effect=utils.ConfigReadOnlyError('x')):
+            self.type(page, 'GitHub')
+        self.assertIn('較新版', self.said(page))
+        self.assertEqual(self.told(), list(self.HOTWORDS))
+        self.assertEqual(self.dictionary.hands.read(), ())
+        self.assertEqual(page.new_word.text(), 'GitHub')
+
+    def test_a_spelling_that_does_not_fit_is_refused(self):
+        filler = 'x' * (prompt_budget.PROMPT_CAP - len(', git hub'))
+        self.HOTWORDS = (filler, 'git hub')
+        self.dictionary.hands.change('git hub', 'added')
+        page = self.page()
+        self.type(page, 'Git hub')              # as long: fits
+        self.assertEqual(self.told(), [filler, 'Git hub'])
+        self.write(deep(self.data, lists([filler + 'y', 'git hub'], self.RULES)))
+        page.visit()
+        self.answered(page)
+        before = self.saved()
+        with mock.patch.object(page, '_count', side_effect=lambda text: len(text) + text.count('H')):
+            self.type(page, 'git Hub')
+        self.assertIn('放不下', self.said(page))
+        self.assertEqual(self.saved(), before)
+        self.assertTrue(all(b.isHidden() for b in page.swap_buttons))
+
+    def unwritable(self):
+        return mock.patch.object(self.dictionary.hands, 'change',
+                                 side_effect=pd.HandFileError('io'))
+
+    def test_the_hotword_goes_back_when_the_dictionary_cannot_be_written(self):
+        page = self.page()
+        with self.unwritable():
+            self.type(page, 'GitHub')
+            self.answered(page)
+        self.assertIn('詞庫檔案，這次沒有儲存', self.said(page))
+        self.assertTrue(page.undo_button.isHidden())
+        self.assertEqual(self.told(), list(self.HOTWORDS))
+
+    def test_neither_file_can_take_it_back(self):
+        page = self.page()
+        with self.unwritable():
+            self.type(page, 'GitHub', answers=False)
+            with mock.patch.object(ConfigManager, 'change_list', side_effect=OSError('x')):
+                self.answered(page)
+        self.assertEqual(self.said(page), '模型現在用「GitHub」這個寫法，但詞庫沒能改成這個寫法。')
+        self.assertEqual(self.told(), ['Vim', 'GitHub', 'Zed'])
+
+    def test_a_word_switched_off_meanwhile_stays_off(self):
+        self.dictionary.hands.change('Github', 'added')
+        page = self.page()
+        with self.unwritable():
+            self.type(page, 'GitHub', answers=False)
+            self.switch(page, 'Github').click()
+            self.answered(page)
+        self.assertEqual(self.told(), ['Vim', 'Zed'])
+        self.assertIn('不再提示', self.said(page))     # the newer action's sentence stays
+        self.assertFalse(page.undo_button.isHidden())
+
+
 class TheRules(Case):
     RULES = ('Darker=>Docker', '~git lab=>GitLab')
 

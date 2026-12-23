@@ -142,6 +142,10 @@ replacements.
 **A list for one model only** (「只用於目前的模型」, `model_overrides`). The page changes the list in force,
 in the layer it comes from, as the form does today. The switch for that scope stays beside the bar.
 
+**A new spelling.** Adding a word the model is told with other capitals replaces the item in the
+hotwords at its place (one item, if it was there twice) and stores the spelling in the dictionary.
+One 「復原」 brings back both.
+
 **Saving.** A change on this page is written at once. It is a change of one word, never of the whole form:
 
 1. Read the configuration file again. Take its list for the layer in question, and add or remove the
