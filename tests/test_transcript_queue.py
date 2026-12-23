@@ -753,6 +753,18 @@ class FailedOnTheWay(QueueCase):
             self.assertNotIn(secret, ''.join(lines) + err.getvalue())
 
 
+class SoundThatCannotBeRead(QueueCase):
+    def test_the_log_names_the_code_and_no_path(self):          # #271: the detail stays in the store
+        lines = []
+        with mock.patch('whisperwriter.utils.ConfigManager.console_print', lines.append):
+            queue = self.make_queue()
+            (tid,) = queue.add([self.source('CORRUPT.mp4')])
+            self.run_to_idle(queue)
+        self.assertTrue(self.store.load(tid).error.startswith('decode_failed: '))
+        self.assertIn('transcripts: the sound could not be read: decode_failed', lines)     # and no more
+        self.assertNotIn('CORRUPT', ''.join(lines))
+
+
 class Deleted(QueueCase):
     """The store no longer has a transcript that the queue holds: its job is over, and the next one
     starts."""

@@ -13,7 +13,7 @@ Why a transcript failed, as its `error` in the store says it, and whether it can
 
 A code is lower case and an exception's name is not, so they cannot be taken for each other.
 
-No Qt here. The words for the user are in ui/transcripts_view.py.
+No Qt here. The words for the user are in ui/failure_words.py.
 """
 import os
 import re
@@ -58,6 +58,14 @@ def detail(exc):
 def is_engine_lost(error):
     """Also for a transcript that failed before the code existed."""
     return bool(error) and (error == ENGINE_LOST or _LOST_BEFORE.match(error) is not None)
+
+
+def code_of(error):
+    """The code of a stored error, None for the text of an exception or for none."""
+    if is_engine_lost(error):
+        return ENGINE_LOST
+    match = re.match(r'([a-z][a-z0-9_]*)(?::|$)', error or '')
+    return match.group(1) if match else None
 
 
 def _may_go_on(error):
