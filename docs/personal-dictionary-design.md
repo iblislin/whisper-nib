@@ -82,8 +82,9 @@ point 5) can test them.
 
 ## Readers
 
-One interface, agreed with #264, gives terms with weights and the blocked words. It has no Qt and is
-called on a worker thread. The result is one immutable object until a source changes, so a reader
+One interface, `terms.TermSource`, agreed with #264, gives terms with weights and the blocked words.
+It has no Qt and is called on a worker thread. No reader uses it yet: #264 found that likeness to
+the text alone does not choose the right term often enough. The result is one immutable object until a source changes, so a reader
 can keep its own index by sound as long as it gets the same object.
 
 **Suggestions for the recogniser's vocabulary.** Words the user *corrected to* and that are not in

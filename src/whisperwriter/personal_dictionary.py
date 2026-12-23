@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from whisperwriter.homophone_candidates import is_han
 from whisperwriter.learned_corrections import (
     DAY_S, HALF_LIFE_DAYS, MAX_NEW, LearnedFile, pairs_of, read_rows, timestamp)
+from whisperwriter.terms import Term, TermSource
 
 FORMAT = 1
 ADDED, REMOVED, BLOCKED = STATES = ('added', 'removed', 'blocked')
@@ -367,7 +368,7 @@ def file_stamp(path):
     return info.st_mtime_ns, info.st_size, info.st_ino
 
 
-class PersonalDictionary:
+class PersonalDictionary(TermSource):
     """The current dictionary: `entries()` reads the sources again only when one of them changed,
     and returns the same tuple until then. Thread-safe; for a worker thread.
 
@@ -381,7 +382,8 @@ class PersonalDictionary:
         self._vocabulary = vocabulary
         self._lock = threading.Lock()
         self._stamp = None
-        self._entries = ()
+        self._entries = self._terms = ()
+        self._blocked = frozenset()
         self.problem = None         # why the hand-made decisions could not be read, or None
 
     def entries(self):
@@ -400,8 +402,19 @@ class PersonalDictionary:
                 if files:
                     texts += self._transcripts.texts(files)
                 self._entries = build(texts, vocabulary, hands)
+                self._terms = tuple(Term(e.text, e.weight, e.readings, e.origins[0])
+                                    for e in self._entries if not e.blocked)
+                self._blocked = frozenset(key_of(e.text) for e in self._entries if e.blocked)
                 self._stamp = stamp
             return self._entries
+
+    def terms(self):
+        self.entries()
+        return self._terms
+
+    def blocked(self):
+        self.entries()
+        return self._blocked
 
     # -- the user's own hand ------------------------------------------------------------------
     # Each returns the earlier `Hand` of the word or None, for `undo`, and raises HandFileError.

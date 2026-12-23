@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 from whisperwriter import learned_corrections as lc  # noqa: E402
 from whisperwriter import personal_dictionary as pd  # noqa: E402
 from whisperwriter import training_exclusion  # noqa: E402
+from whisperwriter.terms import TermSource  # noqa: E402
 
 DAY = 86400.0
 NOW = lc.timestamp('2026-12-01T00:00:00+00:00')
@@ -373,6 +374,25 @@ class FromTheFolders(unittest.TestCase):
         self.assertEqual(self.words(), {'Claude'})
         self.dictionary.block('Claude')
         self.assertEqual([e.blocked for e in self.dictionary.entries()], [True])
+
+    def test_the_terms_for_a_reader(self):
+        """The interface of whisperwriter.terms, as #264 reads it."""
+        self.rows(('a.wav', 'edit', '用cloud寫', '用Claude寫'))
+        self.vocabulary = ['Kafka']
+        self.dictionary.add('Nginx', ('engine x',))
+        self.dictionary.block('Redis')
+        self.assertIsInstance(self.dictionary, TermSource)
+        terms = self.dictionary.terms()
+        self.assertEqual({t.text: (t.origin, t.readings) for t in terms},
+                         {'Claude': ('correction', ()), 'Kafka': ('settings', ()),
+                          'Nginx': ('user', ('engine x',))})
+        self.assertEqual([t.weight for t in terms], sorted((t.weight for t in terms), reverse=True))
+        self.assertGreater(terms[-1].weight, 0)
+        self.assertEqual(self.dictionary.blocked(), {'redis'})
+        self.assertIs(self.dictionary.terms(), terms)
+        self.dictionary.block('KAFKA')
+        self.assertEqual({t.text for t in self.dictionary.terms()}, {'Claude', 'Nginx'})
+        self.assertEqual(self.dictionary.blocked(), {'redis', 'kafka'})
 
     def test_undo_puts_back_exactly_what_there_was(self):
         self.rows(('a.wav', 'edit', '用cloud寫', '用Claude寫'))
