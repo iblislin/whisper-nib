@@ -7,6 +7,10 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 未發佈
 
+### 開發者
+
+- 訓練工具多了 `tools/gpu-train/splice_rows.py`：把重新念一次的更正剪接進原本的錄音，做成額外的訓練資料（#243）。目前只有程式、公開語音上的量測與實驗計畫（`docs/research/splice-redictation.md`），還沒有用來訓練任何模型。
+
 ## 0.4.0-rc.2
 
 第二個 0.4.0 候選版（測試版）：修好 rc.1 在口述之後第一次複製時整個桌面卡住幾秒的問題；更新到一半失敗時，舊版會自己回來；圓形狀態視窗重新設計，頻譜也重新排列；模型下載中斷後會接著下載；詞庫的「移除」和「封鎖」合併成「不收錄」。
@@ -51,7 +55,6 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 - README 的 logo 換成較大的圖，刻痕的邊緣變柔和（#273）。
 - 訓練工具多了 `tools/gpu-train/rope_encoder.py`：Whisper 的 encoder 改用旋轉位置編碼（RoPE），同一份權重可以看完整段，也可以一塊一塊往前算、長度不限（#195）。目前只有程式、測試與計畫（`docs/research/rope-encoder.md`），還沒有新模型。
-- 訓練工具多了 `tools/gpu-train/splice_rows.py`：把重新念一次的更正剪接進原本的錄音，做成額外的訓練資料（#243）。目前只有程式、公開語音上的量測與實驗計畫（`docs/research/splice-redictation.md`），還沒有用來訓練任何模型。
 - Windows CI 會逐檔比對上一個正式版的安裝檔，有 DLL 或 EXE 的版本變低就失敗：這種檔案在更新後會不見，更新卻回報成功（#277）。`update-test` 也多做一次會失敗的更新。
 - **壓縮過的模型檔（`<檔名>.packed`）：格式、讀取模組與 `tools/pack_model.py`**（#274）：無損，解開後與原檔逐位元組相同；r7.1 的 q8_0 從 874 MB 變成 798 MB，f16 從 1625 MB 變成 1356 MB。格式與程式怎麼使用見 [`docs/packed-models.md`](docs/packed-models.md)。
 
