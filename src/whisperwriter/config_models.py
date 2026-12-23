@@ -303,11 +303,13 @@ STATUS_WINDOW_ON = when('misc.status_indicator', [True],
                         QT_TRANSLATE_NOOP('config_models',
                                           'Only has an effect while Show status window is on.'))
 # #255: the styles of the status window. The playful texts belong to the bar, the ripples to the
-# round styles; the parts are shown only while the user combines them.
+# round styles; the parts are shown only while the user combines them, the playful texts only under
+# the bar (hidden with a round style, which has no text to be playful: the maintainer, 2026-12-23).
 BAR_STYLE = when('misc.status_style', ['bar'],
                  QT_TRANSLATE_NOOP('config_models',
                                    'Only has an effect with the Bar style: the round styles show no '
-                                   'text while transcribing.'))
+                                   'text while transcribing.'),
+                 hide=True)
 ROUND_STYLE = when('misc.status_style', ['ring', 'round', 'wavy'],
                    QT_TRANSLATE_NOOP('config_models',
                                      'The bar has no ripples: choose one of the round styles first.'))
@@ -1672,17 +1674,6 @@ class Misc(Section):
             '• Left and Right: vertically centred.\n\n'
             'It stays on the screen the pointer is on and never covers the taskbar. The next '
             'label shown uses the new place.'))
-    # 0.2.2 #70: a new key with a default needs no schema-version step (like status_position).
-    playful_status_text: bool = Field(
-        True, title='Playful status text',
-        json_schema_extra=ui(
-            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
-            display_after='misc.status_position', applies_when=[STATUS_WINDOW_ON, BAR_STYLE]),
-        description=(
-            'While the text is being made, the status window shows a different playful phrase '
-            'each time (inking, listening, weighing words) instead of the plain Transcribing. '
-            'Off: it always shows the plain Transcribing. The next label shown uses the new '
-            'choice.'))
     # #66 option B, milestone M0 (2026-12-11): an experiment, off by default and hidden unless
     # sherpa-onnx and a streaming model are present. A new key with a default needs no schema
     # step (like status_position).
@@ -1690,7 +1681,7 @@ class Misc(Section):
         False, title='Show text while recording',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
-            display_after='misc.playful_status_text', applies_when=[STATUS_WINDOW_ON],
+            display_after='misc.status_position', applies_when=[STATUS_WINDOW_ON],
             platforms=['linux', 'win32'], requires=['streaming_partials']),
         description=(
             'While you speak, the status window shows in grey what a small streaming model has '
@@ -1774,6 +1765,18 @@ class Misc(Section):
         description=(
             'Start from the chosen style and change its parts. The picture of the chosen style '
             'shows the result.'))
+    # 0.2.2 #70: a new key with a default needs no schema-version step (like status_position).
+    # Declared behind status_style_custom so that it is shown right under the style.
+    playful_status_text: bool = Field(
+        True, title='Playful status text',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_style', applies_when=[STATUS_WINDOW_ON, BAR_STYLE]),
+        description=(
+            'While the text is being made, the status window shows a different playful phrase '
+            'each time (inking, listening, weighing words) instead of the plain Transcribing. '
+            'Off: it always shows the plain Transcribing. The next label shown uses the new '
+            'choice.'))
     status_waveform: Literal['none', 'time', 'spectrum'] = Field(
         'time', title='Waveform',
         json_schema_extra=ui(

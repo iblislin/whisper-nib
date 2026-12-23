@@ -198,13 +198,17 @@ class TheWindow(unittest.TestCase):
         self.assertEqual({path: w.settings[path].value() for path in OWN}, OWN)
         self.assertEqual(self.picture(), style_from(OWN.get))
 
-    def test_the_playful_text_is_greyed_with_a_round_style(self):
-        w = self.window(**{STYLE: 'bar'})
-        playful = w.settings['misc.playful_status_text'].field
-        self.assertTrue(playful.control.isEnabled())
-        self.cards.set_value('ring')
-        self.assertFalse(playful.control.isEnabled())
-        self.assertIn('長條', playful.disabled_reason())
+    def test_the_playful_text_is_there_only_with_the_bar(self):
+        w = self.window(**{STYLE: 'bar', 'misc.playful_status_text': True})
+        playful = w.settings['misc.playful_status_text']
+        self.assertFalse(playful.field.isHidden())
+        self.assertTrue(playful.field.control.isEnabled())
+        for style in ('ring', 'round', 'wavy'):
+            self.cards.set_value(style)
+            self.assertTrue(playful.field.isHidden(), style)
+            self.assertIs(playful.value(), True, 'the choice is kept')
+        self.cards.set_value('bar')
+        self.assertFalse(playful.field.isHidden())
 
     def test_without_a_compositor_the_window_says_so(self):
         for there in (True, False):
