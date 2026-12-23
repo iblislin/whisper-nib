@@ -106,7 +106,10 @@ class H1WidgetsByRule(unittest.TestCase):
         self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate',
                                                             'model_options.local.model',
                                                             'model_options.whispercpp.server_path',
-                                                            'model_options.whispercpp.vad_model_path'}
+                                                            'model_options.whispercpp.vad_model_path',
+                                                            # #224: edited on the 「詞庫」 page
+                                                            'model_options.common.hotwords',
+                                                            'post_processing.replacements'}
                          | {'misc.recordings_dir', 'misc.log_dir', 'misc.ui_language',
                             'recording_options.use_previous_context', 'misc.status_indicator',
                             'misc.status_position',    # rc.8 item 4
@@ -146,7 +149,7 @@ class H1WidgetsByRule(unittest.TestCase):
             self.assertEqual(setting.kind, expected, path)
             cls = KIND_CLASS[expected]
             # rc.4 wave D: single-value lists are chip grids
-            if expected == 'list' and entry['list'] != 'replacements':
+            if expected == 'list':
                 cls = 'ChipEditor'
             self.assertEqual(type(setting.widget).__name__, cls, path)
         # spelled out for a few, by hand from the rules table
@@ -189,7 +192,8 @@ class H3DisplayAfter(unittest.TestCase):
         # By hand: rc.3 put use_api after the hotwords (display_after); 0.2.1 #59 (user
         # 2026-12-08) puts the 「本機模型｜API」 switch first, its modes' settings in its
         # attached segment and the backend's in the backend switch's segment inside it.
-        common = [f'common.{k}' for k in ('language', 'temperature', 'initial_prompt', 'hotwords')]
+        # (#224: the hotwords are a link to the 「詞庫」 page, not a setting of the form)
+        common = [f'common.{k}' for k in ('language', 'temperature', 'initial_prompt')]
         api = [f'api.{k}' for k in ('model', 'base_url', 'api_key')]
         # #53, #54: the backend segment holds the same four sections for both backends (Model,
         # Run, Decoding, Advanced), a setting one backend lacks skipped; so the fields of both
@@ -309,10 +313,7 @@ EXTRA_SAMPLES = {
     'model_options.api.base_url': ['https://api.openai.com/v1', 'http://127.0.0.1:9000/v1',
                                    'api.openai.com/v1', 'ftp://example.com', ''],
     'model_options.api.model': ['whisper-1', 'my-endpoint-model', ''],
-    'post_processing.replacements': ['Darker=>Docker, 收按=>提案', '~cloud code=>Claude Code',
-                                     'Darker', '~收按=>提案', ''],
     'post_processing.opencc_keep': ['文件, 參數', ''],
-    'model_options.common.hotwords': ['Kafka, GitLab', ''],
     'recording_options.activation_key': ['f13, ctrl+shift+space', 'ctrl_right', 'ctrl+banana',
                                          'ctrl+shift+space, shift+ctrl+space'],
     'correction_popup.hotkey': ['win+q', 'ctrl+alt+f13', 'q', 'win+space'],
@@ -377,8 +378,6 @@ class I3UiErrorsAreLoaderErrors(unittest.TestCase):
         ('model_options.api.base_url', 'ftp://example.com'),       # hidden: warning only
         ('model_options.use_api', True),                            # now an error
         ('model_options.use_api', False),
-        ('post_processing.replacements', 'Darker'),                 # always applies
-        ('post_processing.replacements', 'Darker=>Docker'),
         ('recording_options.activation_key', 'meta+q'),             # conflict on two fields
         ('correction_popup.hotkey', 'win+q'),
         ('correction_popup.hotkey', 'ctrl+alt+q'),
@@ -388,6 +387,7 @@ class I3UiErrorsAreLoaderErrors(unittest.TestCase):
         ('post_processing.input_method', 'clipboard'),
         ('recording_options.recording_mode', 'press_to_toggle'),
         ('model_options.use_api', True),
+        ('model_options.api.base_url', 'api.example.com'),          # still an error, another one
     ]
 
     def test_blocking_errors_equal_the_loaders_errors_after_every_edit(self):

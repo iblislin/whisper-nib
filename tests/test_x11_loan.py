@@ -674,7 +674,7 @@ class AnEcho(Case):
         # it asked for our text in time, and offers it late
         read, looked = x11_clipboard.read_text, []
         with mock.patch.object(x11_loan, 'GUARD_S', LONG_S), \
-                mock.patch.object(x11_clipboard, 'read_text', lambda s: (read(s), looked.append(1))[0]):
+                mock.patch.object(x11_clipboard, 'read_text', lambda *a: (read(*a), looked.append(1))[0]):
             self.paste(Program(self, '0'))
             self.within(lambda: looked, 'a tool to have the old text, and to have been looked at')
             self.copy(NEW)                  # xclip as that client
@@ -685,7 +685,7 @@ class AnEcho(Case):
     def test_a_new_owner_is_looked_at_once(self):
         read, looked, clipboard = x11_clipboard.read_text, [], sim_mod._x11_clipboard
         with mock.patch.object(x11_loan, 'GUARD_S', 1.0), \
-                mock.patch.object(x11_clipboard, 'read_text', lambda s: looked.append(1) or read(s)):
+                mock.patch.object(x11_clipboard, 'read_text', lambda *a: looked.append(1) or read(*a)):
             self.paste(Program(self, '0'))
             self.within(lambda: clipboard.last().back and not clipboard.loan(), 'a tool to have the old text')
             self.copy('newer')
@@ -719,6 +719,99 @@ class AnEcho(Case):
         self.assertIsNone(sim_mod._x11_clipboard.echo(loan))
         loan._target = x11_loan.Target(loan._api, None)
         self.assertIsNotNone(sim_mod._x11_clipboard.echo(loan), 'control: another target')
+
+
+class ThroughXWayland(Case):
+    """#267: a Wayland session without data-control (GNOME). Nobody can tell who reads, so anybody who does
+    after the key has pasted; the X server here has no compositor behind it."""
+
+    def setUp(self):
+        super().setUp()
+        x11_user.copy(self, OLD, selection='PRIMARY')
+
+        class NoCompositor:
+            def __init__(self):
+                self.open = lambda: None
+
+            def __getattr__(self, name):
+                raise OSError('no data-control')
+        for target, name, value in (
+                (sim_mod.wayland_session, 'is_wayland', lambda: True),
+                (sim_mod.wayland_session, 'is_gnome', lambda: False),
+                (sim_mod, 'Compositor', NoCompositor),
+                (sim_mod.remote_keys, 'shared', lambda: mock.Mock(state=None)),
+                (sim_mod, 'WAYLAND_PASTE_KEY', 'ctrl+v'),
+                (sim_mod, '_xwayland_clipboards', {
+                    'clipboard': x11_loan.Clipboard(anybody=True),
+                    'primary': x11_loan.Clipboard(selection='PRIMARY', anybody=True)})):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.typist = InputSimulator()
+
+    def on_primary(self):
+        return subprocess.run(['xclip', '-selection', 'primary', '-o'], capture_output=True,
+                              timeout=LONG_S).stdout.decode()
+
+    def test_a_slow_program(self):
+        for delay in ('0.1', '0.6', '2'):
+            with self.subTest(delay=delay):
+                self.lines.clear()
+                program = Program(self, delay)
+                self.paste(program)
+                self.within(lambda: program.pasted, 'the paste')
+                self.join()
+                self.assertEqual((program.pasted, self.on_the_clipboard(), self.on_primary()), ([NEW], OLD, OLD))
+                self.assertRegex(self.verdicts()[0], r'read \d+ ms after the key; the old content is back')
+
+    def test_both_old_texts_go_back_to_tools_that_stay(self):
+        self.paste(Program(self, '0'))
+        self.join()
+        self.assertEqual([x11_user.owner_of(name) for name in ('CLIPBOARD', 'PRIMARY')],
+                         [tool.pid for tool in sim_mod._tools])
+
+    def test_nobody_reads_and_nothing_is_reported(self):
+        with mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', 0.8):
+            self.paste(Program(self, 'never'))
+            self.join()
+        self.assertEqual((self.on_the_clipboard(), self.reported), (OLD, []))
+        self.assertIn('nobody read it; the old content is back', self.verdicts()[0])
+
+    def test_one_that_reads_every_new_text_is_no_paste_before_the_key(self):
+        # Mutter keeps a copy of each
+        watcher, program = Program(self, '--watch'), Program(self, '1')
+        self.paste(program)
+        self.within(lambda: program.pasted, 'the paste')
+        self.join()
+        self.assertEqual((program.pasted, watcher.pasted[0], self.on_the_clipboard()), ([NEW], NEW, OLD))
+
+    def test_a_picture_and_three_dictations(self):
+        picture = b'\x89PNG\r\n\xff' * 50_000
+        self.copy(picture, '-t', 'image/png')
+        program = Program(self, '0', '0', '0.6')
+        for text in ('A', 'B', 'C'):
+            self.paste(program, text)
+        self.within(lambda: len(program.pasted) == 3, 'three pastes')
+        self.join()
+        self.assertEqual(program.pasted, ['A', 'B', 'C'])
+        found = subprocess.run(['xclip', '-selection', 'clipboard', '-o', '-t', 'image/png'],
+                               capture_output=True, timeout=LONG_S).stdout
+        self.assertTrue(found == picture)
+
+    def test_the_next_dictation_during_the_wait(self):
+        program = Program(self, '1.5', '0')
+        self.paste(program)
+        self.paste(program, NEXT)
+        self.within(lambda: len(program.pasted) == 2, 'both pastes')
+        self.join()
+        self.assertEqual((program.pasted, self.on_the_clipboard()), ([NEW, NEXT], OLD))
+
+    def test_what_the_user_copies_meanwhile_stays(self):
+        self.paste(Program(self, 'never'))
+        self.copy('newer')
+        self.join()
+        self.assertEqual(self.on_the_clipboard(), 'newer')
+        self.assertIn('something newer', self.verdicts()[0])
 
 
 class WithoutOwnership(Case):

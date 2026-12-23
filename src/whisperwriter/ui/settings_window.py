@@ -1070,6 +1070,34 @@ class Setting:
         self.field.set_hint(option_help(self.path, self.meta, self.peek()))
 
 
+class PageLink:
+    """What the form shows of a list that a tab of another page edits (`ui(edited_in=...)`, #224): its
+    title and tooltip as before, and a button with the number of items that opens the tab."""
+    ICON = 'book-open-text'
+
+    def __init__(self, keys, meta, requested):
+        self.keys, self.path = keys, '.'.join(keys)
+        self.where = meta['edited_in']
+        self.button = Button('', icon=self.ICON)
+        self.button.setObjectName(f'{"_".join(keys)}_link')
+        self.button.setAutoDefault(False)
+        self.button.clicked.connect(lambda _checked=False: requested.emit(self.where))
+        title = setting_text(self.path, meta.get('title') or keys[-1])
+        self.field = Field(title, self.button, setting_tooltip(self.path, meta, []),
+                           min_control_height=theme.row_min_height(), stretch_control=False)
+        self.field.setObjectName(f'{"_".join(keys)}_field')
+        self.refresh()
+
+    def refresh(self):
+        count = len(config_models.list_items(ConfigManager.get_config_value(*self.keys)))
+        if self.where == 'words':       # literals: lupdate takes a plural from the call only
+            text = translate('settings_window', 'Edit in the Dictionary (%n word(s))', '', count)
+        else:
+            text = translate('settings_window', 'Edit in the Dictionary (%n rule(s))', '', count)
+        if text != self.button.text():
+            self.button.setText(text)
+
+
 # -- the window ----------------------------------------------------------------------------------
 
 class SettingsWindow(Window):
@@ -1078,6 +1106,7 @@ class SettingsWindow(Window):
     settings_closed = Signal()
     settings_applied = Signal(str, list)     # (strongest apply level, the changed paths)
     restart_requested = Signal()
+    page_requested = Signal(str)             # the `edited_in` of a list whose button was pressed
 
     def __init__(self, environment=None):
         super().__init__(translate('settings_window', 'Settings'), *PREFERRED_SIZE)
@@ -1086,6 +1115,7 @@ class SettingsWindow(Window):
         self.capture_source = None
         self.hotkey_controller = None
         self.settings = {}
+        self.links = {}             # path -> PageLink of a list another page edits (#224)
         self.sections = []
         self.rows = []              # the FieldRows (`ui(row=...)`)
         self.mode_blocks = {}       # mode switch path -> its field + segment (#59)
@@ -1163,6 +1193,13 @@ class SettingsWindow(Window):
                 self.sections.append((header, []))
                 current = section
                 row = None
+            if meta.get('edited_in'):       # #224: only a way to the page that edits it
+                link = PageLink(keys, meta, self.page_requested)
+                self.links[link.path] = link
+                self.category_fields[tab].append(link.field)
+                target.append(link.field)
+                row = None
+                continue
             setting = Setting(self, category, sub_category, key, meta)
             self.settings[setting.path] = setting
             self.category_fields[tab].append(setting.field)
@@ -1487,7 +1524,13 @@ class SettingsWindow(Window):
         self.saved_values = self.widget_values()
         self.scoped_baseline = {s.keys: s.value() for s in self.settings.values()
                                 if s.scope_toggle is not None}
+        self.refresh_links()
         self.refresh_validation()
+
+    def refresh_links(self):
+        """The lists another page edits (#224) may have become longer or shorter."""
+        for link in self.links.values():
+            link.refresh()
 
     def _mark_setting_clean(self, setting):
         """Take one setting's widget as applied (its saved form and its baseline)."""

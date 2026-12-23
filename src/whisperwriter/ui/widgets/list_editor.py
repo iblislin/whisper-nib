@@ -37,12 +37,16 @@ TEXT = 'text'
 TOGGLE = 'toggle'
 _VALUE = Qt.UserRole + 1          # a toggle cell's bool
 _MISSING = Qt.UserRole + 2        # a text cell that has no value yet (shown empty)
+COUNT_BESIDE_EM = 40.0            # `fill`: the least width of the editor with the count in the add row
 
 
 class Column:
-    """One column of a ListEditor: `kind` is 'text' or 'toggle'."""
+    """One column of a ListEditor: `kind` is 'text' or 'toggle'. `tip` says what the column means: the
+    tooltip of its title and of its input in the row for a new item, which gives it to the
+    keyboard and a screen reader."""
 
-    def __init__(self, title='', kind=TEXT, editable=True, placeholder=''):
+    def __init__(self, title='', kind=TEXT, editable=True, placeholder='', tip=''):
+        self.tip = tip
         self.title = title
         self.kind = kind
         self.editable = editable
@@ -110,8 +114,11 @@ class ListEditor(QWidget):
 
     def __init__(self, columns=None, parse=None, serialise=None, validate_row=None, unique=False,
                  adder=True, add_label=None, count_text=None, visible_rows=6,
-                 duplicate_message=None, parent=None):
+                 duplicate_message=None, fill=False, parent=None):
+        """`fill` (the 「詞庫」 page's 固定替換, #224): the list takes all the height it is given and
+        scrolls inside it, under the row for a new item, which has the count at its end."""
         super().__init__(parent)
+        self._fill = fill
         self.columns = list(columns or [Column()])
         self.text_columns = [i for i, c in enumerate(self.columns) if c.kind == TEXT]
         self.delete_column = len(self.columns)
@@ -158,6 +165,8 @@ class ListEditor(QWidget):
         self.view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         titles = [c.title for c in self.columns] + ['']
         self.view.setHeaderLabels(titles)
+        for i, column in enumerate(self.columns):
+            self.view.headerItem().setToolTip(i, column.tip)
         self.view.setHeaderHidden(len(self.columns) == 1)
         header = self.view.header()
         # A table reads at the base font whatever the platform says about item views (rc.5).
@@ -222,13 +231,30 @@ class ListEditor(QWidget):
         self.add_prompt = PromptLabel()
         self.add_prompt.hide()
         layout.addWidget(self.add_prompt)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        for i, control in [*self.add_inputs, *self.add_toggles.items()]:
+            control.setToolTip(self.columns[i].tip)
+            control.setAccessibleDescription(self.columns[i].tip)
+        if fill:
+            layout.removeWidget(self.view)
+            layout.addWidget(self.view, 1)
+            self.tools.addWidget(self.count_label, 0)
+        self.setSizePolicy(QSizePolicy.Expanding,
+                           QSizePolicy.Expanding if fill else QSizePolicy.Fixed)
         self._fit_height()
         self._update_count()
 
     # sizes ---------------------------------------------------------------------------------
     def base_px(self):
         return max(1, self.fontInfo().pixelSize())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._fill:      # in a narrow window the inputs need the room: no count, no cut example
+            wide = self.width() >= tokens.px(COUNT_BESIDE_EM, self.base_px())
+            self.count_label.setVisible(wide)
+            for i, edit in self.add_inputs:
+                column = self.columns[i]
+                edit.setPlaceholderText(wide and column.placeholder or column.title)
 
     def row_height(self):
         base = self.base_px()
@@ -237,8 +263,13 @@ class ListEditor(QWidget):
 
     def _fit_height(self):
         header = 0 if self.view.isHeaderHidden() else self.view.header().sizeHint().height()
-        rows = max(3, min(self._visible_rows, self.view.topLevelItemCount() + 1))
-        self.view.setFixedHeight(header + rows * self.row_height() + 2 * self.view.frameWidth() + 2)
+        rows = 3 if self._fill else max(
+            3, min(self._visible_rows, self.view.topLevelItemCount() + 1))
+        height = header + rows * self.row_height() + 2 * self.view.frameWidth() + 2
+        if self._fill:
+            self.view.setMinimumHeight(height)
+        else:
+            self.view.setFixedHeight(height)
 
     # rows ----------------------------------------------------------------------------------
     def rows(self):

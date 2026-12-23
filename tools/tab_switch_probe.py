@@ -98,6 +98,8 @@ PAST_TRANSCRIPTS = 100      # 逐字稿: finished, failed and interrupted files 
 QUEUED_TRANSCRIPTS = 10     # 逐字稿: the one running file and nine waiting ones
 TOKEN_RATES = 500           # 狀態: token_rate.MAX_RECORDS, the longest chart (LENGTHS[-1])
 HEATMAP_DAYS = 365          # 狀態: activity_heatmap.DAYS, every day of the grid filled
+DICTIONARY_WORDS = 2000     # 詞庫: personal_dictionary.MAX_COMPUTED words in the dictionary,
+DICTIONARY_ROWS = 100       # of which the table shows five times what it does at first
 
 
 def synthetic_days(today=None, count=HEATMAP_DAYS):
@@ -208,6 +210,21 @@ def synthetic_transcripts(root, past=PAST_TRANSCRIPTS, queued=QUEUED_TRANSCRIPTS
     return store, FakeQueue(made[0].id if queued else None, waiting)
 
 
+def synthetic_dictionary(root, count=DICTIONARY_WORDS):
+    """A personal dictionary (#224) of `count` invented words added by hand, over an empty
+    recordings folder."""
+    import json
+    from whisperwriter import personal_dictionary
+    folder = os.path.join(root, 'dictionary')
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, 'personal-dictionary.json')
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump({'format': personal_dictionary.FORMAT, 'words': [
+            {'text': f'Word{n:04d}', 'state': 'added', 'readings': [],
+             'at': '2026-12-01T00:00:00+00:00'} for n in range(count)]}, f)
+    return personal_dictionary.PersonalDictionary(path, lambda: folder)
+
+
 def apply_full_data(app, window, scenes, root):
     """Fill every page of `window` that lists data to its cap, as the app would have: the
     activity and token-rate sources of 狀態, the history file of 修正 (read when the page shows),
@@ -227,6 +244,12 @@ def apply_full_data(app, window, scenes, root):
     heatmap = window.status_page.heatmap
     heatmap.refresh()     # the page is already showing: its own refresh ran before the source
     wait_until(app, lambda: heatmap.grid.days_with_dictation() > 0)
+    page = window.dictionary_page
+    page.set_dictionary(synthetic_dictionary(root))
+    page.refresh()
+    wait_until(app, lambda: page.table.row_count() > 0)
+    while page.table.row_count() < DICTIONARY_ROWS and not page.more_button.isHidden():
+        page.more_button.click()
     return store, queue, view, days, rates
 
 
@@ -259,6 +282,7 @@ def full_data_report(window):
         '修正 history rows': window.correction_page.panel.list.count(),
         '逐字稿 queue items': len(view.queue_ids()) if view is not None else 0,
         '逐字稿 past rows': view.past_table.row_count() if view is not None else 0,
+        '詞庫 rows': window.dictionary_page.table.row_count(),
         '診斷 errors': errors_row_count(errors),
     }
 

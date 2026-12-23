@@ -370,9 +370,10 @@ class FontRules(unittest.TestCase):
         themed(self)
         self.pollute_class_fonts()
         base = self.base_px()
-        w = env_window(self, ENVIRONMENTS['win32'],
-                       **{'post_processing.replacements': 'Darker=>Docker, ~cloud code=>Claude Code'})
-        table = w.settings['post_processing.replacements'].widget
+        table = settings_widgets.make_list_editor('replacements', fill=True)    # 「詞庫」 (#224)
+        self.addCleanup(table.deleteLater)
+        table.set_value(['Darker=>Docker', '~cloud code=>Claude Code'])
+        table.show()
         self.assertIsInstance(table, ListEditor)
         self.assertEqual(table.view.topLevelItemCount(), 2)     # control: rows are there
         self.assertFalse(table.view.isHeaderHidden())           # control: the header is a header

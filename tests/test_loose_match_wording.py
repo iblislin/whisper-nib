@@ -27,10 +27,14 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
-from test_settings_widgets import window  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 
-REPLACEMENTS = 'post_processing.replacements'
+
+def editor(test):
+    """The table of the replacements, as the 「詞庫」 page builds it (#224)."""
+    made = widgets.make_list_editor('replacements', fill=True)
+    test.addCleanup(made.deleteLater)
+    return made
 
 
 def header(editor, column):
@@ -39,9 +43,7 @@ def header(editor, column):
 
 class Zh(unittest.TestCase):
     def test_the_column_header_reads_loose_match(self):
-        w = window(self)
-        editor = w.settings[REPLACEMENTS].widget
-        self.assertEqual(header(editor, 2), '寬鬆比對')
+        self.assertEqual(header(editor(self), 2), '寬鬆比對')
 
     def test_the_validation_messages(self):
         v = widgets.validate_replacement
@@ -66,10 +68,10 @@ class Zh(unittest.TestCase):
         self.assertNotIn('Loose ~', text)
         for part in ('case is ignored', 'space may be missing or doubled', 'Latin letters and digits'):
             self.assertIn(part, text)
-        w = window(self)
-        shown = w.settings[REPLACEMENTS].field.description()
+        # on the page the column's tooltip says it (#224)
+        shown = editor(self).view.headerItem().toolTip(2)
         self.assertNotIn('~', shown)
-        self.assertIn('寬鬆比對', shown)
+        self.assertIn('大小寫', shown)
 
     def test_the_stored_format_keeps_the_tilde(self):
         self.assertEqual(widgets.replacement_item(('cloud code', 'Claude Code', True)),
@@ -84,8 +86,7 @@ class English(unittest.TestCase):
         self.addCleanup(use_language, 'zh_TW')
 
     def test_the_column_header(self):
-        editor = window(self).settings[REPLACEMENTS].widget
-        self.assertEqual(header(editor, 2), 'Loose match')
+        self.assertEqual(header(editor(self), 2), 'Loose match')
 
     def test_the_messages(self):
         v = widgets.validate_replacement

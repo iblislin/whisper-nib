@@ -30,8 +30,11 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP
 
 MAX_LENGTH = 448
 PROMPT_CAP = MAX_LENGTH // 2 - 1
-RECOMMENDED_TOTAL = 150
-WARNING_RATIO = 0.8
+# One standard for every display of a share of the cap (maintainer, 2026-12-23, #224), in percent:
+# orange above the first, red from the second.
+ORANGE_ABOVE = 75
+RED_FROM = 90
+RECOMMENDED_TOTAL = PROMPT_CAP * ORANGE_ABOVE // 100
 
 # The settings that decide which tokenizer counts and whether the hotwords are sent at all.
 CONTEXT_SETTINGS = {
@@ -81,12 +84,10 @@ class TokenizerUnavailable(Exception):
 
 
 def level(tokens, cap=PROMPT_CAP):
-    """'normal' below 80 % of the cap, 'warning' from 80 % up to the cap, 'error' above it."""
-    if tokens > cap:
+    """'normal' up to 75 % of the cap, 'warning' (orange) above it, 'error' (red) from 90 %."""
+    if 100 * tokens >= RED_FROM * cap:
         return 'error'
-    if tokens >= WARNING_RATIO * cap:
-        return 'warning'
-    return 'normal'
+    return 'warning' if 100 * tokens > ORANGE_ABOVE * cap else 'normal'
 
 
 def hotwords_sent(use_api, base_url):

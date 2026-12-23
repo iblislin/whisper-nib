@@ -142,6 +142,9 @@ def ui(**meta):
                      then names no end, the server's engine decides
       openai_unsupported  True: api.openai.com does not receive this text (the counter says so
                      in API mode to that address)
+      edited_in      'words' | 'rules': a list that a tab of the 「詞庫」 page edits, each change stored
+                     at once (#224). The form has no widget for it, only its title and a button that
+                     opens that tab; it is loaded, saved, exported and imported like any other
       in_window      False: kept only so older files load; the settings window omits it
       hidden         True: a real setting the settings window does not show (0.2.1 #59: the
                      user almost never changes it and seeing it confuses more than it helps,
@@ -1072,7 +1075,7 @@ class Common(Section):
         [], title='Hotwords',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, list='ordered',
                              token_budget={'ctranslate2': 'start', 'whispercpp': 'end'},
-                             openai_unsupported=True),
+                             openai_unsupported=True, edited_in='words'),
         description=(
             'Words the model tends to mis-hear, given to it again for every 30-second window. '
             'Unlike the initial prompt, this list is never pushed out by text already '
@@ -1603,7 +1606,7 @@ class PostProcessing(Section):
         description='Write the whole text in lower case.')
     replacements: StringList = Field(
         [], title='Replacements', json_schema_extra=ui(apply='live', portability=PORTABLE,
-            list='replacements', section=TEXT_ADJUSTMENTS),
+            list='replacements', section=TEXT_ADJUSTMENTS, edited_in='rules'),
         description=(
             'Fixed corrections for words the model gets wrong the same way every time: each '
             "rule replaces the wrong form (left) with the right one. Add only forms you have "

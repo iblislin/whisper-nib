@@ -141,6 +141,8 @@ class Loan:
         somebody has it who may work for the target, or the target took it before the key already.
         UNREAD: neither."""
         readers = [process for process, _when in list(self.readers)]
+        if self._clipboard.anybody:
+            return READ if any(not self._is_manager(process) for process in readers) else UNREAD
         by_target = [process for process in readers if self._target.has(process)]
         if by_target:
             return LOOKED if len(by_target) == 1 and self._names[by_target[0]] in BROWSERS else READ
@@ -149,6 +151,17 @@ class Loan:
                 process not in early and not self._is_manager(process) for process in readers):
             return UNSURE
         return UNREAD
+
+    def was_read(self):
+        return self.verdict() == READ
+
+    @property
+    def followed(self):
+        """The next text of ours has taken its place."""
+        return self._clipboard.last() is not self
+
+    def first_read(self):
+        return self.readers[0][1] if self.was_read() else None
 
     def wait_read(self, seconds):
         """Was the text read since key_is_next()? Waits at most `seconds` after the key for the program
@@ -207,10 +220,13 @@ class Loan:
 
 
 class Clipboard:
-    """The thread. `api`: makes the connection, on that thread."""
+    """The thread. `api`: makes the connection, on that thread. `anybody`: whoever reads after the key has
+    pasted, because nobody can tell who it is (XWayland, #267: a Wayland program reads through the
+    compositor, which reads every new text for itself too, before the key)."""
 
-    def __init__(self, api=None):
-        self._make = api or X11
+    def __init__(self, api=None, selection='CLIPBOARD', anybody=False):
+        self._make = api or (lambda asked, lost: X11(asked, lost, selection))
+        self._selection, self.anybody = selection, anybody
         self._x = self._thread = None
         self._jobs, self._start = queue.SimpleQueue(), threading.Lock()
         self._loan = None               # replaced on the clipboard's thread only
@@ -288,7 +304,7 @@ class Clipboard:
             return None
         if owner in (None, os.getpid()) or loan._target.has(owner):
             return None                 # what is copied in the target or in our own window, the user copied
-        return moment if _same_text(x11_clipboard.read_text(ECHO_READ_S), loan.dictated) else None
+        return moment if _same_text(x11_clipboard.read_text(ECHO_READ_S, self._selection), loan.dictated) else None
 
     def text_to_leave(self):
         """The text that should be on the clipboard once this program has ended; None: it is not ours, or
@@ -412,10 +428,10 @@ class X11(x11_clipboard.Selection):
 
     asked(target, process): the content for a request; lost(): somebody else owns the clipboard."""
 
-    def __init__(self, asked, lost):
+    def __init__(self, asked, lost, selection='CLIPBOARD'):
         from Xlib.ext import xfixes
         from Xlib.protocol import event, request
-        super().__init__()
+        super().__init__(selection)
         self._events, self._requests = event, request
         self._asked, self._lost = asked, lost
         self._targets, self._timestamp = self.atom('TARGETS'), self.atom('TIMESTAMP')

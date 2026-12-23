@@ -207,7 +207,7 @@ class WhatIsWritten(Folder):
 
 class Exit(unittest.TestCase):
     PROGRAM = textwrap.dedent('''
-        import os, sys, time
+        import os, sys, threading
         sys.path.insert(0, {src!r})
         import numpy as np
         from whisperwriter import transcription as tr
@@ -219,8 +219,9 @@ class Exit(unittest.TestCase):
         tr.transcribe_local = lambda *a, **k: 'text'
         tr.post_process_transcription = lambda text: text
         write = tr._write_whole
+        gate = threading.Event()        # a recording is still being written until this, or `hold` s
         def slow(*args):
-            time.sleep(0.5)
+            gate.wait({hold})
             write(*args)
         tr._write_whole = slow
         for _ in range(2):
@@ -231,7 +232,8 @@ class Exit(unittest.TestCase):
 
     def leave(self, how):
         with tempfile.TemporaryDirectory() as folder:
-            code = self.PROGRAM.format(src=os.path.join(REPO, 'src'), folder=folder, leave=how)
+            code = self.PROGRAM.format(src=os.path.join(REPO, 'src'), folder=folder, leave=how,
+                                       hold=0.5)
             done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=120,
                                   env=dict(os.environ, WHISPER_RECORDINGS_DIR=folder))
             self.assertEqual(done.returncode, 0, done.stderr)
@@ -287,7 +289,8 @@ class Exit(unittest.TestCase):
             updates_dir=tempfile.mkdtemp(dir={folder!r}), exit_now=updater.hard_exit,
             prepare_exit=lambda: main.WhisperWriterApp.prepare_update_exit(host),
             find_blockers=lambda: {blockers})
-        ctl.stateChanged.connect(lambda: print('state', ctl.state, flush=True))
+        # the imports above can take longer than any fixed writing time, so the update opens the gate
+        ctl.stateChanged.connect(lambda: (print('state', ctl.state, flush=True), gate.set()))
         ctl.pending = SimpleNamespace(version='2')
         ctl.before_install = None
         ctl.on_download_finished('x.msi', None)
@@ -297,7 +300,8 @@ class Exit(unittest.TestCase):
     def update(self, blockers):
         with tempfile.TemporaryDirectory() as folder:
             update = self.UPDATE.format(folder=folder, blockers=blockers)
-            code = self.PROGRAM.format(src=os.path.join(REPO, 'src'), folder=folder, leave=update)
+            code = self.PROGRAM.format(src=os.path.join(REPO, 'src'), folder=folder, leave=update,
+                                       hold=60)
             done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=120,
                                   env=dict(os.environ, WHISPER_RECORDINGS_DIR=folder))
             self.assertEqual(done.returncode, 0, done.stderr)

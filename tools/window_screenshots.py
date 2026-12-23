@@ -118,17 +118,24 @@ def _settle(app, widgets, ready_limit_s=READY_LIMIT_S):
     app.processEvents()
     _wait_until_ready(app, widgets, ready_limit_s)
     app.processEvents()
-    for top in widgets:
-        for animation in top.findChildren(QAbstractAnimation):
-            if animation.state() == QAbstractAnimation.State.Stopped:
-                continue
-            total = animation.totalDuration()
-            if total < 0:
-                animation.setCurrentTime(0)
-                animation.pause()
-            else:
-                animation.setCurrentTime(total)
+    for animation in all_animations(app, widgets):
+        if animation.state() == QAbstractAnimation.State.Stopped:
+            continue
+        total = animation.totalDuration()
+        if total < 0:
+            animation.setCurrentTime(0)
+            animation.pause()
+        else:
+            animation.setCurrentTime(total)
     app.processEvents()
+
+
+def all_animations(app, widgets):
+    """Every animation of the program: those below `widgets`, and those below the application, where
+    fomantic-qt keeps the ones of its components since 0.17.0 (an animation that is a child of its
+    widget can be deleted in the middle of its own frame)."""
+    from PySide6.QtCore import QAbstractAnimation
+    return [animation for top in (*widgets, app) for animation in top.findChildren(QAbstractAnimation)]
 
 
 def _render(scale, out, scenes, language='zh_TW'):

@@ -5,7 +5,7 @@ The one WhisperWriter window (rc.4 wave E): the settings window with
 
 - a column of tabs at the left (rc.5 items 16 and 21): the pages that are not settings first,
   with no header over them -- 「狀態」 (the listening key, backend and model, GPU or CPU, live
-  memory, the last transcription), 「修正」, 「診斷」 (where settings got their values, the
+  memory, the last transcription), 「修正」, 「逐字稿」, 「詞庫」 (#224), 「診斷」 (where settings got their values, the
   allow-listed environment, paths, runtime) and 「關於」 (version facts, update check, licence;
   last, rc.8 item 9) -- then a 「設定」 header over the settings tabs, and nothing after them.
   The key listener runs from launch: there is no Start and no pause.
@@ -14,6 +14,7 @@ main.py owns the behaviour behind it (the updater, the log folder,
 runtime facts) and hands it in with the set_* methods; the window only shows it.
 """
 import logging
+import os
 import time
 
 from PySide6.QtCore import (
@@ -28,6 +29,8 @@ from PySide6.QtWidgets import (
 from whisperwriter import app_info
 from whisperwriter import diagnostics
 from whisperwriter import icons
+from whisperwriter import personal_dictionary
+from whisperwriter import prompt_budget
 from whisperwriter import shipped_files
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.message import Message
@@ -45,6 +48,7 @@ from whisperwriter.ui import theme
 from whisperwriter.ui.settings_window import SettingsWindow, tab_icon
 from whisperwriter.ui.correction_panel import CorrectionPanel, CorrectionState
 from whisperwriter.ui.cursor_trace_block import CursorTraceBlock
+from whisperwriter.ui.dictionary_page import DictionaryPage
 from whisperwriter.ui.label_stats import LabelStats
 from whisperwriter.ui.recent_errors import RecentErrorsBlock
 from whisperwriter.ui.status_page import StatusPage, TITLE as STATUS_TITLE
@@ -74,6 +78,7 @@ LABELS_FOR_TRAINING = QT_TRANSLATE_NOOP(
                   'above) can train a personal model from them.')
 # #14: the Transcripts page's tab, button and the queue line when nothing runs
 TRANSCRIPTS_TAB = QT_TRANSLATE_NOOP('app_window', 'Transcripts')
+DICTIONARY_TAB = QT_TRANSLATE_NOOP('app_window', 'Dictionary')
 # rc.5 item 23: the overlay over the content area while the engine reloads
 RELOADING_TEXT = QT_TRANSLATE_NOOP('app_window', 'Reloading the engine…')
 # #51: the same overlay during the run's first load, which is not a reload
@@ -652,6 +657,15 @@ class AppWindow(SettingsWindow):
         self.transcripts_page = TranscriptsPage()
         self.transcripts_index = self.tabs.insertTab(
             2, _scrolling(self.transcripts_page), tr(TRANSCRIPTS_TAB), tab_icon('subtitles', base))
+        # 「詞庫」 (#224): its words come from 「修正」 and 「逐字稿」, so it follows them; read on a
+        # worker thread when the page is shown. The buttons of the hotwords and the replacements on
+        # the settings pages open its tabs.
+        self.dictionary_page = DictionaryPage(personal_dictionary.default_dictionary,
+                                              self.hotwords_context)
+        self.dictionary_page.listsChanged.connect(self.lists_changed)
+        self.page_requested.connect(self.show_dictionary)
+        self.dictionary_index = self.tabs.insertTab(
+            3, _scrolling(self.dictionary_page), tr(DICTIONARY_TAB), tab_icon('book-open-text', base))
         # 「診斷」 and 「關於」 are not settings (rc.8 item 9): they close the first group, About last
         # as most programs have it, and the 「設定」 header comes after them.
         facts = app_info.current_facts(ConfigManager.get_config_section())
@@ -660,11 +674,11 @@ class AppWindow(SettingsWindow):
         self.diagnostics_page.shippedFileChosen.connect(self.shippedFileChosen)
         add_logo(self.diagnostics_page)
         self.diagnostics_index = self.tabs.insertTab(
-            3, _scrolling(self.diagnostics_page), tr(DIAGNOSTICS_TAB), tab_icon('stethoscope', base))
+            4, _scrolling(self.diagnostics_page), tr(DIAGNOSTICS_TAB), tab_icon('stethoscope', base))
         self.about_page = AboutPage(facts)
         self.about_page.updatesRequested.connect(self.check_for_updates)
         self.about_index = self.tabs.insertTab(
-            4, _scrolling(self.about_page), tr(ABOUT_TAB), tab_icon('info', base))
+            5, _scrolling(self.about_page), tr(ABOUT_TAB), tab_icon('info', base))
         self.tabs.insert_header(self.tabs.count() - len(self.tab_categories), tr(SETTINGS_HEADER))
 
         # 「更新」: version, channel and the check on top of the update settings
@@ -686,6 +700,31 @@ class AppWindow(SettingsWindow):
     def set_model_review(self, model, count):
         """The 「狀態」 page's notice of `count` recommended settings for `model` (#13)."""
         self.status_page.set_model_review(model, count)
+
+    def show_dictionary(self, tab):
+        """The 「詞庫」 page on one of its tabs (dictionary_page.TABS)."""
+        self.dictionary_page.show_tab(tab)
+        self.tabs.setCurrentIndex(self.dictionary_index)
+
+    def lists_changed(self):
+        """The 「詞庫」 page stored other hotwords or replacements."""
+        self.refresh_links()
+        self.token_budget.schedule()
+
+    def hotwords_context(self):
+        """Whether the model gets the hotwords and which tokenizer counts them, for the settings as
+        they are saved."""
+        value = ConfigManager.get_config_value
+        settings = {name: value(*path.split('.')) for name, path in
+                    prompt_budget.CONTEXT_SETTINGS.items()}
+        if settings['backend'] == 'whispercpp':
+            path, name = settings['whispercpp_model_path'], None
+            folder = os.path.dirname(path) if path else None
+        else:
+            name = settings['model']
+            folder = prompt_budget.ctranslate2_model_dir(settings['model_path'])
+        return {'sent': prompt_budget.hotwords_sent(bool(settings['use_api']), settings['base_url']),
+                'model_dir': folder, 'model_name': name}
 
     def set_transcripts_view(self, view):
         """The 「逐字稿」 page's content (#80): main.py builds it on the first visit."""

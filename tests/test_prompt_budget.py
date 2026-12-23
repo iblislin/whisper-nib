@@ -42,22 +42,18 @@ class Cap(unittest.TestCase):
         self.assertEqual(prompt_budget.PROMPT_CAP, 448 // 2 - 1)
         self.assertEqual(prompt_budget.PROMPT_CAP, 223)
 
-    def test_the_recommended_total_is_about_150(self):
-        self.assertEqual(prompt_budget.RECOMMENDED_TOTAL, 150)
+    def test_the_recommended_total_is_where_the_warning_starts(self):       # #224: was 150
+        self.assertEqual(prompt_budget.RECOMMENDED_TOTAL, 167)
+        self.assertEqual(prompt_budget.level(167), 'normal')
+        self.assertEqual(prompt_budget.level(168), 'warning')
 
 
 class Levels(unittest.TestCase):
-    def test_normal_below_80_percent_of_the_cap(self):
-        cap = prompt_budget.PROMPT_CAP
-        threshold = 0.8 * cap                       # 178.4
-        self.assertEqual(prompt_budget.level(0), 'normal')
-        self.assertEqual(prompt_budget.level(int(threshold)), 'normal')          # 178
-        self.assertEqual(prompt_budget.level(int(threshold) + 1), 'warning')     # 179
-
-    def test_warning_up_to_and_including_the_cap_error_above_it(self):
-        cap = prompt_budget.PROMPT_CAP
-        self.assertEqual(prompt_budget.level(cap), 'warning')
-        self.assertEqual(prompt_budget.level(cap + 1), 'error')
+    def test_orange_above_75_percent_and_red_from_90(self):      # one standard, #224
+        self.assertEqual([prompt_budget.level(n) for n in (0, 167, 168, 200, 201, 223, 224)],
+                         ['normal', 'normal', 'warning', 'warning', 'error', 'error', 'error'])
+        self.assertEqual([prompt_budget.level(n, 100) for n in (75, 76, 89, 90)],
+                         ['normal', 'warning', 'warning', 'error'])
 
     def test_the_levels_are_words_a_message_can_carry(self):
         self.assertEqual(set(prompt_budget.LEVELS), {'normal', 'warning', 'error'})
