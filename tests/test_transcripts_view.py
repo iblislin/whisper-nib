@@ -243,13 +243,13 @@ class EngineRequirement(Case):
 
     def test_missing_ffmpeg_names_what_to_install(self):
         self.ffmpeg = None
-        with mock.patch.object(tw.sys, 'platform', 'linux'):
+        with mock.patch.object(sys, 'platform', 'linux'):
             window = self.window(None)
         self.assertFalse(window.add_button.isEnabled())
         self.assertEqual(window.requirement_text(), '找不到 FFmpeg')
         self.assertIn('ffmpeg 套件', window.requirement.text())
         self.assertFalse(window.switch_button.isVisible())
-        with mock.patch.object(tw.sys, 'platform', 'win32'):
+        with mock.patch.object(sys, 'platform', 'win32'):
             window.refresh_engine()
         self.assertIn('重新安裝', window.requirement.text())
 
@@ -675,11 +675,35 @@ class Lists(Case):
                 self.assertIn('按「繼續」', text)
                 for raw in ('engine_lost', 'WhisperCppError', 'whisper-server', 'Remote end'):
                     self.assertNotIn(raw, text)
-        other = 'decode_failed: Invalid data found'
-        record = self.failed(other)
+
+    def test_other_errors_are_said_too_and_the_detail_is_a_tooltip(self):        # #271
+        hint = '把滑鼠停在這裡，會顯示詳細內容'
         window = self.window(None)
-        window.open_transcript(record.id)
-        self.assertEqual(window.review_status.text(), other, 'other errors as they are stored')
+        for error, said, has_detail in (
+                ('decode_failed: Invalid data found', '無法讀取這個檔案的聲音', True),
+                ('ValueError: boom', '發生預期外的錯誤', True),
+                ('no_audio', '沒有聲音', False)):
+            with self.subTest(error=error):
+                record = self.failed(error)
+                window.open_transcript(record.id)
+                text = window.review_status.text()
+                self.assertIn(said, text)
+                self.assertNotIn(error, text)
+                self.assertEqual(hint in text, has_detail)
+                self.assertEqual(window.review_status.toolTip(), error if has_detail else '')
+        window.open_transcript(self.transcript(name='done.mp4').id)
+        self.assertEqual(window.review_status.toolTip(), '', 'not of another transcript')
+
+    def test_an_interrupted_recording_says_what_the_disk_did(self):              # #271
+        tid = self.failed_recording()
+        self.store.set_status(tid, tstore.INTERRUPTED, 'io')
+        window = self.window(None, show=False)
+        window.open_transcript(tid)
+        self.assertIn('確認磁碟', window.review_status.text())
+        self.assertIn('按「繼續」', window.review_status.text())
+        self.store.set_status(tid, tstore.INTERRUPTED)
+        self.assertEqual(window.review_status.text(), '已完成的字幕都還在，在清單按「繼續」即可接著轉寫。',
+                         'an exit is no error')
 
     def offered(self, window, tid):
         """(the list has 「繼續」 for it, the text over its lines says so)"""
@@ -1092,7 +1116,8 @@ class Review(Case):
         window.open_transcript(record.id)
         self.assertTrue(window.review_status.isVisible())
         self.assertEqual(window.review_status.header_text(), '轉寫失敗')
-        self.assertIn('the decoder said no', window.review_status.text())
+        self.assertIn('發生預期外的錯誤', window.review_status.text())
+        self.assertIn('the decoder said no', window.review_status.toolTip())
 
     def test_edit_in_window_never_writes_corrections_files(self):
         record = self.transcript(n=3)

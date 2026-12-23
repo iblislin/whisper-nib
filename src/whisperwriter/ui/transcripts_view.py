@@ -41,7 +41,6 @@ Starting needs the local engine and FFmpeg (spec 5.3.1). `engine_status()` says 
 zone, dropping files and 「繼續」 are disabled, with the reason and the action that fixes it.
 """
 import os
-import sys
 import time
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal, Slot
@@ -66,6 +65,7 @@ from whisperwriter.ui.audio_export_job import AudioExportJob
 from whisperwriter.ui.correction_panel import CorrectionPanel
 from whisperwriter.ui.drop_zone import DropZone
 from whisperwriter.ui.export_toolbox import ExportToolbox
+from whisperwriter.ui.failure_words import DETAIL_HINT, detail, failure_text, no_ffmpeg_text
 from whisperwriter.ui.transcript_source import TranscriptSource
 from whisperwriter.ui.window_base import em
 
@@ -122,12 +122,6 @@ NO_MODEL_TEXT = QT_TRANSLATE_NOOP(
                    'first.')
 DOWNLOAD_MODEL = QT_TRANSLATE_NOOP('transcripts', 'Download model')
 NO_FFMPEG_HEADER = QT_TRANSLATE_NOOP('transcripts', 'FFmpeg not found')
-NO_FFMPEG_LINUX = QT_TRANSLATE_NOOP(
-    'transcripts', 'Reading recordings needs FFmpeg. Install the ffmpeg package of your '
-                   'distribution, then restart the program.')
-NO_FFMPEG_WINDOWS = QT_TRANSLATE_NOOP(
-    'transcripts', 'Reading recordings needs FFmpeg, which the installer includes. Reinstall '
-                   'the program to restore it.')
 CPU_HINT = QT_TRANSLATE_NOOP(
     'transcripts', 'Running on the CPU: transcribing is slow, and dictation still goes first.')
 ETA = QT_TRANSLATE_NOOP('transcripts', 'About {time} left.')
@@ -155,9 +149,6 @@ STATUS_SUFFIX = {
     transcript_store.CANCELLED: QT_TRANSLATE_NOOP('transcripts', 'cancelled'),
 }
 FAILED_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Transcribing failed')
-ENGINE_LOST = QT_TRANSLATE_NOOP(
-    'transcripts', 'The speech engine ended, and starting it again did not help. The computer may '
-    'have run out of memory.')
 INTERRUPTED_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Transcribing was interrupted')
 INTERRUPTED_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'The finished subtitles are kept. Use Resume in the list to continue.')
@@ -187,14 +178,6 @@ def hms(seconds):
     hours, rest = divmod(whole, 3600)
     minutes, secs = divmod(rest, 60)
     return f'{hours}:{minutes:02d}:{secs:02d}'
-
-
-def failure_text(error):
-    """What the user is told about the stored `error` of a failed transcript (transcripts.failure):
-    a sentence for a lost engine, any other error as it is stored."""
-    if failure.is_engine_lost(error):
-        return translate(CONTEXT, ENGINE_LOST)
-    return error or ''
 
 
 class _Column(QWidget):
@@ -517,9 +500,7 @@ class TranscriptsView(QWidget):
         elif blocker == NO_MODEL:
             header, text = translate(CONTEXT, NO_MODEL_HEADER), translate(CONTEXT, NO_MODEL_TEXT)
         elif blocker == 'ffmpeg':
-            header = translate(CONTEXT, NO_FFMPEG_HEADER)
-            text = translate(CONTEXT, NO_FFMPEG_WINDOWS if sys.platform == 'win32'
-                             else NO_FFMPEG_LINUX)
+            header, text = translate(CONTEXT, NO_FFMPEG_HEADER), no_ffmpeg_text()
         self.requirement.set_header(header)
         self.requirement.setText(text)
         self.requirement.setVisible(blocker is not None)
@@ -953,22 +934,26 @@ class TranscriptsView(QWidget):
             self.panel.setAccessibleDescription(self._name_text(transcript))
         self.toolbox.refresh()          # the lines to write, and how many rows are selected
         status = transcript.status
-        header = text = ''
+        header = text = more = ''
         variant = 'info'
         if status == transcript_store.FAILED:
             header, text, variant = (translate(CONTEXT, FAILED_HEADER), failure_text(transcript.error),
                                      'warning')
         elif status == transcript_store.INTERRUPTED:
             header = translate(CONTEXT, INTERRUPTED_HEADER)
+            text = failure_text(transcript.error) if transcript.error else ''
         elif status == transcript_store.CANCELLED:
             header = translate(CONTEXT, CANCELLED_HEADER)
         elif status in LIVE:
             text = translate(CONTEXT, RUNNING_TEXT)
         if status in (transcript_store.FAILED, transcript_store.INTERRUPTED):
             offered = failure.can_continue(self.store, transcript)
-            if offered:
-                text = '\n'.join(filter(None, (text, translate(CONTEXT, INTERRUPTED_TEXT))))
+            more = detail(transcript.error)
+            text = '\n'.join(filter(None, (
+                text, offered and translate(CONTEXT, INTERRUPTED_TEXT),
+                more and translate(CONTEXT, DETAIL_HINT))))
             self._sync_resume(transcript.id, offered)
+        self.review_status.setToolTip(more)
         self.review_status.set_variant(variant)
         self.review_status.set_header(header)
         self.review_status.setText(text)
@@ -1070,9 +1055,7 @@ class TranscriptsView(QWidget):
             return None
         ffmpeg = self.ffmpeg()
         if not ffmpeg:
-            Modal.message(self, translate(CONTEXT, NO_FFMPEG_HEADER),
-                          translate(CONTEXT, NO_FFMPEG_WINDOWS if sys.platform == 'win32'
-                                    else NO_FFMPEG_LINUX))
+            Modal.message(self, translate(CONTEXT, NO_FFMPEG_HEADER), no_ffmpeg_text())
             return None
         fmt = self.toolbox.audio_format()
         target = self.toolbox.ask_audio_target(clips)
