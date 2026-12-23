@@ -140,7 +140,7 @@ hiddenimports = [
     # 0.2.2 #44: the GPU preferences of the old exe paths (imported in the __main__ path)
     'whisperwriter.legacy_install',
     # rc.5 item 22: the model folder, resolution and download (imported inside functions)
-    'whisperwriter.models',
+    'whisperwriter.models', 'whisperwriter.resumable',
     'whisperwriter.update_ui', 'whisperwriter.key_capture', 'whisperwriter.sound_devices',
     'whisperwriter.whisper_languages', 'whisperwriter.config_models',
     'pydantic', *_pc_hidden,

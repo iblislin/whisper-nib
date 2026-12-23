@@ -50,6 +50,7 @@ from whisperwriter import icons
 from whisperwriter import install_files
 from whisperwriter import model_delete
 from whisperwriter import models
+from whisperwriter import resumable
 from whisperwriter import update_toast
 from whisperwriter import updater
 from whisperwriter.download_queue import DownloadQueue
@@ -1071,6 +1072,7 @@ class ModelController(QObject):
     stateChanged = Signal()
     _listFinished = Signal(object, object)          # listing, error
     _downloadProgress = Signal(str, object, object)  # key, done bytes, total bytes
+    _downloadRetrying = Signal(str)                 # key: its connection broke (#274)
     _downloadFinished = Signal(str, object, object)  # key, path, error
     _storesLoaded = Signal(object, object)          # stored sums, error
     _sumsFinished = Signal(object, object, object)  # token, {name: sha256}, error
@@ -1099,6 +1101,7 @@ class ModelController(QObject):
         self.check_cancel = None
         self._checks = {}                   # key -> models.LocalCheck, VERIFYING or QUEUED
         self._progress = {}                 # key -> (done, total) of the running download
+        self._retrying = False              # it waits for its connection to come back (#274)
         self._errors = {}                   # key -> why its last download failed
         self._queued = None                 # (key, replace) waiting for the listing
         # #233: the checks
@@ -1111,6 +1114,7 @@ class ModelController(QObject):
         self._percent = {}                  # key -> percent of the file being hashed
         self._listFinished.connect(self.on_list_finished)
         self._downloadProgress.connect(self.on_download_progress)
+        self._downloadRetrying.connect(self.on_download_retrying)
         self._downloadFinished.connect(self.on_download_finished)
         self._storesLoaded.connect(self._on_stores_loaded)
         self._sumsFinished.connect(self._on_sums_finished)
@@ -1140,6 +1144,10 @@ class ModelController(QObject):
     def progress(self, key):
         """(done, total) bytes while `key` downloads, else None."""
         return self._progress.get(key) if key == self.download_key else None
+
+    def retrying(self, key):
+        """Whether the connection of `key`'s download broke and no byte has come since (#274)."""
+        return self._retrying and key == self.download_key
 
     def error(self, key):
         """Why the last download of `key` failed (shown on its row), or None."""
@@ -1437,7 +1445,8 @@ class ModelController(QObject):
         remote = self.remote(key)
         print(f'models: downloading {remote.file}')
         self.download_key = key
-        self.cancel_event = threading.Event()
+        self.cancel_event = resumable.CancelEvent()
+        self._retrying = False
         self._progress[key] = (0, remote.size)
         self.stateChanged.emit()
         self.rowChanged.emit(key)
@@ -1450,6 +1459,7 @@ class ModelController(QObject):
         updater.Worker(
             lambda: models.download_model(
                 client, listing, remote, folder, cancel=event, name=name, digests=digests,
+                retrying=functools.partial(relay.send, '_downloadRetrying', key),
                 progress=functools.partial(relay.send, '_downloadProgress', key)),
             functools.partial(relay.send, '_downloadFinished', key)).start()
 
@@ -1485,6 +1495,12 @@ class ModelController(QObject):
     def on_download_progress(self, key, done, total):
         if key == self.download_key:
             self._progress[key] = (done, total)
+            self._retrying = False
+            self.rowChanged.emit(key)
+
+    def on_download_retrying(self, key):
+        if key == self.download_key:
+            self._retrying = True
             self.rowChanged.emit(key)
 
     def on_download_finished(self, key, path, error):
@@ -1537,8 +1553,8 @@ class ModelController(QObject):
 
     def shutdown(self):
         """Stop the hashing, a running download and the queue (the app is quitting, a test
-        ends)."""
+        ends). What came of the download stays for the next time (#274)."""
         self._stop_checks()
         self.queue.close()
         if self.cancel_event is not None:
-            self.cancel_event.set()
+            self.cancel_event.pause()

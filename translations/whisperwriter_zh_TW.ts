@@ -3917,6 +3917,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>檢查中… {percent}%</translation>
     </message>
     <message>
+        <source>Connection lost, trying again…</source>
+        <translation>連線中斷，重試中…</translation>
+    </message>
+    <message>
         <source>Check again</source>
         <translation>重新檢查</translation>
     </message>
@@ -4324,6 +4328,13 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The next paste says that what you had copied could not be restored; it is restored all the same.</source>
         <translation>下一次貼上會說無法還原你複製的內容；實際上仍然會還原。</translation>
+    </message>
+</context>
+<context>
+    <name>resumable</name>
+    <message>
+        <source>{name} is already being downloaded</source>
+        <translation>{name} 已經在下載中</translation>
     </message>
 </context>
 <context>

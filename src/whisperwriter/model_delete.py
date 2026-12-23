@@ -19,6 +19,7 @@ import stat
 from whisperwriter import app_paths
 from whisperwriter import ct2_models
 from whisperwriter import models
+from whisperwriter import resumable
 from whisperwriter import simulate
 
 # every file a CT2 model folder of ours holds (ct2_catalogue.json's, and our releases');
@@ -77,8 +78,9 @@ def size_of(paths):
 
 def delete(spec, environ=None):
     """Remove `files_of(spec)` and return the bytes freed. A CT2 folder goes too once it is
-    empty; a file of the user's in it stays, and so does the folder. Stops at the first file
-    that cannot be removed (OSError: on Windows, a file another program holds open)."""
+    empty; a file of the user's in it stays, and so does the folder. What is kept of an
+    interrupted download of the row goes with it (#274). Stops at the first file that cannot be
+    removed (OSError: on Windows, a file another program holds open)."""
     paths = files_of(spec, environ)
     freed = size_of(paths)
     simulate.fire('model-delete')
@@ -90,6 +92,9 @@ def delete(spec, environ=None):
                 os.rmdir(folder)        # only an empty folder
             except OSError:
                 pass
+    else:
+        freed += sum(resumable.discard(os.path.join(folder, name))
+                     for folder in models.model_dirs(environ) for name in models.asset_names(spec))
     print(f'models: deleted {spec.key} ({len(paths)} file(s), {freed} bytes)')
     return freed
 
