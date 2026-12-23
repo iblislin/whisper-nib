@@ -316,6 +316,17 @@ class NoCallWaitsWithoutALimit(Case):
             self.clipboard.put('newer')             # behind the late one
         self.assertEqual(self.windows.text(), 'newer')
 
+    def test_a_restore_given_up_before_the_clipboard_could_be_opened_changes_nothing(self):
+        loan = self.clipboard.lend(NEW)
+        self.windows.opened = MANAGER
+        with mock.patch.object(win_clipboard, 'OPEN_S', LONG_S):
+            with self.assertRaises(Busy):
+                loan.give_back()
+            self.windows.opened = None
+            with mock.patch.object(win_clipboard, 'ANSWER_S', LONG_S):
+                self.clipboard.put('newer')         # behind the late one
+        self.assertNotIn(OLD, self.windows.closed_with)
+
 
 if __name__ == '__main__':
     unittest.main()
