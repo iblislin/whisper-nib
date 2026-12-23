@@ -51,11 +51,11 @@ class TheRegistry(unittest.TestCase):
         for index, step in enumerate(config_upgrade.STEPS, start=1):
             self.assertEqual(step.__name__, f'upgrade_{index}_to_{index + 1}')
 
-    def test_today_five_steps_carry_the_migrations_in_historical_order(self):
+    def test_today_six_steps_carry_the_migrations_in_historical_order(self):
         self.assertEqual([s.__name__ for s in config_upgrade.STEPS],
                          ['upgrade_1_to_2', 'upgrade_2_to_3', 'upgrade_3_to_4', 'upgrade_4_to_5',
-                          'upgrade_5_to_6'])
-        self.assertEqual(config_models.SCHEMA_VERSION, 6)
+                          'upgrade_5_to_6', 'upgrade_6_to_7'])
+        self.assertEqual(config_models.SCHEMA_VERSION, 7)
 
     def test_no_released_step_asks_anything(self):
         for step in config_upgrade.STEPS:
@@ -152,7 +152,7 @@ class TheChain(unittest.TestCase):
     def test_a_version_one_file_runs_every_step_in_order(self):
         config = copy.deepcopy(self.OLD)
         outcome = config_upgrade.upgrade(config)
-        self.assertEqual((outcome.from_version, outcome.to_version), (1, 6))
+        self.assertEqual((outcome.from_version, outcome.to_version), (1, 7))
         self.assertEqual(config, {'misc': {'status_indicator': False},
                                   'model_options': {'whispercpp': {'device': 'gpu'}}})
 
@@ -273,6 +273,34 @@ class TheFiveToSixStep(unittest.TestCase):
         for misc in ({'whisper_stream_preview': True}, {'save_recordings': 3}, {}, None, 'broken'):
             self.assertEqual(self.upgraded({'schema_version': 5, 'misc': misc}), {'misc': misc})
         self.assertEqual(self.upgraded({'schema_version': 5}), {})
+
+
+class TheSixToSevenStep(unittest.TestCase):
+    """#272: the threads are automatic by default, and a stored 4 is dropped once."""
+
+    def upgraded(self, version, whispercpp):
+        config = {'schema_version': version, 'model_options': {'whispercpp': dict(whispercpp)}}
+        config_upgrade.upgrade(config)
+        return config['model_options']['whispercpp']
+
+    def test_a_stored_4_of_an_older_file_goes(self):
+        for version in (1, 6):
+            self.assertEqual(self.upgraded(version, {'threads': 4, 'extra_args': '-nfa'}),
+                             {'extra_args': '-nfa'})
+        self.assertIsNone(config_models.Config().model_options.whispercpp.threads)
+
+    def test_any_other_value_stays(self):
+        for stored in ({'threads': 6}, {'threads': 2}, {'threads': None}, {}):
+            self.assertEqual(self.upgraded(6, stored), stored)
+
+    def test_a_4_in_a_version_seven_file_is_the_users_word(self):
+        self.assertEqual(self.upgraded(7, {'threads': 4}), {'threads': 4})
+
+    def test_a_missing_or_broken_section_is_left_alone(self):
+        for options in ({}, {'whispercpp': None}, {'whispercpp': 'broken'}, None):
+            config = {'schema_version': 6, 'model_options': options}
+            config_upgrade.upgrade(config)
+            self.assertEqual(config, {'model_options': options})
 
 
 class FakeStepsThatAsk(unittest.TestCase):

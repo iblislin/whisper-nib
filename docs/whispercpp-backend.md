@@ -29,10 +29,12 @@ model_options:
     vad_model_path: /home/USER/.local/share/whisper-dictate-ios/models/ggml-silero-v6.2.0.bin
     device: gpu                 # cpu = 傳 -ng，用 CPU（rc.6 前是 use_gpu: true/false，載入時自動轉換）
     flash_attn: auto            # auto | on | off；auto = Intel 顯示晶片關掉，其他照 server 預設（開）。見「Intel 內建顯示晶片」
-    threads: 4
+    threads: null               # 自動（見下）；填數字就用那個數字
     suppress_nst: true          # whisper-cli 的 -sns
     extra_args: null            # 額外的 server 啟動旗標，例如 "-nfa" 或 "-dev 1"
 ```
+
+`threads`（`-t`）留空是自動（`src/whisperwriter/cpu_threads.py`，#272）：取快的實體核心數，最多 8；有快慢兩種核心的處理器再少 2；不少於 4，也不超過本程式可用的處理器數（affinity、cgroup v2 `cpu.max`）。讀不到時是 4。不論 `device` 是什麼都會傳給 server（沒有顯示卡的電腦 `device` 仍是 `gpu`）。填了數字就用那個數字；`extra_args` 裡的 `-t`／`--threads` 在指令列較後面，以它為準。VAD 固定用 4 個執行緒，不受這個設定影響（whisper.cpp v1.9.6）。「診斷」頁寫出目前的數字與來源。
 
 `server_path` 或 `vad_model_path` 指向不存在的檔案、而安裝版附有該檔案時（例如安裝資料夾改過名稱），這次執行改用內附的檔案。只有指向本程式安裝資料夾（`WhisperNib`、`WhisperWriter`、`WhisperWriter zh-TW`、`WhisperWriter-zhTW` 或目前的安裝位置）裡內附檔案的路徑，啟動時才把預設值寫回設定檔一次；網路路徑（UNC）與不存在的磁碟機一律不寫回。存在的路徑不會更動。兩者都沒有時通知一次，「診斷」頁寫出原因，並提供改用內附檔案的按鈕（#252）。
 

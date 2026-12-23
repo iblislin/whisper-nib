@@ -157,8 +157,23 @@ def upgrade_5_to_6(config, ask):
         del misc['whisper_stream_preview']
 
 
+def upgrade_6_to_7(config, ask):
+    """#272: model_options.whispercpp.threads is automatic (empty) by default, and a stored 4, the
+    default until then, is dropped once.
+
+    The program saves every setting, so a stored 4 is almost never a choice; any other number is
+    one and stays. A step and not config_defaults.HISTORICAL_DEFAULTS, which would undo at every
+    start a 4 that the user sets afterwards. A profile overlay that means its 4 says
+    `schema_version: 7`."""
+    options = config.get('model_options')
+    section = options.get('whispercpp') if isinstance(options, dict) else None
+    if isinstance(section, dict) and section.get('threads') == 4:
+        del section['threads']
+
+
 # STEPS[i] takes a file from version i + 1 to i + 2. Append only; never edit a released step.
-STEPS = (upgrade_1_to_2, upgrade_2_to_3, upgrade_3_to_4, upgrade_4_to_5, upgrade_5_to_6)
+STEPS = (upgrade_1_to_2, upgrade_2_to_3, upgrade_3_to_4, upgrade_4_to_5, upgrade_5_to_6,
+         upgrade_6_to_7)
 
 
 # -- running the chain -----------------------------------------------------------------------
