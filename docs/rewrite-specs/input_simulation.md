@@ -385,11 +385,13 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
 - One log line a paste says who read the text and after how many ms, and when the old content went back
   or why not. No text is ever in it.
 - A text of more than 200,000 bytes goes in pieces (INCR); there is no limit to its length.
-- An old content that is plain text goes on to `pyperclip` as soon as it is back: its tool (xclip, xsel)
+- An old content that is plain text goes on to xclip, else xsel, as soon as it is back: the tool
   outlives this program, so a crash costs nothing. The next paste waits until the tool has the clipboard. We
   stay the owner of several types at once, which no tool holds, of a dictation that has to stay, and of a
   text that no tool takes.
-- `cleanup()` hands the text we still hold to `pyperclip`: the old content when the target has read the
+  The tool runs in the foreground, as a process of its own: one that has not taken the clipboard within 2 s,
+  or that somebody else was faster than, is ended. It would take it later, from the next dictation.
+- `cleanup()` hands the text we still hold to such a tool: the old content when the target has read the
   text, else the text. Several types at once end with the program.
 
 ## 6a. The clipboard method in a Wayland session (0.3.4, #49)

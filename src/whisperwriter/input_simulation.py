@@ -547,8 +547,8 @@ class X11Route:
     def leave(self):
         """The program ends, and with it what it holds on the clipboard: a tool that stays gets it."""
         text = _x11_clipboard.text_to_leave()
-        if text is not None:
-            _copy_with_a_tool(text)
+        if text is not None and _start_a_tool(text) is None:
+            ConfigManager.console_print('Clipboard: there is no tool to take it over; it ends with the program.')
 
     def target(self):
         """The window in front, or None when the desktop does not say."""
@@ -636,11 +636,11 @@ class X11Route:
             elif loan.told:
                 report(ClipboardNotKept())
             if back:
-                _x11_clipboard.hand_over(loan, _copy_with_a_tool)
+                _x11_clipboard.hand_over(loan, _start_a_tool)
                 if loan.guard(x11_loan.GUARD_S):
                     ConfigManager.console_print('Clipboard: another program had put the text there again; '
                                                 'the old content is back once more.')
-                    _x11_clipboard.hand_over(loan, _copy_with_a_tool)
+                    _x11_clipboard.hand_over(loan, _start_a_tool)
         except x11_loan.Busy as error:
             ConfigManager.console_print(f'Clipboard: {error}; the pasted text stays there.')
         finally:
@@ -692,12 +692,32 @@ class X11Route:
         return pasted, replaced, note
 
 
-def _copy_with_a_tool(text):
-    """Let xclip or xsel hold `text`; without one it ends with this program."""
-    try:
-        pyperclip.copy(text)
-    except Exception as error:
-        ConfigManager.console_print(f'Clipboard: no tool took it over ({type(error).__name__}).')
+# The tools that hold a clipboard text for us now; kept until they end, when somebody else copies.
+_tools = []
+
+
+def _start_a_tool(text):
+    """Let xclip or xsel hold `text`, also when this program has ended; its process, or None when there is
+    neither. Not pyperclip: it comes back before the tool has the clipboard (xclip in 134 of 200 runs), and
+    nobody could end one that is late (x11_loan.Clipboard.hand_over)."""
+    _tools[:] = [tool for tool in _tools if tool.poll() is None]
+    for command in (['xclip', '-selection', 'clipboard', '-i', '-quiet'],
+                    ['xsel', '--clipboard', '--input', '--nodetach']):
+        if not shutil.which(command[0]):
+            continue
+        try:
+            # in memory, not on a disk; and nobody waits for a tool that does not read
+            with open(os.memfd_create('clipboard'), 'w+b') as file:
+                file.write(text.encode('utf-8', 'surrogatepass'))
+                file.seek(0)
+                tool = subprocess.Popen(command, stdin=file, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as error:
+            ConfigManager.console_print(f'Clipboard: {command[0]} did not start ({type(error).__name__}).')
+            continue
+        _tools.append(tool)
+        return tool
+    return None
 
 
 def _what_became_of(loan, verdict, back, ours):
