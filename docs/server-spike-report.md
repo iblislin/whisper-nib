@@ -2,7 +2,8 @@
 
 Do the candidate upstream servers keep `docs/api/openapi.yaml`, and what must the 0.3.0 gateway
 map for each? The CPU arm (server plan Task 7) answers the contract question with tiny models on
-CPU; the GPU arm and the backend decision (Task 9) follow in their own sections.
+CPU. The CUDA half of the GPU arm (Task 9, #41) follows with a recommendation; the decision and the
+Vulkan half are open.
 
 ## CPU arm
 
@@ -170,3 +171,184 @@ Categories: **honoured per request** / **accepted but ignored** (200, no effect)
 So neither upstream can be put in front of the app as-is; with the gateway mapping above,
 speaches covers `hotwords` and `vad_filter`, and LocalAI covers none of the four extension
 fields. Whether that is acceptable is the Task 9 decision (S1).
+
+## GPU arm, the CUDA half (#41)
+
+Run on 2026-12-23 on one Tesla V100 (16 GB, driver 580.105.08), one job at a time on an otherwise
+empty card; the host's CPUs were shared with other work. Tools and how to repeat it:
+[`tools/server-spike/gpu/`](../tools/server-spike/gpu/README.md).
+
+| Arm | What | Model file (round r7.1) |
+|---|---|---|
+| baseline | the 0.2.x snapshot `server/server.py`, faster-whisper 1.0.2, CTranslate2 4.2.1; no gateway | CTranslate2 float16 |
+| (a) shipped | `whisper-server:0.3.6-cuda` (speaches 0.8.3, faster-whisper 1.1.1, CTranslate2 4.5.0) behind `whisper-server-gateway:0.3.6` | the same file |
+| (b) whisper.cpp | our patched v1.9.6 (`packaging/whisper.cpp`), its `whisper-server` behind the same gateway image with a prototype backend | ggml q8_0, and f16 |
+
+(c), a faster-whisper backend of our own behind the gateway, was not built: the baseline has the same
+decoder and honours every field, so it stands for (c) here, without the gateway's share.
+
+**Audio: only Common Voice zh-TW (CC0).** `cv300`: 300 test clips, all under 8 s. `mid`: 200 clips of
+5 to 15 s from the test split. `joined`: 80 recordings of 16 to 28 s, and `long`: 29 of 40 to 70 s, each
+joined from clips of one speaker. Clips and sentences in the training lists are left out of the last
+three. This is read speech, not dictation, and the joined sets have cuts that real speech has not.
+
+### Result
+
+| Criterion | (a) shipped | (b) whisper.cpp q8_0 |
+|---|---|---|
+| S1 contract | PASS: 11 passed, 0 failed, 1 skipped; two extension fields not honoured (not listed, so not claimed) | PASS: 11 passed, 0 failed, 1 skipped, with the prototype; see "What (b) lacks" |
+| S2 latency, p95 of 5-15 s clips at 1 client, limit 1.2 times the baseline | PASS: 0.74 to 0.84 times in three runs by turns; one earlier run was 1.27 times, see "Latency" | PASS: 0.56 to 0.65 times |
+| S3 text error, limit +0.5 points | PASS | PASS; the interval of `joined` reaches +0.66 |
+| S4 4 clients, and overflow | PASS: 400 of 400; with 16 clients 503 for 71 of 80, no other error | PASS: the same |
+| S5 no text in the logs | PASS: 0 Chinese characters in 12,145 lines | PASS: 0 in 35,388 lines |
+
+The contract suite ran on the CPU (it does not depend on the device), with `--max-upload-bytes`.
+
+### Text error
+
+CER in percent, and the difference from the baseline in points with a 95 % interval (paired bootstrap
+over the clips). Two runs of the baseline on `mid` gave the same error counts.
+
+| Set | baseline | (a) | (b) q8_0 | (b) f16 |
+|---|---|---|---|---|
+| cv300 | 5.08 | +0.00 [+0.00, +0.00] | +0.08 [−0.38, +0.55] | +0.12 [−0.34, +0.61] |
+| mid | 6.72 | +0.09 [+0.00, +0.29] | −0.05 [−0.37, +0.23] | −0.09 [−0.38, +0.18] |
+| joined | 4.81 | +0.03 [+0.00, +0.10] | +0.30 [−0.03, +0.66] | +0.30 [−0.07, +0.68] |
+| long | 5.52 | +0.00 [+0.00, +0.00] | +0.13 [−0.12, +0.42] | −0.04 [−0.18, +0.09] |
+
+The same with the fields the app sends (`vad_filter=true`, `condition_on_previous_text=false`, the
+temperature ladder). (a) drops the last two:
+
+| Set | baseline, stands for (c) | (a) | (b) q8_0 | (b) q8_0 against (a) |
+|---|---|---|---|---|
+| cv300 | 5.79 | −0.21 [−0.78, +0.41] | −0.25 [−0.74, +0.21] | −0.04 [−0.47, +0.38] |
+| mid | 6.72 | −0.14 [−0.68, +0.37] | −0.09 [−0.64, +0.41] | +0.05 [−0.60, +0.69] |
+| joined | 4.57 | +0.27 [−0.07, +0.61] | +0.17 [−0.32, +0.63] | −0.10 [−0.63, +0.38] |
+| long | 5.26 | **+0.67 [+0.13, +1.25]** | −0.17 [−0.71, +0.34] | **−0.84 [−1.43, −0.30]** |
+
+Recordings longer than one 30 s window are the one place where (a) loses text quality. The likely reason
+is the two fields: it cannot turn off the text of the window before, and never retries a bad window. The
+set is small (29 recordings). (b)'s first run of this table used whisper.cpp's own VAD values and was
+worse (cv300 6.79); the numbers above are with the app's values, which a real backend must send too.
+
+### Latency and throughput
+
+`mid`, seconds, p50 / p95; every request is a new connection. One decode at a time, as shipped.
+
+| Clients | baseline | (a) | (b) q8_0 | (b) f16 |
+|---|---|---|---|---|
+| 1 | 0.40 / 0.46 | 0.47 / 0.58 | 0.21 / 0.27 | 0.23 / 0.28 |
+| 1, second run | 0.43 / 0.48 | 0.39 / 0.46 | | |
+| 1, by turns, first | 0.31 / 0.39 | 0.31 / 0.33 | 0.20 / 0.25 | |
+| 1, by turns, second | 0.39 / 0.45 | 0.32 / 0.37 | 0.22 / 0.27 | |
+| 1, by turns, third | 0.42 / 0.50 | 0.32 / 0.37 | 0.23 / 0.28 | |
+| 4 | 1.65 / 1.76 | 1.57 / 1.69 | 0.84 / 1.02 | 0.88 / 1.02 |
+| 8 | 3.27 / 3.43 | 3.03 / 3.19 | 1.67 / 1.91 | 1.77 / 2.02 |
+| audio seconds per second, 8 clients | 14.5 | 15.6 | 28.1 | 26.8 |
+
+The two faster-whisper servers differ by up to a third between runs of the same clips; other work on the
+host's CPUs changed during the day, and that is the likely reason. So compare within the rows by turns, where
+the three ran directly after each other: there (b) needs 0.66 to 0.71 of (a)'s median time. In the long runs
+of the first rows it was 0.45. **"1.5 to 2 times as fast" is what these numbers support.** (a)'s first run
+missed S2 (p95 0.58 s, 1.27 times); the four later comparisons did not.
+
+Longer recordings at 1 client, p50 of the baseline, (a) and (b) q8_0: `joined` 0.66, 0.75 and 0.46 s; `long`
+1.26, 1.32 and 0.98 s. **With the app's fields (b)'s lead shrinks with the length and is gone at 40 s**:
+`cv300` 0.44, 0.41 and 0.26 s; `mid` 0.46, 0.43 and 0.30 s; `joined` 0.83, 0.76 and 0.74 s; `long` 1.69, 1.46 and
+1.85 s. Its voice detection and, on `long`, the retries of bad windows, which (a) never does, take time.
+
+### GPU memory, start, size
+
+| | baseline | (a) | (b) q8_0 | (b) f16 |
+|---|---|---|---|---|
+| GPU memory after the first request / peak, MiB | 2,448 / 2,738 | 2,440 / 2,728 | 1,522 / 1,634 | 2,226 / 2,238 |
+| Container start to the first text, s | 4 to 6 | 5 to 10 | 132 to 140; 3 to 5 with a remedy, below | 71 to 116 |
+| Image, unpacked / to download | 3.39 GB / not measured | 6.93 GB / 4.01 GB | 1.49 GB / 0.80 GB | the same |
+| Model file | 1.62 GB | 1.62 GB | 0.87 GB | 1.62 GB |
+
+- **(b)'s first start compiles the GPU kernels.** ggml's list for a distributed build has machine code
+  for two GPU generations only (8.6 and 8.9); for every other card the driver compiles the kernels, 69
+  to 137 s here, in every new container. Two remedies, both measured: a kept folder for the compiled
+  kernels (`CUDA_CACHE_PATH` on a volume, 43 MB) makes every start after the first one take 4.8 s; machine
+  code for Pascal to Hopper in the image makes the first one take 4.4 s, for 1.83 GB instead of 1.49 GB on
+  the disk and the same 0.80 GB to download. The second is the better one: nothing to configure. The runs
+  by turns used that image.
+- **(a) unloads the model after 300 s without a request** (speaches' `WHISPER__TTL`; our Compose project
+  does not set it), and `/health` says `ready` before a model is loaded. On the CPU a request after 320 s
+  of silence took 10.2 s instead of 6.5 s; on the GPU the first request took 2.9 to 3.3 s instead of
+  0.4 s. In dictation, with pauses of minutes, a person feels that. `WHISPER__TTL=-1` keeps the model
+  loaded, and its 2.4 GB of GPU memory with it.
+
+**For an operator**, (b) against (a): at 100 Mbit/s the image downloads in about 1 minute instead of more
+than 5 (calculated). An upgrade keeps two versions on the disk for a while: 3 to 4 GB instead of 14 GB. The
+size does not change the start of an image that is already there; it matters where machines pull often
+(Kubernetes, a new node), and for the amount of third-party software to watch: (a) carries 335 packages
+with a Debian copyright file and 121 Python packages, (b) 130 Debian packages and no Python.
+
+### Licences
+
+| | (a) | (b) |
+|---|---|---|
+| Server and decoder | MIT (speaches, faster-whisper, CTranslate2) | MIT (whisper.cpp, ggml), our patches included |
+| NVIDIA | CUDA runtime, cuBLAS, cuDNN, NCCL, NPP: CUDA EULA | cudart, cuBLAS: CUDA EULA |
+| FFmpeg | Ubuntu's build, with x264 and x265: GPL-2+ | none |
+
+### What (b) lacks
+
+1. **Upload formats.** Tried with one recording in seven files: whisper.cpp's server reads WAV, MP3 and
+   FLAC, and refuses M4A, WebM/Opus and Ogg/Opus (422); (a) reads all of them. Our app is not affected: it
+   sends WAV. Affected are other clients of the OpenAI API: a web page's `MediaRecorder` gives WebM or Ogg
+   with Opus in Chrome and Firefox and [MP4 with AAC](https://webkit.org/blog/11353/mediarecorder-api/) in
+   Safari, phone recorders usually give M4A, and OpenAI
+   [lists](https://developers.openai.com/api/docs/guides/speech-to-text) all of these as input (read
+   2026-12-23). `openapi.yaml` names only what the app sends, but a 0.3.x server takes the others, so
+   losing them breaks users.
+
+   Decoding them in the gateway:
+
+   | | Added to the gateway image (194 MB) | Licence |
+   |---|---|---|
+   | PyAV 19.1.0 from PyPI | 30 MB to download, 107 MB unpacked | PyAV is BSD-3-Clause and its FFmpeg reports LGPL-3+, but its libavcodec links the x264 and x265 (GPL-2+) that the wheel carries: treat it as GPL when distributing |
+   | Debian's `ffmpeg` package | 133 MB / 467 MB, 205 packages | GPL-2+ |
+   | an FFmpeg of our own with the audio decoders only | not built; a guess is a few MB | LGPL-2.1+ |
+
+   The work itself is small: PyAV decoded and resampled 11 s of M4A in 11 ms and of WebM/Opus in 14 ms on a
+   workstation's CPU. The real cost is the licence question, and that the gateway, which holds the keys
+   and faces the network, would parse untrusted media. That happens in the backend today, a container on an
+   internal network. A small decoder belongs there, in (b)'s image, and the gateway stays as it is.
+2. **No API key of its own, and `Access-Control-Allow-Origin: *` on every answer.** It must stay on the
+   internal network, as the backend of the Compose project is.
+3. **It prints the name of every uploaded file.** The prototype sends a fixed name.
+4. **One model per process**, loaded at start. (a) loads any model of its cache on request.
+5. **`hotwords`** goes into the prompt, as in the app's own whisper.cpp engine. With a prompt, an exact
+   `condition_on_previous_text=false` needs the prompt's token count, for which the server has no route.
+6. **An image of our own to build and keep**: a CUDA compile of about 25 minutes with 24 jobs, and tests on
+   more than one GPU generation. Everything here was measured on a V100 only.
+
+### (b) and the live preview (#181)
+
+The preview needs the block-causal encoder, which CTranslate2 cannot run. With (a), a server with a
+preview runs two engines and holds two models. With (b) it is one engine and one copy of the weights: the
+same process serves `/inference` and `/stream/*`. With the r7.1 adapter loaded and its one stream allocated, but idle, the card held 2,042 MiB
+instead of 1,522, and transcriptions were not slower (p50 0.20 s, `mid`, the same text error). A stream in
+use beside transcriptions was not measured here. Not there yet: the server has ONE stream and
+answers it on loopback only; several speakers need a new patch in any case.
+
+### Recommendation (the decision is the maintainer's)
+
+- **0.4.0: keep (a)**, and set `WHISPER__TTL=-1` in the Compose project and the Helm chart, or document it.
+  It meets the contract and the text criterion.
+- **After that, move the CUDA image to (b).** It is 1.5 to 2 times as fast on short recordings, takes 40 % less
+  GPU memory and about a quarter of the disk, honours all four extension fields, does better than (a) on recordings
+  over 30 s, and is the engine #181 needs. Conditions before a release: a decoder for M4A, WebM and Ogg;
+  machine code for the common cards in the image; a real backend class in the
+  gateway instead of the prototype; a run on a second, newer GPU.
+- **Do not build (c).** It would repair only (a)'s two missing fields, which (b) has. If (b) is rejected,
+  the smaller step is a patch to speaches for those two fields.
+
+### Not measured
+
+- **The Vulkan half of #41** needs an AMD or Intel GPU, and we have none. NVIDIA through Vulkan would
+  not answer the question. The Vulkan image stays unreleased.
+- Another NVIDIA generation, several decodes at once on one card (`MAX_CONCURRENT` above 1), spontaneous
+  speech, `hotwords`, English and mixed speech, noise.

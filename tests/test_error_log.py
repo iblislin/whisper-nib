@@ -348,7 +348,7 @@ class Simulate(unittest.TestCase):
         self.assertEqual(simulate.KINDS,
                          ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network',
                           'dead-mic', 'target-gone', 'font', 'export', 'skill', 'skill-remove',
-                          'screen-locked', 'own-window', 'model-delete'))
+                          'screen-locked', 'own-window', 'model-delete', 'clipboard-not-kept'))
 
     def test_dev_mode_is_off_unless_asked_for(self):
         self.assertFalse(simulate.dev_mode([], {}))

@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 11 | 36 | 7 | 54 |
-| after rc.5 | 11 | 39 | 4 | 54 |
+| start of rc.5 | 11 | 35 | 7 | 53 |
+| after rc.5 | 11 | 38 | 4 | 53 |
 
 Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by an app-owned widget) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
@@ -78,7 +78,6 @@ States still **missing** where Fomantic defines them and the application can rea
 | Token rate chart | none (Fomantic has no chart) | styled |  | yes | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Tray menu | modules/dropdown: ui dropdown .menu | styled |  | yes | n/a | n/a | yes | n/a | seen in 3 scenes |  |
 | Shortcut key table | collections/table: ui table | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
-| Popup title strip | elements/header: ui top attached primary header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 
 Notes per element:
 
@@ -155,7 +154,7 @@ Each window, page, modal and popup is built offscreen at its minimum size in zh-
 - **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), History list, Keycap, Labeled button group (choose a state), Message, Number input, Plain line edit (list and chip editors), Plain text, Plain text box, Ratio bar (two segments), Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
 - **main window / 更新**: Button (grey, primary, basic, red), Button group (choose a state), Download row, Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Message, Plain text, Scroll bar, Table, Toggle
 - **main window / frame**: Button (grey, primary, basic, red), Button group (actions), Dividing header, Message, Plain text, Scroll bar, Tray menu, Vertical tab item, Vertical tabs pane
-- **correction popup**: Button (grey, primary, basic, red), History list, Keycap, Plain text, Plain text box, Popup title strip, Scroll bar, Shortcut key table, Tray menu, Waveform seek bar
+- **correction popup**: Button (grey, primary, basic, red), History list, Keycap, Plain text, Plain text box, Scroll bar, Shortcut key table, Tray menu, Waveform seek bar
 - **modal / confirm**: Button (grey, primary, basic, red), Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
 - **modal / unapplied changes**: Button (grey, primary, basic, red), Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
 - **modal / message**: Button (grey, primary, basic, red), Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
@@ -184,7 +183,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | `QMenu` | 3 | Tray menu | tray.py Tray.__init__, ui/correction_panel.py CorrectionPanel._build_record_menu, ui/recent_errors.py RecentErrorsBlock._make_trigger |
 | `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py _EvalWindow._build_done_list, ui/app_window.py _scrolling, ui/settings_window.py new_page |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py Window._add_close_button |
-| `QWidget` | 26 | (a layout widget, no look of its own) | ui/api_account.py ApiAccountPanel.__init__, ui/app_window.py DiagnosticsPage.__init__, ui/app_window.py DiagnosticsPage._rebuild, ui/correction_panel.py _ShortcutTable.__init__ and 17 more |
+| `QWidget` | 25 | (a layout widget, no look of its own) | ui/api_account.py ApiAccountPanel.__init__, ui/app_window.py DiagnosticsPage.__init__, ui/app_window.py DiagnosticsPage._rebuild, ui/correction_panel.py _ShortcutTable.__init__ and 16 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
@@ -196,5 +195,4 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Modal adapter (window and plumbing) | fomantic-qt has no mode for a modal in a window of its own, so the host is the program's |
 | Plain text | ui/correction_panel.py and evalset/ui.py give their labels and text boxes local stylesheets with their own `color` rules (theme tokens, but set per window instead of coming from the application sheet) |
 | Shortcut key table | ui/correction_panel.py builds this table by hand; the app table (ui/widgets/table.py) would give it the header, stripes and hover |
-| Popup title strip | ui/correction_popup.py styles it with its own stylesheet |
 
