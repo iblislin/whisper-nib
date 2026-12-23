@@ -34,8 +34,9 @@ and the width morph runs to that phrase's width; the text and icon switch at onc
 recomputed from the blended background on every frame), and the window mask (without a compositor) is re-cut on every frame because every frame is a resize. The
 label has no border (a solid Fomantic label draws none), so there is no border colour to fade.
 
-A round label (#255) shows the progress as a ring around its logo, which is engraved while
-transcribing (icons.round_engraved_logo_pixmap). With no progress value while
+A round label (#255) shows the progress as a ring around its logo, which stands out of the disc
+while recording and is engraved while transcribing (icons.round_raised_logo_pixmaps,
+icons.round_engraved_logo_pixmap). With no progress value while
 transcribing it shows a turning arc (one turn in LOGO_SPIN_MS, repainted from the repaint timer,
 only the ring's band); a take that has shown a value and ends successfully fills the ring to 100 %
 (PROGRESS_FILL_MS) and keeps the full ring for CLOSE_DWELL_MS (the transcript box's dwell) before

@@ -83,6 +83,7 @@ class RoundFace:
         self._loudest = 0.0                 # ... and what it will show at the next step
         self._stepped_at = None
         self._disc = None                   # (key, pixmap) of the disc and its logo
+        self._raised = None                 # (key, pixmaps) of the raised logo: kept from take to take
         self._turn = {}                     # bars -> their directions
 
     def configure(self, style, still, compositor):
@@ -191,7 +192,8 @@ class RoundFace:
         spectrum, low sounds first, which a style with a spectrum shows instead. Otherwise `ring` is the colour of
         the ring around the logo, or None for the track of the progress, with `progress` 0..1 of
         it filled. `turn` (0..1, how far round) draws the turning arc instead of the progress.
-        `engraved` (transcribing): the logo is carved into the disc instead of drawn in `mark`."""
+        The logo stands out of the disc while recording, is carved into it with `engraved`
+        (transcribing), and is flat in `mark` otherwise (an error, a notice)."""
         dpr = painter.device().devicePixelRatioF()
         painter.setRenderHint(QPainter.Antialiasing)
         recording = bool(shown)
@@ -199,7 +201,7 @@ class RoundFace:
             self._paint_ripples(painter, centre, radius)
         alone = recording and not self.shows_wave() and not self.shows_level_ring()
         disc = self._disc_pixmap(radius, dpr, fill, mark, LOGO_HEIGHT if alone else LOGO_HEIGHT_IN_RING,
-                                 engraved)
+                                 'engraved' if engraved else 'raised' if recording else 'flat')
         half = disc.width() / dpr / 2
         painter.drawPixmap(QPointF(centre.x() - half, centre.y() - half), disc)
         if recording and self.shows_wave() and self.style.spectrum:
@@ -304,9 +306,9 @@ class RoundFace:
         painter.setPen(QPen(colour, width))
         painter.drawEllipse(centre, radius, radius)
 
-    def _disc_pixmap(self, radius, dpr, fill, mark, logo, engraved):
+    def _disc_pixmap(self, radius, dpr, fill, mark, logo, carving):
         """The disc with the logo in it: the same picture in nearly every frame, so it is kept."""
-        key = (radius, dpr, fill.rgba(), mark.rgba(), logo, engraved)
+        key = (radius, dpr, fill.rgba(), mark.rgba(), logo, carving)
         if self._disc is None or self._disc[0] != key:
             half = math.ceil(radius) + 1
             pixmap = QPixmap(round(2 * half * dpr), round(2 * half * dpr))
@@ -318,17 +320,32 @@ class RoundFace:
             painter.setBrush(fill)
             middle = pixmap.width() / dpr / 2
             painter.drawEllipse(QPointF(middle, middle), radius, radius)
-            if engraved:        # the tones come from the disc's own, opaque colour
-                glyph = icons.round_engraved_logo_pixmap(
-                    logo * 2 * radius, dpr, fill.rgb(), icons.ROUND_ENGRAVED_RIM * 2 * radius)
+            if carving == 'engraved':       # the tones come from the disc's own, opaque colour
+                pictures = [icons.round_engraved_logo_pixmap(
+                    logo * 2 * radius, dpr, fill.rgb(), icons.ROUND_ENGRAVED_RIM * 2 * radius)]
+            elif carving == 'raised':
+                pictures = self._raised_logo(radius, dpr, logo)
             else:
-                glyph = icons.flat_logo_pixmap(logo * 2 * radius, dpr, mark)
-            left = round((middle - glyph.width() / dpr / 2) * dpr) / dpr
-            top = round((middle - glyph.height() / dpr / 2) * dpr) / dpr
-            painter.drawPixmap(QPointF(left, top), glyph)
+                pictures = [icons.flat_logo_pixmap(logo * 2 * radius, dpr, mark)]
+            for glyph in pictures:
+                left = round((middle - glyph.width() / dpr / 2) * dpr) / dpr
+                top = round((middle - glyph.height() / dpr / 2) * dpr) / dpr
+                # the raised logo's shadow lies on the disc only and leaves its opacity alone
+                painter.setCompositionMode(QPainter.CompositionMode_SourceAtop
+                                           if carving == 'raised' and glyph is pictures[0]
+                                           else QPainter.CompositionMode_SourceOver)
+                painter.drawPixmap(QPointF(left, top), glyph)
             painter.end()
             self._disc = (key, pixmap)
         return self._disc[1]
+
+    def _raised_logo(self, radius, dpr, logo):
+        """The raised logo's pictures. They take some ms to build and do not depend on the disc's
+        colour, so they outlive the disc's picture: one build for all the takes on a screen."""
+        key = (radius, dpr, logo)
+        if self._raised is None or self._raised[0] != key:
+            self._raised = (key, icons.round_raised_logo_pixmaps(logo * 2 * radius, dpr, 2 * radius))
+        return self._raised[1]
 
 
 Layout = namedtuple('Layout', 'window centre canvas text')
