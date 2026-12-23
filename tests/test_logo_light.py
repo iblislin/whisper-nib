@@ -746,9 +746,11 @@ class DrawingAhead(WindowCase):
 
     def test_a_window_destroyed_before_the_next_tick(self):
         errors = TearingDown.errors(self)
+        self.ahead.stop = lambda: None      # the events of the destruction would stop it before its end
         self.ahead.start(1)
         kept = len(icons._logo_images)
         shiboken6.delete(self.window)
+        self.assertFalse(shiboken6.isValid(self.ahead), 'the timer goes with the window')
         wait_out_timers(self, 50)
         self.assertEqual((errors, len(icons._logo_images)), ([], kept))
 
