@@ -18,6 +18,7 @@ import sandboxed  # noqa: E402,F401
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import warnings
@@ -2423,8 +2424,40 @@ class Source(Case):
         job.run()
         self.assertEqual(calls, [])
 
+    def test_two_clips_at_once_and_the_older_answers_last(self):
+        """The pool decodes two at a time, so the clip of the line before can come after the one of the
+        line shown: the panel keeps the newer (its request number, `CorrectionPanel._audio_token`)."""
+        calls = []      # (begun, gate) of each decode, in the order they were asked for
+        begun, gates = [threading.Event(), threading.Event()], [threading.Event(), threading.Event()]
+
+        def loader(*_clip):
+            number = len(calls)
+            calls.append(number)
+            begun[number].set()
+            gates[number].wait(20)
+            return bytes([number + 1, 0]) * 160 * (number + 1)      # 10 ms of 1, 20 ms of 2
+
+        source = self.source(self.transcript(), clip_loader=loader)
+        for gate in gates:
+            self.addCleanup(gate.set)
+        panel = cpn.CorrectionPanel(state=source, pastes=False, shortcuts=False, candidates=False,
+                                    player=AudioPlayer(stream_factory=FakeStream))
+        self.addCleanup(panel.close)
+        panel.show()
+        source.reload()
+        self.assertTrue(begun[0].wait(20), 'the first line is being decoded')
+        panel.list.setCurrentRow(1)
+        self.assertTrue(begun[1].wait(20), 'and the second one at the same time')
+        gates[1].set()
+        wait_until(lambda: panel.player.source() == '1', what='the clip of the line shown')
+        gates[0].set()
+        self.assertTrue(source.wait_for_clips())
+        wait_until(lambda: not source._answers, what='the older answer has been delivered')
+        self.assertEqual((panel.player.source(), panel.player.duration()), ('1', 20))
+        self.assertEqual(set(panel.player.samples()), {2})
+
     def test_a_closed_source_answers_nothing(self):
-        source = self.source(self.transcript(), clip_loader=lambda *a: b'\0\0' * 10)
+        source =self.source(self.transcript(), clip_loader=lambda *a: b'\0\0' * 10)
         answers = []
         source.load_audio('0', lambda *args: answers.append(args))
         source.close()
