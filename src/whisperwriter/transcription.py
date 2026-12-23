@@ -326,7 +326,8 @@ def whispercpp_options(model_options=None, running_path=None, running=None):
         raise models.NoModel(models.no_model_notice())
     section['model_path'] = path
     opts = whispercpp_backend.parse_options(dict(model_options, whispercpp=section))
-    if running and running.get('configured_files') == opts['configured_files']:
+    configured = opts.get('configured_files')
+    if running and configured and running.get('configured_files') == configured:
         # #252: a path on a sleeping disk is answered late, and the engine that started with the
         # shipped file meanwhile is not started again for it while the settings say the same
         opts.update({key: running[key] for key in shipped_files.SHIPPED if running.get(key)})
