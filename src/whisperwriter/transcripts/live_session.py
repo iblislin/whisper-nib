@@ -40,9 +40,9 @@ from whisperwriter.transcripts import live_job, priority, segmenter, session_aud
 from whisperwriter.transcripts.context_window import ContextWindowError
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
+MAX_SESSION_S = 4 * 3600.0      # the longest recording, when the settings say nothing; None: no limit
+
 # provisional, all of these: maintainer's choice
-MAX_SESSION_S = 4 * 3600.0      # the longest recording, when the settings say nothing
-LONGEST_SESSION_S = 6 * 3600.0  # ... and the most that they can ask for
 GAP_S = 0.5                     # a source that sent nothing for this long is paused, not late
 MAX_BEHIND_S = 1.0              # the file is never further behind the clock than this
 SLEEP_S = 30.0                  # no thread ran for this long: the computer slept, write no silence
@@ -354,7 +354,7 @@ class LiveSession(QObject):
         context_window: returns the window of the model in seconds or raises ContextWindowError;
             then, or without it, there is no second pass and no catching up in whole windows.
         busy: the indexes of the lines that the user is editing: the second pass leaves them.
-        max_s: the longest recording, never more than LONGEST_SESSION_S.
+        max_s: the longest recording in seconds; None: until something else ends it.
         engine_info: the (model, backend) labels of the transcript.
         low_priority: whether the text thread runs at low CPU priority.
         open_writer: makes the sound file, as session_audio.SessionWriter.
@@ -375,7 +375,7 @@ class LiveSession(QObject):
         self._store, self._capture, self._source = transcript_store, capture, source
         self._name, self._queue, self._keeper = name, queue, keeper
         self._live_text, self._wants_second_pass = live_text, second_pass
-        self._max_s = min(max_s, LONGEST_SESSION_S)
+        self._max_s = max_s
         self._engine, self._unavailable = engine, unavailable
         self._engine_info = engine_info or (lambda: ('', 'whisper.cpp'))
         self._context_window = context_window
