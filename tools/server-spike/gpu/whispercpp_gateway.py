@@ -57,7 +57,10 @@ class WhisperCppBackend(backends._HttpBackend):
                 'temperature_inc': '%.2f' % step, 'beam_size': '5', 'best_of': '5',
                 'no_timestamps': 'false', 'suppress_nst': 'true',
                 'max_context': '0' if previous is False and not prompt else '224',
-                'vad': 'true' if fields.get('vad_filter') else 'false'}
+                'vad': 'true' if fields.get('vad_filter') else 'false',
+                # the app's values (faster-whisper's); the server's own cut the edges of speech
+                'vad_threshold': '0.5', 'vad_min_speech_duration_ms': '0',
+                'vad_min_silence_duration_ms': '2000', 'vad_speech_pad_ms': '400'}
         if prompt:
             form['prompt'] = prompt
             form['carry_initial_prompt'] = 'true' if fields.get('hotwords') else 'false'

@@ -5,14 +5,15 @@
 # One arm of the CUDA comparison (#41) on a GPU host with Docker. README.md in this folder says how
 # to fill the work folder.
 #
-#   SPIKE_DIR=<work folder> SPIKE_GPU=1 run.sh ARM [bench|short|up]
+#   SPIKE_DIR=<work folder> SPIKE_GPU=1 run.sh ARM [bench|short|app|start|up]
 #
 #   ARM    base      the 0.2.x snapshot server (faster-whisper), no gateway: the baseline
 #          speaches  the released CUDA image behind the released gateway
 #          wcpp-q8 / wcpp-f16   our whisper.cpp server behind the released gateway
 #          wcpp-preview         wcpp-q8 with the adapter of the live preview loaded (#181)
-#   bench  every measurement; short: the 5-15 s clips at concurrency 1 only; up: start the arm and
-#          wait for Enter (contract check by hand)
+#   bench  every measurement; short: the 5-15 s clips at concurrency 1 only; app: only the runs with
+#          the app's fields; start: only the start time (SPIKE_KERNEL_CACHE=1 keeps the kernels that
+#          the driver compiled, in run/kernels); up: start the arm and wait for Enter (contract check by hand)
 #
 # SPIKE_GPU=cpu is the dry run. With a GPU it takes $SPIKE_LOCK (flock) and stops when the card is
 # not empty. Every container is removed at the end; ports are on loopback only.
@@ -74,6 +75,10 @@ wcpp-*)
     [ "$GPU" != cpu ] || DEVICE+=(-v "$(ldconfig -p | awk '/libcuda.so.1 .*x86-64/{print $NF; exit}'):/opt/whisper/lib/libcuda.so.1:ro")
     [ "$ARM" != wcpp-f16 ] || file=f16
     [ "$ARM" != wcpp-preview ] || extra=(--stream-adapter /m/adapter.gguf --stream-language zh)
+    # the driver compiles the kernels for a card without machine code of its own in the image and keeps
+    # them here; without a kept folder every start does it again
+    [ -z "${SPIKE_KERNEL_CACHE:-}" ] || { mkdir -p "$D/run/kernels"; DEVICE+=(-e CUDA_CACHE_PATH=/kernels
+        -e CUDA_CACHE_MAXSIZE=4294967296 -v "$D/run/kernels:/kernels"); }
     docker network create --internal "$NET" >/dev/null
     backend --network "$NET" --network-alias backend -v "$D/models/ggml:/m:ro" "$WCPP_IMAGE" \
         -m "/m/r7.1-$file.bin" -vm /m/vad.bin "${WCPP_FLAGS[@]}" "${extra[@]}"
@@ -83,10 +88,11 @@ wcpp-*)
 esac
 
 # Start time: until the first transcription succeeds. The key goes through a curl config file.
-clip="$(ls "$D"/clips/mid/*.wav | head -1)" code=000 tries=0 health=
+clips=("$D"/clips/mid/*.wav)
+clip="${clips[0]}" code=000 tries=0 health=
 while [ "$code" != 200 ]; do
     tries=$((tries + 1))
-    [ "$tries" -lt 600 ] || { docker logs wn41-backend 2>&1 | tail -20; echo "never ready"; exit 5; }
+    [ "$tries" -lt 3000 ] || { docker logs wn41-backend 2>&1 | tail -20; echo "never ready"; exit 5; }
     [ -n "$health" ] || ! curl -sf -m 5 "http://127.0.0.1:$PORT/health" >/dev/null || health="$(since "$started")"
     request="$(now)"
     code="$(curl -s -m 300 -o /dev/null -w '%{http_code}' -K "$D/run/curl.conf" -F "file=@$clip" \
@@ -116,15 +122,18 @@ else
     }
     if [ "$MODE" = short ]; then
         bench mid mid --concurrency 1 --repeat "${REPEAT:-2}"
-    else
+    fi
+    if [ "$MODE" = bench ]; then
         bench mid mid --concurrency 1,4,8 --repeat "${REPEAT:-2}"
         for set in cv300 joined long; do bench "$set" "$set" --repeat 1; done
+        bench overflow joined --concurrency 16 --repeat 1 --warmup 0
+    fi
+    if [ "$MODE" = bench ] || [ "$MODE" = app ]; then
         # the same with the fields the app sends; a server without a field drops it
         for set in cv300 mid joined long; do
             bench "$set-app" "$set" --repeat 1 --field vad_filter=true \
                 --field condition_on_previous_text=false --field temperature_fallback=0.0,0.2,0.4,0.6,0.8,1.0
         done
-        bench overflow joined --concurrency 16 --repeat 1 --warmup 0
     fi
 fi
 
