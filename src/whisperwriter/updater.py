@@ -1270,8 +1270,8 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
 
     Raises UpdateError, with nothing released, when msiexec.exe is missing, when a policy forbids
     the installation (check_installer_allowed, #164) or the pending file or the log cannot be
-    written: the program keeps running. When starting msiexec fails AFTER the
-    release, whatever was raised, the pending file is removed and `on_launch_failed(error)` decides (the program is
+    written: the program keeps running. When starting msiexec fails AFTER the release, whatever was
+    raised, the pending file is removed and `on_launch_failed(error)` decides (the program is
     already half shut down; the tray quits normally). Never returns otherwise.
 
     With `install_dir`, msiexec is not started while another program, or a child of this one that

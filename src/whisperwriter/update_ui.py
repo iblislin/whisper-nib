@@ -936,7 +936,7 @@ class UpdateController(QObject):
         handover, self._handover = self._handover, None
         self._no_input.end()
         if isinstance(error, updater.Cancelled):
-            updater.say('updater: the installation waits after all')
+            print('updater: the installation waits after all')
             self._install_when_free()
             return
         reason = error if error is not None else failure

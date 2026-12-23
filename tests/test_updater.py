@@ -19,6 +19,7 @@ import http.server
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -1401,10 +1402,12 @@ class InstallAndExit(unittest.TestCase):
 
     def test_nothing_that_cannot_be_logged_after_the_release_stops_the_update(self):
         """msiexec replaces the files of a program that must be gone by then."""
-        for since in ('files released', 'before the start', 'msiexec started', 'msiexec pid'):
+        for since in ('files released', 'no other program', 'before the start', 'msiexec started',
+                      'msiexec pid'):
             with self.subTest(since=since):
                 self.order.clear()
-                self.run_it(log=FullDisk(since).write, before_start=lambda: 1 / 0)
+                self.run_it(log=FullDisk(since).write, before_start=lambda: 1 / 0,
+                            install_dir=self.tmp.name)
                 self.assertEqual(self.steps(), ['release', 'msiexec', 'exit'])
                 self.assertTrue(os.path.exists(updater.pending_path(self.dest)))
 
@@ -1427,6 +1430,27 @@ class InstallAndExit(unittest.TestCase):
                 self.assertEqual([type(e) for e in failed], [ValueError])
                 self.assertEqual(self.order, ['release'])
                 self.assertFalse(os.path.exists(updater.pending_path(self.dest)))
+
+    @unittest.skipUnless(os.path.exists('/dev/full'), 'needs /dev/full')
+    def test_a_real_process_ends_when_its_disk_is_full_once_msiexec_runs(self):
+        """The real end (hard_exit) and a real file that takes no byte; only msiexec is a fake."""
+        code = ('import os, sys, types\n'
+                'from whisperwriter import updater\n'
+                'def popen(argv, creationflags, **kw):\n'
+                '    sys.stdout = sys.stderr = open("/dev/full", "w", buffering=1)\n'
+                '    return types.SimpleNamespace(pid=9)\n'
+                'updater.installer_present = lambda argv: True\n'
+                'try:\n'
+                '    updater.install_and_exit("a.msi", "0.2.2", "0.2.1", sys.argv[1], sys.argv[1],\n'
+                '                             popen=popen, elevate=False)\n'
+                'finally:\n'
+                '    os._exit(7)\n')
+        env = dict(os.environ, PYTHONPATH=os.path.join(REPO, 'src'))
+        ended = subprocess.run([sys.executable, '-u', '-c', code, self.dest], env=env, timeout=60,
+                               capture_output=True, text=True)
+        self.assertEqual(ended.returncode, 0, ended.stderr)
+        self.assertIn('ready to install', ended.stdout, 'the log worked before msiexec started')
+        self.assertTrue(os.path.exists(updater.pending_path(self.dest)))
 
     def test_the_cli_ends_too_when_its_log_cannot_be_written(self):
         msi = os.path.join(self.dest, 'WhisperNib-0.2.3-app.msi')
@@ -2090,6 +2114,7 @@ class Controller(unittest.TestCase):
         with mock.patch('whisperwriter.updater.installer_present', return_value=True), \
                 mock.patch('whisperwriter.updater.launch_installer', side_effect=OSError('refused')), \
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
+                mock.patch('whisperwriter.update_toast.Notice.clear', side_effect=OSError('full')), \
                 mock.patch('whisperwriter.update_ui.Modal.message') as message, \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.on_download_finished('/x/a.msi', None)
@@ -2159,9 +2184,10 @@ class Controller(unittest.TestCase):
 
         def on_the_gui_thread():
             return on_the_worker
-        for since in ('never', 'Traceback'):
-            with self.subTest(since=since):
-                self.install(since, prepare_exit=on_the_gui_thread)
+        for since, release in (('never', on_the_gui_thread), ('Traceback', on_the_gui_thread),
+                               ('never', on_the_worker)):       # called at once: the GUI thread raises
+            with self.subTest(since=since, release=release.__name__):
+                self.install(since, prepare_exit=release)
                 self.assertEqual((self.did, self.pending), (['quit'], False))
                 self.assertEqual(self.said, ['更新失敗：更新發生錯誤（RuntimeError）。仍使用目前的版本。'])
                 self.assertEqual(self.notes, [], 'the tray icon is gone by now')
@@ -2169,8 +2195,10 @@ class Controller(unittest.TestCase):
     def test_after_the_release_the_program_ends_even_when_quitting_fails(self):
         def fails():
             raise RuntimeError('the engine did not end')
-        self.install(prepare_exit=lambda: fails, quit_app=fails)
-        self.assertEqual((self.did, len(self.said)), (['exit 1'], 1))
+        for since in ('never', 'Traceback'):
+            with self.subTest(since=since):
+                self.install(since, prepare_exit=lambda: fails, quit_app=fails)
+                self.assertEqual((self.did, len(self.said)), (['exit 1'], 1))
         self.install(prepare_exit=lambda: fails, message=fails)     # the window cannot be shown
         self.assertEqual(self.did, ['quit'])
 
