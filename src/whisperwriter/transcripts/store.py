@@ -7,8 +7,12 @@ The transcript store (#14, plan Task 4): one JSON file per transcript under
 Single-writer rule (plan Review Focus 1): only `TranscriptStore`, on the GUI thread, writes
 these files. The job pipeline only emits cues and the queue hands them to `append_cues`, so a
 user's edit of cue 3 and the arrival of cue 40 are two mutations of ONE in-memory object that
-is then saved whole; neither can overwrite the other. No audio is stored, and nothing here
-touches corrections.jsonl / corrections-weak.jsonl or recordings/index.tsv.
+is then saved whole; neither can overwrite the other. Nothing here touches corrections.jsonl /
+corrections-weak.jsonl or recordings/index.tsv.
+
+A transcript of a FILE stores no audio. A transcript of a RECORDING (#216, format 2) has its
+sound in its own folder; `source_path` of one is computed from the folder and `audio`, and is
+never stored.
 """
 import dataclasses
 import json
@@ -23,9 +27,11 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from whisperwriter import gui_thread
 
-FORMAT = 1
+FORMAT = 1                      # a file transcript: written as before format 2 existed
+RECORDING_FORMAT = 2
 FILE_NAME = 'transcript.json'
 SAVE_INTERVAL_S = 2.0           # at most one write per this while a transcript is RUNNING
+RECORDING_SAVE_INTERVAL_S = 10.0
 SOURCE_MTIME_TOLERANCE_S = 0.001
 RELOCATE_DURATION_TOLERANCE_S = 0.5
 
@@ -35,10 +41,15 @@ DONE = 'done'
 FAILED = 'failed'
 CANCELLED = 'cancelled'
 INTERRUPTED = 'interrupted'
-STATUSES = (QUEUED, RUNNING, DONE, FAILED, CANCELLED, INTERRUPTED)
+RECORDING = 'recording'
+STATUSES = (QUEUED, RUNNING, DONE, FAILED, CANCELLED, INTERRUPTED, RECORDING)
+
+KIND_FILE, KIND_RECORDING = 'file', 'recording'
 
 # A status no worker can own after a restart: reported as INTERRUPTED when read from disk.
-_LIVE = (QUEUED, RUNNING)
+_LIVE = (QUEUED, RUNNING, RECORDING)
+# The keys of a Transcript that a file transcript's JSON does not have.
+_RECORDING_FIELDS = ('kind', 'audio', 'reviewed_s', 'pending')
 _ID_PATTERN = re.compile(r'^[0-9a-f-]+$')
 
 
@@ -90,10 +101,21 @@ class Transcript:
     processed_s: float = 0.0
     cues: list = field(default_factory=list)
     drafts: dict = field(default_factory=dict)
+    kind: str = KIND_FILE
+    audio: str = None           # a file NAME in the transcript's folder; recordings only
+    reviewed_s: float = 0.0     # how far the second pass is done
+    # [[start_s, end_s, first_cue, end_cue], ...]: sentences not reviewed; end_cue is exclusive
+    pending: list = field(default_factory=list)
 
     def to_json(self):
         data = dataclasses.asdict(self)
-        data['format'] = FORMAT
+        if self.kind == KIND_RECORDING:
+            del data['source_path']
+            data['format'] = RECORDING_FORMAT
+        else:
+            for key in _RECORDING_FIELDS:
+                del data[key]
+            data['format'] = FORMAT
         data['drafts'] = {str(index): text for index, text in self.drafts.items()}
         return data
 
@@ -101,8 +123,20 @@ class Transcript:
     def from_json(cls, data):
         """Raises ValueError for anything that is not a transcript this version can read."""
         try:
-            if not isinstance(data, dict) or data['format'] > FORMAT:
+            if not isinstance(data, dict) or data['format'] > RECORDING_FORMAT:
                 raise ValueError('unsupported transcript format')
+            recording = data['format'] > FORMAT
+            if recording and data['kind'] != KIND_RECORDING:
+                raise ValueError('unsupported transcript format')
+            extra = {}
+            if recording:
+                audio = data['audio']
+                if audio is not None and not _is_file_name(audio):
+                    raise ValueError('the audio of a recording is not a file name')
+                extra = dict(kind=KIND_RECORDING, audio=audio,
+                             reviewed_s=float(data['reviewed_s']),
+                             pending=[[float(start), float(end), int(first), int(last)]
+                                      for start, end, first, last in data['pending']])
             cues = [TranscriptCue(float(c['start']), float(c['end']), str(c['recognized']),
                                   None if c.get('edited') is None else str(c['edited']))
                     for c in data['cues']]
@@ -111,15 +145,22 @@ class Transcript:
             if status not in STATUSES:
                 raise ValueError(f'unknown status {status!r}')
             return cls(id=str(data['id']), created=float(data['created']),
-                       source_path=str(data['source_path']), source_name=str(data['source_name']),
+                       source_path='' if recording else str(data['source_path']),
+                       source_name=str(data['source_name']),
                        source_size=int(data['source_size']),
                        source_mtime=float(data['source_mtime']),
                        duration_s=None if data['duration_s'] is None else float(data['duration_s']),
                        model=str(data['model']), backend=str(data['backend']), status=status,
                        error=data.get('error'), processed_s=float(data.get('processed_s', 0.0)),
-                       cues=cues, drafts=drafts)
+                       cues=cues, drafts=drafts, **extra)
         except (KeyError, TypeError, AttributeError) as e:
             raise ValueError(f'malformed transcript: {e!r}') from e
+
+
+def _is_file_name(name):
+    """A bare file name: a path built from it stays in the folder it is joined to."""
+    return (isinstance(name, str) and name not in ('', '.', '..')
+            and not re.search(r'[\\/:]', name))
 
 
 class TranscriptStore(QObject):
@@ -182,14 +223,25 @@ class TranscriptStore(QObject):
         transcript = Transcript.from_json(data)
         if transcript.id != tid:
             raise ValueError(f'id {transcript.id!r} does not match its folder {tid!r}')
+        if transcript.kind == KIND_RECORDING:
+            transcript.source_path = self._audio_path(transcript)
         if transcript.status in _LIVE:
             transcript.status = INTERRUPTED
         self._cache[tid] = transcript
         return transcript
 
+    def folder(self, tid):
+        """The folder of transcript `tid` (KeyError for something that is not an id)."""
+        if not _ID_PATTERN.match(str(tid)):
+            raise KeyError(tid)
+        return os.path.join(self.root, tid)
+
     def source_state(self, transcript):
         """'ok', or 'missing' when the path is gone or the file is not the one transcribed
-        (another size or modification time): never play the wrong audio (plan Review Focus 5)."""
+        (another size or modification time): never play the wrong audio (plan Review Focus 5).
+        A recording's sound is its own: 'ok' when the file is there."""
+        if transcript.kind == KIND_RECORDING:
+            return 'ok' if os.path.isfile(transcript.source_path) else 'missing'
         try:
             info = os.stat(transcript.source_path)
         except OSError:
@@ -205,9 +257,9 @@ class TranscriptStore(QObject):
     def create(self, source_path, duration_s, model, backend):
         gui_thread.assert_gui_thread('TranscriptStore.create')
         info = os.stat(source_path)
-        created = self._clock()
+        tid, created = self._new_id()
         transcript = Transcript(
-            id=f'{int(created * 1000):x}-{uuid.uuid4().hex[:8]}', created=created,
+            id=tid, created=created,
             source_path=source_path, source_name=os.path.basename(source_path),
             source_size=info.st_size, source_mtime=info.st_mtime, duration_s=duration_s,
             model=_model_label(model), backend=backend)
@@ -216,13 +268,77 @@ class TranscriptStore(QObject):
         self.listChanged.emit()
         return transcript
 
-    def append_cues(self, tid, cues, processed_s):
+    def create_recording(self, name, model, backend):
+        """A new transcript of a recording, in status RECORDING, with its folder, which only the
+        user can read (POSIX). OSError when the folder cannot be made."""
+        gui_thread.assert_gui_thread('TranscriptStore.create_recording')
+        tid, created = self._new_id()
+        folder = self.folder(tid)
+        os.makedirs(self.root, exist_ok=True)
+        os.mkdir(folder, 0o700)
+        os.chmod(folder, 0o700)         # mkdir's mode is subject to the umask
+        transcript = Transcript(
+            id=tid, created=created, source_path='', source_name=name, source_size=0,
+            source_mtime=0.0, duration_s=None, model=_model_label(model), backend=backend,
+            status=RECORDING, kind=KIND_RECORDING)
+        self._cache[tid] = transcript
+        self._write(transcript)
+        self.listChanged.emit()
+        return transcript
+
+    def set_audio(self, tid, file_name, duration_s):
+        """The sound of a recording: a file name in its folder, or None."""
+        gui_thread.assert_gui_thread('TranscriptStore.set_audio')
+        transcript = self.load(tid)
+        if transcript.kind != KIND_RECORDING:
+            raise ValueError('only a recording has its own audio')
+        if file_name is not None and not _is_file_name(file_name):
+            raise ValueError('the audio of a recording is a file name')
+        transcript.audio = file_name
+        transcript.source_path = self._audio_path(transcript)
+        transcript.duration_s = duration_s
+        self._save(transcript, immediate=True)
+        self.transcriptChanged.emit(tid)
+
+    def append_cues(self, tid, cues, processed_s, sentence=None):
+        """`sentence` (start_s, end_s), for a recording: these cues are a sentence that the
+        second pass has not reviewed."""
         gui_thread.assert_gui_thread('TranscriptStore.append_cues')
         transcript = self.load(tid)
+        if sentence is not None and transcript.kind != KIND_RECORDING:
+            raise ValueError('only a recording has sentences to review')
+        first = len(transcript.cues)
         transcript.cues.extend(cues)
+        if sentence is not None:
+            transcript.pending.append([sentence[0], sentence[1], first, len(transcript.cues)])
         transcript.processed_s = processed_s
         self._save(transcript)
         self.transcriptChanged.emit(tid)
+
+    def review(self, tid, texts, reviewed_s, busy=()):
+        """The second pass: `texts` {cue index: text} replaces `recognized` only, and not of a
+        line the user edited, has a draft for or is busy with (`busy`: indexes), nor with an empty
+        text. The count and the times of the cues never change. In the same write `reviewed_s`
+        moves forward and the pending sentences that end at or before it are dropped. Returns the
+        indexes changed."""
+        gui_thread.assert_gui_thread('TranscriptStore.review')
+        transcript = self.load(tid)
+        changed = []
+        for index, text in sorted(texts.items()):
+            if not 0 <= index < len(transcript.cues) or not text.strip():
+                continue
+            cue = transcript.cues[index]
+            if cue.edited is not None or index in transcript.drafts or index in busy:
+                continue
+            if cue.recognized != text:
+                cue.recognized = text
+                changed.append(index)
+        transcript.reviewed_s = max(transcript.reviewed_s, reviewed_s)
+        transcript.pending = [sentence for sentence in transcript.pending
+                              if sentence[1] > transcript.reviewed_s]
+        self._save(transcript)
+        self.transcriptChanged.emit(tid)
+        return changed
 
     def set_status(self, tid, status, error=None):
         gui_thread.assert_gui_thread('TranscriptStore.set_status')
@@ -272,6 +388,8 @@ class TranscriptStore(QObject):
         the same size whose duration is within 0.5 s of the recorded one."""
         gui_thread.assert_gui_thread('TranscriptStore.relocate')
         transcript = self.load(tid)
+        if transcript.kind == KIND_RECORDING:
+            return False            # its sound is in its own folder
         try:
             info = os.stat(new_path)
         except OSError:
@@ -300,6 +418,15 @@ class TranscriptStore(QObject):
                 self._dirty.discard(tid)
 
     # -- files -----------------------------------------------------------------------------
+
+    def _new_id(self):
+        created = self._clock()
+        return f'{int(created * 1000):x}-{uuid.uuid4().hex[:8]}', created
+
+    def _audio_path(self, transcript):
+        if transcript.audio is None:
+            return ''
+        return os.path.join(self.root, transcript.id, transcript.audio)
 
     def _path(self, tid):
         return os.path.join(self.root, tid, FILE_NAME)
