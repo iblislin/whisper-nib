@@ -111,10 +111,16 @@ class PasteResult(NamedTuple):
     pasted   -- whether the insertion keystrokes were sent
     replaced -- number of characters removed by BackSpace before the paste (0 for an insert)
     note     -- None, or a short reason why a requested replace did not happen
+    exact    -- None; EXACT_DONE: the old text itself was replaced (#85); EXACT_UNKNOWN: that was begun,
+                and nobody can tell what is on the screen now; the text is on the clipboard
     """
     pasted: bool
     replaced: int
     note: Optional[str]
+    exact: Optional[str] = None
+
+
+EXACT_DONE, EXACT_UNKNOWN = 'done', 'unknown'
 
 
 class TargetWindowGone(Exception):
@@ -168,9 +174,17 @@ class ReplaceRequest(NamedTuple):
 
     `guard` takes no arguments and returns None to allow the erase or a reason string to
     refuse it; it is consulted at the last moment, inside LastPaste.synthetic().
+
+    `old` is the text itself, when it may be looked for and replaced where it is (#85,
+    LastPaste.exact_blocker); the BackSpaces are then only what is left when nothing is known about it.
     """
     chars: int
     guard: Optional[Callable[[], Optional[str]]]
+    old: Optional[str] = None
+
+
+class _NotOverTheSelection(Exception):
+    """Something changed between the selection and V: no V went out. Its text is a fixed reason."""
 
 
 # --- X11 / Windows helpers ------------------------------------------------------------------
@@ -869,6 +883,19 @@ class WindowsRoute(X11Route):
             raise
         return True, replaced, note
 
+    def press_over_selection(self, typist, text, target, guard):
+        """Ctrl+V over a selected text (#85). `guard()`: None, or why not; asked with Ctrl already down,
+        and then nothing is sent: _NotOverTheSelection."""
+        def right_before_v():
+            refusal = guard()
+            if refusal:
+                raise _NotOverTheSelection(refusal)
+            self._right_before_v(text, target)
+        hold = paste_key_hold_s()
+        self._before_the_chord(max(hold, 0))
+        with typist.last_paste.synthetic():
+            self._press_ctrl_v(typist.keyboard, hold, right_before_v)
+
     @staticmethod
     def _press_ctrl_v(keyboard, hold, right_before_v):
         """Ctrl down, wait `hold`, V down, wait, V up, wait, Ctrl up (#184): a program that reads
@@ -1206,7 +1233,15 @@ class InputSimulator:
         if target:
             route.activate(target)
 
+        exact = self._exact_replacer()
+        why_not = None
+        if exact is not None and replace is not None and replace.old is not None:
+            result, replace, why_not = self._replace_exactly(exact, route, text, replace, target)
+            if result is not None:
+                return result
+
         erase, note = self._replace_plan(replace, target)
+        note = note or why_not
 
         paste_key = route.paste_key(target)
         ConfigManager.console_print(
@@ -1217,6 +1252,12 @@ class InputSimulator:
         route.settle()
         route.report = self._report_paste
         pasted, replaced, note = route.press_paste(self, text, target, paste_key, erase, replace, note)
+        if exact is not None:
+            # on its own thread it looks for the text in the field, for a correction later (#85)
+            if target:
+                exact.pasted(text, int(target))
+            else:
+                exact.forget()
 
         if saved is not None:
             time.sleep(CLIPBOARD_RESTORE_DELAY)
@@ -1228,6 +1269,85 @@ class InputSimulator:
             if simulate.take('clipboard-not-kept'):
                 self._report_paste(ClipboardNotKept())
         return PasteResult(pasted, replaced, note)
+
+    # -- the exact replacement of a correction (#85, whisperwriter/accessibility) ------------------
+
+    _replacer = None
+
+    def exact_replace_on(self):
+        """Is the setting on, and does it mean anything here? Reads the setting only."""
+        return (sys.platform == 'win32' and self.input_method == 'clipboard'
+                and ConfigManager.get_config_value('post_processing', 'exact_replace') is True)
+
+    def _exact_replacer(self):
+        """The Replacer while the setting is on, else None. With the setting off its package is never
+        imported, and switching it off ends its thread and forgets the last paste."""
+        if not self.exact_replace_on():
+            replacer, self._replacer = self._replacer, None
+            if replacer is not None:
+                replacer.close()
+        elif self._replacer is None:
+            from whisperwriter.accessibility.replacer import Replacer
+            self._replacer = Replacer()
+        return self._replacer
+
+    def _replace_exactly(self, exact, route, text, replace, target):
+        """Select the old text where it is, and paste `text` over it. Returns (result, replace, reason):
+        a PasteResult when that is the end of it; else None, the ReplaceRequest the ordinary paste may
+        still honour (None: no BackSpace may be sent), and why the exact way was not taken."""
+        from whisperwriter.accessibility import rules
+        if not target or active_window_id() != target:
+            return None, replace, None                  # _replace_plan() says the same
+        try:
+            new = rules.wanted(text)
+        except rules.Refused as error:                  # nothing, or several lines
+            return None, replace, error.reason
+        last, moves = self.last_paste, self.last_paste.moves
+        answer = exact.select(replace.old, int(target))
+        if answer.action == rules.BACKSPACE:
+            return None, replace, answer.reason
+        if answer.action == rules.PLAIN:
+            return None, None, answer.reason
+        if answer.action == rules.NOTIFY:
+            # no key: the text waits on the clipboard (paste_over() leaves it there), and the user looks
+            route.set_selections(text)
+            last.disarm(answer.reason)
+            return PasteResult(False, 0, answer.reason, EXACT_UNKNOWN), None, None
+
+        def guard():
+            if active_window_id() != target:
+                return 'the target window lost the focus'
+            if last.moves != moves or not last.monitor_ok():
+                return 'a key or a click came after the old text was selected'
+            if not exact.still_selected():
+                return 'the old text is not selected any more'
+            return None
+
+        ConfigManager.console_print(f'Replacing the last paste in window {target} where it is.')
+        route.set_selections(new)
+        route.settle()
+        route.report = self._report_paste
+        try:
+            route.press_over_selection(self, new, target, guard)
+        except _NotOverTheSelection as error:
+            exact.cancel()
+            route.read_selections()         # the next set_selections() takes this one's place
+            return None, None, str(error)
+        except BaseException:
+            last.disarm('the paste did not go out cleanly')
+            exact.forget()
+            raise
+        if not exact.arrived(new):
+            # as above; and no Ctrl+Z either (docs/research/accessibility-replace.md, section 7)
+            last.disarm('nobody saw whether the correction arrived')
+            reason = 'the new text was not seen after the paste'
+            return PasteResult(False, 0, reason, EXACT_UNKNOWN), None, None
+        last.replaced_in_place(text, target)
+        try:
+            route.restore(True)
+        except PasteNotRead:            # the text is there, so somebody has read it
+            pass
+        return PasteResult(True, len(replace.old), None, EXACT_DONE), None, None
 
     def _report_paste(self, error):
         """What typewrite() does not raise (any thread): a PasteNotRead that became known after it had
@@ -1259,6 +1379,8 @@ class InputSimulator:
         The child is signalled but not waited for (spec quirk, kept).
         """
         self.route.leave()
+        if self._replacer is not None:
+            self._replacer.close()
         if self.dotool_process:
             os.kill(self.dotool_process.pid, signal.SIGINT)
             self.dotool_process = None

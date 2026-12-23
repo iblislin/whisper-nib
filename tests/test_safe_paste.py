@@ -22,7 +22,7 @@ import tempfile
 import threading
 import time
 import unittest
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -688,6 +688,7 @@ class TheUserIsTold(PasteCase):
                     host = SimpleNamespace(
                         input_simulator=self.sim, announce_paste=mock.Mock(),
                         correction_popup=SimpleNamespace(submission=cp.Submission(verified, 0, '舊')))
+                    host._paste_correction = MethodType(main.WhisperWriterApp._paste_correction, host)
                     main.WhisperWriterApp.paste_correction(host, '新', '111')
                     self.assertEqual(self.entry(), ('paste', code, 'paste'))
                     self.assertEqual((self.runs(), self.copies()), ([], ['新']))

@@ -1493,6 +1493,25 @@ Applying the settings restarts the server, which applies it.</source>
     </message>
 </context>
 <context>
+    <name>config:post_processing.exact_replace</name>
+    <message>
+        <source>Find the pasted text and replace it</source>
+        <translation>找出貼上的文字再取代</translation>
+    </message>
+    <message>
+        <source>Shift+Enter in the correction window finds the text that was pasted and replaces exactly that, also after you typed on or moved the cursor. Without this it presses Backspace once per character, and only while the cursor has not moved.
+
+It works in Notepad, WordPad, Word, Chrome and Edge. In other programs nothing changes.
+
+To find the text, WhisperNib asks the program for the content of the text field, in memory only: nothing is saved or sent, and password fields are not read.</source>
+        <translation>在修正視窗按 Shift+Enter 時，先找出剛才貼上的文字，再只取代那一段；之後繼續打字或移動了游標也可以。沒有打開時，是按「字數」次的 Backspace，而且游標沒動過才行。
+
+適用於記事本、WordPad、Word、Chrome 和 Edge；在其他程式裡和以前一樣。
+
+為了找出那段文字，WhisperNib 會向那個程式詢問文字欄位的內容，只在記憶體裡比對：不儲存、不送出，也不讀密碼欄位。</translation>
+    </message>
+</context>
+<context>
     <name>config:post_processing.exclamation_to_period</name>
     <message>
         <source>Exclamation to period</source>
@@ -2144,6 +2163,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>replace is not supported here; delete the old text by hand</source>
         <translation>沒有取代，請手動刪除原本的文字</translation>
+    </message>
+    <message>
+        <source>check the text: nobody can tell whether it was replaced. The corrected text is on the clipboard</source>
+        <translation>請檢查那段文字：無法確定有沒有取代成功。修正後的文字在剪貼簿裡</translation>
     </message>
     <message>
         <source>replaced {count} chars</source>

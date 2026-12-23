@@ -222,9 +222,9 @@ GTK 3 的陽春文字框也通過單次測試（它本身沒有復原），沒�
 | # | 工作 | 大小 |
 |---|---|---|
 | 1 | 規則、允許清單、Windows 後端與 `comtypes` 的打包（第 8 節） | **完成** |
-| 2 | 先修現在的貼上（4.3 的兩個問題），另開 issue；所有口述都受益 | M |
-| 3 | 接進 `correction_paste.py` 與 Windows 的貼上路徑；`input_simulation` 的規格與測試一起改 | L |
-| 4 | 設定開關（預設關閉）、隱私說明、翻譯 | S |
+| 2 | 先修現在的貼上（4.3 的兩個問題）：#256 | 程式完成 |
+| 3 | 接進 `correction_paste.py` 與 Windows 的貼上路徑；規格是 `docs/rewrite-specs/input_simulation.md` 7.5 節 | 程式完成，還沒在真的 Windows 上跑過整條路徑 |
+| 4 | 設定開關（預設關閉）、隱私說明、翻譯 | 完成 |
 | 5 | Linux 後端（`jeepney`），用同一套規則 | M |
 | 6 | 在真實的 GNOME 與 KDE 桌面（含 Wayland）驗證 | M |
 
@@ -239,7 +239,7 @@ GTK 3 的陽春文字框也通過單次測試（它本身沒有復原），沒�
 
 ## 8. 程式裡的模組
 
-`src/whisperwriter/accessibility/`，**還沒有接上**：程式裡沒有任何地方會用到它。貼上的程式碼要做哪些呼叫，逐步寫在 `replacer.py` 開頭。
+`src/whisperwriter/accessibility/`，由 `input_simulation.py` 在設定打開時使用（`post_processing.exact_replace`）。貼上的程式碼要做哪些呼叫，逐步寫在 `replacer.py` 開頭。
 
 - **自己的一條執行緒，而且有時間上限。** 對方程式卡住時，最多等 5 秒就得到答案。如果那時還沒開始選取，之後也不會再選；如果已經開始，就回答「不知道畫面上是什麼」，呼叫端不可以再送任何按鍵。
 - **關閉時不載入任何東西。** `comtypes` 只在 Windows、第一次通知貼上時才匯入。

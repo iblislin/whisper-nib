@@ -7,7 +7,7 @@ Kept out of main.py so it can be tested with a stub InputSimulator; main.py only
 the real simulator and the `announce` callback that shows the user what happened.
 """
 from whisperwriter.i18n import translate
-from whisperwriter.input_simulation import ReplaceRequest
+from whisperwriter.input_simulation import EXACT_DONE, EXACT_UNKNOWN, ReplaceRequest
 from whisperwriter.last_paste import NOT_SUPPORTED
 
 
@@ -35,6 +35,9 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     Plain Enter never replaces. Shift+Enter replaces only if every guard in
     LastPaste.replace_blocker passes, and the same guard runs again right before the first
     BackSpace; whichever guard fails is named in the message.
+
+    With the exact replacement on (#85) the text is looked for in its field first; the BackSpaces are
+    what is left when nothing is known about it.
 
     PasteNotSent goes on to the caller, which tells the user as it does for a dictation.
     """
@@ -65,8 +68,12 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     def guard():
         return last.replace_blocker(expected, target, submission.row)
 
+    # #85, off by default: find the pasted text again and replace it where it is. That may also be done
+    # when a BackSpace may not (the user typed on, or moved the caret).
+    exact = (simulator.exact_replace_on() is True
+             and last.exact_blocker(expected, target, submission.row) is None)
     blocker = guard()
-    if blocker is not None:
+    if blocker is not None and not exact:
         remember_correction(simulator.typewrite(text))
         if blocker.startswith(NOT_SUPPORTED):
             refused(blocker, translate(
@@ -75,9 +82,20 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
             refused(blocker, _plain(blocker))
         return
 
-    # The guard has just proved last.text == expected, so this is the pasted length.
-    result = simulator.typewrite(text, replace=ReplaceRequest(len(expected), guard))
+    # Either guard has just proved last.text == expected, so this is the pasted length. The BackSpace
+    # guard is asked again before the first one, so a caret that moved gets none.
+    result = simulator.typewrite(
+        text, replace=ReplaceRequest(len(expected), guard, expected if exact else None))
     remember_correction(result)
+    if result.exact == EXACT_UNKNOWN:
+        refused(result.note, translate(
+            'correction_paste', 'check the text: nobody can tell whether it was replaced. The '
+                                'corrected text is on the clipboard'))
+        return
+    if result.exact == EXACT_DONE:
+        announce('replaced', translate('correction_paste', 'replaced {count} chars').format(
+            count=result.replaced))
+        return
     # The fixed wording is translated; a guard's reason (last_paste.py) is a diagnostic and
     # stays as it is.
     if result.replaced and result.pasted:

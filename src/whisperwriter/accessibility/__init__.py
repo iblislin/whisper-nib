@@ -3,9 +3,9 @@
 """
 Replace exactly the text that was pasted, through the system's accessibility interface (#85).
 
-Off by default and NOT WIRED yet: nothing imports this package. Measurements, safety and the
-maintainer's decisions: docs/research/accessibility-replace.md. The calls the paste code has to
-make: `Replacer` in replacer.py.
+Off by default (`post_processing.exact_replace`): only input_simulation.py imports this package, and only
+while the setting is on. Measurements, safety and the maintainer's decisions:
+docs/research/accessibility-replace.md. The calls the paste code has to make: `Replacer` in replacer.py.
 
     rules.py      what may be replaced, the fixed words of a refusal, and what to do then
     programs.py   the programs it was measured with; no other one is ever asked for text

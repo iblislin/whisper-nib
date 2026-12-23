@@ -676,8 +676,8 @@ class NoComWhereItIsNotWanted(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'comtypes': None}):
             self.assertEqual(replacer.select(PASTED, WINDOW).reason, 'not-available')
 
-    def test_the_rest_of_the_program_does_not_import_it_yet(self):
-        # Step 1 of #85. The change that wires it in replaces this test by one for "the setting is off".
+    def test_one_place_of_the_program_uses_it(self):
+        # That it is not imported while the setting is off: tests/test_exact_replace.py
         users = []
         for folder, _dirs, names in os.walk(os.path.join(REPO, 'src', 'whisperwriter')):
             for name in names:
@@ -686,7 +686,7 @@ class NoComWhereItIsNotWanted(unittest.TestCase):
                     with open(path, encoding='utf-8') as f:
                         if 'whisperwriter.accessibility' in f.read():
                             users.append(name)
-        self.assertEqual(users, [])
+        self.assertEqual(users, ['input_simulation.py'])
 
 
 class FrozenApp(unittest.TestCase):
