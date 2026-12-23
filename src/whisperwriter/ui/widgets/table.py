@@ -13,7 +13,11 @@ layout), with what the app's pages add on top:
   collapsible=True, summary=...)` opens and closes the rows under it (#188's 「舊版」).
 - A text cell's tooltip is its text (a long path is cut in the cell, whole in the popup), or what
   `set_tooltip` gave; it shows as the app's Fomantic popup over that cell.
-- `set_header_tooltip(column, text)`: the tooltip of a column's title, in the same popup (#224).
+- fomantic-qt's `set_header_tooltip(column, text)`, what a column means (#224), shows in the same
+  popup. A title takes no focus, so a widget in the column's cells carries the same text for the
+  keyboard and a screen reader.
+- fomantic-qt's `set_headers(titles, collapsing, rows=...)` changes the columns; its rows are those
+  of `set_rows` here.
 - `set_text` changes a cell only when the text differs (a refresh sets every cell every time;
   fomantic-qt lays the table out again on each change).
 - `enable_row_activation(inert_columns)`: a click on a row, or Up / Down / Enter / Space with the
@@ -60,20 +64,12 @@ class Table(fomantic_table.Table):
                          compact=True, width=None, parent=parent, collapsing=collapsing,
                          overflow_wrap=overflow_wrap)
         self._tips = {}             # (row, column) -> tooltip text set by the caller
-        self._header_tips = {}      # column -> tooltip of its title
         self._activatable = False
         self._inert = ()
         self._active = None
         self._grow = False
 
     # -- rows --------------------------------------------------------------------------------
-    def set_columns(self, headers, collapsing=()):
-        """Other columns (a narrow window shows fewer): the body is empty until `set_rows`, and the
-        titles' tooltips are kept by column number."""
-        self.set_rows(())
-        self.headers, self.collapsing = tuple(headers), tuple(collapsing)
-        self.set_rows(())
-
     def set_rows(self, rows, indents=None):
         """Replace the body (see the module docstring); every tooltip set before is dropped."""
         n = len(self.headers)
@@ -140,30 +136,14 @@ class Table(fomantic_table.Table):
         value = self.cell(row, column)
         return value if isinstance(value, str) else ''
 
-    def set_header_tooltip(self, column, text):
-        """The tooltip of a column's title ('' for none): what the column means (#224). A title takes
-        no focus, so a widget in the column's cells carries the same text for the keyboard and a
-        screen reader."""
-        if text:
-            self._header_tips[column] = str(text)
-        else:
-            self._header_tips.pop(column, None)
-
-    def header_tooltip(self, column):
-        return self._header_tips.get(column, '')
-
-    def header_rect(self, column):
-        """The rectangle of a column's title."""
-        return self.layout().head_cells[column]
-
     def _tip_at(self, pos):
         """(text, rectangle it belongs to) of the tooltip at `pos`; ('', None) for none."""
         row, column = self.cell_at(pos)
         if row >= 0:
             return self.tooltip(row, column), self.cell_rect(row, column)
-        for column in range(len(self.headers)):
-            if self.header_rect(column).contains(pos):
-                return self.header_tooltip(column), self.header_rect(column)
+        column = self.header_at(pos)
+        if column >= 0:
+            return self.header_tooltip(column), self.header_rect(column)
         return '', None
 
     def event(self, event):

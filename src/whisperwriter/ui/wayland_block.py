@@ -17,10 +17,11 @@ name the program; #237: it is a tooltip, not a paragraph beside the button).
 import functools
 import os
 
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from whisperwriter import key_capture
 from whisperwriter.ui.widgets.buttons import Button
+from whisperwriter.ui.widgets.clipboard_calls import copy_text
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
 from whisperwriter.ui.widgets.header import DividingHeader
@@ -219,7 +220,7 @@ class WaylandBlock(QWidget):
         self.remote.set_up()
 
     def _copy_line(self):
-        QApplication.clipboard().setText(self.line.text())
+        copy_text(self.line.text())
 
     def _changed(self, message):
         self.show_state(*message)

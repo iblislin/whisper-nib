@@ -115,6 +115,8 @@ STATE_TEXT = {
 CHECKING_PERCENT = QT_TRANSLATE_NOOP('model_list', 'Checking… {percent}%')
 # #274: in place of the bar while a broken connection is taken up again
 RETRYING = QT_TRANSLATE_NOOP('model_list', 'Connection lost, trying again…')
+# #274: why the bar begins again at zero
+FELL_BACK = QT_TRANSLATE_NOOP('model_list', 'Packed file unusable, downloading the original…')
 RECHECK = QT_TRANSLATE_NOOP('model_list', 'Check again')
 RECHECK_TIP = QT_TRANSLATE_NOOP(
     'model_list', 'Read every model file again and compare it with the release\'s checksums')
@@ -853,6 +855,9 @@ class ModelList(QWidget):
         if state == 'downloading':
             if getattr(self.controller, 'retrying', lambda _key: False)(spec.key):
                 cell.show_text(tr(RETRYING))        # the bar comes back with the next byte
+                return
+            if getattr(self.controller, 'fell_back', lambda _key: False)(spec.key):
+                cell.show_text(tr(FELL_BACK))       # for some seconds, then the bar
                 return
             cell.show_download(*(self.controller.progress(spec.key) or (0, 0)))
             return

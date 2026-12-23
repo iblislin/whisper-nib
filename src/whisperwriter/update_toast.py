@@ -17,9 +17,10 @@ that only for a toast with a button, hence 「關閉」.
 - The picture is a COPY of the logo in the updates folder: Windows reads it whenever it likes, and a
   file of the install folder that is being read when msiexec replaces it is left to the next
   restart of Windows (#130).
-- Best effort: every failure is logged and nothing else happens; the update goes on. No Qt here,
-  and the calls are made on the installation's worker thread, where COM is started and stopped
-  again (ShellExecute, which may follow, must not find this module's apartment).
+- Best effort: every failure is logged and nothing else happens; the update goes on. So it does when
+  Windows does not answer: the calls are made on a thread of their own, for which the installation
+  waits WAIT_S at most. (ShellExecute, which may follow, does not find this module's apartment there
+  either.) No Qt here.
 """
 import contextlib
 import os
@@ -52,6 +53,8 @@ SHOW = 6                            # IToastNotifier
 CLEAR_WITH_ID = 12                  # IToastNotificationHistory
 
 RO_INIT_MULTITHREADED = 1
+
+WAIT_S = 3.0        # the engine, the tray icon and the hotkey are gone while the installation waits
 
 
 def toast_xml(title, text, close):
@@ -185,16 +188,27 @@ def _on_windows():
     return sys.platform == 'win32'
 
 
+def _bounded(work):
+    """Run `work()` on a thread of its own and wait WAIT_S for it at most; it ends with the process."""
+    thread = threading.Thread(target=work, name='update-notice', daemon=True)
+    thread.start()
+    thread.join(WAIT_S)
+    if thread.is_alive():
+        print(f'updater: Windows did not answer for the notification in {WAIT_S:.0f} s; going on without')
+
+
 class Notice:
     """The notification of one update. `folder` keeps the copy of the picture. show() and clear()
-    are called on the installation's worker thread."""
+    are called on the installation's worker thread, and come back in any case."""
 
     def __init__(self, title, text, close, folder):
         self.title, self.text, self.close, self.folder = title, text, close, folder
 
     def show(self):
-        if not _on_windows():
-            return
+        if _on_windows():
+            _bounded(self._show)
+
+    def _show(self):
         try:
             _register('WhisperNib', self._copy_icon())
             _show(toast_xml(self.title, self.text, self.close))
@@ -212,7 +226,8 @@ class Notice:
         return target
 
     def clear(self):
-        clear()
+        if _on_windows():
+            _bounded(clear)
 
 
 def clear():

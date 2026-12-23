@@ -64,7 +64,14 @@ class Case(unittest.TestCase):
         self.sim.target_window_id, self.sim.last_paste = str(WORD), LastPaste(monitor_ok=lambda: True)
         self.sim.keyboard = mock.MagicMock()
         self.sim.keyboard.press.side_effect = lambda key: self.on_v()
-        self.addCleanup(lambda: [thread.join() for thread in self.threads])
+        self.addCleanup(self.finish)
+
+    def finish(self):
+        """Wait for the readers, and for the thread that gives the clipboard back: left behind, it sleeps
+        into the next module's patched time.sleep()."""
+        for thread in (*self.threads, *threading.enumerate()):
+            if thread in self.threads or thread.name == 'clipboard-later':
+                thread.join()
 
     def reads_after(self, seconds, window=WORD, **how):
         """The program in front reads the clipboard only so long after the key."""
@@ -203,11 +210,6 @@ class SeveralReadings(Case):
             self.threads.append(threading.Thread(target=run))
             self.threads[-1].start()
         self.on_v = on_v
-
-    def finish(self):
-        for thread in (*self.threads, *threading.enumerate()):
-            if thread in self.threads or thread.name == 'clipboard-later':
-                thread.join()
 
 
 class WithAnotherProgramThatReads(SeveralReadings):
@@ -404,6 +406,19 @@ class APasteThatBrokeOff(HeldChord):
         self.assertIsNone(self.type('second')[1])
         self.sim._route.leave()                     # the text that broke off is over
         self.assertEqual((self.pasted, self.windows.text()), (['second'], 'OLD'))
+
+
+class TheProgramEndsDuringAPaste(Case):
+    def test_no_window_of_ours_is_asked_any_more(self):
+        # a correction is pasted from this thread, and the program in front has not read it yet (#278)
+        self.on_v = lambda: None
+        self.sim.typewrite('NEW')
+        self.assertIsNone(self.windows.text(), 'control: only offered')
+        self.assertEqual(self.windows.left_behind(), {self.windows.owned_by})
+        self.sim._route.leave()
+        self.assertEqual((self.windows.text(), self.windows.left_behind()), ('NEW', set()))
+        self.assertEqual(self.windows.paste(WORD), 'NEW', 'a late reader still gets it')
+        self.windows.copy('newer')          # ends the wait of the thread behind the paste
 
 
 class ATextNobodyReads(Case):

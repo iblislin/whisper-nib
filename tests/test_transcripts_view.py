@@ -18,6 +18,7 @@ import sandboxed  # noqa: E402,F401
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import warnings
@@ -26,14 +27,15 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
-from i18n_support import zh_tw_module  # noqa: E402
+from i18n_support import use_language, zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, Qt, QUrl, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QLabel  # noqa: E402
+from shiboken6 import isValid  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -642,6 +644,117 @@ class Lists(Case):
         resume = self.buttons(window.past_table.cell_widget(0, 5))['繼續']
         self.assertFalse(resume.isEnabled(), 'resuming needs the local engine too')
 
+    def counted(self, window):
+        """How often the list is built from now on."""
+        built, real = [], window.past_table.set_rows
+        window.past_table.set_rows = lambda *a: (built.append(1), real(*a))[1]
+        return built
+
+    def test_a_step_of_the_queue_that_changes_no_row_does_not_build_the_list(self):
+        self.transcript(name='a.mp4')
+        self.transcript(name='b.mp4', status=tstore.INTERRUPTED)
+        window = self.window(None)
+        built = self.counted(window)
+        for _ in range(5):
+            self.queue.queueChanged.emit()
+            self.queue.jobFinished.emit('gone', tstore.DONE)
+        self.assertEqual(built, [])
+        self.transcript(name='c.mp4')               # the control
+        self.queue.queueChanged.emit()
+        self.assertEqual((bool(built), window.past_table.row_count()), (True, 3))
+
+    def test_a_hidden_page_does_nothing_and_looks_when_it_is_shown(self):
+        first = self.transcript(name='a.mp4')
+        window = self.window(None)
+        window.hide()
+        built = self.counted(window)
+        running = self.transcript(name='run.mp4', status=tstore.RUNNING, duration=60.0)
+        self.queue.current = running.id
+        with mock.patch.object(self.store, 'list', side_effect=AssertionError('the store was read')):
+            for _ in range(5):
+                self.queue.queueChanged.emit()
+            self.queue.jobProgress.emit(running.id, 30.0, 60.0)
+        self.assertEqual((built, window.queue_ids()), ([], []))
+        window.show()
+        self.assertEqual((window.queue_ids(), window._past_ids), ([running.id], [first.id]))
+        self.assertEqual(window.queue_item(running.id).progress.percent(), 50)
+        self.assertEqual(built, [], 'its rows say the same')
+        window.hide()
+        self.store.set_status(running.id, tstore.DONE)
+        self.queue.current = None
+        self.queue.jobFinished.emit(running.id, tstore.DONE)
+        self.queue.queueChanged.emit()
+        self.assertEqual(built, [])
+        window.show()
+        self.assertEqual((built, window.queue_ids(), len(window._past_ids)), ([1], [], 2))
+        window.hide()
+        window.show()                               # nothing went on: nothing is looked at
+        self.assertEqual(built, [1])
+
+    def test_each_thing_that_a_row_says_builds_the_list_when_it_changes(self):
+        record = self.transcript(name='a.mp4', n=1, status=tstore.INTERRUPTED)
+        window = self.window(None)
+        built, table = self.counted(window), window.past_table
+
+        def change(what, do, seen):
+            before = len(built)
+            do()
+            self.queue.queueChanged.emit()
+            self.assertGreater(len(built), before, what)
+            self.assertTrue(seen(), what)
+        resume = lambda: self.buttons(table.cell_widget(0, 5))['繼續']      # noqa: E731
+        change('the number of lines', lambda: self.store.append_cues(record.id, cues(1, 1), 3730.0),
+               lambda: table.cell(0, 4) == '2')
+        change('whether we can start', lambda: self.engine.update(status='api'), lambda: not resume().isEnabled())
+        change('and again', lambda: self.engine.update(status=None), lambda: resume().isEnabled())
+        earlier = record.created - 40 * 86400       # as after a change of the time zone
+        change('the day', lambda: setattr(self.store.load(record.id), 'created', earlier),
+               lambda: table.cell(0, 2) == time.strftime('%Y-%m-%d', time.localtime(earlier)))
+        change('the state', lambda: self.store.set_status(record.id, tstore.DONE),
+               lambda: '已中斷' not in table.cell(0, 1) and table.cell_widget(0, 5) is None)
+        self.store.set_status(record.id, tstore.INTERRUPTED)
+        try:
+            change('the language', lambda: use_language('en'), lambda: 'interrupted' in table.cell(0, 1)
+                   and 'Resume' in self.buttons(table.cell_widget(0, 5)))
+        finally:
+            use_language('zh_TW')
+
+    def test_the_offer_goes_when_the_file_is_gone(self):
+        record = self.failed('engine_lost', name='a.mp4')
+        window = self.window(None)
+        self.assertIsNotNone(window.past_table.cell_widget(0, 5))
+        os.remove(record.source_path)
+        window.open_transcript(record.id)           # looks at the disk again
+        self.assertIsNone(window.past_table.cell_widget(0, 5))
+
+    def test_a_row_that_changes_leaves_the_widgets_and_the_focus_of_the_others(self):
+        kept = self.transcript(name='kept.mp4', status=tstore.INTERRUPTED)
+        other = self.transcript(name='other.mp4')
+        gone = self.transcript(name='gone.mp4')
+        window = self.window(None)
+
+        def cells(record):
+            row = window._past_ids.index(record.id)
+            return [window.past_table.cell_widget(row, column) for column in (0, 5)]
+        before, others, lost = cells(kept), cells(other), cells(gone)[0]
+        window.activateWindow()
+        before[0].setChecked(True)
+        before[0].setFocus()
+        self.assertTrue(before[0].hasFocus())
+        self.store.set_status(other.id, tstore.INTERRUPTED)
+        self.store.delete([gone.id])
+        self.queue.queueChanged.emit()
+        APP.processEvents()
+        APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertEqual(cells(kept), before)
+        self.assertTrue(before[0].isChecked() and before[0].hasFocus())
+        self.assertIs(cells(other)[0], others[0])
+        self.assertIsNone(others[1])
+        self.buttons(cells(other)[1])['繼續'].click()
+        self.assertEqual(self.queue.resumed, [other.id])
+        self.assertFalse(isValid(lost))
+        self.assertEqual(window._checked, {kept.id})
+
     OLD_LOST = ('WhisperCppError: whisper-server failed again after a restart: Remote end closed '
                 'connection without response')
 
@@ -823,12 +936,12 @@ class Lists(Case):
             with self.subTest(shown_first=shown_first):
                 tid = self.failed_recording()
                 if shown_first:
-                    window = self.window(None, show=False)
+                    window = self.window(None)
                     window.open_transcript(tid)
                     self.assertEqual(self.offered(window, tid), (True, True), 'the control')
                 self.assertTrue(self.store.delete_audio(tid))
                 if not shown_first:
-                    window = self.window(None, show=False)
+                    window = self.window(None)
                     window.open_transcript(tid)
                 self.assertEqual(self.offered(window, tid), (False, False))
                 self.assertFalse(self.queue.resume(tid))
@@ -841,14 +954,14 @@ class Lists(Case):
 
     def test_the_list_follows_the_sound_with_nothing_open(self):                 # #271
         tid = self.failed_recording()
-        window = self.window(None, show=False)
+        window = self.window(None)
         self.assertEqual(self.offered(window, tid), (True, False), 'the control')
         self.assertTrue(self.store.delete_audio(tid))
         self.assertEqual(self.offered(window, tid), (False, False))
 
     def test_the_list_follows_the_text_when_the_source_went_away(self):          # #271
         record = self.failed('engine_lost')
-        window = self.window(None, show=False)
+        window = self.window(None)
         os.remove(record.source_path)               # nothing tells the program
         self.assertTrue(self.offered(window, record.id)[0], 'the control')
         window.open_transcript(record.id)
@@ -857,7 +970,7 @@ class Lists(Case):
     def test_an_interrupted_recording_without_sound_is_not_told_to_resume(self):
         tid = self.failed_recording()
         self.store.set_status(tid, tstore.INTERRUPTED)
-        window = self.window(None, show=False)
+        window = self.window(None)
         window.open_transcript(tid)
         self.assertEqual(self.offered(window, tid), (True, True), 'the control')
         self.assertTrue(self.store.delete_audio(tid))
@@ -1623,7 +1736,6 @@ class AudioExport(Case):
             self.assertIn('改過的句子', f.read())
 
     def test_the_english_folder_is_named_audio_segments(self):
-        from i18n_support import use_language
         use_language('en')
         try:
             window, _record = self.opened()
@@ -2371,6 +2483,147 @@ class PageIsBuiltOnce(Case):
         self.assertTrue(window.queue_item(record.id).isVisible(), 'control: the page is shown')
 
 
+class TheClipIsNotHereYet(Case):
+    """#268: a line is chosen while the one before plays, and FFmpeg takes its time. The page, its source
+    and the pool are the program's; only `media.decode_clip` is slowed, for the lines in `slow`."""
+
+    def setUp(self):
+        super().setUp()
+        self.slow, self.gate, self.decoded, self.fails = set(), threading.Event(), [], set()
+
+        def decode(_path, _ffmpeg, start_s, _duration_s):
+            line = round((start_s - 3725.0) / 5)
+            self.decoded.append(line)
+            if line in self.slow:
+                assert self.gate.wait(20), 'the decode was never released'
+            if line in self.fails:
+                raise tsource.media.MediaError('decode_failed', 'broken')
+            return bytes([line + 1, 1]) * (1600 * (line + 1))       # 100 ms for line 0, 200 for line 1 ...
+        patcher = mock.patch.object(tsource.media, 'decode_clip', decode)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.gate.set)
+
+    def tearDown(self):
+        self.gate.set()             # before the windows close: their pools wait for the decodes
+        super().tearDown()
+
+    def open(self, slow, n=12):
+        """The first line plays; `slow` are the lines whose clips will not come before the gate opens."""
+        window = self.window(None)
+        window.open_transcript(self.transcript(n=n).id)
+        self.panel, self.slow = window.panel, set(slow)
+        self.wait_for_line(0)
+        self.panel.play_button.click()
+        self.assertTrue(self.playing(), 'control: the first line plays')
+        return window
+
+    def playing(self):
+        return self.panel.player.playbackState() == AudioPlayer.PlayingState
+
+    def wait_for_line(self, line):
+        wait_until(lambda: self.panel.player.source() == str(line), what=f'the clip of line {line}')
+        self.assertEqual(self.panel.player.duration(), 100 * (line + 1))
+
+    def choose_and_press(self, line):
+        """Choose `line` and press play before its clip is here."""
+        self.panel.list.setCurrentRow(line)
+        self.panel.play_button.click()
+        self.assertFalse(self.playing(), 'there is nothing to play yet')
+        self.assertTrue(self.panel.timeline.isPlaying(), 'the press is seen')
+
+    def drawn(self):
+        return self.panel.timeline.waveform._peaks
+
+    def test_the_line_before_is_silent_at_once_and_gone_soon(self):
+        self.open(slow=[1])
+        self.panel.list.setCurrentRow(1)
+        self.assertFalse(self.playing())
+        self.assertIsNone(self.panel.player.source())
+        self.assertFalse(self.panel.timeline.isPlaying())
+        wait_until(lambda: self.drawn() == [], what='the waveform of the line before to go')
+        self.assertEqual(self.panel.timeline.waveform.duration(), 0)
+        self.gate.set()
+        self.wait_for_line(1)
+        self.assertNotEqual(self.drawn(), [])
+        self.assertFalse(self.playing(), 'nobody pressed play for this line')
+
+    def test_play_pressed_early_plays_the_new_line_when_it_comes(self):
+        self.open(slow=[1])
+        self.choose_and_press(1)
+        self.gate.set()
+        self.wait_for_line(1)
+        self.assertTrue(self.playing())
+
+    def test_an_error_ends_the_waiting_with_its_message(self):
+        self.open(slow=[1])
+        self.fails.add(1)
+        self.choose_and_press(1)
+        self.gate.set()
+        wait_until(lambda: self.panel.timeline.message(), what='the message')
+        self.assertIn('decode_failed', self.panel.timeline.message())
+        self.assertFalse(self.panel.timeline.isPlaying())
+        self.assertFalse(self.panel._clip_awaited)
+        self.panel.list.setCurrentRow(2)            # and the next line is as usual
+        self.wait_for_line(2)
+        self.assertEqual(self.panel.timeline.message(), '')
+
+    def test_a_line_without_sound_ends_the_waiting_too(self):
+        self.open(slow=[])
+        with mock.patch.object(tsource.media, 'decode_clip', lambda *_a: b''):
+            self.choose_and_press(1)
+            wait_until(lambda: self.panel.player.source() == '1', what='the empty clip')
+        self.assertFalse(self.playing())
+        self.assertFalse(self.panel.timeline.isPlaying())
+        self.assertEqual(self.panel.timeline.waveform.duration(), 0)
+
+    def test_going_through_ten_lines_ends_at_the_last_without_a_flicker(self):
+        self.open(slow=[])
+        drawn, durations = [], []
+        timeline = self.panel.timeline
+        set_peaks, set_duration = timeline.waveform.setPeaks, timeline.waveform.setDuration
+        with mock.patch.object(timeline.waveform, 'setPeaks', lambda p: (drawn.append(len(p)), set_peaks(p))), \
+                mock.patch.object(timeline.waveform, 'setDuration', lambda ms: (durations.append(ms), set_duration(ms))), \
+                mock.patch.object(self.panel._blank_timer, 'start'):    # as if every clip came in time
+            for _ in range(10):
+                QTest.keyClick(self.panel.list, Qt.Key_Down)
+                self.assertFalse(self.playing())
+            self.wait_for_line(10)
+        self.assertTrue(drawn and durations, 'control: the last line was drawn')
+        self.assertNotIn(0, drawn, 'no empty waveform on the way')
+        self.assertNotIn(0, durations)
+
+    def test_lines_passed_quickly_do_not_keep_the_old_waveform_for_ever(self):
+        self.open(slow=range(1, 12))
+        self.panel.list.setCurrentRow(1)
+        timer = self.panel._blank_timer
+        timer.setInterval(60_000)
+        left = timer.remainingTime()
+        self.panel.list.setCurrentRow(2)
+        self.assertTrue(timer.isActive())
+        self.assertLessEqual(timer.remainingTime(), left, 'the second line did not start it again')
+
+    def test_closing_the_view_while_it_waits(self):
+        window = self.open(slow=[1])
+        self.choose_and_press(1)
+        player, played = self.panel.player, []
+        player.stateChanged.connect(played.append)
+        threading.Timer(0.05, self.gate.set).start()        # the pool's destructor waits for the decode
+        window._close_review()
+        APP.sendPostedEvents(None, 0)
+        for _ in range(5):
+            APP.processEvents()
+        self.assertEqual(played, [])
+
+    def test_leaving_the_page_forgets_the_press(self):
+        window = self.open(slow=[1])
+        self.choose_and_press(1)
+        window.hide()
+        self.gate.set()
+        self.wait_for_line(1)
+        self.assertFalse(self.playing())
+
+
 class Source(Case):
     def source(self, record, **kwargs):
         source = TranscriptSource(self.store, record.id, ffmpeg=self.ffmpeg, **kwargs)
@@ -2472,8 +2725,40 @@ class Source(Case):
         job.run()
         self.assertEqual(calls, [])
 
+    def test_two_clips_at_once_and_the_older_answers_last(self):
+        """The pool decodes two at a time, so the clip of the line before can come after the one of the
+        line shown: the panel keeps the newer (its request number, `CorrectionPanel._audio_token`)."""
+        calls = []      # (begun, gate) of each decode, in the order they were asked for
+        begun, gates = [threading.Event(), threading.Event()], [threading.Event(), threading.Event()]
+
+        def loader(*_clip):
+            number = len(calls)
+            calls.append(number)
+            begun[number].set()
+            gates[number].wait(20)
+            return bytes([number + 1, 0]) * 160 * (number + 1)      # 10 ms of 1, 20 ms of 2
+
+        source = self.source(self.transcript(), clip_loader=loader)
+        for gate in gates:
+            self.addCleanup(gate.set)
+        panel = cpn.CorrectionPanel(state=source, pastes=False, shortcuts=False, candidates=False,
+                                    player=AudioPlayer(stream_factory=FakeStream))
+        self.addCleanup(panel.close)
+        panel.show()
+        source.reload()
+        self.assertTrue(begun[0].wait(20), 'the first line is being decoded')
+        panel.list.setCurrentRow(1)
+        self.assertTrue(begun[1].wait(20), 'and the second one at the same time')
+        gates[1].set()
+        wait_until(lambda: panel.player.source() == '1', what='the clip of the line shown')
+        gates[0].set()
+        self.assertTrue(source.wait_for_clips())
+        wait_until(lambda: not source._answers, what='the older answer has been delivered')
+        self.assertEqual((panel.player.source(), panel.player.duration()), ('1', 20))
+        self.assertEqual(set(panel.player.samples()), {2})
+
     def test_a_closed_source_answers_nothing(self):
-        source = self.source(self.transcript(), clip_loader=lambda *a: b'\0\0' * 10)
+        source =self.source(self.transcript(), clip_loader=lambda *a: b'\0\0' * 10)
         answers = []
         source.load_audio('0', lambda *args: answers.append(args))
         source.close()

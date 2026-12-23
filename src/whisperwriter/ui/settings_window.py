@@ -1840,9 +1840,11 @@ class SettingsWindow(Window):
             Modal.message(self, title, translate('settings_window', IMPORT_SAME))
             return
         dialog = ReviewDialog(rows, IMPORT, os.path.basename(path), self)
-        self.review_dialog = dialog
-        if dialog.exec() != ReviewDialog.Accepted:
-            return
+        try:
+            if dialog.exec() != ReviewDialog.Accepted:
+                return
+        finally:
+            dialog.dispose()
         ticked = [row for row in rows if row.checked]
         if not ticked:
             return

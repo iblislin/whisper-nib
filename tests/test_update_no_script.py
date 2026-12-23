@@ -119,16 +119,16 @@ def wxs_root():
 
 
 class RelaunchAction(unittest.TestCase):
-    def action(self, root=None):
+    def action(self, root=None, name='RelaunchApp'):
         root = root if root is not None else wxs_root()
-        actions = [a for a in root.iter(f'{WIX}CustomAction') if a.get('Id') == 'RelaunchApp']
+        actions = [a for a in root.iter(f'{WIX}CustomAction') if a.get('Id') == name]
         self.assertEqual(len(actions), 1)
         return actions[0]
 
-    def scheduled(self, root=None):
+    def scheduled(self, root=None, name='RelaunchApp'):
         root = root if root is not None else wxs_root()
         customs = [c for seq in root.iter(f'{WIX}InstallExecuteSequence')
-                   for c in seq.iter(f'{WIX}Custom') if c.get('Action') == 'RelaunchApp']
+                   for c in seq.iter(f'{WIX}Custom') if c.get('Action') == name]
         self.assertEqual(len(customs), 1)
         return customs[0]
 
@@ -141,6 +141,21 @@ class RelaunchAction(unittest.TestCase):
         # no elevation of its own: a per-user package, the user who ran msiexec
         self.assertNotIn(action.get('Impersonate'), ('no',))
         self.assertEqual(self.scheduled().get('After'), 'InstallFinalize')
+
+    def test_a_failed_update_starts_the_older_version_in_the_same_way(self):
+        # #211: the same program, the same condition, and a flag that says why
+        import sys
+        sys.path.insert(0, SRC)
+        from whisperwriter import single_instance, updater
+        action, scheduled = self.action(name='RelaunchAfterFailure'), self.scheduled(name='RelaunchAfterFailure')
+        self.assertEqual(action.get('ExeCommand'),
+                         f'{self.action().get("ExeCommand")} {updater.UPDATE_FAILED_FLAG}')
+        for name in ('Directory', 'Return', 'Execute', 'Impersonate'):
+            self.assertEqual(action.get(name), self.action().get(name), name)
+        self.assertEqual(scheduled.get('OnExit'), 'error', 'when the rollback is complete')
+        self.assertEqual((scheduled.get('After'), scheduled.get('Before')), (None, None))
+        self.assertEqual(scheduled.get('Condition'), self.scheduled().get('Condition'))
+        self.assertTrue(single_instance.guarded([updater.UPDATE_FAILED_FLAG]), 'a start like any other')
 
     def test_only_when_the_update_asks(self):
         condition = self.scheduled().get('Condition')

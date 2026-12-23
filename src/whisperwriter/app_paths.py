@@ -248,7 +248,7 @@ PERSONAL_DICTIONARY_FILE = 'personal-dictionary.json'
 
 
 def personal_dictionary_path(environ=None):
-    """The words the user added, removed or blocked by hand (personal_dictionary.py, #224): a small
+    """The words the user added or excluded by hand (personal_dictionary.py, #224): a small
     JSON in the per-user data dir -- not in config.yaml, so the settings export has none of them."""
     return os.path.join(user_data_dir(environ), PERSONAL_DICTIONARY_FILE)
 

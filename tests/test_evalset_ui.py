@@ -36,6 +36,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QWidget
 
 from wait_support import assert_within
+from widget_support import close_and_delete
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.evalset import store
 from whisperwriter.evalset import ui
@@ -214,7 +215,7 @@ class UiTestCase(unittest.TestCase):
 
     def listen_window(self):
         win = ui.ListenWindow(self.rec)
-        self.addCleanup(win.close)
+        self.addCleanup(close_and_delete, win)
         win.show()
         # The queue is read on a worker thread (ms normally); a loaded full suite can hold the
         # process for seconds, so wait with the suite's limit, not a fixed 5 s (#163, #135).
@@ -226,7 +227,7 @@ class UiTestCase(unittest.TestCase):
         with open(script, 'w', encoding='utf-8') as f:
             f.write('\n'.join(lines) + '\n')
         win = ui.ReadWindow(self.rec, script, sound_device=sound_device)
-        self.addCleanup(win.close)
+        self.addCleanup(close_and_delete, win)
         win.show()
         return win
 
@@ -715,7 +716,7 @@ class ReadTests(UiTestCase):
 
     def test_missing_script_shows_error(self):
         win = ui.ReadWindow(self.rec, os.path.join(self.rec, 'nope.txt'))
-        self.addCleanup(win.close)
+        self.addCleanup(close_and_delete, win)
         win.show()
         self.assertNotEqual(win.status_label.text(), '')
         self.assertTrue(win.isVisible())
@@ -942,7 +943,7 @@ class DoneListTests(UiTestCase):
     def test_a_click_before_the_queue_has_loaded_is_ignored(self):
         clip = self.saved()
         win = ui.ListenWindow(self.rec)
-        self.addCleanup(win.close)
+        self.addCleanup(close_and_delete, win)
         win.is_ready = False
         win.open_done(clip['id'])
         self.assertIsNone(win.editing_id)

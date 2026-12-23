@@ -61,7 +61,8 @@ Subcommands:
                                      upgrade and not a second install, the shim at the old path
                                      (when the previous release installed one) still starts the new
                                      exe, data folders and the model are kept, an uninstall is clean
-                                     (#6). No previous release is a failure, except for the first
+                                     (#6); no file goes back in version (an update would lose
+                                     it). No previous release is a failure, except for the first
                                      public release (0.2.2)
     portable-zip                     zip a staged package as the portable download (#2): one
                                      WhisperNib folder, models/variant.txt = portable
@@ -71,6 +72,8 @@ Subcommands:
     restage-version                  copy a staged package with another build-info.json version
     update-test                      the in-app update end to end, no network (#77): the
                                      installed app's --update-from-file starts msiexec and ends;
+                                     first with a failure in its second half: the older version
+                                     is back, started again and says so (#211); then for good:
                                      ordering before InstallValidate, no file in use, the MSI
                                      relaunches the program, the outcome is reported, no
                                      PowerShell (Security event 4688)
@@ -1397,6 +1400,16 @@ def check_accessibility(rep):
     ok('accessibility: the backend starts, nothing generated')
 
 
+def check_packed_model(rep):
+    """#274: the frozen app packed and unpacked a few KB (compression.zstd, _zstd and numpy are in the
+    bundle). A fault already fails the selftest itself; a report that says nothing fails here."""
+    found = rep.get('packed_model_problems')
+    if found != []:
+        fail(f'the frozen app cannot read packed models: {found!r} '
+             '(compression.zstd or _zstd missing from whisperwriter.spec?)')
+    ok('packed models: packed and unpacked')
+
+
 def check_library_not_held(rep):
     """#130: the running program must not keep _internal\\base_library.zip open. Windows Installer
     can then replace that file only at a restart, and the queued replace outlives later updates:
@@ -1435,6 +1448,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     check_skill(rep)
     check_keyring(rep)
     check_accessibility(rep)
+    check_packed_model(rep)
     check_library_not_held(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
@@ -1509,6 +1523,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
     check_skill(rep)
     check_keyring(rep)
     check_accessibility(rep)
+    check_packed_model(rep)
     check_library_not_held(rep)
     if rep.get('no_model') is not True:
         fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "
@@ -2613,6 +2628,97 @@ def download_previous(previous, repo, out, runner=subprocess.run):
     return paths
 
 
+# How many files with a version a comparison must find in both packages: 121 in 0.3.6 and 0.4.0-rc.1.
+# Fewer means that the tables were not read, which must not look like "nothing is lower".
+MIN_VERSIONED_FILES = 100
+
+
+def msi_rows(path, query, columns):
+    """The rows of a query over the tables of an .msi file, as tuples of text (Windows only)."""
+    import ctypes
+    msi = ctypes.WinDLL('msi')
+    opened = []
+
+    def call(function, *args):
+        status = function(*args)
+        if status not in (0, 259):              # ERROR_NO_MORE_ITEMS
+            fail(f'{path}: {function.__name__} gave {status} for {query!r}')
+        return status
+
+    def handle(function, *args):
+        value = ctypes.c_ulong()                # MSIHANDLE
+        status = call(function, *args, ctypes.byref(value))
+        if status == 0:
+            opened.append(value)
+        return value if status == 0 else None
+    rows = []
+    try:
+        database = handle(msi.MsiOpenDatabaseW, ctypes.c_wchar_p(os.path.abspath(path)), None)     # read only
+        view = handle(msi.MsiDatabaseOpenViewW, database, ctypes.c_wchar_p(query))
+        call(msi.MsiViewExecute, view, None)
+        while (record := handle(msi.MsiViewFetch, view)) is not None:
+            row = []
+            for column in range(1, columns + 1):
+                size = ctypes.c_ulong(1024)
+                text = ctypes.create_unicode_buffer(size.value)
+                call(msi.MsiRecordGetStringW, record, column, text, ctypes.byref(size))
+                row.append(text.value)
+            rows.append(tuple(row))
+            msi.MsiCloseHandle(opened.pop())
+    finally:
+        for value in reversed(opened):
+            msi.MsiCloseHandle(value)
+    return rows
+
+
+def installed_paths(directories, files):
+    """{path: version} of a package's files. `directories`: (key, parent key, DefaultDir),
+    `files`: (FileName, Version, directory key), the rows as the tables have them."""
+    parents = {key: (parent, name.split(':')[0].split('|')[-1]) for key, parent, name in directories}
+
+    def folder(key):
+        parent, name = parents[key]
+        above = folder(parent) if parent and parent != key else ''
+        return above if name == '.' else f'{above}{name}/'
+    return {folder(key) + name.split('|')[-1]: version for name, version, key in files}
+
+
+def file_versions(path):
+    return installed_paths(
+        msi_rows(path, 'SELECT `Directory`, `Directory_Parent`, `DefaultDir` FROM `Directory`', 3),
+        msi_rows(path, 'SELECT `File`.`FileName`, `File`.`Version`, `Component`.`Directory_` FROM `File`, '
+                       '`Component` WHERE `File`.`Component_` = `Component`.`Component`', 3))
+
+
+def lower_versions(old, new):
+    """(files with a version in the old package that are in the new one too, [(path, old, new)] of
+    those whose version is lower in the new one, or gone). {path: version} each."""
+    def number(text):
+        return tuple(int(n) for n in text.split('.')) if re.fullmatch(r'\d+(\.\d+){0,3}', text or '') else None
+    both = [p for p in old if p in new and number(old[p])]
+    return len(both), sorted((p, old[p], new[p]) for p in both
+                             if number(new[p]) is None or number(new[p]) < number(old[p]))
+
+
+def check_file_versions(old_msi, new_msi, read=None):
+    """
+    No file goes back in version. Windows Installer decides before the older product is removed that
+    the installed file, whose version is higher, stays; then the removal takes it away. The file is
+    missing after an update that reports success (measured). So a library that must go back needs
+    another name, or a version of its own that is not lower.
+    """
+    read = read or file_versions
+    compared, lower = lower_versions(read(old_msi), read(new_msi))
+    names = f'{os.path.basename(old_msi)} -> {os.path.basename(new_msi)}'
+    if compared < MIN_VERSIONED_FILES:
+        fail(f'{names}: only {compared} files with a version were found in both, expected at least '
+             f'{MIN_VERSIONED_FILES}: the comparison proves nothing')
+    if lower:
+        fail(f'{names}: an update would lose these files, their version is lower than the installed one:\n'
+             + '\n'.join(f'  {path}: {was} -> {now or "none"}' for path, was, now in lower))
+    ok(f'{names}: {compared} files with a version, none goes back')
+
+
 def product_version_of(variant, version):
     """Exactly one product is installed, it is the `variant` one, named WhisperNib, and Windows
     Installer says its version is `version`. Returns its name."""
@@ -2810,7 +2916,10 @@ def cmd_previous_upgrade_test(args):
         fail(f'a product is still installed: {installed_products()}; run this after the uninstall')
     clean_rename_state()
     with tempfile.TemporaryDirectory() as tmp:
-        run_previous_upgrade(args, previous, download_previous(previous, repo, tmp))
+        old = download_previous(previous, repo, tmp)
+        check_file_versions(old[APP_VARIANT], args.app_msi)
+        check_file_versions(old[FULL_VARIANT], args.full_msi)
+        run_previous_upgrade(args, previous, old)
 
 
 # --- the in-app update, end to end (#77) -------------------------------------------------------
@@ -2840,9 +2949,14 @@ def cmd_next_version(args):
     print(next_version(args.version))
 
 
+# A file only the update test's newer package has: where it belongs, the test puts a folder, so that
+# the installation fails after the older version was removed (#211).
+UPDATE_ONLY_FILE = os.path.join('_internal', 'update-test-only.txt')
+
+
 def restage_version(stage, version, out):
-    """A copy of the staged package whose build-info.json says `version`: the update test's
-    newer program, without a second PyInstaller run (the files are the same build)."""
+    """A copy of the staged package whose build-info.json says `version`, with UPDATE_ONLY_FILE: the
+    update test's newer program, without a second PyInstaller run (the files are the same build)."""
     if os.path.exists(out):
         fail(f'{out} exists')
     shutil.copytree(stage, out)
@@ -2852,6 +2966,8 @@ def restage_version(stage, version, out):
     info['version'] = version
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(info, f, indent=1)
+    with open(os.path.join(out, UPDATE_ONLY_FILE), 'w', encoding='utf-8') as f:
+        f.write('only in the newer package of ci.py update-test\n')
     return path
 
 
@@ -3042,6 +3158,145 @@ def wait_for(what, predicate, timeout, step=0.5):
     fail(f'timed out after {timeout} s waiting for {what}')
 
 
+def run_install_step(exe, msi, sums, version, report):
+    """The installed program's own install step (`--update-from-file`): (the ended process, the time
+    of its end, msiexec's command line)."""
+    import datetime
+    from whisperwriter import updater
+    cmd = [exe, updater.CLI_INSTALL_FLAG, msi, '--sums', sums, '--version', version, '--report', report]
+    print('$', ' '.join(cmd), flush=True)
+    app = subprocess.Popen(cmd)
+    try:
+        code = app.wait(timeout=120)
+    except subprocess.TimeoutExpired:
+        app.kill()
+        fail('the app did not end within 120 s of starting msiexec')
+    exited = datetime.datetime.now()
+    rep = read_report(report) if os.path.exists(report) else {}
+    print(f'app pid {app.pid} exit {code}; report {rep}')
+    if code != 0 or rep.get('result') != 'starting msiexec':
+        fail(f'the install step failed: exit {code}, {rep.get("error")!r}')
+    argv = rep.get('argv') or []
+    if not argv or _base(argv[0]) != 'msiexec.exe' or not os.path.isabs(argv[0]):
+        fail(f'msiexec argv {argv!r}')
+    if f'{updater.RELAUNCH_PROPERTY}=1' not in argv:
+        fail(f'the argv lacks {updater.RELAUNCH_PROPERTY}=1: {argv!r}')
+    ok(f'the app ended (exit 0) after starting {argv}')
+    return app, exited, argv
+
+
+def finished_log(path):
+    """The text of msiexec's log once it has a final status, else None."""
+    from whisperwriter import updater
+    if not os.path.exists(path):
+        return None
+    with open(path, 'rb') as f:
+        text = decode_msi_log(f.read())
+    return text if updater.msiexec_log_status_text(text) is not None else None
+
+
+def tree_digest(folder):
+    """{relative path: SHA-256} of a folder's files."""
+    return {os.path.relpath(os.path.join(d, name), folder): sha256(os.path.join(d, name))
+            for d, _, names in os.walk(folder) for name in names}
+
+
+def check_same_tree(before, after):
+    """The older version is back as it was."""
+    if not before:
+        fail('no file was listed before the update: the comparison proves nothing')
+    gone, new = sorted(before.keys() - after.keys()), sorted(after.keys() - before.keys())
+    changed = sorted(p for p in before.keys() & after.keys() if before[p] != after[p])
+    if gone or new or changed:
+        fail(f'the older version did not come back as it was: {len(gone)} files gone {gone[:5]}, '
+             f'{len(new)} new {new[:5]}, {len(changed)} changed {changed[:5]}')
+
+
+def check_failed_report(text, version):
+    """What the older version, started again, wrote into its log: the update failed, once."""
+    lines = [line for line in text.splitlines() if 'updater: previous update result' in line]
+    if len(lines) != 1 or not re.search(rf"result (1603|'\?') for '{re.escape(version)}'", lines[0]):
+        fail(f'expected one report that the update to {version} failed, found {lines}')
+
+
+def check_failed_after_removal(text):
+    """
+    The log of an update that was to fail late (#211): status 1603, and only after the removal of the
+    older version was done. 'Doing action: RemoveExistingProducts' says that it began. Its end is
+    'Return value 1'; the removal's own log, which stands inside this one, ends that action with 0.
+    """
+    from whisperwriter import updater
+    status = updater.msiexec_log_status_text(text)
+    about = [line.strip()[:300] for line in text.splitlines()
+             if os.path.basename(UPDATE_ONLY_FILE) in line or re.search(r'\bError 1\d{3}\b', line)]
+    print('--- the file that cannot be written, in the log ---\n  ' + '\n  '.join(about[-20:]), flush=True)
+    if status in (0, 3010):
+        fail(f'the update did NOT fail (status {status}): the folder in the place of {UPDATE_ONLY_FILE} '
+             'stopped nothing')
+    if status != 1603:
+        fail(f'the update was to fail with 1603, not {status!r}')
+    if not re.search(r'Action ended [\d:]+: RemoveExistingProducts\. Return value 1\.', text):
+        fail('the update failed TOO EARLY (1603), before the older version was removed: this says nothing '
+             'about what is left after a late failure')
+
+
+def check_failed_update(args, exe, msi, sums, app_log):
+    """
+    #211: the same update, but one file of the newer package cannot be written: a folder stands in
+    its place (Windows Installer error 1301, "A directory with this name already exists"; /passive
+    shows no message). By then the older version is removed. The folder is not empty, so the removal
+    leaves it (RemoveFolders takes empty ones only). Nobody holds a file in it: the program's own check
+    for files in use would refuse the update before msiexec starts.
+    Asserted: msiexec ends with 1603 after the removal; the older version is back, file by file, and
+    registered; msiexec started it again; it says once that the update failed.
+    """
+    from whisperwriter import updater
+    install, products, version = install_dir(), installed_products(), bundle_version(install_dir())
+    before = tree_digest(install)
+    log_start = os.path.getsize(app_log) if os.path.exists(app_log) else 0
+    obstacle = os.path.join(install, UPDATE_ONLY_FILE)
+    os.mkdir(obstacle)
+    inside = os.path.join(obstacle, 'not-empty.txt')
+    with open(inside, 'w', encoding='utf-8') as f:      # closed again before the update
+        f.write('ci.py update-test\n')
+    since = utc_now()
+    app, _, argv = run_install_step(exe, msi, sums, args.new_version, os.path.join(
+        os.path.abspath(args.log_dir), 'update-fails.json'))
+    msi_log = argv[argv.index('/l*v') + 1]
+    text = wait_for('the final status in the msiexec log', lambda: finished_log(msi_log), UPDATE_TIMEOUT_S)
+    shutil.copyfile(msi_log, os.path.join(args.log_dir, 'update-1-fails-msiexec.log'))
+    print_relaunch_lines(msi_log)
+    check_failed_after_removal(text)
+    if not os.path.isfile(inside):
+        fail(f'the folder in the place of {UPDATE_ONLY_FILE} did not survive the update')
+    shutil.rmtree(obstacle)
+    relaunched = []
+
+    def started_again():
+        return [e.pid for e in process_creations(since) if is_relaunch(e, exe, app.pid)]
+    try:
+        relaunched = wait_for('the older version started again', started_again, 120)
+        if installed_products() != products or bundle_version(install) != version:
+            fail(f'{version} is not the installed version again: {installed_products()}, '
+                 f'{bundle_version(install)}')
+        check_same_tree(before, tree_digest(install))
+        ok(f'the update failed (1603) after the removal; {version} is back, {len(before)} files as before')
+        pending = updater.pending_path(updater.updates_dir())
+        wait_for('the report of the failed update', lambda: not os.path.exists(pending), UPDATE_TIMEOUT_S, step=2)
+        time.sleep(5)                           # a second start, or a second report, would be here by now
+        relaunched = started_again()
+    finally:
+        for pid in relaunched:
+            subprocess.run(['taskkill', '/T', '/F', '/PID', str(pid)])
+        app_log_tail(40)
+    if len(relaunched) != 1:
+        fail(f'the older version was started {len(relaunched)} times')
+    with open(app_log, encoding='utf-8', errors='replace') as f:
+        f.seek(log_start)
+        check_failed_report(f.read(), args.new_version)
+    ok(f'msiexec started {version} again, and it said once that the update failed')
+
+
 def cmd_update_test(args):
     """
     #77, the in-app update end to end, with no network: this build's app-only MSI is installed
@@ -3050,10 +3305,10 @@ def cmd_update_test(args):
     app-only MSI of the same build from the updates folder. Asserted: the app process ended;
     it ended before msiexec's InstallValidate; no file was in use; msiexec installed the newer
     version (status 0); msiexec started the installed program again; that program reported the
-    outcome (its log, and the pending file gone); no PowerShell was started.
+    outcome (its log, and the pending file gone); no PowerShell was started. Before that, the same
+    update once with a failure in its second half (check_failed_update, #211).
     """
     from whisperwriter import updater
-    import datetime
 
     os.makedirs(args.log_dir, exist_ok=True)
     enable_process_audit()
@@ -3083,6 +3338,7 @@ def cmd_update_test(args):
         f.write(f'{sha256(msi)}  {os.path.basename(msi)}\n')
     report = os.path.join(os.path.abspath(args.log_dir), 'update-from-file.json')
     app_log = os.path.join(app_paths.user_data_dir(), app_paths.LOG_FILE)
+    check_failed_update(args, exe, msi, sums, app_log)
     log_start = os.path.getsize(app_log) if os.path.exists(app_log) else 0
     # 2b. what a NORMAL start of the installed program looks like to Qt's font loader: the
     # baseline the relaunched program's `fonts:` lines in its log are compared with
@@ -3094,41 +3350,15 @@ def cmd_update_test(args):
     else:
         print('--- font-diag, normal start: no report written ---', flush=True)
     # 3. the installed program's own install step
-    cmd = [exe, updater.CLI_INSTALL_FLAG, msi, '--sums', sums, '--version', args.new_version,
-           '--report', report]
-    print('$', ' '.join(cmd), flush=True)
     update_since = utc_now()
-    app = subprocess.Popen(cmd)
-    try:
-        code = app.wait(timeout=120)
-    except subprocess.TimeoutExpired:
-        app.kill()
-        fail('the app did not end within 120 s of starting msiexec')
-    exited = datetime.datetime.now()
-    rep = read_report(report) if os.path.exists(report) else {}
-    print(f'app pid {app.pid} exit {code}; report {rep}')
-    if code != 0 or rep.get('result') != 'starting msiexec':
-        fail(f'the install step failed: exit {code}, {rep.get("error")!r}')
-    argv = rep.get('argv') or []
-    if not argv or _base(argv[0]) != 'msiexec.exe' or not os.path.isabs(argv[0]):
-        fail(f'msiexec argv {argv!r}')
-    if f'{updater.RELAUNCH_PROPERTY}=1' not in argv:
-        fail(f'the argv lacks {updater.RELAUNCH_PROPERTY}=1: {argv!r}')
-    ok(f'the app ended (exit 0) after starting {argv}')
+    app, exited, argv = run_install_step(exe, msi, sums, args.new_version, report)
     # 4. msiexec finishes: the newer version is the installed product
     # args.new_version is numeric x.y.z (next-version), so it is also the MSI ProductVersion
     wait_for(f'product version {args.new_version}',
              lambda: [p for p in installed_products() if installed_version(p[0]) == args.new_version],
              UPDATE_TIMEOUT_S)
     msi_log = argv[argv.index('/l*v') + 1]
-
-    def finished_log():
-        if not os.path.exists(msi_log):
-            return None
-        with open(msi_log, 'rb') as f:
-            text = decode_msi_log(f.read())
-        return text if updater.msiexec_log_status_text(text) is not None else None
-    text = wait_for('the final status in the msiexec log', finished_log, UPDATE_TIMEOUT_S)
+    text = wait_for('the final status in the msiexec log', lambda: finished_log(msi_log), UPDATE_TIMEOUT_S)
     shutil.copyfile(msi_log, os.path.join(args.log_dir, 'update-1-msiexec.log'))
     print_relaunch_lines(msi_log)
     margin = check_update_log(text, clock_of(exited))
@@ -3179,10 +3409,10 @@ def cmd_update_test(args):
 
 
 def relaunch_lines(text):
-    """The lines of a verbose MSI log about RelaunchApp: 'Doing action' / 'Skipping action
+    """The lines of a verbose MSI log about the two relaunch actions: 'Doing action' / 'Skipping action
     (condition is false)', and the WWRELAUNCH property as the install saw it."""
     return [line.strip() for line in text.splitlines()
-            if 'RelaunchApp' in line or 'WWRELAUNCH' in line]
+            if any(name in line for name in ('RelaunchApp', 'RelaunchAfterFailure', 'WWRELAUNCH'))]
 
 
 def print_relaunch_lines(log):

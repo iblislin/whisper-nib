@@ -47,6 +47,7 @@ from fake_windows_clipboard import RecordingClipboard
 from fake_x11_clipboard import NoX11Clipboard
 from test_correction_popup import make_recordings
 from wait_support import assert_within
+from widget_support import close_and_delete
 from whisperwriter.ui.rec_indicator import RecIndicator
 from whisperwriter.utils import ConfigManager
 
@@ -521,7 +522,7 @@ class PopupIntegrationTests(unittest.TestCase):
         self.rig.dictate(NEWEST)
 
     def tearDown(self):
-        self.popup.close()
+        close_and_delete(self.popup)
         cp.active_window_id = self.orig_active
         os.environ.pop(cp.RECORDINGS_DIR_ENV, None)
         self._tmp.cleanup()

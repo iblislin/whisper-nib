@@ -269,12 +269,16 @@ class Pages(unittest.TestCase):
         for action in self.package.all('CustomAction'):
             self.assertIsNone(action.get('BinaryRef'), action.get('Id'))
             self.assertIsNone(action.get('DllEntry'), action.get('Id'))
-        self.assertEqual([a.get('Id') for a in self.package.all('CustomAction') if a.get('ExeCommand')], ['RelaunchApp'])
+        self.assertEqual([a.get('Id') for a in self.package.all('CustomAction') if a.get('ExeCommand')],
+                         ['RelaunchApp', 'RelaunchAfterFailure'])
+        for action in self.package.all('CustomAction'):
+            if action.get('ExeCommand'):
+                self.assertTrue(action.get('ExeCommand').startswith('"[INSTALLFOLDER]WhisperNib.exe"'))
         self.assertEqual([(b.get('Id'), b.get('SourceFile')) for b in self.package.all('Binary')],
                          [('WhisperNib', '$(var.IconPath)')])
         self.assertEqual(self.package.all('EmbeddedUI'), [])
         executed = list(self.package.scheduled('Custom', 'Action', 'InstallExecuteSequence'))
-        self.assertEqual(executed, ['RelaunchApp'])
+        self.assertEqual(executed, ['RelaunchApp', 'RelaunchAfterFailure'])
 
     def test_the_progress_window_is_shown_for_every_install_by_hand(self):
         # a Dialog table takes Windows Installer's own progress window away (measured, #139)

@@ -9,8 +9,8 @@
 
 [![Release](https://img.shields.io/github/v/release/iblislin/whisper-nib?filter=v*&include_prereleases&label=release)](https://github.com/iblislin/whisper-nib/releases)
 [![License](https://img.shields.io/github/license/iblislin/whisper-nib)](LICENSE)
-[![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
 [![HF: ggml](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ggml-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ggml)
+[![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
 
 WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**，支援 Windows 與 Linux：按下快捷鍵、對著麥克風說話，辨識好的文字（可以中英夾雜）就會貼進你正在使用的視窗。辨識預設在你自己的電腦上執行（Whisper，透過 whisper.cpp 或 faster-whisper／CTranslate2；Windows 安裝版用 whisper.cpp，有顯示卡就走 Vulkan，沒有就用處理器），模型是以 Whisper large-v3-turbo 針對台灣華語微調的 whisper-turbo-zhtw，已經包在安裝檔裡，不需要網路，錄音也不會離開這台電腦。你也可以改接 OpenAI 或相容的轉寫 API。
 
