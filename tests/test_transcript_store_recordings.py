@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import json
 import os
+import shutil
 import unittest
 import uuid
 from unittest import mock
@@ -200,6 +201,117 @@ class Review(RecordingCase):
         self.store.review(t.id, self.TEXTS, 6.0)
         self.assertEqual([(c.start, c.end) for c in t.cues], times)
         self.assertEqual(t.pending, [])
+
+
+class Delete(RecordingCase):
+    def test_a_folder_that_cannot_be_removed_is_reported_and_stays(self):
+        stays, goes = self.record(), self.create()
+        self.store.set_status(stays.id, store.DONE)
+        real = shutil.rmtree
+
+        def rmtree(path, ignore_errors=False):
+            if os.path.basename(path) != stays.id:
+                return real(path, ignore_errors=ignore_errors)
+            os.remove(os.path.join(path, 'transcript.json'))        # removed only in part
+
+        with mock.patch.object(store.shutil, 'rmtree', rmtree):
+            self.assertEqual(self.store.delete([stays.id, goes.id]), [stays.id])
+        self.assertEqual([t.id for t in self.store.list()], [stays.id])
+        self.assertEqual([t.id for t in self.make_store().list()], [stays.id])      # next start
+        self.assertEqual(self.store.delete([stays.id]), [])
+        self.assertEqual(os.listdir(self.root), [])
+
+    def test_delete_audio_keeps_the_text(self):
+        t = self.record()
+        self.store.append_cues(t.id, [TranscriptCue(0, 1, 'kept')], 1.0)
+        for name in ('audio.wav', 'audio.flac', 'audio.flac.part'):
+            self.sound(t.id, name)
+        self.store.set_audio(t.id, 'audio.flac', 1.0)
+        self.assertFalse(self.store.delete_audio(t.id))             # still recording
+        self.store.set_status(t.id, store.DONE)
+        self.assertTrue(self.store.delete_audio(t.id))
+        self.assertEqual(os.listdir(self.store.folder(t.id)), ['transcript.json'])
+        back = self.make_store().load(t.id)
+        self.assertEqual((back.audio, back.source_path, back.cues[0].text), (None, '', 'kept'))
+        self.assertEqual(self.store.source_state(t), 'missing')
+
+    def test_audio_that_cannot_be_removed_stays_named(self):
+        t = self.record()
+        self.sound(t.id)
+        self.store.set_audio(t.id, 'audio.wav', 1.0)
+        self.store.set_status(t.id, store.DONE)
+        with mock.patch.object(store.os, 'remove', side_effect=PermissionError):
+            self.assertFalse(self.store.delete_audio(t.id))
+        self.assertEqual(self.on_disk(t.id)['audio'], 'audio.wav')
+
+    def test_delete_audio_never_touches_the_users_file(self):
+        t = self.create()
+        self.assertFalse(self.store.delete_audio(t.id))
+        self.assertTrue(os.path.isfile(self.source))
+
+
+class Coalescing(RecordingCase):
+    """At most one write of a running recording in 10 s. The timers' `timeout` is emitted by
+    hand: what a timer writes is what is under test, not Qt's clock."""
+
+    def written(self, tid):
+        return len(self.on_disk(tid)['cues'])
+
+    def append(self, tid):
+        self.store.append_cues(tid, [TranscriptCue(0, 1, 'a')], 1.0, sentence=(0.0, 1.0))
+
+    def test_writes_at_most_every_10_s_while_recording(self):
+        t = self.record()                                   # written at 0
+        self.mono.now = 4.0
+        self.append(t.id)
+        self.store.review(t.id, {0: 'b'}, 1.0)
+        self.store.set_draft(t.id, 0, 'typing')
+        self.assertEqual(self.written(t.id), 0)
+        self.assertTrue(self.store._recording_timer.isActive())
+        self.assertEqual(self.store._recording_timer.interval(), 6000)
+        self.mono.now = 9.9
+        self.append(t.id)
+        self.assertEqual(self.written(t.id), 0)
+        self.mono.now = 10.0
+        self.append(t.id)
+        self.assertEqual(self.written(t.id), 3)
+
+    def test_a_held_back_recording_is_written_by_its_timer(self):
+        t = self.record()
+        self.mono.now = 4.0
+        self.append(t.id)
+        self.store._recording_timer.timeout.emit()
+        self.assertEqual(self.written(t.id), 1)
+
+    def test_the_timer_of_a_file_job_leaves_the_recording(self):
+        running = self.create()
+        self.store.set_status(running.id, store.RUNNING)
+        t = self.record()
+        self.mono.now = 0.5
+        self.append(t.id)
+        self.store.append_cues(running.id, [TranscriptCue(0, 1, 'f')], 1.0)
+        self.assertLessEqual(self.store._timer.interval(), store.SAVE_INTERVAL_S * 1000)
+        self.store._timer.timeout.emit()
+        self.assertEqual((self.written(running.id), self.written(t.id)), (1, 0))
+        self.store.flush()
+        self.assertEqual(self.written(t.id), 1)
+
+    def test_an_edit_and_a_status_change_write_at_once(self):
+        t = self.record()
+        self.mono.now = 1.0
+        self.append(t.id)
+        self.store.set_edit(t.id, 0, 'mine')
+        self.assertEqual(self.written(t.id), 1)
+        self.append(t.id)
+        self.store.set_status(t.id, store.DONE)
+        self.assertEqual(self.written(t.id), 2)
+
+    def test_the_review_of_a_finished_recording_writes_at_once(self):
+        t = self.record()
+        self.append(t.id)
+        self.store.set_status(t.id, store.DONE)
+        self.store.review(t.id, {0: 'b'}, 1.0)
+        self.assertEqual(self.on_disk(t.id)['cues'][0]['recognized'], 'b')
 
 
 if __name__ == '__main__':

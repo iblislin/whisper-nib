@@ -50,6 +50,8 @@ KIND_FILE, KIND_RECORDING = 'file', 'recording'
 _LIVE = (QUEUED, RUNNING, RECORDING)
 # The keys of a Transcript that a file transcript's JSON does not have.
 _RECORDING_FIELDS = ('kind', 'audio', 'reviewed_s', 'pending')
+# The names that sound of a recording can have in its folder (transcripts.session_audio).
+_AUDIO_NAMES = ('audio.wav', 'audio.flac', 'audio.flac.part')
 _ID_PATTERN = re.compile(r'^[0-9a-f-]+$')
 
 
@@ -168,8 +170,10 @@ class TranscriptStore(QObject):
 
     The in-memory object is the truth while this store lives; the disk copy follows it
     (atomically, temp file + os.replace). Appended cues of a RUNNING transcript are written at
-    most once per SAVE_INTERVAL_S; a status change, an edit, a draft of a finished transcript
-    and a delete are written at once. `flush()` writes whatever is still held back (at exit)."""
+    most once per SAVE_INTERVAL_S; cues, drafts and reviews of a RECORDING one at most once per
+    RECORDING_SAVE_INTERVAL_S; a status change, an edit, a draft or review of a finished
+    transcript and a delete are written at once. `flush()` writes whatever is still held back
+    (at exit)."""
 
     listChanged = Signal()
     transcriptChanged = Signal(str)
@@ -185,7 +189,11 @@ class TranscriptStore(QObject):
         self._last_write = {}         # id -> monotonic time of the last write
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
-        self._timer.timeout.connect(self.flush)
+        self._timer.timeout.connect(lambda: self._write_held_back(recordings=False))
+        # A timer of its own: neither interval can shorten or lengthen the other.
+        self._recording_timer = QTimer(self)
+        self._recording_timer.setSingleShot(True)
+        self._recording_timer.timeout.connect(lambda: self._write_held_back(recordings=True))
 
     # -- reading ---------------------------------------------------------------------------
 
@@ -373,15 +381,49 @@ class TranscriptStore(QObject):
         self.transcriptChanged.emit(tid)
 
     def delete(self, ids):
+        """Returns the ids whose folder could not be removed: those stay in the list."""
         gui_thread.assert_gui_thread('TranscriptStore.delete')
+        failed = []
         for tid in ids:
+            if not _ID_PATTERN.match(str(tid)):
+                continue            # never build a path from something that is not an id
+            try:
+                transcript = self.load(tid)         # before: a removal in part takes the file
+            except (KeyError, OSError, ValueError):
+                transcript = None
+            folder = os.path.join(self.root, tid)
+            shutil.rmtree(folder, ignore_errors=True)
+            if os.path.lexists(folder):
+                failed.append(tid)
+                if transcript is not None:
+                    self._write(transcript)
+                continue
             self._cache.pop(tid, None)
             self._dirty.discard(tid)
             self._last_write.pop(tid, None)
-            if not _ID_PATTERN.match(str(tid)):
-                continue            # never build a path from something that is not an id
-            shutil.rmtree(os.path.join(self.root, tid), ignore_errors=True)
         self.listChanged.emit()
+        return failed
+
+    def delete_audio(self, tid):
+        """Remove the sound of a recording and keep its text. False when sound is left: a file
+        that cannot be removed, a recording still running, or the transcript of a file, whose
+        source is the user's and is never touched."""
+        gui_thread.assert_gui_thread('TranscriptStore.delete_audio')
+        transcript = self.load(tid)
+        if transcript.kind != KIND_RECORDING or transcript.status == RECORDING:
+            return False
+        removed = True
+        for name in sorted({*_AUDIO_NAMES, transcript.audio} - {None}):
+            try:
+                os.remove(os.path.join(self.folder(tid), name))
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                print(f'transcripts: could not remove the audio of {tid}: error {e.errno}')
+                removed = False
+        if removed:
+            self.set_audio(tid, None, transcript.duration_s)
+        return removed
 
     def relocate(self, tid, new_path, duration_s):
         """Point a transcript at its source file in a new place. Accepted only for a file of
@@ -410,12 +452,8 @@ class TranscriptStore(QObject):
     def flush(self):
         """Write every transcript whose latest state is held back."""
         self._timer.stop()
-        for tid in list(self._dirty):
-            transcript = self._cache.get(tid)
-            if transcript is not None:
-                self._write(transcript)
-            else:
-                self._dirty.discard(tid)
+        self._recording_timer.stop()
+        self._write_held_back()
 
     # -- files -----------------------------------------------------------------------------
 
@@ -431,19 +469,32 @@ class TranscriptStore(QObject):
     def _path(self, tid):
         return os.path.join(self.root, tid, FILE_NAME)
 
+    def _write_held_back(self, recordings=None):
+        """Write what is held back: all of it, or only what one of the two timers is for."""
+        for tid in list(self._dirty):
+            transcript = self._cache.get(tid)
+            if transcript is None:
+                self._dirty.discard(tid)
+            elif recordings is None or recordings == (transcript.status == RECORDING):
+                self._write(transcript)
+
     def _save(self, transcript, immediate=False):
         """Write now, or hold the write back while the job is still appending (at most one
-        write per SAVE_INTERVAL_S)."""
-        if immediate or transcript.status != RUNNING:
+        write per SAVE_INTERVAL_S, RECORDING_SAVE_INTERVAL_S while recording)."""
+        if immediate or transcript.status not in (RUNNING, RECORDING):
             self._write(transcript)
             return
-        wait = SAVE_INTERVAL_S - (self._monotonic() - self._last_write.get(transcript.id, -1e9))
+        recording = transcript.status == RECORDING
+        interval = RECORDING_SAVE_INTERVAL_S if recording else SAVE_INTERVAL_S
+        wait = interval - (self._monotonic() - self._last_write.get(transcript.id, -1e9))
         if wait <= 0:
             self._write(transcript)
             return
         self._dirty.add(transcript.id)
-        if not self._timer.isActive():
-            self._timer.start(max(1, int(wait * 1000)))
+        timer = self._recording_timer if recording else self._timer
+        # Started again for a recording: a write in between moves its deadline.
+        if recording or not timer.isActive():
+            timer.start(max(1, round(wait * 1000)))
 
     def _write(self, transcript):
         """Atomically: temp file next to the target, then os.replace. A failure is printed and
