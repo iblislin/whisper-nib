@@ -380,6 +380,8 @@ class PastFourGigabytes(Folder):
                     cut = os.path.join(self.dir, 'cut.wav')
                     media.cut_clip(self.path, ffmpeg, 0.01, 60, cut, 'wav')
                     self.assert_sound(sound[480:last], cut)
+                    self.assertAlmostEqual(media.probe_duration(self.path, ffmpeg), last / 48000,
+                                           delta=0.011)     # FFmpeg prints hundredths
         writer.append(b'\x55')
         writer.close()
         self.assertEqual(self.contents()[:4], b'RF64')
