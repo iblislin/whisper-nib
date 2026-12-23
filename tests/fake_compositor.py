@@ -208,7 +208,10 @@ class _Peer:
         elif kind == 'device' and opcode in (0, 2):
             which = 'clipboard' if opcode == 0 else 'primary'
             self.take_over(which)
-            server.owner[which] = number
+            if number:
+                server.owner[which] = number
+            else:                           # the program empties the selection
+                server.copied[which] = {}
             self.offer(which)
         elif kind == 'offer' and opcode == 0:
             name, fd = body[4:3 + number].decode(), self.fds.pop(0)
