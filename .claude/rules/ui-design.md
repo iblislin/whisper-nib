@@ -674,7 +674,9 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   opens for a double click or a mouse selection, never for a single click. **A double click selects the
   word, as in a browser** (maintainer, 2026-12-23): the dictionary word under the pointer, at once and
   never less; more when an error has cut a word in two; the character alone only where no word holds
-  it, or while the dictionary is still being read. All rows replace the one
+  it, or while the dictionary is still being read. **Nothing to offer is one quiet line at the word**
+  (maintainer, 2026-12-23), never no reaction: it takes no key and goes at the first key, press or turn
+  of the wheel; none for a selection of marks only or of a whole sentence. All rows replace the one
   span that is shown as selected. Guarded by `tests/test_candidate_popup.py`.
 - There is no pause: once started the program always listens for the activation key; to stop it,
   exit from the tray.

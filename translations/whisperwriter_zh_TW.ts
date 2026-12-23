@@ -2079,6 +2079,10 @@ This cannot be undone.</source>
         <translation>沒有讀音字典：下載失敗</translation>
     </message>
     <message>
+        <source>No suggestions; just type</source>
+        <translation>沒有建議，請直接輸入</translation>
+    </message>
+    <message>
         <source>Continuous {time} · 1 segment</source>
         <translation>連續錄音 {time} · 1 段</translation>
     </message>

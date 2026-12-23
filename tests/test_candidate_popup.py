@@ -24,8 +24,10 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
-from PySide6.QtGui import QContextMenuEvent, QInputMethodEvent, QTextCursor  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt  # noqa: E402
+from PySide6.QtGui import (  # noqa: E402
+    QContextMenuEvent, QInputMethodEvent, QKeyEvent, QTextCursor, QWheelEvent,
+)
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 
@@ -477,7 +479,7 @@ class DictionaryOnItsWay(Case):
         self.release.set()
         self.settle()
         self.assertEqual(self.selected(), '時間')
-        self.assertFalse(self.panel.candidate_popup.is_open())
+        self.assertEqual(self.panel.candidate_popup.message(), cpn.tr(cpn.CANDIDATES_NONE))
 
     def test_a_dictionary_that_cannot_be_had_leaves_the_character(self):
         self.fails = True
@@ -485,6 +487,75 @@ class DictionaryOnItsWay(Case):
         self.double_click(3)
         self.settle()
         self.assertEqual(self.selected(), '間')
+
+
+class NothingToOffer(Case):
+    """One quiet line instead of nothing, which the maintainer took for a fault (2026-12-23)."""
+    draft = '我好時間好，好。hello。我好hello'
+
+    def line(self):
+        popup = self.panel.candidate_popup
+        return popup.message() if popup is not None and popup.is_open() else None
+
+    def test_a_double_click_and_a_mouse_selection_say_so(self):
+        for ask in (lambda: self.double_click(3), lambda: self.double_click(9),
+                    lambda: self.drag(2, 4)):
+            ask()
+            self.settle()
+            self.assertEqual(self.line(), cpn.tr('No suggestions; just type'))
+            self.assertTrue(self.edit.hasFocus())
+            self.assertFalse(self.is_open(), 'nothing to pick')
+            self.panel._close_candidates()
+
+    def test_any_key_closes_it_and_still_does_its_own_work(self):
+        self.double_click(3)
+        self.settle()
+        self.assertIsNotNone(self.line())
+        self.key(Qt.Key_1)
+        self.assertIsNone(self.line())
+        self.assertTrue(self.edit.toPlainText().startswith('我好1好'), 'the digit is typed')
+        for key in (Qt.Key_Escape, Qt.Key_Shift):
+            self.edit.setPlainText(self.draft)
+            self.double_click(3)
+            self.settle()
+            self.assertIsNotNone(self.line())
+            event = QKeyEvent(QEvent.KeyPress, key, Qt.NoModifier)
+            self.assertFalse(self.panel.eventFilter(self.edit, event), 'the key goes on')
+            self.assertIsNone(self.line())
+
+    def test_a_click_and_the_wheel_close_it(self):
+        def wheel():
+            view = self.edit.viewport()
+            at = QPointF(self.point(0))
+            QApplication.sendEvent(view, QWheelEvent(
+                at, QPointF(view.mapToGlobal(self.point(0))), QPoint(), QPoint(0, -120),
+                Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False))
+        for leave in (wheel, lambda: QTest.mouseClick(
+                self.edit.viewport(), Qt.LeftButton, Qt.NoModifier, self.point(0))):
+            self.double_click(3)
+            self.settle()
+            self.assertIsNotNone(self.line())
+            leave()
+            self.assertIsNone(self.line())
+
+    def test_no_line_for_marks_and_for_a_whole_sentence(self):
+        for start, end in ((5, 6), (6, 8), (8, 13), (8, 14)):    # ，  好。  hello  hello。
+            self.drag(start, end)
+            self.settle()
+            self.assertIsNone(self.line(), (start, end))
+        self.drag(16, 21)       # control: the same word in a longer sentence
+        self.settle()
+        self.assertIsNotNone(self.line())
+
+    def test_marks_do_not_even_ask(self):
+        with mock.patch.object(cpn.CorrectionPanel, '_open_candidates') as opened:
+            self.panel.candidates.lexicon = None        # as before the dictionary is read
+            self.drag(5, 6)
+            QApplication.processEvents()
+            opened.assert_not_called()
+            self.drag(2, 4)
+            QApplication.processEvents()
+            opened.assert_called_with([], cpn.tr(cpn.CANDIDATES_LOADING))
 
 
 class SlowAnswers(Case):

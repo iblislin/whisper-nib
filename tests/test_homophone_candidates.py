@@ -125,6 +125,13 @@ class Spans(unittest.TestCase):
         self.assertEqual(hc.snap_span('問' * 12, 0, 12), (0, 12))
         self.assertIsNone(hc.snap_span('問' * 13, 0, 13), 'too long to be one word')
 
+    def test_a_whole_sentence_is_told_from_a_part(self):
+        text = '好。「我覺得」！不好'
+        for start, end in ((2, 7), (3, 6), (2, 8), (1, 8), (0, 1), (0, 2), (8, 10), (0, 6)):
+            self.assertTrue(hc.is_whole_sentence(text, start, end), text[start:end])
+        for start, end in ((3, 5), (4, 6), (8, 9), (1, 2), (0, 5)):
+            self.assertFalse(hc.is_whole_sentence(text, start, end), text[start:end])
+
     def test_a_double_click_points_at_a_han_character_or_a_latin_word(self):
         self.assertEqual(hc.unit_at('問提', 0), (0, 1))
         self.assertEqual(hc.unit_at('問提', 2), (1, 2), 'past the last character')

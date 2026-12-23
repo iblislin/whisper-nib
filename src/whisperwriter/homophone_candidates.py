@@ -254,6 +254,12 @@ def snap_span(text, start, end):
     return start, end
 
 
+def is_whole_sentence(text, start, end):
+    """Whether the selection [start, end) is everything of its sentence but the marks."""
+    span = snap_span(text, start, end)
+    return span is not None and snap_span(text, *sentence_window(text, *span)) == span
+
+
 def unit_at(text, position):
     """What a double click at `position` points at: the Han character there, or the whole run of
     Latin letters and digits; the one before the position when nothing is after it; else None."""

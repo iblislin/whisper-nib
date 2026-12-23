@@ -137,6 +137,7 @@ CANDIDATE_KEYS_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+1-9; 1-9 when
 CANDIDATES_LOADING = QT_TRANSLATE_NOOP('correction_popup', 'Loading the pronunciation dictionary')
 CANDIDATES_FAILED = QT_TRANSLATE_NOOP(
     'correction_popup', 'No pronunciation dictionary: the download failed')
+CANDIDATES_NONE = QT_TRANSLATE_NOOP('correction_popup', 'No suggestions; just type')
 # (action, Phosphor icon) of each menu entry; the text depends on the record's state
 MENU_ICONS = {
     'no_speech': 'microphone-slash', 'undo_no_speech': 'arrow-counter-clockwise',
@@ -1821,6 +1822,9 @@ class CorrectionPanel(QWidget):
     #   Shift+arrows  change the selection; the list follows
     #   Esc           close the list, keep the selection
     #
+    # When there is nothing to offer, one line says so (the maintainer took an empty answer for a
+    # fault): it takes no key, not even Esc, and goes at the first key, press or turn of the wheel.
+    #
     # After a pick the list is closed and the caret stands behind the new word, so Enter submits.
 
     def _setup_candidates(self, engine):
@@ -1876,6 +1880,11 @@ class CorrectionPanel(QWidget):
         cursor = self.edit.textCursor()
         start, end = cursor.selectionStart(), cursor.selectionEnd()
         text = self.edit.toPlainText()
+        if position is None and start != end:
+            from whisperwriter.homophone_candidates import snap_span
+            if snap_span(text, text_index(text, start), text_index(text, end)) is None:
+                self._close_candidates()    # only marks, or too much to be a word
+                return
         self._candidate_token += 1
         self._asked = (text, start, end)
         self._asked_at = position
@@ -1911,13 +1920,25 @@ class CorrectionPanel(QWidget):
         if not found:
             if self._asked_at is not None:      # the dictionary may have come after the click
                 self._select_word(self._asked_at)
-            self._close_candidates()
+            if self._wants_a_word():
+                self._open_candidates([], tr(CANDIDATES_NONE))
+            else:
+                self._close_candidates()
             return
         self._select(found[0].start, found[0].end)
         if self._open_candidates([(s.text, tr(
                 CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])) for s in found]):
             self._suggestions = found[:self.candidate_popup.count()]
             self._suggested_by = source
+
+    def _wants_a_word(self):
+        """Whether the user pointed at something the list could have had an answer for: a double
+        click on a word, or a selection that is not a whole sentence."""
+        from whisperwriter.homophone_candidates import is_whole_sentence
+        cursor, text = self.edit.textCursor(), self.edit.toPlainText()
+        return cursor.hasSelection() and (self._asked_at is not None or not is_whole_sentence(
+            text, text_index(text, cursor.selectionStart()),
+            text_index(text, cursor.selectionEnd())))
 
     def _open_candidates(self, rows, message=''):
         """Show the list (or one line) at the selection, else at the caret. False: no room."""
@@ -2011,6 +2032,9 @@ class CorrectionPanel(QWidget):
     def _candidate_key(self, event):
         """A key pressed in the correction box while the list is up; True when the list took it."""
         popup = self.candidate_popup
+        if popup.message() == tr(CANDIDATES_NONE):
+            self._close_candidates()
+            return False
         key, modifiers = event.key(), event.modifiers() & ~Qt.KeypadModifier
         if key == Qt.Key_Escape and modifiers == Qt.NoModifier:
             self._close_candidates()
