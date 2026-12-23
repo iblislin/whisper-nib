@@ -8,6 +8,7 @@
   clear of the ripples;
 - only what moved is painted again, and that gives the same picture as painting everything;
 - less motion, and a window without a compositor: no ripples, the loudness still shows;
+- while transcribing: a turning arc with no progress to show, a ring with one, full before it goes;
 - the playful texts and the seasonal icons belong to the bar.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_round_label
@@ -34,7 +35,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-from whisperwriter.ui import motion, rec_indicator, round_label  # noqa: E402
+from whisperwriter.ui import motion, rec_indicator, round_label, tokens  # noqa: E402
 from whisperwriter.ui.label_style import BAR, STYLES, LabelStyle, style_named  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 
@@ -366,6 +367,190 @@ class WithoutRipples(Case):
         quiet = self.white(badge)
         self.speak(badge, 20)
         self.assertGreater(self.white(badge), quiet)
+
+
+def ring_colours(badge):
+    """The pixels on the ring's middle line, every degree clockwise from 12 o'clock."""
+    image, centre = painted(badge), badge._disc_centre()
+    r = round_label.RING_RADIUS * badge._disc_radius()
+    return [image.pixelColor(int(centre.x() + r * math.sin(math.radians(a))),
+                             int(centre.y() - r * math.cos(math.radians(a)))) for a in range(360)]
+
+
+def filled(badge):
+    """The degrees of the ring drawn in the blue of the progress."""
+    return {a for a, c in enumerate(ring_colours(badge)) if c.blue() - c.red() > 60}
+
+
+class Ring(Case):
+    """#255: the ring of a round label while transcribing: a turning arc with no progress to show,
+    the progress with one, full before a successful take's label goes."""
+
+    TURN_S = tokens.LOGO_SPIN_MS / 1000
+
+    def transcribing(self, style='wavy'):
+        self.style = STYLES[style]
+        badge = self.make()
+        badge.updateStatus('recording')
+        badge.updateStatus('transcribing')
+        badge.morph.stop()
+        return badge
+
+    def tick(self, badge, seconds=0.033):
+        self.now += seconds
+        badge._repaint_levels()
+
+    def succeed(self, badge):
+        """What ResultThread sends at the end of a long take: progress gone, then 'idle'."""
+        badge.set_progress(None)
+        badge.updateStatus('idle')
+
+    def test_a_short_take_has_an_arc_and_never_a_track(self):
+        for name in ROUND:
+            badge = self.transcribing(name)
+            plain = ring_colours(badge)[200]                  # the bare disc, opposite the arc
+            for _ in range(int(self.TURN_S * 30) + 3):
+                self.tick(badge)
+                arc = filled(badge)
+                self.assertTrue(80 <= len(arc) <= 110, (name, len(arc)))
+                away = (min(arc, key=lambda a: (a - 1) % 360 not in arc) + 225) % 360
+                self.assertEqual(ring_colours(badge)[away], plain, name)
+            badge.hide()
+
+    def test_no_track_is_under_the_arc(self):
+        badge = self.transcribing()
+        arc = ring_colours(badge)[200]
+        with mock.patch.object(badge._face, 'still', True):
+            track = ring_colours(badge)[200]
+        self.assertNotEqual(arc, track, 'control: the track shows at that place')
+
+    def test_the_arc_turns_with_the_clock_not_with_the_frames(self):
+        badge = self.transcribing()
+        start = self.now
+        for share in (0.0, 0.25, 0.5, 0.75, 1.0, 2.25):
+            self.now = start + share * self.TURN_S           # no tick in between
+            arc = filled(badge)
+            middle = (share % 1) * 360 + 45
+            self.assertIn(round(middle) % 360, arc, share)
+            self.assertNotIn(round(middle + 180) % 360, arc, share)
+
+    def test_the_tick_repaints_the_rings_band_and_only_while_the_arc_shows(self):
+        badge = self.transcribing()
+        asked = []
+        badge.update = lambda *region: asked.append(region)
+        for _ in range(5):
+            self.tick(badge)
+        self.assertEqual(len(asked), 5)
+        region = asked[-1][0]
+        self.assertFalse(region.contains(badge._disc_centre().toPoint()))
+        self.assertLess(region.boundingRect().width(), 2 * badge._disc_radius())
+        asked.clear()
+        badge.updateStatus('idle')
+        self.assertEqual((badge.isVisible(), badge._level_timer.isActive()), (False, False))
+
+    def test_painting_the_band_gives_the_same_picture_as_painting_everything(self):
+        badge = self.transcribing()
+        asked = []
+        badge.update = lambda region=None: asked.append(region)
+        kept = painted(badge)
+        for frame in range(int(self.TURN_S * 30) + 3):
+            asked.clear()
+            self.tick(badge)
+            kept = painted(badge, kept, asked[0])
+            self.assertEqual(kept, painted(badge), frame)
+
+    def test_a_value_brings_the_ring_in_place_of_the_arc(self):
+        badge = self.transcribing()
+        arc_at_start = ring_colours(badge)[200]
+        self.tick(badge, self.TURN_S / 2)
+        badge.set_progress(0.0)
+        self.assertEqual(filled(badge), set())
+        self.assertNotEqual(ring_colours(badge)[200], arc_at_start, 'the track')
+        badge.set_progress(0.5)
+        self.tick(badge, 1)
+        self.assertTrue(170 <= len(filled(badge)) <= 200, len(filled(badge)))
+        self.assertIn(90, filled(badge))
+        asked = []
+        badge.update = lambda *region: asked.append(region)
+        self.tick(badge)
+        self.assertEqual(asked, [], 'no arc left to turn')
+
+    def test_a_successful_end_fills_the_ring_before_the_label_goes(self):
+        badge = self.transcribing()
+        badge.set_progress(0.3)
+        self.tick(badge, 1)
+        self.succeed(badge)
+        self.assertTrue(badge.isVisible())
+        self.tick(badge, rec_indicator.PROGRESS_FILL_MS / 2000)
+        self.assertTrue(0.3 < badge.progress_shown() < 1.0, badge.progress_shown())
+        self.assertTrue(badge.isVisible())
+        self.tick(badge, rec_indicator.PROGRESS_FILL_MS / 1000)
+        self.assertEqual(badge.progress_shown(), 1.0)
+        self.assertTrue(badge.isVisible(), 'the full ring gets a frame')
+        self.assertEqual(len(filled(badge)), 360)
+        self.tick(badge)
+        self.assertFalse(badge.isVisible())
+        self.assertFalse(badge._level_timer.isActive())
+
+    def test_only_a_finished_transcription_fills_the_ring(self):
+        badge = self.transcribing()          # a short take: no value ever
+        badge.updateStatus('idle')
+        self.assertFalse(badge.isVisible())
+        badge = self.transcribing()          # a cancel: 'idle' while the transcription runs
+        badge.set_progress(0.3)
+        badge.updateStatus('idle')
+        self.assertFalse(badge.isVisible())
+
+    def test_what_comes_next_ends_the_filling_at_once(self):
+        shows = {'recording': lambda b: b.updateStatus('recording'),
+                 'error': lambda b: b.updateStatus('error'),
+                 'cancel': lambda b: b.updateStatus('idle'),
+                 'notice': lambda b: b.show_notice('已複製', '#21BA45')}
+        for name, show in shows.items():
+            badge = self.transcribing()
+            badge.set_progress(0.3)
+            self.succeed(badge)
+            show(badge)
+            self.assertEqual((badge.isVisible(), badge._closing), (name != 'cancel', False), name)
+            self.assertIsNone(badge.progress(), name)
+            self.tick(badge, 1)              # nothing of the old take hides the new label
+            self.assertEqual(badge.isVisible(), name != 'cancel', name)
+            badge.hide()
+
+    def test_a_late_none_does_not_empty_a_filling_ring(self):
+        badge = self.transcribing()
+        badge.set_progress(0.3)
+        self.succeed(badge)
+        badge.set_progress(None)
+        self.assertEqual(badge.progress(), 1.0)
+
+    def test_less_motion_has_a_plain_track_and_no_filling(self):
+        self.less_motion = True
+        badge = self.transcribing()
+        first = ring_colours(badge)
+        self.assertEqual(filled(badge), set())
+        self.assertEqual(first[20], first[200])
+        with mock.patch.object(badge._face, 'still', False):
+            self.assertNotEqual(ring_colours(badge)[200], first[200], 'control: the track is there')
+        asked = []
+        badge.update = lambda *region: asked.append(region)
+        self.tick(badge, self.TURN_S / 3)
+        self.assertEqual((asked, ring_colours(badge)), ([], first))
+        del badge.update
+        badge.set_progress(0.3)
+        self.succeed(badge)
+        self.assertFalse(badge.isVisible())
+
+    def test_the_bar_goes_at_once(self):
+        self.style = BAR
+        badge = self.make()
+        badge.updateStatus('transcribing')
+        badge.set_progress(0.3)
+        badge.set_progress(None)
+        self.assertIsNone(badge.progress_rect())
+        badge.set_progress(0.3)
+        badge.updateStatus('idle')
+        self.assertFalse(badge.isVisible())
 
 
 class Unchanged(unittest.TestCase):

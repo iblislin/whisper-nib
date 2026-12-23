@@ -20,8 +20,12 @@ thicker the louder the voice: with ripples alone and no compositor (a masked win
 nothing), or with both parts switched off. A label that shows nothing of the voice would look the
 same with a dead microphone.
 
-Less motion asked for: no ripples and no turning waveform; the level ring stands still and only
-changes between LEVEL_STEPS thicknesses, at most twice a second.
+While transcribing, the ring around the logo is the progress: a track and its filled part. A take
+with no progress to show (up to one Whisper window, or none reported yet) has a quarter arc that
+turns instead: an empty track would read as 0 % for ever.
+
+Less motion asked for: no ripples, no turning arc (the plain full track) and no turning waveform;
+the level ring stands still and only changes between LEVEL_STEPS thicknesses, at most twice a second.
 
 Lengths are shares of the disc's radius or diameter, from the maintainer's draft.
 """
@@ -52,6 +56,7 @@ SPECTRUM_PEN = 0.026            # share of the diameter
 SPECTRUM_LEAST = 0.02           # a silent band's height: the ring is there before the first word
 RING_RADIUS = 0.77             # the progress ring, and its width as a share of the diameter
 RING_PEN = 0.05
+ARC_SHARE = 0.25                # of the circle: the turning arc of a take with no progress
 LEVEL_BASE = 0.73               # the level ring's inner edge; its width in shares of the radius
 LEVEL_THIN, LEVEL_THICK = 0.03, 0.21
 LEVEL_STEPS = 4
@@ -128,6 +133,12 @@ class RoundFace:
         """The bars of the spectrum have new heights (RecIndicator.push_bands)."""
         self._dirty = True
 
+    def ring_region(self, centre, radius):
+        """All that a turn of the arc can change (a QRegion): the band the ring lies in."""
+        outer = (RING_RADIUS + RING_PEN) * radius + 2
+        inner = (RING_RADIUS - RING_PEN) * radius / math.sqrt(2) - 2
+        return QRegion(_square(centre, outer)) - QRegion(_square(centre, inner))
+
     def tick(self, centre, radius):
         """One frame of the repaint timer: the part of the window that looks different now (a
         QRegion, empty for none)."""
@@ -173,12 +184,13 @@ class RoundFace:
 
     # -- painting ------------------------------------------------------------------------------
 
-    def paint(self, painter, centre, radius, fill, mark, shown=(), ring=None, progress=None, bands=()):
+    def paint(self, painter, centre, radius, fill, mark, shown=(), ring=None, progress=None, bands=(),
+              turn=None):
         """The label around `centre`. `fill`: the disc's colour (with its opacity), `mark`: the
         logo's. Recording: `shown`, the bars' heights, oldest first, and `bands`, the heights of the
         spectrum, low sounds first, which a style with a spectrum shows instead. Otherwise `ring` is the colour of
         the ring around the logo, or None for the track of the progress, with `progress` 0..1 of
-        it filled."""
+        it filled. `turn` (0..1, how far round) draws the turning arc instead of the progress."""
         dpr = painter.device().devicePixelRatioF()
         painter.setRenderHint(QPainter.Antialiasing)
         recording = bool(shown)
@@ -196,7 +208,7 @@ class RoundFace:
             width = radius * (LEVEL_THIN + (LEVEL_THICK - LEVEL_THIN) * self._level)
             self._circle(painter, centre, radius * LEVEL_BASE + width / 2, qcolor(WHITE), width)
         elif not recording:
-            self._paint_ring(painter, centre, radius, ring, progress)
+            self._paint_ring(painter, centre, radius, ring, progress, turn)
 
     def _paint_ripples(self, painter, centre, radius):
         now = self._clock()
@@ -267,14 +279,22 @@ class RoundFace:
                                  for i in range(count)]
         return self._turn[count]
 
-    def _paint_ring(self, painter, centre, radius, ring, progress):
+    def _paint_ring(self, painter, centre, radius, ring, progress, turn):
         width = RING_PEN * 2 * radius
         r = RING_RADIUS * radius
+        if ring is None and turn is not None:
+            self._arc(painter, centre, r, width, turn, ARC_SHARE)
+            return
         self._circle(painter, centre, r, qcolor(PROGRESS_TRACK) if ring is None else ring, width)
         if ring is None and progress:
-            painter.setPen(QPen(qcolor(PROGRESS_GROOVE_FLOOR), width, Qt.SolidLine, Qt.RoundCap))
-            painter.drawArc(QRectF(centre.x() - r, centre.y() - r, 2 * r, 2 * r), 90 * 16,
-                            -round(360 * 16 * progress))
+            self._arc(painter, centre, r, width, 0.0, progress)
+
+    @staticmethod
+    def _arc(painter, centre, radius, width, start, share):
+        """`share` of the circle, clockwise from `start` (a share too, 0 at 12 o'clock)."""
+        painter.setPen(QPen(qcolor(PROGRESS_GROOVE_FLOOR), width, Qt.SolidLine, Qt.RoundCap))
+        painter.drawArc(QRectF(centre.x() - radius, centre.y() - radius, 2 * radius, 2 * radius),
+                        90 * 16 - round(360 * 16 * start), -round(360 * 16 * share))
 
     @staticmethod
     def _circle(painter, centre, radius, colour, width):
