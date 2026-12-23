@@ -281,6 +281,13 @@ class TheBackground(unittest.TestCase):
         sound = Sound(17).speech(60, dbfs=-12).speech(10, dbfs=-37).pause(1)
         self.assertLess(outside(cut(sound.on(-70)), sound.bursts), 1.0)
 
+    def test_quiet_speech_directly_after_a_loud_background(self):
+        loud = Sound(28).pause(20).on(-25)
+        sound = Sound(29).speech(10, dbfs=-37).pause(1)
+        spans = cut(np.concatenate([loud, sound.on(-65)]))
+        bursts = [(a + len(loud), b + len(loud)) for a, b in sound.bursts]
+        self.assertLess(outside(spans, bursts), 1.5)
+
     def test_speech_close_to_a_loud_background(self):
         sound = Sound(18).pause(3)
         for _ in range(8):
@@ -300,12 +307,13 @@ class TheBackground(unittest.TestCase):
 
     def test_what_was_heard_long_ago_changes_nothing(self):
         # the same minute after a loud one, after a quiet one, and with nothing before it
-        tail = talk(20, 10).on(-60)
+        # (what came before ends with a background of its own, louder or quieter than this one)
+        tail = talk(20, 10).on(-40)
         gap = np.zeros(63 * RATE // FRAME * FRAME, dtype=np.int16)
         alone = cut(np.concatenate([gap, tail]))
         self.assertGreater(len(alone), 9)
         for level in (-8, -50):
-            before = Sound(21).speech(60, dbfs=level).on(level - 30)
+            before = Sound(21).speech(60, dbfs=level).pause(3).on(level - 25)
             shift = len(before) // FRAME * FRAME
             spans = cut(np.concatenate([before[:shift], gap, tail]), start_at=shift + 8000)
             self.assertEqual([(s.start - shift, s.end - shift) for s in spans],
