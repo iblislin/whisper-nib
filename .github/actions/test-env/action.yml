@@ -16,7 +16,8 @@ runs:
 
     # Qt's xcb and EGL plugins load these at start-up even with QT_QPA_PLATFORM=offscreen
     # (PySide6 imports QtGui); PortAudio and libsndfile are what sounddevice and soundfile load;
-    # xvfb is only for pynput, which connects to $DISPLAY when it is imported. The OpenCC command
+    # xvfb is for pynput, which connects to $DISPLAY when it is imported, and with xclip and xdotool
+    # for tests/test_x11_loan.py. The OpenCC command
     # line tool is not installed: the distribution's one converts differently from the pinned
     # Python package (tests/test_windows_default_config.py compares them), so the tests that need
     # the tool skip, as on a machine without it.
@@ -46,7 +47,7 @@ runs:
         mkdir -p ~/apt-archives/partial
         sudo apt-get update -qq
         sudo apt-get install -y --no-install-recommends -o Dir::Cache::archives="$HOME/apt-archives" \
-          ffmpeg xvfb xauth fonts-noto-core fonts-noto-cjk \
+          ffmpeg xvfb xauth xclip xdotool fonts-noto-core fonts-noto-cjk \
           libportaudio2 libsndfile1 libegl1 libgl1 libglib2.0-0t64 libdbus-1-3 libfontconfig1 libxkbcommon0 \
           libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
           libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1

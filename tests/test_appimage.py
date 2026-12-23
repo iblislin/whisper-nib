@@ -140,6 +140,7 @@ class ClipboardIsPutBack(unittest.TestCase):
             return mock.Mock(returncode=returncode, stdout=stdout)
 
         with mock.patch.object(input_simulation, '_qt_owned_clipboard_text', return_value=None), \
+                mock.patch.object(input_simulation.x11_clipboard, 'read', return_value=None), \
                 mock.patch.object(input_simulation.sys, 'platform', 'linux'), \
                 mock.patch.object(sys, 'frozen', frozen, create=True), \
                 mock.patch.object(input_simulation.shutil, 'which',

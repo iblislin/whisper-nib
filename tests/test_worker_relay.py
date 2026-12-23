@@ -420,6 +420,46 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
         self.assertTrue(self.dropped_during_work(build))
 
 
+    def test_the_candidates_worker_is_given_no_qobject_but_its_relay(self):  # #242
+        # A CorrectionPanel is not freed by dropping it even without a worker (the control below),
+        # so `dropped_during_work` cannot judge it: the hand-off is checked instead.
+        import gc as _gc
+        from whisperwriter.ui import correction_panel as cpn
+
+        class Engine:
+            source = 'test'
+            lexicon = ()        # loaded
+
+            def suggest(self, *args):
+                return []
+        control = cpn.CorrectionPanel(state=cpn.CorrectionState(), pastes=False,
+                                      shortcuts=False, candidates=False)
+        gone = []
+        control.destroyed.connect(lambda *_: gone.append(1))
+        del control
+        _gc.collect()
+        self.assertFalse(gone, 'control: a dropped panel lives on by itself')
+        panel = cpn.CorrectionPanel(state=cpn.CorrectionState(), pastes=False, shortcuts=False,
+                                    candidates=Engine())
+        self.addCleanup(panel.deleteLater)
+        panel.edit.setPlainText('問提')
+        pool = mock.Mock()
+        with mock.patch.object(cpn, '_candidate_pool', lambda: pool):
+            panel.ask_candidates()
+        (function, *args), _kwargs = pool.submit.call_args
+        self.assertIsInstance(function, type(lambda: None), 'a plain function, not a bound method')
+        qobjects = [a for a in args if isinstance(a, QObject)]
+        self.assertEqual(len(qobjects), 1)
+        self.assertIsInstance(qobjects[0], WorkerRelay)
+        self.assertIsNone(qobjects[0].parent())
+        pool.reset_mock()
+        with mock.patch.object(cpn, '_candidate_pool', lambda: pool):
+            panel._warm_candidates()
+        (function, *args), _kwargs = pool.submit.call_args
+        self.assertIsInstance(function, type(lambda: None), 'a plain function, not a bound method')
+        self.assertFalse([a for a in args if isinstance(a, QObject)])
+
+
 class TheRecorderOutlivesItsCount(unittest.TestCase):
     """#134: the one worker that must HOLD what it emits on. The app drops a recorder when the
     next take starts; the thread that still counts the last take's tokens reports on it. The

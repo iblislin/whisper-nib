@@ -115,7 +115,8 @@ class ErrorToaster(QWidget):
             title = f'{title} {TIMES}{count}'
         message = fit_message(error_log.entry_hint(entry), error_log.details_link(),
                               self.text_room(), self.text_width)
-        cls = 'warning' if entry.get('fallback') else 'error'
+        cls = ('warning' if entry.get('fallback') or entry.get('code') in error_log.WARNING_CODES
+               else 'error')
         self._shown = {'title': title, 'message': message, 'cls': cls}
         self.toast.show_toast(message, title=title, cls=cls, display_time=TOAST_DISPLAY_MS)
         self._place()

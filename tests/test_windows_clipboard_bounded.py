@@ -187,11 +187,7 @@ class ThePaste(Case):
         self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'newer'))
 
 
-class WithAnotherProgramThatReads(Case):
-    """A clipboard manager, a translator: it asks for the text after the key, and Windows then tells us of
-    no other reader. The target is slow."""
-
-    read_timeout_s = 2.0
+class SeveralReadings(Case):
 
     def reads(self, *steps):
         """After the key each (seconds, window, named) reads the clipboard, one behind the other."""
@@ -211,6 +207,13 @@ class WithAnotherProgramThatReads(Case):
         for thread in (*self.threads, *threading.enumerate()):
             if thread in self.threads or thread.name == 'clipboard-later':
                 thread.join()
+
+
+class WithAnotherProgramThatReads(SeveralReadings):
+    """A clipboard manager, a translator: it asks for the text after the key, and Windows then tells us of
+    no other reader. The target is slow."""
+
+    read_timeout_s = 2.0
 
     def test_before_the_target(self):
         for named in (True, False):
@@ -241,6 +244,22 @@ class WithAnotherProgramThatReads(Case):
         self.type('second')
         self.finish()
         self.assertEqual((self.pasted, self.windows.text()), (['second'], 'OLD'))
+
+
+class AProgramBuiltOnChromium(SeveralReadings):
+    """It reads once at Ctrl+V, and again when the page really pastes, which a page that is held up does
+    much later. It never says who it is."""
+
+    read_timeout_s = input_simulation.WINDOWS_READ_TIMEOUT_S
+
+    def test_a_page_that_is_held_up(self):
+        for seconds in (0.0, 1.0, 2.5):
+            with self.subTest(seconds=seconds):
+                self.pasted.clear()
+                self.reads((0.01, WORD, False), (seconds, WORD, False))
+                self.assertIsNone(self.type()[1])
+                self.finish()
+                self.assertEqual((self.pasted, self.windows.text()), (['NEW', 'NEW'], 'OLD'))
 
 
 class WhileCtrlIsHeld(Case):

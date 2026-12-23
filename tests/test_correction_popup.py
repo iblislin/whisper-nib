@@ -34,7 +34,7 @@ from unittest import mock
 from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from whisperwriter.ui import correction_popup as cp
 from whisperwriter.audio_player import AudioPlayer
@@ -101,7 +101,10 @@ class PopupCase(unittest.TestCase):
         # Playback never opens a real audio device: the player gets fake output streams.
         self.streams = []
         self.player = AudioPlayer(stream_factory=self._fake_stream)
-        self.popup = cp.CorrectionPopup(player=self.player)
+        # as on Windows, where the position is remembered (#258); the fixed window of the other
+        # systems is in tests/test_correction_window.py
+        with mock.patch.object(cp, 'FREE_SIZE', True):
+            self.popup = cp.CorrectionPopup(player=self.player)
         self.pasted = []
         self.popup.paste_requested.connect(lambda text, target: self.pasted.append((text, target)))
 
@@ -156,18 +159,26 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(self.popup.edit.textCursor().position(), len(newest))
         self.assertEqual(self.popup._prev, '0xACTIVE')  # recorded before show
 
+    def spot_at(self, x, y):
+        """Where the first open puts the frame for a pointer at (x, y): POINTER_INSET up-left of
+        it, below the title bar, whose height only the style knows so far. The offscreen test
+        screen is small, so the popup may be clamped up and left to stay on it."""
+        screen = QApplication.primaryScreen().availableGeometry()
+        title = self.popup.style().pixelMetric(cp.QStyle.PM_TitleBarHeight)
+        return (max(screen.left(), min(x - cp.POINTER_INSET,
+                                       screen.right() - self.popup.width() + 1)),
+                max(screen.top(), min(y - cp.POINTER_INSET - title,
+                                      screen.bottom() - self.popup.height() - title + 1)))
+
     def test_pointer_is_inside_popup(self):
         from PySide6.QtGui import QCursor
         screen = QApplication.primaryScreen().availableGeometry()
         # Mid-screen: top-left sits POINTER_INSET up-left of the pointer.
         QCursor.setPos(100, 100)
         self.popup.open_popup()
-        # The offscreen test screen is small (800x600), so the popup may be clamped up and
-        # left to stay on it; expect exactly what the clamp should produce.
-        want_x = max(screen.left(), min(100 - cp.POINTER_INSET, screen.right() - self.popup.width() + 1))
-        want_y = max(screen.top(), min(100 - cp.POINTER_INSET, screen.bottom() - self.popup.height() + 1))
-        self.assertEqual((self.popup.x(), self.popup.y()), (want_x, want_y))
+        self.assertEqual((self.popup.x(), self.popup.y()), self.spot_at(100, 100))
         self.assertTrue(self.popup.geometry().contains(QCursor.pos()))
+        self.settle()       # from now on it knows the size of its frame
         self.popup.close()
         # Bottom-right corner: clamped onto the screen, pointer still inside.
         QCursor.setPos(screen.right() - 2, screen.bottom() - 2)
@@ -346,7 +357,7 @@ class PopupCase(unittest.TestCase):
         self.assertTrue(self.popup.list.item(0).text().endswith('句子149'))
         self.assertTrue(self.popup.list.item(99).text().endswith('句子50'))
         # The window does not grow with the list: it scrolls.
-        self.assertEqual(self.popup.height(), self.popup.popup_size().height())
+        self.assertEqual(self.popup.height(), self.popup.default_size().height())
         self.assertLess(self.popup.list.height(), self.popup.height())
 
     def test_refresh_when_hidden_does_nothing(self):
@@ -459,85 +470,20 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(WINDOW_TITLE, 'WhisperNib correction')  # rc.lua matches this
         self.assertFalse(self.popup.windowFlags() & Qt.WindowStaysOnTopHint)
 
-    def test_fixed_size_dialog_so_a_tiling_wm_floats_it(self):
-        # min == max in WM_NORMAL_HINTS plus dialog type is what keeps awesome from tiling it.
-        self.assertTrue(self.popup.windowFlags() & Qt.Dialog == Qt.Dialog)
-        self.assertEqual(self.popup.minimumSize(), self.popup.maximumSize())
-        self.assertEqual(self.popup.size(), self.popup.popup_size())
-        # ...and the content must actually fit in that fixed size.
-        self.assertLessEqual(self.popup.layout().minimumSize().height(), self.popup.height())
-
-    # -- the title strip: the only way to move the frameless popup on Windows ----------
-
-    def press_strip(self, button=Qt.LeftButton):
-        QTest.mousePress(self.popup.title_strip, button, Qt.NoModifier, QPoint(20, 5))
-
-    def test_title_strip_is_the_top_row_and_says_what_the_window_is(self):
-        self.popup.open_popup()
-        strip = self.popup.title_strip
-        self.assertEqual(strip.text(), '修正最近的口述')
-        self.assertTrue(strip.isVisible())
-        self.assertEqual(strip.cursor().shape(), Qt.SizeAllCursor)
-        top = strip.mapTo(self.popup, QPoint(0, 0))
-        self.assertEqual(top.y(), cp.BORDER_PX)  # the first thing inside the border
-        self.assertLess(strip.geometry().bottom(), self.popup.list.mapTo(self.popup, QPoint(0, 0)).y())
-        # still the fixed-size dialog that keeps a tiling WM floating it, content included
-        self.assertEqual(self.popup.minimumSize(), self.popup.maximumSize())
-        self.assertLessEqual(self.popup.layout().minimumSize().height(), self.popup.height())
-        self.assertIs(self.popup.focusWidget(), self.popup.edit)  # the strip takes no focus
-
-    def test_press_on_the_strip_asks_the_window_system_to_move(self):
-        self.popup.open_popup()
-        handle = mock.Mock()
-        handle.startSystemMove.return_value = True
-        with mock.patch.object(self.popup, 'windowHandle', return_value=handle):
-            self.press_strip()
-        handle.startSystemMove.assert_called_once_with()
-        self.assertIsNone(self.popup._manual_origin)  # no manual drag on top of the native one
-
-    def test_other_buttons_and_other_widgets_do_not_start_a_move(self):
-        self.popup.open_popup()
-        handle = mock.Mock()
-        with mock.patch.object(self.popup, 'windowHandle', return_value=handle):
-            self.press_strip(Qt.RightButton)
-            QTest.mousePress(self.popup.edit, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
-        # the right button left down here spoils the next press of the process (test_glide's, say)
-        QTest.mouseRelease(self.popup.edit, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
-        QTest.mouseRelease(self.popup.title_strip, Qt.RightButton)
-        handle.startSystemMove.assert_not_called()
-
-    def test_manual_move_only_when_the_system_move_is_declined(self):
-        self.popup.open_popup()
-        self.popup.move(100, 100)
-        handle = mock.Mock()
-        handle.startSystemMove.return_value = False
-        with mock.patch.object(self.popup, 'windowHandle', return_value=handle):
-            self.popup._begin_move(QPoint(150, 110))
-        self.popup._manual_move(QPoint(180, 150))
-        self.assertEqual((self.popup.x(), self.popup.y()), (130, 140))
-        self.popup._end_manual_move()
-        self.popup._manual_move(QPoint(500, 500))
-        self.assertEqual((self.popup.x(), self.popup.y()), (130, 140))  # released: ignored
-
-    def test_manual_move_without_a_window_handle(self):
-        self.popup.open_popup()
-        self.popup.move(50, 60)
-        with mock.patch.object(self.popup, 'windowHandle', return_value=None):
-            self.popup._begin_move(QPoint(60, 70))
-        self.popup._manual_move(QPoint(70, 90))
-        self.assertEqual((self.popup.x(), self.popup.y()), (60, 80))
-
+    # -- the window's frame and size: tests/test_correction_window.py (#258) -----------
     # -- remembering where the user put it ----------------------------------------
 
-    def test_a_strip_drag_is_saved_when_the_popup_closes_and_restored_on_open(self):
+    def settle(self):
+        """The time a window manager has to place the window is over: from now on a move is the
+        user's."""
+        wait_out_timers(self, cp.SETTLE_MS, "the window manager's own placement")
+
+    def test_a_drag_is_saved_when_the_popup_closes_and_restored_on_open(self):
         self.popup.open_popup()
-        handle = mock.Mock()
-        handle.startSystemMove.return_value = True
-        with mock.patch.object(self.popup, 'windowHandle', return_value=handle):
-            self.press_strip()
+        self.settle()
         # x + the popup's width stays on the 800 px wide offscreen screen (was 37 when the
         # popup was 640 px wide; rc.4 made it wider).
-        self.popup.move(17, 41)  # what the window system's move would have done
+        self.popup.move(17, 41)  # what a drag of the title bar does
         self.popup.close()
         self.assertEqual(cp.load_position(), QPoint(17, 41))
         self.assertTrue(os.path.isfile(os.path.join(self.appdata, 'WhisperNib', cp.POSITION_FILE)))   # fresh machine (#44)
@@ -548,8 +494,7 @@ class PopupCase(unittest.TestCase):
 
     def test_the_position_is_written_shortly_after_the_drag_settles(self):
         self.popup.open_popup()
-        with mock.patch.object(self.popup, 'windowHandle', return_value=None):
-            self.press_strip()
+        self.settle()
         self.popup.move(21, 22)
         self.assertIsNone(cp.load_position())  # debounced, not yet
         assert_within(self, lambda: cp.load_position() == QPoint(21, 22),
@@ -560,7 +505,7 @@ class PopupCase(unittest.TestCase):
         from PySide6.QtGui import QCursor
         QCursor.setPos(300, 200)
         self.popup.open_popup()
-        self.popup.move(5, 5)  # a window manager's own move (Meta+drag) is not the strip
+        self.popup.move(5, 5)  # a window manager that places it its own way as it opens
         self.popup.close()
         self.assertIsNone(cp.load_position())
         self.assertFalse(os.path.exists(os.path.join(self.appdata, 'WhisperNib', cp.POSITION_FILE)))
@@ -570,18 +515,18 @@ class PopupCase(unittest.TestCase):
         cp.save_position(QPoint(-9000, 12000))  # a monitor that is no longer connected
         QCursor.setPos(300, 200)
         self.popup.open_popup()
-        screen = QApplication.primaryScreen().availableGeometry()
-        want_x = max(screen.left(), min(300 - cp.POINTER_INSET, screen.right() - self.popup.width() + 1))
-        want_y = max(screen.top(), min(200 - cp.POINTER_INSET, screen.bottom() - self.popup.height() + 1))
-        self.assertEqual((self.popup.x(), self.popup.y()), (want_x, want_y))
+        self.assertEqual((self.popup.x(), self.popup.y()), self.spot_at(300, 200))
         self.assertTrue(self.popup.geometry().contains(QCursor.pos()))
 
     def test_saved_position_partly_off_screen_is_clamped_onto_it(self):
         screen = QApplication.primaryScreen().availableGeometry()
-        # the strip's middle is on screen, the window hangs off the right and the bottom
+        self.popup.open_popup()     # from its first show on it knows the size of its frame
+        self.settle()
+        self.popup.close()
+        # the title bar's middle is on screen, the window hangs off the right and the bottom
         cp.save_position(QPoint(screen.right() - 200, screen.bottom() - 100))
         self.popup.open_popup()
-        self.assertTrue(screen.contains(self.popup.geometry()))
+        self.assertTrue(screen.contains(self.popup.frameGeometry()))
 
     def test_unusable_position_files_are_ignored(self):
         os.makedirs(os.path.dirname(cp.position_path()))
@@ -900,7 +845,7 @@ class PopupCase(unittest.TestCase):
         self.assertTrue(self.popup.shortcuts.isVisible())
         # a chord is joined by "+"; the arrow keys are alternatives and are not
         cells = self.popup.shortcuts._key_cells
-        joiners = {i: [w.text() for w in cells[i].findChildren(cp.QLabel) if w.text() == '+']
+        joiners = {i: [w.text() for w in cells[i].findChildren(QLabel) if w.text() == '+']
                    for i in cells}
         self.assertEqual([joiners[i] for i in (1, 2, 3, 5)], [['+'], [], ['+'], ['+']])
         self.assertNotIn('Ctrl', str(rows))     # no play/pause shortcut any more
@@ -910,13 +855,13 @@ class PopupCase(unittest.TestCase):
         # (Fomantic `ui basic label`), and the "+" uses `key-plus`.
         self.popup.open_popup()
         caps = [c for cell in self.popup.shortcuts._key_cells.values()
-                for c in cell.findChildren(cp.QLabel, 'keycap')]
+                for c in cell.findChildren(QLabel, 'keycap')]
         self.assertGreater(len(caps), 5)
         for cap in caps:
             self.assertEqual(cap.property('semanticRole'), 'key')
             self.assertEqual(cap.styleSheet(), '')
         pluses = [w for cell in self.popup.shortcuts._key_cells.values()
-                  for w in cell.findChildren(cp.QLabel) if w.text() == '+']
+                  for w in cell.findChildren(QLabel) if w.text() == '+']
         self.assertTrue(pluses)
         for plus in pluses:
             self.assertEqual(plus.property('semanticRole'), 'key-plus')
@@ -934,17 +879,17 @@ class PopupCase(unittest.TestCase):
 
     def test_everything_fits_a_150_percent_1080p_screen(self):
         self.popup.open_popup()
-        self.assertLessEqual(self.popup.height(), cp.FIT_HEIGHT_PX)
+        self.assertLessEqual(self.popup.frameGeometry().height(), cp.FIT_HEIGHT_PX)
         self.assertLessEqual(self.popup.width(), 1280)
         self.assertLessEqual(self.popup.layout().minimumSize().height(), self.popup.height())
         bottom = self.popup.shortcuts.mapTo(self.popup, QPoint(0, self.popup.shortcuts.height()))
-        self.assertLessEqual(bottom.y(), self.popup.height() - cp.BORDER_PX)
+        self.assertLessEqual(bottom.y(), self.popup.height())
         self.assertEqual(self.popup.list.viewport().height(), cp.VISIBLE_ROWS * self.popup._row_px)
 
     def assert_content_fits(self):
         self.assertLessEqual(self.popup.layout().minimumSize().height(), self.popup.height())
         bottom = self.popup.shortcuts.mapTo(self.popup, QPoint(0, self.popup.shortcuts.height()))
-        self.assertLessEqual(bottom.y(), self.popup.height() - cp.BORDER_PX)
+        self.assertLessEqual(bottom.y(), self.popup.height())
         self.assertEqual(self.popup.list.viewport().height(),
                          self.popup.visible_rows() * self.popup._row_px)
 
@@ -953,7 +898,8 @@ class PopupCase(unittest.TestCase):
         with mock.patch.object(cp, 'available_geometry', return_value=screen):
             self.popup.open_popup()
         self.assertEqual(self.popup.visible_rows(), cp.VISIBLE_ROWS)
-        self.assertLessEqual(self.popup.height(), cp.FIT_HEIGHT_PX - cp.FIT_MARGIN_PX)
+        # with the title bar of Windows 11 at any scale, 31 logical px, and a frame of 1 px
+        self.assertLessEqual(self.popup.height() + 32, cp.FIT_HEIGHT_PX - cp.FIT_MARGIN_PX)
         self.assert_content_fits()
 
     def test_a_short_screen_shows_fewer_history_rows_instead_of_clipping(self):
@@ -980,7 +926,7 @@ class PopupCase(unittest.TestCase):
         import re
         with open(cp.__file__, encoding='utf-8') as f:
             source = f.read()
-        self.assertIn('setFixedHeight(', source)    # control: the pattern's call is used
+        self.assertIn('setContentsMargins(', source)    # control: the pattern's call is used
         # A literal non-zero length; 0 is unit-less (as in CSS) and stays allowed.
         self.assertEqual(
             re.findall(r'(?:setFixed\w*|resize|setContentsMargins|setSpacing)\(\s*[1-9]', source), [])
