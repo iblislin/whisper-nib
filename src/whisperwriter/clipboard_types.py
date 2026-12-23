@@ -18,7 +18,7 @@ TEXT = frozenset({'UTF8_STRING', 'STRING', 'TEXT', 'text/plain', 'text/plain;cha
 # Questions to the owner of an X11 selection and orders for it, no content; and COMPOUND_TEXT, an old
 # form of a text that is there in Unicode too.
 _NO_CONTENT = frozenset({'TARGETS', 'TIMESTAMP', 'MULTIPLE', 'SAVE_TARGETS', 'DELETE', 'INSERT_SELECTION',
-                         'INSERT_PROPERTY', 'COMPOUND_TEXT'})
+                         'INSERT_PROPERTY', 'INCR', 'NULL', 'COMPOUND_TEXT'})      # (xsel lists INCR)
 _LIVE_LINK = 'application/x-openoffice-link'
 
 
