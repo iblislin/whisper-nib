@@ -99,6 +99,21 @@ class AStalledMachine(unittest.TestCase):
         import run_tests_parallel
         self.assertLess(wait_support.HARD_END_MAX_S, run_tests_parallel.TEST_LIMIT_S)
 
+    def test_one_step_above_the_hard_end_leaves_one_more_second(self):
+        def wait(steps_s, answer_after):
+            fake, steps = FakeTime(0), []
+
+            def pump(_ms):
+                fake.now += steps_s[len(steps)] if len(steps) < len(steps_s) else 0.25
+                steps.append(1)
+            with mock.patch.object(wait_support, 'time', fake):
+                came = wait_support.wait_for(lambda: len(steps) >= answer_after, 20.0, pump=pump)
+            return came, len(steps)
+        self.assertEqual(wait([120.0], 4), (True, 4))               # the answer needs 3 more turns
+        self.assertEqual(wait([120.0], 10 ** 9), (False, 5))        # nothing comes: 4 x 0.25 s more
+        self.assertEqual(wait([120.0, 120.0], 10 ** 9), (False, 2))  # it stalls again: the end
+        self.assertEqual(wait([60.0, 60.0], 10 ** 9), (False, 2))   # control: no single step above it
+
     def test_a_limit_above_the_cap_is_kept(self):
         self.assertEqual(self.wait(0.5, 10 ** 9, timeout_s=250.0), (False, 500, 250.0))
 

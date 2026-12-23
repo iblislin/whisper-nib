@@ -195,17 +195,31 @@ def weights(modules, durations, sizes):
     return {m: durations[m] if m in durations else sizes.get(m, 0) * rate for m in modules}
 
 
+# The module that runs behind one of these in the same process can need 50 to 300 s of CPU for its first
+# window, and its waits then fail (measured in the full suites of 2026-12-23, #135). So nothing runs
+# behind them while there are enough lists. The program is not affected: it builds one window. When the
+# cause in these tests is repaired, the name goes.
+RUNS_LAST = frozenset({'test_correction_panel', 'test_correction_sessions', 'test_review_dialog',
+                       'test_settings_models'})
+
+
 def partition(modules, weight, count):
     """Longest-processing-time-first: each module, heaviest first, goes to the list with the
     least weight so far (ties: the lowest index). Returns exactly `count` lists (an empty one
-    when there are fewer modules than lists), each keeping the heaviest-first order."""
+    when there are fewer modules than lists), each keeping the heaviest-first order, except that
+    the modules of RUNS_LAST are spread over the lists first and end their list."""
     lists = [[] for _ in range(count)]
+    last = [[] for _ in range(count)]
     loads = [0.0] * count
-    for module in sorted(modules, key=lambda m: (-weight[m], m)):
-        i = min(range(count), key=lambda k: (loads[k], k))
-        lists[i].append(module)
+    for module in sorted(modules, key=lambda m: (m not in RUNS_LAST, -weight[m], m)):
+        if module in RUNS_LAST:
+            i = min(range(count), key=lambda k: (len(last[k]), loads[k], k))
+            last[i].append(module)
+        else:
+            i = min(range(count), key=lambda k: (loads[k], k))
+            lists[i].append(module)
         loads[i] += weight[module]
-    return lists
+    return [first + end for first, end in zip(lists, last)]
 
 
 def shard(modules, weight, jobs):

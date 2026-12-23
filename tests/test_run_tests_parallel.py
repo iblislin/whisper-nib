@@ -946,6 +946,21 @@ class ShardSplitTest(unittest.TestCase):
         # longest first onto the lightest: the spread is below the heaviest single module
         self.assertLessEqual(max(loads) - min(loads), max(weight.values()))
 
+    def test_nothing_runs_behind_the_modules_that_slow_the_next_one(self):
+        slow = sorted(rtp.RUNS_LAST)
+        self.assertLessEqual(set(slow), set(rtp.discover_modules()), 'a name that is no module any more')
+        modules = [f'test_m{i:02d}' for i in range(40)] + slow
+        for heavy in (1.0, 50.0):                                   # the lightest, and the heaviest
+            weight = {m: float(i % 7 + 2) for i, m in enumerate(modules)} | dict.fromkeys(slow, heavy)
+            for count in (len(slow), len(slow) + 3):
+                with self.subTest(heavy=heavy, count=count):
+                    lists = rtp.shard(modules, weight, count)
+                    self.assertEqual(sorted(sum(lists, [])), sorted(modules))
+                    self.assertEqual(sorted(one[-1] for one in lists if set(one) & set(slow)), slow)
+                    self.assertFalse(set(slow) & {m for one in lists for m in one[:-1]})
+        two = rtp.shard(modules, weight, 2)                         # too few lists: still at the end
+        self.assertEqual([len(set(one[-2:]) & set(slow)) for one in two], [2, 2])
+
     def test_more_jobs_than_modules_gives_empty_selections_not_a_shifted_split(self):
         weight = {'a': 3.0, 'b': 2.0}
         got = [rtp.select_shard(['a', 'b'], [], weight, i, 3) for i in (1, 2, 3)]
