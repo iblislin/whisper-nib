@@ -22,7 +22,7 @@ page itself changes at once; with less motion asked for, it is simply at the new
 """
 import math
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QVariantAnimation, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QStyle,
@@ -33,6 +33,7 @@ from whisperwriter.ui import motion, tokens
 from whisperwriter.ui.stylesheet import ROLE
 
 from .header import DividingHeader
+from .live_animation import live_animation, while_alive
 
 
 def _base(widget):
@@ -62,11 +63,11 @@ class _TabButton(QPushButton):
         self._mark = None       # the colour of the dot at the right end (set_tab_mark)
         self._fading = None     # the colour of a removed dot that is still fading out
         self._fade_curve = motion.cubic_bezier_curve(*tokens.EASE_IN_OUT)
-        self._fade = QVariantAnimation(self)        # one per item, runs 0 to 1; curve applied below
+        self._fade = live_animation(self)           # one per item, runs 0 to 1; curve applied below
         self._fade.setStartValue(0.0)
         self._fade.setEndValue(1.0)
         self._fade.setDuration(tokens.DURATION_FAST_MS)
-        self._fade.valueChanged.connect(self._fade_tick)
+        self._fade.valueChanged.connect(while_alive(self, self._fade_tick))
         self.setProperty(ROLE, 'vtab')
         self.setCheckable(True)
         self.setFocusPolicy(Qt.TabFocus)
