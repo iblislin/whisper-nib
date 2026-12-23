@@ -1,0 +1,276 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The sound files of recordings that are over (#216, docs/superpowers/specs/
+2026-12-22-app-audio-design.md section 7).
+
+    recover      at start-up: what a program that died left behind, made readable again
+    unkept       at start-up, after recover(): the finished recordings that are still a WAV
+    FlacKeeper   audio.wav -> audio.flac in the background, then `store.set_audio`
+
+All of it is for the GUI thread, the store's only writer. The keeper's worker thread gets a path and
+reports through a WorkerRelay. File transcripts are not touched.
+
+    ids = recover(store)            # before anything records, resumes or converts
+    for tid in unkept(store):
+        keeper.keep(tid)
+
+A log line carries a transcript id and an error code, never a path or a name.
+"""
+import collections
+import os
+import threading
+
+from PySide6.QtCore import QObject, Signal, Slot
+
+from whisperwriter import audio_clip, gui_thread
+from whisperwriter.transcripts import priority, session_audio
+from whisperwriter.transcripts import store as transcript_store
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+
+WAV, FLAC = 'audio.wav', 'audio.flac'
+NO_AUDIO = 'no_audio'           # the error of a recording without any sound, as media.MediaError's
+STOP_WAIT_S = 2.0               # a cancelled conversion ends within one block, unless the disk hangs
+_TEXT_END_S = 0.001             # text up to this close to the end of the sound is all of it
+
+# No job reads the sound of a recording in one of these, and `queue.resume` cannot start one.
+_OVER = (transcript_store.DONE, transcript_store.FAILED, transcript_store.CANCELLED)
+
+
+# -- at start-up --------------------------------------------------------------------------------
+
+def recover(store):
+    """Repair what the last run left behind; returns the ids that `queue.resume` can continue.
+
+    An INTERRUPTED recording gets a true header, the name of the sound that is really there and its
+    true length. It becomes DONE when its text already reaches the end, and FAILED with an error code
+    when it has no readable sound (INTERRUPTED with code `io` when the file system refused: the next
+    start tries again). A finished one only gets the right name, for a conversion that ended just
+    before the program did. Reads headers only. Nothing may be recording or converting."""
+    gui_thread.assert_gui_thread('recording_files.recover')
+    resumable = []
+    for transcript in _recordings(store):
+        try:
+            if transcript.status == transcript_store.INTERRUPTED:
+                if _recover_interrupted(store, transcript):
+                    resumable.append(transcript.id)
+            elif transcript.status in _OVER:
+                _recover_name(store, transcript)
+        except Exception as error:              # one recording never stops the others
+            _log(transcript.id, 'recover', type(error).__name__)
+    return resumable
+
+
+def unkept(store):
+    """The ids of the DONE recordings whose sound is still a WAV, for `FlacKeeper.keep`."""
+    return [t.id for t in _recordings(store)
+            if t.status == transcript_store.DONE and t.audio == WAV and t.duration_s != 0
+            and store.source_state(t) == 'ok']
+
+
+def _recordings(store):
+    return [t for t in store.list() if t.kind == transcript_store.KIND_RECORDING]
+
+
+def _recover_interrupted(store, transcript):
+    """Whether there is sound without text."""
+    tid = transcript.id
+    folder = store.folder(tid)
+    sounds, error = [], None
+    for name in (WAV, FLAC):
+        path = os.path.join(folder, name)
+        if not os.path.isfile(path):
+            continue
+        try:
+            sounds.append((_length(path), name))
+        except (session_audio.SessionAudioError, audio_clip.ClipError) as e:
+            error = error or _code(e)
+    # Both are there when the program died before the WAV was removed: equal, and max() takes the
+    # first, the WAV, which the conversion then replaces.
+    duration, name = max(sounds, key=lambda sound: sound[0], default=(0.0, None))
+    if not duration:
+        error = error or NO_AUDIO
+        _log(tid, 'recover', error)
+        status = transcript_store.INTERRUPTED if error == 'io' else transcript_store.FAILED
+        store.set_status(tid, status, error)
+        return False
+    session_audio.clean_parts(folder)           # only now: the sound is proven to be elsewhere
+    if (transcript.audio, transcript.duration_s) != (name, duration):
+        store.set_audio(tid, name, duration)
+    if transcript.processed_s + _TEXT_END_S < duration:
+        return True
+    store.set_status(tid, transcript_store.DONE)
+    return False
+
+
+def _recover_name(store, transcript):
+    if transcript.audio not in (WAV, FLAC):     # None: the user removed the sound
+        return
+    folder = store.folder(transcript.id)
+    if store.source_state(transcript) != 'ok':
+        other = FLAC if transcript.audio == WAV else WAV
+        path = os.path.join(folder, other)
+        if not os.path.isfile(path):
+            return
+        try:
+            duration = _length(path)
+        except (session_audio.SessionAudioError, audio_clip.ClipError) as error:
+            _log(transcript.id, 'recover', _code(error))
+            return
+        store.set_audio(transcript.id, other, duration)
+    session_audio.clean_parts(folder)
+
+
+def _length(path):
+    """Seconds of sound, from the header; that of a WAV is repaired first."""
+    if os.path.basename(path) == WAV:
+        session_audio.repair(path)
+    return audio_clip.info(path).duration
+
+
+def _code(error):
+    return getattr(error, 'kind', 'bad_file')   # a ClipError has none, and its text has the path
+
+
+def _log(tid, what, code):
+    print(f'transcripts: {what} {tid}: {code}')
+
+
+# -- after a recording --------------------------------------------------------------------------
+
+class _Conversion:
+    """One WAV on its way: plain data that the worker may hold."""
+
+    def __init__(self, tid, path):
+        self.tid, self.path = tid, path
+        self.cancel = threading.Event()
+        self.error = None               # a code, once it is over and there is no FLAC
+        self.thread = None
+
+
+class FlacKeeper(QObject):
+    """Replaces the WAV of a finished recording by a FLAC, one at a time, on a thread of low
+    priority. Call `stop()` before the keeper goes away.
+
+    Every `keep` is answered by one `kept`, also when there is nothing to do. A failure leaves the WAV
+    in use; it is not tried again until somebody calls `keep` again (`unkept` at the next start)."""
+
+    kept = Signal(str, bool)            # transcript id, whether it is a FLAC now
+
+    def __init__(self, store, parent=None):
+        super().__init__(parent)
+        self._store = store
+        self._waiting = collections.deque()
+        self._current = None
+        self._stopped = False
+        self._relay = WorkerRelay()     # no parent: the worker emits on it (pyside-pitfalls rule 3)
+        self._relay.ready.connect(self._on_worker)
+        store.listChanged.connect(self._drop_deleted)
+        store.transcriptChanged.connect(self._drop_deleted)
+
+    def keep(self, tid):
+        """Convert the sound of `tid`. Only a recording that is DONE, FAILED or CANCELLED: in every
+        other status a job may read the WAV, or start to, and the answer is False."""
+        gui_thread.assert_gui_thread('FlacKeeper.keep')
+        if tid not in self._waiting and (self._current is None or self._current.tid != tid):
+            self._waiting.append(tid)
+            self._pump()
+
+    def busy(self):
+        return self._current is not None or bool(self._waiting)
+
+    def release(self, tid):
+        """Give up converting `tid` and close its files. Call it before `store.delete` and
+        `store.delete_audio`: Windows removes no file that is open."""
+        gui_thread.assert_gui_thread('FlacKeeper.release')
+        if tid in self._waiting:
+            self._waiting.remove(tid)
+            self.kept.emit(tid, False)
+        elif self._current is not None and self._current.tid == tid:
+            self._end_current()
+
+    def stop(self):
+        """The program is exiting: cancel, and wait at most STOP_WAIT_S. A conversion that got to its
+        end is still recorded; if the disk hangs, recover() finds what it left."""
+        gui_thread.assert_gui_thread('FlacKeeper.stop')
+        self._stopped = True
+        waiting = list(self._waiting)
+        self._waiting.clear()
+        if self._current is not None:
+            self._end_current()
+        for tid in waiting:
+            self.kept.emit(tid, False)
+
+    def _end_current(self):
+        conversion = self._current
+        conversion.cancel.set()
+        conversion.thread.join(STOP_WAIT_S)
+        if not conversion.thread.is_alive():
+            self._on_worker(conversion)         # its own report, still queued, is then ignored
+
+    def _pump(self):
+        while self._current is None and self._waiting:
+            tid = self._waiting.popleft()
+            transcript = self._load(tid)
+            if transcript is not None and transcript.audio == FLAC:
+                self.kept.emit(tid, True)
+            elif (self._stopped or transcript is None or transcript.audio != WAV
+                    or transcript.status not in _OVER):
+                self.kept.emit(tid, False)
+            else:
+                conversion = self._current = _Conversion(tid, transcript.source_path)
+                conversion.thread = threading.Thread(
+                    target=self._work, args=(conversion, self._relay), name='flac-keeper', daemon=True)
+                conversion.thread.start()
+
+    @staticmethod
+    def _work(conversion, relay):
+        """On the worker thread. It holds neither the keeper nor the store."""
+        try:
+            priority.lower_current_thread()     # from inside the thread: it is per-thread
+            session_audio.to_flac(conversion.path, cancelled=conversion.cancel.is_set)
+        except session_audio.SessionAudioError as error:
+            conversion.error = error.kind
+        except Exception as error:              # a bug net: the WAV is still there
+            conversion.error = type(error).__name__
+        relay.deliver(conversion)
+
+    @Slot(object)
+    def _on_worker(self, conversion):
+        if conversion is not self._current:
+            return
+        self._current = None
+        if conversion.error is None:
+            done = self._record(conversion.tid)
+        else:
+            done = False
+            if conversion.error != 'cancelled':
+                _log(conversion.tid, 'flac', conversion.error)
+        self.kept.emit(conversion.tid, done)
+        self._pump()
+
+    def _record(self, tid):
+        """Name the FLAC in the transcript, if that still wants one."""
+        transcript = self._load(tid)
+        if transcript is None:
+            return False
+        if transcript.audio is None:            # the user removed the sound just before the rename
+            self._store.delete_audio(tid)
+            return False
+        self._store.set_audio(tid, FLAC, transcript.duration_s)
+        return True
+
+    @Slot()
+    @Slot(str)
+    def _drop_deleted(self, _tid=None):
+        """The transcript that is converted, or its sound, was deleted: the work is for nothing."""
+        if self._current is not None:
+            transcript = self._load(self._current.tid)
+            if transcript is None or transcript.audio is None:
+                self._current.cancel.set()
+
+    def _load(self, tid):
+        try:
+            return self._store.load(tid)
+        except (KeyError, OSError, ValueError):
+            return None
