@@ -16,7 +16,11 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
     die_times     int: the first N non-probe /inference requests (counted across restarts
                   via `state`) kill the process without answering
     state         path: counter file for die_times
-    http_500      bool: answer non-probe /inference requests with 500
+    http_500      answer non-probe /inference requests with 500: true for every server, or a list
+                  of the servers that do: 'adapter' (on a GPU with --stream-adapter), 'gpu' (on a
+                  GPU without it), 'cpu'
+    http_500_while path: http_500 only while that file exists
+    http_error    [status, body]: what those requests get instead of the 500 of v1.9.6
     reply         str: body for response_format=text (default two segment lines)
     segments      list[[start, end, text]]: the segments of a response_format=verbose_json reply,
                   in the shape of whisper-server v1.9.6 (seconds; no start/end when the request
@@ -369,8 +373,12 @@ def main():
                 while os.path.exists(control['infer_while']):
                     time.sleep(0.01)
                 record({'inference_done': time.monotonic()})
-            if control.get('http_500'):
-                self._send(500, '{"error":"failed to process audio"}', 'application/json')
+            failing = control.get('http_500')
+            if isinstance(failing, list):
+                failing = ('cpu' if not use_gpu else 'adapter' if adapter else 'gpu') in failing
+            if failing and os.path.exists(control.get('http_500_while', control['record'])):
+                status, words = control.get('http_error', [500, '{"error":"failed to process audio"}'])
+                self._send(status, words, 'application/json')
                 return
             if '-pp' in argv:
                 for percent in control.get('progress', []):

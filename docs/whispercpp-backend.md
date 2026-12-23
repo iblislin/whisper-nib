@@ -44,7 +44,7 @@ model_options:
 - 每次聽寫把 16 kHz 錄音包成 WAV，POST 到 `/inference`，回應用 `response_format=text`，每行一個 segment，原樣串接（與 faster-whisper 路徑和 iOS app 相同），再交給既有的 `post_process_transcription()`。
 - server 的 stdout 與 stderr 合成一條 pipe：每一行進記憶體裡最後 200 行的 ring（prompt 探測與啟動失敗訊息用），也寫進 `whisper-server.log`（見「記錄檔」）。`print_realtime` 關著時兩者都不含聽寫文字；`extra_args` 帶 `-pr`／`--print-realtime` 會直接拒絕，segment 格式（`[00:00:00.000 --> …]`）的行也一律丟掉。
 - server 一律帶 `-pp`（`--print-progress`，0.3.0 浮動標籤的進度條）：每個請求每個解碼窗格在 stderr 印一行 `whisper_print_progress_callback: progress =  28%`，不含文字。實測（v1.9.6，77 秒錄音、`-ng`）印出 28、56、71、100 四行。這幾行只交給進度條，不進 ring、也不寫進 `whisper-server.log`；沒有任何進度條在等的時候直接丟掉。
-- server 掛掉（行程不在，或連線層錯誤）時會**重啟一次**並重送；若掛掉時是在 GPU 上，重啟改用 CPU（`-ng`），而且這次執行期間都留在 CPU（見「Intel 內建顯示晶片」）。第二次還失敗就丟出 `WhisperCppError`，訊息寫明原因，並跳系統匣通知。server 回 HTTP 錯誤（它還活著，只是這個請求失敗）不重啟，直接報錯。
+- server 掛掉（行程不在，或連線層錯誤）時會**重啟一次**並重送；若掛掉時是在 GPU 上，重啟改用 CPU（`-ng`），而且這次執行期間都留在 CPU（見「Intel 內建顯示晶片」）。第二次還失敗就丟出 `WhisperCppError`，訊息寫明原因，並跳系統匣通知。GPU 上的 server 回 **HTTP 500** 時也走同一條路（見「GPU 上的 HTTP 500」）；其他 HTTP 錯誤，以及 CPU 上的任何 HTTP 錯誤，不重啟，直接報錯。
 
 ### 解碼旗標（對應 STEP1-EVAL「建議的 iOS 解碼設定」）
 
@@ -310,6 +310,14 @@ cd ~/git/whisper-dictate-ios && ~/venv/whisper-dictate-ios/bin/python scripts/ev
 ggml-vulkan 沒有 CPU fallback，device lost 會讓 whisper-server 整個結束。所以：server 在 GPU 上啟動完成之後，如果在某次聽寫時發現它已經不在、或請求中途連線斷掉，就**重啟一次並帶 `-ng`**，重送同一段錄音，跳通知「GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\WhisperNib\logs 傳給開發者」，之後這次執行都留在 CPU（設定改了要重啟 server 也一樣），重新開 app 才會再試 GPU。原本就在 CPU 上的 server 掛掉時，照舊用同樣旗標重啟一次，不通知。CPU 也失敗時丟出 `WhisperCppError`（`failed again after a restart on the CPU` 或 `could not be restarted`），並跳「轉寫失敗」通知；錄音在轉寫前就已依 `misc.save_recordings` 存檔，不會因此不見。
 
 **開著即時預覽時多一步**（#208）：掛掉的 server 如果載入了預覽的 adapter，原因可能就是預覽多用的顯示記憶體。所以第一次先在 GPU 上重啟、不帶 `--stream-adapter`，重送同一段錄音，這次執行不再有即時預覽，原因寫在「狀態」頁和開關下方，不跳通知；再掛一次（或這次重啟失敗）才照上面的做法改用 CPU。
+
+**GPU 上的 HTTP 500**（#208）：beam search 的 cache（turbo 約 73 MB）放不進顯示記憶體時，server 不會當掉，而是對每一次聽寫都回 500。回應的內容分不出原因：記憶體不足、運算失敗、VAD 檔損壞都是 `failed to process audio`。所以用 CPU 對**同一段錄音**的回答來判斷：
+
+1. server 帶著預覽時，先在 GPU 上重啟、不帶預覽，再送一次。預覽讓出的記憶體可能就夠了；成功的話留在 GPU，這次執行沒有即時預覽，不跳通知。
+2. 還是 500（或本來就沒有預覽），改用 CPU 再送一次。成功就表示問題在 GPU：這次執行都留在 CPU，跳和上面相同的通知，原因寫在 `whisper-server.log`。
+3. CPU 也回錯誤，表示問題在這個請求：回報錯誤、不跳通知，在 GPU 上重啟原來的 server（預覽也回來）。之後的 500 直接報錯，直到有一次轉寫成功，所以 VAD 檔損壞這類每次都會發生的錯誤，不會每次都重新載入模型。
+
+一次聽寫因此最多等三次模型載入（GPU 不帶預覽、CPU、GPU）；有文字時最多兩次。唯一的例外是第 3 步還原帶預覽的 server 時預覽又配置失敗，那時會照啟動的順序再退（最多多兩次）。啟動時就因為這塊 cache 放不下而沒有預覽的 server（`failed -4 inference`），第一次聽寫才配置它：放得下就照常用 GPU，放不下就直接到第 2 步，多載入一次。
 
 沒有做的：**模型載入期間**在 GPU 上就 crash（server 根本沒啟動成功）不會改用 CPU，app 會像以前一樣啟動失敗；這時要手動把 `device` 改成 `cpu`。
 

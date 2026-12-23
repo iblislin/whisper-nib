@@ -312,6 +312,94 @@ class Start(Files):
         self.assertEqual((state.reason, state.step), (wp.TIMED_OUT, 'warmup'))
 
 
+class InUse500(Files):
+    """HTTP 500 for a take from a server on the GPU (#208): the preview is given up first, its memory
+    may be enough; then the GPU. test_whispercpp_backend.Http500OnTheGpu has the rest."""
+
+    def take(self, precision='q8_0', stream=None, **control):
+        self.put(Q8, F16, ADAPTER)
+        b = self.start(precision=precision, stream=stream or {}, using='Vulkan0', device_lines=VULKAN,
+                       **control)
+        self.seen = []
+        b.set_notifier(lambda title, message: self.seen.append(title))
+        self.at_start = len(self.started())
+        return b
+
+    def later(self):
+        """(model, adapter, device) of the starts after the first server was up."""
+        devices = ['cpu' if '-ng' in argv else 'gpu' for argv in self.argvs()]
+        return [s + (d,) for s, d in zip(self.started(), devices)][self.at_start:]
+
+    def test_without_the_preview_the_gpu_does_it(self):
+        b = self.take(http_500=['adapter'])
+        self.assertTrue(b.preview.ready)
+        self.assertDictates(b)
+        self.assertEqual(self.later(), [(Q8, None, 'gpu')])
+        self.assertEqual(b.preview.reason, wp.DIED_IN_USE)
+        self.assertFalse(b.cpu_fallback)
+        self.assertEqual(self.seen, [], 'nothing got slower')
+        self.assertDictates(b)
+        self.assertEqual(len(self.later()), 1)
+
+    def test_when_that_fails_too_the_cpu_does_it(self):
+        b = self.take(http_500=['adapter', 'gpu'])
+        self.assertDictates(b)
+        self.assertEqual(self.later(), [(Q8, None, 'gpu'), (Q8, None, 'cpu')])
+        self.assertTrue(b.cpu_fallback)
+        self.assertEqual(self.seen, [wcpp.NOTICE_TITLE])
+        self.assertDictates(b)
+        self.assertEqual(len(self.later()), 2)
+        self.assertOneAtATime()
+
+    def test_a_request_at_fault_gives_the_gpu_and_the_preview_back(self):
+        for precision, model in (('q8_0', Q8), ('f16', F16)):
+            with self.subTest(precision):
+                b = self.take(precision, http_500=True)
+                for _ in range(2):
+                    with self.assertRaisesRegex(wcpp.WhisperCppError, 'HTTP 500'):
+                        b.transcribe(twb.SILENCE)
+                    self.assertEqual(self.later(), [(model, None, 'gpu'), (model, None, 'cpu'),
+                                                    (model, ADAPTER, 'gpu')])
+                self.assertTrue(b.preview.ready)
+                self.assertFalse(b.cpu_fallback)
+                self.assertEqual(self.seen, [])
+                b.close()
+
+    def test_a_gpu_server_that_dies_after_the_500_is_not_used_again(self):
+        """The death speaks against the GPU, whatever the CPU says to the take."""
+        b = self.take(http_500=['adapter', 'cpu'])
+        infer = wcpp.WhisperCppServer.infer
+
+        def dying(server, fields, wav):
+            if server.opts['use_gpu'] and not server.opts['stream_adapter']:
+                raise ConnectionError('gone')
+            return infer(server, fields, wav)
+        with mock.patch.object(wcpp.WhisperCppServer, 'infer', dying):
+            with self.assertRaisesRegex(wcpp.WhisperCppError, 'HTTP 500'):
+                b.transcribe(twb.SILENCE)
+        self.assertEqual(self.later(), [(Q8, None, 'gpu'), (Q8, None, 'cpu')])
+        self.assertTrue(b.cpu_fallback)
+        self.assertEqual(self.seen, [wcpp.NOTICE_TITLE])
+
+    def test_no_room_for_the_cache_at_the_start_then_at_the_first_take(self):
+        """`failed -4 inference`: the same model runs on the GPU without the adapter, which leaves
+        the cache to the first take."""
+        no_room = {'*': {'fail': [-4, 'inference']}}
+        b = self.take(stream=no_room, http_500=['gpu'])
+        self.assertEqual(self.started(), [(Q8, ADAPTER), (Q8, None)])
+        self.assertEqual((b.preview.reason, b.preview.step), (wp.OUT_OF_MEMORY, 'inference'))
+        self.assertDictates(b)
+        self.assertEqual(self.later(), [(Q8, None, 'cpu')])
+        self.assertEqual(self.seen, [wcpp.NOTICE_TITLE])
+        self.assertDictates(b)
+        self.assertEqual(len(self.later()), 1)
+
+    def test_the_memory_was_free_again_at_the_first_take(self):
+        b = self.take(stream={'*': {'fail': [-4, 'inference']}})
+        self.assertDictates(b)
+        self.assertEqual((self.later(), self.seen, b.cpu_fallback), ([], [], False))
+
+
 class NoAnswerInTime(Files):
     """A slow computer: /health answers, /stream/info does not within its limit. The server has said
     on stderr how its stream ended before it opened the port, so that decides, at once."""
