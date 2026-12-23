@@ -6,7 +6,9 @@
 - BandMeter: a tone shows in its band, a quiet microphone fills the bars as a loud one does, an
   empty room does not;
 - both recorders measure it on their own thread, one result per frame, and only when it is wanted;
-- the label: the bar and the round styles show the bands, low sounds left or at the top.
+- the label: the bar shows 13 pairs of bands mirrored, the low ones in the middle; the round styles
+  show all 26, low at the top, each lifted by a fixed curve so that ordinary speech fills the ring;
+  the pictures of the settings page lay them out as the label does.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_voice_spectrum
 """
@@ -14,6 +16,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import math
 import threading
 import unittest
 from unittest import mock
@@ -34,9 +37,12 @@ APP = QApplication.instance() or QApplication([])
 import test_continuous_recording as recording  # noqa: E402
 from whisperwriter import result_thread as rt_mod  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
-from whisperwriter.ui.label_style import SPECTRUM_BANDS, STYLES, LabelStyle  # noqa: E402
+from whisperwriter.ui.label_style import (  # noqa: E402
+    SPECTRUM_BANDS, STYLES, USUAL_BANDS, LabelStyle, evened_bands, mirrored_bands)
 from whisperwriter.ui.preview_wave import InventedBands  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whisperwriter.ui.round_label import WAVE_BASE  # noqa: E402
+from whisperwriter.ui.style_cards import PaintedLabel  # noqa: E402
 from whisperwriter.voice_spectrum import BANDS, BandMeter  # noqa: E402
 
 FRAME = 480
@@ -204,15 +210,85 @@ class Showing(unittest.TestCase):
         for _ in range(6):          # (up fast, down slowly)
             badge.push_bands(heights)
 
-    def test_in_the_bar_low_sounds_are_left_and_the_label_keeps_its_size(self):
-        badge, plain = self.make(SPECTRUM_BAR), self.make(STYLES['bar'])
-        self.assertEqual(badge.size(), plain.size())
-        self.push(badge, self.low_or_high(True))
+    def bar_heights(self, heights, badge=None):
+        """The painted height (px) of each of the bar's bars, left to right."""
+        badge = badge or self.make(SPECTRUM_BAR)
+        self.push(badge, heights)
+        image = badge.grab().toImage().convertToFormat(QImage.Format_ARGB32)
+        wave = badge._wave_metrics()[2]
         right = badge.width() - round(0.833 * badge._em())
-        middle = right - badge._wave_metrics()[2] / 2
-        left = middle - badge._wave_metrics()[2] / 2
-        low = self.whites(badge, lambda x, y: left < x < middle)
-        self.assertGreater(low, 2 * self.whites(badge, lambda x, y: middle < x < right))
+        runs, run = [], []
+        for x in range(round(right - wave) - 1, round(right) + 2):
+            white = sum(image.pixelColor(x, y).green() > 200 for y in range(image.height()))
+            if white:
+                run.append(white)
+            elif run:
+                runs.append(max(run))
+                run = []
+        return runs
+
+    def test_the_bar_is_mirrored_with_the_low_sounds_in_the_middle(self):
+        self.assertEqual(self.make(SPECTRUM_BAR).size(), self.make(STYLES['bar']).size())
+        lowest = self.bar_heights([1.0 if i < 2 else 0.0 for i in range(SPECTRUM_BANDS)])
+        self.assertEqual(len(lowest), SPECTRUM_BANDS)
+        self.assertEqual(lowest, lowest[::-1])
+        self.assertEqual([i for i, h in enumerate(lowest) if h == max(lowest)], [12, 13])
+        self.assertGreater(max(lowest), 3 * lowest[0])
+        highest = self.bar_heights([1.0 if i >= 24 else 0.0 for i in range(SPECTRUM_BANDS)])
+        self.assertEqual(highest, highest[::-1])
+        self.assertEqual([i for i, h in enumerate(highest) if h == max(highest)], [0, 25])
+        self.assertGreater(max(highest), 3 * highest[12])
+
+    def test_the_mirrored_heights_are_the_means_of_neighbouring_bands(self):
+        heights = [i / 100 for i in range(SPECTRUM_BANDS)]
+        shown = mirrored_bands(heights)
+        self.assertEqual(shown, shown[::-1])
+        for pair in range(SPECTRUM_BANDS // 2):
+            self.assertAlmostEqual(shown[13 + pair], (heights[2 * pair] + heights[2 * pair + 1]) / 2)
+
+    def test_the_round_label_keeps_silence_and_fills_evenly_at_the_usual_speech(self):
+        self.assertEqual(evened_bands([0.0] * SPECTRUM_BANDS), [0.0] * SPECTRUM_BANDS)
+        usual = evened_bands(list(USUAL_BANDS))
+        self.assertEqual(len(usual), SPECTRUM_BANDS)
+        self.assertLess(max(usual) - min(usual), 0.02)
+        self.assertAlmostEqual(usual[0], max(USUAL_BANDS), delta=0.02)
+
+    def test_the_round_lift_rises_with_each_band_and_stays_within_one(self):
+        steps = [evened_bands([k / 200] * SPECTRUM_BANDS) for k in range(201)]
+        for band in range(SPECTRUM_BANDS):
+            column = [step[band] for step in steps]
+            self.assertTrue(all(a < b or b == 1.0 for a, b in zip(column, column[1:])), band)
+            self.assertLessEqual(max(column), 1.0)
+            self.assertEqual(column[-1], 1.0)
+
+    def test_the_lift_keeps_the_order_of_the_bands(self):
+        for band in range(SPECTRUM_BANDS):
+            one = [1.0 if i == band else 0.0 for i in range(SPECTRUM_BANDS)]
+            self.assertEqual(evened_bands(one), one, band)
+
+    def ring_length(self, badge, degrees):
+        """The white px on the ray from the disc's middle, beyond the bars' start."""
+        centre, radius = badge._disc_centre(), badge._disc_radius()
+        image = badge.grab().toImage().convertToFormat(QImage.Format_ARGB32)
+        dx, dy = math.sin(math.radians(degrees)), -math.cos(math.radians(degrees))
+        return sum(image.pixelColor(int(centre.x() + dx * r), int(centre.y() + dy * r)).green() > 200
+                   for r in range(int(WAVE_BASE * radius) + 1, int(radius)))
+
+    def test_the_ring_draws_the_usual_speech_evenly(self):
+        badge = self.make(SPECTRUM_RING)
+        self.push(badge, list(USUAL_BANDS))
+        lengths = [self.ring_length(badge, 180 * (i + 0.5) / SPECTRUM_BANDS)
+                   for i in range(SPECTRUM_BANDS)]
+        self.assertGreater(min(lengths), 0.6 * max(lengths), lengths)
+
+    def test_the_settings_pictures_lay_the_bands_out_as_the_label_does(self):
+        card = PaintedLabel(SPECTRUM_BAR, lambda: 0.0, True)
+        self.addCleanup(card.deleteLater)
+        card.record()
+        lowest = self.bar_heights([1.0 if i < 2 else 0.0 for i in range(SPECTRUM_BANDS)], card)
+        self.assertEqual(len(lowest), SPECTRUM_BANDS)
+        self.assertEqual(lowest, lowest[::-1])
+        self.assertEqual([i for i, h in enumerate(lowest) if h == max(lowest)], [12, 13])
 
     def test_in_the_ring_low_sounds_are_at_the_top_and_both_sides_are_the_same(self):
         badge = self.make(SPECTRUM_RING)
