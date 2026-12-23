@@ -180,7 +180,8 @@ class Modal(fomantic_modal.Modal):
     def exec(self):
         self._role = None
         self._result = self.Rejected
-        loop = QEventLoop(self)
+        # No parent: the window can be deleted while the loop runs, and would take it along (#268).
+        loop = QEventLoop()
         waiting = [True]
 
         def quit_loop(*_args):
