@@ -10,6 +10,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 ### 開發者
 
 - 訓練工具多了 `tools/gpu-train/splice_rows.py`：把重新念一次的更正剪接進原本的錄音，做成額外的訓練資料（#243）。目前只有程式、公開語音上的量測與實驗計畫（`docs/research/splice-redictation.md`），還沒有用來訓練任何模型。
+- 調查：哪些中文聽寫程式在聽寫之後提供候選、候選從哪裡來（#175，`docs/research/dictation-programs.md`）。只讀了說明與原始碼，沒有試用。
 
 ## 0.4.0-rc.2
 
