@@ -8,14 +8,17 @@ holding the model in VRAM. A normal exit stops it (WhisperCppBackend.close, atex
 SIGKILL or a crash of the app runs nothing, and the child keeps the GPU until something
 else kills it (under the systemd unit the cgroup does; from a shortcut nothing does).
 
-The child asks the kernel for a SIGTERM when its parent dies: prctl(PR_SET_PDEATHSIG,
-SIGTERM) between fork and exec. Three properties of that call shape this module (they are
+The child asks the kernel for a SIGKILL when its parent dies: prctl(PR_SET_PDEATHSIG,
+SIGKILL) between fork and exec. Not SIGTERM: whisper-server looks at that only between two
+requests, so in the middle of one it lived on for more than 20 s on a CPU, and an app started
+again had two engines in memory (#270). Nobody waits for its answer any more. A normal stop
+still begins with SIGTERM (WhisperCppServer.stop). Three properties of that call shape this module (they are
 the prctl(2) man-page caveats, each checked against a real process in tests/test_pdeathsig.py):
 
 1. The signal is sent when the parent THREAD that forked the child terminates, not when the
    parent process does. whisper-server is started from whichever thread is loading the
    engine: the short-lived 'engine-reload' worker, or a per-take QThread on a crash
-   restart. Forked from one of those, the server would be SIGTERMed as soon as that thread
+   restart. Forked from one of those, the server would be killed as soon as that thread
    returned, with the app still running. So every spawn goes through ONE long-lived
    daemon thread (`_Spawner`) that only ends with the process.
 2. The parent may already be dead when prctl runs, and then no signal ever comes. After
@@ -39,6 +42,7 @@ import sys
 from threading import Thread as _Thread   # bound now: a test that patches threading.Thread must not stop it
 
 PR_SET_PDEATHSIG = 1
+DEATH_SIGNAL = getattr(signal, 'SIGKILL', signal.SIGTERM)       # Windows has no SIGKILL, and no use for it here
 
 
 def supported():
@@ -54,7 +58,7 @@ def _libc_prctl():
     return prctl
 
 
-def make_preexec(parent_pid, sig=signal.SIGTERM, prctl=None, getppid=os.getppid, exit_=os._exit,
+def make_preexec(parent_pid, sig=DEATH_SIGNAL, prctl=None, getppid=os.getppid, exit_=os._exit,
                  nice=None, setpriority=getattr(os, 'setpriority', None)):
     """
     The `preexec_fn` for the child: die with `sig` when the parent dies.

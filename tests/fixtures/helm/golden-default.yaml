@@ -173,6 +173,8 @@ spec:
               value: /run/secrets/backend_key
             - name: HF_HUB_OFFLINE
               value: "1"
+            - name: WHISPER__TTL
+              value: "300"
           startupProbe:
             tcpSocket: {port: http}
             periodSeconds: 5

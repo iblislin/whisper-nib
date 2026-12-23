@@ -951,7 +951,7 @@ class WhisperCppServer:
             self.stream_log = whispercpp_preview.StartupLog()
             t0 = time.monotonic()
             try:
-                # Linux: pdeathsig.spawn also has the kernel SIGTERM the server when the app
+                # Linux: pdeathsig.spawn also has the kernel kill the server when the app
                 # dies, even by SIGKILL (pdeathsig.py); elsewhere it is a plain popen call.
                 self.proc = self._spawn(
                     self._popen, cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

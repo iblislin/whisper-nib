@@ -301,6 +301,41 @@ class MainSmoke(unittest.TestCase):
         self.assertEqual(info.language, "zh")
         self.assertEqual(len(list(segments)), 1)            # a decode really ran on the exported model
 
+    # ------------------------------------------------------------------ --short-window-share (#145)
+
+    SHORT = {"--short-window-share": "0.5", "--ctc-weight": "0.3", "--ctc-norm": "frames", "--spec-augment": None}
+
+    def test_short_windows_resume_bitwise_and_reach_the_model(self):
+        import short_window
+        widths = []
+        real = short_window.encode
+
+        def spy(encoder, features, ctx):
+            if torch.is_grad_enabled():
+                widths.append(int(ctx.max()))
+            return real(encoder, features, ctx)
+        over = {**self.SHORT, **self.dev()}
+        with mock.patch.object(short_window, "encode", spy):
+            self.train("straight", **over)
+        self.assertTrue(0 < len(widths) < 12, widths)           # 6 steps x 2 micro-batches, about half short
+        self.assertLess(min(widths), 1500)
+        with self.assertRaises(Crash):
+            self.train("resumed", crash_after=3, **over)
+        self.train("resumed", **over)
+        a, b = self.adapter("straight"), self.adapter("resumed")
+        for k in a:
+            self.assertTrue(torch.equal(a[k], b[k]), k)
+        self.assertRegex(self.log_text("straight"), r"DEV_LOSS .* dev_ce=\S+ .*dev_ce_short=\S+ dev_ctc_short=\S+")
+        rec = self.best_json("straight")
+        self.assertEqual(rec["metric"], "dev_ce_both_windows")
+        self.assertAlmostEqual(rec["value"], (rec["dev_ce"] + rec["dev_ce_short"]) / 2, places=6)
+
+    def test_a_resume_with_another_share_is_refused(self):
+        self.train("r", **{**self.SHORT, "--max-steps": "2"})
+        with self.assertRaises(SystemExit) as cm:
+            self.train("r", **{**self.SHORT, "--short-window-share": "0.25"})
+        self.assertEqual(cm.exception.code, 3)
+
     # ------------------------------------------------------------------ helpers of the #91 recipe tests
 
     def log_text(self, run):
@@ -352,8 +387,8 @@ class MainSmoke(unittest.TestCase):
         real = ctc_aux.loss_from_output
         seen = {"batches": 0}
 
-        def scripted(out, batch, head, weight, norm="target"):
-            result = real(out, batch, head, weight, norm=norm)
+        def scripted(out, batch, head, weight, norm="target", windows=None):
+            result = real(out, batch, head, weight, norm=norm, windows=windows)
             if torch.is_grad_enabled():
                 return result
             idx = min(seen["batches"] // 4, len(values) - 1)
