@@ -27,6 +27,7 @@ from whisperwriter.accessibility.rules import Answer, core  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
 from whisperwriter.input_simulation import InputSimulator, Key  # noqa: E402
 from whisperwriter.key_listener import KeyCode  # noqa: E402
+from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 
 SAID, FIXED = 'the dictated text ', 'the corrected text '
 
@@ -242,6 +243,64 @@ class BetweenTheSelectionAndV(Case):
     def test_a_selection_that_is_gone(self):
         self.exact.on_select = lambda: setattr(self, 'selected', None)
         self.refused()
+
+
+class ADictationMeanwhile(Case):
+    """The other program is slow to answer, and the user goes on speaking."""
+
+    def meanwhile(self):
+        """(set when the old text is selected; lets the program answer; what happened, in order)"""
+        selected, go_on, order = threading.Event(), threading.Event(), []
+        self.addCleanup(go_on.set)
+
+        def slow():
+            order.append('selected')
+            selected.set()
+            go_on.wait(RETURNS_WITHIN_S)
+        self.exact.on_select = slow
+        real = self.windows.paste
+
+        def paste(window, **how):
+            text = real(window, **how)
+            order.append((text.strip(), 'over the selection' if self.selected else 'at the caret'))
+            return text
+        self.windows.paste = paste
+        self.user_types('and more ')
+        return selected, go_on, order
+
+    def check(self, order):
+        self.assertEqual(order, ['selected', (FIXED.strip(), 'over the selection'),
+                                 ('spoken meanwhile', 'at the caret')])
+        self.assertEqual(self.field, 'before the corrected text and more spoken meanwhile ')
+
+    def test_it_waits_its_turn_on_the_typing_worker(self):
+        selected, go_on, order = self.meanwhile()
+        typist = OrderedWorker('typing')
+        self.addCleanup(typist.close)
+        submission = types.SimpleNamespace(verified=True, row=0, original=SAID)
+        typist.submit(paste_correction, self.sim, FIXED, str(WORD), submission, False, lambda *said: None)
+        self.assertTrue(selected.wait(RETURNS_WITHIN_S))
+        typist.submit(self.sim.typewrite, 'spoken meanwhile ')
+        self.assertFalse(typist.drain(0.3), 'control: the program has not answered yet')
+        self.assertEqual(order, ['selected'], 'no key into the selection')
+        go_on.set()
+        self.assertTrue(typist.drain(RETURNS_WITHIN_S))
+        self.check(order)
+
+    def test_and_from_any_other_thread(self):
+        selected, go_on, order = self.meanwhile()
+        correction = threading.Thread(target=self.correct, daemon=True)
+        correction.start()
+        self.assertTrue(selected.wait(RETURNS_WITHIN_S))
+        other = threading.Thread(target=self.sim.typewrite, args=('spoken meanwhile ',), daemon=True)
+        other.start()
+        other.join(0.3)
+        self.assertTrue(other.is_alive(), 'control: it waits')
+        self.assertEqual(order, ['selected'])
+        go_on.set()
+        correction.join(RETURNS_WITHIN_S)
+        other.join(RETURNS_WITHIN_S)
+        self.check(order)
 
 
 class NotSeenAfterThePaste(Case):
