@@ -408,6 +408,10 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     not taken back by Windows: nothing is put back, the text stays, and `ClipboardNotKept` (code
     `clipboard-not-kept`) is reported, not raised: the paste itself was good. The toast is a warning and
     the label says nothing.
+  - An owner that does not hand over a format: 0.5 s after the paste asked for the clipboard, the reading
+    is given up from inside the call that waits (`interrupt`, a sent message), the content counts as not
+    kept, and the paste goes on. Only an owner whose thread answers nothing at all still costs the paste
+    (#197): `EmptyClipboard` waits for it.
   - Before Ctrl goes down: V must not fall into 170 to 250 ms after any change of the clipboard, our
     own or another program's, because Windows' clipboard service opens it 200 ms after each (wait
     until that is over; the thread listens to `WM_CLIPBOARDUPDATE` from the first recording on); nobody

@@ -17,11 +17,17 @@
       translator does, and forgets it. Run it with a copy of pythonw.exe under another name: a program of
       the same file as the target counts as the target.
 
+  programs.py owner --after MS [--busy]
+      copies a picture and a text (`OWNER`), and hands the picture over only MS milliseconds after
+      somebody asks for it, as a program that fetches it over the network does. --busy: until then its
+      thread answers nothing at all, as a program that hangs.
+
 Close the window, or end the process, to stop. Neither writes what it reads anywhere but into its
 own title.
 """
 import argparse
 import ctypes
+import struct
 import time
 from ctypes import wintypes as W
 
@@ -30,7 +36,8 @@ kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
 WM_DESTROY, WM_KEYDOWN, WM_TIMER, WM_CLIPBOARDUPDATE = 0x2, 0x100, 0x113, 0x31D
-VK_CONTROL, CF_UNICODETEXT = 0x11, 13
+WM_RENDERFORMAT = 0x305
+VK_CONTROL, CF_DIB, CF_UNICODETEXT = 0x11, 8, 13
 
 
 class WNDCLASS(ctypes.Structure):
@@ -50,6 +57,9 @@ user32.SetTimer.argtypes = [W.HWND, ctypes.c_size_t, W.UINT, ctypes.c_void_p]
 user32.KillTimer.argtypes = [W.HWND, ctypes.c_size_t]
 user32.OpenClipboard.argtypes = user32.AddClipboardFormatListener.argtypes = [W.HWND]
 user32.GetClipboardData.restype = W.HANDLE
+user32.SetClipboardData.argtypes = [W.UINT, ctypes.c_void_p]
+kernel32.GlobalAlloc.restype = ctypes.c_void_p
+kernel32.GlobalAlloc.argtypes = [W.UINT, ctypes.c_size_t]
 user32.SetWindowTextW.argtypes = [W.HWND, W.LPCWSTR]
 kernel32.GlobalLock.restype = ctypes.c_void_p
 kernel32.GlobalLock.argtypes = kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
@@ -57,6 +67,7 @@ kernel32.GetModuleHandleW.restype = W.HMODULE
 kernel32.GetModuleHandleW.argtypes = [W.LPCWSTR]
 
 READER, HOLDER, MANAGER = 'clipboard-probe reader:', 'clipboard-probe holder', 'clipboard-probe manager'
+OWNER = 'clipboard-probe owner'
 
 
 def run(title, handle, visible):
@@ -150,6 +161,35 @@ def after_every_change(wait, do, title):
     run(title, handle, visible=False)
 
 
+def owner(options):
+    def put(number, data):
+        handle = kernel32.GlobalAlloc(2, len(data))         # GMEM_MOVEABLE
+        ctypes.memmove(kernel32.GlobalLock(handle), data, len(data))
+        kernel32.GlobalUnlock(handle)
+        user32.SetClipboardData(number, handle)
+
+    def handle(window, message, wparam):
+        if message is None:
+            while not user32.OpenClipboard(window):
+                time.sleep(0.01)
+            user32.EmptyClipboard()
+            user32.SetClipboardData(CF_DIB, None)
+            put(CF_UNICODETEXT, 'OWNER\0'.encode('utf-16-le'))
+            user32.CloseClipboard()
+        elif message == WM_RENDERFORMAT and wparam == CF_DIB:
+            end, waiting = time.monotonic() + options.after / 1000, W.MSG()
+            while time.monotonic() < end:
+                if not options.busy:                        # looking for a message answers the sent ones
+                    user32.PeekMessageW(ctypes.byref(waiting), None, 0, 0, 0)
+                time.sleep(0.005)
+            # BITMAPINFOHEADER of 1 x 1 pixel, 24 bits, and the pixel
+            put(CF_DIB, struct.pack('<IiiHHIIiiII', 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0) + b'\x01\x02\x03\0')
+            return True
+        return False
+
+    run(OWNER, handle, visible=False)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     kinds = parser.add_subparsers(dest='kind', required=True)
@@ -162,8 +202,11 @@ def main():
     three = kinds.add_parser('manager')
     three.add_argument('--wait', type=int, required=True)
     three.add_argument('--null', action='store_true')
+    four = kinds.add_parser('owner')
+    four.add_argument('--after', type=int, required=True)
+    four.add_argument('--busy', action='store_true')
     options = parser.parse_args()
-    {'reader': reader, 'holder': holder, 'manager': manager}[options.kind](options)
+    {'reader': reader, 'holder': holder, 'manager': manager, 'owner': owner}[options.kind](options)
 
 
 if __name__ == '__main__':

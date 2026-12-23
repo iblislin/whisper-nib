@@ -22,7 +22,7 @@ from test_windows_clipboard_bounded import RETURNS_WITHIN_S  # noqa: E402
 from test_windows_clipboard_bounded import Case as RouteCase  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import error_log, simulate, win_clipboard, win_clipboard_formats  # noqa: E402
-from whisperwriter.input_simulation import ClipboardNotKept  # noqa: E402
+from whisperwriter.input_simulation import ClipboardBusy, ClipboardNotKept  # noqa: E402
 from whisperwriter.win_clipboard import Clipboard, encode  # noqa: E402
 from whisperwriter.win_clipboard_formats import Content, TooLarge  # noqa: E402
 
@@ -209,6 +209,71 @@ class WhileTheUserSpeaks(Case):
         self.clipboard._tell(lambda given_up: done.set())
         self.assertTrue(done.wait(RETURNS_WITHIN_S))
         self.assertEqual((self.windows.reads, self.windows.opened), ([], WORD))
+
+
+class AnOwnerThatHangs(RouteCase):
+    """It never hands over its picture: that costs the picture, not the dictation."""
+
+    def setUp(self):
+        super().setUp()
+        self.reported, self.go_on = [], threading.Event()
+        self.addCleanup(self.go_on.set)
+        patch = mock.patch.object(error_log, 'report', lambda error, stage: self.reported.append(type(error)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def picture(self, **how):
+        self.windows.copy_all({DIB: self.windows.slow(b'picture', self.go_on, **how), UNICODE: encode('OLD')})
+
+    def pasted_all_the_same(self):
+        result, error = self.type()
+        self.assertIsNone(error)
+        self.assertTrue(result.pasted)
+        self.assertEqual((self.pasted, self.reported), (['NEW'], [ClipboardNotKept]))
+        self.assertFalse(self.go_on.is_set(), 'it still hangs')
+
+    def test_the_paste_goes_out(self):
+        self.picture()
+        self.pasted_all_the_same()
+        self.assertEqual(self.windows.text(), 'NEW')
+
+    def test_also_when_it_hangs_since_the_recording_began(self):
+        self.picture()
+        self.sim._route.recording_started()
+        assert_within(self, lambda: self.clipboard._waits, 'the reading to wait for the owner')
+        self.pasted_all_the_same()
+
+    def test_what_comes_late_changes_nothing(self):
+        self.picture()
+        self.pasted_all_the_same()
+        self.windows.copy('newer')
+        self.go_on.set()
+        self.assertEqual(self.clipboard._ask(lambda given_up: 'answers'), 'answers')
+        self.assertEqual(self.windows.text(), 'newer')
+        self.assertIsNone(self.windows.opened)
+        self.pasted.clear()
+        self.assertIsNone(self.type('the next')[1])
+        self.assertEqual((self.pasted, self.windows.text()), (['the next'], 'newer'))
+
+    def test_a_slow_owner_is_given_the_time(self):
+        with mock.patch.object(win_clipboard, 'READ_S', RETURNS_WITHIN_S), \
+                mock.patch.object(win_clipboard, 'ANSWER_S', RETURNS_WITHIN_S):
+            self.picture()
+            threading.Timer(0.2, self.go_on.set).start()
+            self.assertIsNone(self.type()[1])
+        self.assertEqual(self.windows.formats, {DIB: b'picture', UNICODE: encode('OLD')})
+        self.assertEqual(self.reported, [])
+
+    def test_one_that_answers_nothing_at_all_costs_the_paste(self):
+        # impossible: Windows asks the owner before anybody else can have the clipboard (#197)
+        self.picture(busy=True)
+        with mock.patch.object(win_clipboard, 'ANSWER_S', 1.0):
+            _result, error = self.type()
+        self.assertIsInstance(error, ClipboardBusy)
+        self.sim.keyboard.press.assert_not_called()
+        self.go_on.set()
+        assert_within(self, lambda: self.windows.text() == 'NEW', 'the text to be left there at least')
+        assert_within(self, lambda: self.windows.opened is None, 'the clipboard to be closed')
 
 
 class TheWholePaste(RouteCase):

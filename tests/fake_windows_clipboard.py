@@ -10,6 +10,7 @@ that program named one; a program that finds the clipboard open gets nothing.
 
 A window is a number, and the process of window n is n * 10.
 """
+import collections
 import threading
 import time
 
@@ -75,23 +76,46 @@ class FakeWindows:
         self.hang = None            # an Event: EmptyClipboard waits for it, as for an owner that hangs
         self.on_change = None       # called after every change of the clipboard
         self.closed_with = []       # the text there each time we closed it: what others could see
-        self.names, self.number = {}, 1     # names of registered formats; the sequence number
+        self.sent = collections.deque()     # interrupts on their way
+        self.names, self.number = {}, 1    # names of registered formats; the sequence number
         self.reads = []             # every format we read
         self.refused = set()        # formats Windows does not take from us
 
     # -- as Win32 ---------------------------------------------------------------------------------
 
-    def __call__(self, asked, run_jobs, noticed):
-        self.asked, self.run_jobs, self.noticed = asked, run_jobs, noticed
+    def __call__(self, asked, run_jobs, noticed, interrupted):
+        self.asked, self.run_jobs, self.noticed, self.interrupted = asked, run_jobs, noticed, interrupted
         return self
 
     def loop(self):
         while not self.over:
             self.wakes.acquire()
+            self.receive()
             self.run_jobs()
 
     def wake(self):
         self.wakes.release()
+
+    def interrupt(self):
+        self.sent.append(True)
+        self.wakes.release()
+
+    def receive(self):
+        """Windows hands over what was sent to our thread, also while it waits for another program."""
+        while self.sent:
+            self.sent.pop()
+            self.interrupted()
+
+    def slow(self, data, go_on, busy=False):
+        """A format whose owner gives it only after `go_on`. `busy`: until then the owner's thread answers
+        nothing else either, so nobody can take the clipboard from it."""
+        def make():
+            if busy:
+                self.hang = go_on
+            while not go_on.wait(0.002):
+                self.receive()
+            return data
+        return make
 
     def wait(self, done, seconds):
         return done.wait(seconds)
