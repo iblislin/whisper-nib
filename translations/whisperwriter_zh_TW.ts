@@ -2875,6 +2875,10 @@ This cannot be undone.</source>
         <translation>「{word}」放不下，請先關掉幾個別的詞。</translation>
     </message>
     <message>
+        <source>The model is no longer told “{word}”, and it is not in the dictionary. Add it again to keep it.</source>
+        <translation>模型不再被提示「{word}」，詞庫裡也沒有它。要保留的話請重新加入。</translation>
+    </message>
+    <message>
         <source>Each change is saved at once and can be undone.</source>
         <translation>每次改動都會立刻儲存，也可以復原。</translation>
     </message>

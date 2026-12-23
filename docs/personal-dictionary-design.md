@@ -78,7 +78,8 @@ point 5) can test them.
 - **Torn write:** a temporary file, `fsync`, then `os.replace`.
 - **An unreadable file** is put aside as `.unreadable`, not overwritten. **A newer `format`** is left
   alone: the page says so, and no change is written.
-- A word whose hand-made state is taken back leaves no line in the file.
+- A word whose hand-made state is taken back leaves no line in the file. One exception: unblocking a
+  word that no source names stores it as `added`, with its readings, because it would be in no view.
 
 ## Readers
 
@@ -126,6 +127,11 @@ and its checks. The two old fields become one button each that opens the tab.
 **Removing or blocking** a word that is switched on takes it out of the hotwords too. One 「復原」 puts back
 both, the word at its old place. The configuration is written first; if the dictionary's file then
 cannot be written, the configuration is put back and the page says that nothing changed.
+
+**Switching off** a word that only the setting names stores it as added, so that it stays in the
+dictionary. If that cannot be stored (also after a swap or the switch for one model), the
+configuration is put back in the same way, unless the user changed that word in the meantime. When it
+cannot be put back, the page names the word and says that it is in neither place.
 
 **A profile with its own hotwords.** The profile's list is in force, so the switches show that list.
 They do not change anything: a click says which profile sets the words. The base file's
