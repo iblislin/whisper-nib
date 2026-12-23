@@ -327,10 +327,10 @@ class Finished(HostCase):
 
     def test_a_failure_says_why(self):
         tid = self.new_transcript().id
-        self.host.transcripts_store.set_status(tid, 'failed', 'FFmpeg exited with 1')
+        self.host.transcripts_store.set_status(tid, 'failed', 'no_audio: the file has no audio stream')
         self.host.transcripts_queue.jobFinished.emit(tid, 'failed')
         self.host.notify.assert_called_once_with(
-            main.TRAY_HINT_TITLE, '逐字稿失敗：會議 錄影.mp4（FFmpeg exited with 1）')
+            main.TRAY_HINT_TITLE, '逐字稿失敗：會議 錄影.mp4（裡面沒有聲音，所以沒有內容可以轉寫。）')
 
     def test_a_cancel_or_an_exit_says_nothing(self):
         tid = self.new_transcript().id
