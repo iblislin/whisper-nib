@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -30,6 +31,10 @@ def write(path, text=''):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w', encoding='utf-8') as handle:
         handle.write(textwrap.dedent(text))
+
+
+# What a shard sets for glibc's heap (#268); a test of it starts from an environment without them.
+HEAP_VARIABLES = ('MALLOC_PERTURB_', 'GLIBC_TUNABLES')
 
 
 class DiscoverTest(unittest.TestCase):
@@ -401,7 +406,9 @@ class ADeadShardTest(unittest.TestCase):
                 os.kill(os.getpid(), {signal})
     '''
 
-    def run_it(self, signal):
+    def run_it(self, signal, **environment):
+        env = {k: v for k, v in os.environ.items() if k not in HEAP_VARIABLES}
+        env.update(environment)
         with tempfile.TemporaryDirectory() as d:
             tests = os.path.join(d, 'tests')
             write(os.path.join(tests, 'test_dies.py'), self.DIES.replace('{signal}', signal))
@@ -415,7 +422,7 @@ class ADeadShardTest(unittest.TestCase):
                 [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
                  '--jobs', '2', '--tests-dir', tests, '--log-dir', os.path.join(d, 'logs'),
                  '--durations-file', os.path.join(d, 'durations.json')],
-                capture_output=True, text=True, timeout=60)
+                capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         self.assertEqual(done.stdout.count(' DIED, '), 1, 'the other shard lives')
         return done.stdout[done.stdout.index(' DIED, '):]
@@ -436,6 +443,18 @@ class ADeadShardTest(unittest.TestCase):
         self.assertIn('A LINE OF OUTPUT', text)
         self.assertIn('test_b_dies_here', text)
 
+    @unittest.skipIf(sys.platform == 'win32', 'no such signals')
+    def test_the_summary_says_how_freed_memory_was_filled(self):
+        for name, environment, values in (
+                ('the default', {}, ('165', 'glibc.malloc.tcache_count=0')),
+                ("the caller's", {'MALLOC_PERTURB_': '90', 'GLIBC_TUNABLES': 'glibc.malloc.arena_max=2'},
+                 ('90', 'glibc.malloc.arena_max=2'))):
+            with self.subTest(name):
+                text = self.run_it('signal.SIGKILL', **environment)
+                said = [line for line in text.splitlines() if 'to repeat it' in line]
+                self.assertEqual(said, ['It ran with MALLOC_PERTURB_={} GLIBC_TUNABLES={} (glibc fills freed '
+                                        'memory); set the same to repeat it.'.format(*values)])
+
     def test_which_part_of_the_log(self):
         report = ['Fatal Python error: Aborted', 'Current thread:', '  File "x.py"']
         lines = [f'line {n}' for n in range(rtp.CRASH_LINES + 100)]
@@ -455,6 +474,71 @@ class ADeadShardTest(unittest.TestCase):
         s = rtp.summarize([{'index': 4, 'modules': ['m1'], 'seconds': 1.0, 'returncode': -11,
                             'log': os.devnull, 'report': {'modules': {'m1': entry(1)}}}])
         self.assertIn('SHARD 4 DIED, after its last test.', rtp.format_summary(s, 1.0))
+
+
+class FreedMemoryTest(unittest.TestCase):
+    """#268: glibc overwrites what a shard frees, so that a use of freed memory crashes near its
+    cause instead of rarely."""
+
+    DEFAULTS = ['165', 'glibc.malloc.tcache_count=0']
+
+    def run_a_shard(self, body, **environment):
+        """The lines `SEEN <json>` that the one test `body` writes into its shard's log."""
+        env = {k: v for k, v in os.environ.items() if k not in HEAP_VARIABLES}
+        env.update(environment)
+        with tempfile.TemporaryDirectory() as d:
+            tests = os.path.join(d, 'tests')
+            write(os.path.join(tests, 'test_looks.py'), body)
+            logs = os.path.join(d, 'logs')
+            done = subprocess.run(
+                [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
+                 '--tests-dir', tests, '--log-dir', logs,
+                 '--durations-file', os.path.join(d, 'durations.json')],
+                capture_output=True, text=True, env=env, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            with open(os.path.join(logs, 'shard-01.log'), encoding='utf-8') as handle:
+                return [json.loads(found) for found in re.findall(r'SEEN (.*)', handle.read())]
+
+    def seen_by_a_shard(self, **environment):
+        """The two variables as a test sees them, and as a child process of the test does."""
+        return self.run_a_shard('''
+            import json, os, subprocess, sys, unittest
+            NAMES = ('MALLOC_PERTURB_', 'GLIBC_TUNABLES')
+            LOOK = 'import json, os; print(json.dumps([os.environ.get(n) for n in %r]))' % (NAMES,)
+            class T(unittest.TestCase):
+                def test_look(self):
+                    mine = [os.environ.get(n) for n in NAMES]
+                    child = subprocess.run([sys.executable, '-c', LOOK],
+                                           capture_output=True, text=True).stdout
+                    print('SEEN', json.dumps([mine, json.loads(child)]), file=sys.stderr)
+        ''', **environment)
+
+    def test_every_shard_and_its_children_get_it(self):
+        self.assertEqual(self.seen_by_a_shard(), [[self.DEFAULTS, self.DEFAULTS]])
+
+    def test_the_callers_own_values_win(self):
+        for values in (['90', 'glibc.malloc.arena_max=2'],      # other tunables: left alone
+                       ['0', '']):                              # both off
+            with self.subTest(values):
+                seen = self.seen_by_a_shard(MALLOC_PERTURB_=values[0], GLIBC_TUNABLES=values[1])
+                self.assertEqual(seen, [[values, values]])
+
+    @unittest.skipUnless(platform.libc_ver()[0] == 'glibc', 'a glibc setting')
+    def test_a_small_block_is_overwritten_the_first_time_it_is_freed(self):
+        # without the tunable glibc keeps it, as it was, in the thread's cache
+        self.assertEqual(self.run_a_shard('''
+            import ctypes, json, sys, unittest
+            class T(unittest.TestCase):
+                def test_free(self):
+                    libc = ctypes.CDLL(None)
+                    libc.malloc.restype = ctypes.c_void_p
+                    libc.free.argtypes = [ctypes.c_void_p]
+                    block = libc.malloc(200)
+                    ctypes.memset(block, 7, 200)
+                    libc.free(block)
+                    left = list(ctypes.string_at(block + 40, 4))    # (past the allocator's own links)
+                    print('SEEN', json.dumps(left), file=sys.stderr)
+        '''), [[165] * 4])
 
 
 class ModuleImportTest(unittest.TestCase):
