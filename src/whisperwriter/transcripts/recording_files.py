@@ -115,17 +115,16 @@ def _recover_name(store, transcript):
     if transcript.audio not in (WAV, FLAC):     # None: a file without a name is left alone
         return
     folder = store.folder(transcript.id)
-    if store.source_state(transcript) != 'ok':
-        other = FLAC if transcript.audio == WAV else WAV
-        path = os.path.join(folder, other)
-        if not os.path.isfile(path):
-            return
+    name = store.find_sound(transcript)
+    if name is None:
+        return
+    if name != transcript.audio:
         try:
-            duration = _length(path)
+            duration = _length(os.path.join(folder, name))
         except (session_audio.SessionAudioError, audio_clip.ClipError) as error:
             _log(transcript.id, 'recover', _code(error))
             return
-        store.set_audio(transcript.id, other, duration)
+        store.set_audio(transcript.id, name, duration)
     session_audio.clean_parts(folder)
 
 
