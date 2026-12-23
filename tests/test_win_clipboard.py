@@ -79,20 +79,9 @@ class WhoHasReadIt(Case):
         self.assertEqual(loan.wait_read(SHORT_S), UNREAD)
 
     def test_one_that_does_not_say_who_it_is(self):
-        # programs built on Chromium never do; from any other target it is somebody unknown
-        for window_class, verdict in (('Chrome_WidgetWin_1', READ), ('Notepad', UNSURE)):
-            with self.subTest(window_class):
-                self.windows.classes[WORD] = window_class
-                loan = self.pressed()
-                self.assertEqual(self.windows.paste(WORD, named=False), NEW)
-                self.assertEqual(loan.wait_read(SHORT_S), verdict)
-
-    def test_nor_when_somebody_nameless_reads_every_change(self):
-        self.windows.classes[WORD] = 'Chrome_WidgetWin_1'
-        loan = self.clipboard.lend(NEW)
-        self.windows.paste(MANAGER, named=False)
-        loan.key_is_next(WORD)
-        self.assertEqual(self.windows.paste(MANAGER, named=False), NEW)
+        # programs built on Chromium never do: it gets the text, and nobody knows who it was
+        loan = self.pressed()
+        self.assertEqual(self.windows.paste(WORD, named=False), NEW)
         self.assertEqual(loan.wait_read(SHORT_S), UNSURE)
 
     def test_the_other_processes_of_the_program(self):
@@ -305,7 +294,7 @@ class NoCallWaitsWithoutALimit(Case):
         self.windows.hang.set()
         with mock.patch.object(win_clipboard, 'ANSWER_S', LONG_S):
             loan = self.clipboard.lend('the third')     # behind the late ones
-        self.assertEqual(loan.saved, {CF_UNICODETEXT: encode(OLD)})
+        self.assertEqual(loan.saved.formats, {CF_UNICODETEXT: encode(OLD)})
         self.assertNotIn('another', self.windows.closed_with)
 
     def test_a_late_lend_puts_the_old_text_back_by_itself(self):

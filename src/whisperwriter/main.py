@@ -1191,7 +1191,8 @@ class WhisperWriterApp(QObject):
         if callable(refresh):
             refresh()
         indicator = getattr(self, 'rec_indicator', None)
-        if quiet or not indicator or entry.get('fallback') or entry.get('category') == error_log.EXPORT:
+        if (quiet or not indicator or entry.get('fallback') or entry.get('category') == error_log.EXPORT
+                or entry.get('code') in error_log.WARNING_CODES):
             return          # a failed save (#67) says nothing to the recording label
         reason = error_log.category_label(entry['category'])
         if entry.get('stage') not in error_log.STANDALONE_STAGES:
