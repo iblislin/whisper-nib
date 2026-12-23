@@ -10,9 +10,10 @@ are `whispernib-logo.png` and `whispernib-logo.ico` (renamed on 2026-12-09).
 |---|---|---|
 | `logo.svg` | large artwork, Phosphor-Thin strokes (8 on a 256 grid), for 24 px and up; the FLAT view (glyph in the floor colour `#4A8CC8`) | **source** |
 | `logo-small.svg` | simplified artwork for 16 and 20 px: strokes 24, solid nib, no breather hole or slit; flat | **source** |
-| `make_logo.py` | enlarges the glyph 1.10, applies the engraving, writes the two files below | script |
+| `make_logo.py` | enlarges the glyph 1.10, applies the engraving, writes the three files below | script |
 | `../whispernib-logo.png` | 256 px, engraved, from `logo.svg` (window icon) | generated |
 | `../whispernib-logo.ico` | 16 and 20 px flat from `logo-small.svg`; 24, 32, 48, 64, 128, 256 px engraved from `logo.svg` (executable and MSI icon; tray icon while idle) | generated |
+| `whispernib-logo-large.png` | 512 px, the soft engraving, from `logo.svg` (the picture of the two READMEs; here and not in `assets/`, whose PNGs are all packaged with the app) | generated |
 
 Both SVGs are paths only (no text, no fonts), so they render the same everywhere.
 
@@ -34,6 +35,17 @@ and a white rim below. Vertical stems get no upper-wall shadow except at their c
 the offset runs along them. 16 and 20 px entries are flat floor colour on the surface (the
 Thin groove would not show, and `logo-small.svg` has the heavier strokes). The weights follow
 the house rule: Thin at 24 px and up, Regular-or-heavier below.
+
+### The soft engraving of the large picture (#273)
+
+Large, the hard edges between wall and floor and between rim and surface look cut out. There both
+keep their full strength for d / 2 and then fade in a straight line over d: the mean of the
+engraving above over shifts from 0.5 d to 1.5 d (`make_logo.soft_image`). The light may come from
+another side, in degrees from straight above, positive from the left; the shift then goes that way:
+
+```sh
+python assets/logo/make_logo.py --large /some/file.png --light 30
+```
 
 `logo.svg` is also read **at run time**: the recording indicator's Transcribing badge shows its
 glyph without the square, engraved into the grey label (`src/whisperwriter/icons.py`
