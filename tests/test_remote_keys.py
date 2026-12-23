@@ -210,6 +210,25 @@ class SetUp(RemoteKeysCase):
         self.settled(keys)
         self.assertEqual((keys.state, self.kept()), (ALLOWED, {'token': 'token-2'}))
 
+    def test_a_permission_given_before_the_desktop_knew_our_name_is_asked_for_at_once(self):
+        # GNOME 51 (tools/gnome-test): the token of a program without a .desktop file no longer
+        # restores once there is one, and the dialog would open in the next dictation
+        desktop = FakeDesktop(answers=['named'])
+        keys = self.make(desktop, kept={'token': 'nameless'})
+        keys.ask_by_name()
+        self.settled(keys)
+        self.assertIn((ASKING, remote_keys.NEW_NAME), self.seen)
+        self.assertEqual((keys.state, self.kept()), (ALLOWED, {'token': 'named'}))
+
+    def test_a_new_name_asks_nothing_where_nothing_was_allowed(self):
+        for kept, state in ((None, NOT_ASKED), ({'refused': True}, REFUSED)):
+            with self.subTest(state=state):
+                desktop = FakeDesktop()
+                keys = self.make(desktop, kept=kept)
+                keys.ask_by_name()
+                self.settled(keys)
+                self.assertEqual((keys.state, desktop.sessions), (state, 0))
+
     def test_the_portal_ending_it_is_not_a_refusal(self):
         desktop = FakeDesktop(answers=[FakeDesktop.END])
         keys = self.make(desktop, kept={'token': 'old'})

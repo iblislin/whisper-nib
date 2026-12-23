@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication
 
 from whisperwriter import error_log
 from whisperwriter import session_lock
+from whisperwriter import transcription
 
 # The failures that leave a text on the clipboard instead of pasting it (input_simulation.py).
 LEFT_ON_THE_CLIPBOARD = (error_log.SCREEN_LOCKED, error_log.OWN_WINDOW, error_log.NO_PASTE_KEY,
@@ -67,7 +68,9 @@ def find(app):
         # recording or recognising, or what was recognised is still being typed or pasted
         'dictation': (recorder is not None and recorder.isRunning())
         or (typist is not None and not typist.drain(0))
-        or (popup is not None and popup.pastes_pending > 0),
+        or (popup is not None and popup.pastes_pending > 0)
+        # the kept recording of it on the disk (#247): the end of an update joins no thread
+        or transcription.writing_recordings(),
         'clipboard': unpasted is not None and unpasted.waits(),
         'settings': window is not None and window.has_unsaved_changes(),
         'correction': any(panel.has_draft_in_view() for panel in panels),

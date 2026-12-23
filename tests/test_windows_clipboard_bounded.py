@@ -1,18 +1,17 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#197: on Windows the typing worker never waits for the clipboard without a limit.
+A whole Windows paste (input_simulation.WindowsRoute) against a fake Windows with other programs on it
+(fake_windows_clipboard.py).
 
-The paste reads the user's clipboard, sets the text, presses Ctrl+V and puts the clipboard back,
-all through pyperclip's Win32 calls. EmptyClipboard and GetClipboardData send messages to the
-clipboard's owner and wait for them: when the owner is this program's own GUI thread (Qt keeps
-what it copies with delayed rendering) and that thread is waiting for something else, the call
-never returns. In the reported hang the typing worker sat in `pyperclip.copy` of the restore.
+#256: a program that reads the clipboard late gets the dictated text and never the user's old one; one
+that finds the clipboard open is not sent the key; a text nobody reads stays and is reported.
 
-So each clipboard call of WindowsRoute runs on a helper thread and the worker waits at most
-CLIPBOARD_CALL_TIMEOUT_S for it: a read that does not answer puts nothing back, a restore that does
-not answer leaves the pasted text, and setting the text that does not answer fails the paste.
-On the GUI thread the call runs where it is (the GUI thread answers its own messages).
+#197: the paste never waits for the clipboard without a limit. EmptyClipboard and GetClipboardData
+send messages to the clipboard's owner and wait for them: when the owner is this program's own GUI
+thread and that thread is waiting for something else, the call never returns. In the reported hang the
+typing worker sat in the restore. So a paste whose text cannot be set fails, and a restore that gets no
+answer leaves the pasted text.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_windows_clipboard_bounded
 """
@@ -21,132 +20,355 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import threading
+import time
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
-from whisperwriter import input_simulation  # noqa: E402
+from fake_windows_clipboard import MANAGER, RDPCLIP, SERVICE, WORD, FakeWindows  # noqa: E402
+from whisperwriter import error_log, input_simulation, win_clipboard  # noqa: E402
+from whisperwriter.input_simulation import (ClipboardBusy, InputSimulator, PasteNotRead,  # noqa: E402
+                                            WindowsRoute)
+from whisperwriter.last_paste import LastPaste  # noqa: E402
 
-LIMIT_S = 0.2           # the patched CLIPBOARD_CALL_TIMEOUT_S
-RETURNS_WITHIN_S = 10   # a call that waits forever never gets here; a stalled one may take longer
+RETURNS_WITHIN_S = 20   # a call that waits forever never gets here; a stalled one may take longer
 
 
 class Case(unittest.TestCase):
-    limit_s = LIMIT_S
+    """An InputSimulator on a fake Windows. `on_v`: what the program in front does at Ctrl+V."""
+
+    read_timeout_s = RETURNS_WITHIN_S
 
     def setUp(self):
-        patcher = mock.patch.object(input_simulation, 'CLIPBOARD_CALL_TIMEOUT_S', self.limit_s,
-                                    create=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.printed = []
-        printer = mock.patch.object(input_simulation.ConfigManager, 'console_print',
-                                    self.printed.append)
-        printer.start()
-        self.addCleanup(printer.stop)
-        self.route = input_simulation.WindowsRoute()
-        self.release = threading.Event()        # lets a hung clipboard call return
-        self.addCleanup(self._release_hung_calls)
-        self.copies = []                        # (text, thread name) of every copy that ran
+        self.windows = FakeWindows()
+        self.clipboard = win_clipboard.Clipboard(self.windows)
+        self.addCleanup(self.windows.end, self.clipboard)
+        self.threads, self.pasted, self.printed = [], [], []
+        self.on_v = lambda: self.pasted.append(self.windows.paste(WORD))
+        for target, name, value in (
+                (input_simulation, '_windows_clipboard', self.clipboard),
+                (input_simulation, 'WINDOWS_READ_TIMEOUT_S', self.read_timeout_s),
+                (input_simulation, 'activate_window', lambda window: None),
+                (input_simulation, 'window_class', lambda window: ''),
+                (input_simulation, 'blocked_reason', lambda: None),
+                (input_simulation, 'wait_for_modifiers_released', lambda: True),
+                (input_simulation.ConfigManager, 'get_config_value', lambda *keys: 0),
+                (input_simulation.ConfigManager, 'console_print', self.printed.append)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.sim = InputSimulator.__new__(InputSimulator)
+        self.sim.input_method, self.sim._route = 'clipboard', WindowsRoute()
+        self.sim.target_window_id, self.sim.last_paste = str(WORD), LastPaste(monitor_ok=lambda: True)
+        self.sim.keyboard = mock.MagicMock()
+        self.sim.keyboard.press.side_effect = lambda key: self.on_v()
+        self.addCleanup(lambda: [thread.join() for thread in self.threads])
 
-    def _release_hung_calls(self):
-        self.release.set()
-        for thread in threading.enumerate():
-            if thread.name.startswith('clipboard'):
-                thread.join(5)
+    def reads_after(self, seconds, window=WORD, **how):
+        """The program in front reads the clipboard only so long after the key."""
+        def later():
+            time.sleep(seconds)
+            self.pasted.append(self.windows.paste(window, **how))
 
-    def hang(self, *args):
-        self.copies.append((args, threading.current_thread().name))
-        self.release.wait(30)
-        return 'late'
+        def on_v():
+            self.threads.append(threading.Thread(target=later))
+            self.threads[-1].start()
+        self.on_v = on_v
 
-    def quick(self, *args):
-        self.copies.append((args, threading.current_thread().name))
-        return 'answer'
-
-    def on_typing_thread(self, fn, *args):
-        """Run `fn(*args)` on a worker named like the typing worker; (returned, raised, done)."""
+    def type(self, text='NEW'):
+        """typewrite() on a worker, as a dictation's; (returned, raised)."""
         box = {}
 
         def run():
             try:
-                box['value'] = fn(*args)
+                box['value'] = self.sim.typewrite(text)
             except BaseException as error:      # noqa: BLE001 -- handed back to the test
                 box['error'] = error
-
         worker = threading.Thread(target=run, name='typing', daemon=True)
         worker.start()
         worker.join(RETURNS_WITHIN_S)
-        self.addCleanup(worker.join, 5)
-        return box.get('value'), box.get('error'), not worker.is_alive()
+        self.assertFalse(worker.is_alive(), 'the paste waited without a limit')
+        return box.get('value'), box.get('error')
+
+
+class ThePaste(Case):
+    def test_an_ordinary_program(self):
+        result, error = self.type()
+        self.assertEqual((result.pasted, error), (True, None))
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'OLD'))
+
+    def test_a_program_that_reads_late_never_gets_the_old_text(self):
+        self.reads_after(0.9)                       # the old text used to be back after 0.4 s
+        _result, error = self.type()
+        self.assertIsNone(error)
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'OLD'))
+
+    def test_a_program_that_reads_twice_gets_the_text_twice(self):
+        # Word asks for the text, and once more later before it pastes
+        def twice():
+            time.sleep(0.4)
+            self.pasted.append(self.windows.paste(WORD))
+            time.sleep(0.17)
+            self.pasted.append(self.windows.paste(WORD))
+
+        def on_v():
+            self.threads.append(threading.Thread(target=twice))
+            self.threads[-1].start()
+        self.on_v = on_v
+        self.assertGreaterEqual(win_clipboard.QUIET_S, 0.4)     # seen: 0.17 s; the rest is room
+        # and more room here, for a computer that stops the reader in between
+        with mock.patch.multiple(win_clipboard, QUIET_S=1.5, QUIET_TIMEOUT_S=RETURNS_WITHIN_S / 2):
+            self.assertIsNone(self.type()[1])
+        for thread in self.threads:
+            thread.join()
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW', 'NEW'], 'OLD'))
+
+    def test_the_same_with_a_remote_desktop_that_reads_every_change_first(self):
+        def rdpclip():
+            self.threads.append(threading.Thread(target=self.windows.paste, args=(RDPCLIP,)))
+            self.threads[-1].start()
+        self.windows.on_change = rdpclip
+        self.reads_after(0.9)
+        self.assertIsNone(self.type()[1])
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'OLD'))
+
+    def test_the_clipboard_service_of_windows_does_not_take_the_paste(self):
+        # it has the clipboard open 200 ms after every change, when the key used to come
+        def service():
+            def look():
+                time.sleep(0.2)
+                self.windows.paste(SERVICE, open_for=0.02)
+            self.threads.append(threading.Thread(target=look))
+            self.threads[-1].start()
+        self.windows.on_change = service
+        with mock.patch.object(input_simulation, 'WINDOWS_SETTLE_DELAY', 0.2):
+            self.assertIsNone(self.type()[1])
+        self.assertEqual(self.pasted, ['NEW'])
+
+    def test_nor_when_it_comes_for_what_was_copied_before(self):
+        # seen on Windows in 3 of 300: the user's copy 100 ms before ours, its 200 ms over at our V
+        self.sim._route.recording_started()
+        self.clipboard.watch().wait(RETURNS_WITHIN_S)
+        self.windows.copy('newer')
+        copied, downs = time.monotonic(), []
+        time.sleep(0.05)            # and 0.05 s for the window: V, 0.1 s after ours, would come at 0.2 s
+
+        def on_v():
+            downs.append(time.monotonic() - copied)
+            self.pasted.append(self.windows.paste(WORD))
+        self.on_v = on_v
+        with mock.patch.object(input_simulation, 'WINDOWS_SETTLE_DELAY', 0.1):
+            self.assertIsNone(self.type()[1])
+        self.assertEqual(self.pasted, ['NEW'])
+        self.assertGreaterEqual(downs[0], win_clipboard.SERVICE_S[1])
+
+    def test_the_key_waits_for_a_clipboard_that_is_open(self):
+        def holder():
+            def hold():
+                self.windows.paste(MANAGER, open_for=0.5)
+            self.windows.on_change = None
+            self.threads.append(threading.Thread(target=hold))
+            self.threads[-1].start()
+        self.windows.on_change = holder
+        self.assertIsNone(self.type()[1])
+        self.assertEqual(self.pasted, ['NEW'])
+
+    def test_what_the_user_copies_right_before_the_key_is_neither_pasted_nor_lost(self):
+        real, copies = win_clipboard.Loan.pause_before_key, ['newer']
+
+        def copied(loan, hold):
+            if copies:
+                self.windows.copy(copies.pop())
+            real(loan, hold)
+        with mock.patch.object(win_clipboard.Loan, 'pause_before_key', copied):
+            _result, error = self.type()
+        self.assertIsNone(error)
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'newer'))
+
+
+class WithAnotherProgramThatReads(Case):
+    """A clipboard manager, a translator: it asks for the text after the key, and Windows then tells us of
+    no other reader. The target is slow."""
+
+    read_timeout_s = 2.0
+
+    def reads(self, *steps):
+        """After the key each (seconds, window, named) reads the clipboard, one behind the other."""
+        def run():
+            for seconds, window, named in steps:
+                time.sleep(seconds)
+                text = self.windows.paste(window, named=named, open_for=0.1)
+                if window == WORD:
+                    self.pasted.append(text)
+
+        def on_v():
+            self.threads.append(threading.Thread(target=run))
+            self.threads[-1].start()
+        self.on_v = on_v
+
+    def finish(self):
+        for thread in (*self.threads, *threading.enumerate()):
+            if thread in self.threads or thread.name == 'clipboard-later':
+                thread.join()
+
+    def test_before_the_target(self):
+        for named in (True, False):
+            with self.subTest(named=named):
+                self.pasted.clear()
+                self.reads((0.05, MANAGER, named), (1.0, WORD, True))
+                self.assertIsNone(self.type()[1])
+                self.assertEqual(self.windows.text(), 'NEW', 'the paste is over, the old text not back')
+                self.finish()
+                self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'OLD'))
+
+    def test_after_the_target(self):
+        self.reads((0.05, WORD, True), (0.1, MANAGER, True))
+        self.assertIsNone(self.type()[1])
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'OLD'))
+
+    def test_when_the_target_never_reads(self):
+        # nobody can know: the old text comes back at the limit, and nothing is reported
+        self.reads((0.05, MANAGER, True))
+        self.assertIsNone(self.type()[1])
+        self.finish()
+        self.assertEqual(self.windows.text(), 'OLD')
+
+    def test_the_next_dictation_does_not_wait_and_loses_nothing(self):
+        self.reads((0.05, MANAGER, True))
+        self.type('first')
+        self.reads((0.05, WORD, True))
+        self.type('second')
+        self.finish()
+        self.assertEqual((self.pasted, self.windows.text()), (['second'], 'OLD'))
+
+
+class WhileCtrlIsHeld(Case):
+    """The chord holds Ctrl before V (#184), long enough for another program to get in between."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(input_simulation, 'paste_key_hold_s', lambda: 0.05)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.keys = []
+        self.sim.keyboard.press.side_effect = self.press
+        self.sim.keyboard.release.side_effect = lambda key: self.keys.append(('up', key))
+
+    def press(self, key):
+        self.keys.append(('down', key))
+        if key == 'v':
+            self.on_v()
+        else:
+            self.on_ctrl()
+
+    def test_v_waits_for_a_program_that_opens_the_clipboard(self):
+        def on_ctrl():
+            self.windows.opened = MANAGER
+
+            def close():
+                time.sleep(0.3)
+                self.windows.opened = None
+            self.threads.append(threading.Thread(target=close))
+            self.threads[-1].start()
+        self.on_ctrl = on_ctrl
+        with mock.patch.object(input_simulation, 'WINDOWS_FREE_AT_KEY_S', RETURNS_WITHIN_S):
+            self.assertIsNone(self.type()[1])
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'OLD'))
+
+    def test_what_the_user_copies_then_is_neither_pasted_nor_lost(self):
+        self.on_ctrl = lambda: self.windows.copy('newer')
+        self.assertIsNone(self.type()[1])
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'newer'))
+
+    def test_no_v_when_it_stays_open_and_ctrl_comes_up(self):
+        def on_ctrl():
+            self.windows.opened = MANAGER
+        self.on_ctrl = on_ctrl
+        self.addCleanup(setattr, self.windows, 'opened', None)
+        with mock.patch.object(win_clipboard, 'OPEN_S', 0.05):
+            _result, error = self.type()
+        self.assertIsInstance(error, ClipboardBusy)
+        ctrl = input_simulation.Key.ctrl
+        self.assertEqual(self.keys, [('down', ctrl), ('up', ctrl)])
+
+
+class ATextNobodyReads(Case):
+    read_timeout_s = 0.05
+
+    def test_it_stays_on_the_clipboard_and_is_reported(self):
+        self.on_v = lambda: None
+        _result, error = self.type()
+        self.assertIsInstance(error, PasteNotRead)
+        self.assertNotIn('NEW', str(error))
+        self.assertEqual(self.windows.text(), 'NEW')
+        self.assertFalse(self.sim.last_paste.armed)
+        self.assertEqual(error_log.classify(error, 'paste'), ('paste', 'paste-not-read'))
+
+    def test_the_gui_thread_does_not_wait_for_it(self):
+        # this test runs on the main thread, where a correction is pasted
+        self.on_v = lambda: None
+        reported = []
+        with mock.patch.object(error_log, 'report', lambda error, stage: reported.append(error)):
+            self.assertTrue(self.sim.typewrite('NEW').pasted)
+            for thread in threading.enumerate():
+                if thread.name == 'clipboard-later':
+                    thread.join()
+        self.assertEqual([type(error) for error in reported], [PasteNotRead])
+        self.assertEqual(self.windows.text(), 'NEW')
+
+    def test_a_key_that_fails_leaves_the_text(self):
+        def fails():
+            raise OSError('SendInput failed')
+        self.on_v = fails
+        _result, error = self.type()
+        self.assertIsInstance(error, OSError)
+        self.assertEqual(self.windows.text(), 'NEW')
 
 
 class AClipboardThatDoesNotAnswer(Case):
-    def test_the_restore_gives_up_and_leaves_the_pasted_text(self):
-        with mock.patch.object(input_simulation.pyperclip, 'copy', self.hang):
-            _value, error, done = self.on_typing_thread(self.route.restore, 'saved')
-        self.assertTrue(done, 'the restore waited for the clipboard without a limit')
-        self.assertIsNone(error)
-        self.assertTrue(any('clipboard' in line for line in self.printed), self.printed)
-
-    def test_the_read_gives_up_and_nothing_is_put_back(self):
-        with mock.patch.object(input_simulation, 'read_clipboard_for_restore', self.hang):
-            value, error, done = self.on_typing_thread(self.route.read_selections)
-        self.assertTrue(done, 'the read waited for the clipboard without a limit')
-        self.assertEqual((value, error), (None, None))
+    def setUp(self):
+        super().setUp()
+        for target, name, value in ((win_clipboard, 'ANSWER_S', 0.2),
+                                    (input_simulation, 'WINDOWS_FREE_TIMEOUT_S', 0.05)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def test_setting_the_text_fails_the_paste(self):
-        with mock.patch.object(input_simulation.pyperclip, 'copy', self.hang):
-            _value, error, done = self.on_typing_thread(self.route.set_selections, 'text')
-        self.assertTrue(done, 'setting the text waited for the clipboard without a limit')
-        self.assertIsInstance(error, input_simulation.ClipboardBusy)
+        self.windows.hang = threading.Event()
+        _result, error = self.type()
+        self.assertIsInstance(error, ClipboardBusy)
+        self.assertNotIn('NEW', str(error))
+        self.sim.keyboard.press.assert_not_called()
 
-    def test_a_call_while_one_still_hangs_gives_up_and_runs_nothing(self):
-        with mock.patch.object(input_simulation.pyperclip, 'copy', self.hang):
-            self.on_typing_thread(self.route.restore, 'first')
-            _value, error, done = self.on_typing_thread(self.route.set_selections, 'second')
-        self.assertTrue(done)
-        self.assertIsInstance(error, input_simulation.ClipboardBusy)
-        self.assertEqual([args for args, _thread in self.copies], [('first',)])
+    def test_the_restore_gives_up(self):
+        def on_v():
+            self.pasted.append(self.windows.paste(WORD))
+            self.windows.hang = threading.Event()
+        self.on_v = on_v
+        result, error = self.type()
+        self.assertEqual((result.pasted, error), (True, None))
+        self.assertTrue(any('clipboard' in line for line in self.printed), self.printed)
 
-    def test_the_clipboard_is_usable_again_once_the_hung_call_returns(self):
-        with mock.patch.object(input_simulation.pyperclip, 'copy', self.hang):
-            self.on_typing_thread(self.route.restore, 'first')
-        self._release_hung_calls()
-        # a long limit for the call that answers: a stalled process must not make it a timeout
-        with mock.patch.object(input_simulation.pyperclip, 'copy', self.quick), \
-                mock.patch.object(input_simulation, 'CLIPBOARD_CALL_TIMEOUT_S', RETURNS_WITHIN_S / 2):
-            _value, error, done = self.on_typing_thread(self.route.set_selections, 'second')
-        self.assertEqual((error, done), (None, True))
-        self.assertEqual([args for args, _thread in self.copies], [('first',), ('second',)])
+    def test_no_key_while_somebody_keeps_it_open(self):
+        def stays_open():
+            self.windows.opened = MANAGER
+        self.windows.on_change = stays_open
+        self.addCleanup(setattr, self.windows, 'opened', None)
+        with mock.patch.object(win_clipboard, 'OPEN_S', 0.05):
+            _result, error = self.type()
+        self.assertIsInstance(error, ClipboardBusy)
+        self.sim.keyboard.press.assert_not_called()
 
-
-class AClipboardThatAnswers(Case):
-    """The positive control: the same calls with a clipboard that answers at once. The limit is
-    long here: nothing hangs, and a stalled process must not turn an answer into a timeout."""
-    limit_s = RETURNS_WITHIN_S / 2
-
-    def test_off_the_gui_thread_the_call_runs_on_a_helper_and_its_answer_comes_back(self):
-        with mock.patch.object(input_simulation, 'read_clipboard_for_restore', self.quick):
-            value, error, done = self.on_typing_thread(self.route.read_selections)
-        self.assertEqual((value, error, done), ('answer', None, True))
-        (_args, thread), = self.copies
-        self.assertTrue(thread.startswith('clipboard'), thread)
-
-    def test_an_error_of_the_call_reaches_the_caller(self):
-        def fails(*_args):
-            raise input_simulation.pyperclip.PyperclipException('OpenClipboard failed')
-        with mock.patch.object(input_simulation.pyperclip, 'copy', fails):
-            _value, error, _done = self.on_typing_thread(self.route.set_selections, 'text')
-        self.assertIsInstance(error, input_simulation.pyperclip.PyperclipException)
-        self.assertNotIsInstance(error, input_simulation.ClipboardBusy)
-
-    def test_on_the_gui_thread_the_call_runs_where_it_is(self):
-        # this test runs on the main thread, the GUI thread of the program
-        with mock.patch.object(input_simulation.pyperclip, 'copy', self.quick):
-            self.route.restore('saved')
-        self.assertEqual(self.copies, [(('saved',), threading.main_thread().name)])
+    def test_it_is_usable_again_once_the_hung_call_returns(self):
+        self.windows.hang = threading.Event()
+        self.type('first')
+        self.windows.hang.set()
+        with mock.patch.object(win_clipboard, 'ANSWER_S', RETURNS_WITHIN_S):
+            _result, error = self.type('second')
+        self.assertIsNone(error)
+        self.assertEqual((self.pasted, self.windows.text()), (['second'], 'OLD'))
 
 
 if __name__ == '__main__':

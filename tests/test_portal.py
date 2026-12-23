@@ -9,6 +9,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import socket
 import threading
 import time
 import unittest
@@ -79,7 +80,8 @@ class Calls(unittest.TestCase):
     def test_register_tells_the_application_id(self):
         bus = FakeBus({'Register': lambda m: (None, ())})
         self.assertTrue(Portal(bus).registered)
-        self.assertIn(('Register', ('whispernib', {})), bus.calls)
+        # written out: every permission and a line in a Hyprland configuration hang on it
+        self.assertIn(('Register', ('io.github.iblislin.whispernib', {})), bus.calls)
 
     def test_properties_are_unwrapped(self):
         values = {'version': ('u', 2), 'AvailableDeviceTypes': ('u', 7)}
@@ -149,6 +151,61 @@ class Requests(unittest.TestCase):
         ours.request('RemoteDesktop', 'Start', 'osa{sv}', '/s', '')
         tokens = [body[-1]['handle_token'] for member, body in bus.calls if member == 'Start']
         self.assertEqual(len(set(tokens)), 2)
+
+
+class NextSignal(unittest.TestCase):
+    """What the hotkey's thread waits on (#49 step 8)."""
+    SHORTCUTS = 'org.freedesktop.portal.GlobalShortcuts'
+
+    def bus(self):
+        bus = FakeBus()
+        bus.sock, self.far = socket.socketpair()
+        wake, waker = socket.socketpair()
+        for end in (bus.sock, self.far, wake, waker):
+            self.addCleanup(end.close)
+        return bus, wake, waker
+
+    def signal(self, interface, member, signature, body):
+        return new_signal(DBusAddress('/p', interface=interface), member, signature, body)
+
+    def test_what_was_asked_for_comes_in_order_and_nothing_else(self):
+        bus, wake, waker = self.bus()
+        ours = Portal(bus, listen=('GlobalShortcuts',))
+        bus.pending = [self.signal(self.SHORTCUTS, 'Activated', 's', ('one',)),
+                       self.signal('org.example.Other', 'Activated', 's', ('no',)),
+                       self.signal(self.SHORTCUTS, 'Deactivated', 's', ('two',))]
+        self.assertEqual(ours.next_signal(wake), ('Activated', '/p', ('one',)))
+        self.assertEqual(ours.next_signal(wake), ('Deactivated', '/p', ('two',)))
+        waker.send(b'.')
+        self.assertIsNone(ours.next_signal(wake))
+
+    def test_it_waits_until_the_bus_has_something(self):
+        bus, wake, _waker = self.bus()
+        ours, got = Portal(bus, listen=('GlobalShortcuts',)), []
+        worker = threading.Thread(target=lambda: got.append(ours.next_signal(wake)), daemon=True)
+        worker.start()
+        bus.pending.append(self.signal(self.SHORTCUTS, 'Activated', 's', ('late',)))
+        self.far.send(b'.')
+        worker.join(5)
+        self.assertEqual(got, [('Activated', '/p', ('late',))])
+
+    def test_a_wait_with_a_limit_ends_and_still_gives_what_comes_in_time(self):
+        bus, _wake, _waker = self.bus()
+        ours = Portal(bus, listen=('GlobalShortcuts',))
+        self.assertIsNone(ours.next_signal(timeout=0.05))
+        bus.pending = [self.signal(self.SHORTCUTS, 'ShortcutsChanged', 's', ('new',))]
+        self.assertEqual(ours.next_signal(timeout=5), ('ShortcutsChanged', '/p', ('new',)))
+
+    def test_the_end_of_the_portals_service_is_told_to_who_listens_only(self):
+        def ends(bus):
+            return [queue for rule, queue in bus.filters if rule.matches(new_signal(
+                DBusAddress('/org/freedesktop/DBus', interface='org.freedesktop.DBus'),
+                'NameOwnerChanged', 'sss', (portal.BUS, ':1.5', ''))
+            ) or rule.header_fields.get('member') == 'NameOwnerChanged']
+        listening, plain = FakeBus(), FakeBus()
+        Portal(listening, listen=('GlobalShortcuts',))
+        Portal(plain)
+        self.assertEqual((len(ends(listening)), len(ends(plain))), (1, 0))
 
 
 class Signature(unittest.TestCase):

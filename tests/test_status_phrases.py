@@ -293,7 +293,8 @@ class TheSetting(unittest.TestCase):
 
     def test_it_applies_only_while_the_status_window_is_on(self):
         conditions = config_models.conditions_of(('misc', 'playful_status_text'))
-        self.assertEqual({c['setting'] for c in conditions}, {'misc.status_indicator'})
+        self.assertEqual({c['setting']: c['in'] for c in conditions},
+                         {'misc.status_indicator': [True], 'misc.status_style': ['bar']})    # #255
 
     def test_a_new_key_with_a_default_needs_no_schema_step(self):
         from whisperwriter import config_upgrade

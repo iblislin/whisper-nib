@@ -480,10 +480,6 @@ The third-party components shipped with the program and the full texts of their 
         <translation>正在下載 {version}。你可以繼續使用，切到別頁或關掉這個視窗都沒關係。</translation>
     </message>
     <message>
-        <source>Version {version} has been downloaded and is being checked.</source>
-        <translation>{version} 已下載完成，正在檢查。</translation>
-    </message>
-    <message>
         <source>WhisperNib updates itself as soon as:</source>
         <translation>等下面的事情完成，WhisperNib 就會自動更新：</translation>
     </message>
@@ -492,8 +488,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>{version} 已準備好</translation>
     </message>
     <message>
-        <source>Installing… WhisperNib closes now and opens again by itself.</source>
-        <translation>正在安裝… WhisperNib 現在會關閉，裝好再自己打開。</translation>
+        <source>WhisperNib closes by itself and opens again when the update is done, after about half a minute.</source>
+        <translation>WhisperNib 會自動關閉，大約半分鐘後更新完成，再自動開啟。</translation>
+    </message>
+    <message>
+        <source>Updating to {version}</source>
+        <translation>正在更新到 {version}</translation>
     </message>
     <message>
         <source>The installed version stays in use.</source>
@@ -534,6 +534,38 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Open log folder</source>
         <translation>開啟 log 資料夾</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>下載</translation>
+    </message>
+    <message>
+        <source>Check the file</source>
+        <translation>檢查檔案</translation>
+    </message>
+    <message>
+        <source>Close the speech engine</source>
+        <translation>關閉語音引擎</translation>
+    </message>
+    <message>
+        <source>Start the installer</source>
+        <translation>啟動安裝程式</translation>
+    </message>
+    <message>
+        <source>Checking the downloaded file…</source>
+        <translation>正在檢查下載的檔案…</translation>
+    </message>
+    <message>
+        <source>Closing the speech engine…</source>
+        <translation>正在關閉語音引擎…</translation>
+    </message>
+    <message>
+        <source>Starting the installer; this window closes by itself…</source>
+        <translation>正在啟動安裝程式，這個視窗會自動關閉…</translation>
+    </message>
+    <message>
+        <source>Waiting until these programs let go of WhisperNib&apos;s files: {programs}</source>
+        <translation>等待這些程式放開 WhisperNib 的檔案：{programs}</translation>
     </message>
 </context>
 <context>
@@ -779,6 +811,144 @@ It stays on the screen the pointer is on and never covers the taskbar. The next 
 • 左方與右方：垂直置中。
 
 它會出現在滑鼠所在的螢幕，而且不會蓋住工作列。下一次顯示的標籤就會用新的位置。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.status_ripple_waves</name>
+    <message>
+        <source>Irregularity of the ripples</source>
+        <translation>漣漪的不規則度</translation>
+    </message>
+    <message>
+        <source>How far the edge of a ripple departs from a circle; 0% is a perfect circle.
+
+While the irregularity follows the loudness, this is the irregularity at the loudest.</source>
+        <translation>漣漪的邊緣起伏有多大；0% 是正圓。
+
+不規則度跟著音量變化時，這是最大聲時的不規則度。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.status_ripples</name>
+    <message>
+        <source>Ripples</source>
+        <translation>漣漪</translation>
+    </message>
+    <message>
+        <source>Ripples leave the round status window at the stressed syllables. In silence a weak one every few seconds shows that the recording still runs.</source>
+        <translation>說到重音時，漣漪從圓形的狀態視窗往外擴散。沒有聲音時，每隔幾秒會有一圈很淡的漣漪，表示還在錄音。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.status_ripples_follow_voice</name>
+    <message>
+        <source>The irregularity follows the loudness</source>
+        <translation>不規則度跟著音量變化</translation>
+    </message>
+    <message>
+        <source>A soft syllable sends out a ripple that is nearly round, a loud one a wavy ripple. Loud is measured against how you usually speak into this microphone.</source>
+        <translation>小聲時漣漪接近正圓，大聲時起伏明顯。大聲或小聲，是和你平常對這支麥克風說話的音量相比。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.status_style</name>
+    <message>
+        <source>Bar</source>
+        <translation>長條</translation>
+    </message>
+    <message>
+        <source>Ring waveform</source>
+        <translation>圓環波形</translation>
+    </message>
+    <message>
+        <source>Round ripples</source>
+        <translation>圓形漣漪</translation>
+    </message>
+    <message>
+        <source>Wavy ripples</source>
+        <translation>波浪漣漪</translation>
+    </message>
+    <message>
+        <source>The word REC, and the waveform running from right to left.</source>
+        <translation>有 REC 字樣，波形從右往左流動。</translation>
+    </message>
+    <message>
+        <source>The waveform runs around the logo, with round ripples.</source>
+        <translation>波形繞著 logo 往外長，加上圓形的漣漪。</translation>
+    </message>
+    <message>
+        <source>No waveform: a round ripple leaves the logo at each stressed syllable.</source>
+        <translation>沒有波形，說到重音時就有一圈漣漪往外擴散。</translation>
+    </message>
+    <message>
+        <source>Ripples that are nearly round when you speak softly and wavier the louder you speak.</source>
+        <translation>小聲時漣漪接近正圓，越大聲，邊緣的起伏越明顯。</translation>
+    </message>
+    <message>
+        <source>Status window style</source>
+        <translation>狀態視窗樣式</translation>
+    </message>
+    <message>
+        <source>What the status window looks like. The pictures move with an invented voice, never with your microphone.
+
+The three styles with the logo have no text: a circle fills up while transcribing, and an error or a message stands in a box beside them.
+
+Without a compositor (some Linux desktops) the ripples cannot be drawn. A white circle around the logo then shows how loud you are. The next label shown uses the new style.</source>
+        <translation>狀態視窗的外觀。圖片裡的聲音是模擬的，不會用到麥克風。
+
+三種有 logo 的樣式沒有文字：轉寫時用一圈進度環表示進度，錯誤與訊息顯示在旁邊的文字框。
+
+沒有合成器（compositor）的桌面（部分 Linux 桌面）畫不出漣漪，會改用 logo 外面的一圈白環表示音量。下一次出現的標籤就會用新的樣式。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.status_style_custom</name>
+    <message>
+        <source>Advanced: combine the parts yourself</source>
+        <translation>進階：自己搭配</translation>
+    </message>
+    <message>
+        <source>Start from the chosen style and change its parts. The picture of the chosen style shows the result.</source>
+        <translation>從選好的樣式開始，自己調整各個部分。結果會顯示在選好的那張圖片上。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.status_waveform</name>
+    <message>
+        <source>None</source>
+        <translation>沒有</translation>
+    </message>
+    <message>
+        <source>Time</source>
+        <translation>時間</translation>
+    </message>
+    <message>
+        <source>Spectrum</source>
+        <translation>頻譜</translation>
+    </message>
+    <message>
+        <source>No waveform.</source>
+        <translation>不顯示波形。</translation>
+    </message>
+    <message>
+        <source>How loud the last 3 seconds were.</source>
+        <translation>最近 3 秒的音量。</translation>
+    </message>
+    <message>
+        <source>How loud the low and the high sounds are at this moment.</source>
+        <translation>這一刻低音到高音各有多大聲。</translation>
+    </message>
+    <message>
+        <source>Waveform</source>
+        <translation>波形</translation>
+    </message>
+    <message>
+        <source>What the bars of the status window show while you speak. What they show is never stored or written to a log.
+
+The spectrum starts with the next recording.</source>
+        <translation>說話時，狀態視窗裡的波形顯示什麼。這些內容不會儲存，也不會寫進記錄檔。
+
+改成頻譜之後，從下一次錄音開始顯示。</translation>
     </message>
 </context>
 <context>
@@ -1793,6 +1963,22 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>只有在「顯示狀態視窗」開啟時才有作用。</translation>
     </message>
     <message>
+        <source>Only has an effect with the Bar style: the round styles show no text while transcribing.</source>
+        <translation>只用在「長條」樣式：圓形的樣式在轉寫時不顯示文字。</translation>
+    </message>
+    <message>
+        <source>The bar has no ripples: choose one of the round styles first.</source>
+        <translation>長條沒有漣漪：請先選一種圓形的樣式。</translation>
+    </message>
+    <message>
+        <source>Only has an effect while Advanced: combine the parts yourself is on.</source>
+        <translation>開啟「進階：自己搭配」時才有作用。</translation>
+    </message>
+    <message>
+        <source>Only has an effect while Ripples is on.</source>
+        <translation>開啟「漣漪」時才有作用。</translation>
+    </message>
+    <message>
         <source>Only has an effect while Live Whisper preview is on.</source>
         <translation>只有在「錄音時即時預覽（Whisper）」開啟時才有作用。</translation>
     </message>
@@ -2403,6 +2589,10 @@ This cannot be undone.</source>
         <translation>錄音快捷鍵</translation>
     </message>
     <message>
+        <source>Hotkey through the desktop</source>
+        <translation>桌面提供的快捷鍵</translation>
+    </message>
+    <message>
         <source>Correction popup hotkey (registered)</source>
         <translation>修正視窗快捷鍵（已註冊）</translation>
     </message>
@@ -2732,6 +2922,10 @@ This cannot be undone.</source>
         <translation>GNOME 要你先允許一次，WhisperNib 才能按下貼上鍵，所以沒有貼上文字</translation>
     </message>
     <message>
+        <source>WhisperNib pressed Ctrl+V, but the program in front did not take the text</source>
+        <translation>WhisperNib 按了 Ctrl+V，但前面的程式沒有取走文字</translation>
+    </message>
+    <message>
         <source>The program&apos;s font could not be loaded, so the system font is used</source>
         <translation>程式的字型無法載入，改用系統字型</translation>
     </message>
@@ -2814,6 +3008,10 @@ This cannot be undone.</source>
     <message>
         <source>The text is on the clipboard and in the correction window: paste it where you want it. To have WhisperNib paste from now on, press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland and allow it in the window GNOME opens</source>
         <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方。要讓 WhisperNib 之後自動貼上，請到「設定 › 錄音 › Wayland」按「設定」，再在 GNOME 開啟的視窗裡允許</translation>
+    </message>
+    <message>
+        <source>The text is on the clipboard and in the correction window. Click where you want it, check that it is not there already, and press Ctrl+V</source>
+        <translation>文字還在剪貼簿和修正視窗裡。在要輸入的地方按一下，先確認文字還沒有出現，再按 Ctrl+V</translation>
     </message>
     <message>
         <source>Nothing needs doing: dictation works. Restart the program; if the font fails again, reinstall it</source>
@@ -3232,6 +3430,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
 想用這一個，請先結束另一個：在它的系統匣選單選「結束」，或停止它的 systemd 服務。兩邊的設定與錄音是分開存放的。</translation>
     </message>
     <message>
+        <source>Start or stop dictation</source>
+        <translation>開始或結束口述</translation>
+    </message>
+    <message>
         <source>Loading the model: reading the file {percent}%</source>
         <translation>載入模型中：讀取模型 {percent}%</translation>
     </message>
@@ -3339,10 +3541,6 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Read every model file again and compare it with the release&apos;s checksums</source>
         <translation>重新讀取每個模型檔，與發行版的檢查碼比對</translation>
-    </message>
-    <message>
-        <source>Downloading…</source>
-        <translation>下載中…</translation>
     </message>
     <message>
         <source>The file does not match the release; downloading it again is recommended</source>
@@ -4709,6 +4907,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>匯入</translation>
     </message>
     <message>
+        <source>This desktop has no compositor, so the ripples cannot be drawn. A white circle around the logo shows how loud you are instead.</source>
+        <translation>這個桌面沒有合成器（compositor），畫不出漣漪，會改用 logo 外面的一圈白環表示音量。</translation>
+    </message>
+    <message>
         <source>Apply and close</source>
         <translation>套用並關閉</translation>
     </message>
@@ -4979,6 +5181,25 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Press the recording hotkey to start dictating.</source>
         <translation>按下錄音快捷鍵就會開始口述。</translation>
+    </message>
+</context>
+<context>
+    <name>style_parts</name>
+    <message>
+        <source>The bar has no ripples; only its waveform can be changed.</source>
+        <translation>長條沒有漣漪，只能更換波形的種類。</translation>
+    </message>
+    <message>
+        <source>This is {style} as it is. Change a part below to make it your own.</source>
+        <translation>目前是「{style}」原本的樣子，可以從這裡開始調整。</translation>
+    </message>
+    <message>
+        <source>Your own combination, started from {style}.</source>
+        <translation>從「{style}」改成自己的搭配。</translation>
+    </message>
+    <message>
+        <source>Back to the original style</source>
+        <translation>恢復成原本的樣式</translation>
     </message>
 </context>
 <context>
@@ -5633,6 +5854,14 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>這個版本無法自動更新（{reason}）</translation>
     </message>
     <message>
+        <source>{result} The model is being loaded; you can dictate as soon as that is done.</source>
+        <translation>{result}正在載入模型，載入完成後就可以口述。</translation>
+    </message>
+    <message>
+        <source>Ready: you can dictate now.</source>
+        <translation>準備好了，可以開始口述。</translation>
+    </message>
+    <message>
         <source>This version cannot update itself ({reason}).</source>
         <translation>這個版本無法自動更新（{reason}）。</translation>
     </message>
@@ -5655,6 +5884,14 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Could not start the installer ({error})</source>
         <translation>無法啟動安裝程式（{error}）</translation>
+    </message>
+    <message>
+        <source>Updating to {version}</source>
+        <translation>正在更新到 {version}</translation>
+    </message>
+    <message>
+        <source>This takes about half a minute; then WhisperNib opens again by itself.</source>
+        <translation>大約半分鐘，完成後 WhisperNib 會自動開啟。</translation>
     </message>
     <message>
         <source>GitHub cannot be reached: the models and checksums are as last fetched.</source>
@@ -5823,6 +6060,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>桌面結束了只限這次執行的權限。</translation>
     </message>
     <message>
+        <source>The desktop now knows WhisperNib by its name, and permissions belong to the name, so it asks once more.</source>
+        <translation>桌面現在認得 WhisperNib 這個名稱，而許可是記在名稱底下，所以會再問一次。</translation>
+    </message>
+    <message>
         <source>GNOME opens a window titled 「Remote Desktop」, which may not name WhisperNib. Turn on 「Allow Remote Interaction」, keep 「Remember This Selection」 ticked and choose 「Share」: GNOME then does not ask again. While a dictation is pasted, the top bar shows a sharing indicator for a moment.</source>
         <translation>GNOME 會開啟標題為「遠端桌面」的視窗，裡面可能不會寫出 WhisperNib。打開「允許遠端互動」，保留「記住此選擇」的勾選，再按「分享」，之後 GNOME 就不會再問。貼上口述文字時，頂列會短暫出現分享指示。</translation>
     </message>
@@ -5838,6 +6079,114 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <source>Ask again</source>
         <translation>再問一次</translation>
     </message>
+    <message>
+        <source>Recording hotkey: {state}</source>
+        <translation>錄音快捷鍵：{state}</translation>
+    </message>
+    <message>
+        <source>The key is seen only while a program that uses X11 is in front.</source>
+        <translation>只有使用 X11 的程式在最前面時，才收得到這個鍵。</translation>
+    </message>
+    <message>
+        <source>ready in every program.</source>
+        <translation>可以使用，在每個程式裡都收得到。</translation>
+    </message>
+    <message>
+        <source>not allowed.</source>
+        <translation>未允許。</translation>
+    </message>
+    <message>
+        <source>the desktop has no key for it yet.</source>
+        <translation>桌面還沒有指定按鍵。</translation>
+    </message>
+    <message>
+        <source>this desktop does not pass one to programs.</source>
+        <translation>這個桌面不會把快捷鍵交給程式。</translation>
+    </message>
+    <message>
+        <source>the desktop uses this key itself.</source>
+        <translation>這個鍵是桌面自己在用的。</translation>
+    </message>
+    <message>
+        <source>{keys}: the desktop opens its settings with this key, so a press does not reach WhisperNib.</source>
+        <translation>{keys}：桌面用這個鍵開啟系統設定，所以 WhisperNib 收不到。</translation>
+    </message>
+    <message>
+        <source>{keys}: the desktop takes a screenshot with this key, so a press does not reach WhisperNib.</source>
+        <translation>{keys}：桌面用這個鍵擷取螢幕畫面，所以 WhisperNib 收不到。</translation>
+    </message>
+    <message>
+        <source>Choose another key below, for example F14 to F18 or the right Ctrl. If a foot pedal sends this key, set the pedal to one of those.</source>
+        <translation>請在下面換一個鍵，例如 F14 到 F18，或右 Ctrl。如果這個鍵是腳踏板送出來的，請把腳踏板改設成其中一個。</translation>
+    </message>
+    <message>
+        <source>You chose another key, which the desktop does not know yet.</source>
+        <translation>你換了按鍵，桌面還不知道新的按鍵。</translation>
+    </message>
+    <message>
+        <source>The desktop does not recognise WhisperNib. Press &quot;Set up&quot;; if that does not help, start WhisperNib from the application menu and press it again.</source>
+        <translation>桌面認不出 WhisperNib。請按「設定」；如果沒有用，從應用程式選單啟動 WhisperNib，再按一次。</translation>
+    </message>
+    <message>
+        <source>WhisperNib could not add itself to the application menu.</source>
+        <translation>WhisperNib 無法把自己加進應用程式選單。</translation>
+    </message>
+    <message>
+        <source>The desktop cannot be told this key. Choose another one below, for example the right Ctrl or F9.</source>
+        <translation>這個按鍵沒辦法交給桌面。請在下面換一個，例如右 Ctrl 或 F9。</translation>
+    </message>
+    <message>
+        <source>The connection to the desktop was lost. WhisperNib tries it again.</source>
+        <translation>和桌面的連線中斷了，WhisperNib 會再試。</translation>
+    </message>
+    <message>
+        <source>The desktop says: {keys}.</source>
+        <translation>桌面顯示的按鍵：{keys}。</translation>
+    </message>
+    <message>
+        <source>This desktop does not report when the key is let go. In the recording mode Hold, press once to start and once more to end.</source>
+        <translation>這個桌面不會回報放開按鍵。錄音模式選「按住錄音」時，請按一下開始，再按一下結束。</translation>
+    </message>
+    <message>
+        <source>{keys}: seen only while a program that uses X11 is in front.</source>
+        <translation>{keys}：只有使用 X11 的程式在最前面時才收得到。</translation>
+    </message>
+    <message>
+        <source>Choose one in the system settings.</source>
+        <translation>請在系統設定裡選一個。</translation>
+    </message>
+    <message>
+        <source>Put this line into hyprland.lua:</source>
+        <translation>請把這一行加進 hyprland.lua：</translation>
+    </message>
+    <message>
+        <source>Put this line into the configuration of sway:</source>
+        <translation>請把這一行加進 Sway 的設定檔：</translation>
+    </message>
+    <message>
+        <source>Bind this command to a key in the keyboard settings of the desktop:</source>
+        <translation>請在桌面的鍵盤設定裡，把這個指令綁到一個鍵上：</translation>
+    </message>
+    <message>
+        <source>The desktop gives a hotkey only to a program it knows. So WhisperNib first adds itself to the application menu (the file io.github.iblislin.whispernib.desktop in your home folder).</source>
+        <translation>桌面只把快捷鍵交給它認得的程式，所以 WhisperNib 會先把自己加進應用程式選單（家目錄裡的 io.github.iblislin.whispernib.desktop 檔案）。</translation>
+    </message>
+    <message>
+        <source>GNOME then opens a window titled 「Add Keyboard Shortcuts」 with your key filled in. Choose 「Add」. It does not ask again unless you choose another key.</source>
+        <translation>接著 GNOME 會開啟標題為「新增鍵盤快捷鍵」的視窗，裡面已經填好你的按鍵，請按「加入」。除非你換了按鍵，否則不會再問。</translation>
+    </message>
+    <message>
+        <source>The desktop may then ask whether WhisperNib may have the key. It does not ask again unless you choose another key.</source>
+        <translation>接著桌面可能會問，是否讓 WhisperNib 使用這個按鍵。除非你換了按鍵，否則不會再問。</translation>
+    </message>
+    <message>
+        <source>Change in the system settings</source>
+        <translation>到系統設定更改</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>複製</translation>
+    </message>
 </context>
 <context>
     <name>wayland_notice</name>
@@ -5846,8 +6195,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>在 Wayland 工作階段使用 WhisperNib</translation>
     </message>
     <message>
-        <source>This desktop session uses Wayland. What works there depends on the desktop:&lt;br&gt;&lt;br&gt;• &lt;b&gt;KDE Plasma&lt;/b&gt;: with the default hotkey (right Ctrl) dictation works in every program. KDE asks before the first paste: tick 「Always allow apps claiming to be xdotool」, then choose 「Allow」, and it does not ask again.&lt;br&gt;• &lt;b&gt;GNOME&lt;/b&gt;: the recording hotkey is noticed only while a program that uses X11 is in front, and many current programs use Wayland. GNOME may ask before a paste: turn on 「Allow Remote Interaction」, then choose 「Share」. It asks again after about ten minutes without a paste, and after the screen was locked or you signed in again. That one paste may bring what you had copied before: press Enter in the correction window to paste again.&lt;br&gt;• &lt;b&gt;Sway and Hyprland&lt;/b&gt;: the paste works in every program. For the hotkey, bind &lt;b&gt;WhisperNib.AppImage --record toggle&lt;/b&gt; to a key (see the page below); it helps on GNOME too.&lt;br&gt;&lt;br&gt;An X11 session has none of these limits. Where the desktop offers one, choose it on the sign-in screen (Ubuntu 22.04 and 24.04: the gear, then 「Ubuntu on Xorg」).&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;More about WhisperNib on Wayland&lt;/a&gt;</source>
-        <translation>目前的桌面工作階段是 Wayland，能用的範圍要看桌面：&lt;br&gt;&lt;br&gt;• &lt;b&gt;KDE Plasma&lt;/b&gt;：用預設的快捷鍵（右 Ctrl），在每個程式裡都能口述。第一次貼上前 KDE 會詢問：勾選「總是允許宣稱是 xdotool 的應用程式」，再按「允許」，之後就不會再問。&lt;br&gt;• &lt;b&gt;GNOME&lt;/b&gt;：只有使用 X11 的程式在最前面時，才收得到錄音快捷鍵，而現在有許多程式使用 Wayland。貼上前 GNOME 可能會詢問：打開「允許遠端互動」，再按「分享」。約十分鐘沒有貼上，或螢幕鎖定、重新登入之後，會再問一次。被詢問的那一次，貼上的可能是你先前複製的內容：在修正視窗按 Enter，就會把口述的文字再貼一次。&lt;br&gt;• &lt;b&gt;Sway 與 Hyprland&lt;/b&gt;：每個程式都貼得進去。快捷鍵要把 &lt;b&gt;WhisperNib.AppImage --record toggle&lt;/b&gt; 綁到一個鍵上（見下方的說明頁），在 GNOME 也可以這樣做。&lt;br&gt;&lt;br&gt;X11 工作階段沒有這些限制。桌面有提供的話，請在登入畫面選擇（Ubuntu 22.04 與 24.04：按齒輪，選「Ubuntu on Xorg」）。&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;更多關於在 Wayland 使用 WhisperNib 的說明&lt;/a&gt;</translation>
+        <source>This desktop session uses Wayland. What works there depends on the desktop:&lt;br&gt;&lt;br&gt;• &lt;b&gt;KDE Plasma&lt;/b&gt;: with the default hotkey (right Ctrl) dictation works in every program. KDE asks before the first paste: tick 「Always allow apps claiming to be xdotool」, then choose 「Allow」, and it does not ask again.&lt;br&gt;• &lt;b&gt;GNOME&lt;/b&gt; 48 and later: set up the hotkey and the paste once, in Settings › Recording options › Wayland. GNOME asks once for each: choose 「Add」 for the hotkey; for the paste, turn on 「Allow Remote Interaction」, then choose 「Share」. Until then the hotkey is noticed only while a program that uses X11 is in front, and dictated text stays on the clipboard.&lt;br&gt;• &lt;b&gt;Hyprland&lt;/b&gt;: the paste works in every program. For the hotkey, press 「Set up」 on that page and put the line it shows into your configuration.&lt;br&gt;• &lt;b&gt;Sway&lt;/b&gt;: the paste works in every program. For the hotkey, that page shows the line for your configuration.&lt;br&gt;&lt;br&gt;An X11 session has none of these limits. Where the desktop offers one, choose it on the sign-in screen (Ubuntu 22.04 and 24.04: the gear, then 「Ubuntu on Xorg」).&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;More about WhisperNib on Wayland&lt;/a&gt;</source>
+        <translation>目前的桌面工作階段是 Wayland，能用的範圍要看桌面：&lt;br&gt;&lt;br&gt;• &lt;b&gt;KDE Plasma&lt;/b&gt;：用預設的快捷鍵（右 Ctrl），在每個程式裡都能口述。第一次貼上前 KDE 會詢問：勾選「總是允許宣稱是 xdotool 的應用程式」，再按「允許」，之後就不會再問。&lt;br&gt;• &lt;b&gt;GNOME&lt;/b&gt; 48 以上：到「設定 › 錄音 › Wayland」把快捷鍵和貼上各設定一次，GNOME 對兩者各問一次：快捷鍵按「加入」；貼上則打開「允許遠端互動」，再按「分享」。設定好之前，只有使用 X11 的程式在最前面時才收得到快捷鍵，口述的文字會留在剪貼簿。&lt;br&gt;• &lt;b&gt;Hyprland&lt;/b&gt;：每個程式都貼得進去。快捷鍵請在同一頁按「設定」，再把顯示的那一行加進設定檔。&lt;br&gt;• &lt;b&gt;Sway&lt;/b&gt;：每個程式都貼得進去。快捷鍵要寫進設定檔的那一行，同一頁會顯示。&lt;br&gt;&lt;br&gt;X11 工作階段沒有這些限制。桌面有提供的話，請在登入畫面選擇（Ubuntu 22.04 與 24.04：按齒輪，選「Ubuntu on Xorg」）。&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;更多關於在 Wayland 使用 WhisperNib 的說明&lt;/a&gt;</translation>
     </message>
     <message>
         <source>OK</source>

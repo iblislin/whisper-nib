@@ -412,8 +412,10 @@ class SigningOutTest(PanelCase):
         with mock.patch.object(api_account.app_sign_in, 'make_client',
                                lambda url=None: httpx.Client(transport=httpx.MockTransport(handler))):
             panel.sign_out_button.click()
-            self.assertTrue(wait_until(lambda: panel.state == 'signed_out'))
-        self.assertEqual(requests, [('/app/revoke', f'Bearer {KEY}')])
+            # Signed out is shown as soon as the program has forgotten the key, a moment before the
+            # credential store has deleted it: wait for the worker's answer too.
+            self.assertTrue(wait_until(lambda: panel.state == 'signed_out' and not panel._busy))
+        self.assertEqual(requests,[('/app/revoke', f'Bearer {KEY}')])
         self.assertIsNone(credentials.get(self.base))
 
     def test_offline_the_copy_is_gone_and_the_user_is_told_to_revoke_on_the_web(self):

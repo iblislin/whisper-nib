@@ -892,7 +892,7 @@ class TheTray(unittest.TestCase):
         work = worker.call_args.args[0]
         with mock.patch.object(updater, 'check_nothing_queued', lambda f: order.append('queue')), \
                 mock.patch.object(updater, 'check_files_free',
-                                  lambda f, children_too: order.append(('free', children_too))):
+                                  lambda f, children_too, on_wait: order.append(('free', children_too))):
             self.assertEqual(work(), '/x/a.msi')
         self.assertEqual(order, ['queue', 'download', 'queue', 'model', ('free', False)])
         order.clear()
@@ -908,8 +908,11 @@ class TheTray(unittest.TestCase):
         ctl.quit_app = lambda: quits.append(1)
         with mock.patch.object(updater, 'install_and_exit', side_effect=lambda *a, on_launch_failed, **k:
                                on_launch_failed(updater.UpdateError('使用中'))) as install, \
-                mock.patch.object(update_ui.Modal, 'message', lambda *a: said.append(a[2])):
+                mock.patch.object(update_ui.Modal, 'message', lambda *a: said.append(a[2])), \
+                contextlib.redirect_stdout(io.StringIO()):
             silent(ctl.install, '/x/a.msi')
+            ctl._handover.released = True           # what the real one is by then
+            assert_within(self, lambda: quits, 'the program to quit')
         self.assertEqual(install.call_args.kwargs['install_dir'], FOLDER)
         self.assertEqual((said, quits), (['更新失敗：使用中。仍使用目前的版本。'], [1]))
 
