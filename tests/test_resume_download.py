@@ -238,17 +238,17 @@ class TakenUpAgain(Case):
                 self.fails(str(status))
                 self.assertEqual((self.waits, self.files()), ([], [PART, NOTE]))
 
-    def test_the_checksums_are_asked_for_again_too(self):
-        real, answers = self.client._sums_text, [updater.ConnectionFailed('gone')]
-
-        def sums(asset):
-            if answers:
-                raise answers.pop()
-            return real(asset)
-        self.client._sums_text = sums
+    def test_without_a_network_it_ends_at_once_and_keeps_the_part(self):
+        self.interrupted()
+        for error in (updater.ConnectionFailed('gone'), ConnectionResetError('gone'),
+                      updater.HttpStatusError('gone', 503, False)):
+            with self.subTest(type(error).__name__), \
+                    mock.patch.object(self.client, '_sums_text', side_effect=error) as asked:
+                self.fails('gone')
+                self.assertEqual((asked.call_count, self.waits), (1, []))
+                self.assertEqual((self.gh.asked, self.files()), ([], [PART, NOTE]))
         self.get()
-        self.whole()
-        self.assertEqual(self.waits, [1])
+        self.assertEqual(self.gh.asked, [f'bytes={2 * CHUNK + 10}-'], 'control: it goes on')
 
     def test_a_killed_process_leaves_what_its_note_says(self):
         go_on = threading.Event()

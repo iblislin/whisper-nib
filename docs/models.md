@@ -129,7 +129,8 @@ files; the CT2 models and the program's own update start again from zero, as bef
 
 - **The connection breaks** (an error while connecting or reading, a body that ends early, HTTP 5xx or
   429): it is tried again after 1, 2, 4, 8 and 15 s, and given up after five tries in a row without a new
-  byte. Meanwhile the row says 「連線中斷，重試中…」. 401, 403 and 404 are not tried again.
+  byte. Meanwhile the row says 「連線中斷，重試中…」. 401, 403 and 404 are not tried again. The first
+  request, for `SHA256SUMS.txt`, has one try only: without a network the row shows the error at once.
 - **Given up, a full disk, or the end of the program**: the part stays, and 「下載」 goes on from there;
   the bar starts at the share that is here, and only the missing bytes need free space.
   **「取消」 removes the part.**

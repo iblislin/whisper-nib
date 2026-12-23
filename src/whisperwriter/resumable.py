@@ -18,7 +18,8 @@ behind api.github.com ignores `If-Range` (a wrong ETag still gets a 206), so the
 Content-Range of the answer are compared here. What does not fit starts again from zero, once.
 
 A connection that breaks is taken up again by itself (`keep_trying`). Every new try asks the API
-again, because the signed URL of its redirect expires.
+again, because the signed URL of its redirect expires. The first request, for SHA256SUMS.txt, has
+one try only: without a network the user hears it at once.
 """
 import contextlib
 import hashlib
@@ -380,7 +381,7 @@ class Download:
         self._check_cancel()
 
     def _fetch(self):
-        sums = updater.parse_sums(keep_trying(self._sums, lambda: 0, self._pause))
+        sums = updater.parse_sums(self._sums())
         if self.name not in sums:
             raise updater.UpdateError(updater._not_in_sums(self.name, self._sums_file()))
         self.facts = {'id': self.asset.get('id'), 'name': self.name, 'size': self.size,
@@ -397,9 +398,14 @@ class Download:
         return keep_trying(self._attempt, lambda: self.received, self._pause)
 
     def _sums(self):
+        """The text of SHA256SUMS.txt, the first request of a download. One try: a user without
+        a network is told so at once."""
         self._check_cancel()
-        with connection():
-            return self.client._sums_text(self.sums_asset)
+        try:
+            with connection():
+                return self.client._sums_text(self.sums_asset)
+        except Broken as e:
+            raise e.error from None
 
     def _attempt(self):
         """One connection, and the end of the download; a second one from zero when the bytes in
