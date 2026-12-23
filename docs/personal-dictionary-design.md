@@ -96,6 +96,71 @@ writes it correctly.
 **Later: the personal n-gram.** It can be one more reader of the same rows, with the dictionary's
 terms as one word class, and one more `Ranker` for the candidate engine. Nothing here depends on it.
 
+## One page for all words (proposed; not built)
+
+Decided with the maintainer on 2026-12-23: a user cannot tell the dictionary, the hotwords and the
+replacements apart, so all three come together on the 「詞庫」 page, in two tabs. The answers below are
+the proposal for the parts that are not decided yet.
+
+**Tab 「我的詞」.** One list. Every word serves the candidates. The switch 「提示模型」 of a word says
+whether it is in `model_options.common.hotwords`, which stays the only storage: no new key and no new
+schema version. `settings` is then no longer shown as an origin, because the switch says it. A bar shows the
+tokens used of the 223. **Tab 「固定替換」** edits `post_processing.replacements` with today's rule editor
+and its checks. The two old fields become one button each that opens the tab.
+
+**Order and the limit.**
+
+- A word that is switched on goes to the END of the list. The words that are there keep their places.
+- The page never makes the list longer than the limit: a word that does not fit is refused, and the
+  page offers unused words to switch off in its place. So nothing is cut, and the order decides nothing.
+- A list can still be too long, from a hand-made edit or an import. Then ctranslate2 keeps the
+  head and whisper.cpp the tail. The page says how many tokens are too many and allows only switching off.
+- The list loses the reordering by hand that the field has today.
+
+**Removing or blocking** a word that is switched on takes it out of the hotwords too. One 「復原」 puts back
+both, the word at its old place. The configuration is written first; if the dictionary's file then
+cannot be written, the configuration is put back and the page says that nothing changed.
+
+**A profile with its own hotwords.** The profile's list is in force, so the switches show that list.
+They do not change anything: a click says which profile sets the words. The base file's
+own words are neither shown as on nor written. Removing or blocking works for the dictionary; a
+word of the profile stays with the model. The same holds for a profile's replacements.
+
+**A list for one model only** (「只用於目前的模型」, `model_overrides`). The page changes the list in force,
+in the layer it comes from, as the form does today. The switch for that scope stays beside the bar.
+
+**Saving.** A change on this page is written at once. It is a change of one word, never of the whole form:
+
+1. Read the configuration file again. Take its list for the layer in question, and add or remove the
+   one word there. An edit made outside meanwhile (by hand or by a tool) therefore survives.
+2. Write the file with only that list changed, through a temporary file and one rename.
+3. Put the new list into the running configuration, that key only.
+
+| Case | What happens |
+|---|---|
+| Unsaved edits on other pages | They stay in the form, unsaved: neither key belongs to the form any more. 套用, 確定 and the question at closing are about the other pages only |
+| 還原 | Goes back to the saved settings. Changes made here are saved, so they stay; 「復原」 is their way back |
+| 套用 on another page | Writes the whole configuration from memory today, so it would put back an old list after an outside edit. It must take these two lists from the file first |
+| The running engine | No reload. The local engines read the list for each transcription and whisper.cpp's server gets it with the request; in API mode it is sent with each request. A recording that is not transcribed yet already uses the new list |
+| An outside edit while the page is open | The page looks at the file's stamp when it is shown, when its window becomes active and before each change. The running configuration follows for these two lists only |
+| 「復原」 after an outside edit | Undoes the one word. If the word is there again already, nothing happens |
+| A configuration from a newer version | It is never written. The switches say so |
+| An import of settings | Sets the lists as today; the page shows them |
+
+**The strip at the bottom.** Block, remove, 「復原」 and every message are in one strip under the
+scrolling part, so they are in view whichever row is chosen. A right click on a row gives the same
+actions.
+
+**What was measured first** (2026-12-23, counts only, words in time order):
+
+- The threshold for frequent words matters little. Of 65 corrections to a Latin term in the later half,
+  the dictionary knew the term before in 19 with today's rule (3 texts, a day apart; 294 words), in 21
+  with 2 texts (409 words) and in 17 with 5 texts (228 words).
+- The suggestions are weaker than hoped. At the middle of the history 41 words would have been suggested. 17
+  of them were said again later, but the user had to correct to only 2 of them again. So a word that
+  was corrected twice is mostly not a word the model still gets wrong. Whether switching the words on
+  helps or harms must be measured on the recordings before this lands.
+
 ## Cost
 
 One pass over 940 records (34,000 characters, 83 days of use) takes about 35 ms. The time grows in
