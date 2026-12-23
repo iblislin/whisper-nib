@@ -111,6 +111,9 @@ ALLOWED = {
     ('main.py', 'WhisperWriterApp.on_ipc_connection', DELETE):
         'a QLocalSocket, not a widget, and a child of its QLocalServer: Qt owns it, so its Python '
         'wrapper deletes nothing',
+    ('ui/widgets/live_animation.py', '_stage', DELETE):
+        'a plain QObject, not a widget, and a child of the application: Qt owns it, so its Python '
+        'wrapper deletes nothing. No Python may run here: its owner is being destroyed',
     ('ui/transcript_source.py', 'TranscriptSource.__init__', PARENTED): _CLIPS,
     ('ui/transcript_source.py', 'TranscriptSource.load_audio', HOLDS): _CLIPS,
 }

@@ -103,6 +103,11 @@ ELEMENTS = [
                   'a vertical menu (ValueError), a fixed 15rem width, no group headers, hidden '
                   'items, dot marks, keyboard focus or moving highlight; the active item\'s box '
                   'is one widget that glides from item to item (#147), drawn by the same qss'),
+    element('Tabs of a page', ['fomantic_qt.menu.Menu'],
+            'collections/menu: ui tabular menu', STYLED, None, S(Y, Y, Y, NA, NA), 'painted',
+            notes='ui/widgets/tab_menu.py (#224, the 「詞庫」 page): fomantic-qt\'s `Menu` as one tab stop '
+                  'with Left / Right / Home / End and a focus frame (an extension: an `a.item` '
+                  'without an href takes no focus)'),
     element('Chip delete icon', ['widgets._DeleteButton[chip-delete]'],
             'elements/label: .delete.icon', STYLED, None, S(Y, NA, NA, NA, NA), 'painted',
             notes='opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip '
@@ -379,9 +384,9 @@ ELEMENTS = [
     # -- containers (no look of their own) -------------------------------------------------------
     element('Pages, windows and composites',
             ['AboutPage', 'ActivityHeatmap', 'ApiAccountPanel', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
-             'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
+             'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'DictionaryPage','HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'PreviewNeeds', '_Shown',      # #235: the Message in it is an element of its own
-             'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'StyleParts', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdateSteps', 'UpdatesBlock', 'WinHotkeyInput',
+             'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'Strip[strip]', 'StyleParts', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdateSteps', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'widgets.AudioTimeline', 'widgets.ChipEditor',
              'widgets.FieldRow', 'widgets.LabeledSlider', 'widgets.Dropdown', 'widgets.EditableDropdown', 'widgets.ListEditor', 'widgets.InkRoom', 'widgets.DividingHeader', 'widgets._Header', 'widgets.VerticalTabs',
              'widgets._ChipArea',

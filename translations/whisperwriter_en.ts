@@ -55,6 +55,20 @@
 <context>
     <name>settings_window</name>
     <message numerus="yes">
+        <source>Edit in the Dictionary (%n word(s))</source>
+        <translation>
+            <numerusform>Edit in the Dictionary (%n word)</numerusform>
+            <numerusform>Edit in the Dictionary (%n words)</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Edit in the Dictionary (%n rule(s))</source>
+        <translation>
+            <numerusform>Edit in the Dictionary (%n rule)</numerusform>
+            <numerusform>Edit in the Dictionary (%n rules)</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>%n change(s) not applied yet</source>
         <translation>
             <numerusform>%n change not applied yet</numerusform>

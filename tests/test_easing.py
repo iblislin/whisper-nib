@@ -40,6 +40,7 @@ from easing_support import curve_error, reference_bezier  # noqa: E402
 from whisperwriter.ui import motion, tokens  # noqa: E402
 from whisperwriter.ui.widgets.form_state import FocusFade  # noqa: E402
 from whisperwriter.ui.widgets.labelled_progress import LabelledProgress  # noqa: E402
+from whisperwriter.ui.widgets.live_animation import animations_of  # noqa: E402
 from whisperwriter.ui.widgets.scrollbar import ScrollbarFade  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.ui.widgets.waveform import LevelEnvelope  # noqa: E402
@@ -223,7 +224,7 @@ class IndicatorWaveform(unittest.TestCase):
 
     def test_no_extra_timer_or_animation(self):
         timers = len(self.badge.findChildren(QTimer))
-        animations = len(self.badge.findChildren(QVariantAnimation))
+        animations = len(animations_of(self.badge))
         children = len(self.badge.children())
         # the hide timer, the one repaint timer and the held-preview check (#234; idle unless a
         # preview is held with nothing in flight, never started by a level)
@@ -232,7 +233,7 @@ class IndicatorWaveform(unittest.TestCase):
         for i in range(500):
             self.badge.push_level((i % 7) / 7)
         self.assertEqual(len(self.badge.findChildren(QTimer)), timers)
-        self.assertEqual(len(self.badge.findChildren(QVariantAnimation)), animations)
+        self.assertEqual(len(animations_of(self.badge)), animations)
         self.assertEqual(len(self.badge.children()), children)
         self.assertEqual(self.badge._level_timer.interval(), round(1000 / rec_indicator.WAVE_FPS))
 

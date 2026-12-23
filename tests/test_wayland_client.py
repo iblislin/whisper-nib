@@ -66,7 +66,7 @@ class TheWireFormat(WaylandCase):
                 old = ours.read_selections()
                 self.assertEqual({which: content['UTF8_STRING'].decode() for which, content in old.items()},
                                  {'clipboard': '使用者 old', 'primary': 'prim'})
-                ours.set_text('貼上 one')
+                ours.lend('貼上 one', {})
                 assert_within(self, lambda: server.done or server.faults, 'the end of the recording')
                 self.assertEqual(server.faults, [])
                 self.assertGreaterEqual(len(server.received), 2)
@@ -81,10 +81,10 @@ class TheClipboard(WaylandCase):
                 self.server.user_copies('clipboard', text_content('舊的'))
                 self.server.user_copies('primary', text_content('marked'))
                 old = ours.read_selections()
-                ours.set_text('新的')
+                loan = ours.lend('新的', old)
                 self.assertEqual([self.server.paste(which).decode() for which in ('clipboard', 'primary')],
                                  ['新的', '新的'])
-                ours.restore(old)
+                ours.restore(old, loan)
                 self.assertEqual([self.server.paste(which).decode() for which in ('clipboard', 'primary')],
                                  ['舊的', 'marked'])
                 self.assertEqual((self.server.connections, self.server.faults), (1, []))
@@ -94,8 +94,8 @@ class TheClipboard(WaylandCase):
         self.server.user_copies('clipboard', text_content('舊的'))
         for _ in range(3):              # three dictations: the second one finds our restored copy
             old = ours.read_selections()
-            ours.set_text('新的')
-            ours.restore(old)
+            loan = ours.lend('新的', old)
+            ours.restore(old, loan)
         self.assertEqual(self.server.paste().decode(), '舊的')
         self.assertEqual(len(self.server.asked), 1)
 
@@ -104,9 +104,9 @@ class TheClipboard(WaylandCase):
         self.server.user_copies('clipboard', text_content('old'))
         self.server.user_copies('primary', text_content('marked'))
         old = ours.read_selections()
-        ours.set_text('dictated')
+        loan = ours.lend('dictated', old)
         self.server.user_copies('clipboard', text_content('newer'))
-        ours.restore(old)
+        ours.restore(old, loan)
         self.assertEqual((self.server.paste(), self.server.paste('primary')), (b'newer', b'marked'))
 
     def test_copied_files_formatting_and_a_password_mark_come_back_too(self):
@@ -116,9 +116,9 @@ class TheClipboard(WaylandCase):
         self.server.user_copies('clipboard', copied)
         self.server.user_copies('primary', {'text/uri-list': b'file:///x'})
         old = ours.read_selections()
-        ours.set_text('dictated')
+        loan = ours.lend('dictated', old)
         self.assertEqual(self.server.paste(name='x-kde-passwordManagerHint'), b'')
-        ours.restore(old)
+        ours.restore(old, loan)
         for name in copied:             # the picture too (#257)
             self.assertEqual(self.server.paste(name=name), copied[name])
         self.assertEqual(self.server.paste('primary', 'text/uri-list'), b'file:///x')
@@ -132,20 +132,23 @@ class TheClipboard(WaylandCase):
         with mock.patch.object(data_control, 'MAX_BYTES', 6):
             old = ours.read_selections()
         self.assertEqual(old, {'clipboard': data_control.LOST, 'primary': None})
-        ours.set_text('dictated')
-        ours.restore(old)
+        loan = ours.lend('dictated', old)
+        ours.restore(old, loan)
         self.assertEqual(self.server.paste(), b'dictated')
 
-    def test_an_empty_clipboard_is_nothing_to_put_back(self):
+    def test_an_empty_clipboard_is_empty_again(self):
         ours = self.fake()
         old = ours.read_selections()
         self.assertEqual(old, {'clipboard': None, 'primary': None})
-        ours.set_text('dictated')
-        ours.restore(old)
+        loan = ours.lend('dictated', old)
         self.assertEqual(self.server.paste(), b'dictated')
+        self.assertEqual(ours.restore(old, loan), ['clipboard', 'primary'])
+        self.assertIsNone(self.server.paste())
+        self.assertEqual(ours.read_selections(), old)
+        self.assertEqual(self.server.faults, [])
 
     def test_a_text_larger_than_a_pipe_arrives_whole(self):
-        self.fake().set_text('字' * 100_000)
+        self.fake().lend('字' * 100_000, {})
         self.assertEqual(self.server.paste().decode(), '字' * 100_000)
 
     def test_an_owner_that_does_not_answer_costs_a_second_at_most(self):
@@ -174,12 +177,124 @@ class TheClipboard(WaylandCase):
 
         for _ in range(60):             # each round makes more than five objects
             old = ours.read_selections()
-            ours.set_text('dictated')
-            ours.restore(old)
+            loan = ours.lend('dictated', old)
+            ours.restore(old, loan)
         ids, contents, offers = ours.once(lambda desk: (
             desk.client.last_id, len(desk.clipboard.contents), len(desk.clipboard.offers)))
         self.assertLess(ids, 30)
-        self.assertEqual((contents, offers), (2, 2))
+        self.assertEqual((contents, offers), (1, 1))        # (the primary selection is empty again)
+
+
+class TheLoan(WaylandCase):
+    """#267: who has read the text, as far as the compositor tells."""
+
+    def lent(self, text='dictated'):
+        old = self.ours.read_selections()
+        return old, self.ours.lend(text, old)
+
+    def asked(self, loan, count):
+        assert_within(self, lambda: sum(loan._count.values()) == count, f'{count} requests')
+
+    def test_a_request_after_the_key_is_the_paste(self):
+        for which in ('clipboard', 'primary'):
+            with self.subTest(which):
+                self.fake()
+                _old, loan = self.lent()
+                self.server.paste(which)
+                self.asked(loan, 1)
+                self.assertFalse(loan.was_read(), 'before the key')
+                loan.key_is_next()
+                self.assertFalse(loan.was_read())
+                self.server.paste(which)
+                self.asked(loan, 2)
+                self.assertTrue(loan.was_read())
+                self.assertGreaterEqual(loan.first_read(), loan.key_at)
+
+    def test_our_own_mark_is_no_text(self):
+        self.fake()
+        _old, loan = self.lent()
+        loan.key_is_next()
+        self.server.paste(name=data_control.OURS)
+        self.server.paste()
+        self.asked(loan, 1)
+
+    def test_a_clipboard_manager_is_known_by_what_it_asks_when_no_key_was_pressed(self):
+        self.fake()
+        self.server.user_copies('clipboard', text_content('old'))
+        with mock.patch.object(data_control, 'BACKGROUND_S', 0.2):
+            for known, asks in ((0, 5), (0, 2), (2, 2)):    # 5: the user pastes in that moment too
+                old, loan = self.lent()
+                self.assertEqual(self.ours.once(lambda desk: desk.clipboard.background['clipboard']), known)
+                self.ours.restore(old, loan)
+                for _ in range(asks):       # the manager, two types
+                    self.server.paste()
+                wait_out(0.25)
+                self.server.paste()         # the user, later
+            _old, loan = self.lent()
+            loan.key_is_next()
+            for _ in range(2):              # the manager again, behind the key
+                self.server.paste()
+            self.asked(loan, 2)
+            self.assertFalse(loan.was_read())
+            self.server.paste()
+            self.asked(loan, 3)
+            self.assertTrue(loan.was_read())
+
+    def test_a_restore_that_was_too_short_ago_says_nothing_about_managers(self):
+        self.fake()
+        self.server.user_copies('clipboard', text_content('old'))
+        with mock.patch.object(data_control, 'BACKGROUND_S', 60):
+            old, loan = self.lent()
+            self.ours.restore(old, loan)
+            self.server.paste()
+            self.lent()
+            self.assertEqual(self.ours.once(lambda desk: desk.clipboard.background['clipboard']), 0)
+
+    def test_the_next_paste_ends_the_last_loan_and_keeps_what_it_kept(self):
+        self.fake()
+        self.server.user_copies('clipboard', {'image/png': b'PNG'})
+        old, first = self.lent('one')
+        again, second = self.lent('two')
+        self.assertEqual(again, old, 'not the text "one"')
+        self.assertEqual((first.ours(), first.followed), (False, True))
+        self.assertEqual((second.ours(), second.followed), (True, False))
+        self.assertEqual(self.ours.restore(old, first), [], 'it would paste the old content')
+        self.assertEqual(self.server.paste(), b'two')
+        self.ours.restore(again, second)
+        self.assertEqual(self.server.paste(name='image/png'), b'PNG')
+
+    def test_a_newer_copy_ends_it(self):
+        self.fake()
+        old, loan = self.lent()
+        self.server.user_copies('clipboard', text_content('newer'))
+        assert_within(self, lambda: not loan.ours(), 'the loan to end')
+        self.assertEqual(self.ours.restore(old, loan), ['primary'])
+        self.assertEqual(self.server.paste(), b'newer')
+
+    def test_a_manager_that_takes_our_text_over_does_not(self):
+        self.fake()
+        _old, loan = self.lent()
+        self.server.user_copies('clipboard', {**text_content('dictated'), data_control.OURS: b''})
+        self.ours.read_selections(())       # the event has been handled
+        self.assertTrue(loan.ours())
+        self.assertIsNone(self.ours.read_selections()['clipboard'], 'nor is it the user\'s')
+
+    def test_what_is_lost_stays_and_is_nothing_next_time(self):
+        self.fake()
+        self.server.user_copies('clipboard', {'image/png': b'PNG'})
+        with mock.patch.object(data_control, 'MAX_BYTES', 1):
+            old, loan = self.lent()
+        self.assertEqual(old['clipboard'], data_control.LOST)
+        self.assertEqual(self.ours.restore(old, loan), ['primary'])
+        self.assertEqual(self.server.paste(), b'dictated')
+        self.assertIsNone(self.ours.read_selections()['clipboard'])
+
+
+def wait_out(seconds):
+    """What ends by the clock, and nothing else."""
+    end = time.monotonic() + seconds
+    while (left := end - time.monotonic()) > 0:
+        time.sleep(left)
 
 
 SHIFT, INSERT = 42, 110
@@ -213,7 +328,7 @@ class TheVirtualKeyboard(WaylandCase):
 
     def test_a_seat_without_a_keyboard_costs_no_connection(self):
         ours = self.fake(has_keyboard=False)
-        ours.set_text('dictated')
+        ours.lend('dictated', {})
         for ask in (ours.prepare_keys, lambda: ours.press('shift+Insert')):
             with self.assertRaises(KeyboardFailed):
                 ask()
@@ -240,7 +355,7 @@ class TheVirtualKeyboard(WaylandCase):
 class TheConnection(WaylandCase):
     def test_without_the_protocol_it_is_unsupported_and_asked_once(self):
         ours = self.fake(interfaces=())
-        for ask in (ours.read_selections, lambda: ours.set_text('x')):
+        for ask in (ours.read_selections, lambda: ours.lend('x', {})):
             with self.assertRaises(Unsupported):
                 ask()
         self.assertEqual(self.server.connections, 1)
@@ -249,13 +364,13 @@ class TheConnection(WaylandCase):
         ours = Compositor('/nonexistent/wayland-0')
         self.addCleanup(ours.close)
         with self.assertRaises(OSError):
-            ours.set_text('x')
+            ours.lend('x', {})
 
     def test_a_lost_connection_is_opened_again(self):
         ours = self.fake()
-        ours.set_text('one')
+        ours.lend('one', {})
         self.server.hang_up()
-        ours.set_text('two')
+        ours.lend('two', {})
         self.assertEqual((self.server.paste(), self.server.connections), (b'two', 2))
 
     def test_a_request_the_compositor_refuses_is_made_twice_and_then_raised(self):
@@ -268,11 +383,11 @@ class TheConnection(WaylandCase):
         with mock.patch.object(wire, 'ANSWER_TIMEOUT_S', 0.05):
             ours = self.fake(answers=False)
             with self.assertRaises(TimeoutError):
-                ours.set_text('x')
+                ours.lend('x', {})
 
     def test_a_request_nobody_waits_for_any_more_is_not_carried_out(self):
         ours = self.fake()
-        ours.set_text('first')
+        ours.lend('first', {})
         connection = ours.open()
         held, gate, done = compositor.threading.Event(), compositor.threading.Event(), []
 

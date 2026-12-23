@@ -26,16 +26,16 @@ class Late(Exception):
 
 
 class Selection:
-    """A connection with an invisible window, for the CLIPBOARD selection."""
+    """A connection with an invisible window, for one selection."""
 
-    def __init__(self):
+    def __init__(self, selection='CLIPBOARD'):
         from Xlib import X, Xatom, display
         self.X, self.Xatom = X, Xatom
         self.display = display.Display()
         self.display.set_error_handler(lambda *_: None)     # a program that closed its window meanwhile
         self.window = self.display.screen().root.create_window(
             -10, -10, 1, 1, 0, X.CopyFromParent, event_mask=X.PropertyChangeMask)
-        self.clipboard, self.incr = self.atom('CLIPBOARD'), self.atom('INCR')
+        self.clipboard, self.incr = self.atom(selection), self.atom('INCR')
 
     def atom(self, name):
         return self.display.intern_atom(name)
@@ -55,8 +55,8 @@ class Selection:
 
 
 class _Reader(Selection):
-    def __init__(self, seconds):
-        super().__init__()
+    def __init__(self, seconds, selection):
+        super().__init__(selection)
         self.end = time.monotonic() + seconds
         self.property = self.atom('WHISPERNIB_CLIPBOARD')
 
@@ -99,14 +99,14 @@ class _Reader(Selection):
             pieces.append(piece[2])
 
 
-def read(seconds):
-    """What is on the clipboard: {target: (type, format, bytes)}, or a text (str) when it offers nothing
+def read(seconds, selection='CLIPBOARD'):
+    """What is on the clipboard (or on the PRIMARY selection): {target: (type, format, bytes)}, or a text (str) when it offers nothing
     else; LOST when it is there and cannot be kept; None when it is empty, or when nobody can tell: its
     owner does not list its types, or the X server cannot be asked."""
-    return _with_reader(seconds, _everything)
+    return _with_reader(seconds, _everything, selection)
 
 
-def read_text(seconds):
+def read_text(seconds, selection='CLIPBOARD'):
     """The text alone, whatever other types its owner gives it; None when the clipboard is empty, or holds
     a picture, files or formatted text: those are not read, they may be large."""
     def text(reader):
@@ -114,12 +114,12 @@ def read_text(seconds):
         if names is None or any(name.startswith(('image/', 'text/html', 'text/uri-list')) for name in names):
             return None
         return _text(reader, [name for name in names if name in TEXT])
-    return _with_reader(seconds, text)
+    return _with_reader(seconds, text, selection)
 
 
-def _with_reader(seconds, work):
+def _with_reader(seconds, work, selection):
     try:
-        reader = _Reader(seconds)
+        reader = _Reader(seconds, selection)
     except Exception:           # no display, or none that lets us in
         return None
     try:
