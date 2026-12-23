@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QSizePolicy, QWidget
 from whisperwriter.ui import motion, tokens
 from whisperwriter.ui.stylesheet import ERROR
 from whisperwriter.ui.widgets.colour import css_color, qcolor
+from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
 
 __all__ = ['FocusFade', 'PromptLabel', 'has_error_state', 'set_error_state']
 
@@ -82,11 +83,11 @@ class FocusFade(QObject):
     def __init__(self, widget, duration_ms):
         super().__init__(widget)
         self.widget = widget
-        self.animation = QVariantAnimation(self)
+        self.animation = live_animation(self)
         self.animation.setDuration(duration_ms)
         self.animation.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE))   # CSS `ease`
-        self.animation.valueChanged.connect(self._apply)
-        self.animation.finished.connect(self._finished)
+        self.animation.valueChanged.connect(while_alive(self, self._apply))
+        self.animation.finished.connect(while_alive(self, self._finished))
         self._current = self._target()
         widget.installEventFilter(self)
         # The focus may sit on a child (an editable combo box's line edit).

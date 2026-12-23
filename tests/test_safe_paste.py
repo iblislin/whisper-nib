@@ -45,6 +45,7 @@ from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from wait_support import assert_within, sleep_pump, wait_out_timers  # noqa: E402
 from fake_windows_clipboard import RecordingClipboard  # noqa: E402
+from fake_loan import FakeLoan, no_threads  # noqa: E402
 from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 import test_correction_popup  # noqa: E402
 
@@ -369,12 +370,13 @@ class PasteCase(unittest.TestCase):
             prepare_keys = staticmethod(mock.Mock(side_effect=Unsupported))     # as on KDE
             read_selections = staticmethod(
                 lambda which: dict.fromkeys(which, data_control.text_content('OLD')))
-            set_text = staticmethod(lambda text: self.events.append(('copy', text)))
-            restore = staticmethod(lambda saved: self.events.append(
-                ('copy', saved['clipboard']['UTF8_STRING'].decode())))
+            lend = staticmethod(lambda text, kept: self.events.append(('copy', text)) or FakeLoan())
+            restore = staticmethod(lambda saved, loan: self.events.append(
+                ('copy', saved['clipboard']['UTF8_STRING'].decode())) or ['clipboard'])
 
         for target, name, value in (
                 (sim_mod, 'Compositor', Desk),
+                (sim_mod, 'threading', no_threads),
                 (session_lock, 'is_locked', answer('locked')),
                 (sim_mod, 'own_window_has_focus', answer('own')),
                 (sim_mod.wayland_session, 'is_wayland', lambda: self.wayland),

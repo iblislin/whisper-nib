@@ -7,6 +7,13 @@ sway and Hyprland offer and GNOME does not (docs/research/wayland-input.md).
 The program that set a selection is asked for its content at every paste, so the connection has to
 stay open and read (compositor.py). What we set ends with this process, as it does for every
 Wayland program that has no clipboard manager beside it.
+
+A dictation is lent to the program in front (#267, as on X11: x11_loan.py): `lend(text, kept)` and later
+`restore()`, once somebody has read it. The compositor passes on every request for our text, but it never
+says WHOSE it is, so any request after the paste key counts (`Loan.was_read()`), and nobody is told that a
+text was not pasted. A clipboard manager asks for every new text as well. How often it does so is seen
+when an old text goes back: no key is pressed then, so whoever asks at once is no paste (`background`).
+It has to be seen twice in a row, because the user may paste in that moment too.
 """
 import os
 import select
@@ -31,6 +38,9 @@ TEXT_TYPES = ('text/plain;charset=utf-8', 'UTF8_STRING', 'text/plain', 'STRING',
 # Longest wait (s) for the owners of the selections to hand them over, both together.
 READ_TIMEOUT_S = 1.0
 
+# So long after an old text went back, requests for it are a clipboard manager's.
+BACKGROUND_S = 0.4
+
 # Requests and events of the protocol (the two interfaces number them alike)
 _CREATE_SOURCE, _GET_DEVICE = 0, 1
 _SET = {CLIPBOARD: 0, PRIMARY: 2}
@@ -49,6 +59,38 @@ def offered(globals_):
     return any(interface in globals_ for interface in INTERFACES)
 
 
+class Loan:
+    """Our text on both selections. Written on the connection's thread, read on any."""
+
+    def __init__(self, background):
+        self._background = background       # selection -> how many requests are no paste
+        self._count = dict.fromkeys(BOTH, 0)
+        self.key_at = None                  # when the paste key went out
+        self.read_at = None                 # the first request after it that may be the paste
+        self.asked_at = time.monotonic()    # the last one of any kind
+        self.gone = False                   # somebody has copied something else
+        self.followed = False               # and that is our next text
+        self.over = False                   # nobody waits for a reader any more
+
+    def asked(self, which):
+        self.asked_at = time.monotonic()
+        self._count[which] += 1
+        if self.key_at is not None and self.read_at is None and self._count[which] > self._background[which]:
+            self.read_at = self.asked_at
+
+    def key_is_next(self):
+        self.key_at = time.monotonic()
+
+    def was_read(self):
+        return self.read_at is not None
+
+    def first_read(self):
+        return self.read_at
+
+    def ours(self):
+        return not self.gone
+
+
 class DataControl:
     """Both selections. Every method runs on the thread of `client`. A content is a dict of MIME
     type -> bytes."""
@@ -65,7 +107,11 @@ class DataControl:
         self.current = dict.fromkeys(BOTH)          # what each selection holds now: an offer
         self.sources = {}                           # selection -> our source, while we own it
         self.contents = {}                          # source -> its content
-        self.last_set = {}                          # selection -> the content we set last
+        self.kept = {}                              # selection -> the user's content, while ours is there
+        self.loan = None                            # the last one
+        self.background = dict.fromkeys(BOTH, 0)    # see Loan
+        self._last_count = dict.fromkeys(BOTH, 0)
+        self._after = {}                            # selection -> [when an old text went back, requests]
         self.device = client.new_id(self._on_device)
         client.send(self.manager, _GET_DEVICE, uint(self.device, seat))
         client.sync()
@@ -81,6 +127,8 @@ class DataControl:
         elif opcode in (_SELECTION, _PRIMARY_SELECTION):
             which = CLIPBOARD if opcode == _SELECTION else PRIMARY
             old, self.current[which] = self.current[which], read_uint(body) or None
+            if which == CLIPBOARD and self.loan is not None:
+                self.loan.gone = OURS not in self._types(which)
             if old is not None:
                 self.client.send(old, _DESTROY)
                 self.client.forget(old)
@@ -100,7 +148,7 @@ class DataControl:
     def _read(self, which, deadline):
         types = self._types(which)
         if OURS in types:
-            return self.last_set.get(which)     # (a clipboard manager may have taken it over)
+            return self.kept.get(which)     # (a clipboard manager may have taken it over)
         content, left = {}, MAX_BYTES
         text = next((name for name in TEXT_TYPES if name in types), None)
         for name in worth_keeping(types):
@@ -149,19 +197,50 @@ class DataControl:
             for name in (*content, OURS):
                 self.client.send(number, _OFFER, string(name))
             self.client.send(self.device, _SET[which], uint(number))
-            self.sources[which], self.last_set[which] = number, content
+            self.sources[which], self.kept[which] = number, content
         self.client.sync()
 
-    def restore(self, contents):
-        """set(), except where somebody copied something new since our set()."""
+    def lend(self, text, kept):
+        """Our text on both selections; `kept`: what read() found there. The Loan."""
+        for which, (since, count) in self._after.items():
+            if time.monotonic() - since >= BACKGROUND_S:
+                self.background[which] = min(count, self._last_count[which])
+                self._last_count[which] = count
+        self._after = {}
+        if self.loan is not None:
+            # nobody has to wait for its reader any more
+            self.loan.gone = self.loan.followed = True
+        self.loan = loan = Loan(dict(self.background))
+        self.set(dict.fromkeys(BOTH, text_content(text)))
+        self.kept.update(kept)
+        return loan
+
+    def restore(self, contents, loan):
+        """Put back what was there before `loan`, None (it was empty) too, except where somebody copied
+        something new since; nothing when another loan has begun. LOST: our text stays, and the next read()
+        finds nothing. The selections that are as they were."""
         self.client.sync()
-        self.set({which: content for which, content in contents.items()
-                  if content not in (None, LOST)
-                  and (which in self.sources or OURS in self._types(which))})
+        if loan is not self.loan:
+            return []
+        self.loan = None
+        ours = {which: content for which, content in contents.items()
+                if which in self.sources or OURS in self._types(which)}
+        for which, content in ours.items():
+            if content in (None, LOST):
+                self.kept[which] = None
+            elif set(content) <= TEXT:
+                self._after[which] = [time.monotonic(), 0]
+            if content is None:
+                self.client.send(self.device, _SET[which], uint(0))
+        self.set({which: content for which, content in ours.items() if content not in (None, LOST)})
+        return [which for which, content in ours.items() if content != LOST]
 
     def _on_source(self, number, opcode, body):
         if opcode == _SEND:
-            data = self.contents.get(number, {}).get(read_string(body)[0], b'')
+            name = read_string(body)[0]
+            data = self.contents.get(number, {}).get(name, b'')
+            if name != OURS:
+                self._asked(number)
             # on a thread of its own: a reader that does not read must not hold up everything else
             threading.Thread(target=_hand_over, args=(self.client.fds.pop(0), data),
                              daemon=True, name='wayland-selection').start()
@@ -171,6 +250,15 @@ class DataControl:
             self.sources = {which: source for which, source in self.sources.items()
                             if source != number}
             self.client.send(number, _DESTROY)
+
+    def _asked(self, number):
+        which = next((which for which, source in self.sources.items() if source == number), None)
+        if which is None:
+            return
+        if self.loan is not None:
+            self.loan.asked(which)
+        elif which in self._after and time.monotonic() - self._after[which][0] < BACKGROUND_S:
+            self._after[which][1] += 1
 
 
 def _hand_over(fd, data):

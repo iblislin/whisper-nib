@@ -4,7 +4,7 @@
 Motion helpers: CSS easing curves for Qt animations, the platform's reduced-motion setting, and
 things that glide to their place (`Glide`, and `glide_to` for a scrolled page).
 
-Self-contained like the rest of the package: PySide6 and the standard library only.
+Needs PySide6, the standard library and `widgets/live_animation.py` (which needs only PySide6).
 """
 import shutil
 import subprocess
@@ -14,9 +14,11 @@ import time
 
 import shiboken6
 from PySide6.QtCore import (
-    QCoreApplication, QEasingCurve, QEvent, QObject, QPoint, QPointF, Qt, QVariantAnimation, Signal,
+    QCoreApplication, QEasingCurve, QEvent, QObject, QPoint, QPointF, Qt, Signal,
 )
 from PySide6.QtWidgets import QWidget
+
+from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
 
 
 def cubic_bezier_curve(x1, y1, x2, y2):
@@ -133,11 +135,11 @@ class Glide(QObject):
         self._curve = cubic_bezier_curve(*easing)
         self._distance = 0.0
         self._push = 0.0            # the speed at the start, as px per whole duration
-        self.animation = QVariantAnimation(self)        # runs 0 to 1; the curve is applied here
+        self.animation = live_animation(self)           # runs 0 to 1; the curve is applied here
         self.animation.setStartValue(0.0)
         self.animation.setEndValue(1.0)
         self.animation.setDuration(duration_ms)
-        self.animation.valueChanged.connect(self._tick)
+        self.animation.valueChanged.connect(while_alive(self, self._tick))
 
     def is_running(self):
         return self._distance != 0.0 or self._push != 0.0

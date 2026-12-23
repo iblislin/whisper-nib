@@ -204,7 +204,8 @@ two states and the chosen routes, and never the token.
 ## 8. Order of fall-back
 
 Paste keys: portal → virtual keyboard → `xdotool` through XWayland → none (clipboard and a message).
-Clipboard: data-control → XWayland tools → none (then nothing is put back).
+Clipboard: data-control → a selection of our own through XWayland (#267) → XWayland tools → none (then
+nothing is put back).
 Hotkey: section 5's route → the command.
 
 A route falls through only when it is `unsupported`, or failed twice in a row, not when the user
