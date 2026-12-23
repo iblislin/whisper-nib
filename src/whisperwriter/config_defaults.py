@@ -51,6 +51,11 @@ CHANGED_BY_A_STEP = {
     'misc.whisper_stream_preview': 6,       # #235: off until then, on once, then the user's word
 }
 
+# Defaults that changed without moving anybody: a stored old value stays what it is.
+KEPT_AS_STORED = {
+    'model_options.whispercpp.threads',     # #272: was 4, now automatic (null)
+}
+
 
 class Migration(typing.NamedTuple):
     """One value moved from an old default to the current one."""

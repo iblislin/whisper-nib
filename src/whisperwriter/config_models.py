@@ -52,6 +52,10 @@ def ui(**meta):
                      starts above it
       unlimited_text what the disabled number reads while unlimited is on (English source,
                      marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...))
+      auto_text      an Optional int setting whose empty value means "automatic": what the
+                     empty number input reads, with {value} for the number automatic gives here
+                     (English source, marked like unlimited_text)
+      auto_from      the name of that number's source (ui.settings_window.AUTO_VALUES)
       path           'file' | 'directory' | 'model_dir': a path field (read-only display + native
                      picker). 'model_dir' is a folder that is only read, never created, and
                      must hold model.bin (a CTranslate2 model; app_paths.model_dir_problem)
@@ -1302,16 +1306,19 @@ class WhisperCpp(Section):
             '• on: passes -fa.\n'
             '• off: passes -nfa.\n\n'
             'Applying the settings restarts the server, which applies it.'))
-    threads: int = Field(
-        4, ge=1, le=64, title='Threads',
+    threads: Optional[int] = Field(
+        None, ge=1, le=64, title='Threads',
         json_schema_extra=ui(apply='reload_backend', portability=MACHINE, step=1,
-                             section=LOCAL_RUN),
+                             section=LOCAL_RUN, auto_from='cpu_threads',
+                             auto_text=QT_TRANSLATE_NOOP(
+                                 'config:model_options.whispercpp.threads', 'Automatic ({value})')),
         description=(
-            "How many processor threads whisper-server uses (-t).\n"
-            '• Device GPU: the model itself runs on the graphics card, and these threads do the '
-            'work that stays on the processor: the voice activity detector (always on the '
-            'processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram).\n'
-            '• Device CPU: they run the whole model.'))
+            "How many processor threads whisper-server uses (-t). Leave the field empty for "
+            "automatic: it follows this computer's processor cores, at most 8.\n\n"
+            '• Device GPU: the model runs on the graphics card, and these threads prepare the '
+            'audio and choose the words.\n'
+            '• Device CPU: they run the whole model.\n\n'
+            'The voice activity detector always uses 4 threads of its own.'))
     # #208: q8_0 for everyone, f16 by hand (maintainer, 2026-12-20; no VRAM detection). It chooses
     # the file of the selected model's round while the preview is on; whispercpp_preview.plan.
     stream_precision: Literal['q8_0', 'f16'] = Field(

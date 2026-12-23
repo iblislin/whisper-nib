@@ -79,6 +79,9 @@ TEMPLATES = ('template_zh_tw', 'template_zh_tw_windows')
 # The golden value is the old default for the sources that stored it; there the loaded value is
 # the new one (null: OpenAI's address, the same thing). Any other stored value is compared as is.
 OLD_DEFAULT_NOW_NEW = {('model_options', 'api', 'base_url'): ('https://api.openai.com/v1', None)}
+# #272: a changed default that moves nobody: the golden value changes only for the sources that
+# did not store the setting.
+NEW_DEFAULT_WHERE_UNSTORED = {('model_options', 'whispercpp', 'threads'): (4, None)}
 
 
 def asking_step(config, ask):
@@ -173,6 +176,15 @@ class NoEffectiveValueChanges(Case):
                     for part in parents:
                         golden = golden[part]
                     if golden[key] == old:
+                        golden[key] = new
+                with open(source, encoding='utf-8-sig') as f:
+                    stored = yaml.safe_load(f)
+                for keys, (old, new) in NEW_DEFAULT_WHERE_UNSTORED.items():
+                    *parents, key = keys
+                    golden = expected
+                    for part in parents:
+                        golden = golden[part]
+                    if config_models.lookup(stored, keys) is None and golden[key] == old:
                         golden[key] = new
                 if name in TEMPLATES:
                     with open(source, encoding='utf-8-sig') as f:

@@ -186,6 +186,18 @@ class Precedence(unittest.TestCase):
                 mock.patch.object(dg.credentials, 'get', side_effect=AssertionError('read the store')):
             self.assertEqual(dg.precedence(sections(env={}), 'API key'), ('未設定', '—'))
 
+    def test_the_threads_in_use_and_where_they_come_from(self):
+        label = 'whisper.cpp 執行緒數'
+        cfg = config()
+        with mock.patch('whisperwriter.cpu_threads.automatic', return_value=6):
+            self.assertEqual(dg.precedence(sections(cfg=cfg), label), ('6', '自動'))
+        cfg['model_options']['whispercpp']['threads'] = 4
+        self.assertEqual(dg.precedence(sections(cfg=cfg), label),
+                         ('4', '設定檔 model_options.whispercpp.threads'))
+        cfg['model_options']['whispercpp']['extra_args'] = '-t 2'
+        self.assertEqual(dg.precedence(sections(cfg=cfg), label),
+                         ('2', '設定檔 model_options.whispercpp.extra_args'))
+
     def test_gpu_device_extra_args_over_env_over_default(self):
         cfg = config()
         cfg['model_options']['whispercpp']['extra_args'] = ['-dev', '2']

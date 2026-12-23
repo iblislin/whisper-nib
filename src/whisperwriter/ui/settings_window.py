@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 
 from whisperwriter import app_sign_in  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
+from whisperwriter import cpu_threads  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from whisperwriter import icons  # noqa: E402
@@ -99,6 +100,8 @@ def key_placeholder(base_url=None):
 
 # A fixed-option string setting with up to this many offered options is a button group.
 BUTTON_GROUP_MAX_OPTIONS = 3
+# `ui(auto_from=...)`: what "automatic" resolves to on this computer.
+AUTO_VALUES = {'cpu_threads': lambda: cpu_threads.automatic()}
 PREFERRED_SIZE = (700, 820)    # the column of tabs comes on top of the width
 MINIMUM_SIZE = (560, 420)
 FRAME_ALLOWANCE = (40, 90)     # taken out of the screen for the native frame and the taskbar
@@ -710,6 +713,11 @@ class Setting:
     def is_unlimited(self):
         return self.unlimited_toggle is not None and self.unlimited_toggle.isChecked()
 
+    @property
+    def is_automatic(self):
+        """An `auto_text` number that is left on automatic (the stored value is null)."""
+        return bool(self.meta.get('auto_text')) and self.spin.is_automatic()
+
     def fits_one_row(self, offered):
         """Do the offered options' labels fit one row in every interface language?"""
         def fits():
@@ -830,9 +838,14 @@ class Setting:
             low = meta.get('min', 0)
             if meta.get('unlimited') is not None and low <= meta['unlimited']:
                 low = meta['unlimited'] + 1     # the sentinel is the toggle's, not a number
+            if meta.get('auto_text'):
+                low = meta['min'] - 1           # one under the range: automatic (null)
             args = (low, meta.get('max', 2 ** 31 - 1), meta.get('step', 1), stored)
             unit = (meta.get('suffix') or '').strip()
             widget = number_with_unit(*args, unit) if unit else NumberInput(*args)
+            if meta.get('auto_text'):
+                widget.set_automatic_text(setting_text(self.path, meta['auto_text']).format(
+                    value=AUTO_VALUES[meta['auto_from']]()))
             return widget
         if kind == 'slider':
             return LabeledSlider(meta.get('min', 0), meta.get('max', 100), meta.get('step', 1),
@@ -947,6 +960,8 @@ class Setting:
         if kind in ('number', 'decimal'):
             if self.is_unlimited:
                 return str(self.unlimited)
+            if self.is_automatic:
+                return ''
             return self.spin.lineEdit().text()
         if kind in ('button_group', 'dropdown', 'editable_dropdown', 'sound_device', 'slider',
                     'style_cards'):
@@ -977,6 +992,8 @@ class Setting:
         if kind == 'toggle':
             return bool(self.widget.isChecked())
         if kind == 'number':
+            if self.is_automatic:
+                return None
             return self.unlimited if self.is_unlimited else int(self.spin.value())
         if kind == 'decimal':
             return float(self.spin.value())
@@ -1042,13 +1059,14 @@ class Setting:
         kind, widget = self.kind, self.widget
         if self.extra_option is not None and self.peek() == self.extra_option:
             return config_models.option_error(self.extra_option)
-        if kind in ('number', 'decimal') and not self.is_unlimited \
+        if kind in ('number', 'decimal') and not self.is_unlimited and not self.is_automatic \
                 and not self.spin.hasAcceptableInput():
             spin = self.spin
             if kind == 'number':
                 return translate('settings_window',
                                  'Enter a whole number from {low} to {high}').format(
-                    low=spin.minimum(), high=spin.maximum())
+                    low=self.meta['min'] if self.meta.get('auto_text') else spin.minimum(),
+                    high=spin.maximum())
             return translate('settings_window', 'Enter a number from {low} to {high}').format(
                 low=f'{spin.minimum():.{spin.decimals()}f}',
                 high=f'{spin.maximum():.{spin.decimals()}f}')

@@ -151,7 +151,7 @@ def precedence_rows(config, environ, frozen=None):
     else:
         rows.append(('API key', tr(UNSET), NO_SOURCE))
 
-    from whisperwriter.whispercpp_backend import gpu_device_index
+    from whisperwriter.whispercpp_backend import gpu_device_index, threads_in_use
     opts = _section(config, 'model_options', 'whispercpp') or {}
     args = list(opts.get('extra_args') or [])
     if any(a in ('-dev', '--device') for a in args[:-1]):
@@ -162,6 +162,11 @@ def precedence_rows(config, environ, frozen=None):
         gpu_source = default_source
     rows.append((translate('diagnostics', 'whisper.cpp GPU index'),
                  str(gpu_device_index(opts, environ)), gpu_source))
+    threads, origin = threads_in_use(opts)
+    rows.append((translate('diagnostics', 'whisper.cpp threads'), str(threads),
+                 {'extra_args': _config_source('model_options.whispercpp.extra_args'),
+                  'setting': _config_source('model_options.whispercpp.threads'),
+                  'automatic': translate('diagnostics', 'automatic')}[origin]))
     return rows
 
 

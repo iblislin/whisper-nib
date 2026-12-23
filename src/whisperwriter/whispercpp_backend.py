@@ -86,6 +86,7 @@ import numpy as np
 
 from whisperwriter import app_paths
 from whisperwriter import config_models
+from whisperwriter import cpu_threads
 from whisperwriter import load_progress
 from whisperwriter import local_http
 from whisperwriter import pdeathsig
@@ -308,6 +309,24 @@ def gpu_device_index(opts, environ=None):
         return 0
 
 
+def threads_in_use(section):
+    """(number, origin) of the -t the server runs with, from the settings section as stored:
+    origin is 'extra_args' (its -t / --threads comes later on the command line and wins),
+    'setting' or 'automatic'."""
+    extra = section.get('extra_args') or []
+    if isinstance(extra, str):
+        try:
+            extra = shlex.split(extra)
+        except ValueError:          # parse_options refuses it: no server runs with it
+            extra = []
+    for flag, value in reversed(list(zip(extra, extra[1:]))):
+        if flag in ('-t', '--threads'):
+            return value, 'extra_args'
+    if section.get('threads') is not None:
+        return section['threads'], 'setting'
+    return cpu_threads.automatic(), 'automatic'
+
+
 def resolve_flash_attn(setting, vendor):
     """
     The flash_attn value to start whisper-server with: 'on' | 'off' | 'auto'.
@@ -462,7 +481,7 @@ def parse_options(model_options):
                               '(path to a ggml model such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
 
     threads = section.get('threads')
-    threads = 4 if threads is None else threads
+    threads = cpu_threads.automatic() if threads is None else threads
     if isinstance(threads, bool) or not isinstance(threads, int) or threads < 1:
         raise WhisperCppError(f'model_options.whispercpp.threads must be a positive integer, got {threads!r}.')
 
