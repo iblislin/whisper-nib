@@ -303,6 +303,19 @@ class Resume(JobCase):
         self.assertEqual([n for n, _m, _c in fake.calls], [second.end - second.start])
         self.assertEqual([p for _c, p in rec.of('cues')], [second.end / RATE])
 
+    def test_resume_inside_a_sentence_sends_only_the_rest_of_it(self):
+        """The text of a recording that began live was cut at other places (#218)."""
+        first = self.spans[0]
+        for left, sent in ((RATE, 3), (RATE // 10, 2)):     # a rest of 0.1 s is no speech
+            with self.subTest(left=left):
+                fake = support.FakeTranscribe()
+                after = (first.end - left) / RATE
+                rec = self.run_job(transcribe=fake, resume_after_s=after)
+                lengths = [s.end - s.start for s in self.spans[1:]]
+                self.assertEqual([n for n, _m, _c in fake.calls],
+                                 ([left] if sent == 3 else []) + lengths)
+                self.assertGreaterEqual(rec.cues()[0].start, after)
+
     def test_resume_after_everything_transcribes_nothing(self):
         fake = support.FakeTranscribe()
         rec = self.run_job(transcribe=fake, resume_after_s=self.spans[-1].end / RATE)

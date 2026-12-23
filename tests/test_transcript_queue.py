@@ -519,7 +519,9 @@ class Recordings(QueueCase):
         os.remove(self.store.load(gone).source_path)
         never = self.store.create_recording('Program 1', 'm', 'b').id
         self.store.set_status(never, 'interrupted')
-        for tid in (gone, never):
+        deleted = self.recording(status='interrupted')      # a deletion that has not ended (#216)
+        self.store.load(deleted).audio_removed = True
+        for tid in (gone, never, deleted):
             self.assertFalse(queue.resume(tid))
             self.assertFalse(queue.add_recording(tid))
             self.assertEqual(self.status(tid), 'interrupted')

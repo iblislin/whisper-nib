@@ -136,8 +136,8 @@ class TranscriptQueue(QObject):
         tid = transcript.id
         if transcript.status not in statuses or self._known(tid):
             return False
-        if (transcript.kind == store.KIND_RECORDING
-                and self._store.source_state(transcript) != 'ok'):
+        if transcript.kind == store.KIND_RECORDING and (
+                transcript.audio_removed or self._store.source_state(transcript) != 'ok'):
             return False
         self._store.set_status(tid, store.QUEUED)
         self._pending.append(_Entry(tid, resume_after_s=transcript.processed_s))
