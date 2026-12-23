@@ -475,8 +475,9 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     `rdpclip.exe` or `svchost.exe` (the remote desktop's clipboard and Windows' clipboard history read
     every change and paste nothing). The proof that it was read is a request of the target only: a
     process of its window or of a window inside it, one of the same program file, or one it started
-    (not for Explorer, which starts every program). An asker without a window counts only when the
-    target's window class begins with `Chrome_WidgetWin` and no nameless one asked before the key.
+    (not for Explorer, which starts every program). An asker without a window counts as another program:
+    Chromium and Electron never name one, and read again when the page pastes, seconds later if it is
+    held up.
   - Step 10: after `CLIPBOARD_RESTORE_DELAY`, wait up to `WINDOWS_READ_TIMEOUT_S` for that proof,
     then until nobody has had the clipboard open for 0.4 s (at most 1.5 s; Word reads twice), then put
     the old content back, unless somebody has copied something else meanwhile. If another clipboard

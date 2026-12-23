@@ -70,8 +70,7 @@ class FakeWindows:
         self.wakes = threading.Semaphore(0)
         self.over = False
         self.programs = dict(PROGRAMS)
-        self.classes, self.inside, self.parents = {}, {}, {}    # window -> its class, the windows in it;
-        #                                                         process -> the one that started it
+        self.inside, self.parents = {}, {}      # window -> the windows in it; process -> who started it
         self.noticed = None         # tells the Clipboard of a change; None until it listens
         self.hang = None            # an Event: EmptyClipboard waits for it, as for an owner that hangs
         self.on_change = None       # called after every change of the clipboard
@@ -178,9 +177,6 @@ class FakeWindows:
 
     def processes_of(self, window):
         return {self.process_of(each) for each in (window, *self.inside.get(int(window), ()))}
-
-    def class_of(self, window):
-        return self.classes.get(int(window), '')
 
     def parent_of(self, process):
         return self.parents.get(process)

@@ -26,9 +26,10 @@ goes out, and after it nobody who is known to read without pasting (MANAGERS). E
 after the key, but only the program the key went to (Target) is the proof of the paste. When another
 one took the text first (a clipboard manager, a translator), the target's own reading can only be seen
 by chance, while it has the clipboard open; otherwise the old content waits for the caller's limit.
-An asker who names no window (0) is nobody we know, so the same holds, with one exception: a target
-built on Chromium never names one, and there a nameless asker counts as the target, unless a nameless
-one asked before the key too. One read is not the end either: Word reads again a moment later (QUIET_S).
+An asker who names no window (0) is nobody we know, so the same holds. That is every program built on
+Chromium, and rightly: it reads at the key and AGAIN when the page pastes, seconds later when the page is
+held up, and that second reading nobody tells us of. One read is not the end elsewhere either: Word
+reads again a moment later (QUIET_S).
 
 WHEN to press. The clipboard service of Windows (cbdhsvc, in a svchost.exe) opens the clipboard 200 ms
 after a change, whoever made it, and a program that pastes in that moment gets nothing. The key used to
@@ -107,8 +108,6 @@ class Target:
         self._processes = set(api.processes_of(window)) if window else set()
         self._programs = {api.program_of(process) for process in self._processes} - {None}
         self._others = set()
-        # Programs built on Chromium open the clipboard without naming a window.
-        self.nameless = bool(window) and api.class_of(window).startswith('Chrome_WidgetWin')
 
     def has(self, process):
         """Is `process` (None: unknown) this program's: its own, one of the same program file, or one it
@@ -204,22 +203,18 @@ class Loan:
 
     def _verdict(self):
         readers = list(self._readers)
-        if any(self._is_target(process) for process in readers):
+        if any(self._target.has(process) for process in readers):
             return READ
         if not readers:
             return UNREAD
         # Somebody else has the text, and Windows asks no more. The target can only be seen now while
         # it has the clipboard open.
         window = self._api.open_window()
-        if window and self._is_target(self._api.process_of(window)):
-            self._readers.append(self._api.process_of(window))
+        process = self._api.process_of(window) if window else None
+        if self._target.has(process):
+            self._readers.append(process)
             return READ
         return UNSURE
-
-    def _is_target(self, process):
-        if process is None:
-            return self._target.nameless and None not in self._early
-        return self._target.has(process)
 
     def give_back(self):
         """Put the old content back, unless the clipboard has got another one; whether it was. When it is
@@ -620,7 +615,6 @@ class Win32:
                 (gdi.DeleteEnhMetaFile, w.BOOL, [w.HANDLE]),
                 (user.SetClipboardData, w.HANDLE, [w.UINT, w.HANDLE]),
                 (user.GetWindowThreadProcessId, w.DWORD, [w.HWND, pointer]),
-                (user.GetClassNameW, number, [w.HWND, w.LPWSTR, number]),
                 (kernel.CreateToolhelp32Snapshot, w.HANDLE, [w.DWORD, w.DWORD]),
                 (kernel.Process32FirstW, w.BOOL, [w.HANDLE, pointer]),
                 (kernel.Process32NextW, w.BOOL, [w.HANDLE, pointer]),
@@ -774,11 +768,6 @@ class Win32:
             return True
         self._user.EnumChildWindows(int(window), self._each_window(child), 0)
         return found - {None}
-
-    def class_of(self, window):
-        name = ctypes.create_unicode_buffer(256)
-        self._user.GetClassNameW(int(window), name, 256)
-        return name.value
 
     def parent_of(self, process):
         """The process that started `process`, if Windows still knows it and it still runs."""

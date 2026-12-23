@@ -542,9 +542,5 @@ class X11(x11_clipboard.Selection):
     def parent_of(self, process):
         """An X11 program reads for itself, and what a file manager started is any program."""
 
-    def class_of(self, window):
-        """(Only Windows has programs without a name.)"""
-        return ''
-
     def name_of(self, process):
         return os.path.basename(self._file_of(process)) or 'an unknown program'
