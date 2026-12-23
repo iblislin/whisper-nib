@@ -17,7 +17,7 @@ import logging
 import time
 
 from PySide6.QtCore import (
-    QAbstractAnimation, QEvent, QObject, Qt, QTimer, QUrl, QVariantAnimation, Signal,
+    QAbstractAnimation, QEvent, QObject, Qt, QTimer, QUrl, Signal,
 )
 from PySide6.QtGui import QDesktopServices, QPainter
 from PySide6.QtWidgets import (
@@ -36,6 +36,7 @@ from whisperwriter.ui.widgets.loader import Loader
 from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui.widgets.detach import detach
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
+from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
 from whisperwriter.ui.tokens import ACTION_GAP_EM, px
 from whisperwriter.ui import motion
 from whisperwriter.ui.stylesheet import ROLE
@@ -123,13 +124,13 @@ class LogoBanner(QWidget):
         self._pressed = False
         self._spin = None
         if spin:
-            self._spin = QVariantAnimation(self)
+            self._spin = live_animation(self)
             self._spin.setStartValue(0.0)
             self._spin.setEndValue(360.0)
             self._spin.setDuration(theme.LOGO_SPIN_MS)
             self._spin.setEasingCurve(motion.cubic_bezier_curve(*theme.EASE_IN_OUT))
-            self._spin.valueChanged.connect(self._set_nib_angle)
-            self._spin.finished.connect(self._rest)
+            self._spin.valueChanged.connect(while_alive(self, self._set_nib_angle))
+            self._spin.finished.connect(while_alive(self, self._rest))
         else:
             self.setAttribute(Qt.WA_TransparentForMouseEvents)
 
