@@ -861,8 +861,8 @@ While the irregularity follows the loudness, this is the irregularity at the lou
         <translation>長條</translation>
     </message>
     <message>
-        <source>Ring waveform</source>
-        <translation>圓環波形</translation>
+        <source>Ring spectrum</source>
+        <translation>圓環頻譜</translation>
     </message>
     <message>
         <source>Round ripples</source>
@@ -877,8 +877,8 @@ While the irregularity follows the loudness, this is the irregularity at the lou
         <translation>有 REC 字樣，波形從右往左流動。</translation>
     </message>
     <message>
-        <source>The waveform runs around the logo, with round ripples.</source>
-        <translation>波形繞著 logo 往外長，加上圓形的漣漪。</translation>
+        <source>How loud the low and the high sounds are, around the logo, with round ripples.</source>
+        <translation>低音到高音各有多大聲，圍著 logo 顯示，加上圓形的漣漪。</translation>
     </message>
     <message>
         <source>No waveform: a round ripple leaves the logo at each stressed syllable.</source>

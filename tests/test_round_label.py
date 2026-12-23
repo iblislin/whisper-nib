@@ -35,7 +35,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication([])
 
 from whisperwriter.ui import motion, rec_indicator, round_label  # noqa: E402
-from whisperwriter.ui.label_style import BAR, STYLES, LabelStyle, style_named  # noqa: E402
+from whisperwriter.ui.label_style import (  # noqa: E402
+    BAR, SPECTRUM_BANDS, STYLES, LabelStyle, style_named)
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 
 ROUND = ('ring', 'round', 'wavy')
@@ -82,7 +83,10 @@ class Case(unittest.TestCase):
         for _ in range(blocks):
             self.now += 0.03
             self.spoken += 1
-            badge.push_level((0.03 + height * abs(math.sin(math.pi * self.spoken / 8))) ** 2)
+            level = (0.03 + height * abs(math.sin(math.pi * self.spoken / 8))) ** 2
+            badge.push_level(level)
+            if self.style.spectrum:     # as the recorder does for a label that shows one
+                badge.push_bands((level ** 0.5 if height else 0.0,) * SPECTRUM_BANDS)
             if after:
                 after()
             else:

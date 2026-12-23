@@ -589,8 +589,8 @@ class TearingDown(WindowCase):
 
 
 class InTheProgram(unittest.TestCase):
-    def test_it_is_off_until_the_maintainer_has_tried_it(self):
-        self.assertIs(logo_light.FOLLOWS_THE_WINDOW, False)
+    def test_it_is_on(self):
+        self.assertIs(logo_light.FOLLOWS_THE_WINDOW, True)
 
     def test_a_logo_without_it_watches_nothing_and_is_todays(self):
         logo = aw.LogoBanner(spin=True)

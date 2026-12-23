@@ -10,7 +10,8 @@ to the new angle, and has the logo painted again only while that changes somethi
 
 With the system's animations off the light stays straight above.
 
-Off until the maintainer has tried it (FOLLOWS_THE_WINDOW); tools/try_logo_light.py shows it.
+On since 2026-12-23 (FOLLOWS_THE_WINDOW, the maintainer's word); tools/try_logo_light.py shows it beside
+the logo without it.
 """
 import math
 import time
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import QWidget
 from whisperwriter.icons import LOGO_LIGHT_STEP as STEP     # at most 41 pictures for each pixel ratio
 from whisperwriter.ui import motion, tokens
 
-FOLLOWS_THE_WINDOW = False
+FOLLOWS_THE_WINDOW = True
 
 MOST = 60           # degrees from straight above
 LAMP_HEIGHT = 0.25  # over the screen's upper edge, in screen widths

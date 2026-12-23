@@ -1741,7 +1741,7 @@ class Misc(Section):
             style_cards=True,
             option_labels={
                 'bar': QT_TRANSLATE_NOOP('config:misc.status_style', 'Bar'),
-                'ring': QT_TRANSLATE_NOOP('config:misc.status_style', 'Ring waveform'),
+                'ring': QT_TRANSLATE_NOOP('config:misc.status_style', 'Ring spectrum'),
                 'round': QT_TRANSLATE_NOOP('config:misc.status_style', 'Round ripples'),
                 'wavy': QT_TRANSLATE_NOOP('config:misc.status_style', 'Wavy ripples')},
             option_help={
@@ -1750,7 +1750,8 @@ class Misc(Section):
                     'The word REC, and the waveform running from right to left.'),
                 'ring': QT_TRANSLATE_NOOP(
                     'config:misc.status_style',
-                    'The waveform runs around the logo, with round ripples.'),
+                    'How loud the low and the high sounds are, around the logo, with round '
+                    'ripples.'),
                 'round': QT_TRANSLATE_NOOP(
                     'config:misc.status_style',
                     'No waveform: a round ripple leaves the logo at each stressed syllable.'),

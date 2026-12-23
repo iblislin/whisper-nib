@@ -27,7 +27,7 @@ class LabelStyle:
 BAR = LabelStyle()
 STYLES = {
     'bar': BAR,
-    'ring': LabelStyle(round=True, wave=True, ripples=True),
+    'ring': LabelStyle(round=True, wave=True, ripples=True, spectrum=True),     # time is the bar's
     'round': LabelStyle(round=True, wave=False, ripples=True),
     'wavy': LabelStyle(round=True, wave=False, ripples=True, irregularity=0.7, follows_voice=True),
 }
