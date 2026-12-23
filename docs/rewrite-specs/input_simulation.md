@@ -488,7 +488,11 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     manager was refused before the key, it gets the text for 0.3 s first.
   - Another program read it: Windows then tells of no other reader. The paste returns at once, and the
     thread `clipboard-later` waits until the target is seen with the clipboard open, or up to
-    `WINDOWS_READ_TIMEOUT_S`, and puts the old content back. Nothing is reported.
+    `WINDOWS_READ_TIMEOUT_S`, and puts the old content back. Nothing is reported. Two limits, accepted
+    because the next dictation is never held up: a Chromium page held up for more than about 3.8 s
+    after the key pastes the old content; and a second paste that goes out meanwhile is what such a page
+    pastes twice, while the first text is missing there (one log line says that a paste went out while
+    the one before may still be read, to see how often that is).
   - Nobody read it: the text stays on the clipboard, `last_paste` is disarmed and `PasteNotRead` (a
     `PasteNotSent` with the reason `'paste-not-read'`) is raised. No second Ctrl+V is ever sent.
   - On the GUI thread (a correction) all of step 10 after `CLIPBOARD_RESTORE_DELAY` is done on a
