@@ -29,6 +29,7 @@ from PySide6.QtWidgets import QApplication
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from wait_support import assert_within
+from widget_support import close_and_delete
 from whisperwriter import audio_clip
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.ui import correction_panel as cpn
@@ -75,7 +76,7 @@ class Case(unittest.TestCase):
         self.state = cpn.CorrectionState()
         self.panel = cpn.CorrectionPanel(state=self.state, pastes=False, shortcuts=False, candidates=False,
                                          player=AudioPlayer(stream_factory=lambda *args: mock.Mock()))
-        self.addCleanup(self.panel.close)
+        self.addCleanup(close_and_delete, self.panel)
         self.addCleanup(self.finish_reads)
         self.addCleanup(self.gate.set)
         self.panel.show()
@@ -248,7 +249,7 @@ class LongClips(Case):
     def test_the_popup_and_the_page_each_get_their_clip(self):
         other = cpn.CorrectionPanel(state=self.state, pastes=False, shortcuts=False, candidates=False,
                                     player=AudioPlayer(stream_factory=lambda *args: mock.Mock()))
-        self.addCleanup(other.close)
+        self.addCleanup(close_and_delete, other)
         other.show()
         self.state.reload()
         self.gate.clear()

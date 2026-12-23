@@ -148,6 +148,12 @@ files; the CT2 models and the program's own update start again from zero, as bef
   removes its part too. A part in a folder of the user's own (a model replaced in place) goes only with
   the end of its download or a 「取消」. `<name>.part.lock` keeps two downloads from writing one part.
 
+**Packed copies (#274, `packed_model.py`).** Where a model's release also has `<file>.packed`, that one
+travels and is unpacked into the same `.part`; no release has one yet. The bar counts the bytes that
+travel, the list shows the size on the disk. A fault of the packed file itself ends in the plain asset,
+once, and for 6 s the row says why it begins again (「壓縮檔無法使用，改為下載原檔…」). The format, and the
+rules for going on, are in [`packed-models.md`](packed-models.md).
+
 **Deleting (#232).** A row with a file in a models directory also has a red trash button. It asks
 in a modal in which 「取消」 has the keyboard, then removes that row's files in every models
 directory, legacy names included, and says for a few seconds what was freed. One function does it,

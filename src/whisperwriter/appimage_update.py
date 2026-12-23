@@ -19,7 +19,7 @@ somewhere, so an update is a rename in that folder. The steps, and what each is 
          no links), then the new one is renamed over <name>: at no moment is <name> missing
     start() and Watch, the old program, which has released everything but still exists
       6. the new version is started and REPORTS by removing pending-update.json once it is up, its
-         tray icon there and its engine loaded or failed (take_outcome); then the old program ends
+         tray icon there and its engine loaded or failed (finish); then the old program ends
       7. a new version that ends with an error before that is taken back: <name>.previous is renamed
          over <name> and started, and says so. One that neither reports nor ends is left alone
          after REPORT_TIMEOUT_S: killing it could hit a slow computer, and <name>.previous stays
@@ -301,25 +301,34 @@ class Watch:
         return UNKNOWN if self._clock() >= self._deadline else WAITING
 
 
-def take_outcome(dest_dir, installed, image):
-    """
-    At the start: (succeeded, message) of the update that led here, or None. Reading it is the
-    report the old program waits for, and the end of the update: the record and the files beside
-    `image` (the running .AppImage file) are removed.
-
-    The record of another file (a second copy of WhisperNib on this computer) is left for that one,
-    unless that file is gone.
-    """
+def _own_record(dest_dir, image):
+    """The record of an update of `image` (the running .AppImage file), or None. That of another file
+    (a second copy of WhisperNib on this computer) is left for that one, unless that file is gone."""
     record = _read_pending(dest_dir)
-    if record is None:
-        return None
-    if record['image'] != image:
-        if not os.path.exists(record['image']):
-            updater.drop_pending(dest_dir)
-        return None
+    if record is None or record['image'] == image:
+        return record
+    if not os.path.exists(record['image']):
+        updater.drop_pending(dest_dir)
+    return None
+
+
+def finish(dest_dir, image):
+    """The report the old program waits for, and the end of the update that led here, if one did: the
+    record and the files beside `image` are removed. Until then the old version can come back, so
+    this waits for the engine, while the outcome is told as soon as there is a tray icon."""
+    if _own_record(dest_dir, image) is None:
+        return
     for leftover in (new_path(image), new_path(image) + '.part', backup_path(image)):
         updater._remove(leftover)
     updater.drop_pending(dest_dir)
+
+
+def outcome(dest_dir, installed, image):
+    """At the start: (succeeded, message) of the update that led here, or None. Only finish() ends
+    it."""
+    record = _own_record(dest_dir, image)
+    if record is None:
+        return None
     version = record.get('version') or '?'
     if version == installed:
         message = translate('updater', 'Updated to {version}.').format(version=version)
