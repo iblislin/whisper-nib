@@ -177,6 +177,10 @@ class RestartBreaks(UpdateError):
         self.files, self.repairable = files, repairable
 
 
+class ConnectionFailed(UpdateError):
+    """GitHub could not be reached at all (no answer, not a status)."""
+
+
 class HttpStatusError(UpdateError):
     """GitHub answered an HTTP error status. `code` is the status; `had_token` says whether the
     request that got it carried the Authorization header (a redirect target's does not)."""
@@ -463,7 +467,7 @@ def open_url(url, headers, opener=None, timeout=30):
                 translate('updater', 'GitHub answered {reason}').format(reason=_safe_reason(e)),
                 e.code, any(k.lower() == 'authorization' for k in headers)) from None
         except (urllib.error.URLError, OSError) as e:
-            raise UpdateError(translate('updater', 'Cannot connect to GitHub ({reason})').format(
+            raise ConnectionFailed(translate('updater', 'Cannot connect to GitHub ({reason})').format(
                 reason=_safe_reason(e))) from None
     raise UpdateError(translate('updater', 'Too many redirects from GitHub'))
 
@@ -793,6 +797,13 @@ class Updater:
         if verified is not None:
             verified(final, digest)
         return final
+
+    def fetch_resumable(self, asset, sums_asset, final, slack, **kw):
+        """`fetch_verified` for a model (#274): a connection that breaks is taken up again, and
+        what came stays beside `final` for the next time. The rules and the other arguments are
+        resumable.Download's."""
+        from whisperwriter import resumable
+        return resumable.Download(self, asset, sums_asset, final, slack, **kw).run()
 
     def download(self, update, dest_dir, progress=None, cancel=None, disk_usage=shutil.disk_usage):
         """

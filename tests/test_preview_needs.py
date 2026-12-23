@@ -482,6 +482,12 @@ class TheMessage(MessageCase):
         read.assert_not_called()
         show.assert_not_called()
         self.assertEqual(self.panel.download.percent, 90)
+        self.ctl.on_download_retrying('r7.1-preview')           # #274: the connection broke
+        self.assertEqual((self.panel.download.state, self.panel.download.text()),
+                         ('waiting', '連線中…'))
+        self.ctl.on_download_progress('r7.1-preview', 950, 1000)
+        self.assertEqual((self.panel.download.state, self.panel.download.percent),
+                         ('running', 95))
         self.ctl.download_key = None
 
     def test_cancel_brings_the_button_back(self):

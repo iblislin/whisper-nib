@@ -6,6 +6,7 @@ things that glide to their place (`Glide`, and `glide_to` for a scrolled page).
 
 Needs PySide6, the standard library and `widgets/live_animation.py` (which needs only PySide6).
 """
+import math
 import shutil
 import subprocess
 import sys
@@ -114,6 +115,24 @@ def motion_reduced():
         return animations_reduced()
     ask_for_reduced_motion()
     return _last_answer is False
+
+
+ANSWER_LOOK_MS = 20         # between two looks whether the worker has the answer
+
+
+def newer_answer_in_ms(since):
+    """For a thing that stays on the screen (the logo's light, #273) and must not keep an old answer:
+    when to look again, in ms, until the answer to a question asked after `since` (time.monotonic())
+    is in. None when it is, or where `motion_reduced` asks directly. Call it BEFORE `motion_reduced`:
+    an answer that comes between the two is then looked at once more, not missed."""
+    if not sys.platform.startswith('linux'):
+        return None
+    if _asking is not None and _asking.is_alive():
+        return ANSWER_LOOK_MS
+    if _asked_at is not None and _asked_at >= since:
+        return None
+    left = 0.0 if _asked_at is None else _asked_at + ASK_AGAIN_S - time.monotonic()
+    return max(1, math.ceil(left * 1000))
 
 
 # -- gliding -----------------------------------------------------------------------------------

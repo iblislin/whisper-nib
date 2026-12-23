@@ -259,7 +259,10 @@ class PreviewNeeds(QWidget):
 
     def _show_progress(self, key):
         done, total = self.controller.progress(key) or (0, 0)
-        if total and done >= total:
+        if self.controller.retrying(key):           # #274: 「連線中…」 until bytes come again
+            if self.download.state != 'waiting':
+                self.download.set_waiting()
+        elif total and done >= total:
             if self.download.state != 'checking':
                 self.download.set_bytes(done, total)
                 self.download.set_checking()

@@ -58,6 +58,12 @@ def logo(window):
     return banner._spin
 
 
+def light(window):
+    banner = app_window.LogoBanner(window, light=True)
+    banner.light.glide.start(30)
+    return banner.light.glide.animation
+
+
 def ratio(window):
     bar = ratio_bar.RatioBar((theme.BLUE, theme.GREEN), window)
     bar.set_counts(1, 9)
@@ -120,7 +126,7 @@ def timer(window):
     window.ticking = Ticking(window)
 
 
-ARMS = {'glide': glide, 'logo': logo, 'ratio': ratio, 'tab': tab, 'scroll': scroll, 'focus': focus,
+ARMS = {'glide': glide, 'logo': logo, 'light': light, 'ratio': ratio, 'tab': tab, 'scroll': scroll, 'focus': focus,
         'morph': morph, 'pulse': pulse, 'timer': timer}
 SLOTS = {'_tick', '_set_nib_angle', '_eased', '_fade_tick', '_apply', '_morph_frame', '_breathe',
          '_timer_slot', 'slot'}
