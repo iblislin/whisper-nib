@@ -640,6 +640,45 @@ class Lists(Case):
         resume = self.buttons(window.past_table.cell_widget(0, 5))['繼續']
         self.assertFalse(resume.isEnabled(), 'resuming needs the local engine too')
 
+    OLD_LOST = ('WhisperCppError: whisper-server failed again after a restart: Remote end closed '
+                'connection without response')
+
+    def failed(self, error):
+        record = self.transcript(name='cut.mp4', status=tstore.RUNNING, duration=9999.0)
+        self.store.set_status(record.id, tstore.FAILED, error)
+        return record
+
+    def test_a_failed_row_offers_resume_only_when_the_queue_takes_it(self):       # #271
+        for error, offered in (('engine_lost', True), (self.OLD_LOST, True),
+                               ('decode_failed: Invalid data', False), ('no_audio', False)):
+            with self.subTest(error=error):
+                record = self.failed(error)
+                window = self.window(None)
+                row = window._past_ids.index(record.id)
+                cell = window.past_table.cell_widget(row, 5)
+                self.assertEqual(cell is not None and '繼續' in self.buttons(cell), offered)
+                if offered:
+                    self.buttons(cell)['繼續'].click()
+                    self.assertEqual(self.queue.resumed[-1], record.id)
+                self.store.delete([record.id])
+
+    def test_a_lost_engine_is_said_in_the_users_language(self):                  # #271
+        for error in ('engine_lost', self.OLD_LOST):
+            with self.subTest(error=error):
+                record = self.failed(error)
+                window = self.window(None)
+                window.open_transcript(record.id)
+                text = window.review_status.text()
+                self.assertIn('語音引擎', text)
+                self.assertIn('按「繼續」', text)
+                for raw in ('engine_lost', 'WhisperCppError', 'whisper-server', 'Remote end'):
+                    self.assertNotIn(raw, text)
+        other = 'decode_failed: Invalid data found'
+        record = self.failed(other)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.assertEqual(window.review_status.text(), other, 'other errors as they are stored')
+
     def test_delete_multiple_transcripts_asks_first(self):
         keep = self.transcript(name='keep.mp4')
         drop_a = self.transcript(name='a.mp4')

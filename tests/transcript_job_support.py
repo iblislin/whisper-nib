@@ -269,9 +269,13 @@ class FakeKeeper:
     def __init__(self, transcript_store):
         self._store = transcript_store
         self.kept = []              # (transcript id, its status then)
+        self.released = []
 
     def keep(self, tid):
         self.kept.append((tid, self._store.load(tid).status))
+
+    def release(self, tid):
+        self.released.append(tid)
 
 
 from PySide6.QtCore import Qt  # noqa: E402

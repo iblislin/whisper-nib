@@ -13,7 +13,8 @@ never two writers.
 What a finished job becomes in the store:
 
     done            the whole file was transcribed
-    failed          the decode or the engine failed; `error` says why, the finished cues stay
+    failed          the decode or the engine failed; `error` says why, the finished cues stay.
+                    `resume` continues it when that can pass (failure.can_continue, #271)
     cancelled       the user cancelled this file (`cancel`), or deleted its transcript: then
                     nothing is written, and only `jobFinished` says so
     interrupted     the app is exiting (`cancel_all`), or the app died: `resume` continues it
@@ -38,6 +39,7 @@ import time
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from whisperwriter.transcripts import failure
 from whisperwriter.transcripts import job as job_module
 from whisperwriter.transcripts import priority
 from whisperwriter.transcripts import store
@@ -146,15 +148,24 @@ class TranscriptQueue(QObject):
         """Queue a recording whose sound file is closed, after the last sentence it has. Returns
         False for anything else, and for a recording without sound."""
         transcript = self._load(tid)
-        if transcript is None or transcript.kind != store.KIND_RECORDING:
+        if (transcript is None or transcript.kind != store.KIND_RECORDING
+                or transcript.status not in (store.RECORDING, store.INTERRUPTED)
+                or transcript.audio_removed or self._store.source_state(transcript) != 'ok'):
             return False
-        return self._queue_again(transcript, (store.RECORDING, store.INTERRUPTED))
+        return self._queue_again(transcript)
 
     def resume(self, tid):
-        """Queue an INTERRUPTED transcript again, after the last sentence it finished.
-        Returns False for anything else, and for a recording without sound."""
+        """Queue a transcript again, after the last sentence it finished. Returns False for one that
+        cannot go on: failure.can_continue says which, also to the page."""
         transcript = self._load(tid)
-        return transcript is not None and self._queue_again(transcript, (store.INTERRUPTED,))
+        if transcript is None or not failure.can_continue(self._store, transcript):
+            return False
+        if self._keeper is not None and transcript.status == store.FAILED:
+            # Its sound may be on the way to a FLAC: the WAV must not go while the job reads it.
+            self._keeper.release(tid)
+            if not failure.can_continue(self._store, transcript):
+                return False
+        return self._queue_again(transcript)
 
     def _load(self, tid):
         try:
@@ -187,12 +198,9 @@ class TranscriptQueue(QObject):
         if gone:
             self.queueChanged.emit()
 
-    def _queue_again(self, transcript, statuses):
+    def _queue_again(self, transcript):
         tid = transcript.id
-        if transcript.status not in statuses or self._known(tid):
-            return False
-        if transcript.kind == store.KIND_RECORDING and (
-                transcript.audio_removed or self._store.source_state(transcript) != 'ok'):
+        if self._known(tid):
             return False
         self._store.set_status(tid, store.QUEUED)
         self._pending.append(_Entry(tid, resume_after_s=transcript.processed_s,

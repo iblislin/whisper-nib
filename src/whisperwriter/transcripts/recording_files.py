@@ -34,7 +34,8 @@ BAD_FILE = 'bad_file'           # as session_audio.SessionAudioError's
 STOP_WAIT_S = 2.0              # a cancelled conversion ends within one block, unless the disk hangs
 _TEXT_END_S = 0.001             # text up to this close to the end of the sound is all of it
 
-# No job reads the sound of a recording in one of these, and `queue.resume` cannot start one.
+# No job reads the sound of a recording in one of these. `queue.resume` can start one for a FAILED
+# recording (#271), and calls `release` first.
 _OVER = (transcript_store.DONE, transcript_store.FAILED, transcript_store.CANCELLED)
 
 

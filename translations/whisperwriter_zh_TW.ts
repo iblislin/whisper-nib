@@ -6105,6 +6105,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>轉寫失敗</translation>
     </message>
     <message>
+        <source>The speech engine ended, and starting it again did not help. The computer may have run out of memory.</source>
+        <translation>語音引擎意外結束，重新啟動後還是一樣，可能是記憶體不足。</translation>
+    </message>
+    <message>
         <source>Transcribing was interrupted</source>
         <translation>轉寫已中斷</translation>
     </message>

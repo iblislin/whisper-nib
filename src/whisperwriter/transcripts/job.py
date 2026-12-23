@@ -29,7 +29,7 @@ import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from whisperwriter import engine_gate
-from whisperwriter.transcripts import chunk_timing, media, segmenter, store, subtitles
+from whisperwriter.transcripts import chunk_timing, failure, media, segmenter, store, subtitles
 
 SAMPLE_RATE = media.SAMPLE_RATE
 WAIT_RETRY_S = 0.5          # how long a job waits for the engine before asking again
@@ -180,7 +180,7 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
     sink (#101, chunk_timing): time.monotonic and ConfigManager.console_print by default.
 
     The error in `finished` is a MediaError's text (`no_audio`, `decode_failed: <ffmpeg's last
-    line>`, `no_ffmpeg: ...`) or `<ExceptionName>: <message>`.
+    line>`, `no_ffmpeg: ...`), `engine_lost` or `<ExceptionName>: <message>` (see `failure`).
     """
     if transcribe is None:
         from whisperwriter import transcription
@@ -215,9 +215,12 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
         else:
             status, error = store.FAILED, str(e)
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        status, error = store.FAILED, f'{type(e).__name__}: {e}'
+        status, error = store.FAILED, failure.error_of(e)
+        if error == failure.ENGINE_LOST:
+            log(f'transcripts: the engine was lost: {failure.detail(e)}')
+        else:
+            import traceback
+            traceback.print_exc()
     finally:
         samples = None              # release the mapping first: Windows cannot delete a mapped file
         if pcm_path:

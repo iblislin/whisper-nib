@@ -60,7 +60,7 @@ from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
 from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.transcripts import audio_export, media, store as transcript_store
+from whisperwriter.transcripts import audio_export, failure, media, store as transcript_store
 from whisperwriter.ui import audio_export_job, drop_zone, motion, theme
 from whisperwriter.ui.audio_export_job import AudioExportJob
 from whisperwriter.ui.correction_panel import CorrectionPanel
@@ -154,6 +154,9 @@ STATUS_SUFFIX = {
     transcript_store.CANCELLED: QT_TRANSLATE_NOOP('transcripts', 'cancelled'),
 }
 FAILED_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Transcribing failed')
+ENGINE_LOST = QT_TRANSLATE_NOOP(
+    'transcripts', 'The speech engine ended, and starting it again did not help. The computer may '
+    'have run out of memory.')
 INTERRUPTED_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Transcribing was interrupted')
 INTERRUPTED_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'The finished subtitles are kept. Use Resume in the list to continue.')
@@ -183,6 +186,14 @@ def hms(seconds):
     hours, rest = divmod(whole, 3600)
     minutes, secs = divmod(rest, 60)
     return f'{hours}:{minutes:02d}:{secs:02d}'
+
+
+def failure_text(error):
+    """What the user is told about the stored `error` of a failed transcript (transcripts.failure):
+    a sentence for a lost engine, any other error as it is stored."""
+    if failure.is_engine_lost(error):
+        return translate(CONTEXT, ENGINE_LOST)
+    return error or ''
 
 
 class _Column(QWidget):
@@ -673,9 +684,9 @@ class TranscriptsView(QWidget):
         return host
 
     def _past_actions(self, transcript):
-        """The last cell: 「繼續」 for an interrupted transcript, nothing otherwise (a click on the
-        row opens it, #122)."""
-        if transcript.status != transcript_store.INTERRUPTED:
+        """The last cell: 「繼續」 for a transcript that the queue can continue (interrupted, or failed
+        on the way, #271), nothing otherwise (a click on the row opens it, #122)."""
+        if not failure.can_continue(self.store, transcript):
             return ''
         tid = transcript.id
         host = self._buttons([('play', translate(CONTEXT, RESUME),
@@ -936,8 +947,10 @@ class TranscriptsView(QWidget):
         header = text = ''
         variant = 'info'
         if status == transcript_store.FAILED:
-            header, text, variant = (translate(CONTEXT, FAILED_HEADER), transcript.error or '',
+            header, text, variant = (translate(CONTEXT, FAILED_HEADER), failure_text(transcript.error),
                                      'warning')
+            if failure.can_continue(self.store, transcript):
+                text = f'{text}\n{translate(CONTEXT, INTERRUPTED_TEXT)}'
         elif status == transcript_store.INTERRUPTED:
             header, text = (translate(CONTEXT, INTERRUPTED_HEADER),
                             translate(CONTEXT, INTERRUPTED_TEXT))

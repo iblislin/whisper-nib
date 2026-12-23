@@ -30,7 +30,7 @@ import traceback
 from PySide6.QtCore import QObject, Signal
 
 from whisperwriter import engine_gate
-from whisperwriter.transcripts import job, store
+from whisperwriter.transcripts import failure, job, store
 from whisperwriter.transcripts.segmenter import Span
 
 SAMPLE_RATE = job.SAMPLE_RATE
@@ -106,7 +106,7 @@ def run_live_job(reader, *, recording_ended, engine, unavailable, events, cancel
         status = store.CANCELLED
     except Exception as e:
         _log_error(log, 'job failed', e)
-        status, error = store.FAILED, f'{type(e).__name__}: {e}'
+        status, error = store.FAILED, failure.error_of(e)
     finally:
         try:
             reader.close()

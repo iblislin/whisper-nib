@@ -13,6 +13,8 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -30,9 +32,9 @@ import numpy as np  # noqa: E402
 from PySide6.QtCore import QCoreApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from whisperwriter import engine_gate, gui_thread, transcription  # noqa: E402
+from whisperwriter import engine_gate, gui_thread, transcription, whispercpp_backend  # noqa: E402
 from whisperwriter.transcription import TimedText  # noqa: E402
-from whisperwriter.transcripts import job, session_audio, store  # noqa: E402
+from whisperwriter.transcripts import failure, job, recording_files, session_audio, store  # noqa: E402
 from whisperwriter.transcripts import queue as tqueue  # noqa: E402
 from whisperwriter.transcripts.store import TranscriptCue  # noqa: E402
 
@@ -556,6 +558,183 @@ class Recordings(QueueCase):
         self.run_to_idle(queue)
         self.assertEqual([s for _t, s in self.finished], ['failed', 'cancelled', 'done'])
         self.assertEqual(keeper.kept, list(zip(tids, ['failed', 'cancelled'])))
+
+
+LOST_IN_0_3 = ('WhisperCppError: whisper-server failed again after a restart: Remote end closed '
+               'connection without response')
+
+
+class FailedOnTheWay(QueueCase):
+    """#271: a transcript that lost its engine is continued after its last sentence."""
+
+    recording = Recordings.recording
+
+    def setUp(self):
+        super().setUp()
+        self.pcm = support.tone_pcm(bursts=(1.0, 1.2, 1.4, 1.6, 1.8))
+        self.ffmpeg = support.FakeFfmpegDir(self.tmp).make(self.pcm, duration_s=len(self.pcm) / 2 / RATE)
+        self.fail_at = {2}
+        self.fake = support.FakeTranscribe(self.answer)
+
+    def answer(self, index, _audio):
+        if index in self.fail_at:       # the backend has restarted the server once by then
+            raise whispercpp_backend.ServerLost('whisper-server failed again after a restart: gone')
+        return [TimedText(0.2, 0.9, f'句{index}')]
+
+    def lose_engine(self, queue, tid):
+        self.run_to_idle(queue)
+        self.assertEqual(self.finished, [(tid, 'failed')])
+        transcript = self.store.load(tid)
+        self.assertEqual([c.recognized for c in transcript.cues], ['句0', '句1'])
+        self.assertEqual(transcript.error, failure.ENGINE_LOST)
+
+    def go_on(self, queue, tid):
+        self.store.set_edit(tid, 0, 'mine')
+        self.store.set_draft(tid, 1, 'half')
+        first = [(c.start, c.end) for c in self.store.load(tid).cues]
+        self.assertTrue(queue.resume(tid))
+        self.run_to_idle(queue)
+        transcript = self.store.load(tid)
+        self.assertEqual((transcript.status, transcript.error), ('done', None))
+        self.assertEqual([c.text for c in transcript.cues], ['mine', '句1', '句3', '句4', '句5'])
+        self.assertEqual([c.recognized for c in transcript.cues][:2], ['句0', '句1'])
+        self.assertEqual(transcript.drafts, {1: 'half'})
+        self.assertEqual([(c.start, c.end) for c in transcript.cues][:2], first)
+        lengths = [n / RATE for n, _model, _context in self.fake.calls]
+        for got, burst in zip(lengths, (1.0, 1.2, 1.4, 1.4, 1.6, 1.8), strict=True):
+            self.assertAlmostEqual(got, burst + 0.4, delta=0.1)     # each sentence once, the third twice
+
+    def test_a_file(self):
+        queue = self.make_queue(transcribe=self.fake)
+        (tid,) = queue.add([self.source('a.mp4')])
+        self.lose_engine(queue, tid)
+        self.go_on(queue, tid)
+        self.assertNoViolations()
+
+    def test_a_file_after_the_next_start(self):
+        queue = self.make_queue(transcribe=self.fake)
+        (tid,) = queue.add([self.source('a.mp4')])
+        self.lose_engine(queue, tid)
+        self.store = store.TranscriptStore(self.store.root)
+        self.go_on(self.make_queue(transcribe=self.fake), tid)
+
+    def test_a_recording_that_is_a_flac_by_then(self):
+        for live in (False, True):
+            for restart in (False, True):
+                with self.subTest(live=live, restart=restart):
+                    del self.finished[:]
+                    self.fake = support.FakeTranscribe(self.answer)
+                    keeper = recording_files.FlacKeeper(self.store)
+                    self.addCleanup(keeper.stop)
+                    queue = self.make_queue(transcribe=self.fake, keeper=None if restart else keeper)
+                    tid = self.recording()
+                    queue.add_recording(tid)
+                    self.lose_engine(queue, tid)
+                    if live:            # the live job cannot read a FLAC: the rest is made as a file
+                        self.store.mark_live_text(tid)
+                    if restart:         # it ended before the conversion: the next start does it
+                        self.assertEqual(self.store.load(tid).audio, 'audio.wav')
+                        self.store = store.TranscriptStore(self.store.root)
+                        self.assertEqual(recording_files.recover(self.store), [])
+                        self.assertEqual(recording_files.unkept(self.store), [tid])
+                        keeper = recording_files.FlacKeeper(self.store)
+                        self.addCleanup(keeper.stop)
+                        keeper.keep(tid)
+                        queue = self.make_queue(transcribe=self.fake, keeper=keeper)
+                    wait_until(lambda: self.store.load(tid).audio == 'audio.flac', what='the FLAC')
+                    self.go_on(queue, tid)
+                    self.assertEqual(self.store.load(tid).audio, 'audio.flac')
+                    self.store.delete([tid])
+
+    def test_a_conversion_in_progress_is_given_up_first(self):
+        """Or the WAV goes while the job reads it."""
+        order = []
+        keeper = support.FakeKeeper(self.store)
+        keeper.release = lambda tid: order.append((tid, self.status(tid)))
+        queue = self.make_queue(transcribe=self.fake, keeper=keeper)
+        tid = self.recording()
+        queue.add_recording(tid)
+        self.lose_engine(queue, tid)
+        del order[:]
+        self.go_on(queue, tid)
+        self.assertEqual(order, [(tid, 'failed')])
+
+    def test_live_text_goes_on_as_live_text(self):
+        """The live job on the closed file fails, and there is no keeper: still a WAV."""
+        t = np.arange(12 * RATE) / RATE
+        sound = np.random.default_rng(1).normal(0, 4000, len(t)) * np.abs(np.sin(4 * np.pi * t))
+        for second in range(2, 12, 3):
+            sound[second * RATE:(second + 1) * RATE] = 0
+        tid = self.recording(status='interrupted', pcm=sound.clip(-32000, 32000).astype('<i2').tobytes())
+        self.store.mark_live_text(tid)
+
+        def runner(*_args, **_kwargs):
+            raise AssertionError('not cut again as a file')
+        queue = self.make_queue(transcribe=self.fake, runner=runner)
+        self.assertTrue(queue.resume(tid))
+        self.lose_engine(queue, tid)
+        self.assertTrue(queue.resume(tid))
+        self.run_to_idle(queue)
+        self.assertEqual([c.text for c in self.store.load(tid).cues], ['句0', '句1', '句3', '句4'])
+
+    def test_which_errors_can_be_continued(self):
+        queue = self.make_queue()
+        yes = [failure.ENGINE_LOST, LOST_IN_0_3,
+               'WhisperCppError: whisper-server died and could not be restarted: no memory',
+               'WhisperCppError: whisper-server answered HTTP 500 (failed to process audio)',
+               'RuntimeError: CUDA out of memory', 'MemoryError: ']
+        no = ['no_audio: the file has no audio stream', 'no_audio', 'bad_file',
+              'decode_failed: Invalid data found when processing input', 'no_ffmpeg: not found',
+              'WhisperCppError: whisper-server answered HTTP 400 (bad request)',
+              'TypeError: a fault of the program', 'capture_failed', '', None]
+        for error, expected in [(e, True) for e in yes] + [(e, False) for e in no]:
+            with self.subTest(error=error):
+                tid = self.store.create(self.source('a.mp4'), 60.0, 'm', 'b').id
+                self.store.append_cues(tid, [TranscriptCue(0.0, 1.0, 'x')], 1.0)
+                self.store.set_status(tid, 'failed', error)
+                self.assertEqual(failure.can_continue(self.store, self.store.load(tid)), expected)
+                if not expected:
+                    self.assertFalse(queue.resume(tid))
+                    self.assertEqual(self.status(tid), 'failed')
+
+    def test_what_has_no_source_or_nothing_left_is_refused(self):
+        def failed(processed_s, **over):
+            tid = self.store.create(self.source('a.mp4'), 60.0, 'm', 'b').id
+            self.store.append_cues(tid, [TranscriptCue(0.0, 1.0, 'x')], processed_s)
+            self.store.set_status(tid, over.get('status', 'failed'), failure.ENGINE_LOST)
+            return self.store.load(tid)
+        self.assertTrue(failure.can_continue(self.store, failed(1.0)), 'the control')
+        self.assertFalse(failure.can_continue(self.store, failed(60.0)))
+        for status in ('done', 'cancelled', 'running', 'queued'):
+            self.assertFalse(failure.can_continue(self.store, failed(1.0, status=status)), status)
+        gone = failed(1.0)
+        os.remove(gone.source_path)
+        self.assertFalse(failure.can_continue(self.store, gone))
+        deleted = self.store.load(self.recording())
+        self.store.set_status(deleted.id, 'failed', failure.ENGINE_LOST)
+        self.assertTrue(failure.can_continue(self.store, deleted), 'the control')
+        deleted.audio_removed = True
+        self.assertFalse(failure.can_continue(self.store, deleted))
+
+    def test_the_log_has_the_detail_and_no_text_or_path(self):
+        lines, err = [], io.StringIO()
+
+        def lost(*_args, **_kwargs):
+            try:
+                raise ConnectionError(f'機密 {self.tmp}')
+            except ConnectionError as e:
+                raise whispercpp_backend.ServerLost(f'failed again: {e}') from e
+        with mock.patch('whisperwriter.utils.ConfigManager.console_print', lines.append), \
+                contextlib.redirect_stderr(err):
+            queue = self.make_queue(transcribe=lost)
+            queue.add([self.source('a.mp4')])
+            self.run_to_idle(queue)
+        said = [line for line in lines if 'ServerLost' in line]
+        self.assertEqual(len(said), 1, lines)
+        self.assertIn('ConnectionError', said[0])
+        self.assertIn('test_transcript_queue.py:', said[0])
+        for secret in ('機密', self.tmp):
+            self.assertNotIn(secret, ''.join(lines) + err.getvalue())
 
 
 class Deleted(QueueCase):
