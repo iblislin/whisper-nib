@@ -120,6 +120,7 @@ class H1WidgetsByRule(unittest.TestCase):
                             'model_options.whispercpp.stream_precision',    # #208
                             'misc.transcript_font',    # #89
                             'misc.transcript_typing_ms',    # 2026-12-14
+                            'misc.transcript_box_width',    # #254
                             'misc.status_style', 'misc.status_style_custom',    # #255
                             'misc.status_waveform', 'misc.status_ripples',
                             'misc.status_ripple_waves', 'misc.status_ripples_follow_voice',

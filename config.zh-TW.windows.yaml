@@ -246,6 +246,8 @@ misc:
   # WhisperWriterApp.update_tray_status). rc.5 merged hide_status_window and
   # recording_indicator into this one setting.
   status_indicator: true
+  # How wide the box beside the label may get, 20 to 100 percent of the screen's width.
+  transcript_box_width: 100
   # A short chime once the text is typed (rc.6: played by src/whisperwriter/audio_player.py; the third-party
   # audioplayer, which needed GStreamer + PyGObject, is gone). Left off: the user's choice.
   noise_on_completion: false

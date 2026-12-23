@@ -971,6 +971,21 @@ Runs on the processor. The next recording uses the new choice.</source>
     </message>
 </context>
 <context>
+    <name>config:misc.transcript_box_width</name>
+    <message>
+        <source>Preview box width</source>
+        <translation>預覽框寬度</translation>
+    </message>
+    <message>
+        <source>How wide the box that shows what you have said so far may get, as a share of the width of the screen.
+
+A short text makes it only as wide as the text. Beside the bar it is never narrower than the recording label. It shows at most five lines, so a narrower box shows less of the text. The next text shown uses the new width.</source>
+        <translation>顯示你目前說了什麼的那個框最寬可以到多寬，以螢幕寬度的百分比表示。
+
+文字短的時候，框只跟文字一樣寬。在長條樣式旁邊，框不會比錄音標籤窄。框最多顯示 5 行，所以越窄的框看得到的文字越少。下一次顯示文字時套用新的寬度。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.transcript_font</name>
     <message>
         <source>Label font</source>
@@ -4884,6 +4899,21 @@ Claude Code stops offering the skill in a new session.</source>
     <message>
         <source>The folder, or a file in it, is in use or protected. Close Claude Code and any terminal or editor that has it open, then try again.</source>
         <translation>這個資料夾或裡面的某個檔案正在使用中，或受到保護。請關閉開著它的 Claude Code、終端機與編輯器，再試一次。</translation>
+    </message>
+</context>
+<context>
+    <name>setting_actions:preview_box_width</name>
+    <message>
+        <source>This is sample text to show how wide the preview box is. While you speak, what has been said so far appears here, one sentence after another. A wide box shows long sentences on one line and covers more of the screen. A narrow box breaks them into several lines and leaves the sides free, but since it shows at most five lines, the oldest words leave it sooner.</source>
+        <translation>這是一段範例文字，用來讓你看到預覽框有多寬。錄音的時候，你已經說過的話會一句接著一句出現在這裡。框越寬，長句子越能排在同一行，但它遮住的螢幕也越多。框越窄，句子會分成好幾行，兩邊的畫面就空出來了；不過框最多只顯示五行，所以越早說的字越快看不到。想要多大的寬度，拉一拉滑桿再按一次預覽就知道了。</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>預覽</translation>
+    </message>
+    <message>
+        <source>Show the status window and the preview box for 3 seconds with the selected width</source>
+        <translation>用目前選的寬度顯示狀態視窗和預覽框 3 秒</translation>
     </message>
 </context>
 <context>

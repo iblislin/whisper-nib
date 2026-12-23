@@ -106,7 +106,7 @@ def ui(**meta):
                      value is returned unchanged until another option is chosen (#51: an old
                      int8 on CUDA is int8_float16, CUDA_COMPUTE_TYPES)
       action         'preview_sound' | 'preview_status_position' | 'preview_status_opacity' |
-                     'download_server_skill' (#67, on the Base URL) |
+                     'preview_box_width' | 'download_server_skill' (#67, on the Base URL) |
                      'install_server_skill' | 'import_connection' (#112, on the Base URL): a
                      button beside the control that
                      does something (ui/setting_actions.py names the actions); it never changes
@@ -1861,6 +1861,21 @@ class Misc(Section):
             '• Recommended: 20.\n\n'
             'A backlog of text is always typed out within 0.6 seconds, so the box never falls far behind '
             'your speech. The next text shown uses the new speed.'))
+    # #254 step 1: how wide that box may get. Declared behind transcript_font, with the same
+    # display_after target, so that it is shown between the opacity and the font. A new key with a
+    # default needs no schema step (like transcript_font).
+    transcript_box_width: int = Field(
+        100, ge=20, le=100, title='Preview box width',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_opacity', applies_when=[STATUS_WINDOW_ON],
+            slider=True, step=1, suffix='%', action='preview_box_width'),
+        description=(
+            'How wide the box that shows what you have said so far may get, as a share of the '
+            'width of the screen.\n\n'
+            'A short text makes it only as wide as the text. Beside the bar it is never narrower '
+            'than the recording label. It shows at most five lines, so a narrower box shows less '
+            'of the text. The next text shown uses the new width.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
         json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,

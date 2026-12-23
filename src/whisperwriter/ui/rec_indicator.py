@@ -375,7 +375,7 @@ class RecIndicator(QWidget):
                  position_source=None, playful_source=None, phrase_chooser=None,
                  opacity_source=None, cursor_source=None, clock=None, today_source=None,
                  random_source=None, transcript_font_source=None, transcript_typing_source=None,
-                 style_source=None):
+                 style_source=None, box_width_source=None):
         """platform_name: Qt's platform plugin (default: the running one); compositor_probe:
         asked once, only on xcb (tests pass fakes for both); position_source: a callable
         returning the wanted POSITIONS value (default: the `misc.status_position` setting);
@@ -393,7 +393,9 @@ class RecIndicator(QWidget):
         `misc.transcript_font` setting); transcript_typing_source: a callable returning the box's
         typing step in ms per character (default: the `misc.transcript_typing_ms` setting);
         style_source: a callable returning the LabelStyle (ui/label_style.py) of the next label shown
-        (default: the `misc.status_style` setting and its parts)."""
+        (default: the `misc.status_style` setting and its parts); box_width_source: a callable
+        returning how wide the transcript box may get, in percent of the screen's width (default:
+        the `misc.transcript_box_width` setting, #254)."""
         super().__init__(None)
         platform_name = platform_name or QGuiApplication.platformName()
         self.masked = needs_mask(platform_name, compositor_probe() if platform_name == 'xcb' else True)
@@ -481,6 +483,8 @@ class RecIndicator(QWidget):
         self._recognising = False                    # a segment is being recognised: a spinner (#108)
         self._transcript_font_source = transcript_font_source or self._configured_transcript_font
         self._transcript_typing_source = transcript_typing_source or self._configured_transcript_typing
+        self._box_width_source = box_width_source or self._configured_box_width
+        self._rec_width = 0                          # REC's width on its screen: the box's least (#254)
         self._box = TranscriptBox(self.masked, self.background_opacity)
         # The box goes with the label. Through Python, not `connect(self._box.deleteLater)`: see
         # _delete_later. Weakly, or the connection would keep the box, and so the label, for good.
@@ -853,8 +857,17 @@ class RecIndicator(QWidget):
         self._box.place(text, font, self._room_taken(), self._anchor[0] == 'bottom', self._screen_rect,
                         typing_ms=self._transcript_typing_source(),
                         recognising=self._recognising, grey=grey, scale=self._scale,
-                        joined=not self._style.round)
+                        joined=not self._style.round, width_percent=self.box_width_percent(),
+                        least=self._rec_width)
         self._refresh_shape()
+
+    def box_width_percent(self):
+        """How wide the transcript box may get, in percent of the screen's width, 20 to 100: the
+        box width source (#254). A value that is not a number in that range is 100."""
+        value = self._box_width_source()
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 20 <= value <= 100:
+            value = 100
+        return value
 
     def _room_taken(self):
         """What the transcript box stands beside: the label, or a round label with the room of its
@@ -880,6 +893,14 @@ class RecIndicator(QWidget):
             return ConfigManager.get_config_value('misc', 'transcript_font')
         except RuntimeError:        # no configuration loaded (a bare widget in a test): the default
             return DEFAULT_TRANSCRIPT_FONT
+
+    @staticmethod
+    def _configured_box_width():
+        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        try:
+            return ConfigManager.get_config_value('misc', 'transcript_box_width')
+        except RuntimeError:        # no configuration loaded (a bare widget in a test): the default
+            return 100
 
     @staticmethod
     def _configured_transcript_typing():
@@ -1726,6 +1747,10 @@ class RecIndicator(QWidget):
         self._icon_name = icon_name
         self._icon_color = icon_color
         self._text_color = text_color
+        if style.round:             # a disc sets the transcript box no least width (#254) ...
+            self._rec_width = 0
+        elif wave:                  # ... a bar is REC's: the box is never narrower than it
+            self._rec_width = self.sizeHint().width()
         screen = chosen.availableGeometry()
         self._screen_rect = screen      # the transcript box is placed on the same screen
         # BADGE_MARGIN_EM in from the chosen edge; centred along it. Top, horizontally centred, is

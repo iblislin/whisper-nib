@@ -117,7 +117,7 @@ The Recording page sets the hotkey and the mode.
 
 With "Show status window" (Recording page, under "Feedback") on, a small label at the top centre of the screen shows Recording, Transcribing or Error; it never takes the focus, and mouse and keyboard pass through it. "Status window style" below it offers round styles: the logo in the middle, with the waveform running around it, or ripples that leave it at the stressed syllables.
 
-In Continuous mode a transcript box under the label shows what the session has said so far; while a phrase is being recognised, a small turning pen nib follows the last character (the picture below: the Recording label on top, the transcript box under it; the text in the box is a sample).
+In Continuous mode a transcript box under the label shows what the session has said so far; while a phrase is being recognised, a small turning pen nib follows the last character (the picture below: the Recording label on top, the transcript box under it; the text in the box is a sample). If the box is too wide for you, "Preview box width" on the Recording page sets how wide it may get (20 % to 100 % of the screen's width, 100 % by default), and "Preview" beside it shows the result.
 
 ![The Recording label and its transcript box in Continuous mode](docs/images/en-continuous.png)
 
