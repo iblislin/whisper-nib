@@ -29,7 +29,7 @@ zh_tw_module(globals())
 import shiboken6  # noqa: E402
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt, Signal  # noqa: E402
 from PySide6.QtGui import QFontMetrics, QKeyEvent, QMouseEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
@@ -44,7 +44,7 @@ from whisperwriter.ui.label_sample import SampleBox, SampleLabel  # noqa: E402
 from whisperwriter.ui.label_style import STYLES  # noqa: E402
 from whisperwriter.ui.tokens import SNAP_PX  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import (  # noqa: E402
-    all_widgets, set_style_sheet, top_level_widgets,
+    set_style_sheet, top_level_widgets,
 )
 
 SMALLEST = min(SCREENS, key=lambda size: size[0] * size[1])
@@ -574,12 +574,39 @@ class ARealScreen(unittest.TestCase):
 
 
 class TheCost(Case):
+    def view_widgets(self):
+        """Every widget of the view, by the address of its C++ object: its windows, any window of their
+        kinds, and all that is in them. Not all widgets of the process, and not id(): PySide makes a
+        new wrapper for a widget that nobody holds each time that somebody asks for it. Hold what this
+        returns while you compare: then the address of a deleted widget is not given to a new one."""
+        windows = [*self.editor.windows(), *ours()]
+        found = windows + [w for window in windows for w in window.findChildren(QWidget)]
+        return {shiboken6.getCppPointer(w)[0]: w for w in found}
+
+    def assertNothingRebuilt(self, before):     # noqa: N802
+        gone = sum(not shiboken6.isValid(w) for w in before.values())       # (a dead one has no repr)
+        self.assertEqual(gone, 0, 'widgets of the view deleted')
+        self.assertEqual(self.view_widgets().keys(), before.keys())
+
+    def test_a_rebuilt_widget_is_noticed(self):
+        """The control of the next test: one label of the toolbar made again, in its old place."""
+        self.open((.31, .1))
+        before = self.view_widgets()
+        self.assertGreater(len(before), 6)
+        self.assertNothingRebuilt(before)
+        toolbar = self.editor.windows()[2]
+        text = toolbar.sentence.text()
+        shiboken6.delete(toolbar.sentence)
+        toolbar.sentence = QLabel(text, toolbar)
+        with self.assertRaises(AssertionError):
+            self.assertNothingRebuilt(before)
+
     def test_a_drag_does_not_rebuild_anything(self):
         for style in ('bar', 'ring'):
             self.open((.31, .1), style=style)
             for window in self.editor.windows():
                 window.grab()                           # everything has been painted once
-            before = {id(w) for w in all_widgets(APP)}
+            before = self.view_widgets()
             count = {}
 
             def counting(owner, name):
@@ -598,7 +625,7 @@ class TheCost(Case):
                     self.drag(QPoint(300 + 7 * i, 100 + 8 * i))
                     self.label.grab()
                     self.box.grab()
-            self.assertEqual({id(w) for w in all_widgets(APP)}, before)
+            self.assertNothingRebuilt(before)
             self.assertEqual(count, {'put': 100}, style)
             self.release()
             self.editor.end(False)
