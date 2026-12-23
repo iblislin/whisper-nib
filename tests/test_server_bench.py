@@ -71,6 +71,7 @@ class FakeServer:
         self.replies = replies or {}
         self.fail_status = fail_status
         self.auth_headers = []
+        self.fields = {}             # the form fields of the last requests
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -90,6 +91,9 @@ class FakeServer:
                     if part.get_param('name', header='content-disposition') == 'file':
                         audio = part.get_payload(decode=True)
                         name = part.get_filename()
+                    else:
+                        fake.fields[part.get_param('name', header='content-disposition')] = \
+                            part.get_payload(decode=True).decode().strip()
                 seconds = wav_seconds(audio)
                 if fake.lock is not None:
                     if fake.reject_when_busy:
@@ -249,6 +253,9 @@ class CerTest(BenchCase):
         self.assertEqual(level['per_clip']['a.wav']['cer'], 0)
         self.assertAlmostEqual(level['per_clip']['b.wav']['cer'], 0.25)
         self.assertAlmostEqual(level['cer_corpus'], 1 / 8)
+        self.assertEqual((level['per_clip']['a.wav']['edits'], level['per_clip']['b.wav']['edits']),
+                         ([0], [1]))
+        self.assertEqual(level['per_clip']['b.wav']['ref_chars'], 4)
 
     def test_no_refs_means_no_cer(self):
         with FakeServer() as srv:
@@ -256,6 +263,21 @@ class CerTest(BenchCase):
         level = self.report()['levels'][0]
         self.assertNotIn('cer_corpus', level)
         self.assertNotIn('cer', level['per_clip']['a.wav'])
+
+
+class FieldTest(BenchCase):
+    def test_extra_fields_are_sent_and_the_report_holds_their_names_only(self):
+        with FakeServer(speed=0) as srv:
+            self.run_main(self.argv(srv, '--field', 'vad_filter=true', '--field',
+                                    'hotwords=a=%s' % SENTINEL, repeat='1'))
+        self.assertEqual((srv.fields['vad_filter'], srv.fields['hotwords']), ('true', 'a=' + SENTINEL))
+        self.assertEqual(self.report()['params']['extra_fields'], ['vad_filter', 'hotwords'])
+        self.assertNotIn(SENTINEL, json.dumps(self.report()))
+
+    def test_a_field_without_a_value_sign_is_refused(self):
+        with FakeServer(speed=0) as srv:
+            code = server_bench.main(self.argv(srv, '--field', 'vad_filter'))
+        self.assertEqual((code, srv.auth_headers), (2, []))
 
 
 class PrivacyTest(BenchCase):

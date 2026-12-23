@@ -55,6 +55,8 @@ READS = {
     'tools/nonspeech_set.py': PUBLIC + ': its own resampling is part of the published set\'s hashes '
                                        '(the recordings go through audio_clip)',
     'tools/r7_noise_pool.py': PUBLIC + ', with the resampling of tools/nonspeech_set.py',
+    'tools/server-spike/gpu/prepare_clips.py': PUBLIC + ' (Common Voice); standard library only, and it '
+                                                        'refuses anything but 16 kHz mono 16-bit',
     'tools/server_bench.py': 'standard library only, so it runs on any computer; it sends the files as '
                              'they are and needs their length',
     'tools/streaming-c/onnx/ortstream.py': STREAMING,

@@ -425,9 +425,20 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - Closing a window never quits the app; only the tray **Exit** does
   (`app.setQuitOnLastWindowClosed(False)`).
 - Regular windows (settings, dialogs) use the **native frame**: movable, resizable, minimisable.
-  A frameless window (status, correction popup) must offer a **drag strip** that calls
+  A frameless window (status) must offer a **drag strip** that calls
   `windowHandle().startSystemMove()`, and should remember its position, clamped to the current
   screen.
+- **The correction window (Win+Q) has the system's frame with an X, without minimise and maximise**
+  (#258, maintainer 2026-12-23; it was frameless, and users found no X). The X does what Esc does.
+  **On Windows** it can be resized at every edge, and position and size are remembered when the USER
+  changed them; Ctrl+0 or the button beside 「標註」, there only while the size is not the default,
+  goes back. **Elsewhere** its size hints stay fixed (with the dialog type they make a tiling window
+  manager float it), it opens at the pointer at the default size every time, and nothing is
+  remembered (`correction_popup.FREE_SIZE`). On every system the content follows the size it gets:
+  the key table and the timeline keep their height; a higher window gives half to the history list,
+  in whole rows, and half to the two equal text boxes. After a change to its flags, size or
+  placement run `tools/wm-test/run.sh` (awesome, i3, openbox in a container): offscreen tests have
+  no window manager. Guarded by `tests/test_correction_window.py`.
 - Size windows against `QScreen.availableGeometry()` so they fit at 125–150 % Windows scaling; put
   long content in a `QScrollArea` so the bottom buttons stay visible.
 - Keyboard: Esc closes dialogs; a dialog with unsaved changes asks before discarding, a clean one
@@ -655,6 +666,22 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   page leaves over equally, and shrink together to that minimum. The same panel in the Win+Q popup
   splits its fixed height the same way and never grows the popup. Guarded by
   `tests/test_correction_panel.py::TextAreasShareTheHeight`.
+- **The list of candidates in the correction box never takes the keyboard** (#242, dev mode only for
+  now). It is a Fomantic popup (`ui/widgets/candidate_popup.py`), not a `QMenu`, in a small window that
+  no platform activates. **Row 1 is always next to the word** (maintainer, 2026-12-23): the list is below
+  the word, past the edge of our window if need be; where the screen ends above it with the rows turned
+  round; one column, wholly on the screen, and on the same side as long as it is open. The box keeps the focus, takes 1-9, Enter, Up, Down and Esc from its own key events
+  while the list is up, and every other key, an input method's composition included, edits the text. It
+  opens for a double click or a mouse selection, never for a single click. **A double click selects the
+  word, as in a browser** (maintainer, 2026-12-23): the dictionary word under the pointer, on the press
+  of the button and with nothing else shown before it (Qt's own double click would paint the whole run
+  of characters); a drag goes on by whole words, a third press takes the line; the character alone only
+  where no word holds it, or while the dictionary is still being read. The selection never moves with
+  the answer: a list that replaces more than the word, because an error cut a word in two, selects that
+  only at the pick. **Nothing to offer is one quiet line at the word** (maintainer, 2026-12-23), never no
+  reaction: it takes no key but Esc and goes at the first key, press or turn of the wheel; none for a
+  selection of marks only or of a whole sentence. All rows replace one span, which holds the
+  selection. Guarded by `tests/test_candidate_popup.py`.
 - There is no pause: once started the program always listens for the activation key; to stop it,
   exit from the tray.
 

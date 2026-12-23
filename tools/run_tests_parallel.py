@@ -43,6 +43,9 @@ How it works:
   dumps the stack of every thread into its log and ends, and the summary lists its unfinished
   modules as `NO RESULT` (#194). Without it a test stuck in a lock or a Qt call held the shard for
   the whole `--timeout`, an hour, with nothing in the log to name the wait.
+- A shard that dies of a signal writes the Python and C stacks into its log (faulthandler), and the
+  summary shows the end of that log: on 2026-12-23 one died with exit -11 on another machine, and
+  nothing was left to say where.
 - The exit status is 0 only when every shard finished and no test failed or errored.
 
 On GitHub Actions the suite runs as a matrix of jobs (#239, .github/workflows/tests.yml):
@@ -86,6 +89,8 @@ SHARD_DURATIONS_FILE = os.path.join(REPO, 'tools', 'test-durations.json')
 DEFAULT_JOBS = 12
 DEFAULT_TIMEOUT = 3600
 TEST_LIMIT_S = 300      # one test; the longest module of the suite takes 102 s (#194)
+# Of a dead shard's log: how long a report of faulthandler may be, and what is shown without one.
+CRASH_LINES, CRASH_TAIL = 400, 40
 
 # unittest.loader.VALID_MODULE_NAME, which discover() uses to accept a file name.
 VALID_MODULE_NAME = re.compile(r'[_a-z]\w*\.py$', re.IGNORECASE)
@@ -434,6 +439,8 @@ def isolated_env(base_env, shard_root):
         env[variable] = path
     env['QT_QPA_PLATFORM'] = 'offscreen'
     env['PYTHONDONTWRITEBYTECODE'] = '1'
+    # a shard that dies of a signal writes the stacks into its log (crash_text() shows them)
+    env['PYTHONFAULTHANDLER'] = '1'
     # tests/test_user_dirs_guard.py: this is the sandbox the shard's HOME lives in
     env[SANDBOX_ENV] = shard_root
     # #48: no test reaches the real OS credential store (tests/user_dirs_sandbox.py)
@@ -487,12 +494,30 @@ def summarize(shard_results):
                                  'id': test_id, 'traceback': '', 'shard': res['index']})
         shards.append({'index': res['index'], 'modules': len(res['modules']),
                        'tests': sum(done[m]['run'] for m in res['modules'] if m in done),
-                       'seconds': res['seconds'], 'returncode': res['returncode']})
+                       'seconds': res['seconds'], 'returncode': res['returncode'],
+                       'log': res['log']})
     bad_exit = [s for s in shards if s['returncode'] != 0 and not any(
         p['shard'] == s['index'] for p in problems)]
     ok = not problems and not missing and not bad_exit
     return {'totals': totals, 'problems': problems, 'missing': missing, 'shards': shards,
             'bad_exit': bad_exit, 'module_skips': module_skips, 'ok': ok}
+
+
+def crash_text(log):
+    """What the log of a dead shard says of its end: from faulthandler's report on, or else its last
+    lines. The log itself is often gone with the machine or the container that ran it."""
+    try:
+        with open(log, encoding='utf-8', errors='replace') as handle:
+            lines = handle.read().splitlines()
+    except OSError as error:
+        return f'(its log cannot be read: {error})'
+    # not only at the start of a line: unittest has just written "test_x (...) ... " without a newline
+    reports = [index for index, line in enumerate(lines)
+               if re.search(r'Fatal Python error: |Windows fatal exception: |Timeout \(\d+:', line)]
+    # (one far from the end is a child's, in a test that looks at such a crash)
+    if not reports or len(lines) - reports[-1] > CRASH_LINES:
+        return '\n'.join(lines[-CRASH_TAIL:])
+    return '\n'.join(lines[max(0, reports[-1] - 5):])      # the lines before it name the test
 
 
 def format_summary(summary, wall):
@@ -509,6 +534,11 @@ def format_summary(summary, wall):
     for k in summary['module_skips']:
         lines.append('')
         lines.append(f"SKIPPED MODULE: {k['module']}  (shard {k['shard']}): {k['reason']}")
+    died = {s['index']: (s['log'], 'after its last test') for s in summary['bad_exit']}
+    for m in reversed(summary['missing']):          # so that a shard's first one is what stays
+        died[m['shard']] = (m['log'], f"probably in {m['module']}")
+    for index, (log, where) in sorted(died.items()):
+        lines += ['', f'SHARD {index} DIED, {where}. The end of its log:', crash_text(log), '']
     for m in summary['missing']:
         lines.append(f"NO RESULT: module {m['module']} (shard {m['shard']} crashed or was "
                      f"killed; log {m['log']})")
