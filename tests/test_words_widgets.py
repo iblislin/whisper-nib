@@ -91,7 +91,7 @@ class ColumnTitles(Case):
                                        fill=True))
         for em, seen, text in ((60, True, 'Wrong (e.g. Darker)'), (30, False, 'Wrong'),
                                (60, True, 'Wrong (e.g. Darker)')):
-            editor.resize(em * editor.base_px(), 400)
+            editor.window().resize(em * editor.base_px(), 400)
             assert_within(self, lambda: editor.count_label.isVisible() == seen, f'{em} em is laid out')
             self.assertEqual(editor.add_inputs[0][1].placeholderText(), text)
 
