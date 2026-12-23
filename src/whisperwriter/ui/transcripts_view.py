@@ -65,7 +65,9 @@ from whisperwriter.ui.audio_export_job import AudioExportJob
 from whisperwriter.ui.correction_panel import CorrectionPanel
 from whisperwriter.ui.drop_zone import DropZone
 from whisperwriter.ui.export_toolbox import ExportToolbox
-from whisperwriter.ui.failure_words import DETAIL_HINT, detail, failure_text, no_ffmpeg_text
+from whisperwriter.ui.failure_words import (
+    DETAIL_HINT, FAILED_DETAIL_HINT, detail, failure_text, no_ffmpeg_text,
+)
 from whisperwriter.ui.transcript_source import TranscriptSource
 from whisperwriter.ui.window_base import em
 
@@ -951,7 +953,8 @@ class TranscriptsView(QWidget):
             more = detail(transcript.error)
             text = '\n'.join(filter(None, (
                 text, offered and translate(CONTEXT, INTERRUPTED_TEXT),
-                more and translate(CONTEXT, DETAIL_HINT))))
+                more and translate(CONTEXT, FAILED_DETAIL_HINT
+                                   if status == transcript_store.FAILED else DETAIL_HINT))))
             self._sync_resume(transcript.id, offered)
         self.review_status.setToolTip(more)
         self.review_status.set_variant(variant)

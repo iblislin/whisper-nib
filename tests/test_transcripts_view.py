@@ -690,7 +690,14 @@ class Lists(Case):
                 self.assertIn(said, text)
                 self.assertNotIn(error, text)
                 self.assertEqual(hint in text, has_detail)
+                self.assertEqual('「診斷」頁的「最近的錯誤」複製' in text, has_detail)
                 self.assertEqual(window.review_status.toolTip(), error if has_detail else '')
+                if has_detail:      # an interrupted one is not listed there, and is not sent there
+                    self.store.set_status(record.id, tstore.INTERRUPTED, error)
+                    window.open_transcript(record.id)
+                    text = window.review_status.text()
+                    self.assertIn(hint, text)
+                    self.assertNotIn('最近的錯誤', text)
         window.open_transcript(self.transcript(name='done.mp4').id)
         self.assertEqual(window.review_status.toolTip(), '', 'not of another transcript')
 
