@@ -32,6 +32,8 @@ import tempfile
 import threading
 import uuid
 
+import numpy as np
+
 from whisperwriter import app_paths
 from whisperwriter import pdeathsig
 from whisperwriter import win_job
@@ -248,14 +250,75 @@ def decode_to_pcm(path, ffmpeg, out_path, on_progress, cancelled, low_priority=F
             _remove(out_path)
 
 
+class PcmStream:
+    """The first audio stream of `path` as 16 kHz mono int16, straight from FFmpeg's output: for code
+    that takes an array but reads it once, in slices from the start to the end (the segmenter). There
+    is no temp file and only the slice is in memory.
+
+    `length` is the number of samples; `on_read(end)` hears of each slice before it is read. MediaError
+    when FFmpeg cannot start or ends too early, or `cancelled()` turned true. Close it, or use `with`.
+    """
+
+    def __init__(self, path, ffmpeg, length, cancelled, on_read=lambda _end: None, low_priority=False):
+        self._length, self._cancelled, self._on_read = length, cancelled, on_read
+        self._at = 0
+        self._proc = _spawn([ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-i', path, '-map',
+                             '0:a:0', '-vn', '-ac', '1', '-ar', str(SAMPLE_RATE), '-f', 's16le', 'pipe:1'],
+                            low_priority=low_priority, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL)
+        # A read cannot be given up: when FFmpeg hangs, only its end ends the read.
+        self._watcher = threading.Thread(target=self._watch, daemon=True)
+        self._watcher.start()
+
+    def _watch(self):
+        while self._proc.poll() is None:
+            if self._cancelled():
+                _stop(self._proc)
+                return
+            try:
+                self._proc.wait(POLL_S)
+            except subprocess.TimeoutExpired:
+                pass
+
+    def __len__(self):
+        return self._length
+
+    def __getitem__(self, part):
+        start, end, _step = part.indices(self._length)
+        if start != self._at:
+            raise ValueError('a stream is read from its start to its end')
+        self._on_read(end)
+        data = self._proc.stdout.read((end - start) * 2)
+        samples = np.frombuffer(data[:len(data) // 2 * 2], '<i2')
+        self._at = end
+        missing = end - start - len(samples)
+        if missing and self._cancelled():
+            raise MediaError('cancelled')
+        if missing > SAMPLE_RATE // 100:        # less: FFmpeg rounds the length in its own way
+            raise MediaError('decode_failed', 'the sound ended too early')
+        return np.concatenate((samples, np.zeros(missing, '<i2')))
+
+    def close(self):
+        _stop(self._proc)
+        self._watcher.join()
+        self._proc.stdout.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_error):
+        self.close()
+
+
 def decode_clip(path, ffmpeg, start_s, duration_s):
     """
     `duration_s` seconds of the first audio stream from `start_s`, as 16 kHz mono s16le bytes.
 
-    `-ss` goes before `-i`, so FFmpeg seeks instead of decoding up to the start.
+    `-ss` goes before `-i`, so FFmpeg seeks instead of decoding up to the start. Milliseconds, as in
+    `clip_command`: `:g` keeps six digits only, which is 0.1 s from 10,000 s on.
     """
-    cmd = [ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-ss', f'{start_s:g}', '-i', path,
-           '-t', f'{duration_s:g}', '-map', '0:a:0', '-vn', '-ac', '1', '-ar', str(SAMPLE_RATE),
+    cmd = [ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-ss', f'{start_s:.3f}', '-i', path,
+           '-t', f'{duration_s:.3f}', '-map', '0:a:0', '-vn', '-ac', '1', '-ar', str(SAMPLE_RATE),
            '-f', 's16le', 'pipe:1']
     proc = _spawn(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:

@@ -294,8 +294,17 @@ class Clip(FakeFfmpegCase):
         data = media.decode_clip('會議 錄影.mp4', ffmpeg, 12.5, 0.1)
         self.assertEqual(data, pattern(3200))
         self.assertEqual(self.argv(), [
-            '-nostdin', '-hide_banner', '-v', 'error', '-ss', '12.5', '-i', '會議 錄影.mp4',
-            '-t', '0.1', '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'])
+            '-nostdin', '-hide_banner', '-v', 'error', '-ss', '12.500', '-i', '會議 錄影.mp4',
+            '-t', '0.100', '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'])
+
+    def test_a_start_hours_into_the_file_is_exact(self):
+        """Six digits are 0.1 s at 10,000 s and 1 s at 100,000 s."""
+        for start_s in (10000.123, 100000.456):
+            with self.subTest(start_s=start_s):
+                media.decode_clip('in.mp4', self.fake(write_bytes=2), start_s, 1.5)
+                argv = self.argv()
+                self.assertEqual(argv[argv.index('-ss') + 1], f'{start_s:.3f}')
+                self.assertEqual(argv[argv.index('-t') + 1], '1.500')
 
     def test_no_stream_maps_to_no_audio(self):
         ffmpeg = self.fake(exit=234, stderr="Stream map '' matches no streams.\n")

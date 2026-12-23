@@ -32,9 +32,9 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from whisperwriter import engine_gate  # noqa: E402
+from whisperwriter import audio_clip, engine_gate  # noqa: E402
 from whisperwriter.transcription import TimedText  # noqa: E402
-from whisperwriter.transcripts import job, segmenter, subtitles  # noqa: E402
+from whisperwriter.transcripts import job, segmenter, session_audio, subtitles  # noqa: E402
 
 import transcript_job_support as support  # noqa: E402
 
@@ -303,10 +303,162 @@ class Resume(JobCase):
         self.assertEqual([n for n, _m, _c in fake.calls], [second.end - second.start])
         self.assertEqual([p for _c, p in rec.of('cues')], [second.end / RATE])
 
+    def test_resume_inside_a_sentence_sends_only_the_rest_of_it(self):
+        """The text of a recording that began live was cut at other places (#218)."""
+        first = self.spans[0]
+        for left, sent in ((RATE, 3), (RATE // 10, 2)):     # a rest of 0.1 s is no speech
+            with self.subTest(left=left):
+                fake = support.FakeTranscribe()
+                after = (first.end - left) / RATE
+                rec = self.run_job(transcribe=fake, resume_after_s=after)
+                lengths = [s.end - s.start for s in self.spans[1:]]
+                self.assertEqual([n for n, _m, _c in fake.calls],
+                                 ([left] if sent == 3 else []) + lengths)
+                self.assertGreaterEqual(rec.cues()[0].start, after)
+
     def test_resume_after_everything_transcribes_nothing(self):
         fake = support.FakeTranscribe()
         rec = self.run_job(transcribe=fake, resume_after_s=self.spans[-1].end / RATE)
         self.assertEqual(fake.calls, [])
+        self.assertEqual(rec.of('finished'), [('done', None)])
+
+
+class OwnRecording(JobCase):
+    """#216: the WAV of a recording is read where it is: no temporary copy, which would take 2.8 GB for
+    24 h, on a disk that may have stopped the recording because it was full."""
+
+    def record(self, rate=48000, channels=2, sound=None):
+        """The three bursts at a source's rate, or `sound`."""
+        path = os.path.join(self.tmp, 'audio.wav')
+        if sound is None:
+            sound = np.repeat(np.repeat(self.samples, rate // RATE)[:, None], channels, axis=1)
+        writer = session_audio.SessionWriter(path, rate, channels, max_s=None, min_free_bytes=0)
+        writer.append(sound.astype('<i2').tobytes())
+        writer.close()
+        self.model = audio_clip.read_model(path)
+        return path
+
+    def run_recording(self, path, transcribe=None, cancelled=lambda: False, resume_after_s=0.0,
+                      ffmpeg=None):
+        events = job.JobEvents()
+        recorder = support.Recorder(events)
+        with mock.patch.object(job.media, 'temp_pcm_path', side_effect=AssertionError('a copy')):
+            job.run_job(path, ffmpeg=ffmpeg, engine=lambda: 'm', unavailable=lambda: None,
+                        transcribe=transcribe or support.FakeTranscribe(), gate=self.gate,
+                        events=events, cancelled=cancelled, resume_after_s=resume_after_s,
+                        recording=True)
+        self.assertEqual(self.temp_files(), [])
+        return recorder
+
+    def test_the_sentences_and_their_sound_are_those_of_the_whole(self):
+        sent = []
+        rec = self.run_recording(self.record(), transcribe=support.FakeTranscribe(
+            lambda i, audio: sent.append(audio) or [TimedText(0.2, 1.8, f'句{i}')]))
+        self.assertEqual(rec.of('finished'), [('done', None)])
+        self.assertEqual([c.recognized for c in rec.cues()], ['句0', '句1', '句2'])
+        spans = segmenter.split_sentences(self.model)
+        self.assertEqual(len(spans), 3)
+        for audio, span in zip(sent, spans, strict=True):
+            self.assertEqual(audio.dtype, np.int16)
+            self.assertTrue(np.array_equal(audio, self.model[span.start:span.end]))
+        self.assertEqual([p for _c, p in rec.of('cues')], [s.end / RATE for s in spans])
+        self.assertEqual([p for (p,) in rec.of('phase')], ['decoding', 'transcribing'])
+        total = len(self.model) / RATE
+        self.assertEqual(rec.of('progress')[0], (0.0, total))
+        self.assertEqual(rec.of('progress')[-1], (spans[-1].end / RATE, total))
+
+    def test_resume(self):
+        path = self.record()
+        spans = segmenter.split_sentences(self.model)
+        fake = support.FakeTranscribe()
+        self.run_recording(path, transcribe=fake, resume_after_s=spans[0].end / RATE)
+        self.assertEqual([n for n, _m, _c in fake.calls], [s.end - s.start for s in spans[1:]])
+
+    def slices(self):
+        """[(start, end)] of what is read from the WAV itself from now on."""
+        seen, read = [], session_audio.RecordingSound.__getitem__
+
+        def noted(sound, part):
+            seen.append((part.start, part.stop))
+            return read(sound, part)
+        patch = mock.patch.object(session_audio.RecordingSound, '__getitem__', noted)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return seen
+
+    def test_ffmpeg_gives_the_levels_and_the_wav_the_sentences(self):
+        path = self.record()
+        spans = segmenter.split_sentences(self.model)
+        for less in (0, 2, 200):                # FFmpeg may count a few samples less
+            with self.subTest(less=less):
+                seen = self.slices()
+                rec = self.run_recording(path, ffmpeg=self.ffmpeg_dir.make(
+                    self.model.tobytes()[:len(self.model) * 2 - less]))
+                self.assertEqual(rec.of('finished'), [('done', None)])
+                self.assertEqual(seen, [(s.start, s.end) for s in spans])
+
+    def test_the_wav_is_enough_when_ffmpeg_fails(self):
+        path = self.record()
+        whole = (0, segmenter._BLOCK_FRAMES * segmenter._FRAME)
+        for name, ffmpeg in (('none', None), ('missing', os.path.join(self.tmp, 'no such file')),
+                             ('nothing', self.ffmpeg_dir.make(b'', exit=1)),
+                             ('half', self.ffmpeg_dir.make(self.pcm[:len(self.pcm) // 2]))):
+            with self.subTest(name):
+                seen = self.slices()
+                rec = self.run_recording(path, ffmpeg=ffmpeg)
+                self.assertEqual(rec.of('finished'), [('done', None)])
+                self.assertEqual((len(rec.cues()), seen[0]), (3, whole))
+
+    def test_cancel_while_ffmpeg_hangs(self):
+        pid_file = os.path.join(self.tmp, 'ff.pid')
+        ffmpeg = self.ffmpeg_dir.make(self.pcm[:1000], hang=True, ignore_term=True, pid_file=pid_file)
+        rec = self.run_recording(self.record(), ffmpeg=ffmpeg,
+                                 cancelled=lambda: os.path.exists(pid_file))
+        self.assertEqual(rec.of('finished'), [('cancelled', None)])
+
+    @unittest.skipUnless(job.media.ffmpeg_path(), 'needs FFmpeg')
+    def test_with_the_real_ffmpeg(self):
+        seen = self.slices()
+        path = self.record()
+        rec = self.run_recording(path, ffmpeg=job.media.ffmpeg_path())
+        self.assertEqual(rec.of('finished'), [('done', None)])
+        spans = segmenter.split_sentences(self.model)
+        self.assertEqual(seen, [(s.start, s.end) for s in spans])
+
+    def test_the_length_of_the_reads_does_not_show(self):
+        """Longer than one block of the cutter, so the sound is read in pieces."""
+        rng = np.random.default_rng(3)
+        sound = (rng.normal(0, 3000, 44100 * 130) * (np.arange(44100 * 130) // 66150 % 2))[:, None]
+        path = self.record(44100, 1, sound)
+        whole = session_audio.RecordingSound(path)
+        self.assertEqual(len(whole), len(self.model))
+        for start, end in ((0, 10), (0, len(self.model)), (959990, 960010), (len(self.model) - 5, 10 ** 9),
+                           (len(self.model), len(self.model) + 5), (7, 7)):
+            with self.subTest(start=start, end=end):
+                self.assertTrue(np.array_equal(whole[start:end], self.model[start:end]))
+        self.assertEqual(segmenter.split_sentences(whole), segmenter.split_sentences(self.model))
+
+    def test_progress_and_cancel_while_it_is_cut(self):
+        path = self.record(16000, 1, np.zeros((RATE * 200, 1)))
+        rec = self.run_recording(path)
+        self.assertEqual([p for p, _t in rec.of('progress')][:5], [0.0, 60.0, 120.0, 180.0, 200.0])
+        self.assertEqual(rec.of('finished'), [('done', None)])
+        asked = []
+        rec = self.run_recording(path, cancelled=lambda: asked.append(1) or len(asked) > 2)
+        self.assertEqual(rec.of('finished'), [('cancelled', None)])
+        self.assertEqual([p for p, _t in rec.of('progress')], [0.0, 60.0, 120.0])
+
+    def test_a_recording_that_cannot_be_read(self):
+        path = os.path.join(self.tmp, 'audio.wav')
+        for make, kind in ((lambda: None, 'io'), (lambda: open(path, 'wb').close(), 'bad_file')):
+            make()
+            rec = self.run_recording(path)
+            (status, error), = rec.of('finished')
+            self.assertEqual((status, error.split(':')[0]), ('failed', kind))
+            self.assertNotIn(self.tmp, error)
+
+    def test_a_recording_without_a_frame(self):
+        rec = self.run_recording(self.record(sound=np.zeros((0, 2))))
         self.assertEqual(rec.of('finished'), [('done', None)])
 
 

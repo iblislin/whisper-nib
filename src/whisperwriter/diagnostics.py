@@ -350,8 +350,9 @@ def schema_rows(schema, environ=None, frozen=None, migrations=()):
     elif file_version is None:
         state = translate('diagnostics', 'No configuration file yet (defaults in use)')
     elif file_version < schema.program_version:
-        backup = f'{os.path.basename(app_paths.user_config_path(frozen, environ))}' \
-                 f'.v{file_version}.bak'
+        from whisperwriter.utils import backup_for
+        path, _ = backup_for(app_paths.user_config_path(frozen, environ), file_version)
+        backup = os.path.basename(path)
         state = translate('diagnostics', 'Older version; saving upgrades it and keeps the old '
                                          'file as {backup}').format(backup=backup)
     else:

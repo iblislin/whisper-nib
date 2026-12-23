@@ -195,17 +195,31 @@ def weights(modules, durations, sizes):
     return {m: durations[m] if m in durations else sizes.get(m, 0) * rate for m in modules}
 
 
+# The module that runs behind one of these in the same process can need 50 to 300 s of CPU for its first
+# window, and its waits then fail (measured in the full suites of 2026-12-23, #135). So nothing runs
+# behind them while there are enough lists. The program is not affected: it builds one window. When the
+# cause in these tests is repaired, the name goes.
+RUNS_LAST = frozenset({'test_correction_panel', 'test_correction_sessions', 'test_review_dialog',
+                       'test_settings_models'})
+
+
 def partition(modules, weight, count):
     """Longest-processing-time-first: each module, heaviest first, goes to the list with the
     least weight so far (ties: the lowest index). Returns exactly `count` lists (an empty one
-    when there are fewer modules than lists), each keeping the heaviest-first order."""
+    when there are fewer modules than lists), each keeping the heaviest-first order, except that
+    the modules of RUNS_LAST are spread over the lists first and end their list."""
     lists = [[] for _ in range(count)]
+    last = [[] for _ in range(count)]
     loads = [0.0] * count
-    for module in sorted(modules, key=lambda m: (-weight[m], m)):
-        i = min(range(count), key=lambda k: (loads[k], k))
-        lists[i].append(module)
+    for module in sorted(modules, key=lambda m: (m not in RUNS_LAST, -weight[m], m)):
+        if module in RUNS_LAST:
+            i = min(range(count), key=lambda k: (len(last[k]), loads[k], k))
+            last[i].append(module)
+        else:
+            i = min(range(count), key=lambda k: (loads[k], k))
+            lists[i].append(module)
         loads[i] += weight[module]
-    return lists
+    return [first + end for first, end in zip(lists, last)]
 
 
 def shard(modules, weight, jobs):
@@ -374,6 +388,25 @@ class WatchedResult(unittest.TextTestResult):
         super().stopTest(test)
 
 
+def cpu_times(path='/proc/self/schedstat'):
+    """(seconds this process computed, seconds its main thread was ready and got no CPU), None for
+    what the system does not tell. They say why a module took minutes instead of seconds: the
+    machine was busy (it waited), our own code (it computed), or neither: it slept."""
+    try:
+        with open(path, encoding='ascii') as f:
+            waited = int(f.read().split()[1]) / 1e9
+    except (OSError, ValueError, IndexError):
+        waited = None
+    return time.process_time(), waited
+
+
+def times_text(before, after):
+    computed = f'cpu {after[0] - before[0]:.1f}'
+    if before[1] is None or after[1] is None:
+        return computed
+    return f'{computed} waited {after[1] - before[1]:.1f}'
+
+
 def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     """Run `modules` one after another in this process and write the JSON result."""
     sys.path.insert(0, tests_dir)          # what discover does with its top-level dir
@@ -386,7 +419,7 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     runner = unittest.TextTestRunner(stream=sys.stderr, verbosity=2, resultclass=WatchedResult)
     report = {'modules': {}}
     for index, name in enumerate(modules, 1):
-        started = time.monotonic()
+        started, times = time.monotonic(), cpu_times()
         flush_deferred_deletes()
         collect_garbage_widgets()
         reset_application_look()
@@ -416,8 +449,8 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
                    + len(entry['unexpected_successes']))
             status, run = ('FAIL' if bad else 'ok'), result.testsRun
         report['modules'][name] = entry
-        print(f'{PROGRESS_PREFIX}{index}/{len(modules)} {name} {run} {status} {seconds:.1f}',
-              file=progress, flush=True)
+        print(f'{PROGRESS_PREFIX}{index}/{len(modules)} {name} {run} {status} {seconds:.1f} '
+              f'({times_text(times, cpu_times())})', file=progress, flush=True)
         # Written after every module, so a crash later in the shard keeps what finished.
         with open(result_path + '.tmp', 'w', encoding='utf-8') as handle:
             json.dump(report, handle)

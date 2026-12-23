@@ -202,9 +202,7 @@ class PublishJobTests(Base):
         self.assertNotRegex(condition, r'refs/heads|ref_type == .branch|github\.ref ==|ref_name ==')
 
     def test_the_workflow_triggers_tags_as_v_and_win_v_and_has_a_dry_run_input(self):
-        # #32: v* is the release tag; win-v* stays for the transition (a hand-pushed rc, and the
-        # old name until 0.4.0). The CI-made win-v mirror tag never triggers this: it is pushed
-        # with GITHUB_TOKEN (tests/test_win_v_mirror.py).
+        # #32: v* is the release tag; win-v* is the old name, and a hand-pushed one still works
         on = triggers(self.workflow)
         self.assertEqual(on['push']['tags'], ['v*', 'win-v*'])
         dry = on['workflow_dispatch']['inputs']['dry_run']

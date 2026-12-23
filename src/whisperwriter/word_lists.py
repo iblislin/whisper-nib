@@ -52,6 +52,40 @@ def tell(word, count, cap):
     return before != after
 
 
+def respell(word, count, cap):
+    """Write `word` in place of the hotwords that differ from it in capitals only: one item, at the
+    first of their places. Returns the `Taken` that `unspell` needs. Raises NoRoomError when the list
+    would grow past `cap`, and what ConfigManager.change_list raises."""
+    taken = []
+
+    def change(words):
+        taken[:] = [(i, w) for i, w in enumerate(words) if key_of(w) == key_of(word)]
+        if not taken:
+            return words
+        new = [w for w in words if key_of(w) != key_of(word)]
+        new.insert(taken[0][0], word)
+        needed = count(config_models.items_text(new))
+        if needed > cap and needed > count(config_models.items_text(words)):
+            raise NoRoomError(needed, cap)
+        return new
+    ConfigManager.change_list(HOTWORDS, change)
+    return Taken(tuple(taken))
+
+
+def unspell(word, taken):
+    """Undo a `respell` to `word`: the old items at their places. A word that is not told any more is
+    left alone."""
+    def change(words):
+        rest = [w for w in words if key_of(w) != key_of(word)]
+        if len(rest) == len(words):
+            return words
+        for index, old in taken.items:
+            rest.insert(index, old)
+        return rest
+    if taken.items:
+        ConfigManager.change_list(HOTWORDS, change)
+
+
 def take_out(word):
     """Stop telling the model `word`. Returns the `Taken` that `put_back` needs."""
     taken = []
