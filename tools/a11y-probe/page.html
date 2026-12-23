@@ -1,0 +1,12 @@
+<!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!DOCTYPE html>
+<meta charset="utf-8"><title>a11y-probe page</title>
+<style>textarea,div,input{width:90%;height:6em;border:1px solid;display:none}</style>
+<textarea id="textarea"></textarea><div id="editable" contenteditable="true"></div>
+<div id="textbox" contenteditable="true" role="textbox"></div><input id="input"><input id="password" type="password">
+<script>
+const f=document.getElementById(location.hash.slice(1));f.style.display='block';f.focus();
+// uia_matrix.py reads the field in the window's title, without accessibility (never the password)
+if(f.id!='password')f.oninput=()=>{document.title='a11y:'+(f.value??f.innerText).replaceAll('\u00a0',' ')}
+</script>
