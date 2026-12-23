@@ -46,6 +46,15 @@ How it works:
 - A shard that dies of a signal writes the Python and C stacks into its log (faulthandler), and the
   summary shows the end of that log: on 2026-12-23 one died with exit -11 on another machine, and
   nothing was left to say where.
+- Every shard runs with MALLOC_PERTURB_=165 and GLIBC_TUNABLES=glibc.malloc.tcache_count=0 (#268):
+  glibc fills what is freed, so that a use of freed memory tends to crash near its cause instead of
+  rarely. The second switches off the per-thread cache: a small block (up to 1032 bytes, most Qt
+  objects) that went into it was not filled. For each of the two, a value set by the caller wins
+  (MALLOC_PERTURB_=0 turns the filling off, GLIBC_TUNABLES= leaves the cache on). A caller who has
+  set GLIBC_TUNABLES for something else keeps exactly that: the runner does not add to it, so the
+  cache stays on then. Child processes inherit both unless a test gives them an environment without
+  them, and the summary of a shard that died of a signal names both. Only glibc reads them (other C
+  libraries, Windows and macOS do not), and a glibc ignores a tunable that it does not know.
 - The exit status is 0 only when every shard finished and no test failed or errored.
 
 On GitHub Actions the suite runs as a matrix of jobs (#239, .github/workflows/tests.yml):
@@ -91,6 +100,8 @@ DEFAULT_TIMEOUT = 3600
 TEST_LIMIT_S = 300      # one test; the longest module of the suite takes 102 s (#194)
 # Of a dead shard's log: how long a report of faulthandler may be, and what is shown without one.
 CRASH_LINES, CRASH_TAIL = 400, 40
+PERTURB = '165'         # of MALLOC_PERTURB_: any value but 0; this one is 10100101 in bits
+TUNABLES = 'glibc.malloc.tcache_count=0'    # without it a small freed block is not filled
 
 # unittest.loader.VALID_MODULE_NAME, which discover() uses to accept a file name.
 VALID_MODULE_NAME = re.compile(r'[_a-z]\w*\.py$', re.IGNORECASE)
@@ -441,6 +452,8 @@ def isolated_env(base_env, shard_root):
     env['PYTHONDONTWRITEBYTECODE'] = '1'
     # a shard that dies of a signal writes the stacks into its log (crash_text() shows them)
     env['PYTHONFAULTHANDLER'] = '1'
+    env.setdefault('MALLOC_PERTURB_', PERTURB)      # glibc overwrites what is freed (#268)
+    env.setdefault('GLIBC_TUNABLES', TUNABLES)
     # tests/test_user_dirs_guard.py: this is the sandbox the shard's HOME lives in
     env[SANDBOX_ENV] = shard_root
     # #48: no test reaches the real OS credential store (tests/user_dirs_sandbox.py)
@@ -462,9 +475,9 @@ def summarize(shard_results):
     """Totals over the shards.
 
     shard_results: list of {'index', 'modules' (planned), 'seconds', 'returncode',
-    'report' (the worker JSON or None), 'log'}. Returns a dict with the totals, the
-    failing / erroring test ids (each with its module and traceback), the modules that never
-    reported (a crashed or killed shard) and `ok`."""
+    'report' (the worker JSON or None), 'log', optionally 'heap' (what it set for glibc)}.
+    Returns a dict with the totals, the failing / erroring test ids (each with its module and
+    traceback), the modules that never reported (a crashed or killed shard) and `ok`."""
     totals = {'run': 0, 'failures': 0, 'errors': 0, 'skipped': 0, 'expected_failures': 0,
               'unexpected_successes': 0}
     problems, missing, shards, module_skips = [], [], [], []
@@ -495,7 +508,7 @@ def summarize(shard_results):
         shards.append({'index': res['index'], 'modules': len(res['modules']),
                        'tests': sum(done[m]['run'] for m in res['modules'] if m in done),
                        'seconds': res['seconds'], 'returncode': res['returncode'],
-                       'log': res['log']})
+                       'log': res['log'], 'heap': res.get('heap')})
     bad_exit = [s for s in shards if s['returncode'] != 0 and not any(
         p['shard'] == s['index'] for p in problems)]
     ok = not problems and not missing and not bad_exit
@@ -539,6 +552,10 @@ def format_summary(summary, wall):
         died[m['shard']] = (m['log'], f"probably in {m['module']}")
     for index, (log, where) in sorted(died.items()):
         lines += ['', f'SHARD {index} DIED, {where}. The end of its log:', crash_text(log), '']
+        for s in summary['shards']:
+            if s['index'] == index and s['returncode'] < 0 and s['heap']:
+                lines += [f"It ran with {s['heap']} (glibc fills freed memory); set the same to "
+                          'repeat it.', '']
     for m in summary['missing']:
         lines.append(f"NO RESULT: module {m['module']} (shard {m['shard']} crashed or was "
                      f"killed; log {m['log']})")
@@ -604,6 +621,7 @@ def run_parallel(modules, jobs, python, tests_dir, log_dir, timeout, durations_p
         pump.start()
         entry = {'index': index, 'modules': mods, 'proc': proc, 'log': log_path,
                  'log_handle': log, 'result': result_path, 'pump': pump,
+                 'heap': ' '.join(f'{n}={env[n]}' for n in ('MALLOC_PERTURB_', 'GLIBC_TUNABLES')),
                  'started': time.monotonic(), 'seconds': None}
         procs.append(entry)
         return entry
@@ -649,7 +667,8 @@ def run_parallel(modules, jobs, python, tests_dir, log_dir, timeout, durations_p
         except (OSError, ValueError):
             report = None
         results.append({'index': p['index'], 'modules': p['modules'], 'seconds': p['seconds'],
-                        'returncode': p['returncode'], 'report': report, 'log': p['log']})
+                        'returncode': p['returncode'], 'report': report, 'log': p['log'],
+                        'heap': p['heap']})
     summary = summarize(results)
     new = {}
     for r in results:
