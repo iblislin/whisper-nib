@@ -35,7 +35,7 @@ from whisperwriter.ui.widgets.live_animation import (  # noqa: E402
 )
 
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'animation_gc_probe.py')
-ARMS = ('glide', 'logo', 'ratio', 'tab', 'scroll', 'focus', 'morph', 'pulse', 'timer')
+ARMS = ('glide', 'logo', 'light', 'ratio', 'tab', 'scroll', 'focus', 'morph', 'pulse', 'timer')
 ROUNDS = 5
 
 
