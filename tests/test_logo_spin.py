@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#75: clicking the logo of the 狀態 or 診斷 page spins the pen nib one turn (an easter egg) about the VERTICAL
+#75: clicking the logo of the 狀態, 診斷 or 關於 page spins the pen nib one turn (an easter egg) about the VERTICAL
 axis through its own centre -- the microphone stands upright, its Z axis is the screen's up-down
 line -- so the nib narrows to edge-on and widens again, like a turntable, in perspective.
 
@@ -191,6 +191,7 @@ class Spin(unittest.TestCase):
         self.w = build(self)
         self.status = self.w.status_page.layout().itemAt(0).widget()
         self.diagnostics = self.w.diagnostics_page.layout().itemAt(0).widget()
+        self.about = self.w.about_page.layout().itemAt(0).widget()
         self.side = self.status.width()
 
     def click(self, banner, pos=None, button=Qt.LeftButton):
@@ -336,22 +337,25 @@ class Spin(unittest.TestCase):
         self.assertTrue(self.status.is_spinning())
 
     def test_there_is_no_hover_cue(self):
-        for banner in (self.status, self.diagnostics):
+        for banner in (self.status, self.diagnostics, self.about):
             self.assertEqual(banner.cursor().shape(), Qt.ArrowCursor)
             self.assertEqual(banner.toolTip(), '')
             self.assertFalse(banner.hasMouseTracking())
             self.assertFalse(banner.testAttribute(Qt.WA_Hover))
 
-    def test_the_diagnostics_logo_spins_by_itself(self):
-        self.w.tabs.setCurrentIndex(self.w.diagnostics_index)
-        self.click(self.diagnostics)
-        self.assertTrue(self.diagnostics.is_spinning())
-        self.assertFalse(self.status.is_spinning(), 'only the logo that was clicked')
-        self.diagnostics._spin.setCurrentTime(600)
-        self.assertAlmostEqual(self.diagnostics.nib_angle(), 180.0, delta=0.5)
-        self.diagnostics._spin.setCurrentTime(1200)
-        self.assertFalse(self.diagnostics.is_spinning())
-        self.assertEqual(self.diagnostics.nib_angle(), 0.0)
+    def test_the_logo_of_the_diagnostics_and_about_pages_spins_by_itself(self):
+        for name, index in (('diagnostics', self.w.diagnostics_index), ('about', self.w.about_index)):
+            with self.subTest(page=name):
+                banner = getattr(self, name)
+                self.w.tabs.setCurrentIndex(index)
+                self.click(banner)
+                self.assertTrue(banner.is_spinning())
+                self.assertFalse(self.status.is_spinning(), 'only the logo that was clicked')
+                banner._spin.setCurrentTime(600)
+                self.assertAlmostEqual(banner.nib_angle(), 180.0, delta=0.5)
+                banner._spin.setCurrentTime(1200)
+                self.assertFalse(banner.is_spinning())
+                self.assertEqual(banner.nib_angle(), 0.0)
 
     def test_a_banner_without_the_easter_egg_lets_the_click_through(self):
         banner = aw.LogoBanner()
