@@ -38,6 +38,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
 from whisperwriter.ui import transcript_source as tsource  # noqa: E402
 from whisperwriter.ui.transcript_source import TranscriptSource  # noqa: E402
+from whisperwriter.ui.widgets import worker_relay  # noqa: E402
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay  # noqa: E402
 
 # Rounds of build / start a clip job / delete in the probe, per mode. The FFmpeg mode starts a
@@ -112,11 +113,12 @@ class AJobKeepsNothing(Case):
     job ran and was deleted before `QThreadPool.start` had handed it over to C++, so its reference
     is given back to nobody). That is a race of a few microseconds: 17 to 21 of 60 on a busy machine,
     0 of 400 on an idle one. So the test plays the worst case, which no speed changes: EVERY job
-    stays for good. What the job refers to stays with it; that must not be the source or the panel."""
+    stays for good. What the job refers to stays with it; that must not be the source, the panel or,
+    once it has run, the relay."""
     OPENINGS = 20
 
     def opened(self, jobs, loader, load=1):
-        """Open and close one review: (its source, its panel), weakly."""
+        """Open and close one review: (its source, its panel, its relay), weakly."""
         class Panel(QWidget):
             def ready(self, *answer):
                 self.answer = answer
@@ -136,7 +138,7 @@ class AJobKeepsNothing(Case):
         APP.processEvents()
         self.assertEqual(panel.answer[0], str(load - 1), 'control: the clip was answered')
         source.close()
-        return weakref.ref(source), weakref.ref(panel)
+        return weakref.ref(source), weakref.ref(panel), weakref.ref(source._relay)
 
     def left(self, loader, load=1):
         jobs, opened = [], []
@@ -146,19 +148,20 @@ class AJobKeepsNothing(Case):
             APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.parent = None
         gc.collect()
+        worker_relay._let_go()          # as the next relay would
         self.assertEqual(len(jobs), self.OPENINGS * load, 'control: every job is still here')
         return [sum(ref() is not None for ref in refs) for refs in zip(*opened)]
 
-    def test_a_job_that_stays_keeps_no_source_and_no_panel(self):
-        self.assertEqual(self.left(lambda *a: b''), [0, 0])
+    def test_a_job_that_stays_keeps_no_source_no_panel_and_no_relay(self):
+        self.assertEqual(self.left(lambda *a: b''), [0, 0, 0])
 
     def test_nor_does_one_that_failed(self):
         def broken(*_a):
             raise tsource.media.MediaError('decode_failed', 'broken')
-        self.assertEqual(self.left(broken), [0, 0])
+        self.assertEqual(self.left(broken), [0, 0, 0])
 
     def test_nor_do_the_ones_the_user_has_left(self):
-        self.assertEqual(self.left(lambda *a: b'', load=3), [0, 0])
+        self.assertEqual(self.left(lambda *a: b'', load=3), [0, 0, 0])
 
     def test_a_running_job_reaches_no_source_and_no_panel(self):
         """pyside-pitfalls.md rule 3, while the job is in its decode: from the job, over everything

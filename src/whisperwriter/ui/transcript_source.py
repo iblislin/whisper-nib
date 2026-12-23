@@ -55,9 +55,13 @@ class _ClipJob(QRunnable):
         self._relay = relay
 
     def run(self):
+        self._relay.deliver((self._serial, *self._answer()))
+        self._relay = None      # else a job that PySide keeps (see above) keeps this QObject too
+
+    def _answer(self):
+        """`(key, data, message)`."""
         if self._serial != self._latest[0]:
-            self._relay.deliver((self._serial, None, None, ''))     # the panel would drop it anyway
-            return
+            return None, None, ''       # the panel would drop this answer anyway
         message = ''
         try:
             data = self._decode()
@@ -66,7 +70,7 @@ class _ClipJob(QRunnable):
         except Exception:       # a decode bug must not take the pool thread down silently
             traceback.print_exc()
             data, message = None, translate(CONTEXT, CLIP_FAILED)
-        self._relay.deliver((self._serial, self._key, data, message))
+        return self._key, data, message
 
     def _decode(self):
         """The clip's 16 kHz mono int16 bytes."""
