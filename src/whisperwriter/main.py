@@ -459,24 +459,41 @@ def _model_client():
 
 
 def _begin_failure_check(host, error):
-    """GUI thread, after an engine build failed (#62): when the failing model is a catalogue
+    """GUI thread, after an engine build failed (#62), or brought an engine that runs without the
+    live preview's model file (#208): when the failing model is a catalogue
     model, hash it on a worker thread and compare it with the release's checksums
     (model_check.diagnose). A module function rather than a method, so the stub hosts that
     borrow _engine_loaded / _engine_rebuilt need nothing new. Changes nothing but what is shown:
     no model is switched and no configuration is written."""
     host._engine_diagnosis = None
     run = getattr(host, '_run_off_gui', None)
-    path = model_check.failing_model_path(_model_options())
+    engine = getattr(host, 'local_model', None) if host._engine_error is None else None
+    path = model_check.failing_model_path(_model_options(), engine=engine)
     if path is None or not callable(run):
         return
     run(lambda: model_check.diagnose(path, error, _model_client),
         lambda diagnosis, failed: _failure_checked(host, error, diagnosis, failed))
 
 
+def _check_the_file_beside(host, engine):
+    """GUI thread: the engine runs, but not the live preview's model file (#208)."""
+    failed = model_check.failed_beside(engine)
+    if failed is not None:
+        _begin_failure_check(host, failed[1])
+
+
+def _load_error(host):
+    """The error of the model file that did not load: the engine's, or that of the live preview's
+    file beside an engine that runs."""
+    error = getattr(host, '_engine_error', None)
+    beside = model_check.failed_beside(getattr(host, 'local_model', None))
+    return error if error is not None or beside is None else beside[1]
+
+
 def _failure_checked(host, error, diagnosis, failed):
     """GUI thread: the verdict of _begin_failure_check. Dropped when another build has come
     and gone since (the error it was about is no longer the current one)."""
-    if getattr(host, '_engine_error', None) is not error or getattr(host, '_shutting_down', False):
+    if _load_error(host) is not error or getattr(host, '_shutting_down', False):
         return
     if failed is not None:
         print(f'models: could not check the model that failed to load: {type(failed).__name__}')
@@ -494,12 +511,16 @@ def _failure_checked(host, error, diagnosis, failed):
 def _failure_facts(host):
     """What the 「狀態」 page shows about a failed engine: {'text', 'redownload'}, or None when
     the engine is fine, loading or rebuilding. The text is the checked one once it is known,
-    the engine's own error until then."""
-    error = getattr(host, '_engine_error', None)
+    the engine's own error until then. A file that failed beside an engine that runs (#208) is
+    shown once it is checked."""
+    error = _load_error(host)
     if error is None or getattr(host, '_engine_loading', False) \
             or getattr(host, '_backend_reloading', False):
         return None
     diagnosis = getattr(host, '_engine_diagnosis', None)
+    if getattr(host, '_engine_error', None) is None and (
+            diagnosis is None or diagnosis.kind == model_check.OTHER):
+        return None
     if diagnosis is None:
         return {'text': tr(ENGINE_FAILED).format(error=error), 'redownload': False}
     return {'text': model_check.failure_text(diagnosis),
@@ -824,6 +845,9 @@ def _brings_the_preview(host, path):
     if ConfigManager.get_config_value('misc', 'whisper_stream_preview') is not True:
         return False
     name = os.path.basename(path)
+    failed = model_check.failed_beside(getattr(host, 'local_model', None))
+    if failed is not None and failed[0] == path:
+        return True                     # a damaged model file was replaced under the same name
     adapter = next((a for a in models.ADAPTER_ASSETS if a.file == name), None)
     asset = adapter or models.asset_of(path)
     in_use = models.asset_of(models.resolve_model(models.configured_model_path(_model_options())).path)
@@ -1388,6 +1412,7 @@ class WhisperWriterApp(QObject):
         else:
             self._engine_error = None
             self._engine_diagnosis = None
+            _run_logged('the model check', lambda: _check_the_file_beside(self, model))
             self._record_first_load(model)
             self.attach_backend_notices()
             _run_logged('the server version probe', _prefetch_server_version)
@@ -1579,6 +1604,7 @@ class WhisperWriterApp(QObject):
             self._engine_error = None
             self._engine_diagnosis = None
             self.local_model = model
+            _run_logged('the model check', lambda: _check_the_file_beside(self, model))
             self.attach_backend_notices()
             _run_logged('the server version probe', _prefetch_server_version)
             # Clears the error state a failed first load or rebuild left on the tray (#50).

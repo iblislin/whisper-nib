@@ -674,7 +674,8 @@ class TheInstallation(Case):
         self.download()
         assert_within(self, lambda: self.quits, 'the program to quit')
         self.assertEqual(self.cleared, [1])
-        self.assertIn('無法啟動安裝程式', self.notes[-1])
+        # said in a window: the tray icon, which shows the notifications, is gone (#130)
+        self.assertEqual(self.said, ['更新失敗：refused。仍使用目前的版本。'])
 
     def test_an_exit_before_the_answer_starts_no_installer(self):
         handover = update_ui.Handover(SimpleNamespace(send=lambda *_a: None))

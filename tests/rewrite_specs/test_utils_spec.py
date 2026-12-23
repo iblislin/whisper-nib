@@ -1112,6 +1112,20 @@ class SaveSpec(Case):
         stat = os.stat(self.cfg + '.v1.bak')
         self.assertEqual(int(stat.st_mtime), 1_000_000_000)
 
+    def test_a_backup_that_exists_is_left_and_the_file_goes_to_a_dated_name(self):
+        older = self.cfg + '.v1.bak'
+        with open(older, 'wb') as f:
+            f.write(b'older\n')
+        self.write({'misc': {'save_recordings': 2}})
+        present = self.read()
+        self.cm.save_config()
+        self.assertEqual(self.read(older), b'older\n')
+        dated = [n for n in os.listdir(self.tmp)
+                 if n.endswith('.bak') and n != 'config.yaml.v1.bak']
+        self.assertEqual(len(dated), 1)
+        self.assertRegex(dated[0], r'^config\.yaml\.v1\.\d{4}-\d\d-\d\d\.bak$')
+        self.assertEqual(self.read(os.path.join(self.tmp, dated[0])), present)
+
     def test_a_declared_version_that_is_not_a_positive_int_counts_as_one(self):
         for declared in ('"2"', 'true', '0', '-3', '2.5'):
             with self.subTest(declared=declared):

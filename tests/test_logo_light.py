@@ -352,7 +352,7 @@ class Gliding(WindowCase):
     MS = tokens.LOGO_LIGHT_MS
 
     def test_it_passes_between_the_steps_and_ends_exactly_at_the_new_angle(self):
-        self.assertTrue(200 <= self.MS <= 250, self.MS)
+        self.assertEqual(self.MS, tokens.DURATION_FAST_MS)
         self.place(self.screen.left())
         to = self.light.angle
         self.assertLess(to, -20)
