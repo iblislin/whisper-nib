@@ -18,12 +18,19 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 from whisperwriter import input_simulation  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 
 class ReadClipboardTests(unittest.TestCase):
+    def setUp(self):
+        # nothing but text is there (#257), and the clipboard of whoever runs this is not looked at
+        patch = mock.patch.object(input_simulation.x11_clipboard, 'read', lambda seconds: None)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_own_clipboard_is_read_from_qt_without_running_xclip(self):
         # The deadlock: Qt owned the clipboard and the GUI thread was waiting on xclip.
         fake = mock.Mock()
@@ -50,6 +57,23 @@ class ReadClipboardTests(unittest.TestCase):
         png = subprocess.CompletedProcess(['xclip'], 0, stdout=b'\x89PNG\r\n', stderr=b'')
         with mock.patch.object(input_simulation.subprocess, 'run', return_value=png):
             self.assertIsNone(input_simulation.read_clipboard_for_restore())
+
+
+class WhatAWaylandSessionCannotKeep(unittest.TestCase):
+    """#257: told for the clipboard, not for a text that was only marked."""
+
+    def test_it_is_told_and_the_other_selection_goes_back(self):
+        lost, marked = input_simulation.LOST, {'text/plain': b'marked'}
+        for clipboard, primary, told in ((lost, marked, 1), (marked, lost, 0), (None, marked, 0)):
+            with self.subTest(clipboard=clipboard, primary=primary):
+                route = input_simulation.WaylandRoute.__new__(input_simulation.WaylandRoute)
+                route.compositor, route._by_compositor, reported = mock.Mock(), True, []
+                route.report = reported.append
+                route.restore({'clipboard': clipboard, 'primary': primary})
+                self.assertEqual([type(e) for e in reported], [input_simulation.ClipboardNotKept] * told)
+                route.compositor.restore.assert_called_once_with(
+                    {'clipboard': None if clipboard == lost else clipboard,
+                     'primary': None if primary == lost else primary})
 
 
 class ModifierReleaseTests(unittest.TestCase):
@@ -91,6 +115,7 @@ class ModifierReleaseTests(unittest.TestCase):
                 mock.patch.object(input_simulation, 'read_clipboard_for_restore',
                                   lambda: order.append('read') or None), \
                 mock.patch.object(input_simulation, '_xdotool', lambda *a: order.append('xdotool')), \
+                mock.patch.object(input_simulation, '_x11_clipboard', NoX11Clipboard()), \
                 mock.patch.object(input_simulation.pyperclip, 'copy', lambda t: None), \
                 mock.patch.object(input_simulation.subprocess, 'run',
                                   lambda *a, **k: order.append('run') or subprocess.CompletedProcess(a, 0)), \

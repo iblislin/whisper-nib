@@ -216,9 +216,10 @@ class TranscriptSource(CorrectionSource):
 
     # -- edits and drafts --------------------------------------------------------------------
 
-    def record(self, key, original, new, verified, strong):
+    def record(self, key, original, new, verified, strong, choices=None):
         """Save `new` as the cue's text. Only the store is written: 'edit' when it differs from
-        the recognised text, None when it is the recognised text again (the edit is removed)."""
+        the recognised text, None when it is the recognised text again (the edit is removed).
+        `choices` (#242's picked candidates) is not kept for a transcript."""
         index = int(key)
         self._writing = True        # the store tells everyone; our own rows are updated below
         try:
