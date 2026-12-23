@@ -305,7 +305,7 @@ class NoCallWaitsWithoutALimit(Case):
         self.windows.hang.set()
         with mock.patch.object(win_clipboard, 'ANSWER_S', LONG_S):
             loan = self.clipboard.lend('the third')     # behind the late ones
-        self.assertEqual(loan.saved, {CF_UNICODETEXT: encode(OLD)})
+        self.assertEqual(loan.saved.formats, {CF_UNICODETEXT: encode(OLD)})
         self.assertNotIn('another', self.windows.closed_with)
 
     def test_a_late_lend_puts_the_old_text_back_by_itself(self):

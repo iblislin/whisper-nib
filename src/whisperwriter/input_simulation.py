@@ -137,6 +137,16 @@ class PasteNotSent(Exception):
         super().__init__(f'no key was sent ({reason}); the text is on the clipboard')
 
 
+class ClipboardNotKept(RuntimeError):
+    """The text was pasted, but what the user had on the clipboard could not be kept (#257): too large,
+    too slow to read, or a format that only its own program can use. It says nothing of the content."""
+
+    clipboard_not_kept = True
+
+    def __init__(self):
+        super().__init__('the content of the clipboard could not be kept; the pasted text is there now')
+
+
 class PasteNotRead(PasteNotSent):
     """The paste keys went out on Windows, and no program read the text from the clipboard within
     WINDOWS_READ_TIMEOUT_S (#256): it was not pasted, as far as anybody can tell. It stays on the
@@ -555,10 +565,11 @@ class WindowsRoute(X11Route):
 
     _lending = False        # the next set_selections() is a paste's: it lends
     _loan = None            # the text of the paste under way
-    not_read_later = staticmethod(lambda error: None)       # InputSimulator sets it for each paste
+    report = staticmethod(lambda error: None)       # InputSimulator sets it for each paste
 
     def recording_started(self):
-        _windows_clipboard.watch()
+        # while the user speaks: a picture or a large table takes time to read (#257)
+        _windows_clipboard.read_ahead()
 
     @staticmethod
     def _clipboard(call, *arguments):
@@ -609,40 +620,47 @@ class WindowsRoute(X11Route):
     def restore(self, saved):
         """Take the text off the clipboard once it has been read. Raises PasteNotRead when nobody did:
         the text stays there. A correction is pasted on the GUI thread, which does not wait for other
-        programs: all this is done behind it, and `not_read_later` hears of a failure. So is the wait
-        when another program than the target has read the text, for example a clipboard manager: with one
-        of those it would come after every paste, and hold up the next dictation."""
+        programs: all this is done behind it, and `report` hears of a failure. So is the wait when
+        another program than the target has read the text, for example a clipboard manager: with one of
+        those it would come after every paste, and hold up the next dictation.
+
+        What cannot be kept (#257) is not put back in part: the text stays, and `report` hears of it."""
         loan, self._loan = self._loan, None
         if loan is None:
             return
-        if threading.current_thread() is threading.main_thread() or not self._take_back(loan, sure=False):
-            threading.Thread(target=self._take_back_later, args=(loan, self.not_read_later),
+        report = self.report
+        if (threading.current_thread() is threading.main_thread()
+                or not self._take_back(loan, report, sure=False)):
+            threading.Thread(target=self._take_back_later, args=(loan, report),
                              name='clipboard-later', daemon=True).start()
 
     @staticmethod
-    def _take_back(loan, sure=True):
+    def _take_back(loan, report, sure=True):
         """False: only with `sure` False, and nothing is done yet; nobody knows whether the target has
         read the text."""
         try:
             verdict = loan.wait_read(WINDOWS_READ_TIMEOUT_S, sure)
-            if verdict == win_clipboard.UNSURE and not sure:
+            if verdict == win_clipboard.UNSURE and not sure and not loan.lost:
                 return False
             if verdict != win_clipboard.UNREAD:
-                loan.give_back()
+                if not loan.give_back() and loan.lost and loan.ours():
+                    report(ClipboardNotKept())
             elif loan.keep():           # (not when somebody has copied something else meanwhile)
                 raise PasteNotRead
         except win_clipboard.Busy as error:
             ConfigManager.console_print(f'{error}; the pasted text stays on the clipboard.')
         return True
 
-    def _take_back_later(self, loan, not_read):
+    def _take_back_later(self, loan, report):
         try:
-            self._take_back(loan)
+            self._take_back(loan, report)
         except PasteNotRead as error:
-            not_read(error)
+            report(error)
 
     def paste_over(self):
-        """A paste that broke off leaves its text on the clipboard, as a real one."""
+        """A paste that broke off leaves its text on the clipboard, as a real one. A take that is never
+        pasted leaves nothing of the clipboard in memory."""
+        _windows_clipboard.forget()
         self._lending = False
         loan, self._loan = self._loan, None
         if loan is not None:
@@ -1037,18 +1055,22 @@ class InputSimulator:
 
         if saved is not None:
             time.sleep(CLIPBOARD_RESTORE_DELAY)
-            route.not_read_later = self._paste_not_read
+            route.report = self._report_paste
             try:
                 route.restore(saved)
             except PasteNotRead:
                 self.last_paste.disarm('no program read the pasted text')
                 raise
+            if simulate.take('clipboard-not-kept'):
+                self._report_paste(ClipboardNotKept())
         return PasteResult(pasted, replaced, note)
 
-    def _paste_not_read(self, error):
-        """A PasteNotRead that became known after typewrite() had returned (any thread)."""
+    def _report_paste(self, error):
+        """What typewrite() does not raise (any thread): a PasteNotRead that became known after it had
+        returned, or a ClipboardNotKept, after which the paste is as good as any."""
         from whisperwriter import error_log
-        self.last_paste.disarm('no program read the pasted text')
+        if isinstance(error, PasteNotRead):
+            self.last_paste.disarm('no program read the pasted text')
         error_log.report(error, stage='paste')
 
     @staticmethod

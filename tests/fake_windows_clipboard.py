@@ -13,7 +13,7 @@ A window is a number, and the process of window n is n * 10.
 import threading
 import time
 
-from whisperwriter.win_clipboard import CF_UNICODETEXT, READ, encode
+from whisperwriter.win_clipboard import CF_UNICODETEXT, READ, TooLarge, encode
 
 OURS, WORD, MANAGER, RDPCLIP, SERVICE = 1, 2, 3, 4, 5
 PROGRAMS = {WORD: 'WINWORD.EXE', MANAGER: 'Ditto.exe', RDPCLIP: 'rdpclip.exe', SERVICE: 'svchost.exe'}
@@ -41,6 +41,12 @@ class RecordingClipboard:
         return True
 
     ours = keep
+    lost = False
+
+    def read_ahead(self):
+        pass
+
+    forget = read_ahead
 
     def free(self, seconds):
         return True
@@ -69,6 +75,9 @@ class FakeWindows:
         self.hang = None            # an Event: EmptyClipboard waits for it, as for an owner that hangs
         self.on_change = None       # called after every change of the clipboard
         self.closed_with = []       # the text there each time we closed it: what others could see
+        self.names, self.number = {}, 1     # names of registered formats; the sequence number
+        self.reads = []             # every format we read
+        self.refused = set()        # formats Windows does not take from us
 
     # -- as Win32 ---------------------------------------------------------------------------------
 
@@ -106,16 +115,29 @@ class FakeWindows:
         if self.hang is not None:
             self.hang.wait(30)
         self.formats, self.owner, self.changed = {}, OURS, True
+        self.number += 1
 
     def offer_text(self):
         self.formats[CF_UNICODETEXT] = None
 
-    def read(self):
-        data = self.formats.get(CF_UNICODETEXT)
-        return {CF_UNICODETEXT: data} if data else {}
+    def sequence(self):
+        return self.number
+
+    def listed(self):
+        return [(number, self.names.get(number, '')) for number in self.formats]
+
+    def read(self, number, most):
+        data = self.formats[number]
+        if callable(data):          # its owner makes it only now
+            data = data()
+        self.reads.append(number)
+        if data is not None and len(data) > most:
+            raise TooLarge
+        return data
 
     def write(self, formats):
-        self.formats.update(formats)
+        self.formats.update({number: data for number, data in formats.items() if number not in self.refused})
+        return not self.refused & set(formats)
 
     def is_owner(self):
         return self.owner == OURS
@@ -160,7 +182,13 @@ class FakeWindows:
 
     def copy(self, text):
         """The user copies something in another program."""
-        self.formats, self.owner = {CF_UNICODETEXT: encode(text)}, WORD
+        self.copy_all({CF_UNICODETEXT: encode(text)})
+
+    def copy_all(self, formats, names=None):
+        """The same in several formats: {number: bytes, None (offered, never given) or a function that
+        makes the bytes when somebody asks}."""
+        self.formats, self.owner, self.names = dict(formats), WORD, dict(names or {})
+        self.number += 1
         if self.noticed is not None:
             self.noticed()
 

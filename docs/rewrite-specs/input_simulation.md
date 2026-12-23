@@ -392,6 +392,15 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   somebody reads:
   - Step 2 and step 7 are one call, `lend(text)`: it keeps what is there and offers the text. Then
     sleep `WINDOWS_SETTLE_DELAY`.
+  - What is kept (#257, `win_clipboard_formats.py`): every format, in its order, but for what Windows
+    makes itself, pictures for the owner's window, and OLE's links and notes. Reading begins with the
+    recording (`read_ahead`), one format at a time with the clipboard closed in between, and what was
+    read counts only while the clipboard's sequence number is the same. `lend` reads the rest for at
+    most 0.5 s. It is forgotten when the take ends.
+  - Private formats, the content of files that are on no disk, more than 200 MB, not read in time, or
+    not taken back by Windows: nothing is put back, the text stays, and `ClipboardNotKept` (code
+    `clipboard-not-kept`) is reported, not raised: the paste itself was good. The toast is a warning and
+    the label says nothing.
   - Before Ctrl goes down: V must not fall into 170 to 250 ms after any change of the clipboard, our
     own or another program's, because Windows' clipboard service opens it 200 ms after each (wait
     until that is over; the thread listens to `WM_CLIPBOARDUPDATE` from the first recording on); nobody
