@@ -275,6 +275,14 @@ class FakeWindows:
         self.shim_runs = 0
         self.by_hand = []            # MSIs opened with the full interface (#139)
         self.program = None          # the previous release's program while it runs
+        self.compared = []           # (msiexec calls before it, package) of each package whose versions were read
+
+    def file_versions(self, path):
+        name = os.path.basename(path)
+        self.compared.append((len(self.calls), name))
+        back = self.knobs.get('library_goes_back') == re.search(r'-(app|q8_0)\.msi', name).group(1)
+        new = '-0.2.2-' not in name
+        return {f'{n}.dll': '1.0' if back and new and n == 5 else '2.0' for n in range(ci.MIN_VERSIONED_FILES)}
 
     # -- what msiexec does ----------------------------------------------------------------------
     def msiexec(self, *args, log):
@@ -403,6 +411,7 @@ class FakeWindows:
             mock.patch.object(ci, 'msiexec', self.msiexec),
             mock.patch.object(ci, 'installed_products', lambda: list(self.products)),
             mock.patch.object(ci, 'installed_version', lambda code: self.versions[code]),
+            mock.patch.object(ci, 'file_versions', self.file_versions),
             mock.patch.object(ci, 'read_hkcu', lambda key, name: self.reg.get((key, name))),
             mock.patch.object(ci, 'hkcu_key_exists', lambda key: any(k == key for k, _ in self.reg)),
             mock.patch.object(ci, 'run_selftest', self.run_selftest),
@@ -459,6 +468,8 @@ class TheWholeArm(unittest.TestCase):
             *[('/i', 'WhisperNib-0.2.2-app.msi'), ('/i', 'WhisperNib-0.2.3-app.msi'),
               ('/x', 'WhisperNib-0.2.3-app.msi')] * 2])
         self.assertEqual(win.by_hand, ['WhisperNib-0.2.3-app.msi'] * 2)
+        self.assertEqual(win.compared, [(0, f'WhisperNib-{version}-{variant}.msi') for variant in ('app', 'q8_0')
+                                        for version in ('0.2.2', '0.2.3')], 'before anything is installed')
         self.assertEqual(win.products, [], 'the arm ends with nothing installed')
         self.assertEqual([name for name, _ in win.selftests],
                          ['selftest-previous-full-to-app.json', 'selftest-previous-app-to-full.json',
@@ -541,6 +552,8 @@ class TheWholeArm(unittest.TestCase):
             'the running program is not mentioned': dict(no_question_while_running=True),
             'the program runs on over its replaced files': dict(program_left_running=True),
             'a file waits for the next restart': dict(running_queues_a_file=True),
+            'a library of the app package goes back in version': dict(library_goes_back='app'),
+            'a library of the full package goes back in version': dict(library_goes_back='q8_0'),
         }
         self.run_arm()          # the control: the same arm with no knob passes
         for label, knobs in cases.items():

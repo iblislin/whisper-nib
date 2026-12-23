@@ -20,8 +20,9 @@ install_and_exit(): record pending-update.json -> release everything (whisper-se
 hotkeys, the single-instance lock, the tray icon) -> start
 `%WINDIR%\\System32\\msiexec.exe /i <msi> /passive /norestart /l*v <log> WWRELAUNCH=1` ->
 the process ends at once (os._exit). The MSI starts the installed WhisperNib.exe after a
-successful install when WWRELAUNCH=1 (WhisperWriter.wxs RelaunchApp), and that next start
-reports the outcome (take_outcome).
+successful install when WWRELAUNCH=1 (WhisperWriter.wxs RelaunchApp), and after a failed one the
+older version, once that is back, with --update-failed (RelaunchAfterFailure, #211). That next
+start reports the outcome (take_outcome).
 
 Issue #77: until 0.2.1 a detached helper did the waiting and the relaunch; it was a hidden,
 policy-bypassing, encoded script, which a behaviour-based antivirus flagged as a trojan
@@ -146,6 +147,8 @@ MSIEXEC_LOG_FILE = 'msiexec-update.log'
 # The public MSI property that asks the MSI to start the installed program after a successful
 # install (packaging/windows/WhisperWriter.wxs RelaunchApp); only install_and_exit() sets it.
 RELAUNCH_PROPERTY = 'WWRELAUNCH'
+# What the MSI starts the program with after an update that failed (#211, RelaunchAfterFailure).
+UPDATE_FAILED_FLAG = '--update-failed'
 # A pending update whose msiexec log has no final status yet is left alone this long (msiexec may
 # still be running when the user starts the program by hand); after that it counts as failed.
 PENDING_STALE_S = 30 * 60
@@ -1222,7 +1225,7 @@ def check_files_free(folder, children_too=True, timeout=FILES_FREE_WAIT_S, on_wa
                        'then update again').format(programs=', '.join(users)))
 
 
-def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status):
+def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status, failed=False):
     """
     A result like the old helper's ({'version', 'exit_code'}) for a pending update, or None
     while it cannot be decided yet (keep the file):
@@ -1230,6 +1233,8 @@ def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status)
       the running program is the version being installed  -> success (exit_code 0, or the log's
                                                              3010 / 1641: a restart is needed)
       msiexec's log has a final status                     -> that status
+      `failed`: the MSI started this program because the
+      update failed (UPDATE_FAILED_FLAG)                   -> failure, status unknown ('?')
       neither, and the update started PENDING_STALE_S ago  -> failure, status unknown ('?')
       neither, and it started less long ago                -> None (msiexec may still run)
 
@@ -1242,6 +1247,8 @@ def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status)
         return {'version': version, 'exit_code': code if code in RESTART_CODES else 0}
     if code is not None:
         return {'version': version, 'exit_code': code}
+    if failed:
+        return {'version': version, 'exit_code': '?'}
     now = time.time() if now is None else now
     try:
         started = float(pending.get('started'))
@@ -1368,7 +1375,7 @@ def take_last_result(dest_dirs):
     return max(found, key=lambda item: item[1])[0] if found else None
 
 
-def _take_pending_file(dest_dir, installed, now, log_status):
+def _take_pending_file(dest_dir, installed, now, log_status, failed=False):
     """(result, modification time) of dest_dir's pending-update.json once it can be decided
     (the file is then removed); (None, 0) when there is none, or it must wait (kept). An
     unreadable file is removed."""
@@ -1385,13 +1392,13 @@ def _take_pending_file(dest_dir, installed, now, log_status):
     if not isinstance(pending, dict):
         _remove(path)
         return None, 0
-    result = pending_outcome(pending, installed, now=now, log_status=log_status)
+    result = pending_outcome(pending, installed, now=now, log_status=log_status, failed=failed)
     if result is not None:
         _remove(path)
     return result, mtime
 
 
-def take_outcome(dest_dirs, installed, now=None, log_status=msiexec_log_status):
+def take_outcome(dest_dirs, installed, now=None, log_status=msiexec_log_status, failed=False):
     """
     The previous update's outcome for the next start, in the old helper's shape
     ({'version', 'exit_code'}, describe_result), or None.
@@ -1405,7 +1412,7 @@ def take_outcome(dest_dirs, installed, now=None, log_status=msiexec_log_status):
         dest_dirs = [dest_dirs]
     found = []
     for folder in dest_dirs:
-        found.append(_take_pending_file(folder, installed, now, log_status))
+        found.append(_take_pending_file(folder, installed, now, log_status, failed))
         found.append(_take_result_file(folder))
     found = [item for item in found if item[0] is not None]
     return max(found, key=lambda item: item[1])[0] if found else None

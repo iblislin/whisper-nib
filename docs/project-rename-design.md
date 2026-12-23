@@ -404,7 +404,7 @@ Python 模組、設定鍵、`WHISPERWRITER_*` 環境變數、翻譯目錄檔名�
 ### 條件 1：MSI 是升級、不是裝兩份；捷徑與解除安裝項目改名、舊捷徑不殘留
 
 - 〔單元〕解析 `WhisperWriter.wxs`：UpgradeCode 等於歷史值 `ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66` 且等於 `ci.py UPGRADE_CODE`；
-  `Scope="perUser"`、`Language="1033"`；`MajorUpgrade` 沒有 `Schedule` 或為 `afterInstallValidate`；捷徑元件的 GUID **不等於** `d6fd36dc…`；
+  `Scope="perUser"`、`Language="1033"`；`MajorUpgrade` 沒有 `Schedule` 或為 `afterInstallValidate`（0.4.0 起是 `afterInstallInitialize`，舊版一樣先完整移除，見 `docs/windows-msi.md`）；捷徑元件的 GUID **不等於** `d6fd36dc…`；
   `Package Name` 含 WhisperNib 且不含 WhisperWriter。
 - 〔Win CI〕擴充 `legacy-upgrade-test`（`ci.py:907-983`，0.2.1 起才會執行）：
   - 安裝 `win-v0.2.0` 完整版 → 新版 app-only MSI → `installed_products()` **恰好一個**，`ProductName` 是 `WhisperNib (app)`；

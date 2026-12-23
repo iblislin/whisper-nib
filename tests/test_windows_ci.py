@@ -1052,8 +1052,9 @@ class RenameWix(unittest.TestCase):
         self.assertEqual(package.get('Scope'), 'perUser')
         self.assertEqual(package.get('Language'), '1033')
         major = package.find('{*}MajorUpgrade')
-        self.assertIn(major.get('Schedule'), (None, 'afterInstallValidate'),
-                      'the older product must be removed entirely before this one is installed')
+        self.assertEqual(major.get('Schedule'), 'afterInstallInitialize',
+                         'the older product is removed entirely before this one is installed, and '
+                         'comes back when that fails: WiX\'s default leaves no version then')
 
     # -- the names (Q1, A2, A4, A5, A6, A7) ------------------------------------------------
 
@@ -1592,6 +1593,98 @@ class UpdateArm(unittest.TestCase):
         self.assertIn('ci.py restage-version', text)
         # after the Uninstall step, so the machine is clean
         self.assertLess(names.index('Uninstall'), i)
+
+
+class VersionsThatGoBack(unittest.TestCase):
+    """An update loses a file whose version is lower than the installed one's (measured)."""
+
+    DIRECTORIES = [('TARGETDIR', '', 'SourceDir'), ('LocalAppDataFolder', 'TARGETDIR', '.:Local'),
+                   ('INSTALLFOLDER', 'LocalAppDataFolder', 'w8ig0|WhisperNib'), ('d1', 'INSTALLFOLDER', '_internal')]
+
+    def test_the_paths_come_from_the_tables(self):
+        files = [('l1.exe|WhisperNib.exe', '0.4.0.0', 'INSTALLFOLDER'), ('python314.dll', '3.14.1.0', 'd1')]
+        self.assertEqual(ci.installed_paths(self.DIRECTORIES, files),
+                         {'SourceDir/WhisperNib/WhisperNib.exe': '0.4.0.0',
+                          'SourceDir/WhisperNib/_internal/python314.dll': '3.14.1.0'})
+
+    def test_lower_and_gone_are_found_and_nothing_else(self):
+        old = {'a': '2.0.0.0', 'b': '1.9.0.0', 'c': '3.0', 'd': '1.0', 'e': '', 'f': '1.0', 'g': '1.0.0.0'}
+        new = {'a': '1.0.0.0', 'b': '1.10.0.0', 'c': '', 'd': '1.0', 'e': '1.0', 'h': '0.1', 'g': '1.0'}
+        self.assertEqual(ci.lower_versions(old, new),
+                         (5, [('a', '2.0.0.0', '1.0.0.0'), ('c', '3.0', ''), ('g', '1.0.0.0', '1.0')]))
+
+    def check(self, old, new):
+        packages = {'old.msi': old, 'new.msi': new}
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            ci.check_file_versions('old.msi', 'new.msi', read=packages.get)
+        return out.getvalue()
+
+    def test_the_step_fails_with_the_list(self):
+        old = {f'f{n}': '1.2.0.0' for n in range(ci.MIN_VERSIONED_FILES)}
+        self.assertIn('none goes back', self.check(old, dict(old, f0='1.3.0.0')))
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.check(old, dict(old, f7='1.1.0.0'))
+
+    def test_tables_that_were_not_read_do_not_pass(self):
+        for few in ({}, {'a': '1.0'}, {f'f{n}': '' for n in range(500)}):
+            with self.subTest(len(few)), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                self.check(few, few)
+
+    def test_the_upgrade_test_compares_both_packages_before_it_installs(self):
+        import inspect
+        source = inspect.getsource(ci.cmd_previous_upgrade_test)
+        self.assertLess(source.index('check_file_versions(old[FULL_VARIANT], args.full_msi)'),
+                        source.index('run_previous_upgrade('))
+        self.assertIn('check_file_versions(old[APP_VARIANT], args.app_msi)', source)
+
+
+class AnUpdateThatFails(unittest.TestCase):
+    """#211, ci.py update-test: the parts that need no Windows."""
+
+    def fails(self, check, *args):
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            check(*args)
+
+    def test_only_the_newer_package_has_the_file_that_cannot_be_written(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage, out = os.path.join(tmp, 'stage'), os.path.join(tmp, 'out')
+            os.makedirs(os.path.join(stage, '_internal'))
+            with open(os.path.join(stage, '_internal', 'build-info.json'), 'w') as f:
+                f.write('{"version": "1.0.0"}')
+            ci.restage_version(stage, '1.0.1', out)
+            self.assertEqual(ci.tree_digest(out).keys() - ci.tree_digest(stage).keys(), {ci.UPDATE_ONLY_FILE})
+
+    def test_the_older_version_must_be_back_file_by_file(self):
+        before = {'a': '1', 'b': '2'}
+        ci.check_same_tree(before, dict(before))
+        for after in ({'a': '1'}, {'a': '1', 'b': 'x'}, {'a': '1', 'b': '2', 'c': '3'}, {}):
+            with self.subTest(after=after):
+                self.fails(ci.check_same_tree, before, after)
+        self.fails(ci.check_same_tree, {}, {})
+
+    def test_the_report_of_the_program_itself_is_understood(self):
+        # the line that report_last_result prints, for each kind of outcome
+        from whisperwriter import update_ui
+        import inspect
+        self.assertIn('previous update result {result.get("exit_code")!r} for {result.get("version")!r}',
+                      inspect.getsource(update_ui.UpdateController.report_last_result))
+        line = 'updater: previous update result {!r} for {!r}\n'
+        ci.check_failed_report('x\n' + line.format(1603, '1.0.1'), '1.0.1')
+        ci.check_failed_report(line.format('?', '1.0.1'), '1.0.1')
+        for text in ('', line.format(0, '1.0.1'), line.format(1603, '1.0.2'), line.format(1603, '1.0.1') * 2):
+            with self.subTest(text):
+                self.fails(ci.check_failed_report, text, '1.0.1')
+
+    def test_the_failing_update_comes_first_and_its_log_is_kept(self):
+        import inspect
+        source = inspect.getsource(ci.cmd_update_test)
+        self.assertLess(source.index('check_failed_update('), source.index('log_start = '))
+        self.assertLess(source.index('check_failed_update('), source.index('app, exited, argv = run_install_step('))
+
+    def test_the_log_lines_of_both_relaunch_actions_are_shown(self):
+        text = 'a\nDoing action: RelaunchAfterFailure\nSkipping action: RelaunchApp\nb'
+        self.assertEqual(len(ci.relaunch_lines(text)), 2)
 
 
 def fake_pe_imports(imports=(), delay_imports=()):

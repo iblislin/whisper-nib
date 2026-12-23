@@ -1301,6 +1301,21 @@ class Installer(unittest.TestCase):
         ok, msg = updater.describe_result({'version': '0.2.2', 'exit_code': '?'})
         self.assertFalse(ok)
 
+    def test_the_start_after_a_failed_update_is_decided_at_once(self):
+        """#211: msiexec starts the older version before it has written its last lines."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for status, code in ((None, '?'), (1603, 1603)):
+                with self.subTest(status=status):
+                    updater.write_pending(tmp, '0.2.2', '0.2.1', MSI, MSI_LOG)
+                    self.assertIsNone(updater.take_outcome(tmp, '0.2.1', log_status=lambda _p: None),
+                                      'control: without the flag it waits')
+                    got = updater.take_outcome(tmp, '0.2.1', log_status=lambda _p: status, failed=True)
+                    self.assertEqual(got, {'version': '0.2.2', 'exit_code': code})
+                    self.assertIsNone(updater.take_outcome(tmp, '0.2.1', failed=True), 'said once')
+            updater.write_pending(tmp, '0.2.2', '0.2.1', MSI, MSI_LOG)
+            self.assertEqual(updater.take_outcome(tmp, '0.2.2', log_status=lambda _p: None, failed=True)
+                             ['exit_code'], 0, 'the running version still decides first')
+
     def test_take_outcome_reads_both_kinds_in_both_folders(self):
         with tempfile.TemporaryDirectory() as tmp:
             new, old = os.path.join(tmp, 'new'), os.path.join(tmp, 'old')
@@ -2212,6 +2227,19 @@ class Controller(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             ctl.report_last_result()
         self.assertEqual(self.notes, ['已更新到 0.1.3。'])
+        self.assertEqual(os.listdir(self.tmp.name), [])
+
+    def test_the_start_after_a_failed_update_says_so_once(self):
+        """#211: the MSI started the older version again, while its log had no last line yet."""
+        ctl = self.make(auto_check=False)
+        updater.write_pending(self.tmp.name, '0.1.3', '0.1.2', '/x/a.msi', '/nonexistent.log')
+        with mock.patch.object(sys, 'argv', ['WhisperNib.exe', updater.UPDATE_FAILED_FLAG]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(ctl.announce_outcome(), 'nothing says "ready" as after a success')
+            ctl.start()
+        self.assertEqual(len(self.notes), 1)
+        self.assertIn('更新到 0.1.3 失敗', self.notes[0])
+        self.assertIn('仍使用目前的版本', self.notes[0])
         self.assertEqual(os.listdir(self.tmp.name), [])
 
     def test_the_first_start_after_an_update_says_at_once_that_it_loads(self):
