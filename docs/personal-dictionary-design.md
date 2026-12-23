@@ -96,11 +96,12 @@ writes it correctly.
 **Later: the personal n-gram.** It can be one more reader of the same rows, with the dictionary's
 terms as one word class, and one more `Ranker` for the candidate engine. Nothing here depends on it.
 
-## One page for all words (proposed; not built)
+## One page for all words (the page is not built yet)
 
 Decided with the maintainer on 2026-12-23: a user cannot tell the dictionary, the hotwords and the
-replacements apart, so all three come together on the 「詞庫」 page, in two tabs. The answers below are
-the proposal for the parts that are not decided yet.
+replacements apart, so all three come together on the 「詞庫」 page, in two tabs. The order of the words,
+the profile, the scope for one model and the saving below are decided too. Open: the page as pictured,
+and whether the suggestions stay.
 
 **Tab 「我的詞」.** One list. Every word serves the candidates. The switch 「提示模型」 of a word says
 whether it is in `model_options.common.hotwords`, which stays the only storage: no new key and no new
@@ -140,7 +141,7 @@ in the layer it comes from, as the form does today. The switch for that scope st
 |---|---|
 | Unsaved edits on other pages | They stay in the form, unsaved: neither key belongs to the form any more. 套用, 確定 and the question at closing are about the other pages only |
 | 還原 | Goes back to the saved settings. Changes made here are saved, so they stay; 「復原」 is their way back |
-| 套用 on another page | Writes the whole configuration from memory today, so it would put back an old list after an outside edit. It must take these two lists from the file first |
+| 套用 on another page | Writes the whole configuration from memory, but takes these two lists from the file first when they changed there and not here (built: `utils.OUTSIDE_LISTS`) |
 | The running engine | No reload. The local engines read the list for each transcription and whisper.cpp's server gets it with the request; in API mode it is sent with each request. A recording that is not transcribed yet already uses the new list |
 | An outside edit while the page is open | The page looks at the file's stamp when it is shown, when its window becomes active and before each change. The running configuration follows for these two lists only |
 | 「復原」 after an outside edit | Undoes the one word. If the word is there again already, nothing happens |

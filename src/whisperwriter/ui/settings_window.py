@@ -66,7 +66,7 @@ from whisperwriter.ui.rec_indicator import transcript_font  # noqa: E402
 from whisperwriter.ui.token_budget import TokenBudget  # noqa: E402
 from whisperwriter.ui.typing_preview import TypingPreview  # noqa: E402
 from whisperwriter.ui.window_base import Window  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whisperwriter.utils import OUTSIDE_LISTS, ConfigManager  # noqa: E402
 
 # No load_dotenv() any more (#48): a `.env` key is moved to the credential store at start-up
 # (credentials.migrate_dotenv), and os.environ must hold only what the user really set, or an old
@@ -1573,8 +1573,11 @@ class SettingsWindow(Window):
             return ''
         # the baseline: what the model-scoped settings showed, so a value the user did not touch
         # is never copied into a layer (utils.set_config_values)
-        ConfigManager.set_config_values([(s.keys, s.value()) for s in self.settings.values()],
-                                        baseline=getattr(self, 'scoped_baseline', None))
+        # #224: nor is a list the user did not touch here, which the file may have newer
+        ConfigManager.set_config_values(
+            [(s.keys, s.value()) for s in self.settings.values()
+             if s.path in changed or s.keys not in OUTSIDE_LISTS],
+            baseline=getattr(self, 'scoped_baseline', None))
         # The API key lives in the credential store, never in the configuration file (#48). An
         # empty field means "unchanged": the stored key is not shown, so it cannot be emptied
         # here. It is stored (and read back) BEFORE the configuration is saved without it.
@@ -1591,6 +1594,10 @@ class SettingsWindow(Window):
             app_sign_in.forget(base_url)
         ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
         ConfigManager.save_config()
+        for keys in OUTSIDE_LISTS:      # the save may have taken a list from the file (#224)
+            setting = self.settings.get('.'.join(keys))
+            if setting is not None and setting.path not in changed:
+                setting.set_value(ConfigManager.get_config_value(*keys))
         self.clear_secret_fields()
         self.show_model_scoped_values()
         self.mark_clean()

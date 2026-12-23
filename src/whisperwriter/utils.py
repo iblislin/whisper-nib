@@ -60,6 +60,10 @@ def profile_path(name):
 OVERRIDES_KEY = 'model_overrides'
 REVIEWS_KEY = 'model_reviews'
 
+# The lists people and tools also change in the file while the program runs (#224): a save takes
+# such a change over instead of putting the list it knows back.
+OUTSIDE_LISTS = (('model_options', 'common', 'hotwords'), ('post_processing', 'replacements'))
+
 # Where a model-scoped value comes from (ConfigManager.value_source).
 SOURCE_DEFAULT, SOURCE_GLOBAL, SOURCE_MODEL, SOURCE_PROFILE = 'default', 'global', 'model', 'profile'
 
@@ -256,6 +260,8 @@ class ConfigManager:
         # the current one; they reach the file only with the next save (_migrations_unsaved)
         self.default_migrations = []
         self._migrations_unsaved = False
+        # #224: (file, _list_layers()) as last read or written; None before the first load
+        self._lists_on_disk = None
 
     # Which whisper.cpp model is in use, given the configured path (models.resolve_model when
     # None). A class attribute so that a test can put a resolver that never reads the disk.
@@ -381,6 +387,7 @@ class ConfigManager:
         self._scoped_problems = []
         self.default_migrations = []
         self._migrations_unsaved = False
+        self._lists_on_disk = None
 
         if config_path and os.path.isfile(config_path):
             try:
@@ -417,6 +424,7 @@ class ConfigManager:
         self._model_id = self._current_id()
         self._resolve_scoped(announce=True)
         self._validate()
+        self._note_lists(config_path)
 
     def apply_profile(self, name):
         """Lay <name>.yaml (from $WHISPERWRITER_PROFILES_DIR, else profiles/) over the
@@ -510,6 +518,8 @@ class ConfigManager:
     # -- saving ----------------------------------------------------------------------------
     @classmethod
     def save_config(cls, config_path=None):
+        """Write the configuration; returns the keys of the lists taken from the file because they
+        were changed there meanwhile (OUTSIDE_LISTS)."""
         instance = cls._require()
         if config_path is None:
             config_path = app_paths.user_config_path()
@@ -523,6 +533,7 @@ class ConfigManager:
         if invalid:
             raise ValueError(_joined(invalid))
 
+        adopted = instance._adopt_outside_lists(config_path) if on_disk == program_version else []
         data = instance.file_data()
 
         # the old file is kept before an upgrade rewrites it, and (#68) before the first save
@@ -537,6 +548,78 @@ class ConfigManager:
             handle.write(f'{config_upgrade.VERSION_KEY}: {program_version}\n')
             yaml.dump(data, handle, default_flow_style=False)
         instance._migrations_unsaved = False
+        instance._note_lists(config_path)
+        return adopted
+
+    # -- lists that other programs change too (#224) -------------------------------------------
+    def _list_layers(self):
+        """{(override id or None for the global value, keys): the list}, of every OUTSIDE_LISTS list
+        as the file would hold it (never a profile's)."""
+        out = {}
+        for keys in OUTSIDE_LISTS:
+            if config_models.is_model_scoped(keys):
+                value = self._globals.get(keys)
+                for name, flat in self._overrides.items():
+                    if keys in flat:
+                        out[name, keys] = list(flat[keys])
+            else:
+                value = self._profile_undo.get(keys, config_models.lookup(self.config, keys))
+            out[None, keys] = config_models.list_items(None if value is _ABSENT else value)
+        return out
+
+    def _note_lists(self, config_path):
+        """Remember what the file at `config_path` holds now."""
+        self._lists_on_disk = (config_path, self._list_layers())
+
+    def _adopt_outside_lists(self, config_path):
+        """Take each OUTSIDE_LISTS list the file got from elsewhere since it was last read or written
+        and that was not changed here: saving must not put the old list back. A list changed in both
+        places keeps the change made here. Returns the keys of the lists taken."""
+        if self._lists_on_disk is None or self._lists_on_disk[0] != config_path:
+            return []
+        try:
+            parsed = _read_yaml(config_path)
+        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+            return []
+        if not isinstance(parsed, dict):
+            return []
+        there = {(None, keys): config_models.list_items(config_models.lookup(parsed, keys))
+                 for keys in OUTSIDE_LISTS}
+        sections = parsed.get(OVERRIDES_KEY)
+        for name, section in (sections.items() if isinstance(sections, dict) else ()):
+            for keys in OUTSIDE_LISTS:
+                value = config_models.lookup(section, keys, _ABSENT)
+                if config_models.is_model_scoped(keys) and value is not _ABSENT:
+                    there[model_ids.canonical(str(name)), keys] = config_models.list_items(value)
+        before, here = self._lists_on_disk[1], self._list_layers()
+        adopted = []
+        for layer in {*before, *there}:
+            name, keys = layer
+            if there.get(layer) == before.get(layer) or here.get(layer) != before.get(layer):
+                continue
+            value = there.get(layer)
+            if value is not None and config_models.field_error(keys, value):
+                continue
+            if name is None:
+                self._set_file_list(keys, value)
+            elif value is None:
+                self._overrides[name].pop(keys)
+            else:
+                self._overrides.setdefault(name, {})[keys] = value
+            if keys not in adopted:
+                adopted.append(keys)
+        if adopted:
+            self._resolve_scoped()
+        return adopted
+
+    def _set_file_list(self, keys, value):
+        """The global value of a list; a profile's stays in force."""
+        if config_models.is_model_scoped(keys):
+            self._globals[keys] = value
+        elif keys in self._profile_undo:
+            self._profile_undo[keys] = value
+        else:
+            _set_at(self.config, keys, value)
 
     def file_data(self):
         """What the file holds (without the version line): the configuration with the profile
