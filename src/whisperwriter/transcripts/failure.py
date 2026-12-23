@@ -80,6 +80,6 @@ def can_continue(store, transcript):
         complete = length is not None and transcript.processed_s >= length and not transcript.pending
         if complete or not _may_go_on(transcript.error):
             return False
-    if recording and transcript.audio_removed:
-        return False
-    return not (failed or recording) or store.source_state(transcript) == 'ok'
+    if recording:
+        return store.find_sound(transcript) is not None     # under either name: see there
+    return not failed or store.source_state(transcript) == 'ok'

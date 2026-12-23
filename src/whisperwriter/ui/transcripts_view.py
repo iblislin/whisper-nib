@@ -76,7 +76,8 @@ COLUMN_EM = 30              # what a column needs: below twice this the two colu
 # mov, matroska, mp3, wav, flac, ogg, aac). AVI, WMA and MPEG need demuxers it does not have.
 MEDIA_EXTENSIONS = ('mp4', 'm4v', 'mkv', 'mov', 'webm', '3gp', 'm4a', 'aac', 'mp3', 'wav', 'flac',
                     'ogg', 'opus')
-AT_BOTTOM_PX = 2           # a list this close to its end counts as scrolled to the bottom
+RESUME_COLUMN = 5          # of the list: the cell with 「繼續」
+AT_BOTTOM_PX = 2          # a list this close to its end counts as scrolled to the bottom
 
 # engine_status() values (the caller's words, not the queue's notice codes)
 API = 'api'
@@ -694,6 +695,14 @@ class TranscriptsView(QWidget):
         host.setProperty('tid', tid)
         return host
 
+    def _sync_resume(self, tid, offered):
+        """The text over the lines speaks of 「繼續」 or not: the list is built again when its row says
+        something else, for example because the source file went away since."""
+        if tid in self._past_ids:
+            cell = self.past_table.cell_widget(self._past_ids.index(tid), RESUME_COLUMN)
+            if (cell is not None) != offered:
+                self.refresh_lists()
+
     def _past_row_activated(self, row):
         """A click, Up / Down, Enter or Space on a row of the list."""
         if 0 <= row < len(self._past_ids):
@@ -949,15 +958,17 @@ class TranscriptsView(QWidget):
         if status == transcript_store.FAILED:
             header, text, variant = (translate(CONTEXT, FAILED_HEADER), failure_text(transcript.error),
                                      'warning')
-            if failure.can_continue(self.store, transcript):
-                text = f'{text}\n{translate(CONTEXT, INTERRUPTED_TEXT)}'
         elif status == transcript_store.INTERRUPTED:
-            header, text = (translate(CONTEXT, INTERRUPTED_HEADER),
-                            translate(CONTEXT, INTERRUPTED_TEXT))
+            header = translate(CONTEXT, INTERRUPTED_HEADER)
         elif status == transcript_store.CANCELLED:
             header = translate(CONTEXT, CANCELLED_HEADER)
         elif status in LIVE:
             text = translate(CONTEXT, RUNNING_TEXT)
+        if status in (transcript_store.FAILED, transcript_store.INTERRUPTED):
+            offered = failure.can_continue(self.store, transcript)
+            if offered:
+                text = '\n'.join(filter(None, (text, translate(CONTEXT, INTERRUPTED_TEXT))))
+            self._sync_resume(transcript.id, offered)
         self.review_status.set_variant(variant)
         self.review_status.set_header(header)
         self.review_status.setText(text)

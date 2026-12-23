@@ -51,7 +51,8 @@ _LIVE = (QUEUED, RUNNING, RECORDING)
 # The keys of a Transcript that a file transcript's JSON does not have.
 _RECORDING_FIELDS = ('kind', 'audio', 'audio_removed', 'live_text', 'reviewed_s', 'pending')
 # The names that sound of a recording can have in its folder (transcripts.session_audio).
-_AUDIO_NAMES = ('audio.wav', 'audio.flac', 'audio.flac.part')
+_WHOLE_AUDIO = ('audio.wav', 'audio.flac')
+_AUDIO_NAMES = (*_WHOLE_AUDIO, 'audio.flac.part')
 _ID_PATTERN = re.compile(r'^[0-9a-f-]+$')
 
 
@@ -267,6 +268,19 @@ class TranscriptStore(QObject):
             return 'missing'
         return 'ok'
 
+    def find_sound(self, transcript):
+        """The name of the sound of a recording that is really there, None without one.
+
+        Not always `audio`: a conversion to FLAC removes the WAV on its thread, and the new name
+        comes a moment later, on the GUI thread (recording_files.FlacKeeper). Nothing that the user
+        deleted is found."""
+        if transcript.kind != KIND_RECORDING or transcript.audio is None or transcript.audio_removed:
+            return None
+        for name in (transcript.audio, *_WHOLE_AUDIO):
+            if os.path.isfile(os.path.join(self.folder(transcript.id), name)):
+                return name
+        return None
+
     # -- writing ---------------------------------------------------------------------------
 
     def create(self, source_path, duration_s, model, backend):
@@ -316,6 +330,7 @@ class TranscriptStore(QObject):
         transcript.duration_s = duration_s
         self._save(transcript, immediate=True)
         self.transcriptChanged.emit(tid)
+        self.listChanged.emit()         # the length, and whether it can be continued, are in the list
 
     def mark_live_text(self, tid):
         """The live job begins to make the text of this recording."""

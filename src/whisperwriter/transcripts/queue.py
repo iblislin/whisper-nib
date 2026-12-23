@@ -163,8 +163,12 @@ class TranscriptQueue(QObject):
         if self._keeper is not None and transcript.status == store.FAILED:
             # Its sound may be on the way to a FLAC: the WAV must not go while the job reads it.
             self._keeper.release(tid)
-            if not failure.can_continue(self._store, transcript):
+        if transcript.kind == store.KIND_RECORDING:
+            name = self._store.find_sound(transcript)
+            if name is None:
                 return False
+            if name != transcript.audio:        # nobody has told the store yet
+                self._store.set_audio(tid, name, transcript.duration_s)
         return self._queue_again(transcript)
 
     def _load(self, tid):

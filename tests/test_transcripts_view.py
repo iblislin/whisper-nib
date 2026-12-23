@@ -45,6 +45,8 @@ from test_correction_popup import FakeStream  # noqa: E402
 from test_theme import themed  # noqa: E402
 from whisperwriter import gui_thread  # noqa: E402
 from whisperwriter.audio_player import AudioPlayer  # noqa: E402
+from whisperwriter.transcripts import queue as tqueue  # noqa: E402
+from whisperwriter.transcripts import recording_files, session_audio  # noqa: E402
 from whisperwriter.transcripts import store as tstore  # noqa: E402
 from whisperwriter.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
 from whisperwriter.ui import correction_panel as cpn  # noqa: E402
@@ -678,6 +680,127 @@ class Lists(Case):
         window = self.window(None)
         window.open_transcript(record.id)
         self.assertEqual(window.review_status.text(), other, 'other errors as they are stored')
+
+    def offered(self, window, tid):
+        """(the list has 「繼續」 for it, the text over its lines says so)"""
+        cell = window.past_table.cell_widget(window._past_ids.index(tid), 5)
+        return (cell is not None and '繼續' in self.buttons(cell),
+                '按「繼續」' in window.review_status.text())
+
+    def failed_recording(self):
+        """A recording that lost its engine, and the real queue and keeper."""
+        self.keeper = recording_files.FlacKeeper(self.store)
+        self.addCleanup(self.keeper.stop)
+        self.runs = []
+
+        def runner(path, *, events, **_kwargs):
+            self.runs.append((os.path.basename(path), os.path.isfile(path)))
+            events.finished.emit('done', None)
+        self.queue = tqueue.TranscriptQueue(
+            self.store, ffmpeg='', engine=lambda: 'm', unavailable=lambda: None, runner=runner,
+            keeper=self.keeper, low_priority=lambda: False)
+        tid = self.store.create_recording('Program 1', 'm', 'b').id
+        writer = session_audio.SessionWriter(
+            os.path.join(self.store.folder(tid), 'audio.wav'), 16000, 1, max_s=60, min_free_bytes=0)
+        writer.append(bytes(2 * 16000 * 5))
+        writer.close()
+        self.store.set_audio(tid, 'audio.wav', writer.seconds)
+        self.store.append_cues(tid, cues(2, base=0.0), 1.0)
+        self.store.set_status(tid, tstore.FAILED, 'engine_lost')
+        return tid
+
+    def convert_without_the_report(self, tid):
+        """The WAV is gone and the FLAC there; no event loop runs, so the report still waits."""
+        self.keeper.keep(tid)
+        self.keeper._current.thread.join(20)
+        self.assertEqual(sorted(os.listdir(self.store.folder(tid))), ['audio.flac', 'transcript.json'])
+        self.assertEqual(self.store.load(tid).audio, 'audio.wav', 'the control: not reported yet')
+
+    def test_resume_while_the_sound_becomes_a_flac(self):                        # #271
+        tid = self.failed_recording()
+        self.convert_without_the_report(tid)
+        window = self.window(None, show=False)
+        window.open_transcript(tid)
+        self.assertEqual(self.offered(window, tid), (True, True), 'before the report')
+        wait_until(lambda: self.store.load(tid).audio == 'audio.flac', what='the report')
+        self.assertEqual(self.offered(window, tid), (True, True), 'after it')
+
+    def test_resume_is_accepted_before_and_after_the_report(self):               # #271
+        for reported in (False, True):
+            with self.subTest(reported=reported):
+                tid = self.failed_recording()
+                self.convert_without_the_report(tid)
+                if reported:
+                    wait_until(lambda: self.store.load(tid).audio == 'audio.flac', what='the report')
+                self.assertTrue(self.queue.resume(tid))
+                self.assertEqual(self.store.load(tid).audio, 'audio.flac')
+                wait_until(lambda: not self.queue.active(), what='the job')
+                self.assertEqual(self.runs, [('audio.flac', True)])
+
+    def test_resume_finds_the_sound_without_a_keeper_too(self):                  # #271
+        tid = self.failed_recording()
+        self.convert_without_the_report(tid)
+        self.queue._keeper = None
+        self.assertTrue(self.queue.resume(tid))
+        wait_until(lambda: not self.queue.active(), what='the job')
+        self.assertEqual(self.runs, [('audio.flac', True)])
+
+    def test_a_sound_that_the_user_deletes_takes_resume_away(self):              # #271
+        for shown_first in (True, False):
+            with self.subTest(shown_first=shown_first):
+                tid = self.failed_recording()
+                if shown_first:
+                    window = self.window(None, show=False)
+                    window.open_transcript(tid)
+                    self.assertEqual(self.offered(window, tid), (True, True), 'the control')
+                self.assertTrue(self.store.delete_audio(tid))
+                if not shown_first:
+                    window = self.window(None, show=False)
+                    window.open_transcript(tid)
+                self.assertEqual(self.offered(window, tid), (False, False))
+                self.assertFalse(self.queue.resume(tid))
+                # a conversion that ended during the deletion leaves its FLAC for a moment
+                with open(os.path.join(self.store.folder(tid), 'audio.flac'), 'wb') as f:
+                    f.write(b'x')
+                window.refresh_lists()
+                self.assertEqual(self.offered(window, tid), (False, False))
+                self.assertFalse(self.queue.resume(tid))
+
+    def test_the_list_follows_the_sound_with_nothing_open(self):                 # #271
+        tid = self.failed_recording()
+        window = self.window(None, show=False)
+        self.assertEqual(self.offered(window, tid), (True, False), 'the control')
+        self.assertTrue(self.store.delete_audio(tid))
+        self.assertEqual(self.offered(window, tid), (False, False))
+
+    def test_the_list_follows_the_text_when_the_source_went_away(self):          # #271
+        record = self.failed('engine_lost')
+        window = self.window(None, show=False)
+        os.remove(record.source_path)               # nothing tells the program
+        self.assertTrue(self.offered(window, record.id)[0], 'the control')
+        window.open_transcript(record.id)
+        self.assertEqual(self.offered(window, record.id), (False, False))
+
+    def test_an_interrupted_recording_without_sound_is_not_told_to_resume(self):
+        tid = self.failed_recording()
+        self.store.set_status(tid, tstore.INTERRUPTED)
+        window = self.window(None, show=False)
+        window.open_transcript(tid)
+        self.assertEqual(self.offered(window, tid), (True, True), 'the control')
+        self.assertTrue(self.store.delete_audio(tid))
+        self.assertEqual(self.offered(window, tid), (False, False))
+
+    def test_no_file_is_looked_at_for_a_transcript_that_grows(self):             # repaint-cost.md
+        done = self.transcript(name='done.mp4')
+        running = self.store.create_recording('Program 1', 'm', 'b')
+        window = self.window(None, show=False)
+        self.failed('engine_lost')
+        with mock.patch.object(self.store, 'source_state', side_effect=AssertionError('a file')), \
+                mock.patch.object(tstore.os.path, 'isfile', side_effect=AssertionError('a file')), \
+                mock.patch.object(window, 'refresh_lists') as rebuilt:
+            for tid in (running.id, done.id):
+                self.store.append_cues(tid, cues(1), 1.0)
+        rebuilt.assert_not_called()
 
     def test_delete_multiple_transcripts_asks_first(self):
         keep = self.transcript(name='keep.mp4')
