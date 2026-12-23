@@ -167,6 +167,26 @@ class Controller(TwoFiles):
         self.assertNotIn(F16, self.files())
 
 
+class NotInTheList(TwoFiles):
+    """A download asked for before the list came, which turns out not to have it (review 10)."""
+
+    def test_its_turn_says_so_and_the_next_one_runs(self):
+        missing = models.ADAPTER_ASSETS[0].key
+        rows = []
+        self.ctl.rowChanged.connect(rows.append)
+        for key in ('q8_0', missing, 'f16'):
+            self.assertTrue(self.ctl.download(key))
+        self.assertTrue(pump(lambda: self.ctl.listing is not None))
+        self.assertIsNone(self.ctl.remote(missing), 'the release of this test has no preview file')
+        del rows[:]
+        self.let_it_finish()
+        self.assertTrue(pump(lambda: self.files() == sorted((Q8, F16))
+                             and self.ctl.download_key is None))
+        self.assertEqual(self.notes.count('模型發布版本中沒有這個模型。'), 1, self.notes)
+        self.assertFalse(self.ctl.queued(missing))
+        self.assertIn(missing, rows)
+
+
 class List(TwoFiles):
     def setUp(self):
         super().setUp()

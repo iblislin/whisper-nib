@@ -1220,12 +1220,16 @@ class ModelController(QObject):
             key, replace = queued
             self.download_key = None
             if self.remote(key) is None:
-                self.notify(tr_models(MODEL_DIALOG_TITLE), translate(
-                    'update_ui', 'The models release does not list this model.'))
-                self._drop_queued(key)
+                self._not_listed(key)
                 return
             self._start(key, replace)
         self.start_checks()
+
+    def _not_listed(self, key):
+        """The listing that came has no `key`: say so and end its turn."""
+        self.notify(tr_models(MODEL_DIALOG_TITLE), translate(
+            'update_ui', 'The models release does not list this model.'))
+        self._drop_queued(key)
 
     def _drop_queued(self, key):
         """A download that waited for the listing ends without having started."""
@@ -1435,6 +1439,9 @@ class ModelController(QObject):
 
     def _start(self, key, replace):
         remote = self.remote(key)
+        if remote is None:      # asked for before the listing, its turn came after it
+            self._not_listed(key)
+            return
         print(f'models: downloading {remote.file}')
         self.download_key = key
         self.cancel_event = threading.Event()
