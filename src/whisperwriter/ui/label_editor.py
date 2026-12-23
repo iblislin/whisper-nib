@@ -101,11 +101,12 @@ class Toolbar(Sample, QWidget):
     def fitted(self, width):
         """The size of the toolbar where it may be `width` px wide: the sentence on one line if it
         fits."""
+        self.sentence.ensurePolished()      # the style sheet sets its font, else only when it is shown
         around = 2 * px(EDITOR_PADDING_EM, self.em())
         line = QFontMetrics(self.sentence.font()).horizontalAdvance(self.sentence.text()) + 2
         self.sentence.setFixedWidth(max(1, min(line, width - around)))
         self.sentence.setFixedHeight(self.sentence.heightForWidth(self.sentence.width()))
-        self.layout().invalidate()
+        self.layout().activate()            # now, or the old least width keeps the window as wide as it was
         return self.layout().sizeHint()
 
     def _radius(self):

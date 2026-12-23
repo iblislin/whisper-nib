@@ -2094,7 +2094,7 @@ class SettingsWindow(Window):
         start = Start(read_place(setting.widget.value()), width.value(),
                       style_from(self.shown_value),
                       self.settings[setting_actions.OPACITY_PATH].value(), self.screen())
-        self._place_edit = (setting, self.geometry(), self.isMaximized())
+        self._place_edit = (setting, self.geometry(), self.normalGeometry(), self.isMaximized())
         self._place_return = 'front'
         self.hide()         # not minimised: KDE would take the sample box along (measured)
         try:
@@ -2154,18 +2154,25 @@ class SettingsWindow(Window):
             self.place_windows_changed.emit([])
         if state is None or how is None:
             return
-        _setting, geometry, maximised = state
+        _setting, geometry, ordinary, maximised = state
         if QGuiApplication.screenAt(geometry.center()) is None:
             if QGuiApplication.primaryScreen() is not None:
                 self.fit_to_screen()        # its screen is gone
-        elif not maximised:                 # (a maximised one is still maximised)
+        elif not maximised:
             self.setGeometry(geometry)      # before it is shown: GNOME would move it
+        elif how != 'shown' and ordinary.isValid():
+            # GNOME and KDE forgot the size it had before it was maximised when it was hidden: it is
+            # shown with that one, then maximised (measured with the real program)
+            self.setWindowState(self.windowState() & ~Qt.WindowMaximized)
+            self.setGeometry(ordinary)
         if how == 'shown':
             return
         if how == 'quiet':          # the focus stays where the user is dictating
             self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         try:
-            self.showMaximized() if maximised else self.show()
+            self.show()
+            if maximised:
+                self.showMaximized()
         finally:
             self.setAttribute(Qt.WA_ShowWithoutActivating, False)
         if how == 'front':

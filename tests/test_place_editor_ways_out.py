@@ -276,6 +276,30 @@ class OtherWaysBack(Case):
         APP.processEvents()
         self.assertEqual(self.window.geometry().size(), self.geometry.size())
 
+    def test_a_maximised_window_tells_the_desktop_its_ordinary_size_first(self):
+        # GNOME and KDE forget it with a window that is hidden: shown maximised at once, it came back
+        # from that with a size of theirs (2026-12-24, the real program)
+        for way in ('cancel', 'a dictation'):
+            with self.subTest(way=way):
+                self.window.showMaximized()
+                APP.processEvents()
+                self.open()
+                told, real = [], self.window.setGeometry
+
+                def tell(rect):
+                    told.append((rect, self.window.isVisible(), self.window.isMaximized()))
+                    real(rect)
+                with mock.patch.object(self.window, 'setGeometry', tell):
+                    if way == 'cancel':
+                        self.toolbar.cancel.click()
+                    else:
+                        self.window.end_place_editor()
+                self.assertEqual(told, [(self.geometry, False, False)])
+                self.assertTrue(self.window.isVisible() and self.window.isMaximized())
+                self.window.showNormal()
+                APP.processEvents()
+                self.assertEqual(self.window.geometry(), self.geometry)
+
     def test_the_whole_way_on_the_second_of_two_real_screens(self):
         # Qt's own QScreens, which only a process of its own can have (the platform's start)
         done = subprocess.run([sys.executable, os.path.join(REPO, 'tests', 'fixtures',

@@ -28,7 +28,7 @@ zh_tw_module(globals())
 
 import shiboken6  # noqa: E402
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt, Signal  # noqa: E402
-from PySide6.QtGui import QKeyEvent, QMouseEvent  # noqa: E402
+from PySide6.QtGui import QFontMetrics, QKeyEvent, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
@@ -43,7 +43,9 @@ from whisperwriter.ui.label_place import DEFAULT_PLACE, Place  # noqa: E402
 from whisperwriter.ui.label_sample import SampleBox, SampleLabel  # noqa: E402
 from whisperwriter.ui.label_style import STYLES  # noqa: E402
 from whisperwriter.ui.tokens import SNAP_PX  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import all_widgets, top_level_widgets  # noqa: E402
+from whisperwriter.ui.widgets.widget_lists import (  # noqa: E402
+    all_widgets, set_style_sheet, top_level_widgets,
+)
 
 SMALLEST = min(SCREENS, key=lambda size: size[0] * size[1])
 
@@ -421,6 +423,35 @@ class TheToolbar(Case):
                         self.open((.5, .5), percent, style)     # opened there, not dragged
                         self.assert_clear((language, size, style, percent, 'opened'))
                         self.editor.end(False)
+
+    def test_it_is_as_wide_as_its_sentence_and_where_it_was_asked_to_be(self):
+        # GNOME, 2026-12-24: the style sheet gives the sentence its font when it is first shown. It was
+        # measured before that, and the window could not get narrower when it was measured again
+        themed(self)
+        for points in (7, 13, 22):
+            with self.subTest(points=points):
+                sheet = APP.styleSheet()
+                set_style_sheet(APP, sheet + f'\nQLabel {{ font-size: {points}pt; }}')
+                self.addCleanup(set_style_sheet, APP, sheet)
+                self.open((.5, .2), 30)
+                for place in ((.5, .2), (.5, .9), (.5, .1)):        # it changes halves twice
+                    self.editor._move_to(Place(*place))
+                    sentence = self.bar.sentence
+                    self.assertEqual(self.bar.geometry(), self.bar.asked())
+                    self.assertLessEqual(abs(self.bar.geometry().center().x() - 959), 1)
+                    self.assertEqual(sentence.width(), QFontMetrics(sentence.font()).horizontalAdvance(
+                        sentence.text()) + 2)
+                self.editor.end(False)
+                flush()
+                set_style_sheet(APP, sheet)
+
+    def test_a_font_that_changes_while_it_is_shown_leaves_it_in_the_middle(self):
+        themed(self)
+        self.open((.5, .2), 30)
+        self.bar.sentence.setStyleSheet('font-size: 7pt')
+        self.editor._move_to(Place(.5, .9))
+        self.assertEqual(self.bar.geometry(), self.bar.asked())
+        self.assertLessEqual(abs(self.bar.geometry().center().x() - 959), 1)
 
     def test_it_stays_where_it_went(self):
         themed(self)

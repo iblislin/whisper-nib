@@ -326,7 +326,7 @@ The settings window owns the editor (`SettingsWindow.adjust_place()`, from `Plac
 
 - [x] `tests/test_label_what_you_see.py`: for four styles, three places, two widths and two screens, open the editor, take the rectangles, press 「完成」 and 「套用」, start a recording of the same text on the same screen: the same rectangles for label and box.
 - [x] `tools/wm-test/`: one more check that opens the view under awesome, i3 and openbox, drags with `xdotool`, uses keys, ends with Esc: place, stacking, focus, nothing left. (`run.sh --view`; the image also lacked `soundfile`, so the old checks could not start.)
-- [ ] `tools/gnome-test/` and `tools/wayland-probe/nested/` (KDE): the same with the real program, once, result in the commit message.
+- [x] `tools/gnome-test/` and `tools/wayland-probe/nested/` (KDE): the same with the real program, once, result in the commit message.
 - [x] Documents: both READMEs (how to put the label elsewhere, the keys), new screenshots through `tools/readme_screenshots.py` (none: the one of the 錄音 page ends above these settings), `docs/ui-theme.md` (new tokens), `ui-design.md` (the `place` kind and `beside`; the editing view: managed windows, `hide()` and not minimise, places computed and never read back), CHANGELOG.
 - [ ] By hand, by the maintainer: Windows with two screens of different scale; X11; GNOME; KDE. Drag, keys, box edges, a dictation in the middle, a monitor unplugged while the view is open, a full-screen program behind it.
 - [ ] The full suite, once, before landing.
