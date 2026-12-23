@@ -13,6 +13,7 @@ import select
 import threading
 import time
 
+from whisperwriter.clipboard_types import LOST, MAX_BYTES, TEXT, worth_keeping
 from whisperwriter.wayland.wire import read_string, read_uint, string, uint
 
 CLIPBOARD, PRIMARY = 'clipboard', 'primary'
@@ -24,10 +25,8 @@ OURS = 'application/x-whispernib'
 # A text is offered under all of these, and read as the first one there is ("text/plain" alone may
 # have lost what is not ASCII).
 TEXT_TYPES = ('text/plain;charset=utf-8', 'UTF8_STRING', 'text/plain', 'STRING', 'TEXT')
-# What is kept beside the text: copied files and formatting. The last one is how a password manager
-# asks the clipboard history to leave its password out.
-ALSO_KEPT = ('text/html', 'text/uri-list', 'x-special/gnome-copied-files',
-             'application/x-kde-cutselection', 'x-kde-passwordManagerHint')
+# The rest is kept too (#257, clipboard_types.py), also x-kde-passwordManagerHint, which is how a password
+# manager asks the clipboard history to leave its password out.
 
 # Longest wait (s) for the owners of the selections to hand them over, both together.
 READ_TIMEOUT_S = 1.0
@@ -93,7 +92,7 @@ class DataControl:
         return self.offers.get(self.current[which], ())
 
     def read(self, selections=BOTH):
-        """selection -> its content, or None: empty, nothing we can keep, or no answer in time."""
+        """selection -> its content; None: empty; LOST: too large, or no answer in time."""
         self.client.sync()          # events that are on their way
         deadline = time.monotonic() + READ_TIMEOUT_S
         return {which: self._read(which, deadline) for which in selections}
@@ -102,17 +101,20 @@ class DataControl:
         types = self._types(which)
         if OURS in types:
             return self.last_set.get(which)     # (a clipboard manager may have taken it over)
-        content = {}
+        content, left = {}, MAX_BYTES
         text = next((name for name in TEXT_TYPES if name in types), None)
-        for name in ([text] if text else []) + [name for name in ALSO_KEPT if name in types]:
-            data = self._receive(self.current[which], name, deadline)
-            if data is not None:
-                content[name] = data
-        if text in content:
-            content.update(dict.fromkeys(TEXT_TYPES, content[text]))
+        for name in worth_keeping(types):
+            if name in TEXT and name != text:
+                continue                # the same text once more
+            data = self._receive(self.current[which], name, deadline, left)
+            if data is None:
+                return LOST             # part of a copy would be worse than none
+            left -= len(data)
+            content.update(dict.fromkeys(TEXT_TYPES if name == text else (name,), data))
         return content or None
 
-    def _receive(self, offer, name, deadline):
+    def _receive(self, offer, name, deadline, most):
+        """The bytes of one type; None: not in time, or more than `most`."""
         here, there = os.pipe()
         try:
             try:
@@ -125,7 +127,10 @@ class DataControl:
                 if not chunk:
                     return b''.join(chunks)
                 chunks.append(chunk)
-            return None             # part of a content would be worse than none
+                most -= len(chunk)
+                if most < 0:
+                    break
+            return None
         finally:
             os.close(here)
 
@@ -151,7 +156,7 @@ class DataControl:
         """set(), except where somebody copied something new since our set()."""
         self.client.sync()
         self.set({which: content for which, content in contents.items()
-                  if content is not None
+                  if content not in (None, LOST)
                   and (which in self.sources or OURS in self._types(which))})
 
     def _on_source(self, number, opcode, body):

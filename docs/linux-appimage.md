@@ -7,7 +7,7 @@
 - `packaging/linux/build.sh --version X.Y.Z --out DIR` 在一個釘住版本的 Ubuntu 22.04 容器裡建出 `WhisperNib-X.Y.Z-x86_64.AppImage`，約 **105 MiB**（解開 313 MiB）。每個下載都釘版本與 SHA-256（`packaging/linux/pins.env`）。
 - 需要 **glibc 2.35 以上**的 x86_64 發行版：Ubuntu 22.04、Debian 12、目前的 Fedora，以及更新的版本。RHEL 9 系（glibc 2.34）與更舊的不行。
 - 在乾淨的 Ubuntu 22.04／24.04、Debian 12、Fedora 45 容器裡，裝上一般桌面本來就有的函式庫後，視窗、設定、本機 CPU 轉寫、API 模式轉寫都能用；X11 下從快捷鍵、錄音到貼上也走得完（[實測](#實測乾淨的系統)）。
-- **X11 不必另外設定。Wayland 要看桌面**：KDE Plasma 允許一次之後每個程式都能口述；sway、Hyprland 與 GNOME 要把錄音綁在桌面自己的快捷鍵上，才能在 Wayland 程式前面開始錄音，見[那一節](#wayland-什麼能用什麼不能用)；程式第一次在 Wayland 啟動時會說一次。
+- **X11 不必另外設定。Wayland 要看桌面**：KDE Plasma 允許一次之後每個程式都能口述；GNOME 48 以上要在「設定 › 錄音 › Wayland」把快捷鍵和貼上各設定一次；sway 與 Hyprland 要在設定檔寫一行，才能在 Wayland 程式前面開始錄音，見[那一節](#wayland-什麼能用什麼不能用)；程式第一次在 Wayland 啟動時會說一次。
 - **程式自己更新**：檢查、確認、下載、檢查 SHA-256、替換檔案、重新啟動、回報結果，頻道與 Windows 版相同（[更新](#更新)）。
 - **資料與原始碼安裝分開**，全部在 `~/.config/WhisperNib-AppImage`（[資料放哪裡](#設定模型錄音與記錄放哪裡)）。
 - 真正的麥克風、顯示卡、系統匣要在真的桌面上驗證，步驟在[最後](#還沒證明的真的桌面要做的檢查)。
@@ -125,7 +125,7 @@ X11 的貼上靠 `xdotool` 與剪貼簿工具，標準桌面兩個都沒有，�
 | 更新的記錄 | `updates/` |
 | 程式的輸出 | 終端機，或桌面的工作階段記錄（`journalctl --user`） |
 
-移除：刪掉 AppImage 檔案與這個資料夾。
+移除：刪掉 AppImage 檔案與這個資料夾；在 Wayland 設定過錄音快捷鍵的話，還有 `~/.local/share/applications/io.github.iblislin.whispernib.desktop`。
 
 ### 和原始碼安裝共用什麼
 
@@ -161,7 +161,7 @@ X11 工作階段**不必設定**：快捷鍵走 pynput（X RECORD），貼上走
 | | KDE Plasma 6.8.4（真的桌面） | GNOME 51.2（真的桌面） | GNOME 46，Ubuntu 24.04（容器，0.3.3） | sway 1.12、Hyprland 0.57.2（真的桌面） |
 |---|---|---|---|---|
 | 程式的快捷鍵，前景是 X11 程式 | 能用 | 能用 | 能用 | 能用 |
-| 程式的快捷鍵，前景是 Wayland 程式 | **能用**（右 Ctrl） | 收不到 | 收不到 | 收不到 |
+| 程式的快捷鍵，前景是 Wayland 程式 | **能用**（右 Ctrl） | 設定之後**能用**（[見下](#快捷鍵由桌面提供)） | 收不到 | sway 收不到；Hyprland 設定之後**能用** |
 | [綁定的指令](#把錄音綁在桌面自己的快捷鍵上)，前景是 Wayland 程式 | 沒有測，也不需要 | **能用** | 沒有測 | **能用** |
 | 貼進 X11 程式 | 允許之後能用 | 允許之後能用 | 能用，不詢問 | 能用，不詢問 |
 | 貼進 Wayland 程式 | **允許之後能用** | **允許之後能用** | 不行 | **能用，不詢問** |
@@ -188,6 +188,29 @@ COSMIC 與其他桌面沒有測。
 - **想暫時改用原生 Wayland 視窗**：用 `QT_QPA_PLATFORM=wayland ~/Apps/WhisperNib.AppImage` 啟動，其他程式就讀不到。但狀態標籤會搶走焦點，口述的文字可能貼不上，全螢幕的程式也會蓋住標籤，所以只適合用來輸入金鑰，之後請照平常的方式重新啟動。為什麼還不能兩者兼得，見 [`research/wayland-windows.md`](research/wayland-windows.md)。
 - **完全沒有 XWayland**（沒有 `DISPLAY`）：程式起不來，`AppRun` 會用一句話說明（終端機與桌面通知），不再是一段 traceback。
 - **自己設定快捷鍵**：把自己加進 `input` 群組、重新登入，把 `input_backend` 改成 `evdev`，快捷鍵就不受限。這代表你執行的任何程式都讀得到所有按鍵。貼上要另外裝 `ydotool` 或 `dotool` 並改 `input_method`。這次沒有測試這條路。
+
+<a name="快捷鍵由桌面提供"></a>
+
+#### 快捷鍵由桌面提供（GlobalShortcuts portal）
+
+「設定 › 錄音 › Wayland」的「錄音快捷鍵」會寫這個桌面收不收得到按鍵，收不到時按「設定」（#49）。這時程式會：
+
+1. 把自己加進應用程式選單：寫一個 `~/.local/share/applications/io.github.iblislin.whispernib.desktop`，因為桌面只把快捷鍵交給它認得的程式。已經有同名的檔案（你自己放的，或套件裝的）就用那一個，不會改它。只有按「設定」時才寫；AppImage 搬了位置，下次啟動時會更新裡面的路徑。
+2. 請桌面給快捷鍵。桌面會問一次，之後重新啟動程式也不再問。在程式裡換了按鍵，要再按一次「設定」。
+3. 如果之前已經允許貼上，桌面會再問一次貼上的許可，因為許可是記在程式名稱底下，而桌面之前不知道名稱。
+
+| 桌面 | 做法 | 按住錄音 |
+|---|---|---|
+| GNOME 48 以上 | 按「設定」，在「新增鍵盤快捷鍵」視窗按「加入」。之後可以按「到系統設定更改」 | **單獨的右 Ctrl 不行**：GNOME 不回報放開，所以按一下開始、再按一下結束。F9 這類一般按鍵可以 |
+| KDE Plasma | 右 Ctrl 這類修飾鍵不必設定；其他按鍵按「設定」，在視窗裡按確定 | 可以 |
+| Hyprland | 按「設定」，再把畫面上那一行 `hl.bind("Control_R", hl.dsp.global("io.github.iblislin.whispernib:dictate"))` 加進 `hyprland.lua` | 可以 |
+| sway、GNOME 47 以前、AlmaLinux 10 | 桌面沒有提供，用下一節的指令；畫面上會列出要寫的那一行 | sway 用一般按鍵可以 |
+
+2026-12-23 用 AppImage 在虛擬機的真桌面上測過：GNOME 51.2（Fedora 45）、50.1（Ubuntu 26.04）、49.10（Fedora 43）、48.7（Debian 13）、KDE 6.8.4、Hyprland 0.57.2 與 sway 1.12。AlmaLinux 10.3 的 GNOME 沒有這個 portal，畫面會列出指令，綁好之後能用。各桌面的差異與出處在 [`research/wayland-shortcuts.md`](research/wayland-shortcuts.md)。X11 工作階段與 Windows 完全不經過這裡。
+
+**F13 在 GNOME 與 KDE 上不能用**：一般的鍵盤對應裡 F13 是「Tools」鍵，這兩個桌面都用它開啟系統設定。桌面照樣會答應把它交給 WhisperNib，但按下去收不到，所以畫面上會寫這個鍵是桌面自己在用的。請改用 F14 到 F18 或右 Ctrl；送出 F13 的腳踏板，請改設成其中一個。Print Screen 也一樣，桌面用它擷取螢幕畫面。在桌面的設定裡把那個鍵空出來的人，按一下它，畫面就會改成可以使用。
+
+滑鼠按鍵、只有兩個修飾鍵的組合、沒有分左右的單一修飾鍵（`ctrl`）沒辦法交給桌面，畫面上會說明。組合鍵裡的修飾鍵不分左右。
 
 #### 把錄音綁在桌面自己的快捷鍵上
 
@@ -230,7 +253,7 @@ hl.bind("Control_R", hl.dsp.exec_cmd("~/Apps/WhisperNib.AppImage --record toggle
 
 ## 桌面項目、圖示、開機自動啟動
 
-AppImage 內含 `whispernib.desktop` 與 256 px 圖示，AppImageLauncher、Gear Lever 這類工具會自動加到選單。不用那些工具的人自己放一個檔案（`Exec` 寫 AppImage 的絕對路徑），放在 `~/.local/share/applications/` 是選單項目，放在 `~/.config/autostart/` 是登入時自動啟動：
+AppImage 內含 `whispernib.desktop` 與 256 px 圖示，AppImageLauncher、Gear Lever 這類工具會自動加到選單。這個檔名不必和快捷鍵用的程式 id 一樣：桌面認的是程式自己告訴它的 id，以及按「設定」時寫的那個檔案。不用那些工具的人自己放一個檔案（`Exec` 寫 AppImage 的絕對路徑），放在 `~/.local/share/applications/` 是選單項目，放在 `~/.config/autostart/` 是登入時自動啟動：
 
 ```ini
 [Desktop Entry]
@@ -240,7 +263,7 @@ Exec=/home/you/Apps/WhisperNib.AppImage
 Terminal=false
 ```
 
-程式自己不寫這些檔案，更新也不會改變 AppImage 的路徑。
+程式不會主動寫這些檔案，更新也不會改變 AppImage 的路徑。唯一的例外：在 Wayland 按下錄音快捷鍵的「設定」時，它會寫 `~/.local/share/applications/io.github.iblislin.whispernib.desktop`（[原因](#快捷鍵由桌面提供)）。
 
 ## 更新
 

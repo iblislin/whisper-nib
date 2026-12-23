@@ -1,0 +1,228 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The clipboard of a Windows computer, for tests on any system (#256): it stands in for
+whisperwriter.win_clipboard.Win32 and plays the other programs.
+
+It keeps the rules of the real one that matter: Windows asks the owner's window for an offered text at
+every read until it gets it, and then never again; it says whose window has the clipboard open, if
+that program named one; a program that finds the clipboard open gets nothing.
+
+A window is a number, and the process of window n is n * 10.
+"""
+import collections
+import threading
+import time
+
+from whisperwriter.win_clipboard import CF_UNICODETEXT, READ, TooLarge, encode
+
+OURS, WORD, MANAGER, RDPCLIP, SERVICE = 1, 2, 3, 4, 5
+PROGRAMS = {WORD: 'WINWORD.EXE', MANAGER: 'Ditto.exe', RDPCLIP: 'rdpclip.exe', SERVICE: 'svchost.exe'}
+
+
+class RecordingClipboard:
+    """In place of input_simulation._windows_clipboard where only the order of the steps matters:
+    every change of the clipboard is ('copy', text) in `events`, as it was with pyperclip. `verdict`:
+    what wait_read() finds. It is its own Loan."""
+
+    def __init__(self, events, saved='OLD', verdict=READ):
+        self.events, self.saved, self.verdict = events, saved, verdict
+
+    def lend(self, text):
+        self.events.append(('copy', text))
+        return self
+
+    put = lend
+
+    def give_back(self):
+        self.events.append(('copy', self.saved))
+        return True
+
+    def keep(self):
+        return True
+
+    ours = keep
+    lost = False
+
+    def read_ahead(self):
+        pass
+
+    forget = read_ahead
+
+    def free(self, seconds):
+        return True
+
+    def wait_read(self, seconds, sure=True):
+        return self.verdict
+
+    def pause_before_key(self, hold):
+        pass
+
+    key_is_next = pause_before_key
+
+
+class FakeWindows:
+    """`text`: what the user has on the clipboard. Give the object to Clipboard as its `api`."""
+
+    def __init__(self, text='OLD'):
+        self.formats, self.owner, self.opened = {CF_UNICODETEXT: encode(text)}, None, None
+        self.lock = threading.RLock()
+        self.wakes = threading.Semaphore(0)
+        self.over = False
+        self.programs = dict(PROGRAMS)
+        self.inside, self.parents = {}, {}      # window -> the windows in it; process -> who started it
+        self.noticed = None         # tells the Clipboard of a change; None until it listens
+        self.hang = None            # an Event: EmptyClipboard waits for it, as for an owner that hangs
+        self.on_change = None       # called after every change of the clipboard
+        self.closed_with = []       # the text there each time we closed it: what others could see
+        self.sent = collections.deque()     # interrupts on their way
+        self.names, self.number = {}, 1    # names of registered formats; the sequence number
+        self.reads = []             # every format we read
+        self.refused = set()        # formats Windows does not take from us
+
+    # -- as Win32 ---------------------------------------------------------------------------------
+
+    def __call__(self, asked, run_jobs, noticed, interrupted):
+        self.asked, self.run_jobs, self.noticed, self.interrupted = asked, run_jobs, noticed, interrupted
+        return self
+
+    def loop(self):
+        while not self.over:
+            self.wakes.acquire()
+            self.receive()
+            self.run_jobs()
+
+    def wake(self):
+        self.wakes.release()
+
+    def interrupt(self):
+        self.sent.append(True)
+        self.wakes.release()
+
+    def receive(self):
+        """Windows hands over what was sent to our thread, also while it waits for another program."""
+        while self.sent:
+            self.sent.pop()
+            self.interrupted()
+
+    def slow(self, data, go_on, busy=False):
+        """A format whose owner gives it only after `go_on`. `busy`: until then the owner's thread answers
+        nothing else either, so nobody can take the clipboard from it."""
+        def make():
+            if busy:
+                self.hang = go_on
+            while not go_on.wait(0.002):
+                self.receive()
+            return data
+        return make
+
+    def wait(self, done, seconds):
+        return done.wait(seconds)
+
+    def open(self):
+        with self.lock:
+            if self.opened is not None:
+                return False
+            self.opened, self.changed = OURS, False
+            return True
+
+    def close(self):
+        self.opened = None
+        if self.changed:
+            self.closed_with.append(self.text())
+            self.noticed()
+            if self.on_change is not None:
+                self.on_change()
+
+    def empty(self):
+        if self.hang is not None:
+            self.hang.wait(30)
+        self.formats, self.owner, self.changed = {}, OURS, True
+        self.number += 1
+
+    def offer_text(self):
+        self.formats[CF_UNICODETEXT] = None
+
+    def sequence(self):
+        return self.number
+
+    def listed(self):
+        return [(number, self.names.get(number, '')) for number in self.formats]
+
+    def read(self, number, most):
+        data = self.formats[number]
+        if callable(data):          # its owner makes it only now
+            data = data()
+        self.reads.append(number)
+        if data is not None and len(data) > most:
+            raise TooLarge
+        return data
+
+    def write(self, formats):
+        self.formats.update({number: data for number, data in formats.items() if number not in self.refused})
+        return not self.refused & set(formats)
+
+    def is_owner(self):
+        return self.owner == OURS
+
+    def open_window(self):
+        return self.opened
+
+    def process_of(self, window):
+        return int(window) * 10
+
+    def program_of(self, process):
+        name = self.programs.get(process // 10)
+        return 'C:\\Programs\\' + name if name else None
+
+    def processes_of(self, window):
+        return {self.process_of(each) for each in (window, *self.inside.get(int(window), ()))}
+
+    def parent_of(self, process):
+        return self.parents.get(process)
+
+    # -- the other programs -----------------------------------------------------------------------
+
+    def paste(self, window, named=True, open_for=0.01):
+        """The program of `window` reads the text once: the text; None when the clipboard is open in
+        other hands; '' when there is no text or it was refused."""
+        with self.lock:
+            if self.opened is not None:
+                return None
+            self.opened = window
+        try:
+            if self.formats.get(CF_UNICODETEXT, b'') is None:
+                text = self.asked(window * 10 if named else None)
+                if text is not None:
+                    self.formats[CF_UNICODETEXT] = encode(text)
+            time.sleep(open_for)
+            return self.text() or ''
+        finally:
+            self.opened = None
+
+    def copy(self, text):
+        """The user copies something in another program."""
+        self.copy_all({CF_UNICODETEXT: encode(text)})
+
+    def copy_all(self, formats, names=None):
+        """The same in several formats: {number: bytes, None (offered, never given) or a function that
+        makes the bytes when somebody asks}."""
+        self.formats, self.owner, self.names = dict(formats), WORD, dict(names or {})
+        self.number += 1
+        if self.noticed is not None:
+            self.noticed()
+
+    def text(self):
+        """The text that is there; None: nothing, or only offered."""
+        data = self.formats.get(CF_UNICODETEXT)
+        return data.decode('utf-16-le', 'surrogatepass')[:-1] if data else None
+
+    def end(self, clipboard):
+        """Stop `clipboard`'s thread (a test's cleanup)."""
+        if self.hang is not None:
+            self.hang.set()
+        self.over = True
+        self.wake()
+        if clipboard._thread is not None:
+            clipboard._thread.join(10)
+            assert not clipboard._thread.is_alive()

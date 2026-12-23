@@ -43,7 +43,8 @@ case "$command" in
         docker build --quiet --tag "$IMAGE" --build-context appimage="$REPO/packaging/linux" \
             --build-arg PIP_INDEX_URL="$pip_index" "$HERE" > /dev/null
         docker rm -f "$name" > /dev/null 2>&1 || true
-        docker run -d --name "$name" --network none --user tester \
+        # --init: a program that was stopped must be gone, not a zombie `app.sh stop` waits for
+        docker run -d --init --name "$name" --network none --user tester \
             -v "$REPO:/src:ro" "$IMAGE" sleep infinity > /dev/null
         docker exec "$name" /src/tools/gnome-test/session.sh start
         docker exec "$name" /src/tools/gnome-test/app.sh setup

@@ -29,9 +29,10 @@ small window/clipboard helpers that other modules use directly.
 - On Windows only, the module loads `user32` through `ctypes` at import time. On other platforms no
   Windows API is touched.
 - External programs used on Linux/X11: `xdotool`, `xclip` (read side; the write side is
-  pyperclip's), `ydotool`, `dotool`. None is required to import the module.
-- Optional: `Xlib` (python-xlib) for reading held modifiers and a window's class; absent → treated as
-  "nothing held" and "class unknown".
+  `x11_loan.py`'s since #263, and pyperclip's where that fails), `ydotool`, `dotool`. None is required
+  to import the module.
+- Optional: `Xlib` (python-xlib) for reading held modifiers and a window's class, and for owning the
+  clipboard (§6b); absent → treated as "nothing held", "class unknown" and "cannot be owned".
 - Optional: PySide6 `QApplication` for reading a clipboard the app itself owns.
 
 ## 3. Public constants
@@ -39,12 +40,16 @@ small window/clipboard helpers that other modules use directly.
 | Name | Value | Meaning |
 |---|---|---|
 | `CLIPBOARD_READ_TIMEOUT_S` | `1.0` | Upper bound (seconds) on the external clipboard read before a paste. |
-| `CLIPBOARD_CALL_TIMEOUT_S` | `2.0` | Windows: upper bound (seconds) the typing worker waits for one clipboard call (read, set, restore), #197. |
 | `MODIFIER_RELEASE_TIMEOUT_S` | `1.5` | Default wait for the user to let go of modifier keys. |
 | `MODIFIER_POLL_S` | `0.02` | Poll interval while waiting for modifiers. |
 | `BACKSPACE_DELAY_MS` | `8` | Delay between BackSpaces of a replace burst (milliseconds). |
 | `CLIPBOARD_SETTLE_DELAY` | `0.15` | Sleep after putting text on the clipboard, before the paste keystroke. |
 | `CLIPBOARD_RESTORE_DELAY` | `0.4` | Sleep after the paste keystroke, before restoring the old clipboard. |
+| `X11_READ_TIMEOUT_S` | `3.4` | X11 (#263): how long after the paste key a program may take to read the text. |
+| `WINDOWS_SETTLE_DELAY` | `0.05` | Windows (#256): sleep after putting text on the clipboard, in place of `CLIPBOARD_SETTLE_DELAY`. |
+| `WINDOWS_FREE_TIMEOUT_S` | `2.0` | Windows (#256): how long another program may keep the clipboard open before the paste fails. |
+| `WINDOWS_FREE_AT_KEY_S` | `0.3` | Windows (#256): the same with Ctrl already down, right before V. |
+| `WINDOWS_READ_TIMEOUT_S` | `3.0` | Windows (#256): how long after `CLIPBOARD_RESTORE_DELAY` a program may take to read the text. |
 | `DEFAULT_PASTE_KEY` | `'ctrl+v'` | xdotool key name of the usual paste shortcut. |
 | `PASTE_KEY_BY_WINDOW_CLASS` | `{'urxvt': 'ctrl+Meta_L+v'}` | Per-window-class override of the paste shortcut, keyed by lower-case class name. The `Meta_L` (not `alt`) is deliberate: on the user's keyd setup `alt` maps to a keycode outside the Mod1 modifier, so urxvt never sees the chord. |
 
@@ -81,22 +86,29 @@ check, without sleeping), `False` once the deadline passes with something still 
   them again afterwards; if the user released a modifier in between, xdotool leaves it logically
   stuck. Starting the paste with nothing held avoids that.
 
-### 4.3 `read_clipboard_for_restore() -> str | None`
+### 4.3 `read_clipboard_for_restore() -> str | dict | LOST | None`
 
-Returns the current clipboard text so it can be put back after a paste, or `None` when it cannot or
-should not be restored. Must never block indefinitely.
+Returns what is on the clipboard so it can be put back after a paste, or `None` when there is nothing
+to restore. Must never block indefinitely.
+
+Since #257, between step 1 and step 2, `x11_clipboard.read()`: a plain text as it is (#263), or every type
+that matters (`clipboard_types.worth_keeping`: one picture type, no live links) when the owner offers more.
+Not all read within `CLIPBOARD_READ_TIMEOUT_S`, or more than 200 MB: `LOST`, nothing is put back, and
+`ClipboardNotKept` is reported. Step 2 is for an owner that does not list its types, and for a session
+where the X server cannot be asked. Wayland (`data_control.py`) follows the same rules.
 
 1. If a Qt application instance exists **and Qt owns the clipboard**, return Qt's clipboard text and
    do not run any external program (asking an external tool would deadlock: the external tool waits
    for the owner, i.e. this very thread). Any error in this step is ignored and the next step runs.
-2. Otherwise, on non-Windows: run `xclip -selection clipboard -o` capturing output (bytes) with a
+2. Otherwise: run `xclip -selection clipboard -o` capturing output (bytes) with a
    timeout of `CLIPBOARD_READ_TIMEOUT_S`.
    - timeout or `OSError` (e.g. xclip missing) → `None`;
    - non-zero exit status (empty clipboard, no text target) → `None`;
    - output decoded as UTF-8 → that string; undecodable output (an image, e.g. PNG) → `None`.
    - In the frozen Linux build (the AppImage, #33) on a host without `xclip`: the bundled
      `xsel --clipboard --output` instead, where an empty output → `None` as well.
-3. On Windows: return `pyperclip.paste()`; a pyperclip error or a decode error → `None`.
+
+Not used on Windows since #256 (§7).
 
 ### 4.4 `active_window_id() -> str | None`
 
@@ -274,7 +286,7 @@ dictation can be replaced)`. No whole-session replace exists.
 
 When the method is `dotool` and a child is running: send it `SIGINT` (via `os.kill` on its pid) and
 forget it (`dotool_process = None`). For every other method it does nothing. Calling it twice is
-safe. **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
+safe. On X11 it first hands over the clipboard (§6b). **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
 
 ## 6. The clipboard method (Linux/X11)
 
@@ -326,6 +338,58 @@ Notes:
   degrades to a plain paste. Only a failed burst prevents arming.
 - With no known target there is no activation and the default `ctrl+v` is used.
 - All subprocess calls for keystrokes pass the argv as a list; text never goes through a shell.
+- Steps 2, 7 and 10 are this way only where the clipboard cannot be owned (§6b).
+
+## 6b. The clipboard is lent (X11, #263)
+
+`x11_loan.py`; pinned by `tests/test_x11_loan.py` on an X server of its own. Before, the old text went back
+0.4 s after the key, and a program that was busy for longer pasted it. (Chromium and Electron with a page
+held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
+
+- **A dictation is never the user's content.** With a picture on the clipboard, the first dictation used
+  to stay there, the second one kept it as the old content, and a slow third one was pasted as the first.
+  Now what was there comes back whatever it was: a text, every type of a richer copy (#257), or an empty
+  clipboard. Our text stays only when nobody read it, when no key was sent, or when the old content could
+  not be kept (`LOST`); the user is told each time.
+- Step 2: when nobody has copied since our last paste, the old content is what that paste kept. After
+  `ClipboardNotKept` that is nothing: the user has been told, and the next paste leaves the clipboard
+  empty. A clipboard that has an owner and cannot be read is `LOST`, not empty.
+- An echo is not a copy: a remote desktop client may take the clipboard to offer our own text. Within 10 s of the
+  paste, the same text (line ends aside) from a program that is neither the target nor this one is still
+  ours: the old content goes back over it, the next paste does not keep it, and an echo that comes up to
+  3 s after the old content went back is put right once.
+- Before step 2, on any thread but the GUI's: when the program the last
+  key went to has not read its text yet, wait until it has, or until its time is over; it would paste
+  this text twice.
+- Step 7: a thread of our own takes the selection and answers every request until somebody else copies.
+  When that fails, `pyperclip` as in §6, and the log says so. A text that is only put there for the user
+  (§4.7a, §5.3a) goes the same way.
+- Directly before the key: when somebody has copied since step 7, that is read and kept, and the text
+  lent again.
+- Step 10 is done on a thread `clipboard-later`; the paste returns at once. It waits up to
+  `X11_READ_TIMEOUT_S` after the key for the target to read the text, then until nobody has asked for
+  0.4 s (at most 1.5 s), then offers the old content.
+  - The target is the X client of its window, or another process of the same Wine; the server names the
+    process of each reader. Asking only for the list of types is not reading.
+  - A Chromium browser (not Electron) reads once when the key comes and again when its page pastes. After
+    one read alone it gets the whole time, and nothing is reported.
+  - Another program after the key, or the target before it, is no proof: the old content goes back when
+    the time is over, and nothing is reported. Who asked before the key too, and known clipboard managers
+    and remote desktop clients (`MANAGERS`), count as nobody.
+  - Nobody read it: the text stays, and `_report_paste` gets a `PasteNotRead`. No second key is sent.
+  - Somebody has copied something else: it stays, and nothing is reported. The X server itself refuses to
+    give the selection back to us then.
+  - There was nothing to put back (step 10 of §6 is skipped): whether it was read counts all the same.
+  - A key that was not sent (exit status not 0): the old content goes back at once.
+- One log line a paste says who read the text and after how many ms, and when the old content went back
+  or why not. No text is ever in it.
+- A text of more than 200,000 bytes goes in pieces (INCR); there is no limit to its length.
+- An old content that is plain text goes on to `pyperclip` as soon as it is back: its tool (xclip, xsel)
+  outlives this program, so a crash costs nothing. The next paste waits until the tool has the clipboard. We
+  stay the owner of several types at once, which no tool holds, of a dictation that has to stay, and of a
+  text that no tool takes.
+- `cleanup()` hands the text we still hold to `pyperclip`: the old content when the target has read the
+  text, else the text. Several types at once end with the program.
 
 ## 6a. The clipboard method in a Wayland session (0.3.4, #49)
 
@@ -339,6 +403,8 @@ The steps of §6, with these answers:
   is missing or failed twice, with `xclip` or `xsel` through XWayland, else `pyperclip`. The 0.15 s
   pause only then. What our own Qt holds is taken from Qt on the GUI thread.
 - A selection somebody else has set since our paste is not overwritten by the old one.
+- The old content still goes back `CLIPBOARD_RESTORE_DELAY` after the key, read or not (#263 did not change
+  it): data-control tells us that a text is asked for, never by whom, and a clipboard manager asks as well.
 - No BackSpace is ever sent. Directly before the key `blocked_reason()` is asked again.
 - The key goes out through the compositor's virtual keyboard, made ready before the clipboard is read;
   where that protocol is missing, through `xdotool`; where it is offered but failed twice, through
@@ -347,8 +413,8 @@ The steps of §6, with these answers:
 
 ## 7. The clipboard method on Windows
 
-Platform: `sys.platform == 'win32'`. Same steps 1–7 as §6 (modifier wait returns immediately,
-clipboard read uses pyperclip unless Qt owns it, activation uses the Windows API), with these
+Platform: `sys.platform == 'win32'`. Same steps 1–7 as §6 (modifier wait returns immediately, the
+clipboard goes through `win_clipboard.py`, activation uses the Windows API), with these
 differences (changed in 0.3.0, #84: a Windows paste used to disarm at once with `'replace is not
 supported on Windows'` and never arm, so Shift+Enter in the correction popup always fell back to a
 plain paste and named the wrong reason (`nothing-pasted`); it now replaces like X11 does):
@@ -381,22 +447,66 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   Ctrl+V.
 - **[QUIRK]** `LastPaste.SUPPRESS_MARGIN` (100 ms) was measured on X11 only; the Windows echo of our
   own SendInput keys is assumed to fit in it (to be confirmed on a real Windows machine).
-- Previous clipboard restored exactly as in §6 step 10.
-- **No clipboard call waits without a limit (#197).** `read_selections`, `set_selections` and
-  `restore` go through `_bounded_clipboard_call`: off the GUI (main) thread the pyperclip call runs
-  on a helper thread named `clipboard-<what>` and the caller waits at most
-  `CLIPBOARD_CALL_TIMEOUT_S`, then raises `ClipboardBusy` (a `PyperclipException`); one call at a
-  time, and a call made while an earlier one has not returned gives up the same way without
-  running. A read with no answer is `None` (nothing put back), a restore with no answer leaves the
-  pasted text, a set with no answer fails the paste. On the GUI thread the call runs where it is.
-  The call's own exceptions reach the caller unchanged. Pinned by
-  `tests/test_windows_clipboard_bounded.py`.
+- **The clipboard is lent (#256, `win_clipboard.py`).** Before, the old text went back 0.4 s after the
+  key, and a program that read the clipboard later pasted the user's old text (15 of 15 with one that
+  reads after 0.7 s; seen with Word). Now one thread with a hidden window owns the clipboard for the
+  time of a paste, and offers the text by delayed rendering, so that Windows asks for it when
+  somebody reads:
+  - Step 2 and step 7 are one call, `lend(text)`: it keeps what is there and offers the text. Then
+    sleep `WINDOWS_SETTLE_DELAY`.
+  - What is kept (#257, `win_clipboard_formats.py`): every format, in its order, but for what Windows
+    makes itself, pictures for the owner's window, and OLE's links and notes. Reading begins with the
+    recording (`read_ahead`), one format at a time with the clipboard closed in between, and what was
+    read counts only while the clipboard's sequence number is the same. `lend` reads the rest for at
+    most 0.5 s. It is forgotten when the take ends.
+  - Private formats, the content of files that are on no disk, more than 200 MB, not read in time, or
+    not taken back by Windows: nothing is put back, the text stays, and `ClipboardNotKept` (code
+    `clipboard-not-kept`) is reported, not raised: the paste itself was good. The toast is a warning and
+    the label says nothing.
+  - An owner that does not hand over a format: 0.5 s after the paste asked for the clipboard, the reading
+    is given up from inside the call that waits (`interrupt`, a sent message), the content counts as not
+    kept, and the paste goes on. Only an owner whose thread answers nothing at all still costs the paste
+    (#197): `EmptyClipboard` waits for it.
+  - Before Ctrl goes down: V must not fall into 170 to 250 ms after any change of the clipboard, our
+    own or another program's, because Windows' clipboard service opens it 200 ms after each (wait
+    until that is over; the thread listens to `WM_CLIPBOARDUPDATE` from the first recording on); nobody
+    may have the clipboard open (wait up to `WINDOWS_FREE_TIMEOUT_S`, then `ClipboardBusy` and no
+    key).
+  - Ctrl is down and *h* is over, V is next: nobody may have opened the clipboard meanwhile (wait up
+    to `WINDOWS_FREE_AT_KEY_S`, then Ctrl up, no V, `ClipboardBusy`); and it must still be ours: what
+    the user copied in that moment is kept, and the text lent again.
+  - Whoever asks before the key gets nothing. After the key everybody gets the text who is not
+    `rdpclip.exe` or `svchost.exe` (the remote desktop's clipboard and Windows' clipboard history read
+    every change and paste nothing). The proof that it was read is a request of the target only: a
+    process of its window or of a window inside it, one of the same program file, or one it started
+    (not for Explorer, which starts every program). An asker without a window counts as another program:
+    Chromium and Electron never name one, and read again when the page pastes, seconds later if it is
+    held up.
+  - Step 10: after `CLIPBOARD_RESTORE_DELAY`, wait up to `WINDOWS_READ_TIMEOUT_S` for that proof,
+    then until nobody has had the clipboard open for 0.4 s (at most 1.5 s; Word reads twice), then put
+    the old content back, unless somebody has copied something else meanwhile. If another clipboard
+    manager was refused before the key, it gets the text for 0.3 s first.
+  - Another program read it: Windows then tells of no other reader. The paste returns at once, and the
+    thread `clipboard-later` waits until the target is seen with the clipboard open, or up to
+    `WINDOWS_READ_TIMEOUT_S`, and puts the old content back. Nothing is reported.
+  - Nobody read it: the text stays on the clipboard, `last_paste` is disarmed and `PasteNotRead` (a
+    `PasteNotSent` with the reason `'paste-not-read'`) is raised. No second Ctrl+V is ever sent.
+  - On the GUI thread (a correction) all of step 10 after `CLIPBOARD_RESTORE_DELAY` is done on a
+    thread `clipboard-later`, which reports a `PasteNotRead` itself.
+- **No clipboard call waits without a limit (#197).** Every call runs on the clipboard's own thread
+  and the caller waits at most 2 s (`win_clipboard.ANSWER_S`), then `ClipboardBusy` (a
+  `PyperclipException`); a call that answers later changes nothing any more. A set with no answer
+  fails the paste, a restore with no answer leaves the pasted text. A caller on the GUI thread goes on
+  answering sent messages while it waits: the clipboard may belong to our own Qt.
+  Pinned by `tests/test_windows_clipboard_bounded.py` and `tests/test_win_clipboard.py`.
 
 ## 8. Timing summary
 
 - Modifier wait: up to 1.5 s, polling every 20 ms.
 - Clipboard read: at most ~1 s (xclip timeout).
-- After activation: 50 ms. After `copy`: 150 ms. After the paste key: 400 ms before restore.
+- After activation: 50 ms. After `copy`: 150 ms (Windows: 50 ms). After the paste key: 400 ms before
+  restore (X11 and Windows: and until the text has been read, at most 3 s more; on X11 nobody waits for
+  that but the next paste).
 - xdotool helper calls (§4.4, §4.5a, §4.6): 3 s timeout each.
 - BackSpace burst: 8 ms between keys.
 - `session_lock.is_locked()`: 5.3 ms median, 7.3 ms worst of 50 (X11 with 101 windows, 2026-12-16), asked

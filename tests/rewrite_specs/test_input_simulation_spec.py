@@ -25,6 +25,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import types
 import unittest
 from types import SimpleNamespace
@@ -32,13 +33,16 @@ from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import input_simulation as sim_mod  # noqa: E402
+from fake_windows_clipboard import RecordingClipboard  # noqa: E402
+from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
+from whisperwriter import input_simulation as sim_mod, win_clipboard  # noqa: E402
 from whisperwriter.input_simulation import (  # noqa: E402
     InputSimulator, PasteResult, ReplaceRequest,
 )
@@ -183,6 +187,8 @@ class Base(unittest.TestCase):
             mock.patch.object(sim_mod.time, 'sleep', lambda s: self.events.append(('sleep', s))),
             mock.patch.object(sim_mod.subprocess, 'run', self.desktop.run),
             mock.patch.object(sim_mod.pyperclip, 'copy', lambda t: self.events.append(('copy', t))),
+            # (#263: the way without a clipboard of our own; the other one is tests/test_x11_loan.py)
+            mock.patch.object(sim_mod, '_x11_clipboard', NoX11Clipboard()),
             mock.patch.object(QApplication, 'clipboard', lambda *a: FakeQtClipboard(False)),
             # (the developer's own screen may be locked; tests/test_safe_paste.py has the rules)
             mock.patch.object(sim_mod.session_lock, 'is_locked', lambda: None),
@@ -214,6 +220,10 @@ class ConstantsSpec(unittest.TestCase):
         self.assertEqual(sim_mod.BACKSPACE_DELAY_MS, 8)
         self.assertEqual(sim_mod.CLIPBOARD_SETTLE_DELAY, 0.15)
         self.assertEqual(sim_mod.CLIPBOARD_RESTORE_DELAY, 0.4)
+        self.assertEqual(sim_mod.WINDOWS_SETTLE_DELAY, 0.05)
+        self.assertEqual(sim_mod.WINDOWS_FREE_TIMEOUT_S, 2.0)
+        self.assertEqual(sim_mod.WINDOWS_FREE_AT_KEY_S, 0.3)
+        self.assertEqual(sim_mod.WINDOWS_READ_TIMEOUT_S, 3.0)
         self.assertEqual(sim_mod.DEFAULT_PASTE_KEY, 'ctrl+v')
         self.assertEqual(sim_mod.PASTE_KEY_BY_WINDOW_CLASS, {'urxvt': 'ctrl+Meta_L+v'})
 
@@ -317,6 +327,7 @@ class ReadClipboardSpec(unittest.TestCase):
         qt = qt or FakeQtClipboard(False)
         run = run or mock.Mock(side_effect=AssertionError('xclip must not run'))
         with mock.patch.object(QApplication, 'clipboard', lambda *a: qt), \
+                mock.patch.object(sim_mod.x11_clipboard, 'read', lambda seconds: None), \
                 mock.patch.object(sim_mod.subprocess, 'run', run), \
                 mock.patch.object(sim_mod.sys, 'platform', platform), \
                 mock.patch.object(sim_mod.pyperclip, 'paste', paste or (lambda: 'PYPERCLIP')):
@@ -350,18 +361,6 @@ class ReadClipboardSpec(unittest.TestCase):
                 raise RuntimeError('qt')
         run = mock.Mock(return_value=SimpleNamespace(returncode=0, stdout=b'x'))
         self.assertEqual(self.read(run=run, qt=Broken()), 'x')
-
-    def test_windows_uses_pyperclip(self):
-        self.assertEqual(self.read(platform='win32'), 'PYPERCLIP')
-
-    def test_windows_pyperclip_errors_give_none(self):
-        def boom():
-            raise sim_mod.pyperclip.PyperclipException('no clipboard')
-
-        def bad_bytes():
-            raise UnicodeDecodeError('utf-8', b'\x89', 0, 1, 'bad')
-        self.assertIsNone(self.read(platform='win32', paste=boom))
-        self.assertIsNone(self.read(platform='win32', paste=bad_bytes))
 
 
 # --------------------------------------------------------------------------------------------
@@ -733,6 +732,9 @@ class TypedMethodsSpec(Base):
 # --------------------------------------------------------------------------------------------
 
 PASTE = ['xdotool', 'key', '--clearmodifiers', 'ctrl+v']
+# the clipboard could not be had (#263)
+WITHOUT = ('Clipboard: not in this test, so nobody can tell who reads the text; the old content goes back '
+           'after 0.4 s.')
 
 
 def backspaces(n):
@@ -773,7 +775,7 @@ class ClipboardX11Spec(Base):
             ('sleep', 0.4),
             ('copy', 'OLD'),
         ])
-        self.assertEqual(self.console, ['Pasting into window 111 (class unknown) with ctrl+v.'])
+        self.assertEqual(self.console, ['Pasting into window 111 (class unknown) with ctrl+v.', WITHOUT])
 
     def test_writing_key_press_delay_is_read_even_for_clipboard(self):
         sim = self.make()
@@ -797,7 +799,7 @@ class ClipboardX11Spec(Base):
         self.assertNotIn(('sleep', 0.05), self.events)
         self.assertIn(PASTE, self.runs())
         self.assertIn(('arm', 'x', None), self.events)
-        self.assertEqual(self.console, ['Pasting into window None (class unknown) with ctrl+v.'])
+        self.assertEqual(self.console, ['Pasting into window None (class unknown) with ctrl+v.', WITHOUT])
 
     def test_urxvt_gets_its_own_paste_key(self):
         sim = self.make(target='7')
@@ -805,7 +807,7 @@ class ClipboardX11Spec(Base):
         sim.typewrite('x')
         self.assertIn(['xdotool', 'key', '--clearmodifiers', 'ctrl+Meta_L+v'], self.runs())
         self.assertNotIn(PASTE, self.runs())
-        self.assertEqual(self.console, ['Pasting into window 7 (class urxvt) with ctrl+Meta_L+v.'])
+        self.assertEqual(self.console, ['Pasting into window 7 (class urxvt) with ctrl+Meta_L+v.', WITHOUT])
 
     def test_unreadable_clipboard_is_not_restored(self):
         sim = self.make()
@@ -942,6 +944,7 @@ class ClipboardWindowsSpec(Base):
     def setUp(self):
         super().setUp()
         self.user32 = FakeUser32(foreground=0)
+        self.clipboard = RecordingClipboard(self.events)
         self.controller = mock.Mock(name='controller')
         self.controller.pressed.return_value.__enter__ = lambda s: self.events.append(('ctrl-down',))
         self.controller.pressed.return_value.__exit__ = lambda s, *a: self.events.append(('ctrl-up',))
@@ -951,7 +954,7 @@ class ClipboardWindowsSpec(Base):
                   mock.patch.object(sim_mod, '_user32', self.user32, create=True),
                   mock.patch.object(sim_mod, 'ctypes', ctypes, create=True),
                   mock.patch.object(sim_mod, 'PynputController', lambda: self.controller),
-                  mock.patch.object(sim_mod.pyperclip, 'paste', lambda: 'OLD'),
+                  mock.patch.object(sim_mod, '_windows_clipboard', self.clipboard),
                   mock.patch.object(sim_mod.subprocess, 'run',
                                     mock.Mock(side_effect=AssertionError('no subprocess on Windows')))):
             p.start()
@@ -970,7 +973,7 @@ class ClipboardWindowsSpec(Base):
         self.assertEqual(seq, [
             ('sleep', 0.05),                 # after activating the target
             ('copy', '中文'),
-            ('sleep', 0.15), ('synthetic-enter', False, None),
+            ('sleep', 0.05), ('synthetic-enter', False, None),
             ('ctrl-down',), ('press', 'v'), ('release', 'v'), ('ctrl-up',),
             ('arm', '中文', '42'), ('synthetic-exit',),
             ('sleep', 0.4), ('copy', 'OLD')])
@@ -1039,6 +1042,26 @@ class ClipboardWindowsSpec(Base):
             self.sim.typewrite('x')
         self.assertIn(('disarm', 'the paste did not go out cleanly'), self.events)
         self.assertFalse(any(e[0] == 'arm' for e in self.events))
+
+    def test_windows_a_text_nobody_read_stays_on_the_clipboard_and_is_reported(self):
+        # #256: on the typing worker, as a dictation's paste is
+        self.clipboard.verdict = win_clipboard.UNREAD
+        self.sim.target_window_id = '42'
+        raised = []
+
+        def paste():
+            try:
+                self.sim.typewrite('x')
+            except sim_mod.PasteNotSent as error:
+                raised.append(error)
+        worker = threading.Thread(target=paste)
+        worker.start()
+        worker.join()
+        self.assertEqual([error.paste_blocked for error in raised], ['paste-not-read'])
+        self.assertEqual([e for e in self.events if e[0] == 'copy'], [('copy', 'x')])
+        self.assertEqual([e for e in self.events if e[0] in ('arm', 'disarm')],
+                         [('arm', 'x', '42'), ('disarm', 'no program read the pasted text')])
+
     def test_windows_quirk_paste_key_override_is_logged_but_not_used(self):
         self.user32.class_name = 'URxvt'
         self.sim.target_window_id = '42'

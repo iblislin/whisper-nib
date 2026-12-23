@@ -161,22 +161,28 @@ def own_children(folder):
     return found
 
 
-def wait_until_free(folder, timeout, ignore=(), clock=time.monotonic, sleep=time.sleep):
+def wait_until_free(folder, timeout, ignore=(), clock=time.monotonic, sleep=time.sleep,
+                    on_wait=None):
     """
     Wait until no other program uses a file of `folder`, for at most `timeout` seconds. Returns
     the names of those that still do ([] = free). This process does not count (it ends right after
     msiexec starts, and leave_library_closed() keeps it from holding a file), nor do the pids in
-    `ignore`.
+    `ignore`. `on_wait(names)` is called before it waits, and again when the names change.
     """
     if not _on_windows():
         return []
     skip = {os.getpid(), *ignore}
     files = files_in(folder)
     deadline = clock() + timeout
+    said = None
     while True:
         left = {pid: name for pid, name in programs_using(files).items() if pid not in skip}
+        names = sorted(set(left.values()))
         if not left or clock() >= deadline:
-            return sorted(set(left.values()))
+            return names
+        if on_wait is not None and names != said:
+            said = names
+            on_wait(names)
         sleep(0.25)
 
 

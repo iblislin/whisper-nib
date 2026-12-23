@@ -127,7 +127,7 @@ def build(folder, cedict=None, lm=None, clips=None):
                 if place and os.path.exists(os.path.join(place, key)):
                     done(key, os.path.join(place, key), '')
                     return
-            super().load_audio(key, done)
+            return super().load_audio(key, done)
 
     class Engine(hc.CandidateEngine):
         times = ()
@@ -151,10 +151,11 @@ def build(folder, cedict=None, lm=None, clips=None):
 
         def _candidates_ready(self, answer):
             before = self._listing()
-            super()._candidates_ready(answer)
+            result = super()._candidates_ready(answer)
             if self._listing():
                 self.opened += not before
                 self._unused = True
+            return result
 
         def _candidate_key(self, event):
             listing = self._listing()
@@ -176,21 +177,21 @@ def build(folder, cedict=None, lm=None, clips=None):
                 self.places[index + 1] += 1
             self._picking = True
             try:
-                super().choose_candidate(index)
+                return super().choose_candidate(index)
             finally:
                 self._picking = False
 
         def _candidate_mouse(self, event):
             if event.type() == QEvent.MouseButtonPress:
                 self._unused = False
-            super()._candidate_mouse(event)
+            return super()._candidate_mouse(event)      # True: Qt must not see the event
 
         def _text_typed(self):
             # the list is closed by now: replacing the selection changes the selection first
             if self._unused and not self._picking and not self._loading:
                 self.typed += 1
             self._unused = False
-            super()._text_typed()
+            return super()._text_typed()
 
         def counts(self):
             times = self.candidates.times

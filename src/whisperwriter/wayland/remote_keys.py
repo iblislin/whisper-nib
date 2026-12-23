@@ -46,6 +46,7 @@ OPEN_WAIT_S = 3.0
 TOKEN_LOST = 'token_lost'           # allowed -> asking: the desktop asks again by itself
 SESSION_ENDED = 'session_ended'     # allowed_once -> not_asked: the desktop closed the session
 NOT_OFFERED = 'not_offered'
+NEW_NAME = 'new_name'               # allowed -> asking: see ask_by_name()
 
 
 _shared = None
@@ -158,21 +159,29 @@ class RemoteKeys:
             self._write({})             # the no is no longer kept: the user asks again
         return self._start_opening(asking=True)
 
+    def ask_by_name(self):
+        """The desktop has just learned the program's name (shortcut.py wrote the .desktop file),
+        and it keeps permissions by name, so the token given before no longer restores (measured on
+        GNOME 51). Ask now, while the user is on the settings page, not in the next dictation."""
+        if self._state == ALLOWED:
+            self.close()
+            self._start_opening(asking=True, reason=NEW_NAME)
+
     def recording_started(self):
         """A dictation began: open the session now, while the user speaks (with a token only)."""
         if self._state == ALLOWED and self._session is None and self._opening is None:
             self._start_opening(asking=False)
 
-    def _start_opening(self, asking):
+    def _start_opening(self, asking, reason=None):
         with self._guard:
             if self._opening is not None:
                 return False
             done = self._opening = threading.Event()
-        threading.Thread(target=self._open, args=(asking, done), daemon=True,
+        threading.Thread(target=self._open, args=(asking, done, reason), daemon=True,
                          name='remote-desktop').start()
         return True
 
-    def _open(self, asking, done):
+    def _open(self, asking, done, reason=None):
         portal = None
         try:
             token = self._read().get('token')
@@ -188,7 +197,7 @@ class RemoteKeys:
             portal.request('RemoteDesktop', 'SelectDevices', 'oa{sv}', session, options=options)
             slow = None
             if asking or not token:
-                self._set(ASKING)
+                self._set(ASKING, reason)
             else:
                 slow = (ASKING_AFTER_S, lambda: self._set(ASKING, TOKEN_LOST))
             results = portal.request('RemoteDesktop', 'Start', 'osa{sv}', session, '', slow=slow)

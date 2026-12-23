@@ -189,6 +189,43 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
     return pm
 
 
+FLAT_LOGO_STROKE = 11           # on logo.svg's 256 grid; the artwork's own Thin stroke is 8
+
+
+def flat_logo_pixmap(height_px, dpr, color):
+    """The logo glyph in one flat colour, for the middle of the round status label (#255): white on
+    red has no engraving to show its shape, so the strokes are a little heavier than the artwork's.
+    height_px is the glyph's height with its own strokes; the heavier ones reach a little further."""
+    from PySide6.QtCore import QByteArray, QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+    try:
+        from PySide6.QtSvg import QSvgRenderer
+    except ImportError:
+        _warn_no_qtsvg()
+        return QPixmap()
+    source = _logo_glyph_svg()
+    own = QSvgRenderer(QByteArray(source)).boundsOnElement('glyph')
+    heavy = source.replace(b'stroke-width="8"', b'stroke-width="%d"' % FLAT_LOGO_STROKE)
+    renderer = QSvgRenderer(QByteArray(heavy))
+    bounds = renderer.boundsOnElement('glyph')
+    renderer.setViewBox(bounds)
+    per_unit = height_px * dpr / own.height()
+    width, height = (max(1, round(side * per_unit)) for side in (bounds.width(), bounds.height()))
+    image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
+    image.fill(Qt.transparent)
+    painter = QPainter(image)
+    try:
+        renderer.render(painter, QRectF(0, 0, width, height))
+        painter.resetTransform()
+        painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        painter.fillRect(image.rect(), QColor(color))
+    finally:
+        painter.end()
+    pixmap = QPixmap.fromImage(image)
+    pixmap.setDevicePixelRatio(dpr)
+    return pixmap
+
+
 # -- the C2-high logo (rc.6 item 4) --------------------------------------------------------------
 # The same engraving as the .ico's entries from 24 px up (assets/logo/make_logo.py, which is a
 # build script and not shipped, so the few constants are repeated here and

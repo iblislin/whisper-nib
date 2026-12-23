@@ -90,6 +90,11 @@ class Showing(Base):
         self.assertIn('已改用 CPU', shown['message'])
         self.assertEqual(shown['cls'], 'warning')
 
+    def test_a_clipboard_that_was_not_kept_is_a_warning_the_text_was_pasted(self):
+        self.toaster.notify(entry(code='clipboard-not-kept', category='paste', stage='paste'))
+        shown = self.toaster.shown()
+        self.assertEqual((shown['title'], shown['cls']), ('剪貼簿沒有還原', 'warning'))
+
     def test_a_failure_is_an_error_toast(self):
         self.toaster.notify(entry(code='paste', category='paste', stage='paste'))
         self.assertEqual(self.toaster.shown()['cls'], 'error')

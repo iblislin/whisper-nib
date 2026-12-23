@@ -195,7 +195,8 @@ environments and asserts the widget class from this table.
 | `str` that may hold long or multi-line text (prompts, notes) | **textarea** (`QPlainTextEdit`, Semantic form textarea) |
 | an **ordered list** of strings (e.g. hotwords; a YAML list since schema version 4, rc.8) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored list is returned unchanged until a row changes |
 | `int` / `float` | **number input** (`ui/widgets/number_input.py` `NumberInput` / `DecimalInput`, fomantic-qt's `number_input.NumberInput` since #207; a unit is its right label) with an explicit range and step that fit the real use — never a plain line edit |
-| an `int` **percentage judged by eye, with hard bounds** (the one exception to the row above; today only the status window's opacity, 1–100 %, #10, user 2026-12-09) | **Fomantic slider** (fomantic-qt's `slider.Slider` in `ui/widgets/slider.py` `LabeledSlider`, declared with `ui(slider=True)` and a `suffix`) with a live value read-out beside it (「80%」); the range is the field's `ge` / `le`, so the bound that cannot be meant (0 % = invisible) is not reachable. A number whose exact value matters stays a number input |
+| an `int` **percentage judged by eye, with hard bounds** (the one exception to the row above; today the status window's opacity, 1–100 %, #10, user 2026-12-09, and the irregularity of its ripples, 0–100 %, #255) | **Fomantic slider** (fomantic-qt's `slider.Slider` in `ui/widgets/slider.py` `LabeledSlider`, declared with `ui(slider=True)` and a `suffix`) with a live value read-out beside it (「80%」); the range is the field's `ge` / `le`, so the bound that cannot be meant (0 % = invisible) is not reachable. A number whose exact value matters stays a number input |
+| a **look** that words cannot say (today only the status window's style, `misc.status_style`, #255, maintainer 2026-12-23) | **cards with a picture each** (`ui/style_cards.py` `StyleCards`, `ui(style_cards=True)`): the picture is painted by the real thing's own code, moves only while it can be seen, from invented data, and is still with less motion asked for; one keyboard stop, the arrow keys choose |
 | file / directory path | **read-only** path display + 「瀏覽」 (native picker) + 「清除」 (back to default) — Fomantic `ui action file input`; the user can NOT type a path (decided 2026-12-05) |
 | a **hotkey** (activation key, correction-popup hotkey) | **key capture**: a 「錄製」 button that records the next key/chord — never ask the user to type key names |
 
@@ -671,8 +672,16 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   the word, past the edge of our window if need be; where the screen ends above it with the rows turned
   round; one column, wholly on the screen, and on the same side as long as it is open. The box keeps the focus, takes 1-9, Enter, Up, Down and Esc from its own key events
   while the list is up, and every other key, an input method's composition included, edits the text. It
-  opens for a double click or a mouse selection, never for a single click. All rows replace the one
-  span that is shown as selected. Guarded by `tests/test_candidate_popup.py`.
+  opens for a double click or a mouse selection, never for a single click. **A double click selects the
+  word, as in a browser** (maintainer, 2026-12-23): the dictionary word under the pointer, on the press
+  of the button and with nothing else shown before it (Qt's own double click would paint the whole run
+  of characters); a drag goes on by whole words, a third press takes the line; the character alone only
+  where no word holds it, or while the dictionary is still being read. The selection never moves with
+  the answer: a list that replaces more than the word, because an error cut a word in two, selects that
+  only at the pick. **Nothing to offer is one quiet line at the word** (maintainer, 2026-12-23), never no
+  reaction: it takes no key but Esc and goes at the first key, press or turn of the wheel; none for a
+  selection of marks only or of a whole sentence. All rows replace one span, which holds the
+  selection. Guarded by `tests/test_candidate_popup.py`.
 - There is no pause: once started the program always listens for the activation key; to stop it,
   exit from the tray.
 

@@ -44,6 +44,8 @@ from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from wait_support import assert_within, sleep_pump, wait_out_timers  # noqa: E402
+from fake_windows_clipboard import RecordingClipboard  # noqa: E402
+from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 import test_correction_popup  # noqa: E402
 
 LINUX = unittest.skipUnless(sys.platform == 'linux', 'logind is Linux')
@@ -382,6 +384,7 @@ class PasteCase(unittest.TestCase):
                 (sim_mod, 'active_window_id', lambda: '111'),
                 (sim_mod, 'read_clipboard_for_restore', lambda: 'OLD'),
                 (sim_mod, 'wait_for_modifiers_released', lambda: True),
+                (sim_mod, '_x11_clipboard', NoX11Clipboard()),
                 (sim_mod.pyperclip, 'copy', lambda t: self.events.append(('copy', t))),
                 (sim_mod.time, 'sleep', lambda s: None),
                 (sim_mod.sys, 'platform', 'linux'),
@@ -490,6 +493,7 @@ class TheLockedScreen(PasteCase):
         # SendInput cannot reach the lock screen (session_lock.py): the real is_locked() says None
         with mock.patch.object(sim_mod.sys, 'platform', 'win32'), \
                 mock.patch.object(sim_mod, 'PynputController'), \
+                mock.patch.object(sim_mod, '_windows_clipboard', RecordingClipboard(self.events)), \
                 mock.patch.object(sim_mod, '_user32', mock.Mock()), \
                 mock.patch.object(sim_mod, 'activate_window'):
             self.locked = [None]

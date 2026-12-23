@@ -33,6 +33,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 from whisperwriter import continuous_session  # noqa: E402
 from whisperwriter import error_log  # noqa: E402
 from whisperwriter import input_simulation as sim_mod  # noqa: E402
@@ -129,6 +130,9 @@ class B_The_start_window(unittest.TestCase):
 
 class C_The_one_paste(unittest.TestCase):
     def setUp(self):
+        patch = mock.patch.object(sim_mod, '_x11_clipboard', NoX11Clipboard())
+        patch.start()
+        self.addCleanup(patch.stop)
         self.simulator = InputSimulator.__new__(InputSimulator)
         self.simulator.target_window_id = 'WINDOW-THE-USER-MOVED-TO'
         self.typed = []
@@ -206,7 +210,7 @@ class FakeRecorder:
     def __init__(self, *args, **kwargs):
         self.running = False
         for name in ('statusSignal', 'resultSignal', 'levelSignal', 'partialSignal', 'timingSignal',
-                     'sessionEndedSignal', 'finished', 'previewSignal'):
+                     'sessionEndedSignal', 'finished', 'previewSignal', 'bandsSignal'):
             setattr(self, name, mock.MagicMock())
 
     def start(self):

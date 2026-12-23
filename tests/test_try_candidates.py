@@ -22,7 +22,8 @@ for folder in ('src', 'tests', 'tools'):
     sys.path.insert(0, os.path.join(REPO, folder))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
+from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -106,6 +107,41 @@ class TheCopy(unittest.TestCase):
         self.assertEqual(counts['picked_at_place'], {'1': 2, '2': 2})
         self.assertEqual((counts['typed_instead'], counts['closed_with_esc']), (1, 1))
         self.assertGreater(counts['list_ms_max'], 0)
+
+    def test_a_double_click_in_this_window_selects_the_word_on_the_press(self):
+        # The window's own panel dropped the "taken" of the app's (the maintainer, 2026-12-23), so Qt
+        # selected the whole sentence as well.
+        try_candidates.write_synthetic(self.copy)
+        panel = self.show()
+        panel.edit.setPlainText('我好時間好')
+        assert_within(self, lambda: panel.candidates.lexicon is not None, 'the dictionary is read')
+        seen = []
+        panel.edit.selectionChanged.connect(
+            lambda: seen.append(panel.edit.textCursor().selectedText()))
+        cursor = panel.edit.textCursor()
+        cursor.setPosition(3)
+        view, place = panel.edit.viewport(), panel.edit.cursorRect(cursor).center() + QPoint(4, 0)
+        QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, place)
+        QTest.mouseDClick(view, Qt.LeftButton, Qt.NoModifier, place)
+        self.assertEqual(panel.edit.textCursor().selectedText(), '時間')
+        QTest.mouseRelease(view, Qt.LeftButton, Qt.NoModifier, place)
+        self.assertEqual(panel.edit.textCursor().selectedText(), '時間')
+        self.assertLessEqual(set(seen), {'', '時間'})
+
+    def test_every_override_hands_on_the_answer_of_the_apps_own(self):
+        try_candidates.write_synthetic(self.copy)
+        panel = self.show()
+        answer = object()
+        event = QKeyEvent(QEvent.KeyPress, Qt.Key_A, Qt.NoModifier)
+        overrides = [name for name in vars(type(panel)) if name in vars(cpn.CorrectionPanel)
+                     and callable(getattr(panel, name))]
+        self.assertIn('_candidate_mouse', overrides)
+        for name in overrides:
+            arguments = {'_candidate_mouse': (event,), '_candidate_key': (event,),
+                         'choose_candidate': (0,), '_candidates_ready': ((0, [], '', ''),),
+                         '_text_typed': ()}
+            with mock.patch.object(cpn.CorrectionPanel, name, lambda *_: answer):
+                self.assertIs(getattr(panel, name)(*arguments[name]), answer, name)
 
     def test_nothing_submitted(self):
         self.assertEqual(try_candidates.submitted(self.copy, 0), 0)

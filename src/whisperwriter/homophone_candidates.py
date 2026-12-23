@@ -17,10 +17,11 @@ Nothing here touches Qt; the correction panel calls `CandidateEngine.suggest` on
 - What the user replaced the same text with before (learned_corrections.py). Such a replacement
   need not sound alike or be Han: it is how a Latin name written in Han characters gets fixed.
 
-**What one list replaces.** All candidates of a list replace ONE span, the one the box then shows as
-selected, so typing over the selection and picking from the list change the same text
-(`CandidateEngine.suggest`). A double click finds the word itself (`CandidateEngine.word_at`):
-Qt's own takes the whole run of Han characters.
+**What one list replaces.** All candidates of a list replace ONE span, which holds what the box shows
+as selected (`CandidateEngine.suggest`). A double click selects the word, as in a browser: the
+sentence is cut into dictionary words (`dictionary_word`; Qt's own takes the whole run of Han
+characters). The list replaces more than that word when an error has cut a word in two
+(`CandidateEngine.word_at`).
 
 **The order.** score = what the ranker gives the sentence with the candidate in it, over the
 sentence as it is + the prior (`PRIOR*`) + the user's own word use and corrections
@@ -253,6 +254,12 @@ def snap_span(text, start, end):
     return start, end
 
 
+def is_whole_sentence(text, start, end):
+    """Whether the selection [start, end) is everything of its sentence but the marks."""
+    span = snap_span(text, start, end)
+    return span is not None and snap_span(text, *sentence_window(text, *span)) == span
+
+
 def unit_at(text, position):
     """What a double click at `position` points at: the Han character there, or the whole run of
     Latin letters and digits; the one before the position when nothing is after it; else None."""
@@ -268,6 +275,56 @@ def unit_at(text, position):
                     end += 1
                 return start, end
     return None
+
+
+# A number or 這 / 那 / 每 with its measure word is one word, as for ICU (兩個, 這次, 每天)
+MEASURED = re.compile('[一二兩三四五六七八九十百千萬幾這那每][個位名次種條張件台臺輛本隻頭份場段年天日月週歲點'
+                      '分秒元塊頁行篇句首則項組批層家間座棟把支枝顆粒片杯碗瓶盒箱包袋套雙對副部章節'
+                      '回遍趟倍人字步邊區筆樣]')
+
+
+def segment(lexicon, text):
+    """The lengths of the words `text` (Han characters only) is cut into, in order: the fewest
+    dictionary words (or MEASURED); then the most even ones; then the ones with the most dictionary
+    lines. A character is always a word.
+
+    No language model takes part, so a click selects the same word whichever one is installed. On
+    3,000 Wikipedia sentences the word was the one of ICU, which browsers use, for 83.3 % of the
+    characters, and for 83.9 % with the character n-gram as the cost (both without MEASURED)."""
+    best = [((0, 0, 0.0), 0)]       # of text[:end]: (words, squared lengths, -log lines), last length
+    for end in range(1, len(text) + 1):
+        ways = []
+        for length in range(1, min(Lexicon.MAX_LENGTH, end) + 1):
+            word = text[end - length:end]
+            if length == 1 or word in lexicon.readings or MEASURED.fullmatch(word):
+                words, squares, rare = best[end - length][0]
+                ways.append(((words + 1, squares + length * length,
+                              rare - math.log(lexicon.senses.get(word) or 1)), length))
+        best.append(min(ways))
+    lengths, end = [], len(text)
+    while end:
+        lengths.append(best[end][1])
+        end -= lengths[-1]
+    return lengths[::-1]
+
+
+def dictionary_word(lexicon, text, position):
+    """[start, end) of the word a double click at `position` selects in a correct text: the word of
+    `segment` there, or the run of Latin letters and digits. Without a dictionary (`lexicon` None)
+    the character itself. None where there is no word. Fast enough for the GUI thread: it looks at
+    CONTEXT_REACH characters on either side."""
+    unit = unit_at(text, position)
+    if unit is None or lexicon is None or not is_han(text[unit[0]]):
+        return unit
+    start = end = unit[0]
+    while start > 0 and unit[0] - start < CONTEXT_REACH and is_han(text[start - 1]):
+        start -= 1
+    while end < len(text) and end - unit[0] <= CONTEXT_REACH and is_han(text[end]):
+        end += 1
+    for length in segment(lexicon, text[start:end]):
+        if start + length > unit[0]:
+            return start, start + length
+        start += length
 
 
 def cuts_a_word(text, start, end):
@@ -338,6 +395,13 @@ PRIOR_USED = 0.3
 # With no language model a longer dictionary word is the better guess for what was meant: two
 # characters rarely sound like a word by chance.
 PRIOR_LENGTH = 2.0
+# When a double click selects more than the dictionary word (an error can cut a word in two): the
+# best replacement that reaches past the word gains at least as much as any inside it, and either
+# SURE_NATS over the text as it is (「問提」 with 「提」 replaced and with all of it replaced are the
+# same sentence) or EXTEND_NATS more than the ones inside. EXTEND_NATS is below PRIOR_LENGTH, so that
+# without a model two characters that sound like one word are that word.
+SURE_NATS = 3.0
+EXTEND_NATS = 1.9
 
 
 def prior(lexicon, candidate, span_readings):
@@ -578,24 +642,32 @@ class CandidateEngine:
         return out
 
     def word_at(self, text, position, now=None):
-        """The span a double click at `position` means: of the character (or the Latin word) there
-        and the longer spans around it, the one whose best replacement gains the most; the
-        character itself when none has a replacement. None where there is no word."""
+        """The span a double click at `position` means: the `dictionary_word` there, never less.
+        It becomes longer when a span around the character that reaches past the word has the better
+        replacement by a clear margin (SURE_NATS, EXTEND_NATS): then an error has cut the word in
+        two (「問提」 is no word, 「問題」 is), and the span is both together. None where there is no
+        word."""
         unit = unit_at(text, position)
         if unit is None:
             return None
         self.ready()
+        word = dictionary_word(self.lexicon, text, position)
         learned = self._corrections()
-        best, best_gain = unit, None
+        inside, longer = 0.0, []
         for start, end in windows_around(text, *unit):
             options = self._options(text, start, end, False, learned, now)
             if options:
                 gain = max(g for g, _ in self._gains(text, start, end, options))
-                # A tie is mostly the same new sentence, reached by replacing one character or its
-                # whole word: the word is what the user means, and its list offers both.
-                if best_gain is None or gain >= best_gain:
-                    best, best_gain = (start, end), gain
-        return best
+                if word[0] <= start and end <= word[1]:
+                    inside = max(inside, gain)
+                else:
+                    longer.append((gain, start, end))
+        if not longer:
+            return word
+        gain, _, start, end = max((g, b - a, a, b) for g, a, b in longer)
+        if gain > inside + EXTEND_NATS or (gain >= inside and gain > SURE_NATS):
+            return min(start, word[0]), max(end, word[1])
+        return word
 
     def suggest(self, text, start, end, limit=9, now=None):
         """At most `limit` Suggestions, best first, for the selection [start, end) of `text`, or
