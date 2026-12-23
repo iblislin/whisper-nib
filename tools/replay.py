@@ -6,30 +6,42 @@
     python tools/replay.py NAME.wav     # a specific one
     python tools/replay.py NAME.wav 5   # send it 5 times
 """
+import argparse
 import os
 import sys
 import time
 
 repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-os.chdir(repo)
 sys.path.insert(0, os.path.join(repo, 'src'))
 
-from dotenv import load_dotenv
-load_dotenv(os.path.join(repo, '.env'))
 
-from whisperwriter import audio_clip
-from whisperwriter.utils import ConfigManager
-from whisperwriter.transcription import RECORDINGS_DIR, transcribe_api, post_process_transcription
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('name', nargs='?', help='a file of the recordings folder (default: the newest)')
+    parser.add_argument('times', nargs='?', type=int, default=1, help='how often it is sent (default 1)')
+    a = parser.parse_args(argv)
 
-ConfigManager.initialize()
-names = sorted(f for f in os.listdir(RECORDINGS_DIR) if audio_clip.is_clip_name(f))
-name = sys.argv[1] if len(sys.argv) > 1 else names[-1]
-repeat = int(sys.argv[2]) if len(sys.argv) > 2 else 1
-audio = audio_clip.read_model(os.path.join(RECORDINGS_DIR, name))
+    os.chdir(repo)
+    import dotenv
+    dotenv.load_dotenv(os.path.join(repo, '.env'))
+    from whisperwriter import audio_clip
+    from whisperwriter.transcription import post_process_transcription, recordings_dir, transcribe_api
+    from whisperwriter.utils import ConfigManager
 
-for i in range(repeat):
-    t = time.monotonic()
-    text = post_process_transcription(transcribe_api(audio))
-    line = f'{name}  run {i}: {time.monotonic() - t:6.2f}s  {text}\n'
-    sys.stdout.buffer.write(line.encode('utf-8'))
-    sys.stdout.flush()
+    ConfigManager.initialize()
+    folder = recordings_dir()
+    name = a.name or max((f for f in os.listdir(folder) if audio_clip.is_clip_name(f)), default=None)
+    if name is None:
+        parser.error(f'no recording in {folder}')
+    audio = audio_clip.read_model(os.path.join(folder, name))
+
+    for i in range(a.times):
+        t = time.monotonic()
+        text = post_process_transcription(transcribe_api(audio))
+        print(f'{name}  run {i}: {time.monotonic() - t:6.2f}s  {text}', flush=True)
+
+
+if __name__ == '__main__':
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8')        # the text is Chinese, a Windows console may not be
+    main()
