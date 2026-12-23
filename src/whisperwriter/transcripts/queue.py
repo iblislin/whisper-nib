@@ -14,7 +14,8 @@ What a finished job becomes in the store:
 
     done            the whole file was transcribed
     failed          the decode or the engine failed; `error` says why, the finished cues stay
-    cancelled       the user cancelled this file (`cancel`)
+    cancelled       the user cancelled this file (`cancel`), or deleted its transcript: then
+                    nothing is written, and only `jobFinished` says so
     interrupted     the app is exiting (`cancel_all`), or the app died: `resume` continues it
                     after the last finished sentence (`processed_s`)
 
@@ -118,6 +119,8 @@ class TranscriptQueue(QObject):
         self._monotonic = monotonic
         self._pending = collections.deque()
         self._current = None
+        # At once: a job that waits for the engine reports nothing that could tell us.
+        transcript_store.listChanged.connect(self._drop_deleted)
 
     # -- the queue ------------------------------------------------------------------------
 
@@ -158,6 +161,31 @@ class TranscriptQueue(QObject):
             return self._store.load(tid)
         except (KeyError, OSError, ValueError):
             return None
+
+    def _is_gone(self, tid):
+        """Whether the transcript was deleted. Asked before a write, and never guessed from a write
+        that failed: another fault must show."""
+        try:
+            self._store.load(tid)
+        except KeyError:
+            return True
+        except (OSError, ValueError):       # it is there, and cannot be read
+            pass
+        return False
+
+    @Slot()
+    def _drop_deleted(self):
+        """The list of the store changed: what was deleted leaves the queue. The running job stops
+        as in `cancel`; the next one starts when it has reported."""
+        gone = [entry for entry in self._pending if self._is_gone(entry.tid)]
+        for entry in gone:                  # all of them before anybody hears of one
+            self._pending.remove(entry)
+        if self._current is not None and self._is_gone(self._current.entry.tid):
+            self._current.cancel.set()
+        for entry in gone:
+            self.jobFinished.emit(entry.tid, store.CANCELLED)
+        if gone:
+            self.queueChanged.emit()
 
     def _queue_again(self, transcript, statuses):
         tid = transcript.id
@@ -326,6 +354,8 @@ class TranscriptQueue(QObject):
         if running is None:
             return
         tid = running.entry.tid
+        if name in ('sentence', 'reviewed') and self._is_gone(tid):
+            return
         if name == 'sentence':
             cues, processed_s, span = args
             self._store.append_cues(tid, cues, processed_s,
@@ -358,7 +388,7 @@ class TranscriptQueue(QObject):
     @Slot(float, float)
     def _on_progress(self, processed_s, total_s):
         running = self._current
-        if running is None:
+        if running is None or self._is_gone(running.entry.tid):
             return
         running.processed_s, running.total_s = processed_s, total_s
         if running.phase == job_module.PHASE_DECODING:
@@ -388,7 +418,7 @@ class TranscriptQueue(QObject):
 
     @Slot(object, float)
     def _on_cues(self, cues, processed_s):
-        if self._current is not None:
+        if self._current is not None and not self._is_gone(self._current.entry.tid):
             self._store.append_cues(self._current.entry.tid, cues, processed_s)
 
     @Slot(str, object)
@@ -400,14 +430,18 @@ class TranscriptQueue(QObject):
         final = status
         if status == store.CANCELLED and running.stop_kind is not None:
             final = running.stop_kind
-        if final == store.DONE and running.entry.recording:
-            self._drop_pending(tid)
-        self._store.set_status(tid, final, error)
+        gone = self._is_gone(tid)
+        if gone:
+            final = store.CANCELLED
+        else:
+            if final == store.DONE and running.entry.recording:
+                self._drop_pending(tid)
+            self._store.set_status(tid, final, error)
         # This job has nothing more to say: a late emit must not reach the next one. Not
         # deleteLater(): the thread may still be inside the emit that brought us here (#134).
         running.events.blockSignals(True)
         self._current = None
-        if final != store.INTERRUPTED:
+        if final != store.INTERRUPTED and not gone:
             self._keep_sound(tid)
         self.engineNotice.emit('')
         self.jobFinished.emit(tid, final)

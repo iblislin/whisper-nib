@@ -661,6 +661,28 @@ class Lists(Case):
         self.assertEqual(window.past_table.row_count(), 1)
         self.assertFalse(os.path.exists(os.path.join(self.store.root, drop_a.id)))
 
+    def test_what_entered_the_queue_during_the_question_is_not_deleted(self):
+        plain, runs, waits = (self.transcript(name=f'{n}.mp4') for n in 'abc')
+        window = self.window(None)
+        window.open_transcript(runs.id)
+
+        def answer(*_args, **_kwargs):
+            self.queue.current, self.queue.queued = runs.id, [waits.id]
+            return True
+        for tid in (plain.id, runs.id, waits.id):
+            window.set_checked(tid)
+        with mock.patch.object(tw.Modal, 'confirm', side_effect=answer):
+            self.assertTrue(window.delete_selected())
+        self.assertEqual({t.id for t in self.store.list()}, {runs.id, waits.id})
+        self.assertIsNotNone(window.panel, 'the open one is still there')
+        self.queue.current, self.queue.queued = None, []
+        window.refresh_lists()
+        window.set_checked(runs.id)
+        with mock.patch.object(tw.Modal, 'confirm', side_effect=answer) as ask:
+            self.assertFalse(window.delete_selected(), 'nothing was deleted')
+        ask.assert_called_once()
+        self.assertEqual({t.id for t in self.store.list()}, {runs.id, waits.id})
+
     def test_deleting_the_open_transcript_closes_the_review_without_rewriting_it(self):
         record = self.transcript()
         window = self.window(None)

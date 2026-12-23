@@ -790,6 +790,11 @@ class TranscriptsView(QWidget):
         if not Modal.confirm(self, translate(CONTEXT, DELETE_TITLE), text,
                              yes=translate(CONTEXT, DELETE), no=translate(CONTEXT, CANCEL)):
             return False
+        # The program went on during the question: a recording can have ended and be in the queue.
+        held = {self.queue.current_id(), *self.queue.queued_ids()}
+        ids = [tid for tid in ids if tid not in held]
+        if not ids:
+            return False
         if self.source is not None and self.source.tid in ids:
             self._show_review(None)     # saves its drafts BEFORE the folder goes
         self._checked -= set(ids)
