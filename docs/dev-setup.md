@@ -145,7 +145,7 @@ python3.14 -m venv ~/venv/whisper-nib-static
 
 - **檢查什麼**：只有少數幾條規則，主要是「用了不存在的名稱」。選這些規則的理由寫在 `tools/static_check.py` 開頭。
 - **`NEW`：新的問題。** 修正它。確定是誤報時，在程式碼裡講清楚（例如在類別裡宣告那個屬性，ruff 的規則可以用 `# noqa: 規則`），或更新 baseline，並在 commit 裡寫理由。
-- **`GONE`：baseline 裡的問題不見了**（修好了，或搬到別的函式）。要更新 baseline，所以清單只會變短。
+- **`GONE`：baseline 裡的問題不見了**（修好了，或搬到別的函式）。只是警告，不算失敗，所以修好東西不會讓 main 變紅。每次發版前更新一次 baseline，清單就會變短。
 - **更新 baseline**：`~/venv/whisper-nib-static/bin/python tools/static_check.py --write`，再 commit `tools/static-check/baseline.json`。合併時這個檔案有衝突，也用這個指令重新產生。baseline 不記行號，同一個函式裡的程式碼往上或往下移，不算新的問題。
 - **結束碼 2：檢查本身沒有正常執行**，不代表程式沒有問題。最常見的原因是程式的 venv 比 `poetry.lock` 舊；先更新它，或用 `--python` 指定另一個。每次執行也會檢查 `tests/fixtures/static_check_planted.py` 裡故意寫錯的地方，漏掉任何一個就以 2 結束。
 - **換工具的版本**：改 `tools/static-check/requirements.in`，照檔案開頭的指令重新產生 `requirements.txt`，再更新 baseline。

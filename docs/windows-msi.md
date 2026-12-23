@@ -366,7 +366,7 @@ CI 在 runner 的互動式桌面上用真的鍵盤操作每個對話框，截圖
 8. 桌面由 OneDrive 備份的電腦上重複 1、4、5、7。
 ## 發佈新版本
 
-1. 確認 `main` 上的單元測試全過：`QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p 'test_*.py'`。
+1. 確認 `main` 上的單元測試全過：`QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p 'test_*.py'`。靜態檢查有 `GONE` 時，更新 baseline 並 commit：`~/venv/whisper-nib-static/bin/python tools/static_check.py --write`（[`dev-setup.md`](dev-setup.md)）。
 2. 有改 Python 依賴時：改 `pyproject.toml`，`poetry lock`，再 `poetry export --only main,windows,build -o packaging/windows/requirements.txt`（需要 poetry-plugin-export；雜湊預設就會寫入）。忘了匯出的話 `tests/test_poetry_lock.py` 會失敗。細節見 [`dev-setup.md`](dev-setup.md)。
 3. 想先試建：Actions → windows-msi → Run workflow。
 4. 不需要任何 secret：更新程式不帶 token（0.2.2 起）。

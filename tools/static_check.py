@@ -20,7 +20,8 @@ sample (#269) found the real faults in one place: a name that is not there. So:
 
 The baseline holds what was there before. A finding is known by its rule, file, enclosing function, the text of
 its line and its message, not by its line number: code may move inside a function, and a function in
-its file. What is new fails; so does an entry whose finding is gone, so the list only gets shorter.
+its file. Only what is new fails. An entry whose finding is gone is a warning, so that nobody turns main red
+by a repair; the baseline is renewed before each release (docs/windows-msi.md), so the list gets shorter.
 
 What it does not see: a private name of fomantic-qt that the locked version has. `Progress._sync_sheen`, whose
 renaming crashed the program on 2026-12-23, exists again in 0.17.0, so a call of it is no finding today;
@@ -47,6 +48,7 @@ from typing import NamedTuple
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = 'tools/static-check/baseline.json'
+RENEW = '~/venv/whisper-nib-static/bin/python tools/static_check.py --write'
 PINS = 'tools/static-check/requirements.txt'
 PLANTED = 'tests/fixtures/static_check_planted.py'
 RUFF_RULES = ('F', 'E9', 'PLE', 'ASYNC', 'B006', 'B023')
@@ -270,8 +272,11 @@ def compare(keys, where, baseline, out=print):
         out('New: repair it. When it is wrong, say so in the code (declare the attribute, `# noqa: RULE` for ruff), '
             'or renew the baseline with --write and commit it with the reason.')
     if gone:
-        out('Gone: repaired or moved to another function. Renew the baseline with --write and commit it.')
-    return 1 if new or gone else 0
+        out(f'Gone: repaired, or moved to another function. No failure. Renew the baseline and commit it: {RENEW}')
+        if os.environ.get('GITHUB_ACTIONS') == 'true':
+            out(f'::warning::{sum(gone.values())} finding(s) of the baseline are gone. '
+                f'Renew it before the next release: {RENEW}')
+    return 1 if new else 0
 
 
 def default_python():

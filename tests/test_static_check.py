@@ -86,11 +86,26 @@ class WhatIsNew(Files):
         self.assertEqual(status, 1)
         self.assertIn('2 findings, 1 new, 0 gone', said)
 
-    def test_one_that_was_repaired_has_to_leave_the_baseline(self):
+    def test_one_that_was_repaired_only_warns(self):
         status, said = self.compared(CODE)
-        self.assertEqual(status, 1)
+        self.assertEqual(status, 0, 'a repair never turns main red')
         self.assertIn('GONE  reportAttributeAccessIssue | src/a.py | Panel.show | return self.nothing_here', said)
-        self.assertIn('--write', said)
+        self.assertIn('0 findings, 0 new, 1 gone', said)
+        self.assertIn('~/venv/whisper-nib-static/bin/python tools/static_check.py --write', said)
+
+    def test_a_repair_does_not_hide_what_is_new(self):
+        status, said = self.compared(CODE.replace('def show', 'def open'), 3)
+        self.assertEqual(status, 1)
+        self.assertIn('1 findings, 1 new, 1 gone', said)
+
+    def test_github_shows_a_warning_for_what_is_gone(self):
+        baseline, _ = self.look(CODE, 3)
+        said = []
+        with mock.patch.dict(os.environ, {'GITHUB_ACTIONS': 'true'}):
+            self.assertEqual(sc.compare(collections.Counter(), {}, baseline, said.append), 0)
+        self.assertEqual([line for line in said if line.startswith('::')],
+                         ['::warning::1 finding(s) of the baseline are gone. Renew it before the next release: '
+                          '~/venv/whisper-nib-static/bin/python tools/static_check.py --write'])
 
     def test_the_baseline_survives_being_written(self):
         keys, _ = self.look(CODE, 3)
@@ -195,14 +210,14 @@ class TheCommittedFiles(unittest.TestCase):
         self.assertRegex(text, r'def showEvent\(.*\n.*\n +self\._sync_\w+\(\)  # PLANTED reportAttributeAccessIssue')
         self.assertRegex(text, r'class Hides\(Overhang, Progress\):  # PLANTED reportIncompatibleVariableOverride')
 
-    def test_every_entry_of_the_baseline_is_of_a_rule_and_a_file_that_exist(self):
+    def test_every_entry_of_the_baseline_is_of_a_rule_that_is_checked(self):
+        # Not that its file exists: who deletes a file does not have to renew the baseline.
         with open(os.path.join(REPO, sc.BASELINE), encoding='utf-8') as f:
             baseline = json.load(f)
         self.assertTrue(baseline)
         for key in baseline:
-            rule, path = key.split(' | ')[:2]
+            rule = key.split(' | ')[0]
             self.assertTrue(rule in sc.PYRIGHT_RULES or rule.startswith(sc.RUFF_RULES), key)
-            self.assertTrue(os.path.isfile(os.path.join(REPO, path)), key)
 
     def test_the_pins_agree(self):
         def pins(name):
