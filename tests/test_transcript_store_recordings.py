@@ -110,6 +110,19 @@ class Format2(RecordingCase):
         self.assertEqual(back.source_path, path)
         self.assertEqual(back.duration_s, 12.5)
 
+    def test_the_mark_of_live_text(self):
+        t = self.record()
+        self.assertFalse(self.make_store().load(t.id).live_text)
+        self.store.mark_live_text(t.id)
+        self.assertTrue(self.make_store().load(t.id).live_text, 'on the disk at once')
+        data = self.on_disk(t.id)
+        del data['live_text']                       # a recording from before the field existed
+        self.assertFalse(store.Transcript.from_json(data).live_text)
+        file = self.create()
+        with self.assertRaises(ValueError):
+            self.store.mark_live_text(file.id)
+        self.assertNotIn('live_text', self.on_disk(file.id))
+
     def test_a_running_recording_read_from_disk_is_interrupted(self):
         t = self.record()
         self.assertEqual(self.on_disk(t.id)['status'], 'recording')

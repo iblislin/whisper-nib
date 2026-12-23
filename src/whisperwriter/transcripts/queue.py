@@ -22,10 +22,10 @@ A recording (#216) that has ended is a job like a file: `add_recording` queues t
 `live_session.LiveSession` made. When its text has ended (not when it is interrupted: the rest still
 reads the sound) `keeper.keep(id)` turns the sound into a FLAC.
 
-A recording whose text began while it ran, with a second pass (#218), can be continued by the live
-job on the closed file (`second_pass`): the same cuts as before, and the sentences that still wait for
-the second pass get it. What nobody will review any more is not left waiting in a transcript that is
-done: `pending` is then emptied, with a line in the log.
+A recording whose text began while it ran (`live_text`, #218) is continued by the live job on the
+closed file: the same cuts as before, and with a second pass the sentences that still wait for it get
+it. What nobody will review any more is not left waiting in a transcript that is done: `pending` is
+then emptied, with a line in the log.
 
 `engineNotice(str)` carries what the status line should say, as a code (the window translates):
 a `job.JobEvents.waiting` reason (`api`, `no_model`, `reloading`, `error`), `'changed'` when a
@@ -87,10 +87,10 @@ class TranscriptQueue(QObject):
     engine_gate.GATE and job.run_job; `keeper` (recording_files.FlacKeeper) keeps the sound of a
     recording, None: the WAV stays.
 
-    `second_pass()` says whether the settings want the second pass (asked when a job starts). None:
-    a recording is always continued by `runner`, and gets none. `context_window()` returns the
-    window of the model in seconds or raises ContextWindowError; `busy()` returns the indexes of the
-    lines that the user is editing, which the second pass leaves alone."""
+    `second_pass()` says whether the settings want the second pass for live text that is continued
+    here (asked when a job starts; None: no). `context_window()` returns the window of the model in
+    seconds or raises ContextWindowError; `busy()` returns the indexes of the lines that the user is
+    editing, which the second pass leaves alone."""
 
     queueChanged = Signal()
     jobProgress = Signal(str, float, float)     # transcript id, processed_s, total_s
@@ -249,7 +249,8 @@ class TranscriptQueue(QObject):
     def _start(self, entry):
         transcript = self._store.load(entry.tid)
         self._store.set_status(entry.tid, store.RUNNING)
-        if entry.recording and self._began_live(transcript):
+        # The live job cannot read a FLAC.
+        if entry.recording and transcript.live_text and transcript.audio == 'audio.wav':
             self._start_live(entry, transcript)
             return
         # No parent, and nobody deletes it: the thread emits on it, so it lives until the thread
@@ -285,18 +286,13 @@ class TranscriptQueue(QObject):
 
     # -- a recording whose text began while it ran --------------------------------------------
 
-    def _began_live(self, transcript):
-        """Only the second pass leaves a trace in the store, so live text without one is continued
-        by `runner`. So is a FLAC, which the live job cannot read."""
-        return (self._second_pass is not None and transcript.audio == 'audio.wav'
-                and (bool(transcript.pending) or transcript.reviewed_s > 0))
-
     def _start_live(self, entry, transcript):
         """Continue both passes where they stopped, on the closed file."""
         from whisperwriter.transcripts import live_session
         from whisperwriter.transcripts.second_pass import SecondPass
         second = None
-        if self._second_pass() and self._context_window is not None:
+        if (self._second_pass is not None and self._second_pass()
+                and self._context_window is not None):
             try:
                 second = SecondPass(self._context_window())
             except ContextWindowError:          # its text could carry a path

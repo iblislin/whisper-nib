@@ -608,6 +608,7 @@ class LiveSession(QObject):
         # Now and not at the end only: a line can be played while the recording goes on.
         self._store.set_audio(self.tid, AUDIO_NAME, None)
         if self._live_text:
+            self._store.mark_live_text(self.tid)
             self._start_text()
 
     def _on_ended(self, reason):

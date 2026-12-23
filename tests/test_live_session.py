@@ -823,12 +823,12 @@ class ContinuedByTheQueue(Case):
             return [TimedText(0.0, 7.0, '一二三肆 五六七捌 九十百仟')]
         return [TimedText(0.2, 1.0, next(self.words))]
 
-    def interrupted(self, lines):
+    def interrupted(self, lines, second_pass=True):
         """The id of a recording that was interrupted when it had that many lines."""
         self.words = iter(['一二三四', '五六七八', '九十百千'])
         del self.ended[:]
-        session = self.live(transcribe=support.FakeTranscribe(self.answer), second_pass=True,
-                            context_window=lambda: 30.0)
+        session = self.live(transcribe=support.FakeTranscribe(self.answer),
+                            second_pass=second_pass, context_window=lambda: 30.0)
         tid = self.begin(session, MONO)
         sound = speech(BURSTS, 9.5)
         cut = 16000 * (3 * lines + 1)               # in the pause after that line
@@ -840,7 +840,7 @@ class ContinuedByTheQueue(Case):
         session.interrupt()
         self.assertEqual(self.wait_end(session), 'interrupted')
         gate.set_paused('dictation', False)
-        self.assertEqual(len(self.store.load(tid).pending), lines)
+        self.assertEqual(len(self.store.load(tid).pending), lines if second_pass else 0)
         self.store.flush()
         self.store = store.TranscriptStore(self.store.root)     # the next start
         return tid
@@ -888,17 +888,17 @@ class ContinuedByTheQueue(Case):
     def test_without_a_second_pass_nothing_stays_pending(self):
         def unknown():
             raise ContextWindowError(SECRET)
-        for name, live, over in (
-                ('off', True, dict(second_pass=lambda: False, context_window=lambda: 30.0)),
-                ('no window', True, dict(second_pass=lambda: True, context_window=unknown)),
-                ('no way to ask', True, dict(second_pass=lambda: True)),
-                ('the default', False, {})):
+        for name, over in (
+                ('off', dict(second_pass=lambda: False, context_window=lambda: 30.0)),
+                ('no window', dict(second_pass=lambda: True, context_window=unknown)),
+                ('no way to ask', dict(second_pass=lambda: True)),
+                ('the default', {})):
             with self.subTest(name):
                 self.windows = 0
                 del self.lines[:]
                 transcript, runs = self.go_on(self.interrupted(2), **over)
                 self.assertEqual([c.text for c in transcript.cues[:2]], ['一二三四', '五六七八'])
-                self.assertEqual((bool(runs), self.windows), (not live, 0))
+                self.assertEqual((runs, self.windows), ([], 0))
                 said = [line for line in self.lines if 'for 2 sentence(s)' in line]
                 self.assertEqual(len(said), 1, self.lines)
                 self.assertNotIn(SECRET, ''.join(self.lines))
@@ -911,6 +911,24 @@ class ContinuedByTheQueue(Case):
         self.words = iter('abc')
         _transcript, runs = self.go_on(tid, second_pass=lambda: True, context_window=lambda: 30.0)
         self.assertEqual(len(runs), 1)
+
+    def test_live_text_that_never_had_a_second_pass_goes_on_as_live_text(self):
+        for lines in (0, 1):                        # 0: it ended before the first line
+            with self.subTest(lines=lines):
+                transcript, runs = self.go_on(self.interrupted(lines, second_pass=False))
+                self.assertEqual((runs, self.windows), ([], 0))
+                self.assertEqual([c.text for c in transcript.cues],
+                                 ['一二三四', '五六七八', '九十百千'])
+        self.assertEqual(self.lines, [])
+
+    def test_the_next_start_reviews_a_text_that_is_complete(self):
+        """The first pass reached the end of the sound, the second did not (recording_files)."""
+        tid = self.interrupted(3)
+        transcript = self.store.load(tid)
+        transcript.processed_s = transcript.duration_s
+        self.assertEqual(recording_files.recover(self.store), [tid])
+        transcript, _runs = self.go_on(tid, second_pass=lambda: True, context_window=lambda: 30.0)
+        self.assertEqual((self.windows, transcript.cues[0].text), (1, '一二三肆'))
 
     def test_live_text_that_is_all_reviewed_goes_on_as_live_text(self):
         tid = self.interrupted(1)

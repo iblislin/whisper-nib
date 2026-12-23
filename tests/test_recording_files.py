@@ -281,6 +281,17 @@ class Recover(RecordingCase):
         with mock.patch.object(sa, 'repair', repair):
             self.assertEqual(len(self.restart()), 1)
 
+    def test_a_complete_text_that_waits_for_its_second_pass_is_not_done(self):
+        waits, reviewed = self.interrupted(), self.interrupted()
+        for tid in (waits, reviewed):
+            self.store.append_cues(tid, [TranscriptCue(0.0, 1.0, 'all of it')], 1.0,
+                                   sentence=(0.0, 1.0))
+        self.store.review(reviewed, {}, 1.0)
+        self.assertEqual(self.restart(), [waits])
+        self.assertEqual(self.store.load(waits).status, store.INTERRUPTED)
+        self.assertEqual(self.store.load(waits).pending, [[0.0, 1.0, 0, 1]])
+        self.assertEqual(self.store.load(reviewed).status, store.DONE)
+
     def test_no_sound_at_all(self):
         tid = self.interrupted()
         os.remove(self.path(tid, 'audio.wav'))
