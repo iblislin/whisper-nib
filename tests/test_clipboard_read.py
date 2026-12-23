@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from fake_loan import FakeLoan  # noqa: E402
 from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 from whisperwriter import input_simulation  # noqa: E402
 
@@ -67,13 +68,13 @@ class WhatAWaylandSessionCannotKeep(unittest.TestCase):
         for clipboard, primary, told in ((lost, marked, 1), (marked, lost, 0), (None, marked, 0)):
             with self.subTest(clipboard=clipboard, primary=primary):
                 route = input_simulation.WaylandRoute.__new__(input_simulation.WaylandRoute)
-                route.compositor, route._by_compositor, reported = mock.Mock(), True, []
+                route.compositor, route._last, reported = mock.Mock(), [FakeLoan()], []
+                route.compositor.restore.return_value = ['clipboard']
                 route.report = reported.append
-                route.restore({'clipboard': clipboard, 'primary': primary})
+                route._take_back(route._last, None, {'clipboard': clipboard, 'primary': primary}, route.report)
                 self.assertEqual([type(e) for e in reported], [input_simulation.ClipboardNotKept] * told)
                 route.compositor.restore.assert_called_once_with(
-                    {'clipboard': None if clipboard == lost else clipboard,
-                     'primary': None if primary == lost else primary})
+                    {'clipboard': clipboard, 'primary': primary}, route._last[0])
 
 
 class ModifierReleaseTests(unittest.TestCase):

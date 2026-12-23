@@ -58,6 +58,10 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `arrow-counter-clockwise` | correction view: a record's right-click menu, the undo entries 「取消「這段沒有說話」」 and 「用於訓練」 (#186) |
 | `x-circle` (again) | correction view: a record's right-click menu 「不要用於訓練」 (#186) |
 | `trash` (again) | correction view: a record's right-click menu 「刪除這筆的聲音與文字」 (#186) |
+| `book-open-text` | main window tab column: 詞庫 (#224) |
+| `magnifying-glass` | 詞庫 page: the label before the search box (#224) |
+| `prohibit` | 詞庫 page: the 「封鎖」 button (#224) |
+| `plus` / `check` / `trash` / `arrow-counter-clockwise` (again) | 詞庫 page: 「加入」 and each suggested hotword / 「解除封鎖」 / 「移除」 / 「復原」 (#224) |
 
 (The indicator's Transcribing icon is the app logo's glyph from `assets/logo/logo.svg`,
 engraved into the label by `icons.engraved_logo_pixmap`, not a Phosphor icon.)

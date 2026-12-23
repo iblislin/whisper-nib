@@ -1,0 +1,1111 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The 「詞庫」 page (#224; docs/personal-dictionary-design.md): everything about words in one place.
+
+- Tab 「我的詞」: the personal dictionary. Every word serves the candidates of the correction box; the ones
+  whose switch 「提示模型」 is on are the hotwords, `model_options.common.hotwords`. A bar shows how much
+  of the model's limit they use.
+- Tab 「固定替換」: `post_processing.replacements`.
+- A strip under both, always in view: the chosen word with its actions, or what was just done with
+  「復原」, or why something was not done.
+
+Every change is stored at once (word_lists.py for the two settings, personal_dictionary.HandFile for
+the rest); this page has no 套用. Unsaved edits on the settings pages are not touched.
+
+Threads: the dictionary's files are read and changed, and the tokenizer is loaded, on one worker
+(`DictionaryPage._work`); the configuration is used on the GUI thread, as everywhere. A change of both
+does the configuration first and puts it back when the dictionary's file could not be changed.
+
+No button is grey: with nothing to act on, or for a list a profile sets, it says why. The long
+explanations are tooltips; a switch carries its column's text for the keyboard and a screen reader.
+"""
+import functools
+import logging
+import os
+import time
+from collections import namedtuple
+from concurrent.futures import ThreadPoolExecutor
+
+from PySide6.QtCore import QEvent, QPoint, Qt, Signal
+from PySide6.QtGui import QAction, QContextMenuEvent
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QMenu, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+)
+
+from whisperwriter import app_paths
+from whisperwriter import config_models
+from whisperwriter import icons
+from whisperwriter import personal_dictionary as pd
+from whisperwriter import prompt_budget
+from whisperwriter import word_lists
+from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.ui import theme
+from whisperwriter.ui.settings_widgets import make_list_editor, validate_comma_item
+from whisperwriter.ui.stylesheet import ROLE
+from whisperwriter.ui.widgets.buttons import Button, ButtonGroup, Buttons, app_icon
+from whisperwriter.ui.widgets.field_row import FieldRow
+from whisperwriter.ui.widgets.flow_layout import FlowLayout
+from whisperwriter.ui.widgets.inputs import TextInput
+from whisperwriter.ui.widgets.message import Message
+from whisperwriter.ui.widgets.tab_menu import TabMenu
+from whisperwriter.ui.widgets.table import Table
+from whisperwriter.ui.widgets.toggle import Toggle, toggle_ink_margins
+from whisperwriter.ui.widgets.usage_bar import UsageBar
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whisperwriter.utils import (
+    ConfigManager, ConfigReadOnlyError, ConfigUnreadableError, ProfileListError)
+
+log = logging.getLogger('dictionary_page')
+
+TABS = ('words', 'rules')   # `ui(edited_in=...)` of the two settings
+ROWS = 20                   # table rows at first, and added by each 「顯示更多」
+SUGGESTED = 8               # suggestions shown at a time; the next move up as words are accepted
+NARROW_EM = 40.0            # a page less wide than this shows one row of them, until 「更多」 there
+SWAPS = 2                  # words offered to switch off when one does not fit
+WORD_EM = 9.0               # a wider word is cut in the table, whole in the tooltip
+MIN_LIST_EM = 10.0          # the least height of the part that scrolls
+
+C = 'dictionary_page'
+MY_WORDS = QT_TRANSLATE_NOOP('dictionary_page', 'My words')
+RULES = QT_TRANSLATE_NOOP('dictionary_page', 'Replacements')
+
+USAGE = QT_TRANSLATE_NOOP('dictionary_page', 'Told to the model: {used} / {cap} tokens')
+USAGE_LITTLE = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'Told to the model: {used} / {cap} tokens, nearly full: {left} left')
+USAGE_FULL = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'Told to the model: {used} / {cap} tokens, full: switch off a few words you '
+                       'seldom use')
+USAGE_OVER = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'Told to the model: {used} / {cap} tokens, {over} too many: the model does not '
+                       'get all of them. Switch off a few words')
+USAGE_UNKNOWN = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'How much room the words take cannot be counted. {reason}')
+USAGE_UNSENT = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'api.openai.com takes no such words, so none are told to the model now')
+USAGE_TIP = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'The model takes at most {cap} tokens of words. A Chinese character is about 1 '
+                       'or 2 tokens, an English word about 1 to 4.')
+SCOPE = QT_TRANSLATE_NOOP('dictionary_page', 'Only for the model in use')
+SCOPE_TIP = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'On: this model has a list of its own of the words it is told, and the other '
+                       'models keep theirs. Off: it uses the same list as the others.')
+NO_MODEL = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'There is no model in use, so there is no list for it alone.')
+SCOPE_ON = QT_TRANSLATE_NOOP('dictionary_page', 'This model has its own list now.')
+SCOPE_OFF = QT_TRANSLATE_NOOP('dictionary_page', 'This model uses the list of all models again.')
+
+SUGGESTIONS = QT_TRANSLATE_NOOP('dictionary_page', 'Suggested for the model')
+SUGGESTIONS_TIP = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'You corrected dictations to these words more than once. One click tells the '
+                       'model.')
+MORE_WORDS = QT_TRANSLATE_NOOP('dictionary_page', 'More ({count})')
+
+SEARCH = QT_TRANSLATE_NOOP('dictionary_page', 'Search')
+NEW_WORD = QT_TRANSLATE_NOOP('dictionary_page', 'New word')
+ADD = QT_TRANSLATE_NOOP('dictionary_page', 'Add')
+ALL = QT_TRANSLATE_NOOP('dictionary_page', 'All ({count})')
+TOLD = QT_TRANSLATE_NOOP('dictionary_page', 'Model ({count})')
+BLOCKED = QT_TRANSLATE_NOOP('dictionary_page', 'Blocked ({count})')
+MORE = QT_TRANSLATE_NOOP('dictionary_page', 'Show more ({count} left)')
+
+HEADERS = (QT_TRANSLATE_NOOP('dictionary_page', 'Model'), QT_TRANSLATE_NOOP('dictionary_page', 'Word'),
+           QT_TRANSLATE_NOOP('dictionary_page', 'From'), QT_TRANSLATE_NOOP('dictionary_page', 'Used'),
+           QT_TRANSLATE_NOOP('dictionary_page', 'Last used'))
+COLLAPSING = (0, 1, 3, 4)
+MODEL_TIP = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'A word that is on is told to the model before it listens, so it gets the word '
+                       'right more often. A word that is off only serves the candidates when you '
+                       'correct.')
+FROM_TIP = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'Where the word comes from.\n\n• corrections: you changed something else to it, '
+                       'this many times\n• frequent: it is in at least three texts you confirmed\n'
+                       '• added by you: here, or in the settings')
+USED_TIP = QT_TRANSLATE_NOOP('dictionary_page', 'In how many texts you confirmed the word is.')
+ORIGINS = {pd.USER: QT_TRANSLATE_NOOP('dictionary_page', 'added by you'),
+           pd.CORRECTION: QT_TRANSLATE_NOOP('dictionary_page', 'corrections ({count})'),
+           pd.TEXT: QT_TRANSLATE_NOOP('dictionary_page', 'frequent')}
+BETWEEN = QT_TRANSLATE_NOOP('dictionary_page', ', ')
+
+EMPTY = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'No words yet. They appear here as you correct dictations; you can also '
+                       'add one yourself.')
+NONE_TOLD = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'The model is told no words. Switch some on in the list of all words.')
+NONE_BLOCKED = QT_TRANSLATE_NOOP('dictionary_page', 'No word is blocked.')
+NOT_FOUND = QT_TRANSLATE_NOOP('dictionary_page', 'No word matches “{text}”.')
+READING = QT_TRANSLATE_NOOP('dictionary_page', 'Reading the dictionary…')
+
+TELL = QT_TRANSLATE_NOOP('dictionary_page', 'Tell the model')
+TELL_NO_MORE = QT_TRANSLATE_NOOP('dictionary_page', 'Stop telling the model')
+BLOCK = QT_TRANSLATE_NOOP('dictionary_page', 'Block')
+BLOCK_TIP = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'Never offer this word again, however often you use it.')
+UNBLOCK = QT_TRANSLATE_NOOP('dictionary_page', 'Unblock')
+UNBLOCK_TIP = QT_TRANSLATE_NOOP('dictionary_page', 'Let this word be offered again.')
+REMOVE = QT_TRANSLATE_NOOP('dictionary_page', 'Remove')
+REMOVE_TIP = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'Forget this word. It comes back when you use it often again or correct '
+                       'something to it.')
+UNDO = QT_TRANSLATE_NOOP('dictionary_page', 'Undo')
+
+CHOOSE = QT_TRANSLATE_NOOP('dictionary_page', 'Choose a word in the table to block or remove it.')
+CHOSEN = QT_TRANSLATE_NOOP('dictionary_page', '“{word}” is chosen')
+ADDED = QT_TRANSLATE_NOOP(
+    'dictionary_page', '“{word}” was added. Its switch tells the model about it.')
+ALREADY = QT_TRANSLATE_NOOP('dictionary_page', '“{word}” is already in the list.')
+IS_BLOCKED = QT_TRANSLATE_NOOP('dictionary_page', '“{word}” is blocked. Unblock it first.')
+WAS_REMOVED = QT_TRANSLATE_NOOP('dictionary_page', '“{word}” was removed.')
+WAS_REMOVED_TOLD = QT_TRANSLATE_NOOP(
+    'dictionary_page', '“{word}” was removed, and the model is no longer told.')
+WAS_BLOCKED = QT_TRANSLATE_NOOP('dictionary_page', '“{word}” is blocked.')
+WAS_BLOCKED_TOLD = QT_TRANSLATE_NOOP(
+    'dictionary_page', '“{word}” is blocked, and the model is no longer told.')
+WAS_UNBLOCKED = QT_TRANSLATE_NOOP('dictionary_page', '“{word}” is no longer blocked.')
+NOW_TOLD = QT_TRANSLATE_NOOP('dictionary_page', 'The model is told “{word}” now.')
+NOT_TOLD = QT_TRANSLATE_NOOP('dictionary_page', 'The model is no longer told “{word}”.')
+SWAPPED = QT_TRANSLATE_NOOP('dictionary_page', 'The model is told “{word}” now, and no longer “{old}”.')
+UNDONE = QT_TRANSLATE_NOOP('dictionary_page', 'Undone.')
+TYPE_FIRST = QT_TRANSLATE_NOOP('dictionary_page', 'Type the word to add first.')
+NO_ROOM = QT_TRANSLATE_NOOP('dictionary_page', 'No room for “{word}”. Switch off a word you seldom use:')
+NO_ROOM_AT_ALL = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'No room for “{word}”. Switch off a few other words first.')
+RULES_IDLE = QT_TRANSLATE_NOOP('dictionary_page', 'Each change is saved at once and can be undone.')
+RULE_SAVED =QT_TRANSLATE_NOOP('dictionary_page', 'The rules were saved.')
+RULE_BAD = QT_TRANSLATE_NOOP('dictionary_page', 'Not saved. {problem}')
+
+PROFILE_WORDS = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'The profile “{profile}” sets the words the model is told, so the switches cannot '
+                       'be changed here. Change them in the profile’s file, or stop using the profile.')
+PROFILE_RULES = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'The profile “{profile}” sets the replacements, so they cannot be changed here. '
+                       'Change them in the profile’s file, or stop using the profile.')
+PROFILE_WORD = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'The profile “{profile}” sets the words the model is told: “{word}” cannot be '
+                       'changed here.')
+CONFIG_NEWER = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'The settings file was written by a newer WhisperNib, so nothing can be saved in '
+                       'it. Update this one.')
+CONFIG_UNREADABLE = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'The settings file cannot be read; someone may be editing it. Nothing was saved.')
+CONFIG_IO = QT_TRANSLATE_NOOP('dictionary_page', 'The settings file cannot be written. Nothing was saved.')
+PROBLEMS = {
+    'newer': QT_TRANSLATE_NOOP(
+        'dictionary_page', 'The words you added, removed or blocked were saved by a newer version of '
+                           'WhisperNib. This version can neither read nor change them; update it to '
+                           'use them.'),
+    'busy': QT_TRANSLATE_NOOP(
+        'dictionary_page', 'Another WhisperNib is changing the dictionary. Nothing was saved; try '
+                           'again.'),
+    'io': QT_TRANSLATE_NOOP(
+        'dictionary_page', 'The dictionary file could not be read or written. Nothing was saved.'),
+}
+
+
+def tr(text):
+    return translate(C, text)
+
+
+Answer = namedtuple('Answer', 'number entries problem tokenizer uncounted done failed')
+# One pass of the worker. tokenizer: what counts the hotwords, or None with `uncounted`, the source
+# text of the reason. done: the Change it made, with the earlier Hand; failed: (the Change, why).
+
+Change = namedtuple('Change', 'what word before taken')
+# what: 'add', 'keep' (add without a word about it), 'block', 'remove', 'restore' or 'undo' (before: the
+# Hand to put back). taken: what word_lists.take_out took from the hotwords for it, or None
+
+DONE_TEXTS = {'add': (ADDED, ADDED), 'remove': (WAS_REMOVED, WAS_REMOVED_TOLD),
+              'block': (WAS_BLOCKED, WAS_BLOCKED_TOLD), 'restore': (WAS_UNBLOCKED, WAS_UNBLOCKED)}
+
+
+def hotwords():
+    """The words the model is told now, as they are stored."""
+    return config_models.list_items(ConfigManager.get_config_value(*word_lists.HOTWORDS))
+
+
+def replacements():
+    return config_models.list_items(ConfigManager.get_config_value(*word_lists.REPLACEMENTS))
+
+
+def _text(text=''):
+    label = QLabel(text)
+    label.setTextFormat(Qt.PlainText)
+    label.setWordWrap(True)
+    label.setProperty(ROLE, 'count')
+    return label
+
+
+class Strip(QWidget):
+    """The line at the bottom of the page: a text and the buttons that go with it."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        base = max(1, self.fontInfo().pixelSize())
+        self.setProperty(ROLE, 'strip')         # a line over it
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, theme.px(theme.LABELS_GAP_EM, base), 0, 0)
+        self.row = FlowLayout(spacing=theme.px(theme.ACTION_GAP_EM, base))
+        self.label = QLabel()
+        self.label.setObjectName('dictionary_strip')
+        self.label.setTextFormat(Qt.PlainText)
+        self.label.setMinimumHeight(theme.row_min_height())
+        self.row.addWidget(self.label)
+        layout.addLayout(self.row)
+        self.groups = {}        # name -> widget shown with a text that asks for it
+
+    def add(self, name, widget):
+        self.groups[name] = widget
+        self.row.addWidget(widget)
+        widget.hide()
+        return widget
+
+    def say(self, text, *shown):
+        """Show `text` with the widgets of these names, and no others. A screen reader gets the text
+        as the description of each of their buttons."""
+        self.label.setText(text)
+        self._wrap()
+        for name, widget in self.groups.items():
+            widget.setVisible(name in shown)
+            for button in [widget, *widget.findChildren(Button)]:
+                button.setAccessibleDescription(text)
+
+    def text(self):
+        return self.label.text()
+
+    def _wrap(self):
+        """A sentence longer than the strip wraps; a short one leaves the line to the buttons."""
+        width = max(1, self.width())
+        wide = self.label.fontMetrics().horizontalAdvance(self.label.text()) > width
+        self.label.setWordWrap(wide)
+        self.label.setFixedWidth(width) if wide else self.label.setMinimumWidth(0)
+        if not wide:
+            self.label.setMaximumWidth(16777215)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._wrap()
+
+
+class DictionaryPage(QWidget):
+    """`dictionary`: a personal_dictionary.PersonalDictionary, or a callable that gives it (called on
+    the first show). `context()`: {'sent': whether the model gets the hotwords, 'model_dir',
+    'model_name': its tokenizer}."""
+    listsChanged = Signal()         # the hotwords or the replacements are different now
+
+    def __init__(self, dictionary, context, parent=None):
+        super().__init__(parent)
+        self._dictionary, self._context = dictionary, context
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='dictionary')
+        executor = self._executor
+        self.destroyed.connect(lambda *_: executor.shutdown(wait=False))
+        self._relay = WorkerRelay()         # no parent; the worker holds it, never the page
+        self._relay.ready.connect(self._apply)
+        self._asked = 0             # the number of the newest request
+        self.answer = None          # the last Answer
+        self._order = []            # the words' keys in the order shown, kept while one changes
+        self._rows = []             # the Entries in the table
+        self._cells_shown = None
+        self.switches = []          # the Toggle of each row
+        self._showing = False       # a switch is being set, not switched by the user
+        self._widths = (0.0, 0.0)   # what the table needs on one line: whole, without the last column
+        self._suggested = []        # the words suggested now
+        self._all_suggested = False     # 「顯示更多」 was pressed in a narrow window
+        self._limit = ROWS
+        self._key = None            # the chosen word
+        self._undo = None           # what 「復原」 calls
+        self._swap = ''             # the word that found no room
+        self._config_stamp = None
+        self._rules = []            # the replacements the editor shows
+
+        self._base = max(1, self.fontInfo().pixelSize())
+        self._gap = theme.px(theme.ACTION_GAP_EM, self._base)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(theme.px(theme.LABELS_GAP_EM, self._base))
+        self.tabs = TabMenu([tr(MY_WORDS), tr(RULES)])
+        self.tabs.setObjectName('dictionary_tabs')
+        self.tabs.currentChanged.connect(self._tab_changed)
+        layout.addWidget(self.tabs)
+        self.stack = QStackedWidget()
+        self.area = QScrollArea()
+        self.area.setObjectName('dictionary_area')
+        self.area.setWidgetResizable(True)
+        self.area.setFrameShape(QFrame.NoFrame)
+        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.area.setMinimumHeight(theme.px(MIN_LIST_EM, self._base))
+        self.area.setWidget(self._build_words())
+        self.area.installEventFilter(self)
+        self.stack.addWidget(self.area)
+        self.stack.addWidget(self._build_rules())
+        layout.addWidget(self.stack, 1)
+        self._build_strip(layout)
+        self._build_menu()
+        self._idle()
+
+    # -- building -----------------------------------------------------------------------------------
+    def _build_words(self):
+        pane = QWidget()
+        layout = QVBoxLayout(pane)
+        # at the left the room of a switch's knob, which hangs out of its box (ui/widgets/toggle.py)
+        layout.setContentsMargins(toggle_ink_margins()[3], 0, self._gap // 2, 0)
+        layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, self._base))
+        self.profile_words = Message(variant='info')
+        self.profile_words.hide()
+        layout.addWidget(self.profile_words)
+        self.bar = UsageBar()
+        self.bar.setObjectName('dictionary_usage')
+        self.bar.setToolTip(tr(USAGE_TIP).format(cap=prompt_budget.PROMPT_CAP))
+        self.bar.setAccessibleDescription(self.bar.toolTip())
+        layout.addWidget(self.bar)
+        self.scope = Toggle(tr(SCOPE))
+        self.scope.setObjectName('dictionary_scope')
+        self.scope.setToolTip(tr(SCOPE_TIP))
+        self.scope.setAccessibleDescription(tr(SCOPE_TIP))
+        self.scope.toggled.connect(self._scope_toggled)
+        layout.addWidget(self.scope, 0, Qt.AlignLeft)
+        self._build_suggestions(layout)
+
+        self.search = TextInput(placeholder=tr(SEARCH))
+        self.search.setObjectName('dictionary_search')
+        self.search.set_label_icon(app_icon('magnifying-glass'))
+        self.search.field.setAccessibleName(tr(SEARCH))
+        self.search.textChanged.connect(self._filter_changed)
+        self.new_word = TextInput(placeholder=tr(NEW_WORD))
+        self.new_word.setObjectName('dictionary_new_word')
+        self.new_word.field.setMaxLength(100)
+        self.new_word.field.setAccessibleName(tr(NEW_WORD))
+        self.new_word.returnPressed.connect(self.add)
+        self.add_button = Button(tr(ADD), 'primary', icon='plus')
+        self.add_button.setObjectName('dictionary_add_button')
+        self.add_button.clicked.connect(self.add)
+        adding = QWidget()
+        row = QHBoxLayout(adding)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(self._gap)
+        row.addWidget(self.new_word, 1)
+        row.addWidget(self.add_button)
+        inputs = FieldRow(self._gap)        # one row, or two in a narrow window
+        inputs.add_field(self.search)
+        inputs.add_field(adding)
+        layout.addWidget(inputs)
+
+        self.view = ButtonGroup([(name, tr(text).format(count=0)) for name, text in (
+            ('all', ALL), ('told', TOLD), ('blocked', BLOCKED))])
+        self.view.setObjectName('dictionary_view')
+        self.view.valueChanged.connect(self._filter_changed)
+        layout.addWidget(self.view, 0, Qt.AlignLeft)
+
+        self.empty = _text(tr(READING))
+        self.empty.setObjectName('dictionary_empty')
+        layout.addWidget(self.empty)
+        # Each row on one line: `_cells` cuts a wide word, `_fit_table` the origins in a narrow window
+        self.table = Table([tr(h) for h in HEADERS], collapsing=COLLAPSING)
+        self.table.setObjectName('dictionary_table')
+        self.table.setAccessibleName(tr(MY_WORDS))
+        self.table.setAccessibleDescription(tr(CHOOSE))
+        for column, tip in ((0, MODEL_TIP), (2, FROM_TIP), (3, USED_TIP)):
+            self.table.set_header_tooltip(column, tr(tip))
+        self.table.enable_row_activation(inert_columns=(0,))
+        self.table.rowActivated.connect(self._choose)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._menu_at)
+        self.table.hide()
+        layout.addWidget(self.table)
+        self.more_button = Button('')
+        self.more_button.setObjectName('dictionary_more_button')
+        self.more_button.clicked.connect(self._show_more)
+        self.more_button.hide()
+        layout.addWidget(self.more_button, 0, Qt.AlignLeft)
+        layout.addStretch(1)
+        return pane
+
+    def _build_suggestions(self, layout):
+        """Words worth telling the model, one click each (maintainer, 2026-12-23: a click is better than
+        typing). Nothing is switched on without that click."""
+        self.suggestion_buttons = []
+        self.suggestions = QWidget()
+        self.suggestions.setObjectName('dictionary_suggestions')
+        block = QVBoxLayout(self.suggestions)
+        block.setContentsMargins(0, 0, 0, 0)
+        block.setSpacing(theme.px(theme.LABELS_GAP_EM, self._base))
+        title = QLabel(tr(SUGGESTIONS))
+        title.setProperty(ROLE, 'field-label')
+        title.setToolTip(tr(SUGGESTIONS_TIP))
+        title.setCursor(Qt.WhatsThisCursor)
+        block.addWidget(title, 0, Qt.AlignLeft)
+        words = FlowLayout(spacing=self._gap)
+        for index in range(SUGGESTED):      # built once, filled by `_show_suggestions`
+            button = Button('', icon='plus')
+            button.setObjectName(f'dictionary_suggestion_{index}')
+            button.setToolTip(tr(SUGGESTIONS_TIP))
+            button.setAccessibleDescription(tr(SUGGESTIONS_TIP))
+            button.clicked.connect(self._suggestion_clicked)
+            words.addWidget(button)
+            button.hide()
+            self.suggestion_buttons.append(button)
+        self.more_suggestions = Button('')
+        self.more_suggestions.setObjectName('dictionary_more_suggestions')
+        self.more_suggestions.clicked.connect(self._show_all_suggestions)
+        self.more_suggestions.hide()
+        words.addWidget(self.more_suggestions)
+        block.addLayout(words)
+        self.suggestions.hide()
+        layout.addWidget(self.suggestions)
+
+    def _build_rules(self):
+        pane = QWidget()
+        layout = QVBoxLayout(pane)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, self._base))
+        self.profile_rules = Message(variant='info')
+        self.profile_rules.hide()
+        layout.addWidget(self.profile_rules)
+        self.rules = make_list_editor('replacements', fill=True)
+        self.rules.setObjectName('dictionary_rules')
+        self.rules.changed.connect(self._rules_changed)
+        layout.addWidget(self.rules, 1)
+        return pane
+
+    def _build_strip(self, layout):
+        # Bound methods, no lambda over `self`: that would keep a dropped page alive
+        self.strip = Strip()
+        self.undo_button = Button(tr(UNDO), icon='arrow-counter-clockwise')
+        self.undo_button.setObjectName('dictionary_undo_button')
+        self.undo_button.clicked.connect(self.undo)
+        self.strip.add('undo', self.undo_button)
+        actions = Buttons()
+        self.block_button = actions.add_button(Button(tr(BLOCK), icon='prohibit'))
+        self.block_button.setObjectName('dictionary_block_button')
+        self.block_button.setToolTip(tr(BLOCK_TIP))
+        self.block_button.clicked.connect(self._block)
+        self.remove_button = actions.add_button(Button(tr(REMOVE), 'red', icon='trash'))
+        self.remove_button.setObjectName('dictionary_remove_button')
+        self.remove_button.setToolTip(tr(REMOVE_TIP))
+        self.remove_button.clicked.connect(self._remove)
+        self.strip.add('word', actions)
+        self.unblock_button = Button(tr(UNBLOCK), icon='check')
+        self.unblock_button.setObjectName('dictionary_unblock_button')
+        self.unblock_button.setToolTip(tr(UNBLOCK_TIP))
+        self.unblock_button.clicked.connect(self._unblock)
+        self.strip.add('blocked', self.unblock_button)
+        self.swap_buttons = []
+        for index in range(SWAPS):
+            button = Button('')
+            button.setObjectName(f'dictionary_swap_{index}')
+            button.clicked.connect(self._swap_clicked)
+            self.strip.add(f'swap{index}', button)
+            self.swap_buttons.append(button)
+        layout.addWidget(self.strip)
+
+    def _build_menu(self):
+        """The same actions on a right click, or with the keyboard's menu key on the chosen row."""
+        self.menu = QMenu(self)
+        self.menu.setObjectName('dictionary_word_menu')
+        self.menu_actions = {}
+        for name, text, icon, slot in (
+                ('tell', TELL, 'check', self._menu_tell), ('quiet', TELL_NO_MORE, 'x', self._menu_quiet),
+                ('unblock', UNBLOCK, 'check', self._unblock), ('block', BLOCK, 'prohibit', self._block),
+                ('remove', REMOVE, 'trash', self._remove)):
+            action = QAction(icons.menu_icon(icon, self.menu), tr(text), self.menu)
+            action.triggered.connect(slot)
+            self.menu.addAction(action)
+            self.menu_actions[name] = action
+
+    # -- coming and going ----------------------------------------------------------------------------
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._order = []            # the dictionary's own order again
+        self._all_suggested = False
+        self.visit()
+
+    def event(self, event):
+        if event.type() == QEvent.WindowActivate and self.isVisible():
+            self.visit()            # someone may have changed the file in another program
+        return super().event(event)
+
+    def eventFilter(self, obj, event):
+        if obj is self.area and event.type() == QEvent.Resize and self._rows:
+            self._fit_table()
+            self._lay_suggestions()
+        return super().eventFilter(obj, event)
+
+    def visit(self):
+        """Show what is stored now: the lists of the configuration file when it changed, and the
+        dictionary."""
+        stamp = pd.file_stamp(app_paths.user_config_path())
+        if stamp != self._config_stamp:
+            self._config_stamp = stamp
+            try:
+                taken = ConfigManager.follow_lists()
+            except Exception as error:      # a manager without a file, a file that goes away now
+                log.warning('the settings file was not read: %s', type(error).__name__)
+                taken = []
+            if taken:
+                self.listsChanged.emit()
+        self._show_rules()
+        self.refresh()
+
+    def show_tab(self, name):
+        self.tabs.set_current(TABS.index(name))
+
+    def _tab_changed(self, index):
+        self.stack.setCurrentIndex(index)
+        self._idle()
+
+    def set_dictionary(self, dictionary):
+        """Show another dictionary from the next `refresh` on (the page-switch probe and the tests)."""
+        self._dictionary = dictionary
+
+    # -- asking the worker ------------------------------------------------------------------------
+    def refresh(self, change=None):
+        """Make `change` if one is given, then read the dictionary again."""
+        if callable(self._dictionary):
+            self._dictionary = self._dictionary()
+        self._asked += 1
+        try:
+            self._executor.submit(self._work, self._asked, self._dictionary, change,
+                                  self._context(), self._relay)
+        except RuntimeError:        # shut down with the page
+            pass
+
+    @staticmethod
+    def _work(number, dictionary, change, context, relay):
+        """On the worker thread; static, so that it holds no widget (#131)."""
+        done = failed = None
+        try:
+            if change is not None:
+                try:
+                    if change.what == 'undo':
+                        dictionary.undo(change.word, change.before)
+                    else:
+                        what = 'add' if change.what == 'keep' else change.what
+                        done = change._replace(before=getattr(dictionary, what)(change.word))
+                except pd.HandFileError as error:
+                    failed = change, error.reason
+            entries = dictionary.entries()
+            tokenizer, uncounted = None, ''
+            try:
+                tokenizer = prompt_budget.tokenizer_for(context['model_dir'], context['model_name'])
+            except prompt_budget.TokenizerUnavailable as problem:
+                uncounted = problem.reason
+            relay.deliver(Answer(number, entries, dictionary.problem, tokenizer, uncounted, done,
+                                 failed))
+        except Exception as error:
+            # The type only: the text of an error could hold a word of the user
+            log.error('the dictionary could not be read: %s', type(error).__name__)
+            if change is not None and done is None:
+                failed = change, 'io'
+            relay.deliver(Answer(number, (), 'io', None, '', done, failed))
+
+    def _apply(self, answer):
+        self.answer = answer
+        self._show_words()
+        if answer.failed:
+            change, reason = answer.failed
+            if change.taken is not None and change.taken.items:
+                # the configuration goes back to what it was, and the entries follow it
+                self._store(functools.partial(word_lists.put_back, change.taken))
+                self.refresh()
+            self._show_words()
+            self._say(tr(PROBLEMS[reason]))
+        elif answer.done is not None and answer.done.what in DONE_TEXTS:
+            self._undo = functools.partial(self._undo_change, answer.done)
+            quiet, told = DONE_TEXTS[answer.done.what]
+            took = answer.done.taken is not None and answer.done.taken.items
+            self._say(tr(told if took else quiet).format(word=answer.done.word), 'undo')
+        elif answer.problem:
+            self._say(tr(PROBLEMS[answer.problem]))
+
+    # -- the strip -----------------------------------------------------------------------------------
+    def _say(self, text, *shown):
+        self.strip.say(text, *shown)
+
+    def _idle(self):
+        """Nothing was just done: the chosen word, or how to choose one."""
+        entry = self.chosen()
+        if self.tabs.current() != 0:
+            self._say(tr(RULES_IDLE))
+        elif entry is None:
+            self._say(tr(CHOOSE))
+        else:
+            self._say(tr(CHOSEN).format(word=entry.text), 'blocked' if entry.blocked else 'word')
+
+    # -- showing the words --------------------------------------------------------------------------
+    def _show_words(self):
+        """Everything of the first tab, from the last answer and the configuration; no I/O."""
+        self._show_usage()
+        self._show_scope()
+        self._show_table()
+        self._show_suggestions()
+
+    def _count(self, text):
+        """The tokens of the words joined as the engines get them; 0 when they cannot be counted (then
+        no limit is known either)."""
+        tokenizer = self.answer.tokenizer if self.answer is not None else None
+        return prompt_budget.count_tokens(text, tokenizer) if tokenizer is not None else 0
+
+    def _show_usage(self):
+        if self.answer is None:
+            return
+        cap = prompt_budget.PROMPT_CAP
+        used = self._count(config_models.items_text(hotwords()))
+        if not self._context()['sent']:
+            line = tr(USAGE_UNSENT)
+        elif self.answer.tokenizer is None:
+            line = tr(USAGE_UNKNOWN).format(
+                reason=translate('prompt_budget', self.answer.uncounted) if self.answer.uncounted else '')
+        else:
+            text = USAGE
+            if used > cap:
+                text = USAGE_OVER
+            elif used >= cap - 1:       # every word needs a separator and a token at least
+                text = USAGE_FULL
+            elif prompt_budget.level(used) == 'error':
+                text = USAGE_LITTLE
+            line = tr(text).format(used=used, cap=cap, left=cap - used, over=used - cap)
+        self.bar.set_usage(used, cap, line)
+
+    def _show_scope(self):
+        source, _model, _profile = ConfigManager.get_scope(word_lists.HOTWORDS)
+        self._set_switch(self.scope, source == 'model')
+        profile = ConfigManager.profile_setting(word_lists.HOTWORDS)
+        self.profile_words.setText(tr(PROFILE_WORDS).format(profile=profile) if profile else '')
+        self.profile_words.setVisible(bool(profile))
+
+    def _filter_changed(self, *_):
+        self._limit = ROWS
+        self._show_table()
+        self._idle()
+
+    def _show_more(self):
+        self._limit += ROWS
+        self._show_table()
+
+    def _entries(self):
+        """The entries in the order shown: the dictionary's own on a visit, then unchanged while the
+        user works, so that a switch does not make its row jump; a new word comes first."""
+        entries = {pd.key_of(e.text): e for e in self.answer.entries}
+        if self._order:
+            known = set(self._order)
+            self._order = [k for k in entries if k not in known] + [
+                k for k in self._order if k in entries]
+        else:
+            self._order = list(entries)
+        return [entries[k] for k in self._order]
+
+    def _show_table(self):
+        if self.answer is None:
+            return
+        told = {pd.key_of(w) for w in hotwords()}
+        entries = self._entries()
+        views = {'all': [e for e in entries if not e.blocked],
+                 'told': [e for e in entries if pd.key_of(e.text) in told],
+                 'blocked': [e for e in entries if e.blocked]}
+        for button, name, text in zip(self.view.buttons, views, (ALL, TOLD, BLOCKED)):
+            button.setText(tr(text).format(count=f'{len(views[name]):,}'))
+        in_view = views[self.view.value()]
+        wanted = pd.key_of(self.search.text())
+        found = [e for e in in_view if wanted in pd.key_of(e.text)]
+        self._rows = found[:self._limit]
+        self._fill_table(told)
+        self._mark_chosen()
+        self.table.setVisible(bool(self._rows))
+        self.empty.setVisible(not self._rows)
+        if in_view:
+            self.empty.setText(tr(NOT_FOUND).format(text=self.search.text().strip()))
+        else:
+            why = {'all': EMPTY, 'told': NONE_TOLD, 'blocked': NONE_BLOCKED}[self.view.value()]
+            self.empty.setText(tr(why))
+        left = len(found) - len(self._rows)
+        self.more_button.setVisible(left > 0)
+        self.more_button.setText(tr(MORE).format(count=f'{left:,}'))
+
+    def _mark_chosen(self):
+        self.table.set_active_row(next(
+            (i for i, e in enumerate(self._rows) if pd.key_of(e.text) == self._key), None))
+
+    def _fill_table(self, told):
+        cells = [self._cells(e) for e in self._rows]
+        if cells != self._cells_shown:      # a visit that brings nothing new lays out nothing
+            self._cells_shown = cells
+            self._lay_rows(cells, len(HEADERS))
+            whole = self.table.natural_width()
+            self._widths = whole, whole - self.table.column_max_content(len(HEADERS) - 1)
+            self._fit_table()
+        for switch, entry in zip(self.switches, self._rows):
+            self._set_switch(switch, pd.key_of(entry.text) in told)
+
+    def _fit_table(self):
+        """Every row on one line (maintainer, 2026-12-23): in a narrow page the last column goes
+        first, then the origins are cut, whole in the tooltip."""
+        if not self._cells_shown:
+            return
+        room = self._room()
+        whole, less = self._widths
+        columns = len(HEADERS) if whole <= room else len(HEADERS) - 1
+        if columns != self.table.column_count():
+            self._lay_rows(self._cells_shown, columns)
+            self._mark_chosen()
+        metrics = self.table.fontMetrics()
+        widest = max(metrics.horizontalAdvance(cells[1]) for cells in self._cells_shown)
+        over = less - room if columns < len(HEADERS) else 0
+        for row, cells in enumerate(self._cells_shown):
+            text = cells[1]
+            if over > 0:                    # 2 px: the table measures a text a little wider
+                text = metrics.elidedText(text, Qt.ElideRight, int(widest - over) - 2)
+            self.table.set_text(row, 2, text)
+            self.table.set_tooltip(row, 2, cells[1] if text != cells[1] else '')
+
+    def _set_switch(self, switch, on):
+        """Show `on` without storing anything. Never with the signals blocked: the knob moves on
+        `toggled`."""
+        self._showing = True
+        switch.setChecked(on)
+        self._showing = False
+
+    def _switch(self, entry):
+        switch = Toggle('', word_lists.told(entry.text))
+        switch.setProperty('word', entry.text)
+        switch.setAccessibleName(f'{tr(TELL)}: {entry.text}')
+        switch.setAccessibleDescription(tr(MODEL_TIP))
+        switch.setToolTip(tr(MODEL_TIP))
+        switch.toggled.connect(self._switched)
+        return switch
+
+    def _cells(self, entry):
+        """(word, origins, uses, last use) as the table shows them."""
+        word = self.table.fontMetrics().elidedText(
+            entry.text, Qt.ElideRight, theme.px(WORD_EM, self._base))
+        when = time.strftime('%Y-%m-%d', time.localtime(entry.last_use)) if entry.last_use else ''
+        # A word only the hotwords name was put there by the user
+        names = [o for o in entry.origins if o != pd.SETTINGS] or [pd.USER] * bool(entry.origins)
+        origins = tr(BETWEEN).join(tr(ORIGINS[o]).format(count=f'{entry.corrections:,}')
+                                   for o in names)
+        return word, origins, f'{entry.uses:,}', when
+
+    def _room(self):
+        """How wide the table can be, with the page's scroll bar there or not."""
+        bar = self.area.verticalScrollBar().sizeHint().width()
+        margins = self.area.widget().layout().contentsMargins()
+        return self.area.width() - bar - margins.left() - margins.right()
+
+    def _lay_rows(self, cells, columns):
+        """The rows with the first `columns` columns."""
+        if self.table.column_count() != columns:
+            self.table.set_columns([tr(h) for h in HEADERS[:columns]],
+                                   [c for c in COLLAPSING if c < columns])
+        self.switches = [self._switch(e) for e in self._rows]
+        self.table.set_rows([(switch, *row[:columns - 1])
+                             for switch, row in zip(self.switches, cells)])
+        for row, entry in enumerate(self._rows):
+            if entry.text != cells[row][0]:
+                self.table.set_tooltip(row, 1, entry.text)
+
+    def _choose(self, row):
+        self._key = pd.key_of(self._rows[row].text)
+        self.table.set_active_row(row)
+        self._idle()
+
+    def chosen(self):
+        """The Entry of the highlighted row, or None."""
+        return next((e for e in self._rows if pd.key_of(e.text) == self._key), None)
+
+    def _menu_at(self, pos):
+        row = self.table.row_at(pos)
+        if row < 0:                     # the keyboard's menu key: the chosen row
+            row = self.table.active_row()
+            if row is None:
+                return
+            pos = self.table.cell_rect(row, 1).center().toPoint()
+        self._choose(row)
+        entry = self.chosen()
+        told = word_lists.told(entry.text)
+        for name, shown in (('tell', not told and not entry.blocked), ('quiet', told),
+                            ('unblock', entry.blocked), ('block', not entry.blocked),
+                            ('remove', not entry.blocked)):
+            self.menu_actions[name].setVisible(shown)
+        self.menu.popup(self.table.mapToGlobal(QPoint(pos)))
+
+    # -- changes of the configuration ------------------------------------------------------------------
+    def _store(self, change):
+        """Run `change`, which changes a list of the configuration; False after saying why it could
+        not."""
+        try:
+            change()
+        except word_lists.NoRoomError:
+            raise
+        except ProfileListError as error:
+            self._say(tr(PROFILE_WORDS).format(profile=error.args[0]))
+        except ConfigReadOnlyError:
+            self._say(tr(CONFIG_NEWER))
+        except ConfigUnreadableError:
+            self._say(tr(CONFIG_UNREADABLE))
+        except OSError:
+            self._say(tr(CONFIG_IO))
+        else:
+            self._config_stamp = pd.file_stamp(app_paths.user_config_path())
+            self.listsChanged.emit()
+            return True
+        return False
+
+    def _switched(self, on):
+        if self._showing:
+            return
+        word = self.sender().property('word')
+        self._tell(word) if on else self._quiet(word)
+
+    def _menu_tell(self):
+        self._tell(self.chosen().text)
+
+    def _menu_quiet(self):
+        self._quiet(self.chosen().text)
+
+    def _locked(self, word):
+        """Say that a profile sets the hotwords, and True, when one does."""
+        profile = ConfigManager.profile_setting(word_lists.HOTWORDS)
+        if profile:
+            self._say(tr(PROFILE_WORD).format(profile=profile, word=word))
+        return bool(profile)
+
+    def _tell(self, word):
+        entry = next((e for e in self.answer.entries if pd.key_of(e.text) == pd.key_of(word)), None)
+        if entry is not None and entry.blocked:
+            self._say(tr(IS_BLOCKED).format(word=word), 'blocked')
+        elif not self._locked(word):
+            try:
+                if self._store(functools.partial(word_lists.tell, word, self._count,
+                                                 prompt_budget.PROMPT_CAP)):
+                    self._undo = functools.partial(self._undo_tell, word)
+                    self._say(tr(NOW_TOLD).format(word=word), 'undo')
+            except word_lists.NoRoomError:
+                self._no_room(word)
+        self._show_words()
+
+    def _quiet(self, word):
+        if not self._locked(word):
+            taken = self._take_out(word)
+            if taken is not None:
+                self._undo = functools.partial(self._undo_quiet, taken)
+                self._say(tr(NOT_TOLD).format(word=word), 'undo')
+                self._keep(word)
+        self._show_words()
+
+    def _take_out(self, word):
+        """What `word_lists.take_out` took, or None after saying why it could not."""
+        out = []
+        return out[0] if self._store(lambda: out.append(word_lists.take_out(word))) else None
+
+    def _keep(self, *words):
+        """Words the model is no longer told stay in the dictionary: one that only the hotwords named
+        would be gone with the next look at the sources."""
+        for word in words:
+            entry = next((e for e in self.answer.entries if pd.key_of(e.text) == pd.key_of(word)),
+                         None)
+            if entry is not None and entry.origins == (pd.SETTINGS,):
+                self.refresh(Change('keep', entry.text, None, None))
+
+    def _undo_tell(self, word):
+        return self._take_out(word) is not None
+
+    def _undo_quiet(self, taken):
+        return self._store(functools.partial(word_lists.put_back, taken))
+
+    # -- no room: another word instead ---------------------------------------------------------------
+    def _no_room(self, word):
+        """Offer to switch off the words that are used least and whose room is enough."""
+        weights = {pd.key_of(e.text): (e.uses + e.corrections, e.weight) for e in self.answer.entries}
+        words = hotwords()
+        offers = []
+        for old in sorted(words, key=lambda w: weights.get(pd.key_of(w), (0, 0.0))):
+            rest = [w for w in words if w != old] + [word]
+            if self._count(config_models.items_text(rest)) <= prompt_budget.PROMPT_CAP:
+                offers.append(old)
+            if len(offers) == SWAPS:
+                break
+        self._swap = word
+        for button, old in zip(self.swap_buttons, offers):
+            button.setText(old)
+        self._say(tr(NO_ROOM if offers else NO_ROOM_AT_ALL).format(word=word),
+                  *(f'swap{i}' for i in range(len(offers))))
+
+    def _swap_clicked(self):
+        old, word = self.sender().text(), self._swap
+        taken = self._take_out(old)
+        if taken is None:
+            return
+        try:
+            stored = self._store(functools.partial(word_lists.tell, word, self._count,
+                                                   prompt_budget.PROMPT_CAP))
+        except word_lists.NoRoomError:      # the list grew meanwhile
+            stored = False
+            self._no_room(word)
+        if stored:
+            self._undo = functools.partial(self._undo_swap, word, taken)
+            self._say(tr(SWAPPED).format(word=word, old=old), 'undo')
+            self._keep(old)
+        else:
+            self._undo_quiet(taken)
+        self._show_words()
+
+    def _undo_swap(self, word, taken):
+        return self._undo_tell(word) and self._undo_quiet(taken)
+
+    # -- the list of one model -----------------------------------------------------------------------
+    def _scope_toggled(self, on):
+        if self._showing:
+            return
+        before = hotwords()
+        _source, model, _profile = ConfigManager.get_scope(word_lists.HOTWORDS)
+        profile = ConfigManager.profile_setting(word_lists.HOTWORDS)
+        if profile:
+            self._say(tr(PROFILE_WORDS).format(profile=profile))
+        elif model is None:
+            self._say(tr(NO_MODEL))
+        elif self._store(functools.partial(self._set_scope, 'model' if on else 'global')):
+            self._undo = functools.partial(self._undo_scope, on, model.family, before)
+            self._say(tr(SCOPE_ON if on else SCOPE_OFF), 'undo')
+            self._keep(*(word for word in before if not word_lists.told(word)))
+        self._show_words()
+
+    @staticmethod
+    def _set_scope(scope):
+        ConfigManager.set_scope(word_lists.HOTWORDS, scope)
+        ConfigManager.save_config()
+
+    def _undo_scope(self, was_on, model, words):
+        def back():
+            if was_on:
+                ConfigManager.reset_to_global(word_lists.HOTWORDS)
+            else:
+                ConfigManager.set_model_override(model, word_lists.HOTWORDS, words)
+            ConfigManager.save_config()
+        return self._store(back)
+
+    # -- changes of the dictionary --------------------------------------------------------------------
+    def _block(self):
+        self._change_chosen('block')
+
+    def _unblock(self):
+        self._change_chosen('restore')
+
+    def _remove(self):
+        self._change_chosen('remove')
+
+    def _change_chosen(self, what):
+        entry = self.chosen()
+        if entry is None:
+            self._say(tr(CHOOSE))
+            return
+        taken = None
+        if what != 'restore' and word_lists.told(entry.text):
+            if self._locked(entry.text):    # the model would go on being told
+                return
+            taken = self._take_out(entry.text)
+            if taken is None:
+                return
+        self.refresh(Change(what, entry.text, None, taken))
+
+    def _undo_change(self, change):
+        if change.taken is not None and not self._undo_quiet(change.taken):
+            return False
+        self.refresh(Change('undo', change.word, change.before, None))
+        return True
+
+    def add(self):
+        word = ' '.join(self.new_word.text().split())
+        if not word:
+            self._say(tr(TYPE_FIRST))
+            self.new_word.field.setFocus()
+            return
+        entries = self.answer.entries if self.answer is not None else ()
+        known = next((e for e in entries if pd.key_of(e.text) == pd.key_of(word)), None)
+        problem = validate_comma_item((word,))      # the hotwords are joined with commas
+        if problem:
+            self._say(problem)
+        elif known is not None and known.blocked:
+            self._say(tr(IS_BLOCKED).format(word=known.text))
+        elif known is not None and known.text == word:
+            self._say(tr(ALREADY).format(word=word))
+        else:                       # a new word, or a new spelling of a known one
+            self.refresh(Change('add', word, None, None))
+            self.new_word.setText('')
+
+    def undo(self):
+        """Take back the last change, once."""
+        change, self._undo = self._undo, None
+        if change is not None and change():
+            self._say(tr(UNDONE))
+        self._show_words()
+        self._show_rules()
+
+    # -- suggestions ------------------------------------------------------------------------------------
+    def _show_suggestions(self):
+        if self.answer is None:
+            return
+        words = []
+        if self._context()['sent'] and self.answer.tokenizer is not None \
+                and not ConfigManager.profile_setting(word_lists.HOTWORDS):
+            words = [e.text for e in pd.suggest_vocabulary(
+                self.answer.entries, hotwords(), self._count, prompt_budget.PROMPT_CAP).entries]
+        self._suggested = words[:SUGGESTED]
+        for button, word in zip(self.suggestion_buttons, self._suggested):
+            button.setText(word)
+        self._lay_suggestions()
+
+    def _lay_suggestions(self):
+        """In a narrow page one row of them with a button for the rest: the table must stay in view."""
+        count = total = len(self._suggested)
+        if total and not self._all_suggested \
+                and self.area.width() < theme.px(NARROW_EM, self._base):
+            self.more_suggestions.setText(tr(MORE_WORDS).format(count=total))
+            widths = [b.sizeHint().width() + self._gap for b in self.suggestion_buttons[:total]]
+            room = self._room() + self._gap
+            if sum(widths) > room:
+                room -= self.more_suggestions.sizeHint().width() + self._gap
+                while count > 1 and sum(widths[:count]) > room:
+                    count -= 1
+        for index, button in enumerate(self.suggestion_buttons):
+            button.setVisible(index < count)
+        self.more_suggestions.setText(tr(MORE_WORDS).format(count=total - count))
+        self.more_suggestions.setVisible(total > count)
+        self.suggestions.setVisible(total > 0)
+
+    def _show_all_suggestions(self):
+        first = next(b for b in self.suggestion_buttons if b.isHidden())
+        self._all_suggested = True
+        self._lay_suggestions()
+        first.setFocus()            # the button that had the focus is gone
+
+    def _suggestion_clicked(self):
+        self._tell(self.sender().text())
+
+    # -- the replacements ------------------------------------------------------------------------------
+    def _show_rules(self):
+        """The stored rules in the editor, unless it shows them already."""
+        rules = replacements()
+        profile = ConfigManager.profile_setting(word_lists.REPLACEMENTS)
+        self.profile_rules.setText(tr(PROFILE_RULES).format(profile=profile) if profile else '')
+        self.profile_rules.setVisible(bool(profile))
+        self.rules.setEnabled(not profile)
+        if rules != self._rules:        # a rule being typed is not taken away by a visit
+            self._rules = rules
+            self.rules.set_value(list(rules))
+
+    def _rules_changed(self):
+        wanted = config_models.list_items(self.rules.value())
+        if wanted == self._rules:
+            return
+        if not self.rules.is_valid():
+            self._say(tr(RULE_BAD).format(problem=self.rules.error()))
+            return
+        shown = self._rules
+        self._rules = wanted
+        if self._store(functools.partial(self._save_rules, shown, wanted)):
+            self._undo = functools.partial(self._store, functools.partial(
+                self._save_rules, wanted, shown))
+            self._say(tr(RULE_SAVED), 'undo')
+        self._show_rules()          # as stored: not at all, or with what someone else added
+
+    @staticmethod
+    def _save_rules(shown, wanted):
+        word_lists.change_rules(shown, wanted)

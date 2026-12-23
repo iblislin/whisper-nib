@@ -48,7 +48,8 @@ os.environ['QT_SCALE_FACTOR'] = str(scale)
 from fomantic_qt.form import FormField  # noqa: E402
 from PySide6.QtCore import QPoint, QRect, QSize  # noqa: E402
 from PySide6.QtGui import QPainter  # noqa: E402
-from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QAbstractScrollArea, QApplication, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 app = QApplication(sys.argv)
 from whisperwriter import i18n  # noqa: E402
@@ -111,6 +112,10 @@ def scenes(holder):
                                    ffmpeg=lambda: None)
             window.transcriptsRequested.connect(lambda: window.set_transcripts_view(view))
             keep.extend((store, queue, view))
+            # the 「詞庫」 page has a switch in each row (#224)
+            window.dictionary_page.set_dictionary(probe.synthetic_dictionary(root, 3))
+            window.tabs.setCurrentIndex(window.dictionary_index)
+            probe.wait_until(app, lambda: len(window.dictionary_page.switches) == 3)
             # the section of the Misc page that only Windows shows
             window.environment = window.environment._replace(platform='win32')
             window.build_run_as_admin_block(system=mock.MagicMock())
@@ -133,6 +138,22 @@ def reveal(widget, page):
         if widget.isHidden():
             widget.show()
         widget = widget.parentWidget()
+
+
+def bring_into_view(toggle, page):
+    """The tab of the page that holds the toggle, and the scroll areas inside the page (#224)."""
+    child, moved = toggle, False
+    while child is not None and child is not page:
+        parent = child.parentWidget()
+        if isinstance(parent, QStackedWidget) and parent.currentWidget() is not child:
+            parent.setCurrentWidget(child)
+            moved = True
+        elif isinstance(parent, QScrollArea) and parent is not page.parentWidget():
+            parent.ensureWidgetVisible(toggle)
+        child = parent
+    if moved:
+        probe.settle(app, SETTLE)
+        finish(toggle)
 
 
 def finish(toggle):
@@ -246,6 +267,7 @@ for name, window, pages in scenes(holder):
             os.makedirs(out, exist_ok=True)
             page.grab().save(os.path.join(out, scene.replace(' / ', '_').replace('/', '_') + '.png'))
         for toggle in toggles:
+            bring_into_view(toggle, page)
             records.append({'scene': scene, 'name': toggle.objectName() or toggle.text(),
                             'site': toggle.made_at, 'margins': toggle.margins(),
                             'label_row': isinstance(toggle.parentWidget(), FormField),

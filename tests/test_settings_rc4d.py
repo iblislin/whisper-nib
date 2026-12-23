@@ -180,17 +180,14 @@ class F3F4F5Folders(unittest.TestCase):
 
 
 class C1C2C5ChipEditors(unittest.TestCase):
-    def test_hotwords_and_opencc_keep_are_three_column_chip_editors(self):
+    def test_opencc_keep_is_a_three_column_chip_editor(self):      # the hotwords left with #224
         from whisperwriter.ui.widgets.chip_editor import ChipEditor
-        from whisperwriter.ui.widgets.list_editor import ListEditor
-        w = env_window(self, LIN, **{'model_options.common.hotwords': 'Kafka, GitLab'})
-        for path in ('model_options.common.hotwords', 'post_processing.opencc_keep'):
-            editor = w.settings[path].widget
-            self.assertIsInstance(editor, ChipEditor, path)
-            self.assertEqual(editor.columns, 3, path)
-            self.assertFalse(editor.keycap, path)
-        self.assertEqual(w.settings['model_options.common.hotwords'].value(), ['Kafka', 'GitLab'])
-        self.assertIsInstance(w.settings['post_processing.replacements'].widget, ListEditor)
+        w = env_window(self, LIN, **{'post_processing.opencc_keep': '文件, 參數'})
+        editor = w.settings['post_processing.opencc_keep'].widget
+        self.assertIsInstance(editor, ChipEditor)
+        self.assertEqual(editor.columns, 3)
+        self.assertFalse(editor.keycap)
+        self.assertEqual(w.settings['post_processing.opencc_keep'].value(), ['文件', '參數'])
 
     def test_activation_keys_are_keycap_chips_added_by_recording(self):
         from whisperwriter.ui.widgets.chip_editor import ChipEditor

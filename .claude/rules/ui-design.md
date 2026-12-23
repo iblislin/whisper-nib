@@ -193,7 +193,7 @@ lists four. `tests/test_settings_conformance.py` walks every setting under fake 
 environments and asserts the widget class from this table.
 | `str` with suggested values but free input allowed | **editable** dropdown (`ui/widgets/inputs.py` `EditableDropdown`: fomantic-qt's `Dropdown` with `search` and `allow_additions`) |
 | `str` that may hold long or multi-line text (prompts, notes) | **textarea** (`QPlainTextEdit`, Semantic form textarea) |
-| an **ordered list** of strings (e.g. hotwords; a YAML list since schema version 4, rc.8) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored list is returned unchanged until a row changes |
+| an **ordered list** of strings (e.g. replacements; a YAML list since schema version 4, rc.8) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored list is returned unchanged until a row changes |
 | `int` / `float` | **number input** (`ui/widgets/number_input.py` `NumberInput` / `DecimalInput`, fomantic-qt's `number_input.NumberInput` since #207; a unit is its right label) with an explicit range and step that fit the real use — never a plain line edit |
 | an `int` **percentage judged by eye, with hard bounds** (the one exception to the row above; today the status window's opacity, 1–100 %, #10, user 2026-12-09, and the irregularity of its ripples, 0–100 %, #255) | **Fomantic slider** (fomantic-qt's `slider.Slider` in `ui/widgets/slider.py` `LabeledSlider`, declared with `ui(slider=True)` and a `suffix`) with a live value read-out beside it (「80%」); the range is the field's `ge` / `le`, so the bound that cannot be meant (0 % = invisible) is not reachable. A number whose exact value matters stays a number input |
 | a **look** that words cannot say (today only the status window's style, `misc.status_style`, #255, maintainer 2026-12-23) | **cards with a picture each** (`ui/style_cards.py` `StyleCards`, `ui(style_cards=True)`): the picture is painted by the real thing's own code, moves only while it can be seen, from invented data, and is still with less motion asked for; one keyboard stop, the arrow keys choose |
@@ -218,12 +218,22 @@ the short 「改回共用值」 ("Use shared value") and the full sentence is it
 
 **List editors are ONE shared, reusable component** (`src/whisperwriter/ui/widgets/list_editor.py`, moved there from
 the in-repo Semantic UI package in #16 and #207 — app-specific composition such as key capture or the DSL lives in `src/whisperwriter/ui/`), configured per
-setting rather than copied: a plain ordered list (hotwords), a plain set-like list (opencc_keep),
+setting rather than copied: a plain set-like list (opencc_keep),
 and a **pair list** for `replacements` (columns: wrong → right, plus a toggle for the DSL's loose
 `~` prefix). The component takes a parse/serialise pair (`set_value`/`value()`: the stored list of items, never a delimited string; a legacy comma string is still read) so an untouched value is returned as it was:
 for `replacements` it must use the existing DSL parser (`docs/replacements-dsl.md`) and reject what
 the DSL rejects (e.g. an item without `=>`; a comma inside an item is allowed since rc.8), never re-implement the grammar in the UI. Order is
-preserved everywhere (hotwords: head survives truncation; replacements: rules apply in order).
+preserved everywhere (replacements: rules apply in order).
+
+**A list that a page of its own edits** (#224, maintainer 2026-12-23: the hotwords and the replacements,
+on 「詞庫」) declares `ui(edited_in='words' | 'rules')`; the form then shows its title over ONE button with
+the count that opens the tab (`settings_window.PageLink`), and never writes it. That page writes each
+change at once, one item, never the whole form, and offers 「復原」 (`docs/personal-dictionary-design.md`);
+every other page keeps 「套用」. What the user can do to the chosen row, and every message, is in a strip
+under the scrolling part, so it is always in view; a right click gives the same actions. A long
+explanation is a tooltip, also of a column's title (`Table.set_header_tooltip`, `Column(tip=)`). A
+share of a limit is `ui/widgets/usage_bar.UsageBar`: primary up to 75 %, orange above, red from 90 %,
+always with the number and words. The tabs of a page are `ui/widgets/tab_menu.TabMenu`.
 
 **Optional settings that fall back to a default** (value `null` / empty) must say what the default
 resolves to — e.g. the recording device dropdown's first entry reads 「系統預設（目前：<device name>）」.
@@ -538,7 +548,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - The tabs are a Fomantic `ui vertical tabular menu` (`ui/widgets/vertical_tabs.py` `VerticalTabs`; app-side because fomantic-qt 0.8.0's `Menu` has no icon items in a vertical menu, group headers, dot marks or keyboard focus, #16 F7): a left column,
   each item a Phosphor icon + text, compact (about 40 px), scrolling with the Qt default scroll
   bar when the items do not fit. Groups are separated by a `ui dividing header` (fomantic-qt's `Header`, `ui/widgets/header.py`): the first group
-  holds the pages that are not settings — 狀態, 修正, 逐字稿 (#14), 診斷, 關於 (rc.8, user 2026-12-06: About
+  holds the pages that are not settings — 狀態, 修正, 逐字稿 (#14), 詞庫 (#224), 診斷, 關於 (rc.8, user 2026-12-06: About
   and Diagnostics are not settings, so they leave the bottom of the settings group; About
   last, as most programs do) — then
   「設定」 over the settings tabs, and nothing after them. A new page takes an

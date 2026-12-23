@@ -333,6 +333,13 @@ current-version file with no profile prints nothing.
    `<path>: <message>`, before the file is opened. The existing file is untouched and no backup
    is made. (Findings in settings that do not apply never block; their values are saved.) The
    read-only refusal comes first.
+   **Added by #224 (after the rewrite): lists changed in the file meanwhile.** Before step 3, when the
+   file declares the program's version and is the one last read or written, each list of
+   `OUTSIDE_LISTS` (the hotwords, also a model's own, and the replacements) that differs in the
+   file from what was last read or written there, and that was not changed in memory since, is
+   taken over: into its layer and into force (a profile's list stays in force). A value the
+   setting refuses is not taken. `save_config` returns the keys of the lists it took. Pinned by
+   `tests/test_outside_lists.py`.
 3. Build what is written: a deep copy of `config`, with the profile undone — each remembered
    replacement is replaced by what it replaced (§10) — and any `schema_version` key removed.
    The live configuration is not changed. **[QUIRK]** an edit made (e.g. in the settings window)

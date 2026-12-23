@@ -1,7 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-rc.6 item 5: the token counters under 初始提示詞 and 自訂詞彙 in the settings window.
+rc.6 item 5: the token counter under 初始提示詞 in the settings window, and the sum with the hotwords,
+which the 「詞庫」 page counts itself (#224).
 
 The counters are driven by the `token_budget` metadata of a field, never by its name; the count
 comes from `prompt_budget.count_tokens` with the tokenizer of the configured model, off the GUI
@@ -33,6 +34,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import prompt_budget  # noqa: E402
 from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
+from whisperwriter.ui.token_budget import token_note  # noqa: E402
 from test_settings_widgets import window  # noqa: E402
 
 PROMPT = 'model_options.common.initial_prompt'
@@ -91,10 +93,11 @@ class WhichFieldsGetACounter(CounterCase):
         self.assertEqual(schema['model_options']['common']['hotwords']['token_budget'],
                          {'ctranslate2': 'start', 'whispercpp': 'end'})
 
-    def test_exactly_the_two_fields_have_a_note(self):
+    def test_the_prompt_has_a_note_and_the_hotwords_count_on_their_own_page(self):     # #224
         w = self.counters()
-        have = sorted(p for p, s in w.settings.items() if s.field.notes)
-        self.assertEqual(have, sorted([PROMPT, HOTWORDS]))
+        self.assertEqual([p for p, s in w.settings.items() if s.field.notes], [PROMPT])
+        self.assertIn(HOTWORDS, w.links)
+        self.assertEqual(w.links[HOTWORDS].field.notes, [])
 
     def test_the_window_picks_them_by_the_metadata_not_the_name(self):
         import inspect
@@ -122,11 +125,6 @@ class TheLine(CounterCase):
         self.type_prompt(words(7))
         self.assertIn('已用 7 /', self.note(PROMPT).text())
 
-    def test_hotwords_count_the_stored_string(self):
-        self.counters(**{HOTWORDS: 'alpha, beta, gamma'})
-        self.settle()
-        self.assertEqual(self.note(HOTWORDS).text(), '已用 3 / 223 token，剩 220')
-
     def test_english_wording(self):
         from i18n_support import back_to_source, use_language
         back_to_source()
@@ -140,22 +138,15 @@ class Colours(CounterCase):
     def level_of(self, path):
         return self.note(path).property('semanticLevel')
 
-    def test_normal_below_80_percent(self):
+    def test_the_same_shares_as_the_bar_of_the_dictionary(self):        # 75 % and 90 %, #224
         self.counters()
-        self.type_prompt(words(178))
-        self.assertEqual(self.level_of(PROMPT), 'normal')
+        for used, level, nearly in ((167, 'normal', False), (168, 'warning', False),
+                                    (200, 'warning', False), (201, 'error', True),
+                                    (223, 'error', True)):
+            self.type_prompt(words(used))
+            self.assertEqual(self.level_of(PROMPT), level, used)
+            self.assertEqual('快滿了' in self.note(PROMPT).text(), nearly, used)
         self.assertEqual(self.note(PROMPT).property(ROLE), 'field-note')
-
-    def test_warning_from_80_percent_with_the_reason_in_words(self):
-        self.counters()
-        self.type_prompt(words(179))
-        self.assertEqual(self.level_of(PROMPT), 'warning')
-        self.assertIn('快滿了', self.note(PROMPT).text())
-
-    def test_the_cap_itself_is_still_a_warning(self):
-        self.counters()
-        self.type_prompt(words(223))
-        self.assertEqual(self.level_of(PROMPT), 'warning')
 
     def test_error_above_the_cap_says_the_amount_over(self):
         self.counters()
@@ -185,70 +176,21 @@ class WhichEndIsDropped(CounterCase):
         self.assertIn('開頭會被丟掉', text)
         self.assertIn('最後 223', text)
 
-    def test_hotwords_keep_their_beginning(self):
-        self.counters(**{HOTWORDS: ', '.join(f'w{i}' for i in range(230))})
-        self.settle()
-        text = self.note(HOTWORDS).text()
+    def test_a_text_that_keeps_its_beginning(self):
+        text, level = token_note(230, 'start')
+        self.assertEqual(level, 'error')
         self.assertIn('結尾', text)
         self.assertIn('最前面 223', text)
-        self.assertIn('重要的詞請放在前面', text)
-
-    # #73: ctranslate2 keeps the first 223 hotwords tokens, whisper.cpp the last 223
-    def test_whispercpp_hotwords_keep_their_end(self):
-        self.counters(**{'model_options.local.backend': 'whispercpp',
-                         HOTWORDS: ', '.join(f'w{i}' for i in range(230))})
-        self.settle()
-        text = self.note(HOTWORDS).text()
-        self.assertIn('開頭會被丟掉', text)
-        self.assertIn('最後 223', text)
-        self.assertNotIn('最前面', text)
-
-    def test_the_wording_follows_a_backend_switch_live(self):
-        self.counters(**{HOTWORDS: ', '.join(f'w{i}' for i in range(230))})
-        self.settle()
-        self.assertIn('最前面 223', self.note(HOTWORDS).text())
-        self.w.settings['model_options.local.backend'].widget.set_value('whispercpp')
-        self.settle()
-        self.assertIn('最後 223', self.note(HOTWORDS).text())
-        self.w.settings['model_options.local.backend'].widget.set_value('ctranslate2')
-        self.settle()
-        self.assertIn('最前面 223', self.note(HOTWORDS).text())
 
     def test_the_backend_does_not_change_the_initial_prompt(self):
         self.counters(**{'model_options.local.backend': 'whispercpp'})
         self.type_prompt(words(230))
         self.assertIn('最後 223', self.note(PROMPT).text())
 
-    def test_a_switch_to_another_server_names_no_end(self):
-        server = {'model_options.use_api': True,
-                  'model_options.api.base_url': 'http://10.0.0.5:9000/v1',
-                  HOTWORDS: ', '.join(f'w{i}' for i in range(230))}
-        self.counters(**server)
-        self.settle()
-        text = self.note(HOTWORDS).text()
+    def test_a_server_names_no_end(self):
+        text, level = token_note(230, 'server')
         self.assertEqual(text, '超過 223 個 token：保留哪一段由伺服器的引擎決定。')
-        self.assertEqual(self.note(HOTWORDS).property('semanticLevel'), 'error')
-        for named in ('最前面', '最後', '結尾', '開頭'):
-            self.assertNotIn(named, text)
-
-    def test_the_server_text_does_not_depend_on_the_local_backend(self):
-        server = {'model_options.use_api': True, 'model_options.local.backend': 'whispercpp',
-                  'model_options.api.base_url': 'http://10.0.0.5:9000/v1',
-                  HOTWORDS: ', '.join(f'w{i}' for i in range(230))}
-        self.counters(**server)
-        self.settle()
-        self.assertIn('由伺服器的引擎決定', self.note(HOTWORDS).text())
-
-    def test_english_server_wording(self):
-        from i18n_support import back_to_source, use_language
-        back_to_source()
-        self.addCleanup(use_language, 'zh_TW')
-        self.counters(**{'model_options.use_api': True,
-                         'model_options.api.base_url': 'http://10.0.0.5:9000/v1',
-                         HOTWORDS: ', '.join(f'w{i}' for i in range(230))})
-        self.settle()
-        self.assertEqual(self.note(HOTWORDS).text(),
-                         'Over 223 tokens: which part the server keeps depends on its engine.')
+        self.assertEqual(level, 'error')
 
 
 class Combined(CounterCase):
@@ -257,14 +199,16 @@ class Combined(CounterCase):
         self.type_prompt(words(10))
         self.assertEqual(
             self.total().text(),
-            '兩者合計 13 token。建議合計控制在 150 左右：同一個 448 token 的視窗還要放模型寫出的文字。')
+            '兩者合計 13 token。建議合計控制在 167 左右：同一個 448 token 的視窗還要放模型寫出的文字。')
         self.assertEqual(self.total().property('semanticLevel'), 'normal')
 
     def test_over_the_recommendation_is_a_warning_with_the_reason(self):
-        self.counters()
-        self.type_prompt(words(160))
-        self.assertEqual(self.total().property('semanticLevel'), 'warning')
-        self.assertIn('超過建議的 150', self.total().text())
+        self.counters(**{HOTWORDS: 'a, b, c'})
+        for typed, level, said in ((164, 'normal', '建議合計控制在 167'), (165, 'warning', '，超過建議的 167'),
+                                   (197, 'warning', '，超過建議的 167'), (198, 'error', '遠超過建議的 167')):
+            self.type_prompt(words(typed))
+            self.assertEqual(self.total().property('semanticLevel'), level, typed)
+            self.assertIn(said, self.total().text())
 
     def test_a_text_over_the_cap_counts_only_what_the_model_keeps(self):
         self.counters(**{HOTWORDS: 'a, b, c'})
@@ -273,17 +217,10 @@ class Combined(CounterCase):
 
     def test_it_sits_under_the_last_counter(self):
         w = self.counters()
-        self.assertIn(self.total(), w.settings[HOTWORDS].field.notes)
+        self.assertIn(self.total(), w.settings[PROMPT].field.notes)
 
 
 class OpenAiDoesNotGetHotwords(CounterCase):
-    def test_api_mode_to_openai_says_so_instead_of_a_count(self):
-        self.counters(**{'model_options.use_api': True, HOTWORDS: 'a, b, c'})
-        self.settle()
-        text = self.note(HOTWORDS).text()
-        self.assertIn('不會送到 api.openai.com', text)
-        self.assertNotIn('已用', text)
-
     def test_the_combined_line_then_counts_only_what_is_sent(self):
         self.counters(**{'model_options.use_api': True, HOTWORDS: 'a, b, c'})
         self.type_prompt(words(10))
@@ -293,15 +230,15 @@ class OpenAiDoesNotGetHotwords(CounterCase):
         self.counters(**{'model_options.use_api': True, HOTWORDS: 'a, b, c',
                          'model_options.api.base_url': 'http://10.0.0.5:9000/v1'})
         self.settle()
-        self.assertIn('已用 3 /', self.note(HOTWORDS).text())
+        self.assertIn('合計 3 token', self.total().text())
 
-    def test_switching_the_mode_updates_the_note(self):
+    def test_switching_the_mode_updates_the_sum(self):
         self.counters(**{HOTWORDS: 'a, b, c'})
         self.settle()
-        self.assertIn('已用 3 /', self.note(HOTWORDS).text())
+        self.assertIn('合計 3 token', self.total().text())
         self.w.settings['model_options.use_api'].widget.set_value(True)    # 0.2.1 #59: buttons
         self.settle()
-        self.assertIn('不會送到 api.openai.com', self.note(HOTWORDS).text())
+        self.assertIn('合計 0 token', self.total().text())
 
 
 class NoTokenizer(CounterCase):

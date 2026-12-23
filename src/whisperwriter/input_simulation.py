@@ -34,7 +34,7 @@ import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
 from whisperwriter import session_lock, simulate, win_clipboard, x11_clipboard, x11_loan
-from whisperwriter.clipboard_types import LOST
+from whisperwriter.clipboard_types import LOST, TEXT
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
 from whisperwriter.wayland import data_control, remote_keys, session as wayland_session
@@ -315,6 +315,9 @@ class ClipboardBusy(pyperclip.PyperclipException):
 _windows_clipboard = win_clipboard.Clipboard()
 # The same for X11: its thread starts with the first paste too.
 _x11_clipboard = x11_loan.Clipboard()
+# The two selections through XWayland, where the compositor has no data-control (GNOME, #267).
+_xwayland_clipboards = {CLIPBOARD: x11_loan.Clipboard(anybody=True),
+                        PRIMARY: x11_loan.Clipboard(selection='PRIMARY', anybody=True)}
 # Why _read_x11_selection() last had nothing to give (for the log line of a paste).
 _not_read_because = ''
 
@@ -696,13 +699,13 @@ class X11Route:
 _tools = []
 
 
-def _start_a_tool(text):
+def _start_a_tool(text, selection=CLIPBOARD):
     """Let xclip or xsel hold `text`, also when this program has ended; its process, or None when there is
     neither. Not pyperclip: it comes back before the tool has the clipboard (xclip in 134 of 200 runs), and
     nobody could end one that is late (x11_loan.Clipboard.hand_over)."""
     _tools[:] = [tool for tool in _tools if tool.poll() is None]
-    for command in (['xclip', '-selection', 'clipboard', '-i', '-quiet'],
-                    ['xsel', '--clipboard', '--input', '--nodetach']):
+    for command in (['xclip', '-selection', selection, '-i', '-quiet'],
+                    ['xsel', f'--{selection}', '--input', '--nodetach']):
         if not shutil.which(command[0]):
             continue
         try:
@@ -963,11 +966,15 @@ class WaylandRoute(X11Route):
     keyboard, else xdotool. No BackSpace is ever sent here: nobody can check where it would go.
     """
 
+    _by_compositor = False      # who holds the text set last
+    _xwayland = None            # or the Loans of XWayland's two selections
+    _last = ()                  # the Loans of the last paste, the clipboard's first
+    _saved = None               # what read_selections() found
+
     def __init__(self):
         self.compositor = Compositor()
         self.compositor.open()          # on a thread of its own; nobody waits for it here
         self.remote = remote_keys.shared()      # asks the portal on a thread of its own
-        self._by_compositor = False     # who holds the text set last
         self._press = None              # prepare()'s choice: presses a chord, returns whether it did
         self._not_sent = NO_PASTE_KEY   # prepare()'s reason when it chose no way at all
 
@@ -975,12 +982,28 @@ class WaylandRoute(X11Route):
         self.remote.recording_started()         # GNOME: the session opens while the user speaks
 
     def paste_over(self):
+        self._lending = False
         self.remote.paste_over()                # GNOME: and ends with the paste, key or no key
 
     def leave(self):
-        """What is set through the compositor ends with this program (data_control.py)."""
+        """What is set through the compositor ends with this program (data_control.py). A text that is still
+        lent through XWayland goes to a tool that stays."""
+        for which, clipboard in _xwayland_clipboards.items():
+            text = clipboard.text_to_leave()
+            if text is not None:
+                _start_a_tool(text, which)
+
+    def _wait_for_the_last(self):
+        """A program that has not read the last text yet would paste the next one twice."""
+        loans = self._last
+        while loans and loans[0].key_at is not None and not loans[0].over and loans[0].ours() \
+                and not any(loan.was_read() for loan in loans) \
+                and time.monotonic() < loans[0].key_at + X11_READ_TIMEOUT_S + 1:
+            time.sleep(x11_loan.POLL_S)
 
     def prepare(self):
+        if threading.current_thread() is not threading.main_thread():
+            self._wait_for_the_last()
         state = self.remote.state
         self._not_sent = NO_PASTE_KEY
         if state in remote_keys.PASTES:
@@ -1042,7 +1065,9 @@ class WaylandRoute(X11Route):
         return WAYLAND_PASTE_KEY
 
     def read_selections(self):
-        """{'clipboard': ..., 'primary': ...}, each what set it or None."""
+        """{'clipboard': ..., 'primary': ...}, each what set it, None or LOST. Our own last text is never
+        it: then what that paste kept."""
+        self._lending = True
         # asked through the compositor, our own Qt could not answer while this thread waits
         own = {CLIPBOARD: _qt_owned_clipboard_text(), PRIMARY: _qt_owned_primary_text()}
         others = [which for which in own if own[which] is None]
@@ -1053,17 +1078,29 @@ class WaylandRoute(X11Route):
         except Exception as error:
             self._without_compositor('read the clipboard', error)
             for which in others:
-                text = _read_x11_selection(which)
-                saved[which] = None if text is None else data_control.text_content(text)
+                saved[which] = _read_through_xwayland(which)
+        self._saved = saved
         return saved
 
     def set_selections(self, text):
+        if not self._lending:           # no paste: the text is there for the user, and is still ours
+            self.read_selections()
+        self._lending, self._last, self._xwayland = False, (), None
         try:
-            self.compositor.set_text(text)
+            self._last = (self.compositor.lend(text, self._saved),)
             self._by_compositor = True
+            return
         except Exception as error:
             self._without_compositor('set the clipboard', error)
             self._by_compositor = False
+        try:
+            self._xwayland = {which: _xwayland_clipboards[which].lend(text, _for_x11(self._saved[which]))
+                              for which in (CLIPBOARD, PRIMARY)}
+            self._last = tuple(self._xwayland.values())
+        except x11_loan.Busy as error:
+            ConfigManager.console_print(f'Clipboard: {error}, so the old content goes back after '
+                                        f'{CLIPBOARD_RESTORE_DELAY:g} s.')
+            self._xwayland = None
             _set_x11_selections({CLIPBOARD: text, PRIMARY: text})
 
     def settle(self):
@@ -1071,17 +1108,61 @@ class WaylandRoute(X11Route):
             super().settle()
 
     def restore(self, saved):
+        """Put back what was there once somebody has read the text (#267), on a thread of its own. Nobody can
+        tell WHO has: the compositor does not say. So when nobody has, it goes back all the same after
+        X11_READ_TIMEOUT_S, and nothing is reported."""
+        loans = self._last
+        if loans:
+            threading.Thread(target=self._take_back, args=(loans, self._xwayland, saved, self.report),
+                             name='clipboard-later', daemon=True).start()
+            return
         if saved[CLIPBOARD] == LOST:            # (of a marked text nobody expects to be told)
             self.report(ClipboardNotKept())
-        saved = {which: None if content == LOST else content for which, content in saved.items()}
-        if self._by_compositor:
+        self._put_texts_back(saved)
+
+    def _take_back(self, loans, xwayland, saved, report):
+        """`loans` are those of one paste; when the next one has begun meanwhile, its text stays."""
+        try:
+            _wait_for_a_read(loans, X11_READ_TIMEOUT_S)
+            ours = loans[0].ours()
+            for loan in loans:
+                loan.over = True
+            back = self._give_xwayland_back(xwayland) if xwayland else self._give_back(loans[0], saved)
+            lost = saved[CLIPBOARD] == LOST and ours
+            if lost:
+                report(ClipboardNotKept())
+            ConfigManager.console_print(_what_became_on_wayland(loans, saved[CLIPBOARD], back or lost))
+        finally:
+            for loan in loans:
+                loan.over = True
+
+    def _give_back(self, loan, saved):
+        """Is the clipboard as it was?"""
+        try:
+            return CLIPBOARD in self.compositor.restore(saved, loan)
+        except Exception as error:
+            self._without_compositor('put the clipboard back', error)
+            self._put_texts_back(saved)
+            return True
+
+    @staticmethod
+    def _give_xwayland_back(loans):
+        back = False
+        for which, loan in loans.items():
             try:
-                self.compositor.restore(saved)
-                return
-            except Exception as error:
-                self._without_compositor('put the clipboard back', error)
+                loan.told = loan.saved == LOST
+                if loan.give_back():
+                    back = back or which == CLIPBOARD
+                    _xwayland_clipboards[which].hand_over(
+                        loan, lambda text, which=which: _start_a_tool(text, which))
+            except x11_loan.Busy as error:      # no X server any more
+                ConfigManager.console_print(f'Clipboard: {error!r}')
+        return back
+
+    @staticmethod
+    def _put_texts_back(saved):
         texts = {which: content[data_control.TEXT_TYPES[0]] for which, content in saved.items()
-                 if content and data_control.TEXT_TYPES[0] in content}
+                 if content not in (None, LOST) and data_control.TEXT_TYPES[0] in content}
         _set_x11_selections({which: data.decode('utf-8', 'replace') for which, data in texts.items()})
 
     @staticmethod
@@ -1093,6 +1174,8 @@ class WaylandRoute(X11Route):
         """Shift+Insert into whatever is in front; returns (pasted, replaced, note). When it cannot
         be sent the text stays on the clipboard and PasteNotSent says so."""
         _stop_if_blocked(text, self)
+        for loan in self._last:
+            loan.key_is_next()
         with typist.last_paste.synthetic():
             if self._press is None or not self._press(paste_key):
                 # again: the selections end with a connection that was lost
@@ -1100,6 +1183,66 @@ class WaylandRoute(X11Route):
                 raise PasteNotSent(self._not_sent if self._press is None else NO_PASTE_KEY)
             typist.last_paste.arm(text, target)
         return True, 0, note
+
+
+def _wait_for_a_read(loans, seconds):
+    """Until anybody has read one of `loans` since the key, at most `seconds`, and then until nobody has asked
+    for x11_loan.QUIET_S; ends when somebody has copied something else."""
+    end = loans[0].key_at + seconds
+    while loans[0].ours() and time.monotonic() < end:
+        if any(loan.was_read() for loan in loans):
+            break
+        time.sleep(x11_loan.POLL_S)
+    else:
+        return
+    end = time.monotonic() + x11_loan.QUIET_TIMEOUT_S
+    while loans[0].ours() and time.monotonic() < min(end, max(loan.asked_at for loan in loans) + x11_loan.QUIET_S):
+        time.sleep(x11_loan.POLL_S)
+
+
+def _what_became_on_wayland(loans, old, known):
+    """_what_became_of(), where nobody knows who has read the text. `known`: nothing newer is there."""
+    key_at = loans[0].key_at
+    read = [at for loan in loans if (at := loan.first_read()) is not None]
+    who = f'read {(min(read) - key_at) * 1000:.0f} ms after the key' if read else 'nobody read it'
+    if loans[0].followed:
+        now = 'the next text is on the clipboard, and will put the old content back'
+    elif not known:
+        now = 'something newer is on the clipboard'
+    elif old == LOST:
+        now = 'the text stays on the clipboard, the old content was not kept'
+    else:
+        now = 'the clipboard is empty again' if old is None else 'the old content is back'
+    return f'Clipboard: {who}; {now}, {(time.monotonic() - key_at) * 1000:.0f} ms after the key.'
+
+
+def _read_through_xwayland(which):
+    """A content in data-control's form, None or LOST; what our own last paste kept, when that is there."""
+    clipboard = _xwayland_clipboards[which]
+    last = clipboard.last()
+    if last is not None and (last.ours() or clipboard.echo(last) is not None):
+        return None if last.told else _from_x11(last.saved)
+    content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S, which.upper())
+    if content is None:
+        content = _read_x11_selection(which)
+        if content is None and not clipboard.is_empty():
+            return LOST
+    return _from_x11(content)
+
+
+def _from_x11(content):
+    if isinstance(content, str) and content != LOST:
+        return data_control.text_content(content)
+    return {name: data for name, (_kind, _size, data) in content.items()} if isinstance(content, dict) else content
+
+
+def _for_x11(content):
+    """The other way round: a plain text is a str there."""
+    if not isinstance(content, dict):
+        return content
+    if set(content) <= TEXT:
+        return next(iter(content.values())).decode('utf-8', 'replace')
+    return {name: (name, 8, data) for name, data in content.items()}
 
 
 def _press_with_xdotool(chord):

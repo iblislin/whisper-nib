@@ -96,7 +96,8 @@ ACTIVATION = 'recording_options.activation_key'
 POPUP = 'correction_popup.hotkey'
 LANGUAGE = 'model_options.common.language'
 OPENCC = 'post_processing.opencc_config'
-REPLACEMENTS = 'post_processing.replacements'
+# A list the form edits (the replacements were the example here until #224 moved them to the 「詞庫」 page)
+KEPT = 'post_processing.opencc_keep'
 
 
 def type_into(editable, text):
@@ -545,7 +546,9 @@ class SettingKinds(Case):
                 if meta.get('in_window') is not False and not meta.get('hidden'):   # #59
                     in_schema.add('.'.join(p for p in (category, sub, key) if p))
         self.assertGreater(len(in_schema), 40)             # control: the schema was walked
-        self.assertEqual(set(w.settings), in_schema)
+        # a list the 「詞庫」 page edits has a button instead (#224)
+        self.assertEqual({*w.settings, *w.links}, in_schema)
+        self.assertEqual(len(w.links), 2)
         self.assertNotIn('recording_options.sample_rate', w.settings)
 
     def test_number_ranges_come_from_the_metadata_with_defaults(self):
@@ -631,9 +634,9 @@ class SettingKinds(Case):
             self.assertEqual(fades['border-color']['easing_type'], 'BezierSpline', path)
         self.assertIsNone(FocusFade.of(w.settings['misc.count'].widget))      # no second fade
 
-    def test_the_activation_key_and_replacements_editors_show_errors_inside_themselves(self):
+    def test_the_activation_key_editor_shows_errors_inside_itself(self):
         w = self.make(WIN)
-        for path in (ACTIVATION, REPLACEMENTS, POPUP):
+        for path in (ACTIVATION, POPUP):
             s = w.settings[path]
             self.assertEqual(len(s.field.error_targets), 1, path)
             self.assertTrue(s.widget.isAncestorOf(s.field.error_targets[0]), path)
@@ -1230,7 +1233,8 @@ class Structure(Case):
         for category in self.cm.schema:
             want = ['.'.join(p for p in (c, sub, key) if p)
                     for c, sub, key, meta in sw.tab_settings(self.cm.schema, category)
-                    if meta.get('in_window') is not False and not meta.get('hidden')]
+                    if meta.get('in_window') is not False and not meta.get('hidden')
+                    and not meta.get('edited_in')]
             got = [p for p, s in w.settings.items() if s.meta.get('tab', s.category) == category]
             self.assertEqual(sorted(got), sorted(want), category)
             own = [p for p in want if p.split('.')[0] == category]
@@ -1554,8 +1558,9 @@ class Applicability(Case):
         w = self.make()
         w.settings[MODE].set_value('hold_to_record')
         self.assertEqual(w.shown_value(MODE), 'hold_to_record')
-        w.settings[REPLACEMENTS].widget.set_text('a => b')
-        self.assertEqual(w.shown_value(REPLACEMENTS), ['a => b'])
+        w.settings[KEPT].widget.set_text('文件')
+        self.assertEqual(w.shown_value(KEPT), ['文件'])
+        self.assertEqual(w.shown_value('post_processing.replacements'), [])     # a link (#224)
         self.assertEqual(w.shown_value('recording_options.sample_rate'), 16000)
         self.assertIsNone(w.shown_value('recording_options.nothing_like_it'))
 
@@ -1673,11 +1678,11 @@ class Validation(Case):
 
     def test_a_list_reports_its_first_bad_row(self):
         w = self.make()
-        s = w.settings[REPLACEMENTS]
-        s.widget.set_text('no arrow here')
+        s = w.settings[KEPT]
+        s.widget.set_rows([('文件',), ('a,b',)])
         self.assertTrue(s.widget.error())
         self.assertEqual(s.validate(), s.widget.error())
-        s.widget.set_text('right => wrong')
+        s.widget.set_text('文件')
         self.assertIsNone(s.validate())
         s.widget.set_text(None)
         self.assertIsNone(s.validate())
@@ -1805,16 +1810,16 @@ class Validation(Case):
     def test_widget_config_is_the_configuration_with_the_widgets_values(self):
         w = self.make(extra_config={'unknown_section.key': 5, 'misc.unknown_key': 'kept'})
         toggle_widget(w.settings[LIVE])                        # was True
-        w.settings[REPLACEMENTS].widget.set_text('a => b')
+        w.settings[KEPT].widget.set_text('文件')
         config = w.widget_config()
         self.assertIs(config['misc']['print_to_terminal'], False)
-        self.assertEqual(config['post_processing']['replacements'], ['a => b'])
+        self.assertEqual(config['post_processing']['opencc_keep'], ['文件'])
         self.assertEqual(config['model_options']['common']['hotwords'], [])  # empty is the empty list
         self.assertEqual(config['unknown_section'], {'key': 5})              # unknown keys kept
         self.assertEqual(config['misc']['unknown_key'], 'kept')
         # ConfigManager's own configuration is not touched
         self.assertIs(ConfigManager.get_config_value('misc', 'print_to_terminal'), True)
-        self.assertEqual(ConfigManager.get_config_value('post_processing', 'replacements'), [])
+        self.assertEqual(ConfigManager.get_config_value('post_processing', 'opencc_keep'), [])
         config['misc']['print_to_terminal'] = 'changed'
         self.assertIs(ConfigManager.get_config_value('misc', 'print_to_terminal'), True)
 
@@ -1860,7 +1865,8 @@ class Unapplied(Case):
 
     def test_the_lists_are_committed_before_the_snapshot_and_the_comparison(self):
         w = self.make()
-        editors = [s.widget for s in w.settings.values() if isinstance(s.widget, ListEditor)]
+        editors = [s.widget for s in w.settings.values()
+                   if isinstance(s.widget, (ListEditor, ChipEditor))]
         hotkeys = [s.widget.editor for s in w.settings.values()
                    if isinstance(s.widget, widgets.HotkeyListEditor)]
         self.assertTrue(editors and hotkeys)
@@ -1950,11 +1956,10 @@ class Applying(Case):
 
     def test_a_list_edit_is_applied(self):
         w = self.make()
-        w.settings[REPLACEMENTS].widget.set_text('foo => bar')
+        w.settings[KEPT].widget.set_text('文件')
         self.assertEqual(w.apply_settings(), 'live')
-        self.assertEqual(ConfigManager.get_config_value('post_processing', 'replacements'),
-                         ['foo => bar'])
-        self.assertEqual(self.applied[-1], ('live', [REPLACEMENTS]))
+        self.assertEqual(ConfigManager.get_config_value('post_processing', 'opencc_keep'), ['文件'])
+        self.assertEqual(self.applied[-1], ('live', [KEPT]))
 
     def test_an_empty_text_is_stored_as_none(self):
         w = self.make(overrides={'model_options.common.initial_prompt': 'something'})
@@ -2227,10 +2232,10 @@ class Reset(Case):
         self.assertTrue(w.ok_button.isEnabled())
 
     def test_reset_shows_a_stored_none_as_the_default_and_keeps_lists_in_order(self):
-        w = self.make(overrides={'model_options.common.hotwords': ['b', 'a', 'c']})
-        w.settings['model_options.common.hotwords'].widget.set_text('x')
+        w = self.make(overrides={'post_processing.opencc_keep': ['b', 'a', 'c']})
+        w.settings['post_processing.opencc_keep'].widget.set_text('x')
         w.reset_settings()
-        self.assertEqual(w.settings['model_options.common.hotwords'].value(), ['b', 'a', 'c'])
+        self.assertEqual(w.settings['post_processing.opencc_keep'].value(), ['b', 'a', 'c'])
 
     def test_reset_empties_the_api_key_field_it_never_refills_it_with_a_key(self):
         w = self.make()
@@ -2314,9 +2319,14 @@ class Keys(Case):
 
     def test_enter_belongs_to_a_list_view_too(self):
         w = self.make()
+        editor = widgets.make_list_editor('replacements')    # on the 「詞庫」 page since #224
+        editor.setParent(w.tabs.currentWidget())
         w.show()
-        view = w.settings[REPLACEMENTS].widget.view
+        editor.show()
+        view = editor.view
+        w.activateWindow()
         view.setFocus()
+        self.assertIs(w.focusWidget(), view)
         QTest.keyClick(view, Qt.Key_Return)
         self.assertTrue(w.isVisible())
 

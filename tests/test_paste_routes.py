@@ -18,6 +18,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from fake_loan import FakeLoan, no_threads  # noqa: E402
+from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 from whisperwriter import input_simulation as sim_mod  # noqa: E402
 from whisperwriter.input_simulation import InputSimulator, PasteNotSent  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -42,6 +44,8 @@ class RouteCase(unittest.TestCase):
         self.patch(ConfigManager, 'get_config_value', lambda *keys: {
             'input_method': 'clipboard', 'writing_key_press_delay': 0.0}.get(keys[-1]))
         self.patch(ConfigManager, 'console_print', lambda message: None)
+        # what is done behind a paste is done in its place here
+        self.patch(sim_mod, 'threading', no_threads)
 
     def patch(self, target, name, value):
         patcher = mock.patch.object(target, name, value)
@@ -190,12 +194,16 @@ class FakeDesk:
         self._do('clipboard', 'read', tuple(which))
         return dict.fromkeys(which, text_content('OLD'))
 
-    def set_text(self, text):
+    def lend(self, text, kept):
         self._do('clipboard', 'set', text)
+        self.kept, self.loan = kept, FakeLoan()
+        return self.loan
 
-    def restore(self, saved):
+    def restore(self, saved, loan):
+        assert loan is self.loan
         self._do('restore' if 'restore' in self.broken else 'clipboard', 'restore',
                  {which: content['STRING'].decode() for which, content in saved.items()})
+        return list(saved)
 
 
 class FakeRemote:
@@ -245,6 +253,9 @@ class WaylandCase(RouteCase):
         self.patch(sim_mod, '_x11_window_class', lambda w: 'xterm')
         self.patch(sim_mod, '_qt_owned_clipboard_text', lambda: None)
         self.patch(sim_mod, '_qt_owned_primary_text', lambda: None)
+        # (without a selection of our own; with one: tests/test_x11_loan.py)
+        self.patch(sim_mod, '_xwayland_clipboards', dict.fromkeys(('clipboard', 'primary'), NoX11Clipboard()))
+        self.patch(sim_mod.x11_clipboard, 'read', lambda *_: None)
         self.patch(sim_mod.subprocess, 'run', run)
         self.patch(sim_mod.shutil, 'which', lambda tool: tool if tool in tools else None)
         self.patch(sim_mod.pyperclip, 'copy', lambda text: self.events.append(('pyperclip', text)))
@@ -278,12 +289,64 @@ class AWaylandPaste(WaylandCase):
 
     def test_xclip_is_taken_before_xsel_and_pyperclip_when_there_is_neither(self):
         typist = self.start('clipboard', tools=('xsel', 'xclip'))
+        typist.route.read_selections()
+        self.events.clear()
         typist.route.set_selections('x')
         self.assertEqual(self.events, [('xclip', '-selection', 'clipboard', '-i', 'x'),
                                        ('xclip', '-selection', 'primary', '-i', 'x')])
         self.events.clear()
         self.start('clipboard', tools=()).route.set_selections('x')
-        self.assertEqual(self.events, [('pyperclip', 'x')])
+        self.assertEqual(self.events[-1], ('pyperclip', 'x'))
+
+    def test_the_old_content_waits_for_a_reader_and_the_next_paste_too(self):
+        typist = self.start()
+        loan = FakeLoan()
+        route, slept = typist.route, []
+        loan.read, loan.key_at, clock = False, 0, [0.0]
+
+        def sleep(seconds):
+            slept.append(seconds)
+            clock[0] += seconds
+        self.patch(sim_mod.time, 'sleep', sleep)
+        self.patch(sim_mod.time, 'monotonic', lambda: clock[0])
+        for read_at in (0.6, 2):
+            clock[0], loan.asked_at = 0, 0
+            loan.was_read = lambda: clock[0] >= read_at and not setattr(loan, 'asked_at', read_at)
+            sim_mod._wait_for_a_read([loan], sim_mod.X11_READ_TIMEOUT_S)
+            self.assertAlmostEqual(clock[0], read_at + 0.4, delta=0.02)
+        clock[0], loan.was_read = 0, lambda: False
+        sim_mod._wait_for_a_read([loan], sim_mod.X11_READ_TIMEOUT_S)
+        self.assertAlmostEqual(clock[0], sim_mod.X11_READ_TIMEOUT_S, delta=0.02)
+        for change, until in ((lambda: None, sim_mod.X11_READ_TIMEOUT_S + 1),
+                              (lambda: setattr(loan, 'is_ours', False), 0),
+                              (lambda: (setattr(loan, 'is_ours', True), setattr(loan, 'over', True)), 0)):
+            clock[0], route._last = 0, (loan,)
+            change()
+            route._wait_for_the_last()
+            self.assertAlmostEqual(clock[0], until, delta=0.02)
+
+    def test_each_give_back_belongs_to_its_own_paste(self):
+        # the next paste may begin while the wait for the last one goes on
+        typist, waiting = self.start(), []
+        self.patch(sim_mod, 'threading', SimpleNamespace(
+            Thread=lambda target, args, **_named: SimpleNamespace(start=lambda: waiting.append((target, args))),
+            current_thread=lambda: 1, main_thread=lambda: 1))
+        typist.typewrite('one')
+        first = self.desk.loan
+        typist.typewrite('two')
+        self.assertIs(waiting[0][1][0][0], first)
+        self.assertIs(waiting[1][1][0][0], self.desk.loan)
+        self.assertFalse([e for e in self.events if e[0] == 'restore'], 'behind the paste')
+
+    def test_one_line_says_what_became_of_it_and_no_text(self):
+        typist, lines = self.start(), []
+        self.patch(ConfigManager, 'console_print', lines.append)
+        typist.typewrite('你好')
+        self.assertRegex(lines[-1], r'^Clipboard: read 0 ms after the key; the old content is back, \d+ ms ')
+        self.assertNotIn('你好', ''.join(lines))
+        for old, known, said in ((None, True, 'is empty again'), (sim_mod.LOST, True, 'was not kept'),
+                                 ({}, False, 'something newer')):
+            self.assertIn(said, sim_mod._what_became_on_wayland([FakeLoan()], old, known))
 
     def test_a_clipboard_that_fails_at_the_end_is_put_back_through_xwayland(self):
         self.assertTrue(self.start('restore').typewrite('你好').pasted)
