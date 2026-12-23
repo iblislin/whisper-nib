@@ -10,6 +10,7 @@ grey; Regular strokes are twice as thick. The same 16 px icon is therefore Regul
 display scaling and Thin at 150 %.
 """
 import logging
+import math
 import os
 
 from whisperwriter import app_paths
@@ -190,6 +191,20 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
 
 
 FLAT_LOGO_STROKE = 11           # on logo.svg's 256 grid; the artwork's own Thin stroke is 8
+# The round label's carved logos (#255, maintainer 2026-12-23): engraved while transcribing, raised
+# while recording. One line for both:
+ROUND_LOGO_STROKE = 6               # finer than the artwork's 8: the line the maintainer chose by eye
+ROUND_ENGRAVED_SHADOW_SHARE = 0.4   # of the line's width, from its upper edge, inside the line
+ROUND_ENGRAVED_SHADOW_ALPHA = 0.75  # black over the disc's colour: #3A3A3A on LABEL_BACKGROUND
+ROUND_ENGRAVED_RIM = 2.6 / 170      # the white rim below the line, a share of the disc's diameter
+ROUND_RAISED_FACE = '#FFE0DC'       # the raised line's face, a pale pink on the red disc ...
+ROUND_RAISED_TOP = '#FFFFFF'        # ... its upper edge catching the light ...
+ROUND_RAISED_UNDER = '#E8796E'      # ... and its lower edge turned away from it
+ROUND_RAISED_EDGE_SHARE = 0.36      # of the line's width, each edge, inside the line
+ROUND_RAISED_SHADOW = '#3B0001'     # the dark red of the shadow the line casts on the disc
+ROUND_RAISED_DROP = 5.5 / 170       # how far below the line it reaches, a share of the diameter
+ROUND_RAISED_BLUR = 0.8 / 170       # its blur, a share of the diameter
+ROUND_RAISED_STRENGTH = 1.9         # how dark it is right under the line, before it is cut at 1
 
 
 def flat_logo_pixmap(height_px, dpr, color):
@@ -224,6 +239,167 @@ def flat_logo_pixmap(height_px, dpr, color):
     pixmap = QPixmap.fromImage(image)
     pixmap.setDevicePixelRatio(dpr)
     return pixmap
+
+
+def round_engraved_tones(disc):
+    """(floor, shadow) of the round label's engraved line on a disc of the colour `disc`: the
+    floor is ENGRAVE_INK over it, as in the bar label, the shadow black at
+    ROUND_ENGRAVED_SHADOW_ALPHA over it. Both opaque."""
+    from PySide6.QtGui import QColor
+    from whisperwriter.ui import tokens
+    from whisperwriter.ui.widgets.colour import qcolor
+    under, ink = QColor(disc), qcolor(tokens.ENGRAVE_INK)
+
+    def over(colour, alpha):
+        return QColor(*(round(f * alpha + b * (1 - alpha)) for f, b in
+                        ((colour.red(), under.red()), (colour.green(), under.green()),
+                         (colour.blue(), under.blue()))))
+
+    return over(ink, ink.alphaF()), over(QColor(0, 0, 0), ROUND_ENGRAVED_SHADOW_ALPHA)
+
+
+# The carved logos are masks (only their alpha counts) drawn LOGO_SUPERSAMPLE times the device size,
+# combined with QPainter's composition modes and reduced at the end.
+
+def _blank(size):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    image = QImage(size, QImage.Format_ARGB32_Premultiplied)
+    image.fill(Qt.transparent)
+    return image
+
+
+def _moved(image, mask, dx=0, dy=0, mode=None):
+    """`image` with `mask` drawn on it (dx, dy) px away, in composition `mode`."""
+    from PySide6.QtGui import QPainter
+    painter = QPainter(image)
+    if mode is not None:
+        painter.setCompositionMode(mode)
+    painter.drawImage(dx, dy, mask)
+    painter.end()
+    return image
+
+
+def _tinted(mask, colour):
+    """A copy of `mask` in `colour` (a translucent one thins it)."""
+    from PySide6.QtGui import QColor, QPainter
+    image = mask.copy()
+    painter = QPainter(image)
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(image.rect(), QColor(colour))
+    painter.end()
+    return image
+
+
+def _outside(mask, dy, colour):
+    """`colour` everywhere `mask` moved down by dy does not reach: laid ATOP the line, its upper
+    edge of |dy| px (dy > 0) or its lower one (dy < 0), inside the line."""
+    from PySide6.QtGui import QColor, QPainter
+    image = _blank(mask.size())
+    image.fill(QColor(colour))
+    return _moved(image, mask, 0, dy, QPainter.CompositionMode_DestinationOut)
+
+
+def _round_line(height_px, dpr, reach_x, reach_y):
+    """(mask, px per grid unit) of the glyph with a line of ROUND_LOGO_STROKE, supersampled, with at
+    least reach_x / reach_y (supersampled px) of room on either side, so that the glyph is in the
+    middle; None without QtSvg. height_px is the glyph's height with its own strokes, as for
+    flat_logo_pixmap."""
+    from PySide6.QtCore import QByteArray, QRectF, QSize
+    from PySide6.QtGui import QPainter
+    try:
+        from PySide6.QtSvg import QSvgRenderer
+    except ImportError:
+        _warn_no_qtsvg()
+        return None
+    source = _logo_glyph_svg()
+    own = QSvgRenderer(QByteArray(source)).boundsOnElement('glyph')
+    renderer = QSvgRenderer(QByteArray(source.replace(
+        b'stroke-width="8"', b'stroke-width="%g"' % ROUND_LOGO_STROKE)))
+    bounds = renderer.boundsOnElement('glyph')
+    renderer.setViewBox(bounds)
+    over = LOGO_SUPERSAMPLE
+    per_unit = height_px * dpr * over / own.height()
+    width, height = bounds.width() * per_unit, bounds.height() * per_unit
+    mask = _blank(QSize(*((math.ceil(side / over) + 2 * math.ceil(reach / over)) * over
+                          for side, reach in ((width, reach_x), (height, reach_y)))))
+    painter = QPainter(mask)
+    renderer.render(painter, QRectF((mask.width() - width) / 2, (mask.height() - height) / 2,
+                                    width, height))
+    painter.end()
+    return mask, per_unit
+
+
+def _reduced(image, dpr):
+    """A supersampled image as a pixmap at its device size."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QPixmap
+    pixmap = QPixmap.fromImage(image.scaled(
+        image.width() // LOGO_SUPERSAMPLE, image.height() // LOGO_SUPERSAMPLE,
+        Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
+    pixmap.setDevicePixelRatio(dpr)
+    return pixmap
+
+
+def round_engraved_logo_pixmap(height_px, dpr, disc, rim_px):
+    """The logo glyph engraved into the round label's disc (#255), lit from straight above: a
+    floor line of ROUND_LOGO_STROKE, its upper ROUND_ENGRAVED_SHADOW_SHARE in shadow (inside the
+    line, which gets no wider) and a white rim `rim_px` (logical) below it. The pixmap has room for
+    the rim above and below alike, so centring it centres the glyph."""
+    from PySide6.QtGui import QPainter, QPixmap
+    rim = round(rim_px * dpr * LOGO_SUPERSAMPLE)
+    made = _round_line(height_px, dpr, 0, rim)
+    if made is None:
+        return QPixmap()
+    line, unit = made
+    floor, shadow = round_engraved_tones(disc)
+    depth = max(1, round(ROUND_LOGO_STROKE * unit * ROUND_ENGRAVED_SHADOW_SHARE))
+    atop = QPainter.CompositionMode_SourceAtop      # keeps the line's own alpha: it gets no wider
+    carved = _moved(_tinted(line, floor), _outside(line, depth, shadow), mode=atop)
+    swept = _blank(line.size())
+    for dy in range(1, rim + 1):
+        _moved(swept, line, 0, dy)
+    return _reduced(_moved(_tinted(swept, LOGO_HIGHLIGHT), carved), dpr)
+
+
+def round_raised_logo_pixmaps(height_px, dpr, disc_px):
+    """(shadow, line) of the logo glyph standing out of the round label's disc (#255), lit from
+    straight above; `disc_px` is the disc's diameter (logical). The line is pale pink with a white
+    upper and a darker lower edge, each inside it. The shadow falls below it, fading out, and is a
+    picture of its own, so that the caller can keep it inside the disc. Both are the same size, the
+    glyph in the middle."""
+    from PySide6.QtGui import QColor, QPainter, QPixmap
+    over = LOGO_SUPERSAMPLE
+    drop = max(1, round(ROUND_RAISED_DROP * disc_px * dpr * over))
+    blur = int(ROUND_RAISED_BLUR * disc_px * dpr * over)
+    made = _round_line(height_px, dpr, blur, drop + blur)
+    if made is None:
+        return QPixmap(), QPixmap()
+    line, unit = made
+    plus, atop = QPainter.CompositionMode_Plus, QPainter.CompositionMode_SourceAtop
+
+    def average(mask, shifts):
+        """The weighted sum of `mask` moved by each (dx, dy, weight)."""
+        total = _blank(mask.size())
+        for dx, dy, weight in shifts:
+            _moved(total, _tinted(mask, QColor(0, 0, 0, round(255 * weight))), dx, dy, plus)
+        return total
+
+    # thickest just below the line: the nearer copy weighs more; then a box blur, one way each
+    weights = [1 - i / drop for i in range(drop)]
+    cast = average(line, [(0, i + 1, w / sum(weights)) for i, w in enumerate(weights)])
+    if blur:
+        box = range(-blur, blur + 1)
+        cast = average(cast, [(j, 0, 1 / len(box)) for j in box])
+        cast = average(cast, [(0, j, 1 / len(box)) for j in box])
+    strength = ROUND_RAISED_STRENGTH - 1
+    _moved(cast, _tinted(cast, QColor(0, 0, 0, round(255 * strength))), mode=plus)
+
+    edge = max(1, round(ROUND_LOGO_STROKE * unit * ROUND_RAISED_EDGE_SHARE))
+    carved = _tinted(line, ROUND_RAISED_FACE)
+    _moved(carved, _outside(line, -edge, ROUND_RAISED_UNDER), mode=atop)
+    _moved(carved, _outside(line, edge, ROUND_RAISED_TOP), mode=atop)
+    return _reduced(_tinted(cast, ROUND_RAISED_SHADOW), dpr), _reduced(carved, dpr)
 
 
 # -- the C2-high logo (rc.6 item 4) --------------------------------------------------------------

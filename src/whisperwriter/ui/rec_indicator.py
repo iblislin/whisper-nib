@@ -34,6 +34,14 @@ and the width morph runs to that phrase's width; the text and icon switch at onc
 recomputed from the blended background on every frame), and the window mask (without a compositor) is re-cut on every frame because every frame is a resize. The
 label has no border (a solid Fomantic label draws none), so there is no border colour to fade.
 
+A round label (#255) shows the progress as a ring around its logo, which stands out of the disc
+while recording and is engraved while transcribing (icons.round_raised_logo_pixmaps,
+icons.round_engraved_logo_pixmap). With no progress value while
+transcribing it shows a turning arc (one turn in LOGO_SPIN_MS, repainted from the repaint timer,
+only the ring's band); a take that has shown a value and ends successfully fills the ring to 100 %
+(PROGRESS_FILL_MS) and keeps the full ring for CLOSE_DWELL_MS (the transcript box's dwell) before
+the label goes, and anything that comes next ends that at once.
+
 A transcription of a recording longer than one Whisper window (30 s) shows a progress bar along the
 label's bottom edge (0.3.0): the groove and its rim are painted INSIDE the bottom padding, so the
 label's height is the same with and without it. The bar is NOT Fomantic's `ui progress` (windows
@@ -113,13 +121,15 @@ from whisperwriter.ui.round_label import (
     DIAMETER_EM, RoundFace, centre_of, lay_out, text_room,
 )
 from whisperwriter.ui.tokens import (
-    DURATION_FAST_MS, EASE, EASE_IN_OUT, TYPING_CHAR_MS, WATER_FPS, px, scaled,
+    DURATION_FAST_MS, EASE, EASE_IN_OUT, LOGO_SPIN_MS, TYPING_CHAR_MS, WATER_FPS, px, scaled,
 )
 from whisperwriter.ui.widgets import groove
 from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
 from whisperwriter.ui.widgets.waveform import LevelEnvelope, paint_peak_bars
 from whisperwriter.ui import status_phrases
-from whisperwriter.ui.transcript_box import TranscriptBox, wrap_lines  # noqa: F401 (re-exported)
+from whisperwriter.ui.transcript_box import (  # noqa: F401 (wrap_lines is re-exported)
+    CLOSE_DWELL_MS, TranscriptBox, wrap_lines,
+)
 from whisperwriter.ui.water_edge import WaterEdge, band_rect
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, BADGE_MARGIN_EM, BASE_FONT_PT,
@@ -452,6 +462,10 @@ class RecIndicator(QWidget):
         self._progress_shown = 0.0                   # where the fill is drawn: it eases towards _progress
         self._progress_from = 0.0
         self._progress_started = None                # clock seconds the running fill transition began
+        self._transcribing_since = 0.0               # clock seconds: a round label's arc turns from here
+        self._transcribed = False                    # a round label's transcription has ended
+        self._closing = False                        # a round label fills its ring, then hides
+        self._full_since = 0.0                       # clock seconds that ring became full
         self._phrase_chooser = phrase_chooser
         self._phrase = None                          # the playful phrase of the current Transcribing
         self._last_phrase = None                     # the one before it: never picked twice in a row
@@ -510,12 +524,17 @@ class RecIndicator(QWidget):
     def updateStatus(self, status):
         gui_thread.assert_gui_thread('RecIndicator.updateStatus')
         self._hide_timer.stop()
+        self._end_closing()
         if status not in STYLES:
+            fill_first = status == 'idle' and self._ring_to_fill()
             self._status = None
             self._error_reason = None
             self._take_icon = None
             self._wave = False
-            self.hide()
+            if fill_first:
+                self._fill_ring_then_hide()
+            else:
+                self.hide()
             return
         text, *style = STYLES[status]
         recording = status == 'recording'
@@ -525,6 +544,8 @@ class RecIndicator(QWidget):
             style[0] = self._take_icon
         elif status == 'transcribing':
             self._take_icon = None
+            if self._status != 'transcribing':
+                self._transcribing_since = self._clock()
         text = self._status_text(status, text)
         if status == 'error' and self._error_reason:
             text = self._error_reason       # #69: the short reason, not the bare word
@@ -599,6 +620,7 @@ class RecIndicator(QWidget):
         """
         gui_thread.assert_gui_thread('RecIndicator.show_notice')
         self._hide_timer.stop()
+        self._end_closing()
         self._status = None
         self._present(text, icon, WHITE, WHITE, color)
         self._hide_timer.start(hide_ms)
@@ -883,6 +905,8 @@ class RecIndicator(QWidget):
                 changed = self._face.tick(self._disc_centre(), self._disc_radius())
                 if not changed.isEmpty():
                     self.update(changed)
+            elif self._arc_turn() is not None:
+                self.update(self._face.ring_region(self._disc_centre(), self._disc_radius()))
             return
         if self.water_animating() and not self._levels_dirty:
             # the drifting join edge (#192): a frame of WATER_FPS, repainting only the band it
@@ -910,7 +934,14 @@ class RecIndicator(QWidget):
     def set_progress(self, value):
         """Store the transcription's progress: a number 0..1 shows the bar, None takes it away.
         Nothing is computed here (the worker side does that); a value that arrives when the label is
-        not transcribing (a late one after the result) is dropped."""
+        not transcribing (a late one after the result) is dropped. A round label keeps its ring on
+        None: the transcription has ended, and 'idle' or 'error' follows."""
+        if self._closing:
+            return
+        if value is None and self._style.round and self._status == 'transcribing' \
+                and self._progress is not None:
+            self._transcribed = True
+            return
         if value is None or self._status != 'transcribing':
             if self._progress is not None:      # nothing to take away: nothing to repaint
                 self._progress = None
@@ -927,6 +958,10 @@ class RecIndicator(QWidget):
 
     def _tick_progress(self):
         """Advance the fill one step towards the value: PROGRESS_FILL_MS, CSS `ease`."""
+        if self._closing and self._progress_started is None:
+            if round((self._clock() - self._full_since) * 1000, 6) >= CLOSE_DWELL_MS:
+                self.hide()         # the full ring has been seen
+            return
         if self._progress is None or self._progress_started is None:
             return
         elapsed_ms = round((self._clock() - self._progress_started) * 1000, 6)
@@ -937,8 +972,35 @@ class RecIndicator(QWidget):
         if progress >= 1.0:
             self._progress_shown = self._progress
             self._progress_started = None
+            self._full_since = self._clock()
         if self._progress_shown != before:
             self.update()
+
+    def _arc_turn(self):
+        """How far round (0..1) a round label's turning arc is now, by the clock; None where there
+        is no arc: not transcribing, a progress value to show, or less motion asked for."""
+        if not self._style.round or self._status != 'transcribing' or self._progress is not None \
+                or self._face.still:
+            return None
+        return (self._clock() - self._transcribing_since) * 1000 / LOGO_SPIN_MS % 1.0
+
+    def _ring_to_fill(self):
+        """Whether 'idle' ends a take whose ring is on screen and whose transcription has ended (a
+        cancel comes with it still running), with motion to show the last of it."""
+        return (self._transcribed and self._progress is not None and self._status == 'transcribing'
+                and self.isVisible() and not self._face.still)
+
+    def _fill_ring_then_hide(self):
+        """Run the ring to 100 %; the repaint timer's tick hides the label CLOSE_DWELL_MS after it
+        is full. Nothing waits for it."""
+        self._closing = True
+        self._progress_from, self._progress = self._progress_shown, 1.0
+        self._progress_started = self._clock()
+
+    def _end_closing(self):
+        """Whatever comes next takes a label that is filling its ring off the screen first."""
+        if self._closing:
+            self.hide()
 
     def progress_rect(self):
         """The bar's groove as a QRectF in logical px, or None when there is no bar: the groove
@@ -1418,7 +1480,8 @@ class RecIndicator(QWidget):
             progress = None if self._progress is None else self._progress_shown
             self._face.paint(painter, centre, radius, self._label_fill(), mark,
                              shown=self._shown if self._wave else (), progress=progress,
-                             bands=self._bands)
+                             bands=self._bands, turn=self._arc_turn(),
+                             engraved=self._status == 'transcribing' or self._closing)
             return
         accent = _rgba(self._accent)
         self._face.paint(painter, centre, radius, self._label_fill(), accent, ring=accent)
@@ -1514,6 +1577,7 @@ class RecIndicator(QWidget):
         self._reset_hover()    # the next label starts unfaded, wherever the pointer is
         self._progress = None   # and without the last transcription's bar
         self._progress_started = None
+        self._transcribed = self._closing = False
         self._screen = None     # the next dictation picks its screen again (#72)
         super().hideEvent(event)
 
@@ -1648,6 +1712,7 @@ class RecIndicator(QWidget):
             self._handover = self._finishing = False
         self._progress = None       # a bar belongs to one transcription; the next value shows it again
         self._progress_started = None
+        self._transcribed = False
         self._levels.extend([0.0] * WAVE_PEAKS)     # every label starts from silence
         self._shown.extend([0.0] * WAVE_PEAKS)
         self._envelope.reset()

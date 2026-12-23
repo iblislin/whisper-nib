@@ -20,8 +20,12 @@ thicker the louder the voice: with ripples alone and no compositor (a masked win
 nothing), or with both parts switched off. A label that shows nothing of the voice would look the
 same with a dead microphone.
 
-Less motion asked for: no ripples and no turning waveform; the level ring stands still and only
-changes between LEVEL_STEPS thicknesses, at most twice a second.
+While transcribing, the ring around the logo is the progress: a track and its filled part. A take
+with no progress to show (up to one Whisper window, or none reported yet) has a quarter arc that
+turns instead: an empty track would read as 0 % for ever.
+
+Less motion asked for: no ripples, no turning arc (the plain full track) and no turning waveform;
+the level ring stands still and only changes between LEVEL_STEPS thicknesses, at most twice a second.
 
 Lengths are shares of the disc's radius or diameter, from the maintainer's draft.
 """
@@ -52,6 +56,7 @@ SPECTRUM_PEN = 0.026            # share of the diameter
 SPECTRUM_LEAST = 0.02           # a silent band's height: the ring is there before the first word
 RING_RADIUS = 0.77             # the progress ring, and its width as a share of the diameter
 RING_PEN = 0.05
+ARC_SHARE = 0.25                # of the circle: the turning arc of a take with no progress
 LEVEL_BASE = 0.73               # the level ring's inner edge; its width in shares of the radius
 LEVEL_THIN, LEVEL_THICK = 0.03, 0.21
 LEVEL_STEPS = 4
@@ -78,6 +83,7 @@ class RoundFace:
         self._loudest = 0.0                 # ... and what it will show at the next step
         self._stepped_at = None
         self._disc = None                   # (key, pixmap) of the disc and its logo
+        self._raised = None                 # (key, pixmaps) of the raised logo: kept from take to take
         self._turn = {}                     # bars -> their directions
 
     def configure(self, style, still, compositor):
@@ -128,6 +134,12 @@ class RoundFace:
         """The bars of the spectrum have new heights (RecIndicator.push_bands)."""
         self._dirty = True
 
+    def ring_region(self, centre, radius):
+        """All that a turn of the arc can change (a QRegion): the band the ring lies in."""
+        outer = (RING_RADIUS + RING_PEN) * radius + 2
+        inner = (RING_RADIUS - RING_PEN) * radius / math.sqrt(2) - 2
+        return QRegion(_square(centre, outer)) - QRegion(_square(centre, inner))
+
     def tick(self, centre, radius):
         """One frame of the repaint timer: the part of the window that looks different now (a
         QRegion, empty for none)."""
@@ -173,19 +185,23 @@ class RoundFace:
 
     # -- painting ------------------------------------------------------------------------------
 
-    def paint(self, painter, centre, radius, fill, mark, shown=(), ring=None, progress=None, bands=()):
+    def paint(self, painter, centre, radius, fill, mark, shown=(), ring=None, progress=None, bands=(),
+              turn=None, engraved=False):
         """The label around `centre`. `fill`: the disc's colour (with its opacity), `mark`: the
         logo's. Recording: `shown`, the bars' heights, oldest first, and `bands`, the heights of the
         spectrum, low sounds first, which a style with a spectrum shows instead. Otherwise `ring` is the colour of
         the ring around the logo, or None for the track of the progress, with `progress` 0..1 of
-        it filled."""
+        it filled. `turn` (0..1, how far round) draws the turning arc instead of the progress.
+        The logo stands out of the disc while recording, is carved into it with `engraved`
+        (transcribing), and is flat in `mark` otherwise (an error, a notice)."""
         dpr = painter.device().devicePixelRatioF()
         painter.setRenderHint(QPainter.Antialiasing)
         recording = bool(shown)
         if recording and self.outward:
             self._paint_ripples(painter, centre, radius)
         alone = recording and not self.shows_wave() and not self.shows_level_ring()
-        disc = self._disc_pixmap(radius, dpr, fill, mark, LOGO_HEIGHT if alone else LOGO_HEIGHT_IN_RING)
+        disc = self._disc_pixmap(radius, dpr, fill, mark, LOGO_HEIGHT if alone else LOGO_HEIGHT_IN_RING,
+                                 'engraved' if engraved else 'raised' if recording else 'flat')
         half = disc.width() / dpr / 2
         painter.drawPixmap(QPointF(centre.x() - half, centre.y() - half), disc)
         if recording and self.shows_wave() and self.style.spectrum:
@@ -196,7 +212,7 @@ class RoundFace:
             width = radius * (LEVEL_THIN + (LEVEL_THICK - LEVEL_THIN) * self._level)
             self._circle(painter, centre, radius * LEVEL_BASE + width / 2, qcolor(WHITE), width)
         elif not recording:
-            self._paint_ring(painter, centre, radius, ring, progress)
+            self._paint_ring(painter, centre, radius, ring, progress, turn)
 
     def _paint_ripples(self, painter, centre, radius):
         now = self._clock()
@@ -267,14 +283,22 @@ class RoundFace:
                                  for i in range(count)]
         return self._turn[count]
 
-    def _paint_ring(self, painter, centre, radius, ring, progress):
+    def _paint_ring(self, painter, centre, radius, ring, progress, turn):
         width = RING_PEN * 2 * radius
         r = RING_RADIUS * radius
+        if ring is None and turn is not None:
+            self._arc(painter, centre, r, width, turn, ARC_SHARE)
+            return
         self._circle(painter, centre, r, qcolor(PROGRESS_TRACK) if ring is None else ring, width)
         if ring is None and progress:
-            painter.setPen(QPen(qcolor(PROGRESS_GROOVE_FLOOR), width, Qt.SolidLine, Qt.RoundCap))
-            painter.drawArc(QRectF(centre.x() - r, centre.y() - r, 2 * r, 2 * r), 90 * 16,
-                            -round(360 * 16 * progress))
+            self._arc(painter, centre, r, width, 0.0, progress)
+
+    @staticmethod
+    def _arc(painter, centre, radius, width, start, share):
+        """`share` of the circle, clockwise from `start` (a share too, 0 at 12 o'clock)."""
+        painter.setPen(QPen(qcolor(PROGRESS_GROOVE_FLOOR), width, Qt.SolidLine, Qt.RoundCap))
+        painter.drawArc(QRectF(centre.x() - radius, centre.y() - radius, 2 * radius, 2 * radius),
+                        90 * 16 - round(360 * 16 * start), -round(360 * 16 * share))
 
     @staticmethod
     def _circle(painter, centre, radius, colour, width):
@@ -282,9 +306,9 @@ class RoundFace:
         painter.setPen(QPen(colour, width))
         painter.drawEllipse(centre, radius, radius)
 
-    def _disc_pixmap(self, radius, dpr, fill, mark, logo):
+    def _disc_pixmap(self, radius, dpr, fill, mark, logo, carving):
         """The disc with the logo in it: the same picture in nearly every frame, so it is kept."""
-        key = (radius, dpr, fill.rgba(), mark.rgba(), logo)
+        key = (radius, dpr, fill.rgba(), mark.rgba(), logo, carving)
         if self._disc is None or self._disc[0] != key:
             half = math.ceil(radius) + 1
             pixmap = QPixmap(round(2 * half * dpr), round(2 * half * dpr))
@@ -296,13 +320,32 @@ class RoundFace:
             painter.setBrush(fill)
             middle = pixmap.width() / dpr / 2
             painter.drawEllipse(QPointF(middle, middle), radius, radius)
-            glyph = icons.flat_logo_pixmap(logo * 2 * radius, dpr, mark)
-            left = round((middle - glyph.width() / dpr / 2) * dpr) / dpr
-            top = round((middle - glyph.height() / dpr / 2) * dpr) / dpr
-            painter.drawPixmap(QPointF(left, top), glyph)
+            if carving == 'engraved':       # the tones come from the disc's own, opaque colour
+                pictures = [icons.round_engraved_logo_pixmap(
+                    logo * 2 * radius, dpr, fill.rgb(), icons.ROUND_ENGRAVED_RIM * 2 * radius)]
+            elif carving == 'raised':
+                pictures = self._raised_logo(radius, dpr, logo)
+            else:
+                pictures = [icons.flat_logo_pixmap(logo * 2 * radius, dpr, mark)]
+            for glyph in pictures:
+                left = round((middle - glyph.width() / dpr / 2) * dpr) / dpr
+                top = round((middle - glyph.height() / dpr / 2) * dpr) / dpr
+                # the raised logo's shadow lies on the disc only and leaves its opacity alone
+                painter.setCompositionMode(QPainter.CompositionMode_SourceAtop
+                                           if carving == 'raised' and glyph is pictures[0]
+                                           else QPainter.CompositionMode_SourceOver)
+                painter.drawPixmap(QPointF(left, top), glyph)
             painter.end()
             self._disc = (key, pixmap)
         return self._disc[1]
+
+    def _raised_logo(self, radius, dpr, logo):
+        """The raised logo's pictures. They take some ms to build and do not depend on the disc's
+        colour, so they outlive the disc's picture: one build for all the takes on a screen."""
+        key = (radius, dpr, logo)
+        if self._raised is None or self._raised[0] != key:
+            self._raised = (key, icons.round_raised_logo_pixmaps(logo * 2 * radius, dpr, 2 * radius))
+        return self._raised[1]
 
 
 Layout = namedtuple('Layout', 'window centre canvas text')
