@@ -87,7 +87,8 @@ class Metadata(unittest.TestCase):
                 metas = [(f'{category}.{key}', node)] if 'value' in node else [
                     (f'{category}.{key}.{k}', m) for k, m in node.items()]
                 moved += [path for path, meta in metas if 'tab' in meta]
-        self.assertEqual(sorted(moved), sorted(KEEPING + FEEDBACK + COMPATIBILITY))
+        self.assertEqual(sorted(moved), sorted(
+            KEEPING + FEEDBACK + COMPATIBILITY + ('post_processing.exact_replace',)))    # #85
 
     def test_the_configuration_keys_stay_where_they_are(self):
         defaults = config_models.Config().model_dump()
@@ -113,6 +114,7 @@ class CorrectionTab(unittest.TestCase):
         order = tab_order(self.w, 'correction_popup')
         self.assertEqual(order, [
             ('field', 'correction_popup.hotkey'),
+            ('field', 'post_processing.exact_replace'),     # #85, Windows
             ('field', 'correction_popup.history_length'),
             ('header', '錄音保存'),
             ('field', 'misc.save_recordings'),

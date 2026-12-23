@@ -55,10 +55,11 @@ small window/clipboard helpers that other modules use directly.
 
 Two record types (named tuples):
 
-- `PasteResult(pasted, replaced, note)` — what an insertion did. `pasted`: bool, whether the
+- `PasteResult(pasted, replaced, note, exact=None)` — what an insertion did (`exact`: §7.5). `pasted`: bool, whether the
   insertion keystroke(s) went out. `replaced`: int, how many characters were BackSpaced away (0 for
   a plain insert). `note`: `None` or a short English reason why a requested replace was downgraded.
-- `ReplaceRequest(chars, guard)` — a request to BackSpace `chars` characters before pasting.
+- `ReplaceRequest(chars, guard, old=None)` — a request to BackSpace `chars` characters before pasting.
+  `old`: the text itself, when it may be replaced where it is (§7.5).
   `guard` is a zero-argument callable returning `None` (go ahead) or a reason string (refuse); it is
   evaluated atomically when the BackSpace burst is about to start (see §7.4).
 
@@ -503,6 +504,32 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   fails the paste, a restore with no answer leaves the pasted text. A caller on the GUI thread goes on
   answering sent messages while it waits: the clipboard may belong to our own Qt.
   Pinned by `tests/test_windows_clipboard_bounded.py` and `tests/test_win_clipboard.py`.
+
+### 7.5 The exact replacement (#85, Windows, `post_processing.exact_replace`, off by default)
+
+Only with the setting on and `input_method: clipboard`; otherwise `accessibility/` is never imported, and
+switching the setting off ends its thread. The setting is read for each paste.
+
+- After every paste that went out, `Replacer.pasted(text, window)`; it returns at once.
+- `paste_correction` sets `ReplaceRequest.old` when `LastPaste.exact_blocker` allows it: the newest entry,
+  the text of the last paste, the same window, no session paste, and a working key monitor. The paste
+  need not be armed. With the setting on it runs on the typing worker, never on the GUI thread.
+- After the target took focus, `Replacer.select(old, window)`. Its answer decides (`rules.ACTIONS`):
+  - `selected`: the text without its outer spaces goes on the clipboard (lent, as in §7), then Ctrl+V.
+    Right before V, with Ctrl down: the target is in front, `LastPaste.moves` has not changed since
+    before the selection, and the text is still selected. Otherwise no V, `cancel()`, a plain paste.
+    Then `arrived()`: seen, the old clipboard goes back and the result is `exact='done'`; the paste is
+    remembered but not armed, because the caret need not be behind it. When the caret's old place could
+    not be measured, or the program did not move it back, the result is `exact='caret-behind'`: replaced
+    all the same, and the notice says that the cursor is behind the corrected text. A caret that stood
+    inside the old text belongs there, so that is `'done'`. Not seen: `exact='unknown'`,
+    nothing more is sent (no Ctrl+Z), the text stays on the clipboard, the user is told.
+  - `backspace` (nothing is known): §7.4 with all its guards.
+  - `plain` (the text changed, or is there twice): a plain paste, never a BackSpace, also when armed.
+  - `notify` (the state is unknown): no key; `exact='unknown'` as above.
+- A text of several lines is not tried. Reasons are fixed words; no text of the field is logged or shown.
+
+Pinned by `tests/test_exact_replace.py` and `tests/test_accessibility.py`.
 
 ## 8. Timing summary
 

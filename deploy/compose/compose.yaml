@@ -71,6 +71,8 @@ services:
       WHISPERNIB_BACKEND_KEY_FILE: /run/secrets/backend_key
       # Weights are fetched on purpose (`model-fetch`, below), never silently at request time.
       HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
+      # Seconds without a request after which the CUDA backend unloads the model; -1: never.
+      WHISPER__TTL: ${MODEL_IDLE_TIMEOUT_S:-300}
     secrets:
       - backend_key
     volumes:

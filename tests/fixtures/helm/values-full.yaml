@@ -13,6 +13,7 @@ modelFetch:
 gateway:
   maxUploadBytes: 52428800
 backend:
+  modelIdleTimeoutSeconds: -1
   runtimeClassName: nvidia
   nodeSelector: {nvidia.com/gpu.present: "true"}
   tolerations:

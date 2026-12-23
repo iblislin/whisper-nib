@@ -81,6 +81,15 @@ class RealProcesses(unittest.TestCase):
         parent.wait()
         self.assertTrue(wait_dead(child, 5), 'the child outlived a SIGKILLed parent')
 
+    def test_a_child_that_does_not_react_to_sigterm_dies_too(self):
+        # whisper-server in the middle of a request: it looks at SIGTERM only afterwards (#270)
+        parent, child = self.launch('busy')
+        os.kill(child, signal.SIGTERM)
+        self.assertFalse(wait_dead(child, 0.5), 'SIGTERM ended the child; the test cannot tell')
+        parent.kill()
+        parent.wait()
+        self.assertTrue(wait_dead(child, 5), 'a busy child outlived a SIGKILLed parent')
+
     def test_child_outlives_the_thread_that_started_it(self):
         parent, child = self.launch('spawn')
         time.sleep(0.5)   # the helper's worker thread ended before it printed the pid
@@ -151,9 +160,10 @@ class RaceGuard(unittest.TestCase):
                                         setpriority=mock.Mock(side_effect=PermissionError))
         prctl.assert_called_once()
 
-    def test_requests_sigterm_on_parent_death(self):
+    @LINUX
+    def test_requests_sigkill_on_parent_death(self):
         prctl, exit_ = self.run_preexec(ppid=100)
-        prctl.assert_called_once_with(pdeathsig.PR_SET_PDEATHSIG, int(signal.SIGTERM), 0, 0, 0)
+        prctl.assert_called_once_with(pdeathsig.PR_SET_PDEATHSIG, int(signal.SIGKILL), 0, 0, 0)
         exit_.assert_not_called()
 
     def test_reparented_before_the_call_exits(self):

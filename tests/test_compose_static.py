@@ -452,6 +452,15 @@ class SettingsTests(unittest.TestCase):
                       'MODEL_ID', 'IMAGE_VARIANT'):
             self.assertIn('${' + param, text, param)
 
+    def test_the_idle_time_of_the_model_is_a_setting_with_the_backends_own_default(self):
+        # #41: speaches unloads an idle model after 300 s; naming the setting must not change that
+        backend = env_pairs(load('compose.yaml')['services']['backend'])
+        self.assertEqual(backend['WHISPER__TTL'], '${MODEL_IDLE_TIMEOUT_S:-300}')
+        self.assertRegex(read(path('.env.example')), r'(?m)^MODEL_IDLE_TIMEOUT_S=300$')
+        readme = read(path('README.md'))
+        for needle in ('### The idle model', '`MODEL_IDLE_TIMEOUT_S`', '| `-1` |'):
+            self.assertIn(needle, readme)
+
     def test_the_gateway_default_model_is_the_model_the_setup_service_fetches(self):
         services = load('compose.yaml')['services']
         self.assertIn('${MODEL_ID', env_pairs(services['gateway'])['WHISPERNIB_DEFAULT_MODEL'])
