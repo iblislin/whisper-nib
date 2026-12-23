@@ -181,7 +181,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py WrappedCheck.__init__, ui/transcripts_view.py TranscriptsView._check_box |
-| `QLabel` | 36 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py _EvalWindow._plain_label, ui/api_account.py ApiAccountPanel.__init__, ui/api_account.py ApiAccountPanel._line, ui/app_window.py _label and 25 more |
+| `QLabel` | 37 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py _EvalWindow._plain_label, ui/api_account.py ApiAccountPanel.__init__, ui/api_account.py ApiAccountPanel._line, ui/app_window.py _label and 26 more |
 | `QListWidget` | 1 | History list | ui/correction_panel.py CorrectionPanel.__init__ |
 | `QMenu` | 4 | Tray menu | tray.py Tray.__init__, ui/correction_panel.py CorrectionPanel._build_record_menu, ui/dictionary_page.py DictionaryPage._build_menu, ui/recent_errors.py RecentErrorsBlock._make_trigger |
 | `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py _EvalWindow._build_done_list, ui/app_window.py _scrolling, ui/dictionary_page.py DictionaryPage.__init__, ui/settings_window.py new_page |
