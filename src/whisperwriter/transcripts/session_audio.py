@@ -6,6 +6,7 @@ The sound file of a recording that is still running (#216, docs/superpowers/spec
 
     SessionWriter   appends PCM blocks to audio.wav as they arrive
     GrowingReader   follows that file and gives it as 16 kHz mono, for the engine
+    RecordingSound  the same of a closed file, like an array that is read and not held
     repair          the header of a file whose writer was killed
     to_flac         audio.wav -> audio.flac when the recording is over, checked sample for sample
 
@@ -455,6 +456,36 @@ class GrowingReader:
         taken, self._ready = self._ready[:count], self._ready[count:]
         self.position += len(taken)
         return taken
+
+
+class RecordingSound:
+    """The sound of a closed recording as 16 kHz mono int16, for code that takes an array and only
+    asks for its len() and for slices, as the segmenter: nothing is held, each slice is read from the
+    file, which is open only meanwhile. `on_read(end)` hears of each one, before it is read, and may
+    raise. Raises SessionAudioError."""
+
+    def __init__(self, path, on_read=lambda _end: None):
+        self._path, self._on_read = path, on_read
+        frames = _Frames(path)
+        try:
+            self._length = audio_clip.output_length(frames.count(), frames.rate)
+        finally:
+            frames.close()
+
+    def __len__(self):
+        return self._length
+
+    def __getitem__(self, part):
+        start, end, _step = part.indices(self._length)
+        self._on_read(end)
+        reader = GrowingReader(self._path, start_at=start)
+        try:
+            sound = reader.read(end - start)
+            if len(sound) < end - start:        # the last samples are the resampler's tail
+                sound = np.concatenate((sound, reader.finish()))[:end - start]
+            return sound
+        finally:
+            reader.close()
 
 
 # -- keeping ------------------------------------------------------------------------------------

@@ -10,6 +10,9 @@ touches the transcript store, recordings/index.tsv or the correction files: the 
 (queue.TranscriptQueue, on the GUI thread) is the only writer, which is the single-writer rule
 (plan Review Focus 1).
 
+The WAV of a recording (#216) gets no temp file: FFmpeg's output is cut as it comes, and the sound of
+each sentence is read from the WAV itself.
+
 A job survives the engine going away: when `engine()` has nothing to give (API mode, no model,
 a rebuild in flight) the job waits and retries the same sentence, telling the window why
 (`waiting`), instead of failing (spec 5.3.1, plan open question 9).
@@ -29,7 +32,7 @@ import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from whisperwriter import engine_gate
-from whisperwriter.transcripts import chunk_timing, media, segmenter, store, subtitles
+from whisperwriter.transcripts import chunk_timing, media, segmenter, session_audio, store, subtitles
 
 SAMPLE_RATE = media.SAMPLE_RATE
 WAIT_RETRY_S = 0.5          # how long a job waits for the engine before asking again
@@ -166,7 +169,8 @@ class SentenceSender:
 
 
 def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=None, events,
-            cancelled, resume_after_s=0.0, low_priority=False, clock=time.monotonic, log=None):
+            cancelled, resume_after_s=0.0, low_priority=False, clock=time.monotonic, log=None,
+            recording=False):
     """Transcribe `source_path`, reporting through `events`; always ends with `finished`.
 
     `engine()` returns the running engine or None, `unavailable()` says why it is None (see the
@@ -178,9 +182,11 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
     at low CPU priority (the thread's own priority is the caller's: queue._thread_main).
     `clock` (monotonic seconds) and `log` (one line per call) are the timing lines' clock and
     sink (#101, chunk_timing): time.monotonic and ConfigManager.console_print by default.
+    `recording`: `source_path` is the closed WAV of a session_audio.SessionWriter; no temp file.
 
     The error in `finished` is a MediaError's text (`no_audio`, `decode_failed: <ffmpeg's last
-    line>`, `no_ffmpeg: ...`) or `<ExceptionName>: <message>`.
+    line>`, `no_ffmpeg: ...`), a SessionAudioError's (`io: ...`, `bad_file: ...`) or
+    `<ExceptionName>: <message>`.
     """
     if transcribe is None:
         from whisperwriter import transcription
@@ -197,6 +203,12 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
     audio_s = None
     try:
         events.phase.emit(PHASE_DECODING)
+        if recording:
+            samples, spans = _cut_recording(source_path, ffmpeg, events, cancelled, low_priority)
+            audio_s = len(samples) / SAMPLE_RATE
+            _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelled,
+                        resume_after_s, timing, spans)
+            return                      # `finished` comes from the finally clause
         total = media.probe_duration(source_path, ffmpeg, low_priority=low_priority) or 0.0
         events.progress.emit(0.0, total)
         pcm_path = media.temp_pcm_path()
@@ -209,7 +221,7 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
             samples = np.memmap(pcm_path, dtype=np.int16, mode='r')
             _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelled,
                         resume_after_s, timing)
-    except (_Cancelled, media.MediaError) as e:
+    except (_Cancelled, media.MediaError, session_audio.SessionAudioError) as e:
         if isinstance(e, _Cancelled) or e.kind == 'cancelled':
             status = store.CANCELLED
         else:
@@ -243,14 +255,36 @@ def _after(start_at, spans):
     return out
 
 
+def _cut_recording(path, ffmpeg, events, cancelled, low_priority):
+    """(the sound, its sentences) of a recording. The whole sound is read once, for its levels: from
+    FFmpeg, which is about ten times faster than our own exact resampler, or without FFmpeg from the
+    WAV. After that only the sentence that goes to the engine is read."""
+    sound = session_audio.RecordingSound(path)
+    total = len(sound) / SAMPLE_RATE
+    events.progress.emit(0.0, total)
+
+    def on_read(end):
+        if cancelled():
+            raise _Cancelled()
+        events.progress.emit(end / SAMPLE_RATE, total)
+    try:
+        with media.PcmStream(path, ffmpeg, len(sound), cancelled, on_read, low_priority) as stream:
+            return sound, segmenter.split_sentences(stream)
+    except media.MediaError:
+        pass                            # after a cancel on_read() raises at once
+    return sound, segmenter.split_sentences(session_audio.RecordingSound(path, on_read))
+
+
 def _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelled,
-                resume_after_s, timing):
+                resume_after_s, timing, spans=None):
     total = len(samples) / SAMPLE_RATE
     events.phase.emit(PHASE_TRANSCRIBING)
     events.progress.emit(resume_after_s, total)
     # round(): int() can give one sample less (32480 / 16000), and the last sentence comes twice
     start_at = round(resume_after_s * SAMPLE_RATE)
-    spans = _after(start_at, segmenter.split_sentences(samples, start_at=start_at))
+    if spans is None:
+        spans = segmenter.split_sentences(samples, start_at=start_at)
+    spans = _after(start_at, spans)
     sender = SentenceSender(enter=gate.transcript, engine=engine, unavailable=unavailable,
                             transcribe=transcribe, events=events, now=timing.now)
     context = ''

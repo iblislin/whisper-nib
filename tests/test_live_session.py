@@ -223,7 +223,7 @@ class TheStop(Case):
         transcript = self.store.load(tid)
         self.assertEqual((transcript.source_name, transcript.model, transcript.kind),
                          (SECRET, 'm.bin', 'recording'))
-        self.assertEqual(len(transcript.cues), 3)       # what the fake FFmpeg decodes to
+        self.assertEqual([c.text for c in transcript.cues], ['句0'])     # one second of sound
         self.assertEqual(session.state().stop_reason, ls.STOP_USER)
 
     def test_stop_twice_and_late_reports_do_nothing(self):
@@ -521,8 +521,10 @@ class TheFile(Case):
             self.clock.now += 20
             session._sink.fill()
         self.assertEqual(session.state().elapsed_s, 360000.0)
-        self.assertAlmostEqual(session._sink.seconds, 360000.0 - ls.GAP_S, places=4)
+        self.assertAlmostEqual(session._sink.seconds, 360000.0 - ls.HOLD_UP_S, places=4)
         self.capture.pcm(value_block(0.1, 7))
+        self.clock.now += ls.HOLD_S             # the first block after a gap waits this long
+        session._sink.fill()
         self.assertAlmostEqual(session._sink.seconds, 360000.0, places=4)
         self.assertGreater(session.state().bytes, 69 * 10 ** 9)
         self.assertTrue(session.recording())
@@ -752,7 +754,7 @@ class TheProgramExits(Case):
         queue = self.make_queue(transcribe=support.FakeTranscribe(blocker), keeper=self.keeper)
         session = self.session(queue=queue)
         self.begin(session)
-        self.capture.pcm(value_block(0.5, 7))
+        self.play(speech(BURSTS, 9.5, RATE, CHANNELS), RATE)
         session.stop()
         self.until(blocker.reached.is_set, 'the second sentence')
         session.interrupt()
@@ -816,7 +818,7 @@ class FromStartToEnd(Case):
         self.play_value(500)
         session.stop()
         self.assertEqual(self.wait_end(session), 'done')
-        self.assertEqual(len(self.store.load(tid).cues), 3)
+        self.assertEqual(len(self.store.load(tid).cues), 1)
         self.assert_flac(tid, np.full((RATE, CHANNELS), 500, np.int16))
 
     def test_live_text(self):
@@ -840,7 +842,7 @@ class FromStartToEnd(Case):
         queue = self.make_queue(keeper=self.real_keeper())
         self.assertTrue(queue.resume(tid))
         self.run_to_idle(queue)
-        self.assertEqual(len(self.store.load(tid).cues), 3)
+        self.assertEqual(len(self.store.load(tid).cues), 1)
         self.assert_flac(tid, np.full((RATE, CHANNELS), 500, np.int16))
 
 
@@ -1049,7 +1051,7 @@ class Privacy(Case):
             del self.ended[:]
             queue = self.make_queue(transcribe=support.FakeTranscribe(answer), keeper=self.keeper)
             tid = self.record(self.session(queue=queue, log=None), FORMAT,
-                              np.full((RATE, 2), 7, '<i2'))
+                              np.full((RATE, 2), 500, '<i2'))
             self.assertEqual(self.store.load(tid).cues[0].text, self.TEXT)
             del self.ended[:]
             self.capture.fail = 2
