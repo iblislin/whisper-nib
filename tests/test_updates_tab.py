@@ -36,6 +36,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMenu  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from fomantic_qt.contrib.centered_progress import CenteredProgress  # noqa: E402
+from updater_support import end_controller, end_worker  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
 from whisperwriter import error_log  # noqa: E402
 from whisperwriter import main  # noqa: E402
@@ -119,15 +120,12 @@ class Case(unittest.TestCase):
         self.ctl.install = self.installed.append
         self.window = None
         # whatever a failed test left running ends here, not in the next test (#136)
-        self.addCleanup(self.ctl.deleteLater)
-        self.addCleanup(self.end_worker)
+        self.addCleanup(end_controller, self.ctl)
+        self.addCleanup(self.let_the_download_end)
 
-    def end_worker(self):
+    def let_the_download_end(self):
         self.upd.deaf = True
         self.gate.set()
-        if self.upd.downloads:
-            self.assertTrue(self.upd.ended.wait(20))
-        self.ctl._look_timer.stop()
 
     def build(self):
         window = aw.AppWindow()
@@ -568,11 +566,7 @@ class TheInstallation(Case):
     def end_installation(self):
         """Also after a failed test: no worker goes on into the next one (#136)."""
         self.rest.set()
-        self.ctl.cancel()                           # one that waits for its answer gets it
-        for thread in threading.enumerate():
-            if isinstance(thread, updater.Worker):
-                thread.join(20)
-                self.assertFalse(thread.is_alive())
+        end_worker(self.ctl)
 
     def did(self, what):
         self.order.append(what)
@@ -680,7 +674,8 @@ class TheInstallation(Case):
         self.download()
         assert_within(self, lambda: self.quits, 'the program to quit')
         self.assertEqual(self.cleared, [1])
-        self.assertIn('無法啟動安裝程式', self.notes[-1])
+        # said in a window: the tray icon, which shows the notifications, is gone (#130)
+        self.assertEqual(self.said, ['更新失敗：refused。仍使用目前的版本。'])
 
     def test_an_exit_before_the_answer_starts_no_installer(self):
         handover = update_ui.Handover(SimpleNamespace(send=lambda *_a: None))
@@ -947,7 +942,7 @@ class AppliedLive(Case):
         ctl = update_ui.UpdateController(
             lambda _t, _m: None, lambda: None, auto_check=False, upd=self.upd,
             updates_dir=self.upd.folder)
-        self.addCleanup(ctl.deleteLater)
+        self.addCleanup(end_controller, ctl)
         with mock.patch('whisperwriter.updater.Worker') as worker:
             ctl.apply_settings(True, 'beta')
         worker.assert_not_called()
@@ -1125,9 +1120,10 @@ class TheBlockAlone(unittest.TestCase):
         self.addCleanup(dispose, block)
         ctl = update_ui.UpdateController(lambda *_a: None, lambda: None, upd=mock.Mock(installed='1'),
                                          updates_dir='/nonexistent')
-        self.addCleanup(ctl.deleteLater)
+        self.addCleanup(end_controller, ctl)
         ctl.pending = offer()
         block.set_controller(ctl, '')
+        ctl.cancel_event = threading.Event()        # as a download has it: the cleanup cancels
         ctl._enter(update_ui.DOWNLOADING)
         with mock.patch.object(block.message, 'set_variant') as styled:
             for done in range(1, 50):

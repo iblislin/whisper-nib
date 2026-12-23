@@ -634,7 +634,9 @@ Keys exactly: `activation_key` (the configured value: the list of chords), `mode
 default false — the first load counts, #50), `engine_failure` (#62: none while the engine is
 fine, loading or rebuilding; after a failed build `{'text', 'redownload'}` — the engine's own
 error text until the failing model has been checked, then `model_check.failure_text()` of the
-checked model; `redownload` is true only for a catalogue model that is not known to be intact),
+checked model; `redownload` is true only for a catalogue model that is not known to be intact;
+#208: also while the engine runs but the live preview's model file did not load
+(`engine.failed_model`), once that file has been checked and unless the check is `OTHER`),
 `path_problems` (`diagnostics.whispercpp_problems({'model_options': options})`, 0.2.1 #59: the
 Status page's hint, [] when nothing is missing; #252: a path that does not exist but has a shipped file
 (`shipped_files`) is not missing), `preview_problem` (#208: why there is
@@ -766,13 +768,15 @@ offered to the status page as the fact `last_api_timing`.
   engine that would load the same model again). **Added in #235**: also when `path` is the file the
   live preview of the model in use was waiting for (its round's adapter, or its round's model file in
   the preview's precision) and the engine would start with other files, or did not accept the adapter
-  that was just replaced (`_brings_the_preview`).
+  that was just replaced, or could not load the model file that was just replaced (#208,
+  `engine.failed_model`) (`_brings_the_preview`).
 - `attach_backend_notices()`: if the engine (missing → none) has a callable `set_notifier`:
   `self.backendNotice.connect(self.notify)` and `engine.set_notifier(self.backendNotice.emit)` —
   the queued signal brings notices raised on the engine's threads back to the GUI thread.
-  Engines without `set_notifier` (API mode, faster-whisper) → nothing. **[QUIRK]** every call adds
-  another connection of the signal to `notify`: after an engine rebuild (which calls this again)
-  each backend notice is shown once per attach call so far.
+  Engines without `set_notifier` (API mode, faster-whisper) → nothing. The signal is connected to
+  `notify` at the first such call only, so a notice is shown once however often the engine was
+  rebuilt (every rebuild calls this again, for the new engine). **Changed in #269**: until then every
+  call added a connection, a quirk of the original, and a notice came once per rebuild more.
 
 ## 15. Other UI helpers
 

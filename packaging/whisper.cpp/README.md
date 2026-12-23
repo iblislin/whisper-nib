@@ -77,7 +77,8 @@ whispernib-stream: failed CODE STEP: 說明       CODE 是 whisper_stream_status
 - `failed` 之後 server 照常服務 `/inference`；例外是 `model`（結束碼 3）與 `inference`（結束碼 4），這兩個沒有模型可用。
 - `inference` 這一步先用靜音跑一次 beam 5 的 `whisper_full`：第一次用 beam 時 self-attention 的 cache 才加大（turbo 是
   73 MB）。先做，記憶體不足就發生在啟動時，不是在第一次聽寫。不帶 `--stream-adapter` 時不做這一步；那時配置失敗，那一次
-  請求回 500，server 繼續執行（0014；原版會在下一次請求崩潰）。
+  請求回 500，server 繼續執行（0014；原版會在下一次請求崩潰）。記憶體一直不足時，之後每個請求也都回 500，所以 app
+  把 GPU 上的 500 當成 server 掛掉來處理：[`docs/whispercpp-backend.md`](../../docs/whispercpp-backend.md)「在 GPU 上掛掉時改用 CPU」。
 
 **app 怎麼用它**（#208）：`whispercpp_backend.py` 在即時預覽開著時帶 `--stream-adapter` 啟動 server，讀上面的啟動紀錄決定
 要不要退回（f16 → q8_0 → 沒有預覽），`whisper_stream_wcpp.py` 在錄音時送聲音。使用者看到的行為與 `/inference` 逐 token
@@ -92,6 +93,9 @@ build/bin/whisper-stream-decode -m <r6 的 ggml 模型> --adapter <adapter.gguf>
 python tools/streaming-d/wcpp_server_test.py --server build/bin/whisper-server --model <r6 的 ggml 模型> \
     --adapter <r6 的 adapter> --wrong-adapter <別的底模的 adapter> --clip <12 s 以上的 16 kHz wav>       # /stream 路由
 ```
+
+CI 用 sanitizer 建置與很小的合成模型跑同樣的測試；本機的指令是 `tools/native-sanitizers.sh asan`（或 `tsan`），見
+[`docs/whispercpp-backend.md`](../../docs/whispercpp-backend.md)「用 sanitizer 檢查 fork」。
 
 server 的 `/inference` 與原版逐 token 相同、以及 HTTP 的額外時間，用 `tools/streaming-d/wcpp_server.py` 的 `infer`／`compare` 與
 `stream` 量。

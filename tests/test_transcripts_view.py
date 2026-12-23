@@ -45,6 +45,8 @@ from test_correction_popup import FakeStream  # noqa: E402
 from test_theme import themed  # noqa: E402
 from whisperwriter import gui_thread  # noqa: E402
 from whisperwriter.audio_player import AudioPlayer  # noqa: E402
+from whisperwriter.transcripts import queue as tqueue  # noqa: E402
+from whisperwriter.transcripts import recording_files, session_audio  # noqa: E402
 from whisperwriter.transcripts import store as tstore  # noqa: E402
 from whisperwriter.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
 from whisperwriter.ui import correction_panel as cpn  # noqa: E402
@@ -241,13 +243,13 @@ class EngineRequirement(Case):
 
     def test_missing_ffmpeg_names_what_to_install(self):
         self.ffmpeg = None
-        with mock.patch.object(tw.sys, 'platform', 'linux'):
+        with mock.patch.object(sys, 'platform', 'linux'):
             window = self.window(None)
         self.assertFalse(window.add_button.isEnabled())
         self.assertEqual(window.requirement_text(), '找不到 FFmpeg')
         self.assertIn('ffmpeg 套件', window.requirement.text())
         self.assertFalse(window.switch_button.isVisible())
-        with mock.patch.object(tw.sys, 'platform', 'win32'):
+        with mock.patch.object(sys, 'platform', 'win32'):
             window.refresh_engine()
         self.assertIn('重新安裝', window.requirement.text())
 
@@ -640,6 +642,190 @@ class Lists(Case):
         resume = self.buttons(window.past_table.cell_widget(0, 5))['繼續']
         self.assertFalse(resume.isEnabled(), 'resuming needs the local engine too')
 
+    OLD_LOST = ('WhisperCppError: whisper-server failed again after a restart: Remote end closed '
+                'connection without response')
+
+    def failed(self, error):
+        record = self.transcript(name='cut.mp4', status=tstore.RUNNING, duration=9999.0)
+        self.store.set_status(record.id, tstore.FAILED, error)
+        return record
+
+    def test_a_failed_row_offers_resume_only_when_the_queue_takes_it(self):       # #271
+        for error, offered in (('engine_lost', True), (self.OLD_LOST, True),
+                               ('decode_failed: Invalid data', False), ('no_audio', False)):
+            with self.subTest(error=error):
+                record = self.failed(error)
+                window = self.window(None)
+                row = window._past_ids.index(record.id)
+                cell = window.past_table.cell_widget(row, 5)
+                self.assertEqual(cell is not None and '繼續' in self.buttons(cell), offered)
+                if offered:
+                    self.buttons(cell)['繼續'].click()
+                    self.assertEqual(self.queue.resumed[-1], record.id)
+                self.store.delete([record.id])
+
+    def test_a_lost_engine_is_said_in_the_users_language(self):                  # #271
+        for error in ('engine_lost', self.OLD_LOST):
+            with self.subTest(error=error):
+                record = self.failed(error)
+                window = self.window(None)
+                window.open_transcript(record.id)
+                text = window.review_status.text()
+                self.assertIn('語音引擎', text)
+                self.assertIn('按「繼續」', text)
+                for raw in ('engine_lost', 'WhisperCppError', 'whisper-server', 'Remote end'):
+                    self.assertNotIn(raw, text)
+
+    def test_other_errors_are_said_too_and_the_detail_is_a_tooltip(self):        # #271
+        hint = '把滑鼠停在這裡，會顯示詳細內容'
+        window = self.window(None)
+        for error, said, has_detail in (
+                ('decode_failed: Invalid data found', '無法讀取這個檔案的聲音', True),
+                ('ValueError: boom', '發生預期外的錯誤', True),
+                ('no_audio', '沒有聲音', False)):
+            with self.subTest(error=error):
+                record = self.failed(error)
+                window.open_transcript(record.id)
+                text = window.review_status.text()
+                self.assertIn(said, text)
+                self.assertNotIn(error, text)
+                self.assertEqual(hint in text, has_detail)
+                self.assertEqual(window.review_status.toolTip(), error if has_detail else '')
+        window.open_transcript(self.transcript(name='done.mp4').id)
+        self.assertEqual(window.review_status.toolTip(), '', 'not of another transcript')
+
+    def test_an_interrupted_recording_says_what_the_disk_did(self):              # #271
+        tid = self.failed_recording()
+        self.store.set_status(tid, tstore.INTERRUPTED, 'io')
+        window = self.window(None, show=False)
+        window.open_transcript(tid)
+        self.assertIn('確認磁碟', window.review_status.text())
+        self.assertIn('按「繼續」', window.review_status.text())
+        self.store.set_status(tid, tstore.INTERRUPTED)
+        self.assertEqual(window.review_status.text(), '已完成的字幕都還在，在清單按「繼續」即可接著轉寫。',
+                         'an exit is no error')
+
+    def offered(self, window, tid):
+        """(the list has 「繼續」 for it, the text over its lines says so)"""
+        cell = window.past_table.cell_widget(window._past_ids.index(tid), 5)
+        return (cell is not None and '繼續' in self.buttons(cell),
+                '按「繼續」' in window.review_status.text())
+
+    def failed_recording(self):
+        """A recording that lost its engine, and the real queue and keeper."""
+        self.keeper = recording_files.FlacKeeper(self.store)
+        self.addCleanup(self.keeper.stop)
+        self.runs = []
+
+        def runner(path, *, events, **_kwargs):
+            self.runs.append((os.path.basename(path), os.path.isfile(path)))
+            events.finished.emit('done', None)
+        self.queue = tqueue.TranscriptQueue(
+            self.store, ffmpeg='', engine=lambda: 'm', unavailable=lambda: None, runner=runner,
+            keeper=self.keeper, low_priority=lambda: False)
+        tid = self.store.create_recording('Program 1', 'm', 'b').id
+        writer = session_audio.SessionWriter(
+            os.path.join(self.store.folder(tid), 'audio.wav'), 16000, 1, max_s=60, min_free_bytes=0)
+        writer.append(bytes(2 * 16000 * 5))
+        writer.close()
+        self.store.set_audio(tid, 'audio.wav', writer.seconds)
+        self.store.append_cues(tid, cues(2, base=0.0), 1.0)
+        self.store.set_status(tid, tstore.FAILED, 'engine_lost')
+        return tid
+
+    def convert_without_the_report(self, tid):
+        """The WAV is gone and the FLAC there; no event loop runs, so the report still waits."""
+        self.keeper.keep(tid)
+        self.keeper._current.thread.join(20)
+        self.assertEqual(sorted(os.listdir(self.store.folder(tid))), ['audio.flac', 'transcript.json'])
+        self.assertEqual(self.store.load(tid).audio, 'audio.wav', 'the control: not reported yet')
+
+    def test_resume_while_the_sound_becomes_a_flac(self):                        # #271
+        tid = self.failed_recording()
+        self.convert_without_the_report(tid)
+        window = self.window(None, show=False)
+        window.open_transcript(tid)
+        self.assertEqual(self.offered(window, tid), (True, True), 'before the report')
+        wait_until(lambda: self.store.load(tid).audio == 'audio.flac', what='the report')
+        self.assertEqual(self.offered(window, tid), (True, True), 'after it')
+
+    def test_resume_is_accepted_before_and_after_the_report(self):               # #271
+        for reported in (False, True):
+            with self.subTest(reported=reported):
+                tid = self.failed_recording()
+                self.convert_without_the_report(tid)
+                if reported:
+                    wait_until(lambda: self.store.load(tid).audio == 'audio.flac', what='the report')
+                self.assertTrue(self.queue.resume(tid))
+                self.assertEqual(self.store.load(tid).audio, 'audio.flac')
+                wait_until(lambda: not self.queue.active(), what='the job')
+                self.assertEqual(self.runs, [('audio.flac', True)])
+
+    def test_resume_finds_the_sound_without_a_keeper_too(self):                  # #271
+        tid = self.failed_recording()
+        self.convert_without_the_report(tid)
+        self.queue._keeper = None
+        self.assertTrue(self.queue.resume(tid))
+        wait_until(lambda: not self.queue.active(), what='the job')
+        self.assertEqual(self.runs, [('audio.flac', True)])
+
+    def test_a_sound_that_the_user_deletes_takes_resume_away(self):              # #271
+        for shown_first in (True, False):
+            with self.subTest(shown_first=shown_first):
+                tid = self.failed_recording()
+                if shown_first:
+                    window = self.window(None, show=False)
+                    window.open_transcript(tid)
+                    self.assertEqual(self.offered(window, tid), (True, True), 'the control')
+                self.assertTrue(self.store.delete_audio(tid))
+                if not shown_first:
+                    window = self.window(None, show=False)
+                    window.open_transcript(tid)
+                self.assertEqual(self.offered(window, tid), (False, False))
+                self.assertFalse(self.queue.resume(tid))
+                # a conversion that ended during the deletion leaves its FLAC for a moment
+                with open(os.path.join(self.store.folder(tid), 'audio.flac'), 'wb') as f:
+                    f.write(b'x')
+                window.refresh_lists()
+                self.assertEqual(self.offered(window, tid), (False, False))
+                self.assertFalse(self.queue.resume(tid))
+
+    def test_the_list_follows_the_sound_with_nothing_open(self):                 # #271
+        tid = self.failed_recording()
+        window = self.window(None, show=False)
+        self.assertEqual(self.offered(window, tid), (True, False), 'the control')
+        self.assertTrue(self.store.delete_audio(tid))
+        self.assertEqual(self.offered(window, tid), (False, False))
+
+    def test_the_list_follows_the_text_when_the_source_went_away(self):          # #271
+        record = self.failed('engine_lost')
+        window = self.window(None, show=False)
+        os.remove(record.source_path)               # nothing tells the program
+        self.assertTrue(self.offered(window, record.id)[0], 'the control')
+        window.open_transcript(record.id)
+        self.assertEqual(self.offered(window, record.id), (False, False))
+
+    def test_an_interrupted_recording_without_sound_is_not_told_to_resume(self):
+        tid = self.failed_recording()
+        self.store.set_status(tid, tstore.INTERRUPTED)
+        window = self.window(None, show=False)
+        window.open_transcript(tid)
+        self.assertEqual(self.offered(window, tid), (True, True), 'the control')
+        self.assertTrue(self.store.delete_audio(tid))
+        self.assertEqual(self.offered(window, tid), (False, False))
+
+    def test_no_file_is_looked_at_for_a_transcript_that_grows(self):             # repaint-cost.md
+        done = self.transcript(name='done.mp4')
+        running = self.store.create_recording('Program 1', 'm', 'b')
+        window = self.window(None, show=False)
+        self.failed('engine_lost')
+        with mock.patch.object(self.store, 'source_state', side_effect=AssertionError('a file')), \
+                mock.patch.object(tstore.os.path, 'isfile', side_effect=AssertionError('a file')), \
+                mock.patch.object(window, 'refresh_lists') as rebuilt:
+            for tid in (running.id, done.id):
+                self.store.append_cues(tid, cues(1), 1.0)
+        rebuilt.assert_not_called()
+
     def test_delete_multiple_transcripts_asks_first(self):
         keep = self.transcript(name='keep.mp4')
         drop_a = self.transcript(name='a.mp4')
@@ -660,6 +846,28 @@ class Lists(Case):
         self.assertEqual([t.id for t in self.store.list()], [keep.id])
         self.assertEqual(window.past_table.row_count(), 1)
         self.assertFalse(os.path.exists(os.path.join(self.store.root, drop_a.id)))
+
+    def test_what_entered_the_queue_during_the_question_is_not_deleted(self):
+        plain, runs, waits = (self.transcript(name=f'{n}.mp4') for n in 'abc')
+        window = self.window(None)
+        window.open_transcript(runs.id)
+
+        def answer(*_args, **_kwargs):
+            self.queue.current, self.queue.queued = runs.id, [waits.id]
+            return True
+        for tid in (plain.id, runs.id, waits.id):
+            window.set_checked(tid)
+        with mock.patch.object(tw.Modal, 'confirm', side_effect=answer):
+            self.assertTrue(window.delete_selected())
+        self.assertEqual({t.id for t in self.store.list()}, {runs.id, waits.id})
+        self.assertIsNotNone(window.panel, 'the open one is still there')
+        self.queue.current, self.queue.queued = None, []
+        window.refresh_lists()
+        window.set_checked(runs.id)
+        with mock.patch.object(tw.Modal, 'confirm', side_effect=answer) as ask:
+            self.assertFalse(window.delete_selected(), 'nothing was deleted')
+        ask.assert_called_once()
+        self.assertEqual({t.id for t in self.store.list()}, {runs.id, waits.id})
 
     def test_deleting_the_open_transcript_closes_the_review_without_rewriting_it(self):
         record = self.transcript()
@@ -908,7 +1116,8 @@ class Review(Case):
         window.open_transcript(record.id)
         self.assertTrue(window.review_status.isVisible())
         self.assertEqual(window.review_status.header_text(), '轉寫失敗')
-        self.assertIn('the decoder said no', window.review_status.text())
+        self.assertIn('發生預期外的錯誤', window.review_status.text())
+        self.assertIn('the decoder said no', window.review_status.toolTip())
 
     def test_edit_in_window_never_writes_corrections_files(self):
         record = self.transcript(n=3)
@@ -991,6 +1200,28 @@ class Review(Case):
         window.panel.list.setCurrentRow(1)
         wait_until(lambda: window.panel.player.source() == '1', what='the second clip')
         self.assertEqual(window.panel.timeline.message(), '')
+
+    def test_a_file_that_cannot_be_read_is_refused_in_the_users_language(self):      # #271
+        record = self.transcript()
+        window = self.window(None)
+        window.open_transcript(record.id)
+        found = os.path.join(self.tmp, 'found.mp4')
+        for error, ffmpeg, said in (
+                (tw.media.MediaError('decode_failed', f'{found}: Invalid data'), self.ffmpeg,
+                 '無法讀取這個檔案的聲音'),
+                (tw.media.MediaError('no_audio', 'the file has no audio stream'), self.ffmpeg, '沒有聲音'),
+                (None, None, 'FFmpeg')):
+            with self.subTest(said=said):
+                self.ffmpeg = ffmpeg
+                with mock.patch.object(QFileDialog, 'getOpenFileName', return_value=(found, '')), \
+                        mock.patch.object(tw.media, 'probe_duration', side_effect=error), \
+                        mock.patch.object(tw.Modal, 'message') as message:
+                    self.assertFalse(window.relocate())
+                _parent, header, text = message.call_args.args
+                self.assertEqual(header, '無法讀取這個檔案')
+                self.assertIn(said, text)
+                for raw in ('Invalid data', 'audio stream', 'no_ffmpeg', found):
+                    self.assertNotIn(raw, text)
 
     def test_missing_source_shows_text_only_and_relocate(self):
         record = self.transcript(n=2)

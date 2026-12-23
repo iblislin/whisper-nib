@@ -6,7 +6,7 @@
 
 - `.github/workflows/windows-msi.yml` 在 GitHub Actions（`windows-2022`）上建置：whisper.cpp v1.9.6（Vulkan）→ PyInstaller one-folder → WiX v5 MSI，**每個版本兩到三個 MSI**（rc.5 起，見 `docs/models.md`）：完整版 `q8_0`（內含 q8_0 模型與即時預覽的 adapter，#208）、純程式版 `app`（不含 ggml 模型，模型在程式裡下載），以及**低於 0.2.1 的版本**（0.2.0-rc.5 … 0.2.0 正式版）另外有完整版 `f16`（內含 f16 模型）。同一個 UpgradeCode，所以裝其中一個會取代另一個（各方向都行，下載的模型不受影響）。
 - **f16 的過渡期**：0.2.0-rc.4 以前的程式內更新只找「和自己同模型版本」的 MSI，所以 f16 使用者要有 `-f16.msi` 才收得到更新。因此每個**低於 0.2.1** 的版本都照常建置、測試並發佈 `-f16.msi`（檔名與以前完全相同，`updater.msi_asset_name(version, 'f16')`；也在 `SHA256SUMS.txt` 裡）；f16 使用者更新到它之後，新的更新程式改抓 `-app.msi`，更新前先把內建的 f16 模型複製到模型資料夾（`models.preserve_bundled_model`，由 `variant.txt` 決定檔名 `ggml-whisper-turbo-zhtw-r3.2-f16.bin`；模型資料夾已有同大小的舊檔名 `ggml-breeze-turbo-r32-f16.bin` 時不再複製）。**0.2.1 起不再建置 f16 MSI**：workflow 的「Decide the f16 MSI」步驟用 `ci.py f16-wanted --version <版本>`（`F16_UNTIL = (0, 2, 1)`，比較 X.Y.Z 的數字部分，所以 `0.2.1-rc.1` 也沒有）依 **Version and mode 算出的版本**決定，不是手動輸入；之後所有 f16 步驟（下載模型、組裝與建置、裝在完整版之上、發佈）都被略過，release notes 的 f16 列與升級說明（`release-notes.md` 的 `<!-- f16:begin -->…<!-- f16:end -->` 區塊）也自動消失。手動觸發的測試建置也依版本決定（預設版本 `0.0.<run>` 低於 0.2.1，所以會建 f16；要略過就填 `0.2.1`）。規則由 `tests/test_windows_ci.py::F16Transition` 釘住。
-- 推 tag `vX.Y.Z`（或 `vX.Y.Z-rc.N`）就會建置所有 MSI、測試、發佈到同名的 prerelease（標題「WhisperNib X.Y.Z」，#32 起不再寫「(Windows)」：一個 release 涵蓋 Windows、Linux 與伺服器），附上該 commit 的原始碼 zip 與涵蓋**所有**資產的 `SHA256SUMS.txt`（最後上傳）。手動觸發（`workflow_dispatch`）只建置與測試，不發佈。**0.3.0 以前的 tag 是 `win-vX.Y.Z`**，手動推 `win-v…` 仍然照舊觸發同一個 workflow；0.3.0 到 0.4.0 之間每個 `v…` release 另外有 CI 自動做的 `win-v…` 鏡像，見「Release tag 與 `win-v` 鏡像」。
+- 推 tag `vX.Y.Z`（或 `vX.Y.Z-rc.N`）就會建置所有 MSI、測試、發佈到同名的 prerelease（標題「WhisperNib X.Y.Z」，#32 起不再寫「(Windows)」：一個 release 涵蓋 Windows、Linux 與伺服器），附上該 commit 的原始碼 zip 與涵蓋**所有**資產的 `SHA256SUMS.txt`（最後上傳）。手動觸發（`workflow_dispatch`）只建置與測試，不發佈。**0.3.0 以前的 tag 是 `win-vX.Y.Z`**，手動推 `win-v…` 仍然照舊觸發同一個 workflow；0.3.x 的每個 `v…` release 另外有一個 `win-v…` 鏡像，0.4.0 起沒有了，見「Release tag」。
 - CI 的 runner 沒有 GPU，所以 CI 只能證明：bundle 完整、whisper-server 在 CPU 上轉寫得出 jfk.wav、凍結後的 app 讀得到設定並完成後處理（含 OpenCC）、app 被強制結束時 whisper-server 會一起結束、MSI 能以一般使用者身分安裝／升級／移除。**Vulkan 在真的 AMD 顯示卡上的正確性與速度沒有驗證過。**
 
 ## 安裝後的配置
@@ -229,13 +229,13 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 ### job 的分工（#240）
 
-`milestone-gate` → `ffmpeg` → `msi`（建置）→ `install-tests`（平行）→ `install-gate` → `release`（只在 tag）→ `win-v-mirror` → `milestone-close`。
+`milestone-gate` → `ffmpeg` → `msi`（建置）→ `install-tests`（平行）→ `install-gate` → `release`（只在 tag）→ `milestone-close`。
 
 - **`msi`**：相依套件、bootloader、凍結、所有 MSI 與免安裝版 zip，以及不需要安裝的測試（stage 的煙霧測試、ICE、zip 的煙霧測試）。成品以 artifact 交出（`windows-app-msi-<run>`、`windows-full-msi-<run>`、`windows-portable-zips-<run>`，約 2 GB，保留三天；手動觸發的 run 要拿 `-app.msi` 去實機試，就是第一個）。每個檔案的 SHA-256 寫進 job output。
 - **`install-tests`**：一個 matrix，每組在一台全新的 runner 上跑，下載後先用 `ci.py handoff-check` 核對 SHA-256，不重新建置任何東西。四組：`chain`（有順序：q8_0 安裝與轉寫 → 純程式版裝在上面 → 完整版裝回去 → f16 → 解除安裝 → 程式內更新）、`desktop-shortcut`、`first-install`、`previous-upgrade`。每組最後一步要求該組的每個測試步驟都有執行且成功，才回報。
 - **`install-gate`**：永遠執行；建置或任何一組失敗、被取消、被略過，或少了任何一組的回報，就是紅燈。
 - **`release`**：下載同一批檔案、核對 SHA-256 之後才發佈。在 `ubuntu-24.04` 上用 pwsh；原始碼 zip 以 `core.autocrlf=true` 產生，內容與以前在 Windows 上做的相同。
-- **權限**：整個 workflow 預設 `contents: read`，只有 `release` 與 `win-v-mirror` 是 `write`。
+- **權限**：整個 workflow 預設 `contents: read`，只有 `release` 的 `contents` 是 `write`。
 - **快取**：tag 的 run 只能讀到預設分支存的快取；要讓發版用得到，先在 `main` 手動跑一次。
 
 下表的「安裝測試」與「從上一個公開版本升級」在 `install-tests`，「發佈」在 `release`，其餘在 `msi`。
@@ -370,7 +370,7 @@ CI 在 runner 的互動式桌面上用真的鍵盤操作每個對話框，截圖
 2. 有改 Python 依賴時：改 `pyproject.toml`，`poetry lock`，再 `poetry export --only main,windows,build -o packaging/windows/requirements.txt`（需要 poetry-plugin-export；雜湊預設就會寫入）。忘了匯出的話 `tests/test_poetry_lock.py` 會失敗。細節見 [`dev-setup.md`](dev-setup.md)。
 3. 想先試建：Actions → windows-msi → Run workflow。
 4. 不需要任何 secret：更新程式不帶 token（0.2.2 起）。
-5. 發佈：`git tag -a v0.3.0 -m 'WhisperNib 0.3.0' && git push github v0.3.0`（0.3.0 起推 `vX.Y.Z[-rc.N]`，**不要再推 `win-v…`**：`win-v…` 鏡像由 CI 自動做，見下節）。版本號取自 tag 去掉 `v`（或手動推的 `win-v`），必須是 `x.y.z`，或 `x.y.z-rc.N`（測試版：只有 `beta` 頻道的使用者會收到；一樣是 prerelease）。**rc 的 MSI `ProductVersion` 只能是數字，所以 `0.2.0-rc.1` 的 MSI 內部版本是 `0.2.0`**（CI 的 `MSI_VERSION`）；完整字串仍在 `build-info.json`、資產檔名（`WhisperWriter-zhTW-0.2.0-rc.1-q8_0.msi`）與 release 標題。`AllowSameVersionUpgrades="yes"` 讓 rc.1 → rc.2 → 正式版 0.2.0 都是同版本升級，直接就地取代。手動觸發的 `version` 也可填 `0.2.0-rc.1`。**推 tag 前先建一個標題等於版本號的 GitHub milestone（例如 `0.3.6`），把這個 release 要有的 issue 都放進去**：workflow 的第一個 job `milestone-gate` 會找這個 milestone，裡面還有未關閉的 issue 就在建置之前失敗並列出它們；找不到 milestone 只警告，rc 版不檢查；整個 workflow 成功後最後一個 job `milestone-close` 會把它關掉。細節見 `docs/server-release.md` 的「The milestone gate」。
+5. 發佈：`git tag -a v0.3.0 -m 'WhisperNib 0.3.0' && git push github v0.3.0`（0.3.0 起推 `vX.Y.Z[-rc.N]`，**不要再推 `win-v…`**，見「Release tag」）。版本號取自 tag 去掉 `v`（或手動推的 `win-v`），必須是 `x.y.z`，或 `x.y.z-rc.N`（測試版：只有 `beta` 頻道的使用者會收到；一樣是 prerelease）。**rc 的 MSI `ProductVersion` 只能是數字，所以 `0.2.0-rc.1` 的 MSI 內部版本是 `0.2.0`**（CI 的 `MSI_VERSION`）；完整字串仍在 `build-info.json`、資產檔名（`WhisperWriter-zhTW-0.2.0-rc.1-q8_0.msi`）與 release 標題。`AllowSameVersionUpgrades="yes"` 讓 rc.1 → rc.2 → 正式版 0.2.0 都是同版本升級，直接就地取代。手動觸發的 `version` 也可填 `0.2.0-rc.1`。**推 tag 前先建一個標題等於版本號的 GitHub milestone（例如 `0.3.6`），把這個 release 要有的 issue 都放進去**：workflow 的第一個 job `milestone-gate` 會找這個 milestone，裡面還有未關閉的 issue 就在建置之前失敗並列出它們；找不到 milestone 只警告，rc 版不檢查；整個 workflow 成功後最後一個 job `milestone-close` 會把它關掉。細節見 `docs/server-release.md` 的「The milestone gate」。
 6. 檢查 release 的資產與 notes。需要改 notes 時改 `packaging/windows/release-notes.md`（`@VERSION@`、`@COMMIT@`、`@SIZE_q8_0@`、`@SIZE_app@`、`@SIZE_portable@`、`@SIZE_portable_q8_0@` 會被填入）。發版前模板裡要有本版的 `## X.Y.Z 更新內容` 段，否則 `ci.py notes` 失敗（release 不會沒有 notes）；`render_notes` 只保留本版（`-rc.N` 取 X.Y.Z）的版本段，其他版本段不進 release 頁，所以舊版的說明只留在 CHANGELOG。0.0.<run> 的 CI 建置不是 release，不留版本段也不會失敗。規則由 `tests/test_windows_ci.py::Notes` 釘住。
 7. 換 whisper.cpp 版本：改 workflow 的 `WHISPER_CPP_TAG`／`WHISPER_CPP_SHA`，並在 `build-whispercpp.ps1` 任意改一行註解（快取 key 含腳本 hash 與 tag，tag 變了其實就會重建）。MSI 內附的 `whisper-server.exe` 是 fork（v1.9.6 加 `packaging/whisper.cpp/patches/` 的 patch 系列，#168）：`build-whispercpp.ps1` 用 `git am` 套用並要求 tree hash 等於 workflow 的 `WHISPER_CPP_PATCHED_TREE`（與 `packaging/linux/pins.env` 同值）；快取 key 也含 patch 檔，換 patch 會自動重建；`ci.py stage` 讀輸出資料夾的 `whisper.cpp-fork.txt`，patch 清單與 checkout 不符（例如還在用舊的快取）就失敗，也不會把測試程式 `whisper-stream-*.exe` 放進 MSI。更新 patch 系列的步驟在 `packaging/whisper.cpp/README.md`。MSVC 建置只能在 Windows runner 上驗證，本機沒有 MSVC。換模型：建新的 `models-*` release，在 `src/whisperwriter/models.py` 的 `ROUNDS` 最前面加一筆、`MODEL_ASSETS` 加一組（`MODELS_TAG` 就是最前面那一輪的 release；CI 與程式都讀它，新的一輪就是 MSI 內附的模型，程式裡的清單把舊的一輪標為「舊版」，見 `docs/models.md` 的「Rounds of the model」，#78）。舊的 release 不要刪也不要改：已安裝的舊版只認得它（#42 的 `models-r32` 就是這樣保留下來的，CI 的「Check the legacy models release is untouched」每次都檢查）。
 8. 換 Python 版本：改 workflow 的 `PYTHON_VERSION`。發版前要確認它是**該 minor 在 python.org 上最新、而且有 Windows 安裝檔的 patch**，而且該 minor 還在 bugfix 階段（見下節）。
@@ -389,16 +389,14 @@ python tools/python_currency.py image --base python:3.14-slim [--mode release|wa
 - `--mode release`（預設）：任何非 `ok` 的判定印 `::error::` 並以 1 結束；查不到資料（網路失敗，已重試 3 次、每次 20 秒 timeout）印「could not check」並以 2 結束，**絕不當成 ok**。`--mode warn`：同樣的發現只印 `::warning::`，以 0 結束（用在 branch push 與排程）。參數錯誤兩種模式都是 2。
 - 本機先試：`python tools/python_currency.py windows --pinned <workflow 裡的 PYTHON_VERSION>`。
 
-## Release tag 與 `win-v` 鏡像（#32，到 0.4.0 為止）
+## Release tag（#32）
 
-0.3.0 起 release 的 tag 是 `vX.Y.Z`／`vX.Y.Z-rc.N`（一個 release 涵蓋 Windows、Linux 與伺服器，「win」不再適用）。但**每個已安裝的程式（0.1.3 起到 0.3.0 的 rc）只認 `win-vX.Y.Z`**，所以 0.3.0 到 0.4.0 之間：
+0.3.0 起 release 的 tag 是 `vX.Y.Z`／`vX.Y.Z-rc.N`（一個 release 涵蓋 Windows、Linux 與伺服器，「win」不再適用）。
 
-- 你只推 `vX.Y.Z[-rc.N]`。建置與發佈完成後，job `win-v-mirror`（只在 `v…` tag 跑）自動在**同一個 commit** 建 `win-vX.Y.Z` tag 與一個 release：只放舊版更新程式會抓的檔案（`WhisperNib-X-app.msi` 與 `WhisperWriter-zhTW-X-app.msi`，位元組相同，加上只列這兩個檔的 `SHA256SUMS.txt`），從 `v…` release 下載、逐一核對 SHA-256、上傳後再下載回來核對一次；notes 只有一行，指向 `v…` release。prerelease 旗標跟 `v…` release 一致（把 `v…` 改成正式 release 時，`win-v…` 也要一起改）。
-- 各代舊更新程式實際抓的檔案（讀自已發佈的原始碼，`tests/test_win_v_mirror.py` 的 `OLD_UPDATERS` 逐一列出並釘住）：0.2.0 只認 `WhisperWriter-zhTW-X-app.msi`；0.2.1 到 0.2.4 先找 `WhisperNib-X-app.msi`，再找 `WhisperWriter-zhTW-X-app.msi`；都要同一個 release 裡的 `SHA256SUMS.txt`。0.1.3／0.1.4 抓的是自己變體的 `WhisperWriter-zhTW-X-q8_0.msi`（或 `-f16`），0.2.1 起沒有任何 release 帶這個檔名，鏡像也不補。
-- 不會無限循環：鏡像的 tag 是 job 內的 `GITHUB_TOKEN`（`gh release create --target`）建的，GitHub 不會為這種事件啟動 workflow，所以 `win-v…` tag 不會再觸發 `windows-msi.yml` 或 `server.yml`。**這個 job 永遠不要換成個人存取權杖**，否則鏡像的 tag 會重新建置並重新發佈。
-- 手動推 `win-v…` tag（像 0.3.0-rc.1／rc.2）仍然照舊跑整個 workflow，不產生鏡像。
-- 0.3.0 以後的更新程式把 `v…` 與 `win-v…` 視為同一版本，只提供一次，資產取 `v…` release 的（`updater.pick_update`）。
-- **鏡像在 0.4.0 結束**：`ci.py` 的 `WIN_MIRROR_ENDS_AT`（`win-mirror-assets` 對 0.4.0 以上拒絕執行），而且 `pyproject.toml` 到 0.4.0 時，只要 workflow 還有 `win-v-mirror`，`tests/test_win_v_mirror.py` 就會失敗；到時刪掉 job、`ci.py` 的 `win-mirror-*` 與這個測試檔。
+- **0.3.0-rc.2 以前的程式只認 `win-vX.Y.Z`**。0.3.x 的每個 release 都有一個 `win-v` 鏡像給它們用；**0.4.0 起不再做鏡像**，所以它們的程式內更新最多到 0.3.6（`win-v0.3.6`），更新到 0.3.6 之後就認得 `v…` tag，可以再更新到 0.4.0 以後的版本。
+- **已經發佈的 `win-v0.3.6` release 不要刪**：它是舊版唯一的踏板。舊版只讀 release 清單的前 20 筆，之後發佈的 release 夠多時，它會從清單裡消失，舊版就會回報「已是最新版」，要手動下載安裝檔。
+- 0.3.0-rc.3 以後的更新程式把 `v…` 與 `win-v…` 視為同一版本，只提供一次，資產取 `v…` release 的（`updater.pick_update`）。
+- 手動推 `win-v…` tag 仍然會跑整個 workflow，但沒有理由這樣做。
 
 ## 已知限制
 

@@ -17,10 +17,13 @@ this is enough in each of those invocations.
     import sandboxed  # noqa: E402,F401
 
 (a module in a sub-directory of tests/ puts the parent of its own directory on the path).
+
+It also makes the process refuse to start the real Windows installer (tests/no_installer.py).
 """
 try:
-    from . import user_dirs_sandbox     # imported as tests.sandboxed
+    from . import no_installer, user_dirs_sandbox       # imported as tests.sandboxed
 except ImportError:
-    import user_dirs_sandbox            # imported as a top-level module, tests/ on sys.path
+    import no_installer, user_dirs_sandbox  # noqa: E401  a top-level module, tests/ on sys.path
 
 ROOT = user_dirs_sandbox.install()
+no_installer.install()

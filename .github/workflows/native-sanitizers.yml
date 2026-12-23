@@ -1,0 +1,87 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# The fork of whisper.cpp under the sanitizers (#269): its server test and its API tests on two builds,
+#
+#   asan   AddressSanitizer, LeakSanitizer, UndefinedBehaviorSanitizer
+#   tsan   ThreadSanitizer, with ggml's own thread pool (GGML_OPENMP=OFF)
+#
+# tools/native-sanitizers.sh does all of it and says why; the same command runs on a workstation
+# (docs/whispercpp-backend.md). CPU only. The model is made from the vocabulary in the whisper.cpp
+# checkout, so nothing but the pinned whisper.cpp source is fetched, and nothing is published.
+#
+# It runs only when something it tests changes (the list below), and by hand. A manual run with `control`
+# puts one fault back into each build and passes only when the sanitizer reports it.
+#
+# Nothing waits for this workflow.
+name: native-sanitizers
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - packaging/whisper.cpp/patches/*.patch
+      - packaging/linux/pins.env
+      - packaging/linux/common.sh
+      - tools/native-sanitizers.sh
+      - tools/streaming-d/wcpp_server_test.py
+      - tools/streaming-d/wcpp_server.py
+      - tools/streaming-d/wcpp_adapter.py
+      - tools/streaming-d/tiny_model.py
+      - .github/workflows/native-sanitizers.yml
+  workflow_dispatch:
+    inputs:
+      control:
+        description: 'Put a fault back into each build: the sanitizer has to report it'
+        type: boolean
+        default: false
+
+concurrency:
+  group: native-sanitizers-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  POETRY_VERSION: '2.3.2'
+  POETRY_EXPORT_VERSION: '1.10.2'
+
+jobs:
+  sanitizer:
+    name: ${{ matrix.kind }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [asan, tsan]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # for numpy: the locked .venv of the test jobs, from their cache
+      - name: Set up Python
+        uses: ./.github/actions/test-env
+
+      # ThreadSanitizer cannot place its memory when the kernel randomises more bits than this
+      - name: Limit the address randomisation
+        if: matrix.kind == 'tsan'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
+      - name: Build and test
+        env:
+          KIND: ${{ matrix.kind }}
+          CONTROL: ${{ inputs.control && '--control' || '' }}
+        run: tools/native-sanitizers.sh "$KIND" ${CONTROL:+"$CONTROL"} --work "$RUNNER_TEMP/sanitizer" --python "$PWD/.venv/bin/python"
+
+      - name: Upload the logs of a failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-sanitizers-${{ matrix.kind }}
+          path: |
+            ${{ runner.temp }}/sanitizer/logs
+            ${{ runner.temp }}/sanitizer/*.log
+          retention-days: 14
