@@ -24,8 +24,10 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
-from PySide6.QtGui import QContextMenuEvent, QInputMethodEvent, QTextCursor  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt  # noqa: E402
+from PySide6.QtGui import (  # noqa: E402
+    QClipboard, QContextMenuEvent, QInputMethodEvent, QKeyEvent, QMouseEvent, QTextCursor, QWheelEvent,
+)
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 
@@ -162,9 +164,10 @@ class Opening(Case):
         for position in (3, 4):
             self.double_click(position)
             popup = self.list_open()
-            self.assertEqual(self.selected(), '問提')
             self.assertEqual(popup.rows()[0], ('問題', cpn.tr('same sound')))
             self.assertEqual(popup.active(), 0)
+            self.assertEqual(self.selected(), DRAFT[position],
+                             'the list replaces 問提, the selection does not jump')
             self.assertTrue(self.edit.hasFocus(), 'the box keeps the keyboard')
             self.key(Qt.Key_Escape)
 
@@ -207,11 +210,25 @@ class Opening(Case):
         self.assertFalse(self.is_open())
         self.assertEqual(self.selected(), '好', 'the character, not the whole run of them')
 
+    def test_a_word_is_selected_at_once_and_without_candidates_too(self):
+        # 時間: a word; nothing in this dictionary sounds like it
+        self.edit.setPlainText('我好時間好')
+        asked = []
+        with mock.patch.object(self.panel, 'ask_candidates', asked.append):
+            self.double_click(3)
+            QApplication.processEvents()
+            self.assertEqual(asked, [3])
+            self.assertEqual(self.selected(), '時間', 'before any answer')
+        self.double_click(3)
+        self.settle()
+        self.assertFalse(self.is_open())
+        self.assertEqual(self.selected(), '時間')
+
     def test_an_emoji_before_the_word_does_not_shift_the_selection(self):
         self.edit.setPlainText('\U0001f600' + DRAFT)
         self.double_click(6)        # 提: Qt counts the emoji as two
         self.list_open()
-        self.assertEqual(self.selected(), '問提')
+        self.assertEqual(self.selected(), '提')
         self.key(Qt.Key_1)
         self.assertEqual(self.edit.toPlainText(), '\U0001f600' + FIXED)
 
@@ -281,7 +298,7 @@ class Picking(Case):
 class TypingGoesOn(Case):
     def setUp(self):
         super().setUp()
-        self.double_click(4)
+        self.drag(3, 5)
         self.popup = self.list_open()
 
     def test_typing_replaces_the_selection_and_closes_the_list(self):
@@ -360,7 +377,7 @@ class TwoErrors(Case):
         self.list_open()
         self.key(Qt.Key_1)
         self.double_click(2)
-        assert_within(self, lambda: self.is_open() and self.selected() == '問提', 'the next list')
+        assert_within(self, lambda: self.is_open() and self.selected() == '提', 'the next list')
         self.key(Qt.Key_1)
         self.key(Qt.Key_Return)
         row = self.rows()[-1]
@@ -427,7 +444,7 @@ class LearnsFromTheUser(Case):
         return engine(liked=(), learned=learned_corrections.LearnedFile(cpn.recordings_dir).get)
 
     def test_a_submitted_correction_leads_the_next_list_and_says_so(self):
-        self.double_click(4)
+        self.drag(3, 5)
         self.assertEqual(self.list_open().rows()[0][0], '問題')
         self.key(Qt.Key_Escape)
         cpn.append_jsonl('corrections.jsonl', {
@@ -436,6 +453,272 @@ class LearnsFromTheUser(Case):
         self.double_click(4)
         assert_within(self, lambda: self.is_open() and self.panel.candidate_popup.rows()[0]
                       == ('文體', cpn.tr('corrected before')), 'the correction leads the list')
+
+
+class TheMouse(Case):
+    """The selection at every moment of a double click and what follows it (the maintainer,
+    2026-12-23: the whole sentence flashed before the word was selected)."""
+    draft = '我好時間好這樣，問題好'       # 我|好|時間|好|這樣|，|問題|好
+    now = 1000
+
+    def mouse(self, kind, position, buttons=Qt.LeftButton, modifiers=Qt.NoModifier, after=20):
+        """One mouse event at the character `position`, `after` ms later than the last one."""
+        self.now += after
+        view, point = self.edit.viewport(), QPointF(self.point(position))
+        event = QMouseEvent(
+            kind, point, QPointF(view.mapToGlobal(point.toPoint())),
+            Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton,
+            Qt.NoButton if kind == QEvent.MouseButtonRelease else buttons, modifiers)
+        event.setTimestamp(self.now)
+        QApplication.sendEvent(view, event)
+
+    def click(self, position, **more):
+        self.mouse(QEvent.MouseButtonPress, position, **more)
+        self.mouse(QEvent.MouseButtonRelease, position)
+
+    def press_twice(self, position):
+        self.click(position)
+        self.mouse(QEvent.MouseButtonDblClick, position)
+
+    def release(self, position):
+        self.mouse(QEvent.MouseButtonRelease, position)
+
+    def drag_to(self, position):
+        self.mouse(QEvent.MouseMove, position)
+
+    def test_every_frame_of_a_double_click_shows_nothing_or_the_word(self):
+        frames, changes = [], []
+        self.edit.selectionChanged.connect(lambda: changes.append(self.selected()))
+        for kind in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
+                     QEvent.MouseButtonDblClick, QEvent.MouseMove, QEvent.MouseButtonRelease):
+            self.mouse(kind, 3)
+            self.edit.viewport().grab()
+            frames.append(self.selected())
+        self.settle()
+        frames.append(self.selected())
+        self.assertEqual(frames, ['', '', '時間', '時間', '時間', '時間'])
+        self.assertLessEqual(set(changes), {'', '時間'}, 'nor anything else between two frames')
+
+    def test_the_selection_does_not_grow_with_the_answer(self):
+        self.edit.setPlainText(DRAFT)
+        seen = []
+        self.press_twice(4)
+        self.edit.selectionChanged.connect(lambda: seen.append(self.selected()))
+        self.release(4)
+        self.assertEqual(self.list_open().rows()[0][0], '問題')
+        self.assertEqual((self.selected(), seen), ('提', []))
+        self.key(Qt.Key_1)
+        self.assertEqual(self.edit.toPlainText(), FIXED, 'the pick replaces the longer span')
+
+    def test_a_drag_goes_on_by_whole_words_in_both_directions(self):
+        self.press_twice(3)
+        for position, selected in ((3, '時間'), (4, '時間好'), (5, '時間好這樣'),
+                                   (7, '時間好這樣'), (8, '時間好這樣，問題'), (4, '時間好'),
+                                   (2, '時間'), (1, '好時間'), (0, '我好時間'), (3, '時間')):
+            self.drag_to(position)
+            self.assertEqual(self.selected(), selected, position)
+        cursor = self.edit.textCursor()
+        self.assertLess(cursor.anchor(), cursor.position())
+        self.drag_to(0)
+        cursor = self.edit.textCursor()
+        self.assertGreater(cursor.anchor(), cursor.position(), 'the caret is at the pointer')
+        self.release(0)
+        self.drag_to(8)         # the button is up: nothing more
+        self.assertEqual(self.selected(), '我好時間')
+
+    def test_what_is_asked_for_after_the_release(self):
+        asked = []
+        with mock.patch.object(self.panel, 'ask_candidates', asked.append):
+            for moves, expected in (((), [3]), ((5, 3), [3]), ((5,), [None])):
+                self.press_twice(3)
+                for position in moves:
+                    self.drag_to(position)
+                self.assertEqual(asked, [], 'not while the button is held')
+                self.release(3)
+                QApplication.processEvents()
+                self.assertEqual(asked, expected)
+                asked.clear()
+
+    def test_a_third_press_selects_the_line(self):
+        self.edit.setPlainText('我好\n時間好這樣\n問題')
+        self.press_twice(3)
+        self.release(3)
+        self.mouse(QEvent.MouseButtonPress, 3)
+        self.assertEqual(self.selected(), '時間好這樣')
+        self.drag_to(1)
+        self.assertEqual(self.selected(), '我好\u2029時間好這樣')
+        self.release(1)
+        for late in (dict(after=QApplication.doubleClickInterval() + 1),
+                     dict(modifiers=Qt.ShiftModifier)):
+            self.press_twice(3)
+            self.release(3)
+            self.click(3, **late)       # control: no third press of a triple click
+            self.assertNotEqual(self.selected(), '時間好這樣')
+
+    def test_a_third_press_elsewhere_is_a_new_click(self):
+        self.press_twice(3)
+        self.release(3)
+        self.click(8)
+        self.assertEqual((self.selected(), self.edit.textCursor().position() in (8, 9)),
+                         ('', True))
+
+    def test_shift_and_a_click_extend_from_the_word(self):
+        self.press_twice(2)
+        self.release(2)
+        self.click(5, modifiers=Qt.ShiftModifier, after=1000)
+        self.assertTrue(self.selected().startswith('時間好'))
+
+    def test_a_double_click_on_a_selection_and_on_a_mark(self):
+        self.select(0, 6)
+        self.press_twice(3)
+        self.assertEqual(self.selected(), '時間')
+        self.release(3)
+        self.assertEqual(self.selected(), '時間')
+        self.edit.setPlainText('。 ，好')
+        self.press_twice(2)
+        self.release(2)
+        self.assertEqual(self.selected(), '，')
+        self.settle()
+        popup = self.panel.candidate_popup
+        self.assertFalse(popup is not None and popup.is_open())
+        self.edit.setPlainText('')
+        self.press_twice(0)
+        self.release(0)
+        self.assertEqual(self.selected(), '')
+
+    def test_the_selected_text_can_still_be_dragged_away(self):
+        self.press_twice(3)
+        self.release(3)
+        self.mouse(QEvent.MouseButtonPress, 3, after=1000)
+        self.assertEqual(self.selected(), '時間', 'a press on the selection keeps it')
+        self.release(3)
+        self.assertEqual(self.selected(), '', 'and a click there lets go of it')
+
+    def test_x11s_primary_selection_gets_the_word(self):
+        clipboard = mock.Mock()
+        clipboard.supportsSelection.return_value = True
+        with mock.patch.object(cpn.QApplication, 'clipboard', lambda: clipboard):
+            self.press_twice(3)
+            self.release(3)
+        clipboard.setText.assert_called_once_with('時間', QClipboard.Selection)
+
+    def test_the_press_gives_the_box_the_focus(self):
+        self.panel.list.setFocus()
+        self.mouse(QEvent.MouseButtonDblClick, 3)
+        self.assertTrue(self.edit.hasFocus())
+        self.release(3)
+
+
+class DictionaryOnItsWay(Case):
+    """The first double click while the worker still reads the dictionary."""
+    draft = '我好時間好'
+
+    def make_engine(self):
+        self.release = threading.Event()
+        self.addCleanup(self.release.set)
+
+        def load():
+            self.release.wait(10)
+            if self.fails:
+                raise OSError('offline')
+            return hc.Lexicon(hc.parse_cedict(CEDICT_LINES))
+        self.fails = False
+        return hc.CandidateEngine(load, FakeRanker, can_warm=lambda: False)
+
+    def test_the_character_is_selected_and_the_word_once_it_is_read(self):
+        self.double_click(3)
+        QApplication.processEvents()
+        self.assertFalse(self.release.is_set(), 'the click did not wait for the dictionary')
+        self.assertEqual(self.selected(), '間')
+        self.assertTrue(self.panel.candidate_popup.is_open(), 'the line that says it is read')
+        self.release.set()
+        self.settle()
+        self.assertEqual(self.selected(), '時間')
+        self.assertEqual(self.panel.candidate_popup.message(), cpn.tr(cpn.CANDIDATES_NONE))
+
+    def test_a_dictionary_that_cannot_be_had_leaves_the_character(self):
+        self.fails = True
+        self.release.set()
+        self.double_click(3)
+        self.settle()
+        self.assertEqual(self.selected(), '間')
+
+
+class NothingToOffer(Case):
+    """One quiet line instead of nothing, which the maintainer took for a fault (2026-12-23)."""
+    draft = '我好時間好，好。hello。我好hello'
+
+    def line(self):
+        popup = self.panel.candidate_popup
+        return popup.message() if popup is not None and popup.is_open() else None
+
+    def test_a_double_click_and_a_mouse_selection_say_so(self):
+        for ask in (lambda: self.double_click(3), lambda: self.double_click(9),
+                    lambda: self.drag(2, 4)):
+            ask()
+            self.settle()
+            self.assertEqual(self.line(), cpn.tr('No suggestions; just type'))
+            self.assertTrue(self.edit.hasFocus())
+            self.assertFalse(self.is_open(), 'nothing to pick')
+            self.panel._close_candidates()
+
+    def test_any_key_closes_it_and_still_does_its_own_work(self):
+        self.double_click(3)
+        self.settle()
+        self.assertIsNotNone(self.line())
+        self.key(Qt.Key_1)
+        self.assertIsNone(self.line())
+        self.assertTrue(self.edit.toPlainText().startswith('我好1好'), 'the digit is typed')
+        self.edit.setPlainText(self.draft)
+        self.double_click(3)
+        self.settle()
+        self.assertIsNotNone(self.line())
+        event = QKeyEvent(QEvent.KeyPress, Qt.Key_Shift, Qt.NoModifier)
+        self.assertFalse(self.panel.eventFilter(self.edit, event), 'the key goes on')
+        self.assertIsNone(self.line())
+
+    def test_escape_closes_only_the_line_and_a_second_one_goes_on(self):
+        self.double_click(3)
+        self.settle()
+        for taken in (True, False):
+            self.assertEqual(self.line() is not None, taken)
+            event = QKeyEvent(QEvent.KeyPress, Qt.Key_Escape, Qt.NoModifier)
+            self.assertEqual(self.panel.eventFilter(self.edit, event), taken)
+        self.assertIsNone(self.line())
+
+    def test_a_click_and_the_wheel_close_it(self):
+        def wheel():
+            view = self.edit.viewport()
+            at = QPointF(self.point(0))
+            QApplication.sendEvent(view, QWheelEvent(
+                at, QPointF(view.mapToGlobal(self.point(0))), QPoint(), QPoint(0, -120),
+                Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False))
+        for leave in (wheel, lambda: QTest.mouseClick(
+                self.edit.viewport(), Qt.LeftButton, Qt.NoModifier, self.point(0))):
+            self.double_click(3)
+            self.settle()
+            self.assertIsNotNone(self.line())
+            leave()
+            self.assertIsNone(self.line())
+
+    def test_no_line_for_marks_and_for_a_whole_sentence(self):
+        for start, end in ((5, 6), (6, 8), (8, 13), (8, 14)):    # ，  好。  hello  hello。
+            self.drag(start, end)
+            self.settle()
+            self.assertIsNone(self.line(), (start, end))
+        self.drag(16, 21)       # control: the same word in a longer sentence
+        self.settle()
+        self.assertIsNotNone(self.line())
+
+    def test_marks_do_not_even_ask(self):
+        with mock.patch.object(cpn.CorrectionPanel, '_open_candidates') as opened:
+            self.panel.candidates.lexicon = None        # as before the dictionary is read
+            self.drag(5, 6)
+            QApplication.processEvents()
+            opened.assert_not_called()
+            self.drag(2, 4)
+            QApplication.processEvents()
+            opened.assert_called_with([], cpn.tr(cpn.CANDIDATES_LOADING))
 
 
 class SlowAnswers(Case):
@@ -554,6 +837,23 @@ class InTheCorrectionWindow(Case):
         for widget in (popup, popup.widget()):
             self.assertEqual(widget.focusPolicy(), Qt.NoFocus)
         self.assertTrue(self.window.isActiveWindow() and self.edit.hasFocus())
+
+    def test_it_never_refuses_to_be_closed(self):
+        # QApplication.quit() asks every window to close and gives up when one says no: with the
+        # list up the program went on (about every second time, by the order of the windows).
+        for phase in ('in', 'shown', 'out'):
+            self.double_click(4)
+            popup = self.list_open()
+            if phase != 'in':
+                popup._finish_fading()
+            if phase == 'out':
+                popup.close_list()
+            self.assertEqual(popup.phase(), phase)
+            self.assertTrue(popup.windowHandle().close(), phase)
+            self.assertFalse(popup.isVisible(), phase)
+            self.assertFalse(popup.is_open())
+        self.double_click(4)
+        self.assertGreater(self.list_open().count(), 0, 'and it opens again')
 
     def test_it_closes_when_the_window_moves_changes_its_size_or_closes(self):
         for change in (lambda: self.window.move(self.window.pos() + QPoint(9, 9)),

@@ -120,9 +120,13 @@ class H1WidgetsByRule(unittest.TestCase):
                             'model_options.whispercpp.stream_precision',    # #208
                             'misc.transcript_font',    # #89
                             'misc.transcript_typing_ms',    # 2026-12-14
+                            'misc.status_style', 'misc.status_style_custom',    # #255
+                            'misc.status_waveform', 'misc.status_ripples',
+                            'misc.status_ripple_waves', 'misc.status_ripples_follow_voice',
                             'post_processing.fullwidth_comma',    # postproc, 2026-12-10
                             'post_processing.numerals_to_digits',    # #5, 2026-12-18
                             'post_processing.paste_key_hold_ms',    # #184, 2026-12-20
+                            'post_processing.exact_replace',    # #85, 2026-12-23
                             'recording_options.max_duration',    # 0.2.1 #60
                             'recording_options.normalise_audio',    # #83
                             'misc.transcripts_low_priority',    # #79
@@ -254,6 +258,9 @@ CONTROLLERS = {
     'model_options.local.model_path': (None, '/models/r3.2'),   # greys the Model size
     'misc.whisper_stream_preview': (False, True),       # #208: hides the preview's model precision
     'misc.save_recordings': (0, 5),                     # #247: greys the recording quality
+    'misc.status_style': ('bar', 'ring'),               # #255: which parts a style has
+    'misc.status_style_custom': (False, True),          # #255: hides the parts
+    'misc.status_ripples': (True, False),               # #255: greys what shapes them
 }
 
 
@@ -266,17 +273,22 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
         w = window(self)
         # #208: with the preview on, only the settings that share a dependent with it are varied: a
         # whole second product doubled this test to several minutes on the shared runner
-        preview = list(CONTROLLERS).index('misc.whisper_stream_preview')
-        shares = {'misc.whisper_stream_preview', 'misc.status_indicator', 'model_options.use_api',
-                  'model_options.local.backend', 'model_options.whispercpp.device'}
-        def first_except(combo, paths):
-            return all(value == values[0] for (path, values), value in zip(CONTROLLERS.items(), combo)
-                       if path not in paths)
-        # #247: the number of recordings kept shares its one dependent with no other controller
-        kept = list(CONTROLLERS).index('misc.save_recordings')
-        combos = [combo for combo in itertools.product(*CONTROLLERS.values())
-                  if (not combo[kept] or first_except(combo, {'misc.save_recordings'}))
-                  and (not combo[preview] or first_except(combo, shares))]
+        # (#255: the same for the style of the status window and its parts; #247: the number of
+        # recordings kept shares its one dependent with no other controller)
+        alone = [
+            ({'misc.save_recordings'}, set()),
+            ({'misc.whisper_stream_preview'},
+             {'misc.status_indicator', 'model_options.use_api', 'model_options.local.backend',
+              'model_options.whispercpp.device'}),
+            ({'misc.status_style', 'misc.status_style_custom', 'misc.status_ripples'},
+             {'misc.status_indicator'})]
+
+        def wanted(combo):
+            varied = {path for (path, values), value in zip(CONTROLLERS.items(), combo)
+                      if value != values[0]}
+            return all(not varied & group or varied <= group | shares for group, shares in alone)
+
+        combos = [combo for combo in itertools.product(*CONTROLLERS.values()) if wanted(combo)]
         for combo in combos:
             for path, value in zip(CONTROLLERS, combo):
                 w.settings[path].set_value(value)      # live, as the user would
@@ -287,7 +299,7 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
                 self.assertEqual(setting.field.isHidden(), expected.hidden, where)
                 if not expected.hidden:
                     self.assertEqual(setting.field.control.isEnabled(), expected.applies, where)
-        self.assertEqual(len(combos), 512 + 16 + 1)
+        self.assertEqual(len(combos), 512 + 16 + 1 + 14)
 
 
 def ui_error(w, path):

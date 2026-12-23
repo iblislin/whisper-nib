@@ -54,6 +54,7 @@ from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_widgets  # noqa: E402
+from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 
@@ -179,6 +180,8 @@ class WidgetKindRules(unittest.TestCase):
             return (settings_widgets.SoundDeviceInput,)
         if meta.get('options_from'):
             return (Dropdown,)
+        if meta.get('style_cards'):
+            return (StyleCards,)       # #255: chosen by a moving picture
         if 'options' in meta:
             # #51: options that follow another setting (`option_when`) are counted per value
             # of it; one kind must hold for every value (one list without option_when)

@@ -111,11 +111,18 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'post_processing.fullwidth_comma': True,           # postproc, 2026-12-10
                    'post_processing.numerals_to_digits': True,        # #5, 2026-12-18
                    'post_processing.paste_key_hold_ms': 50,           # #184, 2026-12-20
+                   'post_processing.exact_replace': False,            # #85, 2026-12-23
                    'misc.streaming_partials': False,                  # #66 M0, 2026-12-11
                    'misc.whisper_stream_preview': True,               # #71; on by default: #235
                    'model_options.whispercpp.stream_precision': 'q8_0',   # #208, 2026-12-22
                    'misc.transcript_font': 'label',                   # #89
                    'misc.transcript_typing_ms': 20,                   # 2026-12-14
+                   'misc.status_style': 'bar',                        # #255, 2026-12-23
+                   'misc.status_style_custom': False,                 # #255
+                   'misc.status_waveform': 'time',                    # #255
+                   'misc.status_ripples': True,                       # #255
+                   'misc.status_ripple_waves': 0,                     # #255
+                   'misc.status_ripples_follow_voice': False,         # #255
                    'recording_options.max_duration': 300000,          # 0.2.1 #60
                    'recording_options.normalise_audio': True,         # #83
                    'misc.recording_quality': 'original',              # #247, 2026-12-23
@@ -589,7 +596,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 70)   # control: 1 (#247) + 48 +3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
+        self.assertEqual(len(before), 77)   # control: 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -862,6 +869,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'recording_options.use_previous_context': {'recording_options.recording_mode'},
         'post_processing.writing_key_press_delay': {'post_processing.input_method'},
         'post_processing.paste_key_hold_ms': {'post_processing.input_method'},     # #184
+        'post_processing.exact_replace': {'post_processing.input_method'},         # #85
         'post_processing.cjk_latin_spacing': {LANGUAGE},
         'post_processing.fullwidth_comma': {LANGUAGE},     # postproc: like cjk_latin_spacing
         'post_processing.numerals_to_digits': {LANGUAGE},  # #5: Chinese numerals only
@@ -875,7 +883,17 @@ class C8ApplicabilitySweep(unittest.TestCase):
             'noise_on_completion', 'save_recordings', 'recordings_dir', 'log_dir',
             'ui_language')},
         'misc.status_position': {'misc.status_indicator'},    # rc.8 item 4: greyed while it is off
-        'misc.playful_status_text': {'misc.status_indicator'},    # 0.2.2 #70: the same
+        'misc.playful_status_text': {'misc.status_indicator',    # 0.2.2 #70: the same
+                                     'misc.status_style'},       # #255: only the bar has a text
+        'misc.status_style': {'misc.status_indicator'},           # #255
+        'misc.status_style_custom': {'misc.status_indicator'},    # #255
+        # #255: the parts show while the user combines them; the bar has none of them
+        'misc.status_waveform': {'misc.status_indicator', 'misc.status_style_custom'},
+        'misc.status_ripples': {'misc.status_indicator', 'misc.status_style_custom',
+                                'misc.status_style'},
+        **{f'misc.{k}': {'misc.status_indicator', 'misc.status_style_custom', 'misc.status_style',
+                         'misc.status_ripples'}
+           for k in ('status_ripple_waves', 'status_ripples_follow_voice')},
         'misc.status_opacity': {'misc.status_indicator'},    # 0.2.2 #10: the same
         'misc.streaming_partials': {'misc.status_indicator'},    # #66 M0: drawn in the label
         'misc.whisper_stream_preview': set(),    # #235: never greyed; its message says what it needs
@@ -890,7 +908,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from whisperwriter.config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 69)   # control: the review covers all 69 (#5: +1, #184: +1, #208: +1, #247: +1)
+        self.assertEqual(len(self.REVIEWED), 76)   # control: the review covers all 76 (#85: +1, #5: +1, #184: +1, #208: +1, #247: +1, #255: +6)
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -1025,7 +1043,7 @@ class G1GetConfigValue(FacadeCase):
         expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 70)   # control: 1 (#247) + 48 +3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
+        self.assertEqual(len(leaves), 77)   # control: 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)

@@ -104,6 +104,9 @@ class LastPaste:
         self._depth = 0
         self._quiet_until = 0.0
         self._meta_down = {}
+        # Counts what may have moved the caret, armed or not: the exact replacement (#85) looks whether
+        # it changed between its selection and its paste.
+        self.moves = 0
 
     # -- state -----------------------------------------------------------------
 
@@ -113,6 +116,13 @@ class LastPaste:
             # A fresh paste is a correction of nothing until mark_correction_of() says so.
             self.correction_of = None
             self.session_segments = 1
+
+    def replaced_in_place(self, text, target):
+        """`text` was put in the place of the last paste (#85), wherever that is: it is the last paste
+        now, and no BackSpace may be sent for it, because the caret need not be behind it."""
+        with self._lock:
+            self.arm(text, target)
+            self._disarm_locked('the last correction was put in its place, not at the caret')
 
     def mark_unsupported(self, reason):
         """The input method in use can never replace a paste (it types or hands the text to
@@ -214,7 +224,7 @@ class LastPaste:
                     self._meta_down[key_code] = now
                 else:
                     self._meta_down.pop(key_code, None)
-            if not is_press or not self.armed:
+            if not is_press:
                 return
             if self._depth > 0 or now < self._quiet_until:
                 return
@@ -225,11 +235,31 @@ class LastPaste:
                     return
                 if any(now - t < META_HOLD_TTL for t in self._meta_down.values()):
                     return
+                self.moves += 1
                 self._disarm_locked('a key was pressed after the paste')
             elif kind == 'mouse':
+                self.moves += 1
                 self._disarm_locked('the mouse was clicked after the paste')
 
     # -- the decision ----------------------------------------------------------
+
+    def exact_blocker(self, expected_text, target, row):
+        """The same for the exact replacement (#85): None, or the name of the failed guard. That one finds
+        the text again and looks at it, so the caret may have moved and the text may be of any kind. What
+        stays: it must be the last paste, in the same window, and somebody must report the user's keys
+        (`moves`)."""
+        with self._lock:
+            if self.unsupported:
+                return f'{NOT_SUPPORTED} ({self.unsupported})'
+            if row != 0:
+                return 'not-newest-row'
+            if not self.monitor_ok():
+                return 'no-activity-monitor'
+            if self.text is None or self.session_segments > 1 or expected_text != self.text:
+                return 'text-mismatch'
+            if not target or target != self.target:
+                return 'target-mismatch'
+            return None
 
     def replace_blocker(self, expected_text, target, row):
         """

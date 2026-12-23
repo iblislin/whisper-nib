@@ -125,6 +125,13 @@ class Spans(unittest.TestCase):
         self.assertEqual(hc.snap_span('問' * 12, 0, 12), (0, 12))
         self.assertIsNone(hc.snap_span('問' * 13, 0, 13), 'too long to be one word')
 
+    def test_a_whole_sentence_is_told_from_a_part(self):
+        text = '好。「我覺得」！不好'
+        for start, end in ((2, 7), (3, 6), (2, 8), (1, 8), (0, 1), (0, 2), (8, 10), (0, 6)):
+            self.assertTrue(hc.is_whole_sentence(text, start, end), text[start:end])
+        for start, end in ((3, 5), (4, 6), (8, 9), (1, 2), (0, 5)):
+            self.assertFalse(hc.is_whole_sentence(text, start, end), text[start:end])
+
     def test_a_double_click_points_at_a_han_character_or_a_latin_word(self):
         self.assertEqual(hc.unit_at('問提', 0), (0, 1))
         self.assertEqual(hc.unit_at('問提', 2), (1, 2), 'past the last character')
@@ -135,6 +142,111 @@ class Spans(unittest.TestCase):
         self.assertEqual(hc.windows_around('我問提', 1, 2, 2), [(1, 2), (0, 2), (1, 3)])
         self.assertEqual(hc.windows_around('ab問', 2, 3, 3), [(2, 3), (0, 3)])
         self.assertEqual(hc.windows_around('問，提', 0, 1, 2), [(0, 1)])
+
+
+WORDS = """\
+研究 研究 [yan2 jiu1] /research/
+研究生 研究生 [yan2 jiu1 sheng1] /graduate student/
+生命 生命 [sheng1 ming4] /life/
+起源 起源 [qi3 yuan2] /origin/
+得問 得问 [de5 wen4] /made up/
+聞 闻 [wen2] /to hear/
+""".splitlines()
+
+
+def words_lexicon():
+    return hc.Lexicon(hc.parse_cedict(CEDICT_LINES + WORDS))
+
+
+class Words(unittest.TestCase):
+    """What a double click selects in a correct text (the maintainer, 2026-12-23: as a browser)."""
+
+    def word(self, text, position, lexicon=None):
+        span = hc.dictionary_word(lexicon or words_lexicon(), text, position)
+        return span and text[span[0]:span[1]]
+
+    def test_the_sentence_is_cut_into_words_not_the_longest_first(self):
+        text = '研究生命起源'      # the longest first: 研究生, 命, 起源
+        self.assertEqual(hc.segment(words_lexicon(), text), [2, 2, 2])
+        self.assertEqual([self.word(text, i) for i in range(6)],
+                         ['研究'] * 2 + ['生命'] * 2 + ['起源'] * 2)
+
+    def test_of_two_cuts_the_one_with_more_dictionary_lines(self):
+        lines = ['甲乙 甲乙 [jia3 yi3] /made up/', '乙丙 乙丙 [yi3 bing3] /made up/']
+        for more, expected in ((lines[0], [2, 1]), (lines[1], [1, 2])):
+            lexicon = hc.Lexicon(hc.parse_cedict(lines + [more]))
+            self.assertEqual(hc.segment(lexicon, '甲乙丙'), expected)
+
+    def test_a_number_or_a_pronoun_joins_its_measure_word(self):
+        for text in ('兩個', '這次', '每天', '一位'):
+            self.assertEqual(self.word('我' + text + '好', 1), text)
+        for text in ('他的', '也是', '這好', '個兩'):
+            self.assertEqual(self.word(text, 0), text[0])
+
+    def test_a_character_alone_only_when_no_word_holds_it(self):
+        self.assertEqual(self.word('我研究', 0), '我')
+        self.assertEqual(self.word('我研究', 1), '研究')
+        self.assertEqual(self.word('龘', 0), '龘', 'not in the dictionary at all')
+
+    def test_a_word_ends_at_a_mark_a_space_and_a_latin_word(self):
+        self.assertEqual(self.word('研，究', 0), '研')
+        self.assertEqual(self.word('研究cloud', 4), 'cloud')
+        self.assertEqual(self.word('Qt研究', 2), '研究')
+        self.assertIsNone(self.word('， ', 1))
+
+    def test_past_the_last_character_it_is_the_word_before(self):
+        self.assertEqual(self.word('我研究', 3), '研究')
+
+    def test_without_a_dictionary_it_is_the_character(self):
+        self.assertEqual(hc.dictionary_word(None, '我研究', 1), (1, 2))
+        self.assertEqual(hc.dictionary_word(None, 'use cloud', 5), (4, 9))
+
+    def test_a_long_text_is_not_cut_as_a_whole(self):
+        seen = []
+        with mock.patch.object(hc, 'segment', lambda lexicon, text: seen.append(text) or [
+                1] * len(text)):
+            self.assertEqual(self.word('好' * 5000, 2500), '好')
+        self.assertLessEqual(len(seen[0]), 2 * hc.CONTEXT_REACH + 1)
+
+
+class DoubleClick(unittest.TestCase):
+    """CandidateEngine.word_at: the word, and more when an error has cut it."""
+
+    def span(self, text, position, ranker):
+        engine = hc.CandidateEngine(words_lexicon, lambda: ranker)
+        start, end = engine.word_at(text, position)
+        return text[start:end]
+
+    def test_a_correct_word_is_selected_whole(self):
+        for ranker in (FakeRanker(), hc.PriorRanker()):
+            for position in (2, 3):
+                self.assertEqual(self.span('我好研究好', position, ranker), '研究', ranker.name)
+
+    def test_a_word_cut_in_two_by_an_error_is_selected_whole(self):
+        for ranker in (FakeRanker(liked=('問題',)), hc.PriorRanker()):
+            for position in (1, 2):
+                self.assertEqual(self.span('我問提好', position, ranker), '問提', ranker.name)
+
+    def test_never_less_than_the_word_and_the_list_still_has_the_fix(self):
+        # 得問 is a word of this dictionary, so the error 提 stands alone; 問提 reaches past it
+        ranker = FakeRanker(liked=('問題',))
+        self.assertEqual(self.span('覺得問提好', 2, ranker), '得問提')
+        out = hc.CandidateEngine(words_lexicon, lambda: ranker).suggest('覺得問提好', 2, 2)
+        self.assertEqual((out[0].text, out[0].start, out[0].end), ('得問題', 1, 4))
+
+    def test_a_small_gain_does_not_make_it_longer(self):
+        class Weak(FakeRanker):
+            def score(self, texts):
+                return [x / 3 for x in super().score(texts)]
+        self.assertEqual(self.span('我問提好', 1, Weak(liked=('問題',))), '問')
+        self.assertEqual(self.span('我問提好', 1, FakeRanker(liked=('問題',))), '問提',
+                         'control')
+
+    def test_a_better_fix_inside_the_word_keeps_the_word(self):
+        class Inside(hc.Ranker):
+            def score(self, texts):
+                return [9.0 * ('聞提' in t) + 5.0 * ('問題' in t) for t in texts]
+        self.assertEqual(self.span('我問提好', 1, Inside()), '問')
 
 
 class Candidates(unittest.TestCase):
@@ -396,6 +508,21 @@ class HitRate(unittest.TestCase):
         self.assertEqual(chr_tool.sound_relation(lx, '這樣', '醬'), 'fused')
         self.assertIsNone(chr_tool.sound_relation(lx, '我', '好'))
 
+    def test_a_percentile_is_never_below_the_median(self):
+        self.assertEqual(chr_tool.percentile([4, 5], 95), 5)
+        self.assertEqual(chr_tool.percentile([7], 90), 7)
+        self.assertEqual(chr_tool.percentile(list(range(1, 101)), 95), 95)
+
+    def test_the_selection_is_compared_with_the_other_cut(self):
+        engine = hc.CandidateEngine(words_lexicon, FakeRanker)
+        # ours: 我|研究|好; theirs: 我研究|好
+        self.assertEqual(chr_tool.selection(engine, ['我研究好，'], [[3, 1, 1]]), {
+            'clicks': 4, 'same': 0.25, 'one_character_of_more': 0.25, 'shorter': 0.75,
+            'longer': 0.0})
+        self.assertEqual(chr_tool.selection(engine, ['研究'], [[1, 1]])['longer'], 1.0)
+        self.assertEqual(chr_tool.selection(engine, ['我研究好'] * 9, [[1, 2, 1]] * 9, 5), {
+            'clicks': 5, 'same': 1.0, 'one_character_of_more': 0.0, 'shorter': 0.0, 'longer': 0.0})
+
     def test_measure_counts_hits_by_rank(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -419,6 +546,7 @@ class HitRate(unittest.TestCase):
             self.assertEqual(result[mode]['top1'], 1.0, mode)
             self.assertEqual(result[mode]['reachable'], 1.0)
         self.assertGreater(result['select']['ms_median'], 0)
+        self.assertIn('ms_p95', result['select'])
         # one character typed: 1 + 3 + 1; two: 1 + 6 + 1; both picked from the list: 2
         self.assertEqual(result['actions'], {'typed': 6.5, 'list': 2})
         only_r6 = chr_tool.clips_of_model(tmp.name, 'model-r6')

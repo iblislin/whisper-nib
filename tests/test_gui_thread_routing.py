@@ -107,6 +107,9 @@ class FakeIndicator(QObject):
     def push_level(self, level):
         pass
 
+    def push_bands(self, heights):     # #255
+        pass
+
     def set_partial(self, take, text):     # #66 (M0)
         pass
 
@@ -134,6 +137,7 @@ class FakeResultThread(QThread):
     statusSignal = Signal(str)
     resultSignal = Signal(str)
     levelSignal = Signal(float)
+    bandsSignal = Signal(object)       # #255
     partialSignal = Signal(int, str)   # #66 (M0)
     previewSignal = Signal(int, str, str)   # #71
     timingSignal = Signal(object)      # #26

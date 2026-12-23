@@ -328,7 +328,7 @@ ELEMENTS = [
                   'flush=True)` under a `top attached` group; the settings of the mode it selects'),
     element('Scroll bar', ['QScrollBar'], 'globals/site: custom scrollbar', STYLED, None,
             S(Y, NA, NA, NA, NA), 'qss-sub', notes='the thumb fades 0.2 s on hover (ScrollbarFade)'),
-    element('Plain text', ['QLabel', 'QLabel[count]', 'QLabel[key-plus]', 'TypingPreview'],
+    element('Plain text', ['QLabel', 'QLabel[count]', 'QLabel[key-plus]', 'NameLabel', 'TypingPreview'],
             'globals/site: body text', STYLED, None, S(NA, NA, NA, Y, NA), 'qss',
             notes='text colour is the palette\'s WindowText',
             fixed='the palette text colour is Semantic\'s rgba(0,0,0,.87), not pure black',
@@ -356,6 +356,11 @@ ELEMENTS = [
     element('Recording badge', ['RecIndicator'], 'elements/label: ui red label with an icon',
             STYLED, None, S(), 'painted',
             notes='drawn by ui/rec_indicator.py, pulses while recording (no Fomantic pulse)'),
+    element('Label style cards', ['StyleCards', 'Picture'], 'views/card: ui cards, one selectable',
+            STYLED, None, S(NA, NA, Y, Y, NA), 'painted',
+            notes='ui/style_cards.py (#255): one choice, a card per style with a moving picture '
+                  'painted by the real label; the chosen card has a PRIMARY border, darker with '
+                  'the keyboard focus'),
     element('Page logo', ['LogoBanner'], 'elements/image: ui centered image', STYLED, None,
             S(), 'painted',
             notes='ui/app_window.py (rc.6 item 4): the engraved logo at the top of the 狀態 and '
@@ -381,7 +386,7 @@ ELEMENTS = [
             ['AboutPage', 'ActivityHeatmap', 'ApiAccountPanel', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
              'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'DictionaryPage','HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'PreviewNeeds', '_Shown',      # #235: the Message in it is an element of its own
-             'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'Strip[strip]','TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
+             'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'Strip[strip]', 'StyleParts', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdateSteps', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'widgets.AudioTimeline', 'widgets.ChipEditor',
              'widgets.FieldRow', 'widgets.LabeledSlider', 'widgets.Dropdown', 'widgets.EditableDropdown', 'widgets.ListEditor', 'widgets.InkRoom', 'widgets.DividingHeader', 'widgets._Header', 'widgets.VerticalTabs',
              'widgets._ChipArea',

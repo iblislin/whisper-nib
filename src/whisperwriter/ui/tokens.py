@@ -291,6 +291,13 @@ BADGE_MARGIN_EM = 12 / 14                # below the screen's top edge; ours (th
 # so a half is the base font itself, the size of every other text of the program.
 LABEL_SCALE_REFERENCE_PX = 1440          # logical px
 LABEL_SCALE_MIN = 0.5
+# The cards that choose the label's style (#255, ui/style_cards.py), ours, from the maintainer's
+# draft: a picture of the label on a plain desktop colour both red and white stand out from.
+STYLE_PICTURE_BACKGROUND = '#7D8F9C'
+STYLE_PICTURE_HEIGHT_EM = 9
+STYLE_CARD_PADDING_EM = 0.7
+STYLE_CARD_GAP_EM = 0.8
+STYLE_CARD_MIN_WIDTH_EM = 11
 # Transcribing: the logo glyph engraved in Semantic's @lightTextColor (= LIGHT_TEXT)
 ENGRAVE_INK = LIGHT_TEXT
 # The floating label's progress bar is carved into the label like the logo (0.3.0 #60, user

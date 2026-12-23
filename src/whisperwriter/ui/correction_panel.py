@@ -44,7 +44,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtCore import QSize
 from PySide6.QtGui import (
-    QFont, QFontInfo, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor,
+    QClipboard, QFont, QFontInfo, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor,
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -137,6 +137,7 @@ CANDIDATE_KEYS_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+1-9; 1-9 when
 CANDIDATES_LOADING = QT_TRANSLATE_NOOP('correction_popup', 'Loading the pronunciation dictionary')
 CANDIDATES_FAILED = QT_TRANSLATE_NOOP(
     'correction_popup', 'No pronunciation dictionary: the download failed')
+CANDIDATES_NONE = QT_TRANSLATE_NOOP('correction_popup', 'No suggestions; just type')
 # (action, Phosphor icon) of each menu entry; the text depends on the record's state
 MENU_ICONS = {
     'no_speech': 'microphone-slash', 'undo_no_speech': 'arrow-counter-clockwise',
@@ -1136,6 +1137,31 @@ def _candidate_pool():
     return _CANDIDATE_POOL[0]
 
 
+# A FLAC bigger than this is decoded on a worker thread (#247). About 20 s of speech: a shorter one
+# takes some 10 ms here, a take of five minutes 140 ms, and a slow computer several times that. A WAV
+# of any length is only copied.
+LONG_CLIP_BYTES = 1_000_000
+# How long a deletion waits for a decode in progress: Windows does not delete an open file.
+CLIP_READ_WAIT_S = 2.0
+_CLIP_POOL = []
+
+
+def _clip_pool():
+    """One worker thread for the long clips of every panel."""
+    if not _CLIP_POOL:
+        from concurrent.futures import ThreadPoolExecutor
+        _CLIP_POOL.append(ThreadPoolExecutor(1, thread_name_prefix='clips'))
+    return _CLIP_POOL[0]
+
+
+def is_long_clip(path):
+    """Whether decoding `path` would be felt on the GUI thread. Only the size is looked at."""
+    try:
+        return path.lower().endswith('.flac') and os.path.getsize(path) > LONG_CLIP_BYTES
+    except OSError:
+        return False        # the player will say what is wrong with it
+
+
 class CorrectionPanel(QWidget):
     """The correction view: history list, what was recognised, the text box (a draft is
     kept per row), the recording's waveform and the key table.
@@ -1173,6 +1199,14 @@ class CorrectionPanel(QWidget):
         self._empty = False
         self._shown_wav = None      # the key of the row whose text the box holds
         self._audio_token = 0       # which load_audio request may still answer (see _load_audio)
+        # #247: a long clip is decoded by a worker (_read_long_clip). `_clip_wanted` holds the token
+        # of the newest one, so that the worker leaves out the rows the user has already left.
+        self._clip_wanted = [0]
+        self._clip_reading = None
+        self._clip_awaited = False      # the shown row's long clip is still being read
+        self._play_when_read = False    # and play was pressed meanwhile
+        self._clip_relay = WorkerRelay()
+        self._clip_relay.ready.connect(self._clip_ready)
         self._loading = False       # the box is being filled by code, not typed in
         self._stale = False         # the state changed while this view was hidden
         # The list's rows: session_layout(); a continuous session adds a header row, so a list
@@ -1384,6 +1418,7 @@ class CorrectionPanel(QWidget):
     def hideEvent(self, event):
         super().hideEvent(event)
         self.player.stop()      # a hidden view never keeps talking
+        self._set_play_when_read(False)     # nor starts to
         if not self._empty:
             self._keep_draft()  # Esc / Win+Q close, but the edit comes back on the next open
 
@@ -1562,7 +1597,9 @@ class CorrectionPanel(QWidget):
         Only the latest request may answer: a source can call back after the user has moved to
         another row (or back to this one), and that answer is dropped."""
         self._audio_token += 1
-        token = self._audio_token
+        token = self._clip_wanted[0] = self._audio_token
+        self._clip_awaited = False
+        self._set_play_when_read(False)
         self.state.load_audio(
             self.state.entries[row][0],
             lambda key, data, message: self._audio_ready(token, key, data, message))
@@ -1573,6 +1610,15 @@ class CorrectionPanel(QWidget):
             return
         if data is None:
             self.player.clearSource()
+        elif isinstance(data, str) and is_long_clip(data):
+            # until it is decoded there is nothing to play: never the row before
+            self.player.clearSource()
+            self.timeline.setPeaks([])
+            self.timeline.setMessage('')
+            self._clip_awaited = True
+            self._clip_reading = _clip_pool().submit(
+                CorrectionPanel._read_long_clip, data, token, self._clip_wanted, self._clip_relay)
+            return
         elif isinstance(data, str):
             message = '' if self.player.setSource(data) else tr(UNREADABLE_AUDIO)
         else:
@@ -1582,6 +1628,43 @@ class CorrectionPanel(QWidget):
             message = message or ''
         self.timeline.setPeaks(waveform_peaks(self.player.samples()))
         self.timeline.setMessage(message)
+
+    @staticmethod
+    def _read_long_clip(path, token, wanted, relay):
+        """Worker thread: it holds no widget (pyside-pitfalls.md rule 3). Everything that grows with
+        the clip's length is done here."""
+        if wanted[0] != token:
+            return              # the user has moved on while this one waited its turn
+        try:
+            samples, rate = audio_clip.read_original(path)
+            clip = samples.tobytes(), rate, samples.shape[1], waveform_peaks(samples[:, 0])
+        except Exception as error:      # unreadable, or a bug: the row says so, the thread lives on
+            print(f'correction popup: {error}')
+            clip = None
+        relay.deliver((token, path, clip))
+
+    def _clip_ready(self, answer):
+        token, path, clip = answer
+        if token != self._audio_token or self._shown_wav is None:
+            return              # the newest row wins, and a deleted one shows nothing
+        play = self._play_when_read
+        self._clip_awaited = False
+        self._set_play_when_read(False)
+        if clip is None:
+            self.timeline.setMessage(tr(UNREADABLE_AUDIO))
+            return
+        pcm, rate, channels, peaks = clip
+        self.player.setPcm(pcm, rate, channels, label=path)
+        self.timeline.setPeaks(peaks)
+        if play:
+            self.player.play()
+
+    def _set_play_when_read(self, on):
+        """Remember (or forget) that play was pressed before the clip was there; the button shows
+        the pause icon meanwhile, so the press is seen and a second one takes it back."""
+        if on != self._play_when_read:
+            self._play_when_read = on
+            self.timeline.setPlaying(on)
 
     def _on_player_error(self, error):
         print(f'correction popup: {error}')
@@ -1615,7 +1698,9 @@ class CorrectionPanel(QWidget):
         """Play / pause the selected recording (the timeline's button)."""
         if self._empty or not self.play_button.isEnabled():
             return
-        if self.player.playbackState() == AudioPlayer.PlayingState:
+        if self._clip_awaited:
+            self._set_play_when_read(not self._play_when_read)
+        elif self.player.playbackState() == AudioPlayer.PlayingState:
             self.player.pause()
         else:
             self.player.play()
@@ -1773,6 +1858,12 @@ class CorrectionPanel(QWidget):
         if self._shown_wav == key:
             self.player.clearSource()
             self._shown_wav = None
+            self._clip_wanted[0] = 0
+            self._clip_awaited = False
+            self._set_play_when_read(False)
+            if self._clip_reading is not None:      # #247: the worker may have the file open
+                from concurrent.futures import wait
+                wait([self._clip_reading], CLIP_READ_WAIT_S)
 
     def selected_keys(self):
         """The keys of the selected rows, in list order (headers are never selected). One key
@@ -1808,7 +1899,8 @@ class CorrectionPanel(QWidget):
 
     # -- #242: pick a candidate instead of typing (dev mode only) -------------------------------
     #
-    # A double click on a wrong word (it selects the word, `CandidateEngine.word_at`) or a selection
+    # A double click on a wrong word (it selects the word as a browser does, on the press; the
+    # character while the dictionary is not read yet, the word as soon as it is) or a selection
     # made with the mouse opens the list at once; the menu key asks for the word at the caret or a
     # selection made with the keyboard. A click elsewhere lets go of both. The box keeps the focus:
     # the list only takes the keys below, and everything else, an input method's composition
@@ -1818,6 +1910,9 @@ class CorrectionPanel(QWidget):
     #   Enter         pick the highlighted row, the first one unless Up / Down moved it
     #   Shift+arrows  change the selection; the list follows
     #   Esc           close the list, keep the selection
+    #
+    # When there is nothing to offer, one line says so (the maintainer took an empty answer for a
+    # fault): it takes no key but Esc, and goes at the first key, press or turn of the wheel.
     #
     # After a pick the list is closed and the caret stands behind the new word, so Enter submits.
 
@@ -1829,11 +1924,13 @@ class CorrectionPanel(QWidget):
         self.candidate_popup = None
         self._candidate_token = 0       # which request may still answer
         self._asked = None              # (text, selection start, end) of that request
+        self._asked_at = None           # and the position of its double click
         self._suggestions = []          # what the open list shows; [] while a new one is made
         self._suggested_by = ''
         self._selecting = False         # the selection is being set by code
-        self._clicked_twice = None      # the text position of a double click, until the release
-        self._clicked_at = None         # and where in the viewport it was
+        self._drag = None               # (kind, text position, its piece) while the button is held
+        self._clicked_word = None       # the text position of a double click that was let go
+        self._clicked_twice = None      # (when, where) of a double click: a third press is near it
         self._warmed = False
         if self.candidates is None:
             return
@@ -1873,8 +1970,14 @@ class CorrectionPanel(QWidget):
         cursor = self.edit.textCursor()
         start, end = cursor.selectionStart(), cursor.selectionEnd()
         text = self.edit.toPlainText()
+        if position is None and start != end:
+            from whisperwriter.homophone_candidates import snap_span
+            if snap_span(text, text_index(text, start), text_index(text, end)) is None:
+                self._close_candidates()    # only marks, or too much to be a word
+                return
         self._candidate_token += 1
         self._asked = (text, start, end)
+        self._asked_at = position
         self._suggestions = []
         if self.candidates.lexicon is None:
             self._open_candidates([], tr(CANDIDATES_LOADING))
@@ -1904,14 +2007,32 @@ class CorrectionPanel(QWidget):
         if error and self.candidates.lexicon is None:
             self._open_candidates([], tr(CANDIDATES_FAILED))
             return
+        if self._asked_at is not None:      # the dictionary may have come after the click
+            self._select_span(*self._piece_at('word', self._asked_at))
         if not found:
-            self._close_candidates()
+            if self._wants_a_word():
+                self._open_candidates([], tr(CANDIDATES_NONE))
+            else:
+                self._close_candidates()
             return
-        self._select(found[0].start, found[0].end)
+        # A list may replace more than the word that was clicked (`CandidateEngine.word_at`). The
+        # selection stays on the word until a pick: a longer one 6 to 12 ms later is a visible jump,
+        # and it came with one in seven wrong words.
+        if not cursor.hasSelection():       # the menu key at a caret
+            self._select(found[0].start, found[0].end)
         if self._open_candidates([(s.text, tr(
                 CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])) for s in found]):
             self._suggestions = found[:self.candidate_popup.count()]
             self._suggested_by = source
+
+    def _wants_a_word(self):
+        """Whether the user pointed at something the list could have had an answer for: a double
+        click on a word, or a selection that is not a whole sentence."""
+        from whisperwriter.homophone_candidates import is_whole_sentence
+        cursor, text = self.edit.textCursor(), self.edit.toPlainText()
+        return cursor.hasSelection() and (self._asked_at is not None or not is_whole_sentence(
+            text, text_index(text, cursor.selectionStart()),
+            text_index(text, cursor.selectionEnd())))
 
     def _open_candidates(self, rows, message=''):
         """Show the list (or one line) at the selection, else at the caret. False: no room."""
@@ -1936,18 +2057,29 @@ class CorrectionPanel(QWidget):
             self.candidate_popup.close_list()
 
     def _select(self, start, end):
-        """Select [start, end) of the text without that counting as the user's new selection."""
-        cursor, text = self.edit.textCursor(), self.edit.toPlainText()
-        start, end = cursor_position(text, start), cursor_position(text, end)
-        if (cursor.selectionStart(), cursor.selectionEnd()) == (start, end):
+        """Select [start, end), indexes in the text (see `cursor_position`)."""
+        text = self.edit.toPlainText()
+        self._select_span(cursor_position(text, start), cursor_position(text, end))
+
+    def _select_span(self, anchor, caret):
+        """Select from the text position `anchor` to `caret` without that counting as the user's
+        new selection."""
+        cursor = self.edit.textCursor()
+        if (cursor.anchor(), cursor.position()) == (anchor, caret):
             return
-        cursor.setPosition(start)
-        cursor.setPosition(end, QTextCursor.KeepAnchor)
+        cursor.setPosition(anchor)
+        cursor.setPosition(caret, QTextCursor.KeepAnchor)
         self._selecting = True
         try:
             self.edit.setTextCursor(cursor)
         finally:
             self._selecting = False
+
+    def _word_position(self, position):
+        """`position` when there is a word at it, else None."""
+        from whisperwriter.homophone_candidates import unit_at
+        text = self.edit.toPlainText()
+        return None if unit_at(text, text_index(text, position)) is None else position
 
     def _selection_changed(self):
         """The list goes with its selection. A selection changed from the keyboard while it is up
@@ -1967,38 +2099,92 @@ class CorrectionPanel(QWidget):
             return cursor.position() - 1
         return cursor.position()
 
+    # The mouse's second and third press are taken from Qt (`_candidate_mouse`): its double click
+    # selects the whole run of Han characters and paints that until something corrects it. What Qt
+    # does with them is done here: the word (or on the third press the line) is selected at the
+    # press, a drag extends by whole words (or lines) in both directions and back, and the
+    # selection goes to X11's primary selection at the release.
+
+    def _piece_at(self, kind, position):
+        """(start, end), text positions, of the 'word' or the 'line' at `position`. A mark that
+        belongs to no word is a piece of its own."""
+        if kind == 'line':
+            block = self.edit.document().findBlock(position)
+            return block.position(), block.position() + block.length() - 1
+        from whisperwriter.homophone_candidates import dictionary_word
+        text = self.edit.toPlainText()
+        at = text_index(text, position)
+        start, end = dictionary_word(self.candidates.lexicon, text, at) or (
+            at, at + (text[at:at + 1] not in ('', '\n')))
+        return cursor_position(text, start), cursor_position(text, end)
+
+    def _drag_from(self, kind, point):
+        """Begin a selection by whole pieces of `kind` with the one under `point`."""
+        self.edit.setFocus(Qt.MouseFocusReason)
+        position = self._text_position(point)
+        self._drag = (kind, position, self._piece_at(kind, position))
+        self._select_span(*self._drag[2])
+
+    def _drag_to(self, point):
+        kind, _, (start, end) = self._drag
+        there = self._piece_at(kind, self._text_position(point))
+        if there[0] < start:
+            self._select_span(end, there[0])        # the caret goes with the pointer
+        else:
+            self._select_span(start, there[1])
+
     def _mouse_selected(self):
-        """The left button was let go, and Qt has set the selection. After a double click Qt has
-        selected the whole run of Han characters: take the character under it (the engine finds the
-        word), unless the pointer was dragged on."""
-        twice, self._clicked_twice = self._clicked_twice, None
-        if twice is not None:
-            from whisperwriter.homophone_candidates import unit_at
-            text = self.edit.toPlainText()
-            unit = unit_at(text, text_index(text, twice))
-            if unit is not None:
-                self._select(*unit)
-                self.ask_candidates(twice)
-        elif self.edit.textCursor().hasSelection():
-            self.ask_candidates()
+        """The left button was let go, and the selection is set."""
+        position, self._clicked_word = self._clicked_word, None
+        if position is not None or self.edit.textCursor().hasSelection():
+            self.ask_candidates(position)
 
     def _candidate_mouse(self, event):
-        """The mouse in the correction box; Qt handles each event as well."""
+        """The mouse in the correction box; True: taken, Qt does not see it."""
         kind = event.type()
-        if kind == QEvent.MouseButtonDblClick and event.button() == Qt.LeftButton:
-            point = event.position().toPoint()
-            self._clicked_twice = self._text_position(point)
-            self._clicked_at = point
-        elif kind == QEvent.MouseMove and self._clicked_twice is not None:
-            if ((event.position().toPoint() - self._clicked_at).manhattanLength()
-                    >= QApplication.startDragDistance()):
-                self._clicked_twice = None
-        elif kind == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+        if kind == QEvent.MouseMove:
+            if self._drag is None or not event.buttons() & Qt.LeftButton:
+                return False
+            self._drag_to(event.position().toPoint())
+            return True
+        if kind not in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick,
+                        QEvent.MouseButtonRelease) or event.button() != Qt.LeftButton:
+            return False
+        point = event.position().toPoint()
+        if kind == QEvent.MouseButtonRelease:
+            drag, self._drag = self._drag, None
+            self._clicked_word = None
+            if drag is not None:
+                cursor = self.edit.textCursor()
+                if drag[0] == 'word' and drag[2] == (cursor.selectionStart(),
+                                                     cursor.selectionEnd()):
+                    self._clicked_word = self._word_position(drag[1])
+                clipboard = QApplication.clipboard()
+                if clipboard.supportsSelection() and cursor.hasSelection():
+                    clipboard.setText(cursor.selection().toPlainText(), QClipboard.Selection)
             self._mouse_timer.start()
+            # Qt did not see the press, so it must not see the release: when the first click was on
+            # a selection it still thinks of a drag, and lets go of the selection here
+            return drag is not None
+        twice, self._clicked_twice = self._clicked_twice, None
+        self._drag = None
+        if kind == QEvent.MouseButtonDblClick:
+            self._clicked_twice = (event.timestamp(), point)
+            self._drag_from('word', point)
+            return True
+        if (twice is not None and event.modifiers() == Qt.NoModifier
+                and event.timestamp() - twice[0] < QApplication.doubleClickInterval()
+                and (point - twice[1]).manhattanLength() < QApplication.startDragDistance()):
+            self._drag_from('line', point)
+            return True
+        return False
 
     def _candidate_key(self, event):
         """A key pressed in the correction box while the list is up; True when the list took it."""
         popup = self.candidate_popup
+        if popup.message() == tr(CANDIDATES_NONE):
+            self._close_candidates()
+            return event.key() == Qt.Key_Escape     # which would close the window as well
         key, modifiers = event.key(), event.modifiers() & ~Qt.KeypadModifier
         if key == Qt.Key_Escape and modifiers == Qt.NoModifier:
             self._close_candidates()
@@ -2049,7 +2235,8 @@ class CorrectionPanel(QWidget):
             return True
         if self.candidates is not None:     # #242
             if watched is self.edit.viewport():
-                self._candidate_mouse(event)
+                if self._candidate_mouse(event):
+                    return True
             elif (watched is self.edit and self.candidate_popup is not None
                     and self.candidate_popup.is_open()):
                 # (an input method's composition replaces the selection: that closes the list)

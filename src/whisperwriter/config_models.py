@@ -119,9 +119,13 @@ def ui(**meta):
       typing_sample  True: the value is a typing speed in ms (misc.transcript_typing_ms); a live
                      preview beside the number input types a sample sentence at the value in the
                      input, before Apply (ui/typing_preview.py; maintainer request 2026-12-14)
+      style_cards    True: the options are styles of the status window (misc.status_style): a card
+                     with a moving picture for each, its option_labels and option_help on it
+                     (#255, ui/style_cards.py)
       panel          'model_list' | 'ct2_model_list' | 'api_account' | 'preview_needs' (#235, a
                      message there only while the setting is on and cannot work,
-                     ui/preview_needs.py): a block of its own right after the setting's
+                     ui/preview_needs.py) | 'style_parts' (#255, the way back to the style as it
+                     was, ui/style_parts.py): a block of its own right after the setting's
                      field (not inside it: the field's hover highlight stays on the control),
                      shown and hidden with the field (ui/model_list.py names the panels; 0.2.1
                      #65: the catalogue models with
@@ -298,6 +302,22 @@ VAD_FILTER_ON = when('model_options.local.vad_filter', [True],
 STATUS_WINDOW_ON = when('misc.status_indicator', [True],
                         QT_TRANSLATE_NOOP('config_models',
                                           'Only has an effect while Show status window is on.'))
+# #255: the styles of the status window. The playful texts belong to the bar, the ripples to the
+# round styles; the parts are shown only while the user combines them.
+BAR_STYLE = when('misc.status_style', ['bar'],
+                 QT_TRANSLATE_NOOP('config_models',
+                                   'Only has an effect with the Bar style: the round styles show no '
+                                   'text while transcribing.'))
+ROUND_STYLE = when('misc.status_style', ['ring', 'round', 'wavy'],
+                   QT_TRANSLATE_NOOP('config_models',
+                                     'The bar has no ripples: choose one of the round styles first.'))
+STYLE_CUSTOM = when('misc.status_style_custom', [True],
+                    QT_TRANSLATE_NOOP('config_models',
+                                      'Only has an effect while Advanced: combine the parts yourself '
+                                      'is on.'),
+                    hide=True)
+RIPPLES_ON = when('misc.status_ripples', [True],
+                  QT_TRANSLATE_NOOP('config_models', 'Only has an effect while Ripples is on.'))
 # #208: the model precision of the live preview says nothing while the preview is off; hidden then.
 PREVIEW_ON = when('misc.whisper_stream_preview', [True],
                   QT_TRANSLATE_NOOP('config_models',
@@ -1490,6 +1510,19 @@ class PostProcessing(Section):
         description=(
             'Pause between two simulated key presses while the text is typed. Raise it if '
             'an application drops or reorders characters.'))
+    # #85. A file without it gets the default (no schema step: the default is valid).
+    exact_replace: bool = Field(
+        False, title='Find the pasted text and replace it',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, platforms=['win32'],
+                             tab='correction_popup', display_after='correction_popup.hotkey',
+                             applies_when=[CLIPBOARD_INPUT_METHOD]),
+        description=(
+            'Shift+Enter in the correction window finds the text that was pasted and replaces exactly '
+            'that, also after you typed on or moved the cursor. Without this it presses Backspace once '
+            'per character, and only while the cursor has not moved.\n\n'
+            'It works in Notepad, WordPad, Word, Chrome and Edge. In other programs nothing changes.\n\n'
+            'To find the text, WhisperNib asks the program for the content of the text field, in memory '
+            'only: nothing is saved or sent, and password fields are not read.'))
     # #184. A file without it gets the default (no schema step: the default is valid).
     paste_key_hold_ms: int = Field(
         50, ge=0, le=200, title='Paste key hold time',
@@ -1644,7 +1677,7 @@ class Misc(Section):
         True, title='Playful status text',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
-            display_after='misc.status_position', applies_when=[STATUS_WINDOW_ON]),
+            display_after='misc.status_position', applies_when=[STATUS_WINDOW_ON, BAR_STYLE]),
         description=(
             'While the text is being made, the status window shows a different playful phrase '
             'each time (inking, listening, weighing words) instead of the plain Transcribing. '
@@ -1698,6 +1731,101 @@ class Misc(Section):
             'How opaque the status window is, as the background of its label. The text, the '
             'icon and the waveform always stay fully opaque. At 100% the desktop does not show '
             'through at all.'))
+    # #255: the style of the status window and its parts. The values are the ones of
+    # ui/label_style.py (`style_from`, `parts_of`). New keys with defaults need no schema step.
+    status_style: Literal['bar', 'ring', 'round', 'wavy'] = Field(
+        'bar', title='Status window style',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_position', applies_when=[STATUS_WINDOW_ON],
+            style_cards=True,
+            option_labels={
+                'bar': QT_TRANSLATE_NOOP('config:misc.status_style', 'Bar'),
+                'ring': QT_TRANSLATE_NOOP('config:misc.status_style', 'Ring waveform'),
+                'round': QT_TRANSLATE_NOOP('config:misc.status_style', 'Round ripples'),
+                'wavy': QT_TRANSLATE_NOOP('config:misc.status_style', 'Wavy ripples')},
+            option_help={
+                'bar': QT_TRANSLATE_NOOP(
+                    'config:misc.status_style',
+                    'The word REC, and the waveform running from right to left.'),
+                'ring': QT_TRANSLATE_NOOP(
+                    'config:misc.status_style',
+                    'The waveform runs around the logo, with round ripples.'),
+                'round': QT_TRANSLATE_NOOP(
+                    'config:misc.status_style',
+                    'No waveform: a round ripple leaves the logo at each stressed syllable.'),
+                'wavy': QT_TRANSLATE_NOOP(
+                    'config:misc.status_style',
+                    'Ripples that are nearly round when you speak softly and wavier the louder '
+                    'you speak.')}),
+        description=(
+            'What the status window looks like. The pictures move with an invented voice, never '
+            'with your microphone.\n\n'
+            'The three styles with the logo have no text: a circle fills up while transcribing, and '
+            'an error or a message stands in a box beside them.\n\n'
+            'Without a compositor (some Linux desktops) the ripples cannot be drawn. A white circle '
+            'around the logo then shows how loud you are. The next label shown uses the new style.'))
+    status_style_custom: bool = Field(
+        False, title='Advanced: combine the parts yourself',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_style', applies_when=[STATUS_WINDOW_ON],
+            panel='style_parts'),
+        description=(
+            'Start from the chosen style and change its parts. The picture of the chosen style '
+            'shows the result.'))
+    status_waveform: Literal['none', 'time', 'spectrum'] = Field(
+        'time', title='Waveform',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_style_custom',
+            applies_when=[STATUS_WINDOW_ON, STYLE_CUSTOM],
+            option_when={'none': [ROUND_STYLE]},        # the bar always has a waveform
+            option_same_as={'none': (BAR_STYLE, 'time')},
+            option_labels={
+                'none': QT_TRANSLATE_NOOP('config:misc.status_waveform', 'None'),
+                'time': QT_TRANSLATE_NOOP('config:misc.status_waveform', 'Time'),
+                'spectrum': QT_TRANSLATE_NOOP('config:misc.status_waveform', 'Spectrum')},
+            option_help={
+                'none': QT_TRANSLATE_NOOP('config:misc.status_waveform', 'No waveform.'),
+                'time': QT_TRANSLATE_NOOP('config:misc.status_waveform',
+                                          'How loud the last 3 seconds were.'),
+                'spectrum': QT_TRANSLATE_NOOP(
+                    'config:misc.status_waveform',
+                    'How loud the low and the high sounds are at this moment.')}),
+        description=(
+            'What the bars of the status window show while you speak. What they show is never '
+            'stored or written to a log.\n\n'
+            'The spectrum starts with the next recording.'))
+    status_ripples: bool = Field(
+        True, title='Ripples',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_waveform',
+            applies_when=[STATUS_WINDOW_ON, STYLE_CUSTOM, ROUND_STYLE]),
+        description=(
+            'Ripples leave the round status window at the stressed syllables. In silence a weak one '
+            'every few seconds shows that the recording still runs.'))
+    status_ripple_waves: int = Field(
+        0, ge=0, le=100, title='Irregularity of the ripples',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_ripples',
+            applies_when=[STATUS_WINDOW_ON, STYLE_CUSTOM, ROUND_STYLE, RIPPLES_ON],
+            slider=True, step=1, suffix='%'),
+        description=(
+            'How far the edge of a ripple departs from a circle; 0% is a perfect circle.\n\n'
+            'While the irregularity follows the loudness, this is the irregularity at the '
+            'loudest.'))
+    status_ripples_follow_voice: bool = Field(
+        False, title='The irregularity follows the loudness',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_ripple_waves',
+            applies_when=[STATUS_WINDOW_ON, STYLE_CUSTOM, ROUND_STYLE, RIPPLES_ON]),
+        description=(
+            'A soft syllable sends out a ripple that is nearly round, a loud one a wavy ripple. '
+            'Loud is measured against how you usually speak into this microphone.'))
     # #89: a new key with a default needs no schema step (like status_position).
     transcript_font: Literal['label', 'interface'] = Field(
         'label', title='Transcript box font',

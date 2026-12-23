@@ -47,6 +47,9 @@ ALLOWED = {
     ('ui/api_account.py', 'label'):
         'status line, always useful: where the key is stored (its pointer to the key field is the '
         'sign-in button\'s tooltip since #237)',
+    ('ui/style_parts.py', 'self.note'):
+        'status line, always useful: which style the parts below start from, and whether they differ '
+        'from it; with the bar, why there is nothing to combine (#255 asks for the line)',
     ('ui/training_skill_row.py', 'self.hint_label'):
         'status line, always useful: what a download wrote and where',
     ('ui/model_list.py', 'self.folder_label'):

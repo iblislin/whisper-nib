@@ -296,6 +296,9 @@ def run_level(url, key, fields, clips, refs, concurrency, repeat, timeout, gpu_a
         scored = [(r[3], r[4]) for r in mine if r[4]]
         if scored:
             entry['cer'] = round(mean([e / n for e, n in scored]), 4)
+            # counts, so that two reports can be compared clip by clip (tools/server-spike/gpu)
+            entry['edits'] = [e for e, _ in scored]
+            entry['ref_chars'] = scored[0][1]
         per_clip[name] = entry
 
     latencies = [r[2] for r in ok]
@@ -362,6 +365,8 @@ def build_parser():
     p.add_argument('--out', required=True, help='report JSON path')
     p.add_argument('--model', default='whisper-1', help='the `model` form field')
     p.add_argument('--language', help='the optional `language` form field')
+    p.add_argument('--field', action='append', default=[], metavar='NAME=VALUE',
+                   help='another form field, e.g. vad_filter=true; the report names it, without the value')
     p.add_argument('--timeout', type=float, default=300.0, help='per-request timeout in seconds')
     p.add_argument('--gpu-mem-cmd', help='command (no shell) whose numeric output is the VRAM in use')
     p.add_argument('--label', default='', help='free-text name of this run, copied into the report')
@@ -386,6 +391,10 @@ def run(args):
     fields = {'model': args.model, 'response_format': 'json'}
     if args.language:
         fields['language'] = args.language
+    extra = [f.partition('=') for f in args.field]
+    if any(not name or not equals for name, equals, _ in extra):
+        raise Misconfigured('--field must be NAME=VALUE')
+    fields.update((name, value) for name, _, value in extra)
 
     for i in range(args.warmup):
         name, path, _ = clips[i % len(clips)]
@@ -402,6 +411,7 @@ def run(args):
     report = {
         'tool': 'server_bench', 'format': 1, 'label': args.label,
         'params': {'concurrency': levels_wanted, 'warmup': args.warmup, 'repeat': args.repeat,
+                   'extra_fields': [name for name, _, _ in extra],
                    'clips': len(clips), 'clips_with_refs': len(refs),
                    'total_audio_s': round(sum(c[2] for c in clips), 3)},
         'levels': levels,

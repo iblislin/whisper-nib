@@ -72,6 +72,7 @@ TABLE = {
     'post_processing.input_method': (RESTART, 'InputSimulator.__init__'),
     'post_processing.writing_key_press_delay': (LIVE, 'InputSimulator.typewrite per paste'),
     'post_processing.paste_key_hold_ms': (LIVE, 'WindowsRoute.press_paste per paste (#184)'),
+    'post_processing.exact_replace': (LIVE, 'InputSimulator._exact_replacer per paste (#85)'),
     'post_processing.remove_trailing_period': (LIVE, 'post_process_transcription per dictation'),
     'post_processing.add_trailing_space': (LIVE, 'post_process_transcription per dictation'),
     'post_processing.collapse_punctuation': (LIVE, 'post_process_transcription per dictation'),
@@ -88,6 +89,12 @@ TABLE = {
     'misc.status_position': (LIVE, 'RecIndicator reads it every time a label is shown'),
     'misc.playful_status_text': (LIVE, 'RecIndicator reads it every time Transcribing starts'),
     'misc.status_opacity': (LIVE, 'RecIndicator reads it at every paint'),
+    'misc.status_style': (LIVE, 'RecIndicator reads it every time a label is shown'),       # #255
+    'misc.status_style_custom': (LIVE, 'with misc.status_style (label_style.style_from)'),
+    'misc.status_waveform': (LIVE, 'with misc.status_style (label_style.style_from)'),
+    'misc.status_ripples': (LIVE, 'with misc.status_style (label_style.style_from)'),
+    'misc.status_ripple_waves': (LIVE, 'with misc.status_style (label_style.style_from)'),
+    'misc.status_ripples_follow_voice': (LIVE, 'with misc.status_style (label_style.style_from)'),
     'misc.transcript_font': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
     'misc.transcript_typing_ms': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
     'misc.streaming_partials': (LIVE, 'streaming_partials.start_for_take reads it per recording'),
@@ -121,7 +128,7 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
 
     def test_the_review_table_is_the_models_and_covers_all_of_them(self):
         got = {p: config_models.field_meta(p.split('.')).get('apply') for p in self.paths()}
-        self.assertEqual(len(TABLE), 69)    # control: the review covers all 68 (#208: +1,0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1, #71: +1, #5 numerals_to_digits: +1, #184 paste_key_hold_ms: +1)
+        self.assertEqual(len(TABLE), 76)     # control: the review covers all 76 (#85: +1, #255: +6, #247: +1, #208: +1,0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1, #71: +1, #5 numerals_to_digits: +1, #184 paste_key_hold_ms: +1)
         self.assertEqual(got, {p: level for p, (level, _why) in TABLE.items()})
 
     def test_the_levels_are_ordered_weakest_to_strongest(self):
@@ -187,6 +194,8 @@ PROOFS = {
         ('test_apply_metadata:Typing.test_the_key_delay_is_read_per_paste',),
     'post_processing.paste_key_hold_ms':
         ('test_paste_hold:TheHeldChord.test_the_setting_is_read_for_each_paste',),
+    'post_processing.exact_replace':
+        ('test_exact_replace:TheSetting.test_it_is_read_for_each_paste',),
     **{f'post_processing.{name}': (POST,) for name in (
         'remove_trailing_period', 'add_trailing_space', 'collapse_punctuation',
         'exclamation_to_period', 'cjk_latin_spacing', 'remove_capitalization', 'replacements',
@@ -201,6 +210,9 @@ PROOFS = {
         ('test_status_phrases:TheLabel.test_the_default_reads_the_setting',),
     'misc.status_opacity':
         ('test_status_opacity:TheLabel.test_the_default_reads_the_setting',),
+    **{f'misc.{key}': ('test_style_settings:TheLabel.test_the_default_reads_the_settings',)
+       for key in ('status_style', 'status_style_custom', 'status_waveform', 'status_ripples',
+                   'status_ripple_waves', 'status_ripples_follow_voice')},
     'misc.transcript_font':
         ('test_transcript_box:E_Font.test_the_default_source_is_the_setting',),
     'misc.transcript_typing_ms':

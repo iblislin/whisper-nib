@@ -386,6 +386,77 @@ class AHungTestTest(unittest.TestCase):
             self.assertIn('Ran 2 tests', proc.stdout)
 
 
+class ADeadShardTest(unittest.TestCase):
+    """A shard died with exit -11 on 2026-12-23, and all that was left was its number."""
+
+    DIES = '''
+        import ctypes, os, signal, sys, unittest
+        class T(unittest.TestCase):
+            def test_a_fine(self):
+                print('A LINE OF OUTPUT', file=sys.stderr)
+
+            def test_b_dies_here(self):
+                if sys.platform.startswith('linux'):
+                    ctypes.CDLL(None).prctl(4, 0)       # PR_SET_DUMPABLE: on purpose, so no core
+                os.kill(os.getpid(), {signal})
+    '''
+
+    def run_it(self, signal):
+        with tempfile.TemporaryDirectory() as d:
+            tests = os.path.join(d, 'tests')
+            write(os.path.join(tests, 'test_dies.py'), self.DIES.replace('{signal}', signal))
+            write(os.path.join(tests, 'test_lives.py'), '''
+                import unittest
+                class T(unittest.TestCase):
+                    def test_fine(self):
+                        pass
+            ''')
+            done = subprocess.run(
+                [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
+                 '--jobs', '2', '--tests-dir', tests, '--log-dir', os.path.join(d, 'logs'),
+                 '--durations-file', os.path.join(d, 'durations.json')],
+                capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.count(' DIED, '), 1, 'the other shard lives')
+        return done.stdout[done.stdout.index(' DIED, '):]
+
+    @unittest.skipIf(sys.platform == 'win32', 'no such signals')
+    def test_the_summary_shows_the_stack(self):
+        text = self.run_it('signal.SIGSEGV')
+        self.assertTrue(text.startswith(' DIED, probably in test_dies.'), text[:80])
+        self.assertIn('Fatal Python error: Segmentation fault', text)
+        self.assertIn('in test_b_dies_here', text)
+        self.assertLess(text.index('in test_b_dies_here'), text.index('NO RESULT: module test_dies'))
+        self.assertTrue(text.rstrip().endswith('FAILED'), 'the verdict stays the last line')
+
+    @unittest.skipIf(sys.platform == 'win32', 'no such signals')
+    def test_without_a_stack_it_shows_the_last_lines(self):
+        text = self.run_it('signal.SIGKILL')        # nothing can be written then
+        self.assertNotIn('Fatal Python error', text)
+        self.assertIn('A LINE OF OUTPUT', text)
+        self.assertIn('test_b_dies_here', text)
+
+    def test_which_part_of_the_log(self):
+        report = ['Fatal Python error: Aborted', 'Current thread:', '  File "x.py"']
+        lines = [f'line {n}' for n in range(rtp.CRASH_LINES + 100)]
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, 'log')
+            for name, content, wanted in (
+                    ('a report at the end', lines + report, lines[-5:] + report),
+                    ("a child's report long before", report + lines, lines[-rtp.CRASH_TAIL:]),
+                    ('a child\'s and its own', report + lines + report, lines[-5:] + report),
+                    ('a short log', ['one'], ['one'])):
+                with self.subTest(name):
+                    write(log, '\n'.join(content))
+                    self.assertEqual(rtp.crash_text(log).splitlines(), wanted)
+            self.assertIn('cannot be read', rtp.crash_text(os.path.join(d, 'gone')))
+
+    def test_one_that_dies_after_its_last_test(self):
+        s = rtp.summarize([{'index': 4, 'modules': ['m1'], 'seconds': 1.0, 'returncode': -11,
+                            'log': os.devnull, 'report': {'modules': {'m1': entry(1)}}}])
+        self.assertIn('SHARD 4 DIED, after its last test.', rtp.format_summary(s, 1.0))
+
+
 class ModuleImportTest(unittest.TestCase):
     """A module that raises while it is imported (issue #24): SkipTest skips the module and
     the shard keeps running; any other exception is still an error, never a skip."""

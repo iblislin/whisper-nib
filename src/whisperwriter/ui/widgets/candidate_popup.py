@@ -355,6 +355,14 @@ class CandidatePopup(AnchoredPopup):
             if self.masked:
                 self._finish_fading()
 
+    def closeEvent(self, event):  # noqa: N802
+        """Closed by the system or by the program's end: at once. The base class refuses a close and
+        fades out instead, and one window that refuses keeps QApplication.quit() from ending the
+        program, whenever Qt asked this window before its owner's."""
+        self.close_list()
+        self._finish_fading()
+        super().closeEvent(event)
+
     def _watch(self, on):
         if on and self._watched is None:
             self._watched = QApplication.instance()

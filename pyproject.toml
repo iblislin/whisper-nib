@@ -40,7 +40,7 @@ dependencies = [
     # dependency (the MSI installs with pip --require-hashes). Its fonts, icons and flags are
     # data files next to its modules; whisperwriter.spec collects them for the frozen build.
     # Bumped by a commit of its own (`#16 bump fomantic-qt to X`), never mixed with a widget change.
-    "fomantic-qt==0.14.1",
+    "fomantic-qt==0.16.0",
     # Audio capture, playback and voice-activity detection (module: webrtcvad)
     "numpy==2.5.1",
     "sounddevice==0.5.5",
@@ -116,6 +116,10 @@ truststore = "0.10.5"
 # A transitive dependency (httpx, anyio) pinned only so that #17 reproduced the MSI's previous
 # uv lock exactly: resolved fresh it was 3.21. Groups are locked together, so Linux gets it too.
 idna = "3.20"
+# COM for UI Automation (#85, src/whisperwriter/accessibility/uia_com.py): imported only on Windows
+# and only when the exact replacement of a correction is on. MIT. Only `comtypes` itself is used,
+# never `comtypes.client`, which writes generated modules into its own folder.
+comtypes = {version = "1.5.0", markers = "sys_platform == 'win32'"}
 
 [tool.poetry.group.test.dependencies]
 # packaging/windows/notices.py evaluates the environment markers of the exported lock

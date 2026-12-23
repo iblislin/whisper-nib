@@ -49,11 +49,18 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'post_processing.fullwidth_comma': True,   # postproc, 2026-12-10
                                'post_processing.numerals_to_digits': True,   # #5, 2026-12-18
                                'post_processing.paste_key_hold_ms': 50,      # #184, 2026-12-20
+                               'post_processing.exact_replace': False,       # #85, 2026-12-23
                                'misc.streaming_partials': False,   # #66 M0, 2026-12-11
                                'misc.whisper_stream_preview': True,    # #71; on by default: #235
                                'model_options.whispercpp.stream_precision': 'q8_0',   # #208
                                'misc.transcript_font': 'label',    # #89
                                'misc.transcript_typing_ms': 20,    # 2026-12-14
+                               'misc.status_style': 'bar',         # #255, and its parts
+                               'misc.status_style_custom': False,
+                               'misc.status_waveform': 'time',
+                               'misc.status_ripples': True,
+                               'misc.status_ripple_waves': 0,
+                               'misc.status_ripples_follow_voice': False,
                                'recording_options.max_duration': 300000,   # 0.2.1 #60
                                'recording_options.normalise_audio': True,   # #83
                                'misc.recording_quality': 'original',   # #247, 2026-12-23

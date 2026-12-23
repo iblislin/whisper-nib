@@ -43,8 +43,10 @@ if [ "$mode" = api ]; then
 else
     ln -s /model.bin "$config/models/ggml-base.bin"
 fi
+# The file has no rate of its own, so the "microphone" is one of 16 kHz and ALSA converts, as for a
+# real device. Without the rate, a program that opens it at 48 kHz (#247) hears it three times as fast.
 cat > "$HOME/.asoundrc" <<'EOF'
-pcm.!default { type plug slave.pcm "recording" }
+pcm.!default { type plug slave { pcm "recording" rate 16000 channels 1 format S16_LE } }
 pcm.recording { type file slave.pcm "null" file "/dev/null" infile "/data/jfk.raw" format "raw" }
 EOF
 

@@ -50,8 +50,8 @@ write_files:
       hl.config({ animations = { enabled = false }, misc = { disable_hyprland_logo = true } })
       hl.on("hyprland.start", function () hl.exec_cmd("/opt/wn49/session-env") end)
       hl.bind("CTRL + ALT + J", hl.dsp.exec_cmd("python3 ~/probe/send_word.py show"))
-      hl.bind("Control_R", hl.dsp.global("whispernib:dictate"))
-      hl.bind("F9", hl.dsp.global("whispernib:dictate"))
+      hl.bind("Control_R", hl.dsp.global("io.github.iblislin.whispernib:dictate"))
+      hl.bind("F9", hl.dsp.global("io.github.iblislin.whispernib:dictate"))
 runcmd:
   - echo 'Server = https://mirror.twds.com.tw/archlinux/$repo/os/$arch' > /etc/pacman.d/mirrorlist
   - pacman -Syu --noconfirm

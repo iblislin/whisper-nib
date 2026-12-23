@@ -212,7 +212,7 @@ class Wiring(unittest.TestCase):
         from whisperwriter import main
         setup = inspect.getsource(main.WhisperWriterApp.setup_model_download)
         self.assertEqual(setup.count('queue=self.download_queue'), 2)
-        self.assertIn('queue.close()', inspect.getsource(main.WhisperWriterApp.cleanup))
+        self.assertIn('queue.close()', inspect.getsource(main.WhisperWriterApp.begin_cleanup))
 
 
 if __name__ == '__main__':
