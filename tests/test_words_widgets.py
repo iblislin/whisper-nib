@@ -3,7 +3,7 @@
 """
 #224: the widgets made for the 「詞庫」 page that any page may use: tooltips of column titles (a Table and an
 item view's header), the tabs of a page (TabMenu), the usage bar (UsageBar), and other columns in a
-Table (`set_columns`).
+Table (`set_headers`).
 
 Run: QT_QPA_PLATFORM=offscreen python -m unittest tests.test_words_widgets
 """
@@ -31,7 +31,7 @@ from fomantic_qt.contrib.centered_progress import contrast_ratio  # noqa: E402
 from whisperwriter.ui.widgets import tooltip_popup, usage_bar  # noqa: E402
 from whisperwriter.ui.widgets.list_editor import Column, ListEditor  # noqa: E402
 from whisperwriter.ui.widgets.tab_menu import TabMenu  # noqa: E402
-from whisperwriter.ui.widgets.table import Table  # noqa: E402
+from whisperwriter.ui.widgets.table import Table, group  # noqa: E402
 from whisperwriter.ui.widgets.usage_bar import UsageBar  # noqa: E402
 
 
@@ -99,12 +99,12 @@ class ColumnTitles(Case):
         table = self.shown(Table(['One', 'Two', 'Three'], collapsing=(0, 2)))
         table.set_rows([('a', 'b', 'c')])
         table.set_header_tooltip(1, 'what two means')
-        table.set_columns(['One', 'Two'], collapsing=(0,))
-        self.assertEqual((table.column_count(), table.row_count()), (2, 0))
-        table.set_rows([('a', 'b')])
+        table.set_headers(['One', 'Two'], (0,), rows=[group('words'), ('a', 'b')])
+        self.assertEqual((table.column_count(), table.row_count()), (2, 2))
+        self.assertTrue(table.is_group(0))
         APP.processEvents()
         self.assertEqual(self.tip_at(table, table.header_rect(1).center().toPoint()), 'what two means')
-        self.assertEqual(table.cell(0, 1), 'b')
+        self.assertEqual(table.cell(1, 1), 'b')
 
 
 class Tabs(Case):

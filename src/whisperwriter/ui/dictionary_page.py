@@ -759,6 +759,7 @@ class DictionaryPage(QWidget):
         cells = [self._cells(e) for e in self._rows]
         if cells != self._cells_shown:      # a visit that brings nothing new lays out nothing
             self._cells_shown = cells
+            self.switches = [self._switch(e) for e in self._rows]
             self._lay_rows(cells, len(HEADERS))
             whole = self.table.natural_width()
             self._widths = whole, whole - self.table.column_max_content(len(HEADERS) - 1)
@@ -821,13 +822,12 @@ class DictionaryPage(QWidget):
         return self.area.width() - bar - margins.left() - margins.right()
 
     def _lay_rows(self, cells, columns):
-        """The rows with the first `columns` columns."""
-        if self.table.column_count() != columns:
-            self.table.set_columns([tr(h) for h in HEADERS[:columns]],
-                                   [c for c in COLLAPSING if c < columns])
-        self.switches = [self._switch(e) for e in self._rows]
-        self.table.set_rows([(switch, *row[:columns - 1])
-                             for switch, row in zip(self.switches, cells)])
+        """The rows with the first `columns` columns, in one layout. Another width keeps the switches,
+        and the keyboard focus on one of them."""
+        self.table.set_headers([tr(h) for h in HEADERS[:columns]],
+                               [c for c in COLLAPSING if c < columns],
+                               rows=[(switch, *row[:columns - 1])
+                                     for switch, row in zip(self.switches, cells)])
         for row, entry in enumerate(self._rows):
             if entry.text != cells[row][0]:
                 self.table.set_tooltip(row, 1, entry.text)
