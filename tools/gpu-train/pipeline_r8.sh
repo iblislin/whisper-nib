@@ -6,7 +6,7 @@
 #
 #   probe     a new LoRA on r7.1's merged weights, PROBE_STEPS steps of the same recipe: does it work at all?
 #   control   the same as probe with the share 0: what the extra steps alone do
-#   full      from openai/whisper-large-v3-turbo, r7.1's number of steps
+#   full      from openai/whisper-large-v3-turbo on the mix with the joined rows, 1.5 passes as r7.1
 #   mix-joined  (CPU) r7.1's mix plus 10 % rows of 15-29 s joined from its own clips (build_joined_rows.py),
 #             with r7.1's gates; the first probe left out text on long inputs
 #   probe2    the same as probe on that mix
@@ -70,11 +70,11 @@ SHARE=0.5
 DEV_EVERY=200
 case "$STEP" in
   probe|probe2|control) BASE_MODEL=/work/models/r7/r7.1/r7.1-bestdev-merged-hf; MAX_STEPS="$PROBE_STEPS" ;;
-  full) BASE_MODEL=openai/whisper-large-v3-turbo; MAX_STEPS="$(cat "$DATA/max_steps.txt")"; DEV_EVERY=250 ;;
+  full) BASE_MODEL=openai/whisper-large-v3-turbo; MAX_STEPS=4080; DEV_EVERY=250 ;;   # 1.5 x 87,051 rows / 32
   *) echo "pipeline_r8.sh: unknown step $STEP" >&2; exit 2 ;;
 esac
 [[ "$STEP" != control ]] || SHARE=0
-[[ "$STEP" != probe2 ]] || DATA="$JOINED"
+[[ "$STEP" != probe2 && "$STEP" != full ]] || DATA="$JOINED"
 RUN="shortwindow-$STEP"
 EXTRA=()
 if [[ "$SMOKE" != "0" ]]; then
