@@ -645,8 +645,8 @@ class Lists(Case):
     OLD_LOST = ('WhisperCppError: whisper-server failed again after a restart: Remote end closed '
                 'connection without response')
 
-    def failed(self, error):
-        record = self.transcript(name='cut.mp4', status=tstore.RUNNING, duration=9999.0)
+    def failed(self, error, name='cut.mp4'):
+        record = self.transcript(name=name, status=tstore.RUNNING, duration=9999.0)
         self.store.set_status(record.id, tstore.FAILED, error)
         return record
 
@@ -663,6 +663,48 @@ class Lists(Case):
                     self.buttons(cell)['繼續'].click()
                     self.assertEqual(self.queue.resumed[-1], record.id)
                 self.store.delete([record.id])
+
+    def looks(self):
+        """Count the looks at source files from now on."""
+        patch = mock.patch.object(self.store, 'source_state', wraps=self.store.source_state)
+        mocked = patch.start()
+        self.addCleanup(patch.stop)
+        return mocked
+
+    def has_resume(self, window, tid):
+        cell = window.past_table.cell_widget(window._past_ids.index(tid), 5)
+        return cell is not None and '繼續' in self.buttons(cell)
+
+    def test_the_list_does_not_look_for_every_source_again(self):               # #271
+        ids = [self.failed('engine_lost', f'{n}.mp4').id for n in range(3)]
+        looks = self.looks()
+        window = self.window(None)
+        self.assertEqual(looks.call_count, 3, 'once each, or this counts nothing')
+        for _ in range(5):
+            window.refresh_lists()
+        self.assertEqual(looks.call_count, 3)
+        self.assertTrue(all(self.has_resume(window, tid) for tid in ids), 'the answer is kept')
+        # another state of one transcript is looked at again, that one alone
+        self.store.set_status(ids[0], tstore.FAILED, 'no_audio')
+        window.refresh_lists()
+        self.assertFalse(self.has_resume(window, ids[0]))
+        self.store.set_status(ids[0], tstore.FAILED, 'engine_lost')
+        window.refresh_lists()
+        self.assertEqual(looks.call_count, 4)
+        self.assertTrue(self.has_resume(window, ids[0]))
+
+    def test_a_source_that_went_away_is_seen_at_opening_and_at_resume(self):    # #271
+        opened, clicked = self.failed('engine_lost', 'a.mp4'), self.failed('engine_lost', 'b.mp4')
+        window = self.window(None)
+        self.assertTrue(self.has_resume(window, opened.id) and self.has_resume(window, clicked.id))
+        os.remove(opened.source_path)
+        os.remove(clicked.source_path)
+        window.open_transcript(opened.id)
+        self.assertFalse(self.has_resume(window, opened.id))
+        self.assertNotIn('按「繼續」', window.review_status.text())
+        self.queue.resume = lambda tid: False       # what the queue says of such a one
+        self.buttons(window.past_table.cell_widget(window._past_ids.index(clicked.id), 5))['繼續'].click()
+        self.assertFalse(self.has_resume(window, clicked.id))
 
     def test_a_lost_engine_is_said_in_the_users_language(self):                  # #271
         for error in ('engine_lost', self.OLD_LOST):
