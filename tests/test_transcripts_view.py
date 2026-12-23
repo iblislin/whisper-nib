@@ -27,7 +27,7 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
-from i18n_support import zh_tw_module  # noqa: E402
+from i18n_support import use_language, zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -644,19 +644,88 @@ class Lists(Case):
         resume = self.buttons(window.past_table.cell_widget(0, 5))['繼續']
         self.assertFalse(resume.isEnabled(), 'resuming needs the local engine too')
 
+    def counted(self, window):
+        """How often the list is built from now on."""
+        built, real = [], window.past_table.set_rows
+        window.past_table.set_rows = lambda *a: (built.append(1), real(*a))[1]
+        return built
+
     def test_a_step_of_the_queue_that_changes_no_row_does_not_build_the_list(self):
         self.transcript(name='a.mp4')
         self.transcript(name='b.mp4', status=tstore.INTERRUPTED)
         window = self.window(None)
-        for shown in (True, False):
-            window.setVisible(shown)
-            with mock.patch.object(window.past_table, 'set_rows') as set_rows:
-                self.queue.queueChanged.emit()
-                self.queue.jobFinished.emit('gone', tstore.DONE)
-            set_rows.assert_not_called()
+        built = self.counted(window)
+        for _ in range(5):
+            self.queue.queueChanged.emit()
+            self.queue.jobFinished.emit('gone', tstore.DONE)
+        self.assertEqual(built, [])
         self.transcript(name='c.mp4')               # the control
         self.queue.queueChanged.emit()
-        self.assertEqual(window.past_table.row_count(), 3)
+        self.assertEqual((bool(built), window.past_table.row_count()), (True, 3))
+
+    def test_a_hidden_page_does_nothing_and_looks_when_it_is_shown(self):
+        first = self.transcript(name='a.mp4')
+        window = self.window(None)
+        window.hide()
+        built = self.counted(window)
+        running = self.transcript(name='run.mp4', status=tstore.RUNNING, duration=60.0)
+        self.queue.current = running.id
+        with mock.patch.object(self.store, 'list', side_effect=AssertionError('the store was read')):
+            for _ in range(5):
+                self.queue.queueChanged.emit()
+            self.queue.jobProgress.emit(running.id, 30.0, 60.0)
+        self.assertEqual((built, window.queue_ids()), ([], []))
+        window.show()
+        self.assertEqual((window.queue_ids(), window._past_ids), ([running.id], [first.id]))
+        self.assertEqual(window.queue_item(running.id).progress.percent(), 50)
+        self.assertEqual(built, [], 'its rows say the same')
+        window.hide()
+        self.store.set_status(running.id, tstore.DONE)
+        self.queue.current = None
+        self.queue.jobFinished.emit(running.id, tstore.DONE)
+        self.queue.queueChanged.emit()
+        self.assertEqual(built, [])
+        window.show()
+        self.assertEqual((built, window.queue_ids(), len(window._past_ids)), ([1], [], 2))
+        window.hide()
+        window.show()                               # nothing went on: nothing is looked at
+        self.assertEqual(built, [1])
+
+    def test_each_thing_that_a_row_says_builds_the_list_when_it_changes(self):
+        record = self.transcript(name='a.mp4', n=1, status=tstore.INTERRUPTED)
+        window = self.window(None)
+        built, table = self.counted(window), window.past_table
+
+        def change(what, do, seen):
+            before = len(built)
+            do()
+            self.queue.queueChanged.emit()
+            self.assertGreater(len(built), before, what)
+            self.assertTrue(seen(), what)
+        resume = lambda: self.buttons(table.cell_widget(0, 5))['繼續']      # noqa: E731
+        change('the number of lines', lambda: self.store.append_cues(record.id, cues(1, 1), 3730.0),
+               lambda: table.cell(0, 4) == '2')
+        change('whether we can start', lambda: self.engine.update(status='api'), lambda: not resume().isEnabled())
+        change('and again', lambda: self.engine.update(status=None), lambda: resume().isEnabled())
+        earlier = record.created - 40 * 86400       # as after a change of the time zone
+        change('the day', lambda: setattr(self.store.load(record.id), 'created', earlier),
+               lambda: table.cell(0, 2) == time.strftime('%Y-%m-%d', time.localtime(earlier)))
+        change('the state', lambda: self.store.set_status(record.id, tstore.DONE),
+               lambda: '已中斷' not in table.cell(0, 1) and table.cell_widget(0, 5) is None)
+        self.store.set_status(record.id, tstore.INTERRUPTED)
+        try:
+            change('the language', lambda: use_language('en'), lambda: 'interrupted' in table.cell(0, 1)
+                   and 'Resume' in self.buttons(table.cell_widget(0, 5)))
+        finally:
+            use_language('zh_TW')
+
+    def test_the_offer_goes_when_the_file_is_gone(self):
+        record = self.failed('engine_lost', name='a.mp4')
+        window = self.window(None)
+        self.assertIsNotNone(window.past_table.cell_widget(0, 5))
+        os.remove(record.source_path)
+        window.open_transcript(record.id)           # looks at the disk again
+        self.assertIsNone(window.past_table.cell_widget(0, 5))
 
     def test_a_row_that_changes_leaves_the_widgets_and_the_focus_of_the_others(self):
         kept = self.transcript(name='kept.mp4', status=tstore.INTERRUPTED)
@@ -867,12 +936,12 @@ class Lists(Case):
             with self.subTest(shown_first=shown_first):
                 tid = self.failed_recording()
                 if shown_first:
-                    window = self.window(None, show=False)
+                    window = self.window(None)
                     window.open_transcript(tid)
                     self.assertEqual(self.offered(window, tid), (True, True), 'the control')
                 self.assertTrue(self.store.delete_audio(tid))
                 if not shown_first:
-                    window = self.window(None, show=False)
+                    window = self.window(None)
                     window.open_transcript(tid)
                 self.assertEqual(self.offered(window, tid), (False, False))
                 self.assertFalse(self.queue.resume(tid))
@@ -885,14 +954,14 @@ class Lists(Case):
 
     def test_the_list_follows_the_sound_with_nothing_open(self):                 # #271
         tid = self.failed_recording()
-        window = self.window(None, show=False)
+        window = self.window(None)
         self.assertEqual(self.offered(window, tid), (True, False), 'the control')
         self.assertTrue(self.store.delete_audio(tid))
         self.assertEqual(self.offered(window, tid), (False, False))
 
     def test_the_list_follows_the_text_when_the_source_went_away(self):          # #271
         record = self.failed('engine_lost')
-        window = self.window(None, show=False)
+        window = self.window(None)
         os.remove(record.source_path)               # nothing tells the program
         self.assertTrue(self.offered(window, record.id)[0], 'the control')
         window.open_transcript(record.id)
@@ -901,7 +970,7 @@ class Lists(Case):
     def test_an_interrupted_recording_without_sound_is_not_told_to_resume(self):
         tid = self.failed_recording()
         self.store.set_status(tid, tstore.INTERRUPTED)
-        window = self.window(None, show=False)
+        window = self.window(None)
         window.open_transcript(tid)
         self.assertEqual(self.offered(window, tid), (True, True), 'the control')
         self.assertTrue(self.store.delete_audio(tid))
@@ -1667,7 +1736,6 @@ class AudioExport(Case):
             self.assertIn('改過的句子', f.read())
 
     def test_the_english_folder_is_named_audio_segments(self):
-        from i18n_support import use_language
         use_language('en')
         try:
             window, _record = self.opened()

@@ -312,6 +312,7 @@ class TranscriptsView(QWidget):
         self._audio_what = None     # (format, number of clips, target) of it, for the log line
         self._checked = set()       # ids ticked in the list, for 「刪除選取」
         self._past_ids = []         # the id of each row of the list
+        self._stale = False         # the queue or the store went on while the page was hidden
         self._past_said = None      # what each row of the list says, to build it only for a change
         self._past_cells = {}       # id -> (its check box, what its last cell says, that cell)
         self._offered = {}          # id -> (what it was made of, whether 「繼續」 is offered)
@@ -461,11 +462,13 @@ class TranscriptsView(QWidget):
         return super().event(event)
 
     def showEvent(self, event):
-        """Only the icons are redrawn (the screen, and so its pixel ratio, is known only now):
-        the lists, the notices and the review follow the queue and the store as they change, so
-        showing the page again builds nothing (ui-design.md, 'Pages are built once')."""
+        """The icons are redrawn (the screen, and so its pixel ratio, is known only now), and the
+        lists are looked at if the queue or the store went on meanwhile. That builds only what
+        changed, so showing the page again builds nothing (ui-design.md, 'Pages are built once')."""
         super().showEvent(event)
         self.render_icons()
+        if self._stale:
+            self.refresh_lists()
         if self.panel is not None:
             QTimer.singleShot(0, self._apply_scroll)    # the list is rebuilt once it shows
 
@@ -571,7 +574,11 @@ class TranscriptsView(QWidget):
                 self._show_review(None)
 
     def refresh_lists(self):
-        """The queue's items and the list, from the queue and the store."""
+        """The queue's items and the list, from the queue and the store. Once they are built, a hidden
+        page only remembers that it has to look when it is shown."""
+        self._stale = not self.isVisible() and self._past_said is not None
+        if self._stale:
+            return
         current = self.queue.current_id()
         active = ([current] if current is not None else []) + list(self.queue.queued_ids())
         rows = []
@@ -607,8 +614,7 @@ class TranscriptsView(QWidget):
         self._update_status_line()
 
     def _show_past(self, shown):
-        """The rows of the list. Every step of the queue comes here, also while the page is hidden, and
-        hardly any changes a row: the table is built only for a change, and a transcript that stays
+        """The rows of the list. Every step of the queue comes here, and hardly any changes a row: the table is built only for a change, and a transcript that stays
         keeps its widgets (300 rows took 0.2 s at each step)."""
         can_start = self.can_start()
         said = []
