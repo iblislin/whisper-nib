@@ -770,9 +770,10 @@ offered to the status page as the fact `last_api_timing`.
 - `attach_backend_notices()`: if the engine (missing → none) has a callable `set_notifier`:
   `self.backendNotice.connect(self.notify)` and `engine.set_notifier(self.backendNotice.emit)` —
   the queued signal brings notices raised on the engine's threads back to the GUI thread.
-  Engines without `set_notifier` (API mode, faster-whisper) → nothing. **[QUIRK]** every call adds
-  another connection of the signal to `notify`: after an engine rebuild (which calls this again)
-  each backend notice is shown once per attach call so far.
+  Engines without `set_notifier` (API mode, faster-whisper) → nothing. The signal is connected to
+  `notify` at the first such call only, so a notice is shown once however often the engine was
+  rebuilt (every rebuild calls this again, for the new engine). **Changed in #269**: until then every
+  call added a connection, a quirk of the original, and a notice came once per rebuild more.
 
 ## 15. Other UI helpers
 

@@ -1,0 +1,97 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Why a transcript failed, in the user's language (#271): the words for the `error` that the store keeps
+(transcripts.failure says which forms it has), and what the user can do when there is something.
+
+What happens to dictations too is said in the same words, those of error_log. The stored text is never
+shown as the reason: `detail` gives it to the page, which has it as a tooltip, for a bug report.
+"""
+import sys
+
+from whisperwriter import error_log
+from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.transcripts import failure
+
+CONTEXT = 'transcripts'
+
+NO_FFMPEG_LINUX = QT_TRANSLATE_NOOP(
+    'transcripts', 'Reading recordings needs FFmpeg. Install the ffmpeg package of your '
+                   'distribution, then restart the program.')
+NO_FFMPEG_WINDOWS = QT_TRANSLATE_NOOP(
+    'transcripts', 'Reading recordings needs FFmpeg, which the installer includes. Reinstall '
+                   'the program to restore it.')
+
+GENERAL = QT_TRANSLATE_NOOP('transcripts', 'An unexpected error stopped the transcription.')
+MEMORY = QT_TRANSLATE_NOOP(
+    'transcripts', 'The computer ran out of memory. Close other programs and try again.')
+NOT_WRITTEN = QT_TRANSLATE_NOOP(
+    'transcripts', 'A temporary file could not be written. Check that the disk has room.')
+WHAT_AND_ADVICE = QT_TRANSLATE_NOOP('transcripts', '{what}. {advice}.')
+DETAIL_HINT = QT_TRANSLATE_NOOP(
+    'transcripts', 'Rest the mouse here to see the details; add them when you report a problem.')
+
+# code: sentence. tests/test_failure_words.py finds the codes in src/ and wants each of them here.
+SENTENCES = {
+    failure.ENGINE_LOST: QT_TRANSLATE_NOOP(
+        'transcripts', 'The speech engine ended, and starting it again did not help. The computer may '
+        'have run out of memory.'),
+    # the sound of a file
+    'no_audio': QT_TRANSLATE_NOOP('transcripts', 'There is no sound in it, so there is nothing to transcribe.'),
+    'decode_failed': QT_TRANSLATE_NOOP(
+        'transcripts', 'The sound of this file could not be read. The file may be damaged, or of a kind '
+        'that is not supported. Convert it to MP3 or WAV and add it again.'),
+    'no_ffmpeg': NO_FFMPEG_LINUX,       # on Windows another one: no_ffmpeg_text
+    # the sound file of a recording
+    'bad_file': QT_TRANSLATE_NOOP(
+        'transcripts', 'The sound file of this recording is damaged and cannot be read.'),
+    'io': QT_TRANSLATE_NOOP(
+        'transcripts', 'The sound file of this recording could not be read or written. Check that the '
+        'disk is connected and has room.'),
+    'disk_full': QT_TRANSLATE_NOOP(
+        'transcripts', 'The disk is full, so nothing was recorded. Free some space and record again.'),
+    'file_full': QT_TRANSLATE_NOOP(
+        'transcripts', 'The disk does not take a file of this size, so nothing was recorded. Use '
+        'another disk.'),
+    # a recording that ended before it had any sound
+    'limit': QT_TRANSLATE_NOOP(
+        'transcripts', 'The longest time for a recording was over before there was any sound.'),
+    'capture_failed': QT_TRANSLATE_NOOP(
+        'transcripts', 'The sound of the program could not be recorded. Check that it is open and plays '
+        'sound, then record again.'),
+    'format': QT_TRANSLATE_NOOP(
+        'transcripts', 'The sound of the program has a format that cannot be recorded.'),
+    'target_exited': QT_TRANSLATE_NOOP(
+        'transcripts', 'The program was closed before it played any sound.'),
+    'violation': QT_TRANSLATE_NOOP(
+        'transcripts', 'The sound did not come from the program that you chose, so the recording was '
+        'stopped at once and nothing was kept.'),
+}
+
+
+def no_ffmpeg_text():
+    return translate(CONTEXT, NO_FFMPEG_WINDOWS if sys.platform == 'win32' else NO_FFMPEG_LINUX)
+
+
+def failure_text(error):
+    """What the user is told about the stored `error` of a transcript. Whatever it is: a sentence, never
+    the stored text."""
+    code = failure.code_of(error)
+    if code == 'no_ffmpeg':
+        return no_ffmpeg_text()
+    if code == 'decode_failed' and error.startswith(f'{code}: no output was written'):
+        return translate(CONTEXT, NOT_WRITTEN)
+    if code in SENTENCES:
+        return translate(CONTEXT, SENTENCES[code])
+    if error and error.startswith('MemoryError'):
+        return translate(CONTEXT, MEMORY)
+    category, known = error_log.classify(RuntimeError(error or ''))
+    if category == error_log.GPU:
+        return translate(CONTEXT, WHAT_AND_ADVICE).format(what=error_log.code_summary(known),
+                                                          advice=error_log.code_advice(known))
+    return translate(CONTEXT, GENERAL)
+
+
+def detail(error):
+    """The stored text when it says more than the sentence, '' otherwise."""
+    return '' if not error or error in SENTENCES else error
