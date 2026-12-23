@@ -7,8 +7,11 @@ Render the logo's generated files from its SVG sources (the source of truth):
     assets/whispernib-logo.ico   16, 20, 24, 32, 48, 64, 128, 256 px (the executable and
                                  MSI icon, and the tray icon while idle): 16 and 20 px flat
                                  from logo-small.svg, 24 px and up engraved from logo.svg
+    assets/logo/whispernib-logo-large.png   512 px, the soft engraving below (the README's
+                                 picture; not shipped with the app)
 
     python assets/logo/make_logo.py [--sheet DIR]
+    python assets/logo/make_logo.py --large FILE [--light DEGREES]     # only that picture
 
 The look is rc.5's "C2-high", chosen 2026-12-06 (issue #3): a pale blue (#DFF0FF) rounded
 square with the glyph carved into it and lit from above. With M the glyph's alpha mask and S
@@ -28,6 +31,12 @@ sub-pixel offset survives. The engraving needs strokes wide enough to show it, s
 20 px entries (which use the heavier logo-small.svg) are flat floor colour on the surface.
 The vertical offset runs along vertical stems, so those get no upper-wall shadow except at
 their caps.
+
+The large picture has soft edges (#273, version "F", the maintainer's choice of 2026-12-23): the
+wall and the rim keep their full strength for half of d and then fade in a straight line over one
+whole d. That is the mean of the hard engraving over shifts from 0.5 d to 1.5 d, which is how
+`soft_image` draws it. The light can come from another side there: `--light`, in degrees from
+straight above, positive from the left.
 
 --sheet also writes DIR/logo-ico-sheet.png: every ICO entry at 100 %, and below it what a
 150 % display shows for each logical size (Windows picks the smallest entry at least as large
@@ -53,6 +62,11 @@ SMALL = os.path.join(HERE, 'logo-small.svg')
 ICO_SIZES = (16, 20, 24, 32, 48, 64, 128, 256)
 ENGRAVED_MIN_PX = 24    # entries of this size and up are engraved from logo.svg
 PNG_PX = 256
+LARGE_PNG = os.path.join(HERE, 'whispernib-logo-large.png')
+LARGE_PX = 512          # shown at 160 CSS px: one source pixel per device pixel up to a ratio of 3.2
+SOFT_START = 0.5        # the soft engraving, in units of d: full strength down to here ...
+SOFT_LENGTH = 1.0       # ... then a linear fade over this
+SOFT_STEPS = 48
 SUPERSAMPLE = 4         # composite at 4x, then downscale with a smooth transform
 CONTROL_TOLERANCE = 0.05    # px, the shift control measured on the 1x icon
 
@@ -129,15 +143,15 @@ def glyph_only(svg_text):
     return bare.encode('utf-8')
 
 
-def render(svg, size, dy=0.0, height=None):
-    """An SVG (bytes) drawn into a size x (height or size) ARGB image, shifted down by dy
-    pixels. dy may be fractional: QSvgRenderer places the viewBox at a sub-pixel origin."""
+def render(svg, size, dy=0.0, height=None, dx=0.0):
+    """An SVG (bytes) drawn into a size x (height or size) ARGB image, shifted down by dy and right
+    by dx pixels. Both may be fractional: QSvgRenderer places the viewBox at a sub-pixel origin."""
     QByteArray, QRectF, Qt, QColor, QImage, QPainter, QSvgRenderer = _qt()
     image = QImage(size, height or size, QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
     painter = QPainter(image)
     painter.setRenderHint(QPainter.Antialiasing, True)
-    QSvgRenderer(QByteArray(svg)).render(painter, QRectF(0, dy, size, size))
+    QSvgRenderer(QByteArray(svg)).render(painter, QRectF(dx, dy, size, size))
     painter.end()
     return image
 
@@ -204,6 +218,55 @@ def entry_image(px, flat=None):
     painter.drawImage(0, 0, upper_wall(mask, shifted, SHADOW))    # the shadowed upper wall
     painter.end()
     return downscale(out, px)
+
+
+def _filled(mask, colour, share=1.0):
+    """`mask` with its colour replaced by `colour` at `share` of its opacity, in 16 bits a channel."""
+    _, _, _, QColor, QImage, QPainter, _ = _qt()
+    colour = QColor(colour)
+    colour.setAlphaF(share)
+    out = mask.convertToFormat(QImage.Format_RGBA64_Premultiplied)
+    painter = QPainter(out)
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(out.rect(), colour)
+    painter.end()
+    return out
+
+
+def soft_image(px, light=0.0):
+    """The logo of px pixels with the soft engraving, lit from `light` degrees from straight above,
+    positive from the left.
+
+    The mean is taken in 16 bits a channel: QPainter rounds an opacity to 1/256, so 48 layers drawn
+    at an opacity of 1/48 add up to 5/6 of what they should."""
+    _, _, Qt, _, QImage, QPainter, _ = _qt()
+    hi = px * SUPERSAMPLE
+    text = source_text(px)
+    glyph, depth = glyph_only(text), depth_hi(px)
+    right, down = math.sin(math.radians(light)), math.cos(math.radians(light))
+
+    def compose(base, *layers):
+        painter = QPainter(base)
+        for mode, layer in layers:
+            painter.setCompositionMode(mode)
+            painter.drawImage(0, 0, layer)
+        painter.end()
+        return base
+
+    over, within = QPainter.CompositionMode_SourceOver, QPainter.CompositionMode_DestinationIn
+    rim = QImage(hi, hi, QImage.Format_RGBA64_Premultiplied)
+    rim.fill(Qt.transparent)
+    for i in range(SOFT_STEPS):
+        way = depth * (SOFT_START + SOFT_LENGTH * (i + 0.5) / SOFT_STEPS)
+        layer = _filled(render(glyph, hi, way * down, dx=way * right), HIGHLIGHT, 1 / SOFT_STEPS)
+        compose(rim, (QPainter.CompositionMode_Plus, layer))
+    # inside the glyph: the wall's colour, and the floor's where the light reaches it
+    full = QImage(hi, hi, QImage.Format_RGBA64_Premultiplied)
+    full.fill(Qt.white)
+    square = render(background_only(text), hi)
+    groove = compose(_filled(full, SHADOW), (over, _filled(rim, FLOOR)), (within, render(glyph, hi)))
+    out = compose(_filled(full, SURFACE), (over, rim), (over, groove), (within, square))
+    return downscale(out.convertToFormat(QImage.Format_ARGB32_Premultiplied), px)
 
 
 def _profile(image):
@@ -330,7 +393,18 @@ def write_sheet(entries, sheet_dir, workdir):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--sheet', metavar='DIR', help='also write a contact sheet into DIR')
+    parser.add_argument('--large', metavar='FILE', help='write only the large picture, to FILE')
+    parser.add_argument('--light', metavar='DEGREES', type=float, default=0.0,
+                        help='with --large: where the light comes from, in degrees from straight '
+                             'above, positive from the left')
     args = parser.parse_args(argv)
+    if args.light and not args.large:
+        parser.error('--light needs --large: the files of the repository are lit from straight above')
+    if args.large:
+        if not soft_image(LARGE_PX, args.light).save(args.large, 'PNG'):
+            sys.exit(f'make_logo.py: cannot write {args.large}')
+        print('wrote', args.large)
+        return
     if shutil.which('magick') is None:
         sys.exit('make_logo.py: magick not found on PATH')
     for px in (px for px in ICO_SIZES if px >= ENGRAVED_MIN_PX):
@@ -343,6 +417,9 @@ def main(argv=None):
             sys.exit('make_logo.py: cannot write whispernib-logo.png')
         print('wrote', os.path.join(ASSETS, 'whispernib-logo.ico'), 'and',
               os.path.join(ASSETS, 'whispernib-logo.png'))
+        if not soft_image(LARGE_PX).save(LARGE_PNG, 'PNG'):
+            sys.exit(f'make_logo.py: cannot write {LARGE_PNG}')
+        print('wrote', LARGE_PNG)
         if args.sheet:
             print('wrote', write_sheet(entries, args.sheet, workdir))
 
