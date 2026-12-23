@@ -105,13 +105,13 @@ def logo_side(base_px):
 
 
 class LogoBanner(QWidget):
-    """The app logo (C2-high, engraved) at the top of the 狀態 and 診斷 pages (rc.6 item 4).
+    """The app logo (C2-high, engraved) at the top of the 狀態, 診斷 (rc.6 item 4) and 關於 pages.
 
     Drawn from the SVG for the physical size of the screen the window is on (icons.logo_pixmap
     at the widget's devicePixelRatio, asked again on every paint, so moving the window to
     another monitor re-renders it): never a bitmap scaled from another ratio.
 
-    `spin=True` (the 狀態 page only, #75, user 2026-12-08) makes it an easter egg: a left click
+    `spin=True` (#75, user 2026-12-08; on every page with the logo since 2026-12-23) makes it an easter egg: a left click
     turns the pen nib one full turn about the vertical axis through its own centre (a turntable
     seen in perspective: it narrows to edge-on and widens again; the microphone stands upright,
     its Z axis is that line) while the microphone stays still, LOGO_SPIN_MS long, CSS
@@ -637,7 +637,7 @@ class AppWindow(SettingsWindow):
         # The status group goes in front of the settings tabs (item 21), a dividing header
         # 「設定」 between the two groups.
         self.status_page = StatusPage()
-        add_logo(self.status_page, spin=True)       # the easter egg is on this page only (#75)
+        add_logo(self.status_page, spin=True)       # an easter egg (#75)
         self.status_page.modelReviewRequested.connect(self.modelReviewRequested)
         self.status_page.redownloadModelRequested.connect(self.redownloadModelRequested)
         self.status_page.openSettingsRequested.connect(self.show_model_settings)
@@ -672,11 +672,12 @@ class AppWindow(SettingsWindow):
         self.diagnostics_page = DiagnosticsPage()
         self.diagnostics_page.simulateRequested.connect(self.simulateErrorRequested)
         self.diagnostics_page.shippedFileChosen.connect(self.shippedFileChosen)
-        add_logo(self.diagnostics_page)
+        add_logo(self.diagnostics_page, spin=True)
         self.diagnostics_index = self.tabs.insertTab(
             4, _scrolling(self.diagnostics_page), tr(DIAGNOSTICS_TAB), tab_icon('stethoscope', base))
         self.about_page = AboutPage(facts)
         self.about_page.updatesRequested.connect(self.check_for_updates)
+        add_logo(self.about_page, spin=True)
         self.about_index = self.tabs.insertTab(
             5, _scrolling(self.about_page), tr(ABOUT_TAB), tab_icon('info', base))
         self.tabs.insert_header(self.tabs.count() - len(self.tab_categories), tr(SETTINGS_HEADER))
