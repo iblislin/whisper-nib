@@ -11,6 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import contextlib
 import io
+import json
+import subprocess
 import time
 import unittest
 from unittest import mock
@@ -44,6 +46,7 @@ class Guard(unittest.TestCase):
             unittest.TestSuite(planted(f'test_{n}') for n in range(len(bodies))).run(result)
         self.assertEqual(result.errors, [])
         self.assertEqual(result.testsRun, len(bodies))
+        self.assertIs(modal_guard.STATE.test, self, 'what a planted test declared ended with it')
         return [(int(test.id()[-1]), text) for test, text in result.failures], time.monotonic() - started
 
     def assert_named(self, text):
@@ -119,7 +122,8 @@ class Guard(unittest.TestCase):
 
     def test_a_declared_modal_that_nobody_answers_is_closed(self):
         with mock.patch.object(modal_guard, 'REAL_LIMIT_S', 0.2):
-            failures, _seconds = self.outcome(lambda _t: message(), REAL_MODALS=True)
+            failures, _seconds = self.outcome(
+                lambda t: t.assertIs(Modal.confirm(None, 't', 'x'), False), REAL_MODALS=True)
         self.assertEqual(len(failures), 1)
         self.assertIn('nobody answered for 0.2 s', failures[0][1])
 
@@ -136,6 +140,29 @@ class Guard(unittest.TestCase):
         before = unittest.TestCase.run, Modal.exec, QDialog.exec, list(sys.meta_path)
         modal_guard.install()
         self.assertEqual(before, (unittest.TestCase.run, Modal.exec, QDialog.exec, list(sys.meta_path)))
+
+
+class ALateController(unittest.TestCase):
+    """The case that stopped a shard, forced (tests/fixtures/late_controller_probe.py)."""
+    FIRST = 'test_a_failed_launch_after_the_release_says_why_and_quits'
+    LAST = 'test_the_tray_ends_through_exit_now_when_given'
+
+    def probe(self, *arguments):
+        path = os.path.join(REPO, 'tests', 'fixtures', 'late_controller_probe.py')
+        done = subprocess.run([sys.executable, path, *arguments], capture_output=True, text=True,
+                              encoding='utf-8', timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        return json.loads(done.stdout.splitlines()[-1])
+
+    def test_it_ends_with_its_own_test(self):
+        seen = self.probe()
+        self.assertEqual((seen['late'], list(seen['failed'])), (0, [self.FIRST]))
+
+    def test_without_that_the_next_test_fails_at_once_and_does_not_hang(self):
+        seen = self.probe('--no-cleanup')
+        self.assertEqual((seen['late'], list(seen['failed'])), (1, [self.FIRST, self.LAST]))
+        self.assertIn('a modal opened that this test did not expect', seen['failed'][self.LAST])
+        self.assertIn('on_install_ended', seen['failed'][self.LAST])
 
 
 if __name__ == '__main__':
