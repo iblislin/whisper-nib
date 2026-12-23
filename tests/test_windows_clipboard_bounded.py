@@ -240,8 +240,15 @@ class WithAnotherProgramThatReads(SeveralReadings):
     def test_the_next_dictation_does_not_wait_and_loses_nothing(self):
         self.reads((0.05, MANAGER, True))
         self.type('first')
+        said = [line for line in self.printed if 'paste before' in line]
+        self.assertEqual(said, [], 'control: nothing waited when the first went out')
         self.reads((0.05, WORD, True))
         self.type('second')
+        self.type('third')          # the second was read at once: nothing waits for it
+        said = [line for line in self.printed if 'paste before' in line]
+        self.assertEqual(len(said), 1)
+        self.assertNotIn('second', said[0])
+        self.assertEqual(self.pasted.pop(), 'third')
         self.finish()
         self.assertEqual((self.pasted, self.windows.text()), (['second'], 'OLD'))
 
