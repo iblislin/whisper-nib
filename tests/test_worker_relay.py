@@ -652,18 +652,11 @@ class TheProgramExitsWhileWorkersReport(unittest.TestCase):
                             continue
                         if rel == os.path.join('ui', 'widgets', 'worker_relay.py'):
                             control += 1
-                        elif rel not in OTHER_READY_SIGNALS:
+                        else:
                             found.append(f'{rel}:{number}: {line.strip()}')
         self.assertGreater(control, 0, 'the control: the scan reads worker_relay.py')
         self.assertEqual(found, [])
 
-
-# `ready` signals that are not a WorkerRelay's, with the reason they may emit it directly
-OTHER_READY_SIGNALS = {
-    os.path.join('ui', 'transcript_source.py'):
-        "its _Relay is a child of TranscriptSource, which owns the pool that runs the clip jobs and "
-        "waits for them when it is deleted (#118, rule 7)",
-}
 
 if __name__ == '__main__':
     unittest.main()

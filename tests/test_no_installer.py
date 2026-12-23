@@ -159,6 +159,17 @@ class TheControllerEndsWithItsTest(unittest.TestCase):
                 raise AssertionError('the test failed')
         self.assertEqual(self.workers(), [])
 
+    def test_what_the_worker_reported_is_not_delivered_later(self):
+        """Else a controller that is still there would begin the installation again."""
+        self.addCleanup(end_controller, self.ctl)
+        reported = []
+        self.ctl._installEnded.connect(lambda *_a: reported.append(1))
+        with worker_ends(self.ctl):
+            self.begin()
+        with contextlib.redirect_stdout(io.StringIO()):
+            wait_out_timers(self, 50)
+        self.assertEqual((reported, self.did), ([], []))
+
     def test_a_worker_that_does_not_end_is_a_failure(self):
         gate = threading.Event()
         worker = updater.Worker(gate.wait, lambda *_a: None)
