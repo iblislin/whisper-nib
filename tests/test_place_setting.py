@@ -235,6 +235,18 @@ class Window(unittest.TestCase):
         self.position.set_value('right')
         self.assertEqual(self.bar(), theme.ORANGE)
 
+    def test_the_shared_field_shows_the_error_of_either_setting(self):
+        self.open(**{PATH: 'custom'})
+        field = self.position.field
+        for path in (PATH, PLACE):
+            with self.subTest(path=path):
+                with mock.patch.object(self.window, 'model_errors', return_value={path: 'wrong'}):
+                    self.window.refresh_validation()
+                    self.assertEqual(field.error(), 'wrong')
+                    self.assertFalse(self.window.ok_button.isEnabled())
+                self.window.refresh_validation()
+                self.assertEqual(field.error(), '')
+
     def test_reset_puts_it_back(self):
         self.open()             # the defaults, which is what a reload gives back here
         self.position.set_value('custom')
