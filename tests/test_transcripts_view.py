@@ -2186,9 +2186,9 @@ class Source(Case):
         record = self.transcript()
         calls = []
         source = self.source(record, clip_loader=lambda *a: calls.append(a) or b'')
-        source._request = 5
-        job = tsource._ClipJob(source, 4, '0', record.source_path, self.ffmpeg, 0.0, 1.0,
-                               lambda *a: None, source._relay)
+        source._latest[0] = 5
+        job = tsource._ClipJob(source._latest, 4, '0', record.source_path, self.ffmpeg, 0.0, 1.0,
+                               source._clip_loader, source._relay)
         job.run()
         self.assertEqual(calls, [])
 

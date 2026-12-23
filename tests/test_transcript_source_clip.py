@@ -20,10 +20,12 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import gc
 import subprocess
 import tempfile
 import threading
 import unittest
+import weakref
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,7 +33,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent, QObject, QThreadPool  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -107,6 +109,73 @@ class ResultAfterTheSourceIsGone(Case):
             APP.processEvents()
         self.assertEqual(errors, [])
         self.assertEqual(answers, [], 'nothing is delivered to a source that is gone')
+
+
+class AJobKeepsNothing(Case):
+    """#268: PySide 6.12.1 now and then never lets go of a QRunnable that the pool has deleted (the
+    job ran and was deleted before `QThreadPool.start` had handed it over to C++, so its reference
+    is given back to nobody). That is a race of a few microseconds: 17 to 21 of 60 on a busy machine,
+    0 of 400 on an idle one. So the test plays the worst case, which no speed changes: EVERY job
+    stays for good. What the job refers to stays with it; that must not be the source or the panel."""
+    OPENINGS = 20
+
+    def opened(self, jobs, loader, load=1):
+        """Open and close one review: (its source, its panel), weakly."""
+        class Panel(QWidget):
+            def ready(self, *answer):
+                self.answer = answer
+
+        panel = Panel()
+        source = self.source(clip_loader=loader)
+        original = tsource._ClipJob.__init__
+
+        def kept(job, *args, **kwargs):
+            original(job, *args, **kwargs)
+            jobs.append(job)
+
+        with mock.patch.object(tsource._ClipJob, '__init__', kept):
+            for key in range(load):
+                source.load_audio(str(key), lambda *answer: panel.ready(*answer))
+        self.assertTrue(source.wait_for_clips())
+        APP.processEvents()
+        self.assertEqual(panel.answer[0], str(load - 1), 'control: the clip was answered')
+        source.close()
+        return weakref.ref(source), weakref.ref(panel)
+
+    def left(self, loader, load=1):
+        jobs, opened = [], []
+        for _ in range(self.OPENINGS):
+            opened.append(self.opened(jobs, loader, load))
+            self.parent.deleteLater()
+            APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.parent = None
+        gc.collect()
+        self.assertEqual(len(jobs), self.OPENINGS * load, 'control: every job is still here')
+        return [sum(ref() is not None for ref in refs) for refs in zip(*opened)]
+
+    def test_a_job_that_stays_keeps_no_source_and_no_panel(self):
+        self.assertEqual(self.left(lambda *a: b''), [0, 0])
+
+    def test_nor_does_one_that_failed(self):
+        def broken(*_a):
+            raise tsource.media.MediaError('decode_failed', 'broken')
+        self.assertEqual(self.left(broken), [0, 0])
+
+    def test_nor_do_the_ones_the_user_has_left(self):
+        self.assertEqual(self.left(lambda *a: b'', load=3), [0, 0])
+
+    def test_a_source_forgets_the_requests_that_are_over(self):
+        gate = threading.Event()
+        source = self.source(clip_loader=lambda *a: gate.wait(20) and b'')
+        answers = []
+        for key in '0120':              # two decode, the others wait and are left by then
+            source.load_audio(key, lambda *answer: answers.append(answer[0]))
+        self.assertEqual(len(source._answers), 4)
+        gate.set()
+        self.assertTrue(source.wait_for_clips())
+        APP.processEvents()
+        self.assertEqual(source._answers, {})
+        self.assertEqual(answers[-1], '0', 'the newest one is answered')
 
 
 class Crash(Case):
