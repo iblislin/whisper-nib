@@ -11,8 +11,8 @@ their settings once.
 HISTORICAL_DEFAULTS lists, per setting, every value that setting used to default to. When a file
 is loaded, a stored value that equals one of them and differs from the current default is
 replaced by the current default, in memory only: the file is rewritten by the next save, which
-keeps the old one as `config.yaml.v<N>.bak` like a schema upgrade does. Every other value is left
-alone. The per-model layer (`model_overrides`, #13) follows the same rule. A profile is never
+keeps the old one as a `config.yaml.v<N>...bak` like a schema upgrade does. Every other value is
+left alone. The per-model layer (`model_overrides`, #13) follows the same rule. A profile is never
 changed: it is hand-written, so its values are deliberate.
 
 Trade-off, stated in CHANGELOG.md: somebody who chose the old default on purpose is moved too.

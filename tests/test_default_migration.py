@@ -24,6 +24,7 @@ import glob
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -128,6 +129,20 @@ class AnOldDefaultFollowsTheNewOne(Case):
         cm.save_config()
         backup = self.path(f'config.yaml.v{config_models.SCHEMA_VERSION}.bak')
         self.assertEqual(read_bytes(backup), original)
+
+    def test_an_older_bak_of_the_same_version_stays_and_the_file_is_kept_beside_it(self):
+        plain = f'config.yaml.v{config_models.SCHEMA_VERSION}.bak'
+        with open(self.path(plain), 'wb') as handle:
+            handle.write(b'the oldest copy\n')
+        path = self.max_duration_file(120000)
+        original = read_bytes(path)
+        cm, _ = self.load(path)
+        cm.save_config()
+        self.assertEqual(read_bytes(self.path(plain)), b'the oldest copy\n')
+        new = [n for n in os.listdir(self.tmp) if n.endswith('.bak') and n != plain]
+        self.assertEqual(len(new), 1)
+        self.assertRegex(new[0], re.escape(plain[:-4]) + r'\.\d{4}-\d\d-\d\d\.bak$')
+        self.assertEqual(read_bytes(self.path(new[0])), original)
 
     def test_the_saved_file_loads_again_without_a_migration(self):
         cm, _ = self.load(self.max_duration_file(120000))

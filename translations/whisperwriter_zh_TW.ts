@@ -2851,6 +2851,14 @@ This cannot be undone.</source>
         <translation>已封鎖「{word}」，也不再提示模型。</translation>
     </message>
     <message>
+        <source>The spelling is now “{word}”, also in what the model is told.</source>
+        <translation>「{word}」的寫法改好了，提示模型的詞也一起改了。</translation>
+    </message>
+    <message>
+        <source>The model is told “{word}” now, but the dictionary could not be changed to this spelling.</source>
+        <translation>模型現在用「{word}」這個寫法，但詞庫沒能改成這個寫法。</translation>
+    </message>
+    <message>
         <source>The model is told “{word}” now.</source>
         <translation>「{word}」現在會提示模型。</translation>
     </message>
@@ -2873,6 +2881,10 @@ This cannot be undone.</source>
     <message>
         <source>No room for “{word}”. Switch off a few other words first.</source>
         <translation>「{word}」放不下，請先關掉幾個別的詞。</translation>
+    </message>
+    <message>
+        <source>The model is no longer told “{word}”, and it is not in the dictionary. Add it again to keep it.</source>
+        <translation>模型不再被提示「{word}」，詞庫裡也沒有它。要保留的話請重新加入。</translation>
     </message>
     <message>
         <source>Each change is saved at once and can be undone.</source>

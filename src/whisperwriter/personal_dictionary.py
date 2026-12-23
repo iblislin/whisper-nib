@@ -423,7 +423,9 @@ class PersonalDictionary(TermSource):
         return self.hands.change(text, ADDED, readings)
 
     def block(self, text):
-        return self.hands.change(text, BLOCKED)
+        key = key_of(text)
+        readings = next((h.readings for h in self.hands.read() if key_of(h.text) == key), ())
+        return self.hands.change(text, BLOCKED, readings)     # an unblock may need them again
 
     def remove(self, text):
         """Forget the word: what the sources said about it until now no longer counts. A word that
@@ -433,7 +435,14 @@ class PersonalDictionary(TermSource):
         return self.hands.change(text, REMOVED if named else None)
 
     def restore(self, text):
-        """Take the user's decision about the word back: only the sources speak again."""
+        """Take the user's decision about the word back: only the sources speak again. A blocked word
+        that no source names would then be in no view, so it stays as one the user added. "Named" is
+        the entry's `origins`, not its uses: a word seen in fewer texts than MIN_TEXTS has uses and
+        no origin, and would be lost with its line."""
+        key = key_of(text)
+        entry = next((e for e in self.entries() if key_of(e.text) == key), None)
+        if entry is not None and entry.blocked and not entry.origins:
+            return self.hands.change(entry.text, ADDED, entry.readings)
         return self.hands.change(text, None)
 
     def undo(self, text, before):

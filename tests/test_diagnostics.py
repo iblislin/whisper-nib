@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -27,6 +28,7 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 
 from unittest import mock  # noqa: E402
 
+from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import diagnostics as dg  # noqa: E402
 from whisperwriter.credentials import Backend  # noqa: E402
 from whisperwriter.config_models import Environment  # noqa: E402
@@ -247,6 +249,20 @@ class ConfigurationSchema(unittest.TestCase):
     def test_an_older_file_names_the_backup_the_next_save_keeps(self):
         self.assertEqual(self.rows(1)['狀態'],
                          '版本較舊；儲存時會升級，舊檔保留為 config.yaml.v1.bak')
+
+    def test_an_older_file_names_the_backup_that_will_hold_it_as_it_is_now(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'config.yaml')
+            for name, text in ((path, 'now\n'), (path + '.v1.bak', 'before\n')):
+                with open(name, 'w', encoding='utf-8') as handle:
+                    handle.write(text)
+            with mock.patch.object(app_paths, 'user_config_path', return_value=path):
+                beside = self.rows(1)['狀態']
+                with open(path + '.v1.2001-12-31.bak', 'w', encoding='utf-8') as handle:
+                    handle.write('now\n')
+                there = self.rows(1)['狀態']
+        self.assertRegex(beside, r'config\.yaml\.v1\.\d{4}-\d\d-\d\d\.bak$')
+        self.assertTrue(there.endswith('config.yaml.v1.2001-12-31.bak'), there)
 
     def test_pending_choices_say_where_to_review_them(self):
         from whisperwriter.config_upgrade import Option, Question
