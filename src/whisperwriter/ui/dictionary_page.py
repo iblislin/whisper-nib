@@ -51,7 +51,7 @@ from whisperwriter.ui.widgets.inputs import TextInput
 from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.tab_menu import TabMenu
 from whisperwriter.ui.widgets.table import Table
-from whisperwriter.ui.widgets.toggle import Toggle
+from whisperwriter.ui.widgets.toggle import Toggle, toggle_ink_margins
 from whisperwriter.ui.widgets.usage_bar import RED_FROM, UsageBar
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 from whisperwriter.utils import (
@@ -169,7 +169,8 @@ TYPE_FIRST = QT_TRANSLATE_NOOP('dictionary_page', 'Type the word to add first.')
 NO_ROOM = QT_TRANSLATE_NOOP('dictionary_page', 'No room for “{word}”. Switch off a word you seldom use:')
 NO_ROOM_AT_ALL = QT_TRANSLATE_NOOP(
     'dictionary_page', 'No room for “{word}”. Switch off a few other words first.')
-RULE_SAVED = QT_TRANSLATE_NOOP('dictionary_page', 'The rules were saved.')
+RULES_IDLE = QT_TRANSLATE_NOOP('dictionary_page', 'Each change is saved at once and can be undone.')
+RULE_SAVED =QT_TRANSLATE_NOOP('dictionary_page', 'The rules were saved.')
 RULE_BAD = QT_TRANSLATE_NOOP('dictionary_page', 'Not saved. {problem}')
 
 PROFILE_WORDS = QT_TRANSLATE_NOOP(
@@ -239,13 +240,10 @@ class Strip(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         base = max(1, self.fontInfo().pixelSize())
+        self.setProperty(ROLE, 'strip')         # a line over it
+        self.setAttribute(Qt.WA_StyledBackground, True)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(theme.px(theme.LABELS_GAP_EM, base))
-        rule = QFrame()
-        rule.setProperty(ROLE, 'divider')
-        rule.setFixedHeight(1)
-        layout.addWidget(rule)
+        layout.setContentsMargins(0, theme.px(theme.LABELS_GAP_EM, base), 0, 0)
         self.row = FlowLayout(spacing=theme.px(theme.ACTION_GAP_EM, base))
         self.label = QLabel()
         self.label.setObjectName('dictionary_strip')
@@ -309,6 +307,7 @@ class DictionaryPage(QWidget):
         self._rows = []             # the Entries in the table
         self._cells_shown = None
         self.switches = []          # the Toggle of each row
+        self._showing = False       # a switch is being set, not switched by the user
         self._full_width = 0.0      # what the table needs with all its columns
         self._limit = ROWS
         self._key = None            # the chosen word
@@ -346,7 +345,8 @@ class DictionaryPage(QWidget):
     def _build_words(self, suggestions):
         pane = QWidget()
         layout = QVBoxLayout(pane)
-        layout.setContentsMargins(0, 0, self._gap // 2, 0)
+        # at the left the room of a switch's knob, which hangs out of its box (ui/widgets/toggle.py)
+        layout.setContentsMargins(toggle_ink_margins()[3], 0, self._gap // 2, 0)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, self._base))
         self.profile_words = Message(variant='info')
         self.profile_words.hide()
@@ -621,7 +621,7 @@ class DictionaryPage(QWidget):
         """Nothing was just done: the chosen word, or how to choose one."""
         entry = self.chosen()
         if self.tabs.current() != 0:
-            self._say('')
+            self._say(tr(RULES_IDLE))
         elif entry is None:
             self._say(tr(CHOOSE))
         else:
@@ -663,10 +663,8 @@ class DictionaryPage(QWidget):
         self.bar.set_usage(used, cap, line)
 
     def _show_scope(self):
-        source, model, _profile = ConfigManager.get_scope(word_lists.HOTWORDS)
-        self.scope.blockSignals(True)
-        self.scope.setChecked(source == 'model')
-        self.scope.blockSignals(False)
+        source, _model, _profile = ConfigManager.get_scope(word_lists.HOTWORDS)
+        self._set_switch(self.scope, source == 'model')
         profile = ConfigManager.profile_setting(word_lists.HOTWORDS)
         self.profile_words.setText(tr(PROFILE_WORDS).format(profile=profile) if profile else '')
         self.profile_words.setVisible(bool(profile))
@@ -729,14 +727,17 @@ class DictionaryPage(QWidget):
             if self._full_width > self._room():     # a narrow window: without the last column
                 self._lay_rows(cells, len(HEADERS) - 1)
         for switch, entry in zip(self.switches, self._rows):
-            on = pd.key_of(entry.text) in told
-            if switch.isChecked() != on:
-                switch.blockSignals(True)
-                switch.setChecked(on)
-                switch.blockSignals(False)
+            self._set_switch(switch, pd.key_of(entry.text) in told)
+
+    def _set_switch(self, switch, on):
+        """Show `on` without storing anything. Never with the signals blocked: the knob moves on
+        `toggled`."""
+        self._showing = True
+        switch.setChecked(on)
+        self._showing = False
 
     def _switch(self, entry):
-        switch = Toggle('')
+        switch = Toggle('', word_lists.told(entry.text))
         switch.setProperty('word', entry.text)
         switch.setAccessibleName(f'{tr(TELL)}: {entry.text}')
         switch.setAccessibleDescription(tr(MODEL_TIP))
@@ -758,7 +759,8 @@ class DictionaryPage(QWidget):
     def _room(self):
         """How wide the table can be, with the page's scroll bar there or not."""
         bar = self.area.verticalScrollBar().sizeHint().width()
-        return self.area.width() - bar - self._gap // 2
+        margins = self.area.widget().layout().contentsMargins()
+        return self.area.width() - bar - margins.left() - margins.right()
 
     def _lay_rows(self, cells, columns):
         """The rows with the first `columns` columns."""
@@ -820,6 +822,8 @@ class DictionaryPage(QWidget):
         return False
 
     def _switched(self, on):
+        if self._showing:
+            return
         word = self.sender().property('word')
         self._tell(word) if on else self._quiet(word)
 
@@ -921,6 +925,8 @@ class DictionaryPage(QWidget):
 
     # -- the list of one model -----------------------------------------------------------------------
     def _scope_toggled(self, on):
+        if self._showing:
+            return
         before = hotwords()
         _source, model, _profile = ConfigManager.get_scope(word_lists.HOTWORDS)
         profile = ConfigManager.profile_setting(word_lists.HOTWORDS)

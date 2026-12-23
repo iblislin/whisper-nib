@@ -96,7 +96,8 @@ ACTIVATION = 'recording_options.activation_key'
 POPUP = 'correction_popup.hotkey'
 LANGUAGE = 'model_options.common.language'
 OPENCC = 'post_processing.opencc_config'
-REPLACEMENTS = 'post_processing.replacements'
+# A list the form edits (the replacements were the example here until #224 moved them to the 「詞庫」 page)
+KEPT = 'post_processing.opencc_keep'
 
 
 def type_into(editable, text):
@@ -633,9 +634,9 @@ class SettingKinds(Case):
             self.assertEqual(fades['border-color']['easing_type'], 'BezierSpline', path)
         self.assertIsNone(FocusFade.of(w.settings['misc.count'].widget))      # no second fade
 
-    def test_the_activation_key_and_replacements_editors_show_errors_inside_themselves(self):
+    def test_the_activation_key_editor_shows_errors_inside_itself(self):
         w = self.make(WIN)
-        for path in (ACTIVATION, REPLACEMENTS, POPUP):
+        for path in (ACTIVATION, POPUP):
             s = w.settings[path]
             self.assertEqual(len(s.field.error_targets), 1, path)
             self.assertTrue(s.widget.isAncestorOf(s.field.error_targets[0]), path)
@@ -1557,8 +1558,9 @@ class Applicability(Case):
         w = self.make()
         w.settings[MODE].set_value('hold_to_record')
         self.assertEqual(w.shown_value(MODE), 'hold_to_record')
-        w.settings[REPLACEMENTS].widget.set_text('a => b')
-        self.assertEqual(w.shown_value(REPLACEMENTS), ['a => b'])
+        w.settings[KEPT].widget.set_text('文件')
+        self.assertEqual(w.shown_value(KEPT), ['文件'])
+        self.assertEqual(w.shown_value('post_processing.replacements'), [])     # a link (#224)
         self.assertEqual(w.shown_value('recording_options.sample_rate'), 16000)
         self.assertIsNone(w.shown_value('recording_options.nothing_like_it'))
 
@@ -1676,11 +1678,11 @@ class Validation(Case):
 
     def test_a_list_reports_its_first_bad_row(self):
         w = self.make()
-        s = w.settings[REPLACEMENTS]
-        s.widget.set_text('no arrow here')
+        s = w.settings[KEPT]
+        s.widget.set_rows([('文件',), ('a,b',)])
         self.assertTrue(s.widget.error())
         self.assertEqual(s.validate(), s.widget.error())
-        s.widget.set_text('right => wrong')
+        s.widget.set_text('文件')
         self.assertIsNone(s.validate())
         s.widget.set_text(None)
         self.assertIsNone(s.validate())
@@ -1808,16 +1810,16 @@ class Validation(Case):
     def test_widget_config_is_the_configuration_with_the_widgets_values(self):
         w = self.make(extra_config={'unknown_section.key': 5, 'misc.unknown_key': 'kept'})
         toggle_widget(w.settings[LIVE])                        # was True
-        w.settings[REPLACEMENTS].widget.set_text('a => b')
+        w.settings[KEPT].widget.set_text('文件')
         config = w.widget_config()
         self.assertIs(config['misc']['print_to_terminal'], False)
-        self.assertEqual(config['post_processing']['replacements'], ['a => b'])
+        self.assertEqual(config['post_processing']['opencc_keep'], ['文件'])
         self.assertEqual(config['model_options']['common']['hotwords'], [])  # empty is the empty list
         self.assertEqual(config['unknown_section'], {'key': 5})              # unknown keys kept
         self.assertEqual(config['misc']['unknown_key'], 'kept')
         # ConfigManager's own configuration is not touched
         self.assertIs(ConfigManager.get_config_value('misc', 'print_to_terminal'), True)
-        self.assertEqual(ConfigManager.get_config_value('post_processing', 'replacements'), [])
+        self.assertEqual(ConfigManager.get_config_value('post_processing', 'opencc_keep'), [])
         config['misc']['print_to_terminal'] = 'changed'
         self.assertIs(ConfigManager.get_config_value('misc', 'print_to_terminal'), True)
 
@@ -1863,7 +1865,8 @@ class Unapplied(Case):
 
     def test_the_lists_are_committed_before_the_snapshot_and_the_comparison(self):
         w = self.make()
-        editors = [s.widget for s in w.settings.values() if isinstance(s.widget, ListEditor)]
+        editors = [s.widget for s in w.settings.values()
+                   if isinstance(s.widget, (ListEditor, ChipEditor))]
         hotkeys = [s.widget.editor for s in w.settings.values()
                    if isinstance(s.widget, widgets.HotkeyListEditor)]
         self.assertTrue(editors and hotkeys)
@@ -1953,11 +1956,10 @@ class Applying(Case):
 
     def test_a_list_edit_is_applied(self):
         w = self.make()
-        w.settings[REPLACEMENTS].widget.set_text('foo => bar')
+        w.settings[KEPT].widget.set_text('文件')
         self.assertEqual(w.apply_settings(), 'live')
-        self.assertEqual(ConfigManager.get_config_value('post_processing', 'replacements'),
-                         ['foo => bar'])
-        self.assertEqual(self.applied[-1], ('live', [REPLACEMENTS]))
+        self.assertEqual(ConfigManager.get_config_value('post_processing', 'opencc_keep'), ['文件'])
+        self.assertEqual(self.applied[-1], ('live', [KEPT]))
 
     def test_an_empty_text_is_stored_as_none(self):
         w = self.make(overrides={'model_options.common.initial_prompt': 'something'})
@@ -2317,8 +2319,9 @@ class Keys(Case):
 
     def test_enter_belongs_to_a_list_view_too(self):
         w = self.make()
+        w.show_dictionary('rules')
         w.show()
-        view = w.settings[REPLACEMENTS].widget.view
+        view = w.dictionary_page.rules.view
         view.setFocus()
         QTest.keyClick(view, Qt.Key_Return)
         self.assertTrue(w.isVisible())

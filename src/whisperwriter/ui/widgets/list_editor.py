@@ -37,6 +37,7 @@ TEXT = 'text'
 TOGGLE = 'toggle'
 _VALUE = Qt.UserRole + 1          # a toggle cell's bool
 _MISSING = Qt.UserRole + 2        # a text cell that has no value yet (shown empty)
+COUNT_BESIDE_EM = 40.0            # `fill`: the least width of the editor with the count in the add row
 
 
 class Column:
@@ -245,6 +246,11 @@ class ListEditor(QWidget):
     # sizes ---------------------------------------------------------------------------------
     def base_px(self):
         return max(1, self.fontInfo().pixelSize())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._fill:      # in a narrow window the inputs need the room more than the count
+            self.count_label.setVisible(self.width() >= tokens.px(COUNT_BESIDE_EM, self.base_px()))
 
     def row_height(self):
         base = self.base_px()

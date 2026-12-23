@@ -2650,6 +2650,10 @@ This cannot be undone.</source>
         <translation>「{word}」放不下，請先關掉幾個別的詞。</translation>
     </message>
     <message>
+        <source>Each change is saved at once and can be undone.</source>
+        <translation>每次改動都會立刻儲存，也可以復原。</translation>
+    </message>
+    <message>
         <source>The rules were saved.</source>
         <translation>已儲存規則。</translation>
     </message>

@@ -100,7 +100,8 @@ class TokenBudget(QObject):
         self.items = [s for s in window.settings.values() if s.meta.get('token_budget')]
         # texts of the same prompt that another page edits (`edited_in`, #224: the hotwords): no
         # counter of their own here, but part of the sum
-        self.elsewhere = {path: config_models.field_meta(path.split('.')) for path in window.links
+        self.elsewhere = {path: config_models.field_meta(path.split('.'))
+                          for path in getattr(window, 'links', ())
                           if config_models.field_meta(path.split('.')).get('token_budget')}
         self.notes = {s.path: s.field.add_note() for s in self.items}
         for setting in self.items:
