@@ -212,6 +212,26 @@ class Render(unittest.TestCase):
             self.assertIn('no such scene', done.stderr)
 
 
+class SettleEndsTheTransitions(unittest.TestCase):
+    def test_a_component_in_the_middle_of_a_transition_is_pictured_at_its_end(self):
+        """fomantic-qt 0.17.0 keeps an animation below the application, not below its widget."""
+        from PySide6.QtWidgets import QApplication, QWidget
+        from fomantic_qt.input import Input
+        import window_screenshots as shots
+        app = QApplication.instance() or QApplication(sys.argv)
+        window = QWidget()
+        self.addCleanup(window.deleteLater)
+        field = Input(parent=window)
+        window.show()
+        self.addCleanup(window.close)
+        app.processEvents()
+        field.set_error(True)
+        running = [a for a in shots.all_animations(app, [window]) if a.state() == a.State.Running]
+        self.assertTrue(running)            # control: there is a transition to end
+        shots._settle(app, [window])
+        self.assertEqual([a for a in running if a.state() == a.State.Running], [])
+
+
 class SettleWaitsForALoadingWindow(unittest.TestCase):
     """A window that reads its data on a thread must be loaded before it is pictured (#239).
 
