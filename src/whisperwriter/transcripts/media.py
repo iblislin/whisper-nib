@@ -252,10 +252,11 @@ def decode_clip(path, ffmpeg, start_s, duration_s):
     """
     `duration_s` seconds of the first audio stream from `start_s`, as 16 kHz mono s16le bytes.
 
-    `-ss` goes before `-i`, so FFmpeg seeks instead of decoding up to the start.
+    `-ss` goes before `-i`, so FFmpeg seeks instead of decoding up to the start. Milliseconds, as in
+    `clip_command`: `:g` keeps six digits only, which is 0.1 s from 10,000 s on.
     """
-    cmd = [ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-ss', f'{start_s:g}', '-i', path,
-           '-t', f'{duration_s:g}', '-map', '0:a:0', '-vn', '-ac', '1', '-ar', str(SAMPLE_RATE),
+    cmd = [ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-ss', f'{start_s:.3f}', '-i', path,
+           '-t', f'{duration_s:.3f}', '-map', '0:a:0', '-vn', '-ac', '1', '-ar', str(SAMPLE_RATE),
            '-f', 's16le', 'pipe:1']
     proc = _spawn(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
