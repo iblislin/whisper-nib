@@ -179,6 +179,13 @@ class OnThePage(unittest.TestCase):
         self.assertIn('engine_that_breaks', text)
         self.assertIn('engine_that_breaks', recent_errors.detail_lines(entry)[3])
 
+    def test_copy_has_the_stored_text_where_the_traceback_says_another(self):
+        try:
+            engine_that_breaks(0, None)
+        except RuntimeError as error:
+            entry = self.log.report_transcript(failure.Stored(failure.ENGINE_LOST, error))
+        self.assertIn('\nengine_lost\n', recent_errors.entry_text(entry))
+
     def test_it_is_still_there_after_a_restart_and_in_the_model(self):
         self.log.report_transcript('no_audio')
         entries = error_log.ErrorLog(self.log.path).entries()
