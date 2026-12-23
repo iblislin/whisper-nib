@@ -96,6 +96,7 @@ import ctc_aux             # noqa: E402  (CTC auxiliary loss, #91)
 import distill             # noqa: E402  (--distill-teacher: online logit distillation, #111)
 import spec_augment        # noqa: E402  (--spec-augment: SpecAugment on the training features)
 import noise_mix           # noqa: E402  (--noise-pool: background-noise augmentation, #177)
+import short_window        # noqa: E402  (--short-window-share: encoder windows below 30 s, #145)
 import resumable_train as rt   # noqa: E402  (checkpoint / resume machinery, next to this script)
 
 
@@ -298,13 +299,16 @@ def build_label_ids(tokenizer, text, duration_s, use_timestamps, max_label_len=4
 class WhisperASRDataset(Dataset):
     def __init__(self, rows, processor, max_label_len=448, timestamp_fraction=0.0, label_seed=0,
                  prompt_fraction=0.0, term_vocab=None, live_text=None, charset=None,
-                 with_valid_frames=False, noise=None, epoch_of=None):
+                 with_valid_frames=False, noise=None, epoch_of=None, windows=None):
         self.rows = rows
         # --noise-pool (#177): a noise_mix.NoiseMixer and a callable giving the sampler's current
         # pass (the loader runs in this process, num_workers=0, so it is read at fetch time)
         self.noise = noise
         self.epoch_of = epoch_of
         assert noise is None or epoch_of is not None, "noise mixing needs the pass number"
+        # --short-window-share (#145): callable (key, seconds) -> (encoder frames of the row's
+        # window, the coin in [0, 1) that decides for a micro-batch when the row is its first), or None
+        self.windows = windows
         self.charset = charset      # ctc_aux.Charset when the CTC auxiliary loss is on, else None
         self.with_valid_frames = with_valid_frames   # SpecAugment on: each item says how many frames are audio
         self.processor = processor
@@ -392,6 +396,8 @@ class WhisperASRDataset(Dataset):
             n_frames = item["input_features"].shape[-1]
             item["valid_frames"] = torch.tensor(min(n_frames, max(1, -(-len(audio) // 160))),
                                                 dtype=torch.long)
+        if self.windows is not None:
+            item["window"], item["window_coin"] = self.windows(f"{idx}|{row['audio']}", len(audio) / 16000.0)
         return item
 
 
@@ -400,7 +406,8 @@ def make_collate_fn(pad_token_id):
     labels with -100 (no loss on padded positions; the decoder is causal, so a
     padded tail cannot influence any real position). Rows that carry `ctc_ids` (CTC
     auxiliary loss on) also give `ctc_targets` (padded with ctc_aux.PAD) and `ctc_lengths`; rows
-    that carry `valid_frames` (SpecAugment on) also give the stacked `valid_frames`."""
+    that carry `valid_frames` (SpecAugment on) also give the stacked `valid_frames`, and rows with a
+    `window` (#145) their windows and the first row's coin."""
     def collate(batch):
         input_features = torch.stack([b["input_features"] for b in batch])
         for b in batch:
@@ -421,6 +428,9 @@ def make_collate_fn(pad_token_id):
             out.update(ctc_targets=targets, ctc_lengths=lengths)
         if "valid_frames" in batch[0]:
             out["valid_frames"] = torch.stack([b["valid_frames"] for b in batch])
+        if "window" in batch[0]:
+            out["window"] = torch.tensor([b["window"] for b in batch], dtype=torch.long)
+            out["window_coin"] = batch[0]["window_coin"]
         return out
     return collate
 
@@ -551,6 +561,12 @@ def main():
                     help="share of (row, pass) that gets noise (needs --noise-pool)")
     ap.add_argument("--noise-snr-min", type=float, default=0.0, help="lowest SNR in dB (uniform in dB)")
     ap.add_argument("--noise-snr-max", type=float, default=30.0, help="highest SNR in dB")
+    ap.add_argument("--short-window-share", type=float, default=0.0,
+                    help="#145: share of the micro-batches computed on encoder windows cut to each clip's "
+                         "length plus a margin (short_window.py) instead of 30 s. 0 (default) = off: the "
+                         "run is exactly what it was without this option. With --dev-manifest the dev loss "
+                         "is then also computed on short windows (clip + 2 s, at least 5 s) and "
+                         "--keep-best-dev compares the mean of the two")
     ap.add_argument("--stop-at-step", type=int, default=None,
                      help="stop, with a final checkpoint, once this many steps are done, without "
                           "touching --max-steps (which fixes the LR curve): for a pilot that must see "
@@ -607,6 +623,10 @@ def main():
         ap.error(f"--noise-prob must be in (0, 1], got {args.noise_prob}")
     if args.noise_pool and not args.noise_snr_min <= args.noise_snr_max:
         ap.error(f"--noise-snr-min {args.noise_snr_min} is above --noise-snr-max {args.noise_snr_max}")
+    if not 0.0 <= args.short_window_share <= 1.0:
+        ap.error(f"--short-window-share must be between 0 and 1, got {args.short_window_share}")
+    if args.short_window_share > 0 and args.distill_weight > 0:
+        ap.error("--short-window-share with --distill-weight is not supported (the teacher reads 30 s)")
     if args.stop_at_step is not None and args.stop_at_step < 1:
         ap.error(f"--stop-at-step must be at least 1, got {args.stop_at_step}")
     if args.keep_best_dev and not args.dev_manifest:
@@ -834,11 +854,20 @@ def main():
             f"{mixer.manifest_sha256[:16]}) prob={args.noise_prob} SNR U({args.noise_snr_min}, "
             f"{args.noise_snr_max}) dB; {sum(not r['text'].strip() for r in rows)} empty-text rows "
             f"are never mixed; dev rows are never mixed")
+    windows = short = None
+    if args.short_window_share > 0:
+        short = short_window.ShortWindow((model.module if IS_DISTRIBUTED else model).get_base_model().model)
+        fingerprint["short_window"] = short_window.fingerprint(args.short_window_share)
+
+        def windows(key, seconds):
+            return (short_window.draw_window(seconds, args.seed, key, sampler.epoch),
+                    short_window.batch_coin(args.seed, key, sampler.epoch))
+        log(f"short encoder windows: {fingerprint['short_window']}")
     dataset = WhisperASRDataset(rows, processor, timestamp_fraction=args.timestamp_fraction,
                                 label_seed=args.seed, prompt_fraction=args.prompt_fraction,
                                 term_vocab=term_vocab, live_text=live_text, charset=charset,
                                 with_valid_frames=spec_cfg is not None, noise=mixer,
-                                epoch_of=lambda: sampler.epoch)
+                                epoch_of=lambda: sampler.epoch, windows=windows)
     log(f"timestamp-label rows: {dataset.n_timestamp_rows()}/{len(rows)} "
         f"(fraction requested {args.timestamp_fraction})")
     log(f"prompt rows: {dataset.prompt_kind_counts()} (fraction requested {args.prompt_fraction}); "
@@ -872,7 +901,9 @@ def main():
     if dev_rows is not None:
         dev_dataset = WhisperASRDataset(dev_rows, processor, timestamp_fraction=args.timestamp_fraction,
                                         label_seed=args.seed, prompt_fraction=args.prompt_fraction,
-                                        term_vocab=term_vocab, live_text=live_text, charset=charset)
+                                        term_vocab=term_vocab, live_text=live_text, charset=charset,
+                                        windows=None if short is None else
+                                        lambda key, seconds: (short_window.window(seconds, 2.0, 5.0), 0.0))
         dev_loader = DataLoader(
             dev_dataset,
             batch_size=args.batch_size,
@@ -883,6 +914,15 @@ def main():
         )
 
     def run_dev_loss():
+        """dev_pass() on the full window; with --short-window-share also on short windows, whose parts
+        are added as `<part>_short` (`loss_short` when the CTC loss is off)."""
+        loss, parts = dev_pass(short_windows=False)
+        if short is not None:
+            loss_s, parts_s = dev_pass(short_windows=True)
+            parts = {**parts, **{f"{name}_short": v for name, v in (parts_s or {"loss": loss_s}).items()}}
+        return loss, parts
+
+    def dev_pass(short_windows):
         """(mean loss, {part: mean}) over the full dev set, no_grad, model restored to train()
         mode afterward. The parts (CE and CTC) are empty when the CTC loss is off. Logged, and with
         --keep-best-dev it picks the adapter kept in best-dev/; it never stops a run early.
@@ -897,10 +937,13 @@ def main():
                 input_features = batch["input_features"].cuda(LOCAL_RANK).half()
                 labels = batch["labels"].cuda(LOCAL_RANK)
                 dec_in = batch["decoder_input_ids"].cuda(LOCAL_RANK)
+                ctx = batch["window"].cuda(LOCAL_RANK) if short_windows else None
+                if short is not None:
+                    short.set(ctx)
                 with torch.autocast(device_type="cuda", dtype=torch.float16):
                     out = model(input_features=input_features, decoder_input_ids=dec_in, labels=labels)
                     result = ctc_aux.loss_from_output(out, batch, ctc_head, args.ctc_weight,
-                                                      norm=args.ctc_norm)
+                                                      norm=args.ctc_norm, windows=ctx)
                 if isinstance(result, tuple):
                     result, parts = result
                     for name, value in parts.items():
@@ -926,7 +969,8 @@ def main():
     # the CTC term, which keeps falling after the decoder has started to overfit).
     keeper = None
     if args.keep_best_dev and dev_loader is not None:
-        keeper = best_dev.BestDev(ckpt_root, metric="dev_ce" if ctc_head is not None else "dev_loss")
+        metric = "dev_ce" if ctc_head is not None else "dev_loss"
+        keeper = best_dev.BestDev(ckpt_root, metric=metric if short is None else metric + "_both_windows")
 
     # Resume: put the checkpoint into the live objects (adapter, optimizer, scheduler, scaler,
     # data position, and last of all the RNG states).
@@ -992,10 +1036,15 @@ def main():
         input_features = features.cuda(LOCAL_RANK).half()
         labels = batch["labels"].cuda(LOCAL_RANK)
         dec_in = batch["decoder_input_ids"].cuda(LOCAL_RANK)
+        ctx = None
+        if short is not None:
+            if batch["window_coin"] < args.short_window_share:
+                ctx = batch["window"].cuda(LOCAL_RANK)
+            short.set(ctx)          # stays until the next batch: checkpointed layers run again in backward
         with torch.autocast(device_type="cuda", dtype=torch.float16):
             out = model(input_features=input_features, decoder_input_ids=dec_in, labels=labels)
             result = ctc_aux.loss_from_output(out, batch, ctc_head, ctc_weight_now["w"],
-                                              norm=args.ctc_norm)
+                                              norm=args.ctc_norm, windows=ctx)
             if teacher is None:
                 return result
             heard = input_features
@@ -1020,6 +1069,8 @@ def main():
         if keeper is None:
             return
         value = dev_parts["ce"] if "ce" in dev_parts else dev_loss
+        if short is not None:       # the run has two goals: judge the checkpoint on both windows
+            value = (value + dev_parts["ce_short" if "ce" in dev_parts else "loss_short"]) / 2
 
         def save(path):
             save_adapter(path)

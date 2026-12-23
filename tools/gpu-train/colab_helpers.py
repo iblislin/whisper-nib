@@ -74,8 +74,8 @@ WHISPER_CPP_URL = "https://github.com/ggml-org/whisper.cpp"
 OPENAI_WHISPER_URL = "https://github.com/openai/whisper"  # only for assets/mel_filters.npz
 
 # The fixed training flags: references/training-run.md step 6 of the training skill, which are the
-# newest round's own pipeline script (pipeline_r7.sh) without the noise options (the base already
-# learnt noise). tests/test_colab_helpers.py compares this list with both files.
+# newest released round's own pipeline script (r7.1: pipeline_r7.sh) without the noise options (the
+# base already learnt noise). tests/test_colab_helpers.py compares this list with both files.
 RECIPE_FLAGS = (
     "--lr", "1e-4", "--lr-decay", "cosine",
     "--resume", "auto", "--keep-checkpoints", "2", "--keep-best-dev",
