@@ -310,6 +310,32 @@ def add_accessibility(report):
     print(f'selftest: accessibility backend starts: {starts}, generated: {generated}', flush=True)
 
 
+def packed_model_problems():
+    """#274: what is wrong when a few KB are packed and unpacked with packed_model, as lines: a bundle
+    without `compression.zstd`, its C part `_zstd` or numpy would download every model in the plain,
+    larger form and say so only in the log."""
+    try:
+        from whisperwriter import packed_model
+        plain = bytes(range(256)) * 32
+        head = packed_model.Head('selftest', len(plain), '0' * 64)
+        chunk = packed_model.encode_chunk(plain, 2, 2)
+        reader = packed_model.Reader(head.name, head.size)
+        back = b''.join(reader.feed(packed_model.encode_head(head) + chunk))
+        reader.finish()
+        if len(chunk) >= len(plain) or back != plain:
+            return [f'packed models: {len(plain)} bytes gave {len(chunk)} and came back as {len(back)}']
+    except Exception as e:      # a missing module above all; the report names whatever it is
+        return [f'packed models cannot be read: {type(e).__name__}: {e}']
+    return []
+
+
+def add_packed_model(report):
+    """Put `packed_model_problems()` in the report; any makes the selftest fail (main), and CI fails
+    a report that does not say (ci.check_packed_model)."""
+    report['packed_model_problems'] = packed_model_problems()
+    print(f'selftest: packed models: {"; ".join(report["packed_model_problems"]) or "ok"}', flush=True)
+
+
 def add_library_held(report):
     """#130: whether this process keeps base_library.zip open. It must not: Windows Installer can
     then replace it only at a restart (install_files.py). Called after add_keyring, which
@@ -403,6 +429,7 @@ def run(args):
     add_skill(report)
     add_keyring(report)
     add_accessibility(report)
+    add_packed_model(report)
     add_library_held(report)
     ConfigManager.initialize()
     if args.no_gpu:
@@ -486,7 +513,8 @@ def main(argv):
         model, report = run(args)
         status = 0 if (report.get('post_chars', 0) > 0 or report.get('no_model')
                        or report.get('load_only')) else 1
-        problems = report.get('no_model_problems', []) + report.get('resource_problems', [])
+        problems = (report.get('no_model_problems', []) + report.get('resource_problems', [])
+                    + report.get('packed_model_problems', []))
         if problems:
             report['error'] = 'selftest: ' + '; '.join(problems)
             status = 2
