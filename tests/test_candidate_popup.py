@@ -62,6 +62,7 @@ def player():
 
 class Case(unittest.TestCase):
     draft = DRAFT
+    dictionary_is_read = True       # before the test begins
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -80,6 +81,11 @@ class Case(unittest.TestCase):
         self.edit.setFocus()
         assert_within(self, self.edit.hasFocus, 'the box has the keyboard')
         self.assertEqual(self.edit.toPlainText(), self.draft)
+        if self.dictionary_is_read:
+            # The worker reads it from the first showing on. A double click before it is there
+            # selects the character, not the word: on a slow machine a test met that by chance.
+            assert_within(self, lambda: self.panel.candidates.lexicon is not None,
+                          'the dictionary is read')
 
     def build(self):
         self.panel = cpn.CorrectionPanel(state=self.state, pastes=False, shortcuts=False,
@@ -612,6 +618,7 @@ class TheMouse(Case):
 class DictionaryOnItsWay(Case):
     """The first double click while the worker still reads the dictionary."""
     draft = '我好時間好'
+    dictionary_is_read = False
 
     def make_engine(self):
         self.release = threading.Event()
@@ -780,6 +787,8 @@ class SlowAnswers(Case):
 
 
 class NoDictionary(Case):
+    dictionary_is_read = False
+
     def make_engine(self):
         self.release = threading.Event()
         self.addCleanup(self.release.set)
@@ -844,10 +853,11 @@ class InTheCorrectionWindow(Case):
         for phase in ('in', 'shown', 'out'):
             self.double_click(4)
             popup = self.list_open()
-            if phase != 'in':
-                popup._finish_fading()
-            if phase == 'out':
+            popup._finish_fading()
+            if phase != 'shown':
                 popup.close_list()
+            if phase == 'in':       # opened again here, so no time passes before the look
+                popup.open_list(popup._anchor, popup.rows())
             self.assertEqual(popup.phase(), phase)
             self.assertTrue(popup.windowHandle().close(), phase)
             self.assertFalse(popup.isVisible(), phase)
