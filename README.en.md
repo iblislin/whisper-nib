@@ -114,7 +114,7 @@ The Recording page sets the hotkey and the mode.
 
 "Silence duration" sets how long a pause is (only for Continuous and Auto stop); recordings shorter than "Min duration" are thrown away, so an accidental tap types nothing; in Continuous mode "Use previous text as context (previous segment)" hands the previous text to the model as a hint, so segmented recording reads closer to one whole take (on by default: wording is usually more consistent, but an error can be carried forward; turn it off if that happens).
 
-With "Show status window" (Recording page, under "Feedback") on, a small label at the top centre of the screen shows Recording, Transcribing or Error; it never takes the focus, and mouse and keyboard pass through it.
+With "Show status window" (Recording page, under "Feedback") on, a small label at the top centre of the screen shows Recording, Transcribing or Error; it never takes the focus, and mouse and keyboard pass through it. "Status window style" below it offers round styles: the logo in the middle, with the waveform running around it, or ripples that leave it at the stressed syllables.
 
 In Continuous mode a transcript box under the label shows what the session has said so far; while a phrase is being recognised, a small turning pen nib follows the last character (the picture below: the Recording label on top, the transcript box under it; the text in the box is a sample).
 

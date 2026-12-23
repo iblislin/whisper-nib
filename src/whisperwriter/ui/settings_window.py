@@ -62,7 +62,8 @@ from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.settings_widgets import (  # noqa: E402
     HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, WinHotkeyPanel,
 )
-from whisperwriter.ui.rec_indicator import transcript_font  # noqa: E402
+from whisperwriter.ui.rec_indicator import composited, transcript_font  # noqa: E402
+from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
 from whisperwriter.ui.token_budget import TokenBudget  # noqa: E402
 from whisperwriter.ui.typing_preview import TypingPreview  # noqa: E402
 from whisperwriter.ui.window_base import Window  # noqa: E402
@@ -166,6 +167,12 @@ READ_ONLY_TIP = QT_TRANSLATE_NOOP(
     'settings_window',
     'Cannot apply: the configuration file is newer than this program and is never overwritten.')
 
+# Under the cards of the status window's styles (#255), on a desktop that cannot draw the ripples.
+NO_COMPOSITOR = QT_TRANSLATE_NOOP(
+    'settings_window',
+    'This desktop has no compositor, so the ripples cannot be drawn. A white circle around the logo '
+    'shows how loud you are instead.')
+
 # Widgets that use the Enter key themselves: the window does not press OK for it there.
 ENTER_OWNERS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView,
                 QPushButton, Button, FomanticDropdown)
@@ -205,6 +212,8 @@ def widget_kind(meta, offered=None, fits_one_row=None):
         return 'sound_device'
     if meta.get('options_from'):
         return 'dropdown'
+    if meta.get('style_cards'):
+        return 'style_cards'       # #255: chosen by a moving picture
     if 'options' in meta:
         count = len(offered if offered is not None else meta['options'])
         if count <= BUTTON_GROUP_MAX_OPTIONS:
@@ -529,7 +538,10 @@ class Setting:
         targets = self.error_targets()
         if targets:
             self.field.error_targets = targets
-        if meta.get('option_help'):
+        if self.kind == 'style_cards':
+            if not self.widget.compositor:
+                self.field.set_hint(translate('settings_window', NO_COMPOSITOR))
+        elif meta.get('option_help'):
             for signal in self.changed_signals():
                 signal.connect(self.show_option_help)
             self.show_option_help()
@@ -751,7 +763,7 @@ class Setting:
     def tip_options(self):
         """The options the tooltip's list names (#55): those in view, not the stored value that
         is no option (it has no help)."""
-        if self.kind not in ('button_group', 'dropdown'):
+        if self.kind not in ('button_group', 'dropdown'):       # (the cards say it themselves, #255)
             return []
         return [o for o in self.shown_options() if o != self.extra_option]
 
@@ -846,6 +858,9 @@ class Setting:
                 if option in greyed:
                     dropdown.set_item_enabled(index, False, greyed[option])
             return dropdown
+        if kind == 'style_cards':
+            return StyleCards([(o, option_label(self.path, meta, o), option_help(self.path, meta, o))
+                               for o in offered], stored, compositor=composited())
         if kind == 'editable_dropdown':
             return EditableDropdown(meta['suggestions'], stored)
         if kind == 'textarea':
@@ -908,7 +923,7 @@ class Setting:
             if self.unlimited_toggle is not None:
                 signals.append(self.unlimited_toggle.toggled)
             return signals
-        if kind in ('button_group', 'slider'):
+        if kind in ('button_group', 'slider', 'style_cards'):
             return [widget.valueChanged]
         if kind == 'dropdown':
             return [widget.currentIndexChanged]
@@ -933,7 +948,8 @@ class Setting:
             if self.is_unlimited:
                 return str(self.unlimited)
             return self.spin.lineEdit().text()
-        if kind in ('button_group', 'dropdown', 'editable_dropdown', 'sound_device', 'slider'):
+        if kind in ('button_group', 'dropdown', 'editable_dropdown', 'sound_device', 'slider',
+                    'style_cards'):
             return widget.value()
         if kind == 'textarea':
             return widget.toPlainText()
@@ -1000,7 +1016,7 @@ class Setting:
             self.spin.setValue(float(value) if value else 0.0)
         elif kind == 'slider':
             widget.setValue(int(value) if value else widget.minimum())
-        elif kind == 'button_group':
+        elif kind in ('button_group', 'style_cards'):
             widget.set_value(on_off(value, widget.options()))
         elif kind in ('dropdown', 'editable_dropdown'):
             values = [widget.itemData(i) for i in range(widget.count())]

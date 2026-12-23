@@ -44,6 +44,7 @@ from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from wait_support import assert_within, sleep_pump, wait_out_timers  # noqa: E402
+from fake_windows_clipboard import RecordingClipboard  # noqa: E402
 import test_correction_popup  # noqa: E402
 
 LINUX = unittest.skipUnless(sys.platform == 'linux', 'logind is Linux')
@@ -490,6 +491,7 @@ class TheLockedScreen(PasteCase):
         # SendInput cannot reach the lock screen (session_lock.py): the real is_locked() says None
         with mock.patch.object(sim_mod.sys, 'platform', 'win32'), \
                 mock.patch.object(sim_mod, 'PynputController'), \
+                mock.patch.object(sim_mod, '_windows_clipboard', RecordingClipboard(self.events)), \
                 mock.patch.object(sim_mod, '_user32', mock.Mock()), \
                 mock.patch.object(sim_mod, 'activate_window'):
             self.locked = [None]

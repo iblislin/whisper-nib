@@ -3015,6 +3015,8 @@ class FakeThread:
         self.statusSignal = mock_signal()
         self.resultSignal = mock_signal()
         self.levelSignal = mock_signal()
+        self.bandsSignal = mock_signal()        # #255: both real recorders have it
+        self.wants_bands = False
         self.partialSignal = mock_signal()      # #66 (M0): both real recorders have it
         self.previewSignal = mock_signal()      # #71: both real recorders have it
         self.timingSignal = mock_signal()
@@ -3124,8 +3126,22 @@ class RecordingThreadSpec(Base):
         self.assertEqual([c.args[0] for c in t.statusSignal.connect.call_args_list],
                          [host.update_tray_status, host.note_status, indicator.updateStatus])
         t.levelSignal.connect.assert_called_once_with(indicator.push_level)
+        t.bandsSignal.connect.assert_called_once_with(indicator.push_bands)      # #255
+        self.assertFalse(t.wants_bands)
         t.partialSignal.connect.assert_called_once_with(indicator.set_partial)   # #66 (M0)
         t.previewSignal.connect.assert_called_once_with(indicator.set_preview)   # #71
+
+    def test_the_recorder_measures_the_spectrum_only_for_a_label_that_shows_it(self):
+        # #255: known before the thread starts; without the label nothing is measured
+        spectrum = main.label_style.LabelStyle(spectrum=True)
+        for indicator, wanted in ((mock.Mock(), True), (None, False)):
+            host = self.make(indicator=indicator)
+            at_start = []
+            with mock.patch.object(main.label_style, 'configured_style', lambda: spectrum), \
+                    mock.patch.object(FakeThread, 'start',
+                                      lambda thread: at_start.append(thread.wants_bands)):
+                host.start_result_thread()
+            self.assertEqual(at_start, [wanted])
 
     def test_everything_is_connected_before_the_thread_starts(self):
         host = self.make(indicator=mock.Mock())

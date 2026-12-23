@@ -117,6 +117,7 @@ from whisperwriter.ui.app_window import AppWindow  # noqa: E402
 from whisperwriter.ui.correction_panel import CorrectionState  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whisperwriter.ui.error_toast import ErrorToaster  # noqa: E402
+from whisperwriter.ui import label_style  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 from whisperwriter.ui.status_page import ResourceSampler  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
@@ -2569,6 +2570,9 @@ class WhisperWriterApp(QObject):
         if self.rec_indicator:
             thread.statusSignal.connect(self.rec_indicator.updateStatus)
             thread.levelSignal.connect(self.rec_indicator.push_level)
+            # #255: the bands of the voice, measured only when the label shows them
+            thread.wants_bands = label_style.configured_style().spectrum
+            thread.bandsSignal.connect(self.rec_indicator.push_bands)
             # #66 option B (M0): grey partial text; emitted only with misc.streaming_partials on
             thread.partialSignal.connect(self.rec_indicator.set_partial)
             # #71: the live Whisper preview in the transcript box; only with
