@@ -11,7 +11,7 @@ install -m 755 ~/in/WhisperNib.AppImage ~/Apps/WhisperNib.AppImage
 cp ~/in/ggml-base.bin "$config/models/ggml-base.bin"
 # What a user of the AppImage writes by hand (docs/linux-appimage.md); its name is the portal's
 # application id.
-cat > ~/.local/share/applications/whispernib.desktop <<EOF
+cat > ~/.local/share/applications/io.github.iblislin.whispernib.desktop <<EOF
 [Desktop Entry]
 Type=Application
 Name=WhisperNib

@@ -541,7 +541,8 @@ then `engine ready` or `engine failed` (§9.1). They are always on: six lines pe
 strongest apply level among the changed settings (`'live'`, `'reload_backend'`, `'restart'`).
 The three checks are independent of each other:
 
-- path `recording_options.activation_key` present → `key_listener.update_activation_keys()` then
+- path `recording_options.activation_key` present → `key_listener.update_activation_keys()`, then (#49
+  step 8, only where there is one) `shortcut_keys.chords_changed(<the chords>)`, then
   `settings_window.show_activation_keys()`;
 - path `misc.status_indicator` present → `self.apply_status_indicator()`;
 - `level == 'reload_backend'` → `self.reload_backend()`;
@@ -668,7 +669,8 @@ there is no backend or no listener attribute), `activation_keys` (the configured
 `x = {'model_options': options}` when the options section is non-empty, **else the empty section
 itself passed through** (**[QUIRK]**: `mode_text` then receives `{}`/`None`, not a wrapper); `windows_on` (#236):
 `wayland.session.windows_on(QApplication.platformName())`, `'xwayland'` or `'wayland'` in a Wayland
-session, else none.
+session, else none; `shortcut` (#49 step 8): `'<state>'` or `'<state> (<reason>)'` of
+`shortcut_keys.status`, none where there is no `shortcut_keys` (X11, Windows, a guest).
 
 ### 12.3 `note_status(status)`
 
