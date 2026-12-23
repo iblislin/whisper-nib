@@ -180,9 +180,9 @@ class WhileTheUserSpeaks(Case):
         opened = []
         real = self.windows.open
 
-        def open_():
+        def open_(window):
             opened.append(len(self.windows.reads))
-            return real()
+            return real(window)
         self.copy([RTF, HTML, UNICODE])
         with mock.patch.object(self.windows, 'open', open_):
             self.clipboard.read_ahead()

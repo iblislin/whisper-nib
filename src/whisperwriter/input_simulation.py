@@ -81,6 +81,9 @@ WINDOWS_FREE_AT_KEY_S = 0.3         # the wait for a free clipboard again, with 
 # a lost packet several times (0.2 + 0.4 + 0.8 + 1.6 s). Nobody waits for it.
 WINDOWS_VIEWER_SETTLE_S = 0.25
 WINDOWS_VIEWER_DELAY_S = 5.0
+# Windows (#278): how long after V a copy in our own window waits for the program in front to read the text
+# first. Longer than an ordinary program takes, and short enough for a window that stands still meanwhile.
+WINDOWS_OWN_COPY_WAITS_S = 0.5
 
 # Paste shortcut in xdotool key syntax, and per-window-class exceptions (lower-case class).
 # urxvt pastes the CLIPBOARD selection on Ctrl+Meta+V; Meta_L is spelled out because on the
@@ -327,6 +330,12 @@ _xwayland_clipboards = {CLIPBOARD: x11_loan.Clipboard(anybody=True),
                         PRIMARY: x11_loan.Clipboard(selection='PRIMARY', anybody=True)}
 # Why _read_x11_selection() last had nothing to give (for the log line of a paste).
 _not_read_because = ''
+
+
+def let_the_paste_arrive():
+    """GUI thread: our own window is about to put something newer on the clipboard (#278)."""
+    if sys.platform == 'win32':
+        _windows_clipboard.let_it_be_read(WINDOWS_OWN_COPY_WAITS_S)
 
 
 def _read_x11_selection(selection):

@@ -1107,7 +1107,8 @@ class OffByDefault(unittest.TestCase):
         panel = cpn.CorrectionPanel(state=cpn.CorrectionState(), pastes=False, shortcuts=False)
         self.addCleanup(panel.deleteLater)
         self.assertIsNone(panel.candidates)
-        self.assertFalse(panel.edit.candidates_on)
+        self.assertFalse(panel.eventFilter(panel.edit, QContextMenuEvent(
+            QContextMenuEvent.Keyboard, QPoint(1, 1))), "the menu key keeps Qt's own menu")
         panel.ask_candidates()
         self.assertIsNone(panel.candidate_popup)
 

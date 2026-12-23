@@ -24,10 +24,11 @@ without breaking the real GPU. It is not part of the page otherwise: no setting,
 from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget,
 )
 
 from whisperwriter.ui.widgets.buttons import Button
+from whisperwriter.ui.widgets.clipboard_calls import copy_text
 from whisperwriter import error_log, simulate
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import error_list, theme
@@ -392,7 +393,7 @@ class RecentErrorsBlock(QWidget):
     def copy_entry(self, row):
         """Put the whole failure of row `row` on the clipboard as plain text."""
         if 0 <= row < self.model.rowCount():
-            QApplication.clipboard().setText(entry_text(self.model.entries()[row]))
+            copy_text(entry_text(self.model.entries()[row]))
 
     def clear(self):
         self.log().clear()
