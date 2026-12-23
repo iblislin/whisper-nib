@@ -2173,8 +2173,8 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>修正最近的口述</translation>
     </message>
     <message>
-        <source>Drag to move the window</source>
-        <translation>按住拖曳可以移動視窗</translation>
+        <source>Default window size (Ctrl+0)</source>
+        <translation>回到預設的視窗大小（Ctrl+0）</translation>
     </message>
     <message>
         <source>This recording&apos;s audio file was not found</source>
@@ -2231,6 +2231,42 @@ This cannot be undone.</source>
     <message>
         <source>Cancel</source>
         <translation>取消</translation>
+    </message>
+    <message>
+        <source>same sound</source>
+        <translation>同音</translation>
+    </message>
+    <message>
+        <source>near sound</source>
+        <translation>近音</translation>
+    </message>
+    <message>
+        <source>run together</source>
+        <translation>合音</translation>
+    </message>
+    <message>
+        <source>corrected before</source>
+        <translation>改過</translation>
+    </message>
+    <message>
+        <source>1-9 or Alt+1-9</source>
+        <translation>1-9 或 Alt+1-9</translation>
+    </message>
+    <message>
+        <source>Alt+1-9; 1-9 when not in Zhuyin</source>
+        <translation>Alt+1-9，非注音輸入時 1-9</translation>
+    </message>
+    <message>
+        <source>Loading the pronunciation dictionary</source>
+        <translation>正在載入讀音字典</translation>
+    </message>
+    <message>
+        <source>No pronunciation dictionary: the download failed</source>
+        <translation>沒有讀音字典：下載失敗</translation>
+    </message>
+    <message>
+        <source>No suggestions; just type</source>
+        <translation>沒有建議，請直接輸入</translation>
     </message>
     <message>
         <source>Continuous {time} · 1 segment</source>
