@@ -65,7 +65,9 @@ from whisperwriter.ui.audio_export_job import AudioExportJob
 from whisperwriter.ui.correction_panel import CorrectionPanel
 from whisperwriter.ui.drop_zone import DropZone
 from whisperwriter.ui.export_toolbox import ExportToolbox
-from whisperwriter.ui.failure_words import DETAIL_HINT, detail, failure_text, no_ffmpeg_text
+from whisperwriter.ui.failure_words import (
+    DETAIL_HINT, FAILED_DETAIL_HINT, detail, failure_text, no_ffmpeg_text,
+)
 from whisperwriter.ui.transcript_source import TranscriptSource
 from whisperwriter.ui.window_base import em
 
@@ -310,6 +312,7 @@ class TranscriptsView(QWidget):
         self._audio_what = None     # (format, number of clips, target) of it, for the log line
         self._checked = set()       # ids ticked in the list, for 「刪除選取」
         self._past_ids = []         # the id of each row of the list
+        self._offered = {}          # id -> (what it was made of, whether 「繼續」 is offered)
         self._items = {}            # id -> the QueueItem of a queue row
         self._last_progress = {}    # id -> (processed_s, total_s) the queue last reported
         self._ready_state = None
@@ -668,13 +671,30 @@ class TranscriptsView(QWidget):
     def _past_actions(self, transcript):
         """The last cell: 「繼續」 for a transcript that the queue can continue (interrupted, or failed
         on the way, #271), nothing otherwise (a click on the row opens it, #122)."""
-        if not failure.can_continue(self.store, transcript):
+        if not self._can_continue(transcript):
             return ''
         tid = transcript.id
         host = self._buttons([('play', translate(CONTEXT, RESUME),
-                               lambda _=False, t=tid: self.queue.resume(t), self.can_start())])
+                               lambda _=False, t=tid: self._resume(t), self.can_start())])
         host.setProperty('tid', tid)
         return host
+
+    def _can_continue(self, transcript, look=False):
+        """`failure.can_continue`, which looks for the source file. The list is built again at every
+        step of the queue, so the answer is kept while the transcript says the same; `look` asks the
+        disk again (the one that the user opens)."""
+        said = (transcript.status, transcript.error, transcript.source_path, transcript.processed_s,
+                transcript.duration_s, bool(transcript.pending), transcript.audio,
+                transcript.audio_removed)
+        kept = self._offered.get(transcript.id)
+        if look or kept is None or kept[0] != said:
+            kept = self._offered[transcript.id] = (said, failure.can_continue(self.store, transcript))
+        return kept[1]
+
+    def _resume(self, tid):
+        if not self.queue.resume(tid):      # something went away since the list was built
+            self._offered.pop(tid, None)
+            self.refresh_lists()
 
     def _sync_resume(self, tid, offered):
         """The text over the lines speaks of 「繼續」 or not: the list is built again when its row says
@@ -947,11 +967,12 @@ class TranscriptsView(QWidget):
         elif status in LIVE:
             text = translate(CONTEXT, RUNNING_TEXT)
         if status in (transcript_store.FAILED, transcript_store.INTERRUPTED):
-            offered = failure.can_continue(self.store, transcript)
+            offered = self._can_continue(transcript, look=True)
             more = detail(transcript.error)
             text = '\n'.join(filter(None, (
                 text, offered and translate(CONTEXT, INTERRUPTED_TEXT),
-                more and translate(CONTEXT, DETAIL_HINT))))
+                more and translate(CONTEXT, FAILED_DETAIL_HINT
+                                   if status == transcript_store.FAILED else DETAIL_HINT))))
             self._sync_resume(transcript.id, offered)
         self.review_status.setToolTip(more)
         self.review_status.set_variant(variant)

@@ -26,8 +26,10 @@ JOIN_S = 20
 
 def end_worker(ctl):
     """The updater's workers are over, and nothing that they reported reaches `ctl` any more."""
+    blocked = ctl.blockSignals(True)    # the test's window may be gone already
     with contextlib.redirect_stdout(io.StringIO()):
         ctl.cancel()                    # a worker that waits for the release gets its answer
+    ctl.blockSignals(blocked)
     alive = []
     for thread in threading.enumerate():
         if isinstance(thread, Worker):

@@ -34,12 +34,26 @@ _COMES_AGAIN = re.compile(r'(?:WhisperCppError: whisper-server answered HTTP 4'
                           r'|AssertionError|ImportError|ModuleNotFoundError|NotImplementedError)\b)')
 
 
+class Stored(str):
+    """The stored text of a job's failure, carrying the traceback of its exception to the error list
+    (error_log.report_transcript). It is stored and compared as the text. The traceback goes as
+    text: the exception would keep the frames, and with them the job's mapped temporary file."""
+
+    trace = ''
+
+    def __new__(cls, text, exc=None):       # a copy is made without `exc`
+        stored = super().__new__(cls, text)
+        if exc is not None:
+            stored.trace = ''.join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+        return stored
+
+
 def error_of(exc):
     """What the store keeps of an exception that ended a job."""
     from whisperwriter.whispercpp_backend import ServerLost
     if isinstance(exc, ServerLost):
-        return ENGINE_LOST
-    return f'{type(exc).__name__}: {exc}'
+        return Stored(ENGINE_LOST, exc)
+    return Stored(f'{type(exc).__name__}: {exc}', exc)
 
 
 def detail(exc):

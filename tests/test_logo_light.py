@@ -180,8 +180,9 @@ class Picture(unittest.TestCase):
 class WindowCase(unittest.TestCase):
     """A real window with a logo in a page that scrolls, on the offscreen platform, which moves windows."""
 
+    animations = True           # what the desktop says
+
     def setUp(self):
-        self.animations = True          # what the desktop says
         answer_reduced_motion(self, lambda: self.animations)
         icons._logo_images.clear()
         self.addCleanup(icons._logo_images.clear)
@@ -555,6 +556,236 @@ class ReducedMotion(WindowCase):
         self.assertEqual(asked, [0], 'one repaint')
 
 
+ALL = set(range(-MOST, MOST + 1, STEP))
+
+
+class DrawingAhead(WindowCase):
+    """The pictures of the other angles are drawn before a move needs them."""
+
+    def setUp(self):
+        super().setUp()
+        self.window.activateWindow()
+        assert_within(self, self.window.isActiveWindow, 'the window to be active')
+        APP.processEvents()
+        self.ahead = self.light._ahead
+
+    def kept(self, ratio=1.0):
+        side = round(self.logo.width() * ratio)
+        return {light for size, light in icons._logo_images if size == side and light is not None}
+
+    def tick(self):
+        """What the timer does, now."""
+        self.ahead.stop()
+        self.light._draw_ahead()
+
+    def after_the_pause_of_the_show(self):
+        self.light._ahead_from = 0.0
+
+    def test_it_waits_after_the_first_paint_and_after_a_move(self):
+        self.assertTrue(self.ahead.isActive())
+        self.assertGreater(self.ahead.interval(), 1500)
+        self.assertLessEqual(self.ahead.interval(), logo_light.AHEAD_AFTER_SHOW_MS)
+        self.place(self.screen.center().x() + 1)
+        self.assertGreater(self.ahead.interval(), 1000, 'a window manager placing the window shortens nothing')
+        self.after_the_pause_of_the_show()
+        self.ahead.start(12345)
+        self.logo.repaint()
+        self.assertEqual(self.ahead.interval(), 12345, 'a paint does not put it off')
+        self.place(self.screen.center().x())
+        self.assertEqual(self.ahead.interval(), logo_light.AHEAD_AFTER_MOVE_MS, 'a move does')
+        self.assertEqual(self.kept(), {0})
+
+    def test_one_picture_a_tick_the_nearest_first_until_all_are_kept(self):
+        self.place(self.screen.left() + 200)
+        self.wait_until_at_rest()
+        self.logo.repaint()
+        here = self.light.angle
+        self.assertLess(here, -10)
+        icons._logo_images.clear()
+        self.logo.repaint()
+        calls = self.drawn()
+        with mock.patch.object(icons, '_logo_source', side_effect=AssertionError('a file is read')):
+            for n in range(1, 41):
+                self.assertTrue(self.ahead.isActive(), n)
+                self.tick()
+                self.assertEqual(len(calls), n)
+                self.assertEqual(self.ahead.isActive(), n < 40, n)
+                if n < 40:
+                    self.assertEqual(self.ahead.interval(), logo_light.AHEAD_GAP_MS)
+        self.assertEqual({(size, nib) for size, nib, _ in calls}, {(self.logo.width(), 0.0)})
+        self.assertEqual({light - here for _, _, light in calls[:4]}, {-6, -3, 3, 6})
+        away = [abs(light - here) for _, _, light in calls]
+        self.assertEqual(away, sorted(away))
+        self.assertEqual(self.kept(), ALL)
+        self.logo.repaint()
+        self.place(self.screen.center().x())
+        self.wait_until_at_rest()
+        self.logo.repaint()
+        self.assertFalse(self.ahead.isActive(), 'all are kept: no timer any more')
+
+    def test_the_timer_draws_them_all_and_paints_nothing(self):
+        painted = []
+
+        class Paints(QObject):
+            def eventFilter(self, watched, event):      # noqa: N802
+                if event.type() == QEvent.Paint:
+                    painted.append(watched)
+                return False
+        spy = Paints()
+        self.logo.installEventFilter(spy)
+        self.window.installEventFilter(spy)
+        self.logo.repaint()
+        self.assertTrue(painted, 'control')
+        painted.clear()
+        with mock.patch.object(logo_light, 'AHEAD_AFTER_MOVE_MS', 1), mock.patch.object(logo_light, 'AHEAD_GAP_MS', 1):
+            self.after_the_pause_of_the_show()
+            self.ahead.stop()
+            self.light._plan_ahead()
+            assert_within(self, lambda: self.kept() == ALL, 'all the pictures')
+        self.assertFalse(self.ahead.isActive())
+        APP.processEvents()
+        self.assertEqual(painted, [])
+
+    def stopped(self, what):
+        """Nothing waits to be drawn, and a tick that is due all the same draws nothing."""
+        before = len(self.kept())
+        self.assertFalse(self.ahead.isActive(), what)
+        self.light._draw_ahead()
+        self.assertEqual(len(self.kept()), before, what)
+        self.assertFalse(self.ahead.isActive(), what)
+
+    def goes_on(self, what):
+        assert_within(self, self.ahead.isActive, f'the drawing ahead to go on after: {what}')
+        before = len(self.kept())
+        self.tick()
+        self.assertEqual(len(self.kept()), before + 1, what)
+
+    def test_it_stops_while_the_logo_cannot_be_seen_and_goes_on_after(self):
+        bar = self.scroll.verticalScrollBar()
+        self.window.isActiveWindow = self.window.isVisible     # offscreen activates no window a second time
+        for what, stop, go in (('the page is hidden', self.scroll.hide, self.scroll.show),
+                               ('the window is hidden', self.window.hide, self.window.show),
+                               ('scrolled away', lambda: bar.setValue(1000), lambda: bar.setValue(0))):
+            with self.subTest(what):
+                self.goes_on('the last case')
+                stop()
+                self.stopped(what)
+                go()
+                self.goes_on(what)
+
+    def test_it_stops_while_the_window_is_minimised_or_not_active(self):
+        for what, state, value, event in (
+                ('minimised', 'isMinimized', True, QEvent(QEvent.WindowStateChange)),
+                ('not active', 'isActiveWindow', False, QEvent(QEvent.WindowDeactivate))):
+            with self.subTest(what):
+                self.goes_on('the last case')
+                setattr(self.window, state, lambda value=value: value)
+                self.light.eventFilter(self.logo, event)
+                self.stopped(what)
+                setattr(self.window, state, lambda value=value: not value)
+                back = QEvent.WindowStateChange if what == 'minimised' else QEvent.WindowActivate
+                self.light.eventFilter(self.logo, QEvent(back))
+                self.logo.repaint()
+                self.goes_on(what)
+
+    def test_becoming_active_starts_it_without_a_paint_of_the_logo(self):
+        self.window.isActiveWindow = lambda: False
+        QCoreApplication.sendEvent(self.logo, QEvent(QEvent.WindowDeactivate))
+        self.stopped('not active')
+        self.window.isActiveWindow = lambda: True
+        QCoreApplication.sendEvent(self.logo, QEvent(QEvent.WindowActivate))
+        self.assertTrue(self.ahead.isActive())
+
+    def test_it_stops_during_a_glide_and_goes_on_after(self):
+        self.goes_on('the show')
+        self.place(self.screen.left())
+        self.assertTrue(self.glide.is_running(), 'control')
+        self.stopped('a glide')
+        self.at(100)
+        self.logo.repaint()
+        self.stopped('a paint on the way')
+        self.at(tokens.LOGO_LIGHT_MS)
+        self.goes_on('the glide')
+
+    def test_it_stops_while_the_nib_turns_and_goes_on_after(self):
+        self.goes_on('the show')
+        self.assertTrue(self.logo.spin())
+        self.ahead.stop()
+        self.stopped('the turn')
+        self.logo._spin.setCurrentTime(100)
+        self.logo.repaint()
+        self.stopped('a paint during the turn')
+        self.logo._spin.setCurrentTime(tokens.LOGO_SPIN_MS)
+        self.assertFalse(self.logo.is_spinning(), 'control')
+        self.goes_on('the turn')
+
+    def test_another_pixel_ratio_gets_its_own_set_and_the_old_one_stays(self):
+        self.goes_on('the show')
+        while self.ahead.isActive():
+            self.tick()
+        self.assertEqual(self.kept(), ALL)
+        self.logo.devicePixelRatioF = lambda: 2.0
+        self.light._draw_ahead()
+        self.assertEqual(self.kept(2.0), set(), 'not before the logo was painted there')
+        self.logo.repaint()
+        while self.ahead.isActive():
+            self.tick()
+        self.assertEqual((self.kept(2.0), self.kept()), (ALL, ALL))
+
+    def test_the_wish_for_reduced_motion_ends_it(self):
+        self.assertTrue(self.ahead.isActive(), 'control')
+        with mock.patch.object(motion, 'motion_reduced', return_value=True):
+            self.light._take()
+            self.stopped('reduced motion')
+        self.light._take()
+        self.goes_on('reduced motion')
+
+    def test_a_window_destroyed_before_the_next_tick(self):
+        errors = TearingDown.errors(self)
+        self.ahead.start(1)
+        kept = len(icons._logo_images)
+        shiboken6.delete(self.window)
+        wait_out_timers(self, 50)
+        self.assertEqual((errors, len(icons._logo_images)), ([], kept))
+
+
+class NothingAhead(WindowCase):
+    """Straight above for ever: no timer from the first show on."""
+
+    def nothing_ahead(self):
+        self.logo.repaint()
+        self.place(self.screen.left())
+        self.logo.repaint()
+        QCoreApplication.sendEvent(self.logo, QEvent(QEvent.WindowActivate))
+        self.assertEqual(self.light.shown(), 0, 'control')
+        self.assertFalse(self.light._ahead.isActive())
+        self.light._draw_ahead()
+        self.assertEqual({light for _, light in icons._logo_images}, {0})
+
+
+class NothingAheadWithReducedMotion(NothingAhead):
+    animations = False
+
+    def setUp(self):
+        with mock.patch.object(motion, 'motion_reduced', return_value=True):
+            super().setUp()
+            motion._asking.join(20)
+
+    def test_nothing_is_drawn_ahead(self):
+        self.nothing_ahead()
+
+
+class NothingAheadOnWayland(NothingAhead):
+    def setUp(self):
+        patcher = mock.patch.object(logo_light.QGuiApplication, 'platformName', return_value='wayland')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+
+    def test_nothing_is_drawn_ahead(self):
+        self.nothing_ahead()
+
+
 class TearingDown(WindowCase):
     def errors(self):
         """What Python prints for an error in a slot or an event filter."""
@@ -589,8 +820,8 @@ class TearingDown(WindowCase):
 
 
 class InTheProgram(unittest.TestCase):
-    def test_it_is_off_until_the_maintainer_has_tried_it(self):
-        self.assertIs(logo_light.FOLLOWS_THE_WINDOW, False)
+    def test_it_is_on(self):
+        self.assertIs(logo_light.FOLLOWS_THE_WINDOW, True)
 
     def test_a_logo_without_it_watches_nothing_and_is_todays(self):
         logo = aw.LogoBanner(spin=True)

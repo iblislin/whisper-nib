@@ -861,8 +861,8 @@ While the irregularity follows the loudness, this is the irregularity at the lou
         <translation>長條</translation>
     </message>
     <message>
-        <source>Ring waveform</source>
-        <translation>圓環波形</translation>
+        <source>Ring spectrum</source>
+        <translation>圓環頻譜</translation>
     </message>
     <message>
         <source>Round ripples</source>
@@ -877,8 +877,8 @@ While the irregularity follows the loudness, this is the irregularity at the lou
         <translation>有 REC 字樣，波形從右往左流動。</translation>
     </message>
     <message>
-        <source>The waveform runs around the logo, with round ripples.</source>
-        <translation>波形繞著 logo 往外長，加上圓形的漣漪。</translation>
+        <source>How loud the low and the high sounds are, around the logo, with round ripples.</source>
+        <translation>低音到高音各有多大聲，圍著 logo 顯示，加上圓形的漣漪。</translation>
     </message>
     <message>
         <source>No waveform: a round ripple leaves the logo at each stressed syllable.</source>
@@ -6106,6 +6106,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Rest the mouse here to see the details; add them when you report a problem.</source>
         <translation>把滑鼠停在這裡，會顯示詳細內容；回報問題時請一併附上。</translation>
+    </message>
+    <message>
+        <source>Rest the mouse here to see the details. To report a problem, copy them from the Diagnostics page, under Recent errors.</source>
+        <translation>把滑鼠停在這裡，會顯示詳細內容；回報問題時，可以到「診斷」頁的「最近的錯誤」複製。</translation>
     </message>
     <message>
         <source>There is no sound in it, so there is nothing to transcribe.</source>
