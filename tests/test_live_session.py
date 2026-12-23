@@ -37,7 +37,7 @@ from wait_support import assert_within, wait_out_timers
 from whisperwriter import audio_clip, engine_gate, transcription
 from whisperwriter.transcription import TimedText
 from whisperwriter.transcripts import live_session as ls
-from whisperwriter.transcripts import session_audio, store
+from whisperwriter.transcripts import recording_files, session_audio, store
 from whisperwriter.transcripts.context_window import ContextWindowError
 from whisperwriter.ui.widgets import worker_relay
 
@@ -747,6 +747,60 @@ class TheProgramExits(Case):
         self.assertEqual(len(self.store.load(tid).cues), 2)
         self.assertFalse(queue.active())
         self.assertEqual(self.keeper.kept, [])
+
+
+class FromStartToEnd(Case):
+    """With the real recording_files (#216): the FLAC, and the next start after an exit."""
+
+    def real_keeper(self):
+        keeper = recording_files.FlacKeeper(self.store)
+        self.addCleanup(keeper.stop)
+        self.kept = []
+        keeper.kept.connect(lambda *args: self.kept.append(args))
+        return keeper
+
+    def assert_flac(self, tid, expected):
+        self.until(lambda: self.kept, 'the FLAC')
+        self.assertEqual(self.kept, [(tid, True)])
+        transcript = self.store.load(tid)
+        self.assertEqual((transcript.audio, transcript.status), ('audio.flac', 'done'))
+        self.assertEqual(sorted(os.listdir(self.store.folder(tid))),
+                         ['audio.flac', 'transcript.json'])
+        np.testing.assert_array_equal(
+            audio_clip.read_original(transcript.source_path).samples, expected)
+
+    def test_text_after_the_stop(self):
+        session = self.session(queue=self.make_queue(keeper=self.real_keeper()))
+        tid = self.begin(session)
+        self.play_value(500)
+        session.stop()
+        self.assertEqual(self.wait_end(session), 'done')
+        self.assertEqual(len(self.store.load(tid).cues), 3)
+        self.assert_flac(tid, np.full((RATE, CHANNELS), 500, np.int16))
+
+    def test_live_text(self):
+        session = self.live(keeper=self.real_keeper())
+        tid = self.begin(session, MONO)
+        sound = speech(BURSTS, 9.5)
+        self.play(sound, 16000)
+        session.stop()
+        self.assertEqual(self.wait_end(session), 'done')
+        self.assertEqual(len(self.store.load(tid).cues), len(BURSTS))
+        self.assert_flac(tid, sound)
+
+    def test_an_exit_and_the_next_start(self):
+        session = self.session(queue=self.make_queue())
+        tid = self.begin(session)
+        self.play_value(500)
+        session.interrupt()
+        self.assertEqual(self.ended, [(tid, 'interrupted')])
+        self.store = store.TranscriptStore(self.store.root)     # the next start
+        self.assertEqual(recording_files.recover(self.store), [tid])
+        queue = self.make_queue(keeper=self.real_keeper())
+        self.assertTrue(queue.resume(tid))
+        self.run_to_idle(queue)
+        self.assertEqual(len(self.store.load(tid).cues), 3)
+        self.assert_flac(tid, np.full((RATE, CHANNELS), 500, np.int16))
 
 
 class Privacy(Case):

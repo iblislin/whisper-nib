@@ -525,6 +525,20 @@ class Recordings(QueueCase):
             self.assertEqual(self.status(tid), 'interrupted')
         self.assertFalse(queue.active())
 
+    def test_the_sound_of_one_that_is_cancelled_while_it_waits_is_kept(self):
+        blocker = Blocker(at=0)
+        self.addCleanup(blocker.release.set)
+        keeper = support.FakeKeeper(self.store)
+        queue = self.make_queue(transcribe=support.FakeTranscribe(blocker), keeper=keeper)
+        queue.add([self.source('a.mp4'), self.source('b.mp4')])
+        tid = self.recording()
+        queue.add_recording(tid)
+        for waiting in queue.queued_ids():
+            queue.cancel(waiting)
+        self.assertEqual(keeper.kept, [(tid, 'cancelled')])
+        blocker.release.set()
+        self.run_to_idle(queue)
+
     def test_the_sound_of_a_cancelled_or_failed_one_is_kept_and_a_file_never(self):
         keeper = support.FakeKeeper(self.store)
         ends = iter(['failed', 'cancelled', 'done'])

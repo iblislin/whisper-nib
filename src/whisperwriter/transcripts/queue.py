@@ -136,8 +136,8 @@ class TranscriptQueue(QObject):
         tid = transcript.id
         if transcript.status not in statuses or self._known(tid):
             return False
-        if (transcript.kind == store.KIND_RECORDING
-                and self._store.source_state(transcript) != 'ok'):
+        if transcript.kind == store.KIND_RECORDING and (
+                transcript.audio_removed or self._store.source_state(transcript) != 'ok'):
             return False
         self._store.set_status(tid, store.QUEUED)
         self._pending.append(_Entry(tid, resume_after_s=transcript.processed_s))
@@ -156,10 +156,16 @@ class TranscriptQueue(QObject):
             if entry.tid == tid:
                 self._pending.remove(entry)
                 self._store.set_status(tid, store.CANCELLED)
+                self._keep_sound(tid)
                 self.jobFinished.emit(tid, store.CANCELLED)
                 self.queueChanged.emit()
                 return True
         return False
+
+    def _keep_sound(self, tid):
+        """The text of `tid` has ended, and its status says so: the keeper asks for that order."""
+        if self._keeper is not None and self._store.load(tid).kind == store.KIND_RECORDING:
+            self._keeper.keep(tid)
 
     def cancel_all(self):
         """The app is exiting: every queued file and the running one become INTERRUPTED (their
@@ -304,9 +310,8 @@ class TranscriptQueue(QObject):
         # deleteLater(): the thread may still be inside the emit that brought us here (#134).
         running.events.blockSignals(True)
         self._current = None
-        if (self._keeper is not None and final != store.INTERRUPTED
-                and self._store.load(tid).kind == store.KIND_RECORDING):
-            self._keeper.keep(tid)
+        if final != store.INTERRUPTED:
+            self._keep_sound(tid)
         self.engineNotice.emit('')
         self.jobFinished.emit(tid, final)
         self.queueChanged.emit()
