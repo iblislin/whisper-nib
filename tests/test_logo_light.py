@@ -670,6 +670,8 @@ class DrawingAhead(WindowCase):
                 self.goes_on('the last case')
                 stop()
                 self.stopped(what)
+                self.logo.grab()        # a picture nobody sees is painted all the same
+                self.stopped(what)
                 go()
                 self.goes_on(what)
 
@@ -681,6 +683,8 @@ class DrawingAhead(WindowCase):
                 self.goes_on('the last case')
                 setattr(self.window, state, lambda value=value: value)
                 self.light.eventFilter(self.logo, event)
+                self.stopped(what)
+                self.logo.grab()
                 self.stopped(what)
                 setattr(self.window, state, lambda value=value: not value)
                 back = QEvent.WindowStateChange if what == 'minimised' else QEvent.WindowActivate
