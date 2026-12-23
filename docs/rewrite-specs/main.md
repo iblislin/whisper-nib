@@ -267,7 +267,8 @@ Steps, in this order (the test records the order):
    `False`) is kept as `self.guest` (§10); the
    application object is `QApplication.instance()` when one exists (Qt allows only one per
    process; `single_instance.claim()` shuts down the `QCoreApplication` it makes while it waits
-   for the lock, #57). Otherwise create `QApplication(sys.argv)`. Keep it as `app`.
+   for the lock, #57). Otherwise create `QApplication(sys.argv)`. Keep it as `app`. Its `aboutToQuit`
+   is connected to `_save_open_text(self)`, a module function (§16, #281).
 2. `apply_theme(app)` — before any window exists, so widgets are created with the theme font.
 3. `keep_running_without_windows(app)` (module function: `app.setQuitOnLastWindowClosed(False)`;
    closing a window never ends the program, only the tray's Exit does).
@@ -818,7 +819,9 @@ offered to the status page as the fact `last_api_timing`.
 - `begin_cleanup()` first, under `_engine_lock` (a fresh lock when missing), sets `_shutting_down =
   True` and takes `_arriving_engine` (default none), setting it to `None`; the returned function
   closes that engine if it has a callable `close` — one the worker handed over but the GUI
-  thread has not adopted; one still being built is closed by its worker (§9.1). The two release, in this order, each only if present and truthy: `ipc_server.close()`;
+  thread has not adopted; one still being built is closed by its worker (§9.1). Then
+  `_save_open_text(self)` (#281): `transcripts_view.flush_drafts()`, then `transcripts_store.flush()`,
+  each if present, a failure logged and not raised; it writes nothing the second time. The two release, in this order, each only if present and truthy: `ipc_server.close()`;
   `win_hotkey.unregister()` (released before a restarted process registers it again);
   `key_listener.stop()`; `resource_sampler.close()`; `typist.close()`; `input_simulator.cleanup()`;
   `download_queue.close()` (#246); the engine's `close()` if it has a callable one (the whisper.cpp backend owns a server child
@@ -841,7 +844,11 @@ offered to the status page as the fact `last_api_timing`.
   process.
 - `run()`: `signal_wakeup.install(app)` (#180: a signal's Python handler, the evdev backend's
   SIGTERM, runs at once instead of when the loop next runs Python, 24 s later in tools/gnome-test),
-  then `sys.exit(app.exec())`.
+  then `app.exec()`, and `sys.exit` with its code. When `_shutting_down` (default False) is not set
+  by then, a line is printed and `cleanup()` runs in between, a failure logged (#281): the program was ended by `quit()`
+  alone, as Qt does when an installer closes it or the Windows session ends. There
+  `_save_open_text(self)` has run in `aboutToQuit` already, because Windows may stop the process as soon as the
+  message is answered; so that slot does nothing slow, asks nothing and runs no event loop.
 
 ## 17. Activation key handling
 

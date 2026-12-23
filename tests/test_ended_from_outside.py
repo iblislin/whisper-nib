@@ -1,0 +1,153 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+What is on the disk after something else ended the program (#281): an installer that closes it, or the
+end of the Windows session. Neither goes through 「結束」 (exit_app) and its cleanup().
+
+For both messages Qt's Windows plugin (6.12.1, qwindowscontext.cpp, EndSessionApplicationEvent) emits
+aboutToQuit through the meta object and calls quit(). The two calls are made here as it makes them, in
+a real event loop of the real program object, in a process of its own; the engine, the hotkeys and the
+desktop are stand-ins. At the end of a session Windows may stop the process as soon as the message is
+answered: the process kills itself there, the worst case.
+
+Held back at that moment: a sentence of a file that is being transcribed, one of a recording that runs,
+a draft that the store holds back, a draft that the page has not given to the store yet, and the sound
+of a dictation, whose writing takes a moment.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_ended_from_outside
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import json
+import signal
+import subprocess
+import tempfile
+import textwrap
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+PROGRAM = textwrap.dedent('''
+    import os, signal, sys, threading, time
+    from unittest import mock
+    from PySide6.QtCore import QMetaObject, Qt, QTimer
+    from whisperwriter import main, transcription
+    from whisperwriter.transcripts import store as transcript_store
+    from whisperwriter.ui import transcript_source
+    way, root = sys.argv[1:]
+    said = lambda *words: print(*words, flush=True)
+    said('process', os.getpid())
+    Cue = transcript_store.TranscriptCue
+    # both far beyond the end of this process: what is written, was written because of the end
+    transcript_store.SAVE_INTERVAL_S = transcript_store.RECORDING_SAVE_INTERVAL_S = 600
+    transcript_source.DRAFT_DEBOUNCE_MS = 600000
+
+    class App(main.WhisperWriterApp):
+        def initialize_components(self):
+            self.input_simulator, self.local_model = None, mock.Mock(close=lambda: said('engine closed'))
+            self.key_listener = mock.Mock(stop=lambda: said('hotkeys stopped'))
+        def notify(self, *_args, **_kwargs): pass
+        def show_window(self): pass
+
+    main.single_instance.release = lambda: said('lock released')
+    app = App()
+    media = os.path.join(root, 'talk.wav')
+    open(media, 'wb').close()
+
+    def write_sound():
+        time.sleep(1)
+        with open(os.path.join(root, 'sound'), 'wb') as f:
+            f.write(b'whole')
+
+    def end():
+        store = transcript_store.TranscriptStore(root=os.path.join(root, 'transcripts'))
+        with mock.patch.object(transcript_store, 'TranscriptStore', lambda parent: store):
+            view = app._ensure_transcripts_view()
+        running, recording = store.create(media, 60.0, 'm', 'b'), store.create_recording('r', 'm', 'b')
+        for transcript, status in ((running, transcript_store.RUNNING),
+                                   (recording, transcript_store.RECORDING)):
+            store.append_cues(transcript.id, [Cue(0.0, 1.0, 'written')], 1.0)
+            store.set_status(transcript.id, status)
+            store.append_cues(transcript.id, [Cue(1.0, 2.0, 'held back')], 2.0)
+            store.set_draft(transcript.id, 0, 'draft')
+        view.show()
+        view.open_transcript(running.id)
+        view.source.drafts['1'] = 'typed'
+        view.source.draftTyped.emit('1', 'typed', None)
+        said('the page holds', sorted(view.source._pending_drafts), store.load(running.id).drafts)
+        transcription._writer.submit(write_sound)
+        said('ends by', way)
+        if way == 'exit':
+            app.exit_app()
+            return
+        assert QMetaObject.invokeMethod(app.app, 'aboutToQuit', Qt.DirectConnection)
+        # the plugin marks it as emitted, so that quit(), which also closes the windows, does not
+        # emit it again
+        app.app.blockSignals(True)
+        app.app.quit()
+        app.app.blockSignals(False)
+        if way == 'session':
+            os.kill(os.getpid(), signal.SIGKILL)
+
+    QTimer.singleShot(0, end)
+    app.run()
+''')
+CLEANED = ['hotkeys stopped', 'engine closed', 'lock released']
+
+
+@unittest.skipIf(sys.platform == 'win32', 'os.kill with SIGKILL; the store and run() are the same there')
+class EndedFromOutside(unittest.TestCase):
+    def end(self, way):
+        """(exit status, what the parts of the clean-up said, {kind or status: transcript}, the sound)."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONPATH=os.path.join(REPO, 'src'))
+        done = subprocess.run([sys.executable, '-c', PROGRAM, way, folder.name], capture_output=True,
+                              text=True, timeout=120, env=env)
+        lines = done.stdout.splitlines()
+        self.assertIn("the page holds ['1'] {0: 'draft'}", lines, done.stdout + done.stderr)
+        self.assertIn(f'ends by {way}', lines, done.stderr)
+        self.assertNotIn('Traceback', done.stderr)
+        self.assertEqual(sum(line.startswith('Ended from outside') for line in lines), way == 'installer')
+        found = {}
+        for where, _dirs, names in os.walk(os.path.join(folder.name, 'transcripts')):
+            for name in names:
+                with open(os.path.join(where, name), encoding='utf-8') as f:
+                    transcript = json.load(f)
+                found[transcript['status']] = transcript
+        self.assertEqual(sorted(found), ['recording', 'running'])
+        sound = os.path.join(folder.name, 'sound')
+        return (done.returncode, [line for line in lines if line in CLEANED], found,
+                os.path.getsize(sound) if os.path.exists(sound) else None)
+
+    def check_text(self, found):
+        for status in ('running', 'recording'):
+            with self.subTest(status):
+                self.assertEqual([cue['recognized'] for cue in found[status]['cues']],
+                                 ['written', 'held back'])
+                self.assertEqual(found[status]['drafts'].get('0'), 'draft')
+        with self.subTest('typed a moment ago'):
+            self.assertEqual(found['running'].get('drafts', {}).get('1'), 'typed')
+
+    def test_an_installer_closes_it(self):
+        status, cleaned, found, sound = self.end('installer')
+        self.check_text(found)
+        self.assertEqual((status, cleaned, sound), (0, CLEANED, 5))
+
+    def test_the_session_ends_and_windows_stops_it_at_once(self):
+        status, cleaned, found, sound = self.end('session')
+        self.check_text(found)
+        # nothing slow is done before the message is answered: the rest is for run()
+        self.assertEqual((status, cleaned, sound), (-signal.SIGKILL, [], None))
+
+    def test_exit_cleans_up_once(self):
+        # without the question of exit_app(), which stops the queue first: no job runs here
+        status, cleaned, found, sound = self.end('exit')
+        self.check_text(found)
+        self.assertEqual((status, cleaned, sound), (0, CLEANED, 5))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -670,6 +670,20 @@ def _run_logged(what, function):
         print(f'Startup: {what} failed: {error!r}')
 
 
+def _save_open_text(host):
+    """Write the text that is still held back: the draft that the 「逐字稿」 page has not given to
+    the store yet, then what the store holds back. Safe to call again, and to break off (each file
+    is replaced whole). Also runs in aboutToQuit (#281): at the end of a session Windows may stop
+    the process as soon as that returns, so nothing slow, no question and no event loop. A module
+    function, so the stub hosts that borrow begin_cleanup need nothing new."""
+    view = getattr(host, 'transcripts_view', None)
+    if view is not None:
+        _run_logged('the open draft', view.flush_drafts)
+    transcripts = getattr(host, 'transcripts_store', None)
+    if transcripts is not None:
+        _run_logged('the transcript store', transcripts.flush)
+
+
 def _relaunch_windows(args, exe=None, system=None, winreg=None, run=None):
     """The installed Windows program starts itself again (#159): through the shell, so the
     RUNASADMIN layer of 「以系統管理員身分執行」 applies; unelevated when this process is elevated
@@ -998,6 +1012,9 @@ class WhisperWriterApp(QObject):
         # the QCoreApplication it makes while it waits for the lock (a restart's hand-over, #57),
         # so normally there is none here; an existing one is reused.
         self.app = QApplication.instance() or QApplication(sys.argv)
+        # #281: an installer that closes the program, or the end of the Windows session, comes here
+        # and not through exit_app(); the rest of the clean-up follows in run().
+        self.app.aboutToQuit.connect(lambda: _save_open_text(self))
         # The theme comes before any widget so that every widget is born with its font.
         apply_theme(self.app)
         keep_running_without_windows(self.app)
@@ -2355,11 +2372,9 @@ class WhisperWriterApp(QObject):
         with lock:
             self._shutting_down = True
             arriving, self._arriving_engine = getattr(self, '_arriving_engine', None), None
-        # transcript edits and cues the store still holds back are written before anything else
-        # can fail (an update exits through here too, without the question of exit_app)
-        transcripts = getattr(self, 'transcripts_store', None)
-        if transcripts is not None:
-            _run_logged('the transcript store', transcripts.flush)
+        # before anything else can fail (an update exits through here too, without the question of
+        # exit_app)
+        _save_open_text(self)
         ipc = getattr(self, 'ipc_server', None)
         if ipc:
             ipc.close()
@@ -2449,7 +2464,12 @@ class WhisperWriterApp(QObject):
         # #180: a signal's Python handler (the evdev backend's SIGTERM) runs at once, not when the
         # loop next happens to run Python
         signal_wakeup.install(self.app)
-        sys.exit(self.app.exec())
+        code = self.app.exec()
+        if not getattr(self, '_shutting_down', False):
+            # #281: ended by quit() alone, from outside; 「結束」 and a restart cleaned up before it
+            print('Ended from outside (an installer, the end of the session): cleaning up')
+            _run_logged('the clean-up', self.cleanup)
+        sys.exit(code)
 
     # ----------------------------------------------------------------------------------
     # recording
