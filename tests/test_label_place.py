@@ -231,7 +231,6 @@ class OnlyOneFormula(unittest.TestCase):
                      'return screen.center().x()'):
             self.assertRegex(line, BY_HAND)
 
-    @unittest.expectedFailure       # until the label and the round label use this module (T3)
     def test_nobody_else_computes_a_place(self):
         found = []
         for name in SOURCES:

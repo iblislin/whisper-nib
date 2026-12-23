@@ -298,10 +298,10 @@ class WithTheRestOfTheLabel(Base):
 
     def test_a_bar_does_not_move_the_label_off_its_screen_or_anchor(self):
         badge = self.label()
-        before = (badge.geometry(), badge._anchor, badge._screen)
+        before = (badge.geometry(), badge._place_now, badge._screen)
         badge.set_progress(0.7)
         badge._repaint_levels()
-        self.assertEqual((badge.geometry(), badge._anchor, badge._screen), before)
+        self.assertEqual((badge.geometry(), badge._place_now, badge._screen), before)
 
     def test_the_background_opacity_setting_still_applies_and_the_bar_stays_solid(self):
         alphas = {}
