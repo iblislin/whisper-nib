@@ -23,19 +23,19 @@ The cost is one pass over the corrections at the first use; see "Cost".
 |---|---|
 | `text` | the word as the user writes it (`GitLab`, 部署). Two spellings that differ only in capitals are one entry; the spelling comes from the strongest origin, then from the most frequent use |
 | `readings` | only what the user typed by hand. A reading that can be computed (pinyin, a sound key) is not stored: the reader of the dictionary computes it and may change the method |
-| `uses`, `days` | the number of confirmed texts that hold the word, and on how many days |
+| `uses` | the number of confirmed texts that hold the word |
 | `corrections` | how often the user changed something else to this word |
 | `last_use` | the time of the newest confirmed text with the word |
 | `origins` | `user`, `settings`, `correction`, `text`: every source that names it |
-| `state` | normal or `blocked` |
+| `blocked` | whether the user blocked it |
 
 ## Sources
 
 | Source | What it gives |
 |---|---|
 | the vocabulary in the settings (`model_options.common.hotwords`) | every word |
-| `corrections.jsonl`, the replaced parts of an edit | the word the user changed to: a Latin term, or a Han word of 2 to 4 characters |
-| `corrections.jsonl`, the text of an edit or an accept; a transcript line the user edited | a Latin term in at least 3 texts on at least 2 days |
+| `corrections.jsonl`, the replaced parts of an edit | the word the user changed to: a Latin term, or a Han word of 2 to 4 characters that stands in at least 2 texts |
+| `corrections.jsonl`, the text of an edit or an accept; a transcript line the user edited | a Latin term in at least 3 texts, the first and the last at least a day apart |
 | the user | every word added by hand |
 
 - Only text the user confirmed counts. Unconfirmed recognised text would teach the dictionary the
@@ -57,7 +57,7 @@ of "A was changed to B"; the dictionary holds words, never pairs. `prompt_budget
 - At most 2,000 computed entries; beyond that the lightest are left out. The user's own entries and
   the settings' words are never left out.
 
-The numbers (3 texts, 2 days, 2,000 entries, the factor for a correction) are first choices, not
+The numbers (3 texts, one day, 2,000 entries, the factor for a correction) are first choices, not
 measured ones. `build()` takes the rows and the time as arguments, so a time-ordered replay (#224,
 point 5) can test them.
 
@@ -77,7 +77,7 @@ point 5) can test them.
   file, changes one word and replaces the file. Neither writer loses the other's word.
 - **Torn write:** a temporary file, `fsync`, then `os.replace`.
 - **An unreadable file** is put aside as `.unreadable`, not overwritten. **A newer `format`** is left
-  alone: the page can show nothing of it and says so, and no change is written.
+  alone: the page says so, and no change is written.
 - A word whose hand-made state is taken back leaves no line in the file.
 
 ## Readers
