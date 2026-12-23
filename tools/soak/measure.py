@@ -1,0 +1,280 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Does repeating something leave anything behind? The measuring half of tools/soak (#268). It knows
+nothing of the program: it repeats a function in rounds, reads the process after each round, and
+says which figures grow.
+
+What one reading holds:
+
+- `qobjects`: every living QObject of the process, exactly. Qt calls two hooks when a QObject is made
+  and destroyed (`qtHookData`, the interface GammaRay uses; ours are in live_qobjects.c, built with
+  the C compiler at the start). No wrapper is made to count them, so counting changes nothing. At
+  the end the ones that stayed are named by class.
+- `objects`: Python's container objects (`gc.get_objects()`), by type; `blocks`: every block of
+  Python's allocator (`sys.getallocatedblocks()`), so strings and numbers too.
+- `native`: bytes in use in glibc's malloc (`mallinfo2`): Qt, numpy, everything that is not Python's.
+  Bytes in use, not pages, so the allocator's free lists do not count as growth.
+- `uss`, `pss`: the memory of the process as the system sees it (`smaps_rollup`).
+- `threads`, `files`.
+
+**Growth is a slope, not two points.** The first rounds warm up (caches, fonts, classes used for the
+first time) and do not count. Of the rounds after them the SECOND HALF decides, by the median of the
+slopes between every two readings (Theil-Sen), and only when nearly every later reading is higher
+than the earlier ones. A cache with a limit grows and then stands still, so it is not reported.
+
+`python tools/soak ... --action control-leak` and its neighbours are the controls: leaks made on purpose,
+which must be found, and churn, which must not be.
+"""
+import collections
+import ctypes
+import gc
+import itertools
+import json
+import os
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+# A figure grows when its slope per 100 repeats is at least this much ...
+LIMITS = {'qobjects': 2, 'objects': 5, 'blocks': 20, 'native': 4096, 'uss': 200_000, 'threads': 1,
+          'files': 1}
+# ... and this share of the pairs of readings rises (1.0: every later one is higher).
+RISING = 0.8
+DECIDES = ('qobjects', 'objects', 'blocks', 'native', 'threads', 'files')     # `uss` only informs
+
+
+class _Mallinfo2(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_size_t) for name in (
+        'arena', 'ordblks', 'smblks', 'hblks', 'hblkhd', 'usmblks', 'fsmblks', 'uordblks',
+        'fordblks', 'keepcost')]
+
+
+def _libc():
+    try:
+        libc = ctypes.CDLL('libc.so.6')
+        libc.mallinfo2.restype = _Mallinfo2
+        return libc
+    except (OSError, AttributeError):       # not glibc 2.33 or later
+        return None
+
+
+class LiveQObjects:
+    """The addresses of the living QObjects, from Qt's own hooks. Start it before the QApplication."""
+
+    def __init__(self):
+        import PySide6
+        from PySide6 import QtCore  # noqa: F401 - loads the library
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'live_qobjects.c')
+        with tempfile.TemporaryDirectory(prefix='soak-hooks-') as folder:
+            built = os.path.join(folder, 'live_qobjects.so')
+            subprocess.run([os.environ.get('CC', 'cc'), '-O2', '-shared', '-fPIC', '-o', built,
+                            source, '-lpthread'], check=True)
+            self._hooks = ctypes.CDLL(built)
+        self._hooks.soak_count.restype = self._hooks.soak_copy.restype = ctypes.c_size_t
+        core = ctypes.CDLL(os.path.join(os.path.dirname(PySide6.__file__), 'Qt', 'lib',
+                                        'libQt6Core.so.6'))
+        table = (ctypes.c_size_t * 7).in_dll(core, 'qtHookData')
+        if table[1] < 6:
+            raise RuntimeError('this Qt has no object hooks')
+        self._hooks.soak_start(table)
+
+    def count(self):
+        return self._hooks.soak_count()
+
+    def alive(self):
+        """The addresses, now."""
+        room = self.count() + 1000
+        out = (ctypes.c_size_t * room)()
+        return frozenset(out[:self._hooks.soak_copy(out, ctypes.c_size_t(room))])
+
+    def names(self, addresses):
+        """{class name: how many} of the living objects at `addresses`."""
+        import shiboken6
+        from PySide6.QtCore import QObject
+        return collections.Counter(
+            shiboken6.wrapInstance(address, QObject).metaObject().className()
+            for address in addresses & self.alive())
+
+
+def memory():
+    """(pss, uss) of this process in bytes."""
+    values = collections.Counter()
+    with open('/proc/self/smaps_rollup', encoding='ascii') as f:
+        for line in f:
+            name, _, rest = line.partition(':')
+            if rest.strip().endswith('kB'):
+                values[name] = int(rest.split()[0]) * 1024
+    return values['Pss'], values['Private_Clean'] + values['Private_Dirty'] + values['Private_Hugetlb']
+
+
+class Reader:
+    def __init__(self, qobjects=None):
+        self.qobjects = qobjects
+        self.libc = _libc()
+
+    def read(self):
+        """One reading: ({figure: number}, {type name: number of Python objects})."""
+        for _ in range(3):              # a pass can free what keeps the next one's garbage
+            gc.collect()
+        types = collections.Counter()
+        for obj in gc.get_objects():
+            types[f'{type(obj).__module__}.{type(obj).__qualname__}'] += 1
+        figures = {'objects': sum(types.values()), 'blocks': sys.getallocatedblocks(),
+                   'threads': len(os.listdir('/proc/self/task')),
+                   'files': len(os.listdir('/proc/self/fd'))}
+        if self.qobjects is not None:
+            figures['qobjects'] = self.qobjects.count()
+        if self.libc is not None:
+            info = self.libc.mallinfo2()
+            figures['native'] = info.uordblks + info.hblkhd
+            self.libc.malloc_trim(0)
+        figures['pss'], figures['uss'] = memory()
+        return figures, types
+
+
+def slope(values):
+    """(the median slope for one step, the share of the pairs that rise) of `values`."""
+    pairs = [(b - a) / (j - i) for (i, a), (j, b) in itertools.combinations(enumerate(values), 2)]
+    if not pairs:
+        return 0.0, 0.0
+    return statistics.median(pairs), sum(p > 0 for p in pairs) / len(pairs)
+
+
+class Result:
+    """The readings of one action."""
+
+    def __init__(self, name, repeats, seconds, readings, types, stayed):
+        self.name, self.repeats, self.seconds = name, repeats, seconds
+        self.readings = readings        # one per round, the warm-up left out
+        self.types = types              # the same rounds, objects by type
+        self.stayed = stayed            # {class: QObjects made after the warm-up and still there}
+
+    def per_100(self, figure, half=True):
+        values = [r[figure] for r in self.readings if figure in r]
+        step, rising = slope(values[len(values) // 2:] if half else values)
+        return step * 100 / self.repeats, rising
+
+    def growing(self):
+        """{figure: growth per 100 repeats} of the figures that grow."""
+        found = {}
+        for figure in DECIDES:
+            if figure in self.readings[0]:
+                rate, rising = self.per_100(figure)
+                if rate >= LIMITS[figure] and rising >= RISING:
+                    found[figure] = rate
+        return found
+
+    def growing_types(self, limit=12):
+        """[(type, growth per 100 repeats)], the fastest first."""
+        found = []
+        half = self.types[len(self.types) // 2:]
+        for name in half[-1]:
+            step, rising = slope([t[name] for t in half])
+            rate = step * 100 / self.repeats
+            if rate >= 1 and rising >= RISING:
+                found.append((name, rate))
+        return sorted(found, key=lambda item: -item[1])[:limit]
+
+    def as_dict(self):
+        figures = [f for f in LIMITS if f in self.readings[0]]
+        return {'name': self.name, 'repeats': self.repeats, 'rounds': len(self.readings),
+                'seconds': round(self.seconds, 1), 'growing': self.growing(),
+                'per_100': {f: round(self.per_100(f)[0], 1) for f in figures},
+                'per_100_all_rounds': {f: round(self.per_100(f, half=False)[0], 1) for f in figures},
+                'types': self.growing_types(), 'qobjects_stayed': dict(self.stayed.most_common(12)),
+                'readings': self.readings}
+
+
+def soak(name, once, *, settle, reader, rounds=12, repeats=25, warm_up=4, log=None):
+    """Call `once(i)` `repeats` times in each round and read the process after it."""
+    number, at_start = 10_000, frozenset()      # (Python keeps the small numbers for good)
+    started = time.monotonic()
+    # The readings go to a file: kept in memory they would be a growth of their own.
+    with tempfile.TemporaryFile('w+', encoding='utf-8') as file:
+        for turn in range(warm_up + rounds):
+            for _ in range(repeats):
+                once(number)
+                number += 1
+            settle()
+            figures, by_type = reader.read()
+            if turn >= warm_up:
+                file.write(json.dumps([figures, by_type]) + '\n')
+            elif turn == warm_up - 1 and reader.qobjects is not None:
+                at_start = reader.qobjects.alive()
+            if log is not None:
+                log(f'{name} {turn + 1}/{warm_up + rounds}: ' + ' '.join(
+                    f'{k}={figures[k]}' for k in LIMITS if k in figures))
+            del figures, by_type
+        file.seek(0)
+        readings, types = zip(*map(json.loads, file))
+    types = [collections.Counter(t) for t in types]
+    stayed = collections.Counter()
+    if reader.qobjects is not None:
+        stayed = reader.qobjects.names(reader.qobjects.alive() - at_start)
+    return Result(name, repeats, time.monotonic() - started, readings, types, stayed)
+
+
+# -- controls ----------------------------------------------------------------------------------------
+
+def controls():
+    """{name: (what must grow, a function that makes `once`)}: the proof that the figures work."""
+    def python_leak():
+        kept = []
+        return lambda i: kept.append({'number': i, 'text': f'kept {i}'})
+
+    def cycle_leak():
+        from PySide6.QtWidgets import QApplication, QWidget
+
+        class Leaky(QWidget):
+            pass
+
+        def once(_i):
+            widget = Leaky()                # a C++ connection of the application keeps the slot,
+            QApplication.instance().aboutToQuit.connect(lambda: widget.hide())    # and so the widget
+        return once
+
+    def native_leak():
+        libc = ctypes.CDLL('libc.so.6')
+        libc.malloc.restype = ctypes.c_void_p
+        return lambda _i: libc.malloc(300)
+
+    def thread_leak():
+        stop = threading.Event()
+        return lambda i: threading.Thread(target=stop.wait, daemon=True).start() if i % 10 == 0 else None
+
+    def file_leak():
+        kept = []
+        return lambda i: kept.append(open(os.devnull, 'rb')) if i % 10 == 0 else None
+
+    def churn():
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QLabel, QWidget
+
+        def once(i):
+            window = QWidget()
+            window.me = window              # garbage only the collector frees
+            window.labels = [QLabel(f'{i} {n}', window) for n in range(20)]
+            window.timer = QTimer(window)
+            window.blob = bytearray(200_000 + (i * 7919) % 100_000)
+        return once
+
+    def full_cache():
+        cache = collections.OrderedDict()
+
+        def once(i):                        # grows in the warm-up, then stands at its limit
+            cache[i] = {'value': i}
+            if len(cache) > 60:
+                cache.popitem(last=False)
+        return once
+
+    return {'control-leak': ({'objects', 'blocks'}, python_leak),
+            'control-leak-widget': ({'qobjects', 'objects', 'blocks', 'native'}, cycle_leak),
+            'control-leak-native': ({'native'}, native_leak),
+            'control-leak-thread': ({'threads'}, thread_leak),
+            'control-leak-file': ({'files'}, file_leak),
+            'control-churn': (set(), churn),
+            'control-cache': (set(), full_cache)}
