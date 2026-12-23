@@ -218,13 +218,17 @@ class DamagedFiles(unittest.TestCase):
                     if self.right_or_refused(bytes(damaged), plain):
                         passed.append(at)
             return passed
-        # The digest in the head can change unseen: the caller compares it with the release's. Beside
-        # it, the header of a zstd frame has one bit that no decoder looks at (RFC 8878, 3.1.1.1.1.3).
+        # What passes gave the right bytes (right_or_refused). The digest in the head can change unseen:
+        # the caller compares it with the release's. Everything else of the format itself is refused;
+        # inside a zstd frame some bits mean nothing (RFC 8878, 3.1.1.1.1.3), or two spellings mean the
+        # same. Which ones those are depends on the version of zstd that packed the file.
         digest = range(head_end - 66, head_end - 2)
-        passed = [at for at in within(120, run) if at not in digest]
-        frames = [at + 4 for at in range(len(data)) if data[at:at + 4] == zstd_magic]
+        passed = {at for at in within(120, run) if at not in digest}
+        frames = [at for at in range(len(data)) if data[at:at + 4] == zstd_magic]
         self.assertEqual(len(frames), 3)
-        self.assertLessEqual(set(passed), set(frames))
+        ours = {*range(head_end), *(at - back for at in frames for back in range(1, CHUNK.size + 1))}
+        self.assertEqual(passed & ours, set())
+        self.assertLess(len(passed), len(data) / 20)
 
     def test_cut_at_every_length_and_too_long(self):
         data, plain = small_file()
