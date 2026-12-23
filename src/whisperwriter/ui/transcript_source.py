@@ -41,28 +41,48 @@ class _Relay(QObject):
 
 
 class _ClipJob(QRunnable):
-    def __init__(self, source, serial, key, path, ffmpeg, start_s, duration_s, done, relay):
+    """Decodes one clip on a pool thread and sends `(serial, key, data, message)` to the relay; `key`
+    is None when the user has left the row before the job's turn came.
+
+    It holds plain values and the relay, never the source or what waits for the answer (#268). The
+    pool deletes a job when it has run (autoDelete), and PySide 6.12.1 now and then keeps the Python
+    half for good: a job that is deleted before `QThreadPool.start` has handed it over to C++. When
+    the job still held the panel's callback, the whole review panel, about 100 KB, stayed with it.
+    `latest` is the source's one-item list with the serial of its newest request."""
+
+    def __init__(self, latest, serial, key, path, ffmpeg, start_s, duration_s, clip_loader, relay):
         super().__init__()
         self.setAutoDelete(True)
-        self._source = source
-        self._serial, self._key, self._path, self._ffmpeg = serial, key, path, ffmpeg
+        self._latest, self._serial, self._key = latest, serial, key
+        self._path, self._ffmpeg, self._clip_loader = path, ffmpeg, clip_loader
         self._start_s, self._duration_s = start_s, duration_s
-        self._done, self._relay = done, relay
+        self._relay = relay
 
     def run(self):
-        if self._serial != self._source.latest_request():
-            return              # the user has moved on: the panel would drop this answer anyway
+        if self._serial != self._latest[0]:
+            self._send(None, None, '')      # the panel would drop this answer anyway
+            return
         message = ''
         try:
-            data = self._source.decode_clip(self._path, self._ffmpeg, self._start_s,
-                                            self._duration_s)
+            data = self._decode()
         except media.MediaError as e:
             data, message = None, translate(CONTEXT, CLIP_FAILED) + f' ({e.kind})'
         except Exception:       # a decode bug must not take the pool thread down silently
             traceback.print_exc()
             data, message = None, translate(CONTEXT, CLIP_FAILED)
+        self._send(self._key, data, message)
+
+    def _decode(self):
+        """The clip's 16 kHz mono int16 bytes."""
+        if self._clip_loader is not None:
+            return self._clip_loader(self._path, self._start_s, self._duration_s)
+        if not self._ffmpeg:
+            raise media.MediaError('no_ffmpeg')
+        return media.decode_clip(self._path, self._ffmpeg, self._start_s, self._duration_s)
+
+    def _send(self, key, data, message):
         try:
-            self._relay.ready.emit((self._done, self._key, data, message))
+            self._relay.ready.emit((self._serial, key, data, message))
         except RuntimeError:
             pass                # the source was deleted while the clip was being decoded
 
@@ -87,7 +107,8 @@ class TranscriptSource(CorrectionSource):
         self._clip_loader = clip_loader
         self._closed = False
         self._writing = False
-        self._request = 0
+        self._latest = [0]          # the serial of the newest clip request; the jobs read it
+        self._answers = {}          # serial -> who waits for that clip; only the GUI thread touches it
         # The pool MUST be created before the relay (#118): Qt deletes a QObject's children in
         # the order they were created, and `~QThreadPool` waits for the running jobs, so a job
         # has finished emitting on the relay before the relay dies with the source. Swapped, a
@@ -174,23 +195,11 @@ class TranscriptSource(CorrectionSource):
 
     # -- audio -------------------------------------------------------------------------------
 
-    def latest_request(self):
-        return self._request
-
     def ffmpeg(self):
         return self._ffmpeg() if callable(self._ffmpeg) else self._ffmpeg
 
-    def decode_clip(self, path, ffmpeg, start_s, duration_s):
-        """The clip's 16 kHz mono int16 bytes (worker thread; `ffmpeg` was looked up on the GUI
-        thread)."""
-        if self._clip_loader is not None:
-            return self._clip_loader(path, start_s, duration_s)
-        if not ffmpeg:
-            raise media.MediaError('no_ffmpeg')
-        return media.decode_clip(path, ffmpeg, start_s, duration_s)
-
     def load_audio(self, key, done):
-        self._request += 1
+        self._latest[0] += 1
         try:
             transcript = self.transcript()
             cue = transcript.cues[int(key)]
@@ -200,14 +209,17 @@ class TranscriptSource(CorrectionSource):
         if self._store.source_state(transcript) == 'missing':
             done(key, None, translate(CONTEXT, SOURCE_MISSING))
             return
-        job = _ClipJob(self, self._request, key, transcript.source_path, self.ffmpeg(), cue.start,
-                       max(0.1, cue.end - cue.start), done, self._relay)
-        self._pool.start(job)
+        serial = self._latest[0]
+        self._answers[serial] = done
+        self._pool.start(_ClipJob(self._latest, serial, key, transcript.source_path, self.ffmpeg(),
+                                  cue.start, max(0.1, cue.end - cue.start), self._clip_loader,
+                                  self._relay))
 
     @Slot(object)
     def _deliver(self, payload):
-        done, key, data, message = payload
-        if not self._closed:
+        serial, key, data, message = payload
+        done = self._answers.pop(serial, None)
+        if done is not None and key is not None and not self._closed:
             done(key, data, message)
 
     def wait_for_clips(self, timeout_ms=30000):
