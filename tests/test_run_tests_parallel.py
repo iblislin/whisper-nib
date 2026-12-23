@@ -401,7 +401,9 @@ class ADeadShardTest(unittest.TestCase):
                 os.kill(os.getpid(), {signal})
     '''
 
-    def run_it(self, signal):
+    def run_it(self, signal, **environment):
+        env = {k: v for k, v in os.environ.items() if k != 'MALLOC_PERTURB_'}
+        env.update(environment)
         with tempfile.TemporaryDirectory() as d:
             tests = os.path.join(d, 'tests')
             write(os.path.join(tests, 'test_dies.py'), self.DIES.replace('{signal}', signal))
@@ -415,7 +417,7 @@ class ADeadShardTest(unittest.TestCase):
                 [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
                  '--jobs', '2', '--tests-dir', tests, '--log-dir', os.path.join(d, 'logs'),
                  '--durations-file', os.path.join(d, 'durations.json')],
-                capture_output=True, text=True, timeout=60)
+                capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         self.assertEqual(done.stdout.count(' DIED, '), 1, 'the other shard lives')
         return done.stdout[done.stdout.index(' DIED, '):]
@@ -436,6 +438,16 @@ class ADeadShardTest(unittest.TestCase):
         self.assertIn('A LINE OF OUTPUT', text)
         self.assertIn('test_b_dies_here', text)
 
+    @unittest.skipIf(sys.platform == 'win32', 'no such signals')
+    def test_the_summary_says_how_freed_memory_was_filled(self):
+        for name, environment, value in (('the default', {}, '165'),
+                                         ("the caller's", {'MALLOC_PERTURB_': '90'}, '90')):
+            with self.subTest(name):
+                text = self.run_it('signal.SIGKILL', **environment)
+                said = [line for line in text.splitlines() if 'to repeat it' in line]
+                self.assertEqual(said, [f'It ran with MALLOC_PERTURB_={value} (glibc fills freed '
+                                        'memory with it); set the same to repeat it.'])
+
     def test_which_part_of_the_log(self):
         report = ['Fatal Python error: Aborted', 'Current thread:', '  File "x.py"']
         lines = [f'line {n}' for n in range(rtp.CRASH_LINES + 100)]
@@ -455,6 +467,45 @@ class ADeadShardTest(unittest.TestCase):
         s = rtp.summarize([{'index': 4, 'modules': ['m1'], 'seconds': 1.0, 'returncode': -11,
                             'log': os.devnull, 'report': {'modules': {'m1': entry(1)}}}])
         self.assertIn('SHARD 4 DIED, after its last test.', rtp.format_summary(s, 1.0))
+
+
+class FreedMemoryTest(unittest.TestCase):
+    """#268: glibc overwrites what a shard frees, so that a use of freed memory crashes near its
+    cause instead of rarely."""
+
+    def seen_by_a_shard(self, **environment):
+        """MALLOC_PERTURB_ as a test and a child process of the test see it."""
+        env = {k: v for k, v in os.environ.items() if k != 'MALLOC_PERTURB_'}
+        env.update(environment)
+        with tempfile.TemporaryDirectory() as d:
+            tests = os.path.join(d, 'tests')
+            write(os.path.join(tests, 'test_looks.py'), '''
+                import os, subprocess, sys, unittest
+                class T(unittest.TestCase):
+                    def test_look(self):
+                        child = subprocess.run(
+                            [sys.executable, '-c',
+                             'import os; print(os.environ.get("MALLOC_PERTURB_"))'],
+                            capture_output=True, text=True).stdout.strip()
+                        print('SEEN', os.environ.get('MALLOC_PERTURB_'), child, file=sys.stderr)
+            ''')
+            logs = os.path.join(d, 'logs')
+            done = subprocess.run(
+                [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
+                 '--tests-dir', tests, '--log-dir', logs,
+                 '--durations-file', os.path.join(d, 'durations.json')],
+                capture_output=True, text=True, env=env, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            with open(os.path.join(logs, 'shard-01.log'), encoding='utf-8') as handle:
+                return re.findall(r'SEEN (\w+) (\w+)', handle.read())
+
+    def test_every_shard_and_its_children_get_it(self):
+        self.assertEqual(self.seen_by_a_shard(), [('165', '165')])
+
+    def test_the_callers_own_value_wins(self):
+        for value in ('90', '0'):           # 0 turns it off
+            with self.subTest(value):
+                self.assertEqual(self.seen_by_a_shard(MALLOC_PERTURB_=value), [(value, value)])
 
 
 class ModuleImportTest(unittest.TestCase):
