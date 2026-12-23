@@ -344,7 +344,7 @@ The settings window owns the editor (`SettingsWindow.adjust_place()`, from `Plac
 
 ## Open questions, with a recommendation
 
-The design leaves these open. None changes a decision in it.
+**Decided by the maintainer on 2026-12-23, all as recommended: 1, 3, 7 and 9** (design §2.3). For 9 the two old zh-TW texts and the sentence in README.md change with T4; the English sources say "preview box" then, too. The others are details of the implementation: do what is recommended, and say so in the commit.
 
 1. **Where does the text of a dictation go that starts during editing?** The design says the dictation goes on as usual; but our own window had the keyboard. *Recommended:* clipboard and the existing message, on all systems (T7). The other way, back to the window that was in front before the settings window, would paste into a program the user did not choose just now.
 2. **A box at 20 % narrower than REC.** *Recommended:* the limit is never below REC's width for the bar (T1). So on small and upright screens the lowest few percent look the same.
