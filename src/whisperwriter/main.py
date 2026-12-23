@@ -67,8 +67,9 @@ if os.name == 'nt':
     except ImportError:
         pass
 
-from PySide6.QtCore import QEventLoop, QObject, QProcess, QTimer, QUrl, Signal, Slot  # noqa: E402
-from PySide6.QtGui import QDesktopServices, QIcon  # noqa: E402
+from PySide6.QtCore import (  # noqa: E402
+    QEventLoop, QObject, QProcess, Qt, QThread, QTimer, QUrl, Signal, Slot)
+from PySide6.QtGui import QDesktopServices, QIcon, QWindow  # noqa: E402
 from PySide6.QtNetwork import QLocalServer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -684,6 +685,26 @@ def _save_open_text(host):
         _run_logged('the transcript store', transcripts.flush)
 
 
+def _window_that_hears_the_end(platform=None):
+    """Windows: a window that is never shown, so that the program hears WM_ENDSESSION, with which an
+    installer (the Restart Manager) and the end of the session end a program; the caller holds it.
+    None elsewhere.
+
+    Qt (6.12.1) answers that message only in the window procedure of a QWindow (qwindowscontext.cpp,
+    EndSessionApplicationEvent). Its hidden helper windows ignore it (qwindowsscreen.cpp,
+    qwindowstheme.cpp), and the tray's as well (qwindowssystemtrayicon.cpp): until the tray icon
+    exists nobody closes the program (#248), and with the tray icon alone it does not hear the end of
+    the session (#281). Tool: neither on the taskbar nor in Alt-Tab, and without focus, should
+    anybody ever show it. Qt closes it with the other windows when the program quits."""
+    if (platform or sys.platform) != 'win32':
+        return None
+    window = QWindow()
+    window.setFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                    | Qt.WindowType.WindowDoesNotAcceptFocus)
+    window.create()
+    return window
+
+
 def _relaunch_windows(args, exe=None, system=None, winreg=None, run=None):
     """The installed Windows program starts itself again (#159): through the shell, so the
     RUNASADMIN layer of 「以系統管理員身分執行」 applies; unelevated when this process is elevated
@@ -1012,10 +1033,10 @@ class WhisperWriterApp(QObject):
         # the QCoreApplication it makes while it waits for the lock (a restart's hand-over, #57),
         # so normally there is none here; an existing one is reused.
         self.app = QApplication.instance() or QApplication(sys.argv)
-        # #281: an installer that closes the program (WM_CLOSE to the tray's window), or the end of the
-        # Windows session (WM_ENDSESSION, answered only by a window of Qt's own that exists: the
-        # tray's ignores it), comes here and not through exit_app().
+        # #281: an installer or the end of the Windows session ends the program through this signal
+        # and not through exit_app(). #248: from now on, not only once the tray icon is there.
         self.app.aboutToQuit.connect(self._about_to_quit)
+        self._end_window = _window_that_hears_the_end()
         # The theme comes before any widget so that every widget is born with its font.
         apply_theme(self.app)
         keep_running_without_windows(self.app)
@@ -2462,6 +2483,13 @@ class WhisperWriterApp(QObject):
         """However the program ends, last of all. Nothing else is needed when nobody called cleanup():
         a recording is still written, whisper-server ends (both at the interpreter's exit)."""
         _save_open_text(self)
+        if not getattr(self, '_shutting_down', False):
+            print('Ended from outside (an installer, the end of the session): the open text is saved')
+        if QThread.currentThread().loopLevel() == 0:
+            # #248: asked before the event loop runs, where quit() does nothing (a call of the start
+            # that waits for another program lets the message in): end at the loop's first turn.
+            # Not here: the start writes files.
+            QTimer.singleShot(0, self.app.quit)
 
     def run(self):
         # From the loop's first turn, not before: "ready" tells a second launch that this

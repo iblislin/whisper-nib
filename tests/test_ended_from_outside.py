@@ -14,8 +14,11 @@ real program object, in a process of its own; the engine, the hotkeys and the de
     session    the same, and the process is stopped as soon as the message is answered, which Windows
                may do at the end of a session: the worst case
 
-The windows that Qt makes for itself, the tray's too, ignore WM_ENDSESSION: nothing here shows that the
-program hears of the end of a session while it has no other window.
+    early      as `installer`, before the event loop runs (#248)
+
+The windows that Qt makes for itself, the tray's too, ignore WM_ENDSESSION; the program's own window
+that is never shown hears it (main._window_that_hears_the_end). That Windows sends it there is measured
+in CI (packaging/windows/ci.py close-while-starting), not here.
 
 Held back at that moment: a sentence of a file that is being transcribed, one of a recording that runs,
 a draft that the store holds back, a draft that the page has not given to the store yet, and the sound
@@ -55,11 +58,30 @@ PROGRAM = textwrap.dedent('''
         def initialize_components(self):
             self.input_simulator, self.local_model = None, mock.Mock(close=lambda: said('engine closed'))
             self.key_listener = mock.Mock(stop=lambda: said('hotkeys stopped'))
+            if way == 'early':
+                from_outside()
+            said('goes on starting')
         def notify(self, *_args, **_kwargs): pass
         def show_window(self): pass
 
+    def from_outside():
+        qt = QCoreApplication.instance()
+        assert QMetaObject.invokeMethod(qt, 'aboutToQuit', Qt.DirectConnection)
+        # the plugin marks it as emitted, so that quit(), which also closes the windows, does not
+        # emit it again
+        qt.blockSignals(True)
+        qt.quit()
+        qt.blockSignals(False)
+
     main.single_instance.release = lambda: said('lock released')
+    # as on Windows: with the window that hears the end (#248)
+    hidden = main._window_that_hears_the_end
+    main._window_that_hears_the_end = lambda: hidden('win32')
     app = App()
+    assert app._end_window is not None and not app._end_window.isVisible()
+    if way == 'early':
+        QTimer.singleShot(5000, lambda: os._exit(9))
+        app.run()
     media = os.path.join(root, 'talk.wav')
     open(media, 'wb').close()
 
@@ -92,12 +114,7 @@ PROGRAM = textwrap.dedent('''
         if way == 'tray':
             QCoreApplication.sendEvent(app.app, QEvent(QEvent.Type.Quit))
             return
-        assert QMetaObject.invokeMethod(app.app, 'aboutToQuit', Qt.DirectConnection)
-        # the plugin marks it as emitted, so that quit(), which also closes the windows, does not
-        # emit it again
-        app.app.blockSignals(True)
-        app.app.quit()
-        app.app.blockSignals(False)
+        from_outside()
         if way == 'session':
             os.kill(os.getpid(), signal.SIGKILL)
 
@@ -109,13 +126,27 @@ CLEANED = ['hotkeys stopped', 'engine closed', 'lock released']
 
 @unittest.skipIf(sys.platform == 'win32', 'os.kill with SIGKILL; the store and run() are the same there')
 class EndedFromOutside(unittest.TestCase):
-    def end(self, way):
-        """(exit status, what the parts of the clean-up said, {kind or status: transcript}, the sound)."""
+    def run_program(self, way):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONPATH=os.path.join(REPO, 'src'))
+        # unbuffered: the program's log file is written line by line, a pipe is not
+        env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONPATH=os.path.join(REPO, 'src'),
+                   PYTHONUNBUFFERED='1')
         done = subprocess.run([sys.executable, '-c', PROGRAM, way, folder.name], capture_output=True,
                               text=True, timeout=120, env=env)
+        self.assertEqual(sum(line.startswith('Ended from outside') for line in done.stdout.splitlines()),
+                         {'exit': 0, 'early': 2}.get(way, 1), done.stdout + done.stderr)
+        return done, folder
+
+    def test_asked_before_the_event_loop_it_ends_at_the_first_turn(self):
+        # quit() does nothing there, and the start is not stopped in the middle
+        done, _folder = self.run_program('early')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('goes on starting', done.stdout.splitlines())
+
+    def end(self, way):
+        """(exit status, what the parts of the clean-up said, {kind or status: transcript}, the sound)."""
+        done, folder = self.run_program(way)
         lines = done.stdout.splitlines()
         self.assertIn("the page holds ['1'] {0: 'draft'}", lines, done.stdout + done.stderr)
         self.assertIn(f'ends by {way}', lines, done.stderr)
@@ -159,6 +190,53 @@ class EndedFromOutside(unittest.TestCase):
         status, cleaned, found, sound = self.end('exit')
         self.check_text(found)
         self.assertEqual((status, cleaned, sound), (0, CLEANED, 5))
+
+
+class TheWindowThatHearsTheEnd(unittest.TestCase):
+    """It must not be noticed by anybody: what can be seen of that without Windows."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(REPO, 'src'))
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtWidgets import QApplication
+        from whisperwriter import main
+        self.app, self.main = QApplication.instance() or QApplication(sys.argv), main
+
+    def make(self):
+        window = self.main._window_that_hears_the_end('win32')
+        self.addCleanup(window.destroy)
+        return window
+
+    def test_only_on_windows(self):
+        self.assertIsNone(self.main._window_that_hears_the_end('linux'))
+
+    def test_the_system_gets_a_window(self):
+        # without create() there is none, and nobody would hear anything
+        from unittest import mock
+        with mock.patch.object(self.main, 'QWindow') as made:
+            self.assertIs(self.main._window_that_hears_the_end('win32'), made.return_value)
+        made.return_value.create.assert_called_once_with()
+        made.return_value.show.assert_not_called()
+
+    def test_it_is_neither_shown_nor_focused_nor_a_widget(self):
+        from PySide6.QtCore import Qt
+        widgets = len(self.app.topLevelWidgets())
+        window = self.make()
+        self.assertFalse(window.isVisible())
+        self.assertIsNot(self.app.focusWindow(), window)
+        self.assertEqual(len(self.app.topLevelWidgets()), widgets)
+        for flag in (Qt.WindowType.Tool, Qt.WindowType.WindowDoesNotAcceptFocus):
+            self.assertEqual(window.flags() & flag, flag)
+
+    def test_a_close_sent_to_it_does_not_end_the_program(self):
+        ended = []
+        self.app.aboutToQuit.connect(lambda: ended.append(1))
+        policy = self.app.quitOnLastWindowClosed()
+        self.addCleanup(self.app.setQuitOnLastWindowClosed, policy)
+        self.main.keep_running_without_windows(self.app)
+        self.assertTrue(self.make().close())
+        self.app.processEvents()
+        self.assertEqual(ended, [])
 
 
 if __name__ == '__main__':
