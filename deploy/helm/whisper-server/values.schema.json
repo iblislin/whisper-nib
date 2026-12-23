@@ -228,6 +228,10 @@
         "hfHubOffline": {
           "type": "boolean"
         },
+        "modelIdleTimeoutSeconds": {
+          "type": "integer",
+          "minimum": -1
+        },
         "allowCpu": {
           "type": "boolean"
         },

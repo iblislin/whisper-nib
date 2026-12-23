@@ -98,6 +98,12 @@ log line says `device=cuda cuda_devices=1`
 (`kubectl -n whisper logs deploy/whisper-server-backend | grep whispernib-backend`). With no GPU
 it refuses to start; see the Compose README, "The GPU is not used".
 
+**The idle model.** After `backend.modelIdleTimeoutSeconds` (300) without a request the CUDA backend
+unloads the model, and the next request waits until it is loaded again. `-1` keeps it loaded: no wait
+after a pause, and its GPU memory stays taken. A pod keeps the whole GPU it asked for either way, so on
+a GPU that is not shared (no time-slicing) the freed memory helps nobody. Numbers and the other values: the
+Compose README, "The idle model".
+
 `backend.allowCpu: true` decodes on the CPU on purpose and asks for no GPU. CI uses it; do not set
 it on a GPU cluster.
 

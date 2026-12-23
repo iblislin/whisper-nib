@@ -146,7 +146,8 @@ def make_head(d_model, charset):
 NORMS = ("target", "frames")
 
 
-def ctc_loss_of_batch(head, encoder_out, ctc_targets, ctc_lengths, norm="target"):
+def ctc_loss_of_batch(head, encoder_out, ctc_targets, ctc_lengths, norm="target", windows=None,
+                      full_frames=1500):
     """CTC of one batch. Whisper always encodes a padded 30 s window, so every sample has all
     `encoder_out.shape[1]` frames (1500 for the real models); the padding is blank. A sample whose
     text is longer than the frames gives no loss instead of an infinite one.
@@ -158,13 +159,20 @@ def ctc_loss_of_batch(head, encoder_out, ctc_targets, ctc_lengths, norm="target"
     norm="frames": each sample's summed NLL divided by its number of INPUT frames, then the batch
     mean. The input lengths passed to ctc_loss are the full padded window (the padding is trained as
     blank), so the divisor is `encoder_out.shape[1]` for every sample, not the share that holds
-    speech. A per-frame cost: a fresh head starts around ln(classes), about 8."""
+    speech. A per-frame cost: a fresh head starts around ln(classes), about 8.
+
+    windows (#145, short_window.py): (batch,) encoder frames of each sample's own window, shorter than the
+    tensor for some; the frames beyond are not read. norm="frames" then still divides by `full_frames`
+    (the 30 s window), so a clip's CTC term weighs the same against the CE whatever its window."""
     if norm not in NORMS:
         raise ValueError(f"unknown CTC normalisation {norm!r}; choose from {NORMS}")
     log_probs = head(encoder_out).float().log_softmax(-1).transpose(0, 1)
     n, frames = encoder_out.shape[0], encoder_out.shape[1]
     seqs = [ctc_targets[i, :int(ctc_lengths[i])].tolist() for i in range(n)]
-    input_lengths = torch.full((n,), frames, dtype=torch.long)
+    if windows is None:
+        input_lengths = torch.full((n,), frames, dtype=torch.long)
+    else:
+        input_lengths, frames = torch.as_tensor(windows).cpu().long(), full_frames
     if norm == "target":
         return tolerant_ctc_loss(log_probs, seqs, input_lengths, zero_infinity=True)
     sums = tolerant_ctc_loss(log_probs, seqs, input_lengths, reduction="none", zero_infinity=True)
@@ -181,14 +189,14 @@ def ctc_weight_at(step, weight, warmup_steps):
     return weight * min(1.0, step / warmup_steps)
 
 
-def loss_from_output(out, batch, head, weight, norm="target"):
+def loss_from_output(out, batch, head, weight, norm="target", windows=None):
     """What forward_loss returns. No head: `out.loss` itself, so the CE-only run is exactly what it
     always was. With a head: (total, {"ce": ..., "ctc": ...}) with total = (1 - weight) * CE +
-    weight * CTC, the parts detached (for the log). `norm`: see ctc_loss_of_batch."""
+    weight * CTC, the parts detached (for the log). `norm`, `windows`: see ctc_loss_of_batch."""
     if head is None:
         return out.loss
     ctc = ctc_loss_of_batch(head, out.encoder_last_hidden_state, batch["ctc_targets"],
-                            batch["ctc_lengths"], norm=norm)
+                            batch["ctc_lengths"], norm=norm, windows=windows)
     total = (1.0 - weight) * out.loss + weight * ctc
     return total, {"ce": out.loss.detach(), "ctc": ctc.detach()}
 

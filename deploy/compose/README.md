@@ -356,6 +356,23 @@ curl -fsS https://whisper.example.com/health            # through the proxy, if 
 Point WhisperNib's API mode at `https://whisper.example.com/v1` (or `http://127.0.0.1:18180/v1`
 without the proxy) with a key (Settings → API, then 「測試連線」).
 
+### The idle model
+
+The CUDA backend loads the model at the first request, not at the start, and unloads it after 5
+minutes without one. `MODEL_IDLE_TIMEOUT_S` in `.env` changes that:
+
+| Value | The model | GPU memory | A request after a pause |
+|---|---|---|---|
+| `300` (default) | is unloaded after 300 idle seconds | free again while nobody dictates | waits until the model is loaded |
+| `-1` | stays loaded after the first request | stays taken until the backend stops | does not wait |
+| `0` | is unloaded after every request | taken only while decoding | every request waits |
+
+Measured with a large-v3-turbo model on a V100: the model takes about 2.4 GB, and the request that
+loads it took 2.9 to 3.3 s instead of 0.4 s. Choose `-1` when the GPU is there for this server; keep a time
+limit when other programs share it. The first request after a start always waits, also with `-1`, and
+`/health` says `ready: true` whether the model is loaded or not. The setting has no effect on the Vulkan
+backend. Apply a change with `docker compose $FILES up -d`.
+
 ## The GPU is not used
 
 Without a CUDA device in the container, faster-whisper does not fail: it decodes on the CPU and
