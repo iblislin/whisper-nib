@@ -323,6 +323,7 @@ class NobodyHasToAskUsAfterwards(Case):
         loan = self.clipboard.lend(NEW)
         loan.keep()
         self.windows.paste(WORD)            # reading a real text changes nothing
+        self.assertTrue(self.clipboard.is_owner(), 'known by its number, without a look at the text')
         self.assertTrue(loan.ours())
         self.assertEqual(self.clipboard.lend('next').saved.formats, {CF_UNICODETEXT: encode(OLD)})
 

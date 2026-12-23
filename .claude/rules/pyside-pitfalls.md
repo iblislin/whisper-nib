@@ -120,6 +120,23 @@ The underlying facts:
     overwritten, 0 of 10 after). Write `QEventLoop()` and hold it in a local variable. The loop still
     has to be told to quit when the window goes: connect the window's `destroyed`. Pinned by
     `tests/test_widgets_modal.py`, `test_the_window_does_not_own_the_loop_that_runs`.
+11. **Our windows use the clipboard only through `ui/widgets/clipboard_calls.py`**: `copy_text(text)` for a
+    "Copy" button, `clipboard_key(edit, event)` in the `keyPressEvent` of a text box before `super()`; and no
+    Python `contextMenuEvent` on a text box, because Qt reads the clipboard to build the menu. Qt waits there
+    for the window that owns the clipboard, on Windows sometimes a Python window of our own thread, and PySide
+    keeps the GIL during `setText()`, `edit.copy()` and `super().keyPressEvent(event)`: both wait for each
+    other, the keyboard hooks starve, and the whole desktop stands (#278, 0.4.0-rc.1: 3 to 5 s at the first
+    Ctrl+C after each dictation). Measured for 0.4 s inside the call: another thread got 1 turn, and about 75
+    when a signal calls Qt's own slot, which is what the helper does. Under Wine `EmptyClipboard` with the
+    GIL kept took 5000 ms, with the GIL free 0.2 ms. Pinned by `tests/test_clipboard_calls.py` (also the scan).
+    - **More general: a Qt or Windows call that waits for a window of another thread of ours must let go of the
+      GIL**, and such a window lives no longer than it is needed (`tests/test_win_clipboard.py`,
+      `NobodyHasToAskUsAfterwards`).
+    - **Never `QClipboard.setMimeData()` with a `QMimeData` made in Python**, although it frees the GIL: the
+      clipboard holds it until the program ends, and freeing it after Python has gone is a segmentation fault
+      (`Shiboken::Object::destroy` under `exit()`, 2 of 2 runs).
+    - A measurement of the GIL needs its control: the tests' modal guard turned Qt's `exec()` into a Python
+      function, which frees the GIL, and every raw call looked harmless until the control failed.
 
 ## When a test shard dies with -11
 
