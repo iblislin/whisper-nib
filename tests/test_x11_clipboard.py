@@ -95,6 +95,12 @@ class OnAnXServer(unittest.TestCase):
         self.assertTrue(offer(None), 'the clipboard is let go')
         self.assertIsNone(x11_clipboard.read(LONG_S))
 
+    def test_the_text_alone(self):
+        text = {'UTF8_STRING': ('UTF8_STRING', 8, b'x'), 'x-hint': ('STRING', 8, b'1')}
+        for content, found in ((text, 'x'), (COPY, None), (None, None)):
+            self.assertTrue(offer(content))
+            self.assertEqual(x11_clipboard.read_text(LONG_S), found)
+
     def test_bytes_that_are_no_text_are_lost(self):
         self.xclip('-i', data=b'\xff\xfe\x00')
         self.assertEqual(x11_clipboard.read(LONG_S), LOST)

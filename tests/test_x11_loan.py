@@ -27,7 +27,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from wait_support import assert_within, sleep_pump  # noqa: E402
 from whisperwriter import input_simulation as sim_mod  # noqa: E402
-from whisperwriter import x11_loan  # noqa: E402
+from whisperwriter import x11_clipboard, x11_loan  # noqa: E402
 from whisperwriter.input_simulation import ClipboardNotKept, InputSimulator, PasteNotRead  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
@@ -514,9 +514,47 @@ class TheOldContent(Case):
         self.assertEqual((self.on_the_clipboard(), self.reported), (OLD, []))
         self.assertIn('the key could not be sent', self.verdicts()[0])
 
-    def test_when_the_program_ends_a_tool_that_stays_gets_it(self):
+    def test_a_plain_text_goes_back_to_a_tool_that_stays(self):
+        # a crash of ours costs nothing then
         self.paste(Program(self, '0'))
         self.join()
+        clipboard = sim_mod._x11_clipboard
+        self.assertIsNone(clipboard.loan(), 'the tool has it')
+        with mock.patch.object(clipboard, '_lend', side_effect=OSError('gone')), \
+                self.assertRaises(x11_loan.Busy):
+            clipboard.lend('x', None)               # our connection ends
+        clipboard._thread.join(LONG_S)
+        self.assertEqual(self.on_the_clipboard(), OLD)
+
+    def test_what_a_tool_cannot_hold_stays_with_us(self):
+        saved = {'UTF8_STRING': ('UTF8_STRING', 8, b'x'), 'text/html': ('text/html', 8, b'<b>x</b>')}
+        with mock.patch.object(sim_mod, 'read_clipboard_for_restore', lambda: saved), \
+                mock.patch.object(sim_mod.pyperclip, 'copy') as copy:
+            self.paste(Program(self, '0'))
+            self.join()
+        copy.assert_not_called()
+        self.assertEqual(sim_mod._x11_clipboard.loan().content, saved)
+
+    def test_the_next_paste_waits_until_the_tool_has_it(self):
+        clipboard, order = sim_mod._x11_clipboard, []
+        loan = clipboard.lend(NEW, OLD)
+        loan.give_back()
+
+        def slow_tool(text):
+            thread = threading.Thread(target=lambda: (clipboard.lend(NEXT, OLD), order.append('lent')))
+            thread.start()
+            self.addCleanup(thread.join)
+            time.sleep(0.2)                         # time in which the other thread could go on
+            order.append('tool')
+            self.copy(text)
+        clipboard.hand_over(loan, slow_tool)
+        self.within(lambda: len(order) == 2, 'both')
+        self.assertEqual((order, self.on_the_clipboard()), (['tool', 'lent'], NEXT))
+
+    def test_when_the_program_ends_a_tool_that_stays_gets_it(self):
+        with mock.patch.object(sim_mod.pyperclip, 'copy', side_effect=sim_mod.pyperclip.PyperclipException):
+            self.paste(Program(self, '0'))
+            self.join()
         self.assertEqual(sim_mod._x11_clipboard.text_to_leave(), OLD)
         self.typist.cleanup()
         self.within(lambda: sim_mod._x11_clipboard.loan() is None, 'xclip to own the clipboard')
@@ -548,11 +586,23 @@ class AnEcho(Case):
         clipboard = sim_mod._x11_clipboard
         with mock.patch.object(x11_loan, 'GUARD_S', LONG_S):
             self.paste(Program(self, '0'))
-            self.within(lambda: clipboard.last().back, 'the old text to be back')
+            self.within(lambda: clipboard.last().back and not clipboard.loan(), 'a tool to have the old text')
             self.copy(NEW)                  # xclip as that client
             self.within(lambda: self.on_the_clipboard() == OLD, 'the old text once more')
             self.join()
         self.assertIn('back once more', self.verdicts()[1])
+
+    def test_a_new_owner_is_looked_at_once(self):
+        read, looked, clipboard = x11_clipboard.read_text, [], sim_mod._x11_clipboard
+        with mock.patch.object(x11_loan, 'GUARD_S', 1.0), \
+                mock.patch.object(x11_clipboard, 'read_text', lambda s: looked.append(1) or read(s)):
+            self.paste(Program(self, '0'))
+            self.within(lambda: clipboard.last().back and not clipboard.loan(), 'a tool to have the old text')
+            self.copy('newer')
+            self.join()
+        self.assertGreaterEqual(len(looked), 1, 'control')
+        self.assertLessEqual(len(looked), 3, 'the tool and the user, and a tool that is heard of twice')
+        self.assertEqual(self.on_the_clipboard(), 'newer')
 
     def test_the_next_paste_does_not_take_it_for_the_users(self):
         self.paste(Program(self, '0'))

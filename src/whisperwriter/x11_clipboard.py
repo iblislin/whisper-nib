@@ -103,27 +103,27 @@ def read(seconds):
     """What is on the clipboard: {target: (type, format, bytes)}, or a text (str) when it offers nothing
     else; LOST when it is there and cannot be kept; None when it is empty, or when nobody can tell: its
     owner does not list its types, or the X server cannot be asked."""
+    return _with_reader(seconds, _everything)
+
+
+def read_text(seconds):
+    """The text alone, whatever other types its owner gives it; None when the clipboard is empty, or holds
+    a picture, files or formatted text: those are not read, they may be large."""
+    def text(reader):
+        names = _names(reader)
+        if names is None or any(name.startswith(('image/', 'text/html', 'text/uri-list')) for name in names):
+            return None
+        return _text(reader, [name for name in names if name in TEXT])
+    return _with_reader(seconds, text)
+
+
+def _with_reader(seconds, work):
     try:
         reader = _Reader(seconds)
     except Exception:           # no display, or none that lets us in
         return None
     try:
-        listed = reader.ask('TARGETS')
-        if listed is None or listed is LOST:
-            return None
-        names = worth_keeping([reader.display.get_atom_name(number) for number in
-                               array.array('I', listed[2])])
-        if all(name in TEXT for name in names):
-            return _text(reader, names)
-        content, left = {}, MAX_BYTES
-        for name in names:
-            found = reader.ask(name, left)
-            if found is LOST:
-                return _lost('it was too large')
-            if found is not None:
-                content[name] = (reader.display.get_atom_name(found[0]), *found[1:])
-                left -= len(found[2])
-        return content or _lost('none of its types came')
+        return work(reader)
     except Late:
         return _lost(f'its owner gave no answer within {seconds:g} s')
     except Exception as error:      # the X server went away
@@ -133,6 +133,31 @@ def read(seconds):
             reader.close()
         except Exception:
             pass
+
+
+def _names(reader):
+    """The types that matter, or None when the owner does not list them."""
+    listed = reader.ask('TARGETS')
+    if listed is None or listed is LOST:
+        return None
+    return worth_keeping([reader.display.get_atom_name(number) for number in array.array('I', listed[2])])
+
+
+def _everything(reader):
+    names = _names(reader)
+    if names is None:
+        return None
+    if all(name in TEXT for name in names):
+        return _text(reader, names)
+    content, left = {}, MAX_BYTES
+    for name in names:
+        found = reader.ask(name, left)
+        if found is LOST:
+            return _lost('it was too large')
+        if found is not None:
+            content[name] = (reader.display.get_atom_name(found[0]), *found[1:])
+            left -= len(found[2])
+    return content or _lost('none of its types came')
 
 
 def _lost(reason):

@@ -30,7 +30,9 @@ take the selection to offer the same text itself: that echo is not a newer copy 
 the old content goes back all the same.
 
 What is lent or given back is served until somebody else copies; after that nobody asks us. It would end
-with this program, so `text_to_leave()` lets the caller hand it to a tool that stays.
+with this program, so an old content that is plain text goes on to a tool that stays (xclip, xsel) as soon
+as it is back: `Clipboard.hand_over()`. We stay the owner only of what such a tool cannot hold, several
+types at once, and of a dictation that has to stay; `text_to_leave()` is for the end of the program.
 
 The rules of #197: every wait has a limit, and a call that gets no answer raises Busy. A large content goes
 in pieces (INCR), ICCCM 2.7.2. No text ever gets into a message, a log line or an exception.
@@ -91,11 +93,8 @@ def text_content(text):
 
 
 def _same_text(found, text):
-    """Is the content `found` nothing but `text`? Line ends may have changed on the way."""
-    if isinstance(found, dict):
-        data = next((found[name][2] for name in ('UTF8_STRING', 'text/plain;charset=utf-8') if name in found), b'')
-        found = data.decode('utf-8', 'replace')
-    return isinstance(found, str) and found.replace('\r\n', '\n').rstrip() == text.replace('\r\n', '\n').rstrip()
+    """Is the text `found` (LOST, None: there is none) the same as `text`? Line ends may have changed."""
+    return found not in (None, LOST) and found.replace('\r\n', '\n').rstrip() == text.replace('\r\n', '\n').rstrip()
 
 
 class Loan:
@@ -185,17 +184,24 @@ class Loan:
             return False
         if self.ours() and self._clipboard._ask(self._clipboard._give_back, self, None):
             return True
-        moment = self._clipboard.echo(self)
-        return moment is not None and self._clipboard._ask(self._clipboard._give_back, self, moment)
+        for _ in range(3):              # (the owner may change while it is looked at)
+            moment = self._clipboard.echo(self)
+            if moment is None:
+                return False
+            if self._clipboard._ask(self._clipboard._give_back, self, moment):
+                return True
+        return False
 
     def guard(self, seconds):
         """After give_back(): an echo of our text that comes only now is put right, once; whether there was
         one. Ends when the next paste begins."""
-        end = time.monotonic() + seconds
+        end, seen = time.monotonic() + seconds, None
         while time.monotonic() < end and self._clipboard.last() is self:
-            # (an empty clipboard has no owner; ours() is no answer then)
-            if not self.ours() and (moment := self._clipboard.echo(self)) is not None:
-                return self._clipboard._ask(self._clipboard._give_back, self, moment)
+            # each new owner is looked at once: it may be the user, with a large copy
+            if not self.ours() and (change := self._clipboard.changes()) != seen:
+                seen = change
+                if self._clipboard.echo(self) is not None and self.give_back():
+                    return True
             time.sleep(POLL_S * 10)
         return False
 
@@ -209,6 +215,7 @@ class Clipboard:
         self._jobs, self._start = queue.SimpleQueue(), threading.Lock()
         self._loan = None               # replaced on the clipboard's thread only
         self._owner = False
+        self._handing = threading.Lock()        # no lend() while a tool is about to take the clipboard
 
     # -- the interface ---------------------------------------------------------------------------
 
@@ -225,7 +232,25 @@ class Clipboard:
 
     def lend(self, text, saved, why=''):
         """Offer `text`; the Loan. Raises Busy when the clipboard cannot be had."""
-        return self._ask(self._lend, text, saved, why)
+        with self._handing:
+            return self._ask(self._lend, text, saved, why)
+
+    def hand_over(self, loan, copy):
+        """`loan` has given back a plain text: copy(text) starts a tool that offers it from now on. It returns
+        once the tool has the clipboard; when it does not take it, we go on. (Between our last look and the
+        tool's taking it are a few ms in which a copy of the user's would be lost.)"""
+        with self._handing:
+            if not isinstance(loan.saved, str) or not self.holds(loan):
+                return
+            copy(loan.saved)
+            end = time.monotonic() + ANSWER_S
+            while self.holds(loan) and time.monotonic() < end:
+                time.sleep(POLL_S)
+
+    def changes(self):
+        """How often the clipboard has got an owner so far. (Not which window it is: the server gives the
+        numbers of an ended program to the next one.)"""
+        return self._x.changes
 
     def is_empty(self):
         """Nobody owns the clipboard. (True as well when nobody can tell.)"""
@@ -245,7 +270,7 @@ class Clipboard:
             return None
         if owner in (None, os.getpid()) or loan._target.has(owner):
             return None                 # what is copied in the target or in our own window, the user copied
-        return moment if _same_text(x11_clipboard.read(ECHO_READ_S), loan.dictated) else None
+        return moment if _same_text(x11_clipboard.read_text(ECHO_READ_S), loan.dictated) else None
 
     def text_to_leave(self):
         """The text that should be on the clipboard once this program has ended; None: it is not ours, or
@@ -370,6 +395,7 @@ class X11(x11_clipboard.Selection):
     asked(target, process): the content for a request; lost(): somebody else owns the clipboard."""
 
     def __init__(self, asked, lost):
+        from Xlib.ext import xfixes
         from Xlib.protocol import event, request
         super().__init__()
         self._events, self._requests = event, request
@@ -378,6 +404,12 @@ class X11(x11_clipboard.Selection):
         self._sending = {}          # (window, property) -> [type, format, what is left, idle since]
         self._types, self._since = (), 0
         self._wakes, self._wake = os.pipe()
+        self.changes, self._change = 0, None        # Clipboard.changes(); the number of its event
+        if self.display.has_extension('XFIXES'):
+            self.display.xfixes_query_version()
+            self.display.xfixes_select_selection_input(self.window, self.clipboard,
+                                                       xfixes.XFixesSetSelectionOwnerNotifyMask)
+            self._change = self.display.extension_event.SetSelectionOwnerNotify[0]
 
     def close(self):
         # (not the pipe: a wake() may be on its way, and would write into somebody else's file)
@@ -451,6 +483,8 @@ class X11(x11_clipboard.Selection):
             # (one that was on its way when we took the selection again says nothing)
             if self.display.get_selection_owner(self.clipboard) != self.window:
                 self._lost()
+        elif event.type == self._change:
+            self.changes += 1
         elif event.type == self.X.SelectionRequest:
             self.answer(event)
         elif event.type == self.X.PropertyNotify and event.state == self.X.PropertyDelete:
