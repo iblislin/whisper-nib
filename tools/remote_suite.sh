@@ -69,6 +69,9 @@
 #                                          there; mode 700). It must be one the Docker daemon can
 #                                          bind-mount.
 #
+# MALLOC_PERTURB_ and GLIBC_TUNABLES, where the caller has set them, are set in the container too
+# (tools/run_tests_parallel.py says what they do and which values it sets otherwise).
+#
 # The runner's per-module durations live in $WN_SUITE_REMOTE_BASE/test-durations.json on the host,
 # so the shards are balanced with that machine's own timings from the second run on.
 set -euo pipefail
@@ -308,6 +311,8 @@ fi
   echo 'echo $$ > "$RDIR/run.pid"'
   printf 'JOBS=%q CPUS=%q CPU_LIST=%q SLOTS=%q SLOT_WAIT=%q MEMORY=%q NICE=%q\n' \
          "$JOBS" "$CPUS" "$CPU_LIST" "$SLOTS" "$SLOT_WAIT" "$MEMORY" "$NICE"
+  # what the caller set for glibc's heap goes into the container, where the runner keeps it (#268)
+  printf 'HEAP=('; for n in MALLOC_PERTURB_ GLIBC_TUNABLES; do if [[ -n "${!n+set}" ]]; then printf '%q %q ' -e "$n=${!n}"; fi; done; printf ')\n'
   printf 'RUNNER_ARGS=('; for a in "${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"}"; do printf '%q ' "$a"; done; printf ')\n'
   cat <<'REMOTE'
 # A slot: one of SLOTS lock files, taken with flock for as long as this script lives (the lock is
@@ -341,7 +346,7 @@ docker run --rm --init --name "$CNAME" --user "$uid:$gid" \
   --memory "$MEMORY" --tmpfs /tmp:rw,exec,mode=1777,size=24g \
   --tmpfs "/run/user/${uid}:rw,mode=0700,uid=${uid},gid=${gid}" \
   -e HOME=/tmp -v "$RDIR/passwd":/etc/passwd:ro -v "$RDIR/group":/etc/group:ro \
-  "${FQT[@]+"${FQT[@]}"}" -v "$RDIR/src":/work -w /work "$IMAGE" \
+  "${HEAP[@]+"${HEAP[@]}"}" "${FQT[@]+"${FQT[@]}"}" -v "$RDIR/src":/work -w /work "$IMAGE" \
   sh tools/remote-suite/entry.sh "$CPU_LIST" "$NICE" --jobs "$JOBS" --log-dir /work/.suite-logs "${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"}" || rc=$?
 if [ -s "$RDIR/src/.test-durations.json" ]; then
   cp "$RDIR/src/.test-durations.json" "$BASE/test-durations.json.tmp.$RUN_ID" \

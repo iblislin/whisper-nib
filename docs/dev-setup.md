@@ -143,7 +143,7 @@ systemd-run --user --scope --slice=background.slice --nice=19 -p CPUWeight=20 -p
 - 斷言真實時間上限的模組（例如 GUI 停頓 < 50 ms、ticker 間隔 < 20 ms）在模組最上層寫 `PARALLEL_SAFE = False`：平行的各份全部跑完後，這些模組才一個接一個單獨跑（同樣有自己的隔離目錄），不會被其他份搶 CPU。目前標記的是 `test_stall_probe` 與 `test_opencc_cache`；新寫這類測試請加上標記，不要放寬門檻。
 - 分配依各模組上次的耗時（存在根目錄的 `.test-durations.json`，git 不追蹤；沒有紀錄的模組依檔案大小估計），所以第二次起各份的時間比較平均。
 - 結束時印出總測試數、失敗／錯誤／略過數、各份耗時，以及每個失敗的測試 id 與所屬模組（附 traceback）；任何一份失敗、當掉或逾時（`--timeout`，預設 3600 秒）就以非 0 結束。每份的完整輸出在印出的 log 目錄裡（`--log-dir` 可指定）。
-- 每份都帶 `MALLOC_PERTURB_=165`（#268）：glibc 會覆寫被釋放的記憶體，讓「用到已釋放記憶體」比較容易當場當掉。自己先設的值優先（`0` 關掉）；子程序會繼承，除非測試自己給了不含它的 `env=`。因訊號而死的那一份，結束時的訊息會寫出用的值。只有 glibc 讀它（Windows、macOS 不受影響）；不超過 1032 位元組的區塊進到執行緒快取（還有空位）時不會被覆寫。
+- 每份都帶 `MALLOC_PERTURB_=165` 與 `GLIBC_TUNABLES=glibc.malloc.tcache_count=0`（#268）：glibc 會覆寫被釋放的記憶體，讓「用到已釋放記憶體」比較容易當場當掉；第二個關掉執行緒快取，否則不超過 1032 位元組的區塊不會被覆寫。兩個都是自己先設的值優先（`MALLOC_PERTURB_=0` 關掉覆寫、`GLIBC_TUNABLES=` 保留快取）；自己為別的事設了 `GLIBC_TUNABLES` 就原樣保留（快取因此還開著）。子程序會繼承，除非測試自己給了不含它們的 `env=`。因訊號而死的那一份，結束時的訊息會寫出兩個值。只有 glibc 讀它們（Windows、macOS 不受影響）。
 
 ### 在 GitHub Actions 上跑（#239）
 
