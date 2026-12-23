@@ -6,7 +6,7 @@
 #
 #   probe     a new LoRA on r7.1's merged weights, PROBE_STEPS steps of the same recipe: does it work at all?
 #   control   the same as probe with the share 0: what the extra steps alone do
-#   full      from openai/whisper-large-v3-turbo on the mix with the joined rows, 1.5 passes as r7.1
+#   full      r8: from openai/whisper-large-v3-turbo on the mix with the joined rows, 1.5 passes as r7.1
 #   mix-joined  (CPU) r7.1's mix plus 10 % rows of 15-29 s joined from its own clips (build_joined_rows.py),
 #             with r7.1's gates; the first probe left out text on long inputs
 #   probe2    the same as probe on that mix
@@ -75,7 +75,8 @@ case "$STEP" in
 esac
 [[ "$STEP" != control ]] || SHARE=0
 [[ "$STEP" != probe2 && "$STEP" != full ]] || DATA="$JOINED"
-RUN="shortwindow-$STEP"
+RUN="shortwindow-$STEP"; KEEP=2
+[[ "$STEP" != full ]] || { RUN=r8; KEEP=1; }     # the best-dev adapter is kept besides
 EXTRA=()
 if [[ "$SMOKE" != "0" ]]; then
   RUN="smoke-$STEP"; DEV_EVERY="$SMOKE"; EXTRA=(--stop-at-step "$SMOKE")
@@ -105,7 +106,7 @@ python3 "$C/train_lora_r32.py" \
   --batch-size 16 --grad-accum 2 --lr 1e-4 \
   --warmup-steps 200 --lr-decay cosine \
   --dev-loss-every "$DEV_EVERY" --checkpoint-every "$DEV_EVERY" \
-  --checkpoint-dir "$CKPT_DIR" --resume auto --keep-checkpoints 2 --keep-best-dev \
+  --checkpoint-dir "$CKPT_DIR" --resume auto --keep-checkpoints "$KEEP" --keep-best-dev \
   --max-steps "$MAX_STEPS" ${EXTRA[@]+"${EXTRA[@]}"} \
   --lora-r 32 --lora-alpha 64 --lora-dropout 0.1 --weight-decay 0.05 \
   --ctc-weight 0.1 --ctc-targets chars --ctc-norm frames --ctc-warmup-steps 300 \
