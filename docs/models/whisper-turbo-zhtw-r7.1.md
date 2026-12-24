@@ -191,6 +191,7 @@ text = "".join(segment.text for segment in segments)
 | 檔案 | 大小（位元組） | sha256 |
 |---|---|---|
 | `ggml-whisper-turbo-zhtw-r7.1-q8_0.bin` | 874,188,075 | `c4bbc345b1ee1ddbcd8e6697e43ce4afed3f59dc7c87c77e0b4029b98e71a46f` |
+| `ggml-whisper-turbo-zhtw-r7.1-q6_k.bin`（2026-12-24 加入） | 680,343,215 | `927a6dea630bba5104ab953070817fe02f3289afa02314b2d7b21295ad2ec2fc` |
 | `ggml-whisper-turbo-zhtw-r7.1-f16.bin` | 1,624,555,275 | `bb0ff89cf84b9e4e22db56c2cb870f48843e696ab2662380895781cefa27b39c` |
 | `ct2-whisper-turbo-zhtw-r7.1-model.bin`（CTranslate2 float16） | 1,617,884,929 | `5274afbc18fda4e712e16f96d898153785c4dba0f5e6e04d99e5d7b37afe434e` |
 | `ATTRIBUTION.txt`（噪音池每一段的來源、作者與授權） | 606,846 | `d1540e7d84b2078464d43ad8d98c01ef318203376ad34eb1b1ae7a54c1f987bd` |
@@ -198,6 +199,30 @@ text = "".join(segment.text for segment in segments)
 CT2 另有 `config.json`、`preprocessor_config.json`、`tokenizer.json`、`vocabulary.json`（與 r6 的逐位元相同），release 另附 VAD 模型
 `ggml-silero-v6.2.0.bin`（與 r6 的相同）。合併後的 Hugging Face 權重（fp16，可用來再微調）也在同一個 release，檔名以 `hf-whisper-turbo-zhtw-r7.1-` 開頭：
 `model.safetensors` 1,617,824,864 位元組，sha256 以 `5295bcdafbeeda45` 開頭，另有設定檔與 tokenizer 檔；完整的 sha256 在 release 的 `SHA256SUMS.txt`。
+
+### q6_k：給沒有獨立顯示卡的電腦
+
+有獨立顯示卡請用 q8_0。只有處理器、或只有內建顯示晶片時，可以改用 q6_k：檔案比較小，用處理器時比較快：
+
+| 每段錄音的時間 | q8_0 | q6_k |
+|---|---|---|
+| 處理器 i7-12700，24 段的平均 | 11.7 秒 | **7.3 秒** |
+| 處理器 Xeon E5-2660（2012 年，沒有 AVX2），4 段的平均 | 26.8 秒 | **22.0 秒** |
+| 顯示卡 RTX 5060 Ti，24 段的平均 | 0.37 秒 | 0.37 秒 |
+| 顯示卡 GTX 1650，12 段的平均 | **1.44 秒** | 1.51 秒 |
+
+準確度（MER，%；同一份 r7.1、whisper.cpp、完整的 30 秒視窗、不加 hotwords；差是 q6_k − q8_0，括號是配對的 95 % 信賴區間）：
+
+| 評估集 | q8_0 | q6_k | 差 |
+|---|---|---|---|
+| Common Voice zh-TW，300 段 | 5.12 | 5.00 | −0.12 [−0.42, +0.12] |
+| 同 300 段加雜訊，5 dB | 8.12 | 8.41 | +0.29 [0.00, +0.64] |
+| 同 300 段加雜訊，0 dB | 11.08 | 11.29 | +0.21 [−0.38, +0.78] |
+| NTUML2021，300 段 | 7.66 | 7.37 | −0.29 [−0.58, 0.00] |
+| 長輸入，43 段 | 7.61 | 7.65 | +0.04 [−0.31, +0.40] |
+| **四組短錄音合計** | **7.98** | **7.99** | **+0.01 [−0.18, +0.20]** |
+
+合計量不出損失，1,243 段裡有 1,169 段的文字完全相同。這些數字是用顯示卡算的，處理器的捨入略有不同，個別的字可能不一樣；維護者的聽寫沒有用 q6_k 量過。
 
 ## 訓練資料
 
@@ -328,6 +353,10 @@ them and is the round that is published. Removing them cost nothing that could b
   and 9 (CTranslate2) once punctuation-only output counts as empty. It prints a lone "。" on 94 of them: the model wants to
   stop at once and the decoding rule forbids it. WhisperNib from 0.3.6 drops punctuation-only results (#231); do the same
   if you use the files directly. With the app's settings (detection on) the change is small (9 to 7, 7 to 5).
+- **`q6_k`, for computers without a discrete graphics card** (680 MB against 874 MB): faster on the
+  processor (i7-12700 11.7 s down to 7.3 s a recording; a Xeon of 2012 without AVX2 26.8 s down to 22.0 s), not on a
+  graphics card (RTX 5060 Ti the same, GTX 1650 5 % slower). MER of q6_k less q8_0 over four short sets (1,200 clips) +0.01 [−0.18, +0.20], on 43 long inputs
+  +0.04 [−0.31, +0.40]; with noise at 5 dB +0.29 [0.00, +0.64]. With a discrete card use q8_0.
 - The ggml and CT2 files load and transcribe `samples/jfk.wav` correctly; speech accuracy was measured on the merged
   weights, non-speech with the CT2 files and a ggml q8_0 converted the same way.
 
