@@ -279,7 +279,10 @@ class ToGgml(Folder):
                  'mel = (whisper / "whisper/assets/mel_filters.npz").read_text()\n(out / "ggml-model.bin").write_text(f"fp16 {mel} " + (hf / "model.safetensors").read_text())\n')
         self.put('tools/whisper-quantize', '#!/bin/sh\n[ -z "$BROKEN" ] || exit 5\n{ printf "%s " "$3"; cat "$1"; } > "$2"\n')
         os.chmod(os.path.join(self.tools, 'whisper-quantize'), 0o755)
-        self.sums = ''.join(f'{score_round.sha256(os.path.join(self.tools, n))}  {n}\n' for n in sorted(os.listdir(self.tools)))
+        self.sums = self.checksums()
+
+    def checksums(self):          # no line end after the last one: an older sha256sum --strict refuses the empty line that <<< makes of it
+        return '\n'.join(f'{score_round.sha256(os.path.join(self.tools, n))}  {n}' for n in sorted(os.listdir(self.tools)))
 
     def run_it(self, *more, **env):
         return subprocess.run(['bash', os.path.join(TOOLS, 'to_ggml.sh'), self.hf, self.out, *more], capture_output=True, text=True,
@@ -307,7 +310,7 @@ class ToGgml(Folder):
     def test_several_files_come_from_one_conversion_or_none_at_all(self):
         with open(os.path.join(self.tools, 'convert-h5-to-ggml.py')) as f:
             self.put('tools/convert-h5-to-ggml.py', f.read() + 'open(Path(sys.argv[0]).parent.parent / "times", "a").write("x")\n')
-        self.sums = ''.join(f'{score_round.sha256(os.path.join(self.tools, n))}  {n}\n' for n in sorted(os.listdir(self.tools)))
+        self.sums = self.checksums()
         q8, q6 = (os.path.join(self.at, x) for x in ('q8.bin', 'q6.bin'))
         for more, code in (((q8,), 2), ((q8, 'q9'), 2), ((self.out, 'q8_0'), 2)):
             self.assertEqual(self.run_it('f16', *more).returncode, code, more)
