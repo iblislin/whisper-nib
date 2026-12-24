@@ -14,8 +14,9 @@ pasting the segments one by one glued them exactly like this, so the one paste i
 separate pastes used to add up to. A pair of marks such as 「」 can span two segments and cannot
 be torn apart by a paste, because there is only one.
 
-Behaviour is pinned by tests/test_session_paste.py.
+Behaviour is pinned by tests/test_session_paste.py and tests/test_paste_target.py.
 """
+from typing import NamedTuple
 
 
 class SessionBuffer:
@@ -43,3 +44,10 @@ class SessionBuffer:
 
     def __bool__(self):
         return bool(self._segments)
+
+
+class OfSession(NamedTuple):
+    """What a recorder reports (`what`: a segment's text; or at the end, whether the session failed), and the
+    buffer of ITS session: when the report arrives, the next session may have begun (#287)."""
+    session: SessionBuffer
+    what: object

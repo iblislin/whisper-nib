@@ -1454,7 +1454,7 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
                 say(f'updater: before the start of msiexec: {type(e).__name__}: {e}', log)
         old_log = not _removed(msi_log)     # it could hold the line that is looked for
         proc = launch_installer(argv, popen=popen, elevate=elevate)
-    except Exception as e:             # noqa: BLE001 -- see above
+    except Exception as e:              # noqa: BLE001 -- see above
         drop_pending(dest_dir)
         say(f'updater: could not start msiexec: {e}', log)
         if on_launch_failed is not None:

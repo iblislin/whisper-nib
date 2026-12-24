@@ -284,7 +284,7 @@ class StartedProcess:
         return self._exit_code(self._handle)
 
 
-# -- the Win32 calls--------------------------------------------------------------------------------
+# -- the Win32 calls --------------------------------------------------------------------------------
 
 class _Win32:
     """The Windows calls this module makes (Windows only)."""

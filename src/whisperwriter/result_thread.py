@@ -195,7 +195,10 @@ class ResultThread(QThread):
     """Records one take and emits its transcription; see the module docstring."""
 
     statusSignal = Signal(str)
-    resultSignal = Signal(str)
+    # The text, a str; `object`, so that what `mark` made of it arrives as it is. main.py sets `mark` before
+    # the start: when the text arrives, a newer take may have begun, and nothing else tells which take it is of.
+    resultSignal = Signal(object)
+    mark = staticmethod(lambda text: text)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     # #255: how loud each band of the voice is in each 30 ms frame (voice_spectrum.BandMeter), only
     # with `wants_bands`, which main.py sets before the start when the label shows the spectrum
@@ -300,7 +303,7 @@ class ResultThread(QThread):
             if not self.is_running:
                 return
             self.statusSignal.emit('idle')
-            self.resultSignal.emit(text)
+            self.resultSignal.emit(self.mark(text))
             if self._released is not None:
                 log.info('release to text: %d ms (%.1f s of sound)',
                          (monotonic() - self._released) * 1000, self.audio_seconds)
@@ -525,7 +528,9 @@ class ContinuousRecorder(QThread):
     """
 
     statusSignal = Signal(str)
-    resultSignal = Signal(str)
+    # One segment's text, as `mark` made it; see ResultThread. main.py's mark names the session (#287).
+    resultSignal = Signal(object)
+    mark = staticmethod(lambda report: report)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     bandsSignal = Signal(object)     # #255: the spectrum of each frame, as ResultThread.bandsSignal
     wants_bands = False
@@ -534,8 +539,8 @@ class ContinuousRecorder(QThread):
     previewSignal = Signal(int, str, str)   # #71: (take id, final, provisional), as ResultThread's
     # #75: the session is over (True: it ended on a failure, False: the user stopped it). Emitted
     # once, after the last `resultSignal`, so the receiver has every segment when it arrives;
-    # never for a cancelled session (`stop()`), which delivers nothing.
-    sessionEndedSignal = Signal(bool)
+    # never for a cancelled session (`stop()`), which delivers nothing. The bool goes through `mark` too.
+    sessionEndedSignal = Signal(object)
     # #108: how many segments are in flight (cut and handed to the workers, no result or failure
     # yet), emitted every time that number changes, always under `_order`, so a receiver sees the
     # counts in the order they happened. The floating label's transcript box shows a spinner
@@ -618,7 +623,7 @@ class ContinuousRecorder(QThread):
             for thread in threads:
                 thread.join()
         if self.is_running:
-            self.sessionEndedSignal.emit(failed)        # #75, after every result was emitted
+            self.sessionEndedSignal.emit(self.mark(failed))       # #75, after every result was emitted
         if failed:
             self.statusSignal.emit('error')
         elif self.is_running:
@@ -768,7 +773,7 @@ class ContinuousRecorder(QThread):
                 self._next_to_emit += 1
                 self._outstanding -= 1
                 if ready is not None and self.is_running:
-                    self.resultSignal.emit(ready)
+                    self.resultSignal.emit(self.mark(ready))
                 # #108: after its result, so the text is in the box before the spinner leaves; a
                 # failed segment (None) leaves the count too
                 self.recognisingSignal.emit(self._outstanding)

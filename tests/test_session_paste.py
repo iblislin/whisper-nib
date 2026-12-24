@@ -137,8 +137,8 @@ class C_The_one_paste(unittest.TestCase):
         self.simulator.target_window_id = 'WINDOW-THE-USER-MOVED-TO'
         self.typed = []
         # the paste goes through _typewrite, which is what puts the text in the window
-        self.simulator._typewrite = lambda text, replace: (
-            self.typed.append((self.simulator.target_window_id, text, replace)) or 'RESULT')
+        self.simulator._typewrite = lambda text, replace, target: (
+            self.typed.append((target, text, replace)) or 'RESULT')
 
     def test_the_text_goes_into_the_window_the_session_started_in(self):
         with mock.patch.object(sim_mod, 'window_exists', return_value=True):

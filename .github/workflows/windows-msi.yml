@@ -477,6 +477,12 @@ jobs:
       - name: Smoke - killing the app kills whisper-server
         run: python packaging/windows/ci.py smoke-kill --load-only --exe build/stage/WhisperNib.exe --wav wcpp-out/samples/jfk.wav --report logs/selftest-kill.json
 
+      # #248: an installer opened in the first seconds after the program's start could not close it.
+      # The Restart Manager, which msiexec uses, asks at several moments, some of them with the program
+      # held before its event loop runs; the step prints every answer.
+      - name: Smoke - the app can be closed while it starts
+        run: python packaging/windows/ci.py close-while-starting --exe build/stage/WhisperNib.exe
+
       # #79: whisper.cpp opens its model through the ANSI code page, so a Chinese folder name
       # used to abort the load (0xC0000409). The whole staged app and its model, copied into
       # "build/非 ASCII 路徑" (Chinese characters and a space), must still load the engine.

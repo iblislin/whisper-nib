@@ -8,6 +8,7 @@ repository.
 
 | File | Role |
 |---|---|
+| `Dockerfile` | the training container `breeze-train:cu124` in which every pipeline here runs; its head says which driver libraries have to be beside it |
 | `build_train_mix_r31.py` | builds the training mix (round 3.2 used it unchanged); imports the two label helpers below |
 | `build_train_mix_r4.py` | round-4 copy of the above plus an opt-in extra manifest |
 | `train_lora_r32.py` | LoRA training (single GPU or `torchrun` DDP); any Whisper base via `--base-model` (turbo, large-v3, Breeze: nothing assumes a layer count or mel size) |

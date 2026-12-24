@@ -31,6 +31,8 @@ Subcommands:
     smoke-server                     bundled whisper-server.exe on the CPU answers jfk.wav
     smoke-selftest                   the frozen app's --selftest (config, backend, OpenCC)
     smoke-kill                       killing the app also kills its whisper-server child
+    close-while-starting --exe EXE   the app ends when the Restart Manager (what msiexec uses) asks it
+                                     to, before and after its event loop runs (#248)
     check-server-manifest PATH       whisper-server.exe carries the activeCodePage UTF-8 manifest (#79)
     check-ffmpeg DIR                 the decode-only FFmpeg (#14): LGPL build configuration, imports only
                                      system DLLs and its own, under 20 MiB, decodes a fixture and
@@ -1879,6 +1881,256 @@ def cmd_smoke_kill(args):
         time.sleep(0.5)
     subprocess.run(['taskkill', '/f', '/pid', str(pid)])
     fail(f'whisper-server pid {pid} survived the app being killed')
+
+
+# --- closed by an installer while it starts (#248) --------------------------------------------
+
+# The event loop runs from about 0.7 s after the start on a CI machine, once the tray is shown: the
+# settings window and the correction popup, which the log names seconds later, are built BY the loop.
+# So a question after 1 s or later says nothing about the start itself (run 51419952504), and the
+# time between the first window and the loop is 0.2 s. In the failed run of #248 it was 4.8 s, the
+# first start after an installation. HELD makes it long: the process is suspended from outside so many
+# seconds after its first window appeared, asked, and goes on HELD_FOR_S later.
+CLOSE_AFTER_S = (0, 1, 3, 10)           # seconds after the program's start
+CLOSE_HELD_S = (0, 0.05, 0.1, 0.15)     # seconds after its first window
+HELD_FOR_S = 2.6                        # the failed run: asked at +3.8 s, the loop from +6.4 s
+CLOSE_WAIT_S = 35                       # Windows Installer gave up after 34 s (#248)
+BEFORE_THE_LOOP = ('app start', 'Qt ready')     # the phases of main.log_startup_phase until then
+# Windows' class names of the windows that answer: Qt's for a QWindow (main._window_that_hears_the_end)
+# and for the tray icon. Its observer windows, the first to exist, do not (runs 51426455363, 51426460762).
+HEARS_THE_END, HEARS_A_CLOSE = 'QWindow', 'TrayIconMessageWindow'
+ENDED_LINE = 'Ended from outside'       # main.py, _about_to_quit()
+LOG_OFF, CANCELLED = 'log-off', 'cancelled log-off'     # instead of the Restart Manager: say_log_off()
+STAYS_S = 5                             # after a cancelled log-off it runs on: looked at for so long
+RM_KINDS = {0: 'unknown, closed by force only', 1: 'main window', 2: 'other window', 3: 'service',
+            4: 'explorer', 5: 'console', 1000: 'critical'}
+# when: what was asked for; took_s: RmShutdown's own time; code: the exit code; phase: the last start-up
+# line in the program's log when it was asked; windows: the class names then; servers: whisper-server
+# left; told: ENDED_LINE is in the log
+Closed = collections.namedtuple('Closed', 'when kind answer took_s ended_s code phase windows servers told')
+
+
+def windows_of(pid):
+    """The class names of the top-level windows of process `pid`, hidden ones too."""
+    import ctypes
+    from ctypes import wintypes
+    user, found = ctypes.WinDLL('user32'), []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(window, _):
+        owner, name = wintypes.DWORD(0), ctypes.create_unicode_buffer(256)
+        user.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(owner))
+        if owner.value == pid:
+            user.GetClassNameW(wintypes.HWND(window), name, 256)
+            found.append(name.value)
+        return True
+    user.EnumWindows(each, 0)
+    return found
+
+
+def set_suspended(app, suspended):
+    """Stop every thread of the process `app` (Popen), or let them go on."""
+    import ctypes
+    from ctypes import wintypes
+    ntdll = ctypes.WinDLL('ntdll')
+    call = ntdll.NtSuspendProcess if suspended else ntdll.NtResumeProcess
+    code = call(wintypes.HANDLE(int(app._handle)))
+    if code:
+        fail(f'{"NtSuspendProcess" if suspended else "NtResumeProcess"} gave {code & 0xffffffff:#x}')
+
+
+def servers_running():
+    out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq whisper-server.exe', '/NH', '/FO', 'CSV'],
+                         capture_output=True, text=True).stdout
+    return out.count('"whisper-server.exe"')
+
+
+def app_log_since(offset):
+    """(what the program's log says after `offset` bytes, its size now)."""
+    path = os.path.join(app_paths.user_data_dir(), app_paths.LOG_FILE)
+    if not os.path.exists(path):
+        return '', 0
+    with open(path, 'rb') as f:
+        data = f.read()
+    return data[offset:].decode('utf-8', 'replace'), len(data)
+
+
+def ask_to_close(app):
+    """Ask the Restart Manager to close the process `app` (Popen) without force, as Windows Installer
+    does by default (MSIRMSHUTDOWN 0): (what it takes the program for, RM_KINDS; what RmShutdown
+    returned; the seconds RmShutdown took)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class UniqueProcess(ctypes.Structure):
+        _fields_ = [('pid', wintypes.DWORD), ('started', wintypes.FILETIME)]
+
+    class ProcessInfo(ctypes.Structure):
+        _fields_ = [('process', UniqueProcess), ('name', wintypes.WCHAR * 256),
+                    ('service', wintypes.WCHAR * 64), ('kind', ctypes.c_int),
+                    ('status', wintypes.ULONG), ('session', wintypes.DWORD),
+                    ('restartable', wintypes.BOOL)]
+
+    kernel, rm = ctypes.WinDLL('kernel32', use_last_error=True), ctypes.WinDLL('rstrtmgr')
+    started, other = wintypes.FILETIME(), wintypes.FILETIME()
+    if not kernel.GetProcessTimes(wintypes.HANDLE(int(app._handle)), ctypes.byref(started),
+                                  ctypes.byref(other), ctypes.byref(other), ctypes.byref(other)):
+        fail(f'GetProcessTimes: error {ctypes.get_last_error()}')
+    session, key = wintypes.DWORD(0), ctypes.create_unicode_buffer(33)
+    code = rm.RmStartSession(ctypes.byref(session), 0, key)
+    if code:
+        fail(f'RmStartSession gave {code}')
+    try:
+        process = UniqueProcess(app.pid, started)
+        code = rm.RmRegisterResources(session, 0, None, 1, ctypes.byref(process), 0, None)
+        if code:
+            fail(f'RmRegisterResources gave {code}')
+        needed, count, reason = wintypes.UINT(0), wintypes.UINT(4), wintypes.DWORD(0)
+        found = (ProcessInfo * 4)()
+        code = rm.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), found, ctypes.byref(reason))
+        kinds = [p.kind for p in found[:count.value] if p.process.pid == app.pid]
+        if code or len(kinds) != 1:
+            fail(f'RmGetList gave {code} and {len(kinds)} entries for pid {app.pid}')
+        begin = time.monotonic()
+        answer = rm.RmShutdown(session, 0, None)
+        return kinds[0], answer, round(time.monotonic() - begin, 1)
+    finally:
+        rm.RmEndSession(session)
+
+
+def say_log_off(app, cancelled=False):
+    """What Windows sends at a log-off, to every top-level window of `app`, without a log-off:
+    WM_QUERYENDSESSION to all, then WM_ENDSESSION to all, with wParam 0 when another program has
+    `cancelled` the log-off. In the form of ask_to_close()."""
+    import ctypes
+    from ctypes import wintypes
+    user, windows, begin = ctypes.WinDLL('user32', use_last_error=True), [], time.monotonic()
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(window, _):
+        owner = wintypes.DWORD(0)
+        user.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(owner))
+        if owner.value == app.pid:
+            windows.append(window)
+        return True
+    user.EnumWindows(each, 0)
+    user.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                                         wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
+    log_off = ctypes.c_long(0x80000000).value       # ENDSESSION_LOGOFF
+    refused = 0
+    for message, wparam in ((0x0011, 0), (0x0016, 0 if cancelled else 1)):
+        for window in windows:
+            answer = ctypes.c_size_t(0)
+            done = user.SendMessageTimeoutW(window, message, wparam, log_off, 0, 5000, ctypes.byref(answer))
+            refused += bool(message == 0x0011 and done and not answer.value)
+    if refused:
+        fail(f'{refused} of {len(windows)} windows refused a {LOG_OFF}: the program would stop the user from it')
+    return 2, f'"yes" of {len(windows)} windows', round(time.monotonic() - begin, 1)
+
+
+def say_cancelled(app):
+    return say_log_off(app, cancelled=True)
+
+
+def judge_closed(rows):
+    """What is wrong with the rows (Closed), the last of them asked when the program was up. Before a
+    window exists that answers (HEARS_THE_END, HEARS_A_CLOSE) nothing closes the program but force, so
+    the first moments of a start are printed and no fault. From then on it has to end, with 0, without
+    leaving whisper-server and through _about_to_quit(); only a log-off that was cancelled must not end
+    it. And one row at least must have been asked with such a window and before the event loop: without
+    one nothing here is about #248."""
+    wrong = []
+    for row in rows:
+        if CANCELLED in row.when:
+            if row.ended_s is not None or row.told:
+                wrong.append(f'asked {row.when}, it ended or was about to')
+            continue
+        hears = any(name in window for window in row.windows for name in (HEARS_THE_END, HEARS_A_CLOSE))
+        if row.ended_s is None:
+            if hears:
+                wrong.append(f'asked {row.when} ({RM_KINDS.get(row.kind, row.kind)}), it did not end '
+                             f'within {CLOSE_WAIT_S} s')
+        elif row.code != 0:
+            wrong.append(f'asked {row.when}, it ended with {row.code}')
+        elif row.servers:
+            wrong.append(f'asked {row.when}, it left whisper-server running')
+        elif not row.told:
+            wrong.append(f'asked {row.when}, it ended without "{ENDED_LINE}" in its log: open text is lost (#281)')
+    if not rows or rows[-1].ended_s is None:
+        wrong.append('it was not closed when it was up: the instrument or the program is broken, the other '
+                     'rows prove nothing')
+    if not any(row.phase in BEFORE_THE_LOOP and any(HEARS_THE_END in w for w in row.windows) for row in rows):
+        wrong.append('no row was asked before the event loop with a window that hears it: nothing here is about #248')
+    return wrong
+
+
+def close_once(exe, after=None, held=None, ask=None):
+    """One row: start the program and ask the Restart Manager (or `ask`) to close it `after` seconds
+    after its start, or `held` seconds after its first window, suspended for HELD_FOR_S from then on."""
+    import concurrent.futures
+    offset = app_log_since(0)[1]
+    app = subprocess.Popen([exe])
+    try:
+        if held is None:
+            when = f'{after} s after its start'
+            time.sleep(after)
+        else:
+            when = f'{held} s after its first window, held for {HELD_FOR_S} s'
+            wait_for('the first window of the program',
+                     lambda: app.poll() is not None or windows_of(app.pid), 120, step=0.002)
+            time.sleep(held)
+        if app.poll() is not None:
+            app_log_tail()
+            fail(f'the program ended by itself with {app.returncode}, before it was asked {when}')
+        if held is not None:
+            set_suspended(app, True)
+        asked, limit = time.monotonic(), STAYS_S if ask is say_cancelled else CLOSE_WAIT_S
+        windows = windows_of(app.pid)
+        phases = re.findall(r'^Startup: (.*?) at \+', app_log_since(offset)[0], re.M)
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            question = pool.submit(ask or ask_to_close, app)
+            if held is not None:
+                time.sleep(HELD_FOR_S)
+                set_suspended(app, False)
+            kind, answer, took = question.result()
+        try:
+            app.wait(max(0, asked + limit - time.monotonic()))
+            ended = round(time.monotonic() - asked, 1)
+        except subprocess.TimeoutExpired:
+            ended = None
+        if ended is not None:
+            time.sleep(1)               # whisper-server ends with its job object
+        how = f', by the messages of a {CANCELLED if ask is say_cancelled else LOG_OFF}' if ask else ''
+        row = Closed(when + how, kind, answer, took, ended,
+                     app.returncode, phases[-1] if phases else 'none', windows,
+                     servers_running() if ended is not None else 0, ENDED_LINE in app_log_since(offset)[0])
+        print(f'asked {row.when}: phase "{row.phase}"; {RM_KINDS.get(kind, kind)} {windows}; '
+              f'the answer {answer} after {took} s; '
+              + (f'ended {ended} s after the question with {row.code}, "{ENDED_LINE}" '
+                 f'{"in the log" if row.told else "NOT in the log"}, '
+                 f'{row.servers} whisper-server left' if ended is not None
+                 else f'STILL RUNS after {limit} s'), flush=True)
+        return row
+    finally:
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(app.pid)], capture_output=True)
+        app.wait(30)
+
+
+def cmd_close_while_starting(args):
+    """#248, #281: ask the Restart Manager to close the program at several moments of its start, held at
+    some of them (CLOSE_HELD_S); send it the messages of a log-off; print every answer."""
+    exe = os.path.abspath(args.exe)
+    if servers_running():
+        fail('a whisper-server runs already: the count of those left behind would be wrong')
+    rows = [close_once(exe, held=held) for held in CLOSE_HELD_S]
+    rows += [close_once(exe, after=3, ask=ask) for ask in (say_cancelled, say_log_off)]
+    rows += [close_once(exe, after=after) for after in CLOSE_AFTER_S]
+    app_log_tail(150)
+    wrong = judge_closed(rows)
+    if wrong:
+        fail('closing the program from outside:\n  ' + '\n  '.join(wrong))
+    ok('the program ends when it is asked from outside, also before its event loop runs, and saves the '
+       'open text first')
 
 
 # --- updater --------------------------------------------------------------------------------
@@ -3896,6 +4148,10 @@ def main(argv=None):
     for name in ('--exe', '--report'):
         p.add_argument(name, required=True)
     p.set_defaults(func=cmd_update_check)
+
+    p = sub.add_parser('close-while-starting')
+    p.add_argument('--exe', required=True)
+    p.set_defaults(func=cmd_close_while_starting)
 
     p = sub.add_parser('smoke-kill')
     for name in ('--exe', '--wav', '--report'):

@@ -220,12 +220,6 @@ QPlainTextEdit[{ERROR}="true"], QTreeWidget[{ERROR}="true"] {{
     color: {ERROR_TEXT};
 }}
 
-/* .ui.action.input > input: square right corners against the attached buttons */
-QLineEdit[{ROLE}="action-input-control"] {{
-    border-top-right-radius: 0px;
-    border-bottom-right-radius: 0px;
-}}
-
 /* --- label.css: .ui.label chips and .ui.basic.label keycaps (ChipEditor) ------------- */
 QFrame[{ROLE}="chip"] {{
     background: {LABEL_BACKGROUND};

@@ -63,6 +63,7 @@ READS = {
                                                         'refuses anything but 16 kHz mono 16-bit',
     'tools/server_bench.py': 'standard library only, so it runs on any computer; it sends the files as '
                              'they are and needs their length',
+    'tools/streaming-c/chunk_whisper.py': STREAMING,
     'tools/streaming-c/onnx/ortstream.py': STREAMING,
     'tools/streaming-c/onnx/whispercpp_server.py': STREAMING,
     'tools/streaming-c/r6bc_eval.py': STREAMING,

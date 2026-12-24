@@ -151,6 +151,18 @@ class TheClipboard(WaylandCase):
         self.fake().lend('字' * 100_000, {})
         self.assertEqual(self.server.paste().decode(), '字' * 100_000)
 
+    def test_a_text_that_reads_lost_is_put_back_as_a_text(self):
+        # a guard, green before the repair too: data-control only ever holds a dict, None or LOST, so the
+        # word 'lost' cannot be mistaken for the mark here (the X11 routes are where it could be)
+        ours = self.fake()
+        self.server.user_copies('clipboard', text_content('lost'))
+        old = ours.read_selections()
+        self.assertEqual(old['clipboard'], text_content('lost'))
+        loan = ours.lend('dictated', old)
+        self.assertEqual(self.server.paste(), b'dictated')
+        ours.restore(old, loan)
+        self.assertEqual(self.server.paste(), b'lost')
+
     def test_an_owner_that_does_not_answer_costs_a_second_at_most(self):
         ours = self.fake()
         self.server.user_copies('clipboard', text_content('old'))

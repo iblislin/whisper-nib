@@ -3210,6 +3210,14 @@ This cannot be undone.</source>
         <translation>還沒設定貼上</translation>
     </message>
     <message>
+        <source>Another window was in front</source>
+        <translation>最前面是另一個視窗</translation>
+    </message>
+    <message>
+        <source>Another program was slow to release the clipboard, and then another window was in front, so the text was not pasted</source>
+        <translation>另一個程式很慢才交出剪貼簿，之後最前面是另一個視窗，所以沒有貼上文字</translation>
+    </message>
+    <message>
         <source>The clipboard was not restored</source>
         <translation>剪貼簿沒有還原</translation>
     </message>
@@ -4286,6 +4294,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>clipboard-not-kept: the old clipboard cannot be restored</source>
         <translation>clipboard-not-kept：無法還原原本的剪貼簿</translation>
+    </message>
+    <message>
+        <source>another-window: another window comes to the front (Windows)</source>
+        <translation>another-window：另一個視窗跑到最前面（Windows）</translation>
+    </message>
+    <message>
+        <source>On Windows the next paste finds another window in front and leaves the text on the clipboard.</source>
+        <translation>在 Windows 上，下一次貼上會發現最前面是另一個視窗，文字留在剪貼簿。</translation>
     </message>
     <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>

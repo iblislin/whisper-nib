@@ -225,6 +225,8 @@ class ConstantsSpec(unittest.TestCase):
         self.assertEqual(sim_mod.WINDOWS_FREE_TIMEOUT_S, 2.0)
         self.assertEqual(sim_mod.WINDOWS_FREE_AT_KEY_S, 0.3)
         self.assertEqual(sim_mod.WINDOWS_READ_TIMEOUT_S, 3.0)
+        self.assertEqual(sim_mod.WINDOWS_LEAVE_S, 4.0)
+        self.assertEqual(sim_mod.WINDOWS_LOOK_AGAIN_S, 0.3)
         self.assertEqual(sim_mod.DEFAULT_PASTE_KEY, 'ctrl+v')
         self.assertEqual(sim_mod.PASTE_KEY_BY_WINDOW_CLASS, {'urxvt': 'ctrl+Meta_L+v'})
 
@@ -622,6 +624,14 @@ class ConstructionSpec(Base):
         sim.remember_target_window()
         self.assertIsNone(sim.target_window_id)
 
+    def test_windows_a_recording_reads_the_clipboard_only_for_the_method_that_lends_it(self):
+        for method, reads in (('clipboard', 1), ('pynput', 0)):
+            with self.subTest(method):
+                sim, _, _ = self.make(method, platform='win32')
+                with mock.patch.object(sim_mod, '_windows_clipboard') as clipboard:
+                    sim.remember_target_window()
+                self.assertEqual(clipboard.read_ahead.call_count, reads)
+
     def test_cleanup_interrupts_dotool_once(self):
         sim, _, popen = self.make('dotool')
         popen.return_value.pid = 4242
@@ -855,6 +865,16 @@ class ClipboardX11Spec(Base):
         self.assertEqual(sim.target_window_id, '111')
 
     # -- replace -----------------------------------------------------------------------------
+
+    def test_a_target_of_its_own_and_the_remembered_one_stays(self):
+        sim = self.make(target='222')               # of a newer recording
+        for target, window in (('111', '111'), (None, '333')):
+            with self.subTest(target=target):
+                self.events.clear()
+                self.desktop.active = '333'
+                sim.typewrite('x', target=target)
+                self.assertIn(['xdotool', 'windowactivate', '--sync', window], self.runs())
+                self.assertEqual(sim.target_window_id, '222')
 
     def test_replace_sends_backspaces_inside_the_guarded_bracket_then_pastes(self):
         sim = self.make(target='111')

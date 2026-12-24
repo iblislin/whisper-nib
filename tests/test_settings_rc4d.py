@@ -140,7 +140,7 @@ class F3F4F5Folders(unittest.TestCase):
             widget = w.settings[path].widget
             self.assertIsInstance(widget, PathField, path)
             before = widget.display.text()
-            QTest.keyClicks(widget.display, 'C:/typed')
+            QTest.keyClicks(widget.display.field, 'C:/typed')
             self.assertEqual(widget.display.text(), before, path)
             self.assertIsNone(widget.value(), path)
         self.assertEqual(w.settings['misc.recordings_dir'].widget.mode, 'directory')

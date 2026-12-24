@@ -36,7 +36,8 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import error_log, main, session_lock, simulate, update_blockers  # noqa: E402
 from whisperwriter import input_simulation as sim_mod  # noqa: E402
-from whisperwriter.input_simulation import InputSimulator, PasteNotSent, ReplaceRequest  # noqa: E402
+from whisperwriter.input_simulation import (InputSimulator, PasteNotSent, ReplaceRequest,  # noqa: E402
+                                            TargetWindowGone)
 from whisperwriter.wayland import data_control  # noqa: E402
 from whisperwriter.wayland.compositor import Unsupported  # noqa: E402
 from whisperwriter.key_listener import PynputBackend  # noqa: E402
@@ -696,8 +697,15 @@ class TheUserIsTold(PasteCase):
                     self.assertEqual((self.runs(), self.copies()), ([], ['新']))
                     host.announce_paste.assert_not_called()
 
+    def test_a_correction_whose_window_was_closed_meanwhile(self):
+        # (WindowsRoute._back_to_the_target; here it is pasted on the GUI thread, where nobody else catches it)
+        host = SimpleNamespace(input_simulator=self.sim)
+        with mock.patch.object(main, 'paste_correction', side_effect=TargetWindowGone('111')):
+            main.WhisperWriterApp._paste_correction(host, '新', '111', None, False, mock.Mock())
+        self.assertEqual(self.entry(), ('paste', 'target-gone', 'paste'))
+
     def test_the_words(self):
-        for code in ('screen-locked', 'own-window', 'no-paste-key', 'paste-not-set-up'):
+        for code in ('screen-locked', 'own-window', 'no-paste-key', 'paste-not-set-up', 'another-window'):
             self.assertIn(code, error_log.CODES)
             self.assertEqual(error_log.classify(PasteNotSent(code)), ('paste', code))
             self.assertIn(code, update_blockers.LEFT_ON_THE_CLIPBOARD)

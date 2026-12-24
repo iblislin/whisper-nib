@@ -14,18 +14,19 @@ Not on Windows (no SIGTERM there to wait for), and only on the main thread (Pyth
 import signal
 import socket
 import sys
+import threading
 
 from PySide6.QtCore import QSocketNotifier
 
 
-def install(parent):
+def install(parent, on_signal=None):
     """Wake the event loop of `parent`'s thread (the main thread) for every signal; returns the
     notifier (a child of `parent`), or None when it cannot be done here. Replaces any wakeup fd set
-    before."""
+    before. `on_signal(signum)`, if given, is called for each signal on a thread of its own, also while
+    the main thread stands in C code and runs no handler (#282)."""
     if sys.platform == 'win32':
         return None
     reader, writer = socket.socketpair()
-    reader.setblocking(False)
     writer.setblocking(False)
     try:
         signal.set_wakeup_fd(writer.fileno(), warn_on_full_buffer=False)
@@ -33,6 +34,14 @@ def install(parent):
         reader.close()
         writer.close()
         return None
+    sockets = [reader, writer]
+    if on_signal is not None:
+        # the thread reads first and passes the bytes on
+        first, (reader, onward) = reader, socket.socketpair()
+        onward.setblocking(False)
+        sockets += [reader, onward]
+        threading.Thread(target=_watch, args=(first, onward, on_signal), name='signals', daemon=True).start()
+    reader.setblocking(False)
     notifier = QSocketNotifier(reader.fileno(), QSocketNotifier.Type.Read, parent)
 
     def drain():
@@ -43,8 +52,19 @@ def install(parent):
         except OSError:             # nothing more to read (BlockingIOError), or closed
             pass
     notifier.activated.connect(drain)
-    _SOCKETS[id(notifier)] = (reader, writer)
+    _SOCKETS[id(notifier)] = sockets
     return notifier
+
+
+def _watch(first, onward, on_signal):
+    """Until uninstall() shuts the socket down: one byte, the signal's number, for each signal."""
+    try:
+        while received := first.recv(512):
+            for signum in received:
+                on_signal(signum)
+            onward.send(received)
+    except OSError:                     # closed, or full: then the loop has enough to wake for
+        pass
 
 
 def uninstall(notifier):
@@ -54,8 +74,12 @@ def uninstall(notifier):
     signal.set_wakeup_fd(-1)
     notifier.setEnabled(False)
     for sock in _SOCKETS.pop(id(notifier), ()):
+        try:
+            sock.shutdown(socket.SHUT_RDWR)     # wakes the thread that waits in recv()
+        except OSError:
+            pass
         sock.close()
 
 
-# id(notifier) -> (reader, writer): kept open for as long as the program, or until uninstall()
+# id(notifier) -> its sockets: kept open for as long as the program, or until uninstall()
 _SOCKETS = {}

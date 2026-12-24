@@ -267,7 +267,10 @@ Steps, in this order (the test records the order):
    `False`) is kept as `self.guest` (§10); the
    application object is `QApplication.instance()` when one exists (Qt allows only one per
    process; `single_instance.claim()` shuts down the `QCoreApplication` it makes while it waits
-   for the lock, #57). Otherwise create `QApplication(sys.argv)`. Keep it as `app`.
+   for the lock, #57). Otherwise create `QApplication(sys.argv)`. Keep it as `app`. Its `aboutToQuit`
+   is connected to `_about_to_quit` (§16, #281), and `_end_window` is
+   `_window_that_hears_the_end()` (#248; `None` except on Windows): a `QWindow` that is created and
+   never shown.
 2. `apply_theme(app)` — before any window exists, so widgets are created with the theme font.
 3. `keep_running_without_windows(app)` (module function: `app.setQuitOnLastWindowClosed(False)`;
    closing a window never ends the program, only the tray's Exit does).
@@ -787,15 +790,24 @@ offered to the status page as the fact `last_api_timing`.
   item label "Open log folder".)
 - `open_correction_popup(prev=None)`: `correction_popup.open_popup(prev)` (`prev` = the window the
   result will be pasted into).
-- `open_correction_popup_from_tray()`: `self.open_correction_popup(input_simulator.target_window_id)`
-  — the window of the last dictation, not the active one (the tray click has just moved focus).
+- `open_correction_popup_from_tray()`: `self.open_correction_popup(<the window of the newest entry>)`: the
+  window the last text with words was spoken for, kept as it arrives (§17.5 step 2; a segment's is its
+  session's), or `input_simulator.target_window_id` while there was none. Not the active one (the tray click has
+  just moved focus), nor that of a recording that is still going on (#287).
 - `paste_correction(text, target)`: `paste_correction(input_simulator, text, target,
   correction_popup.submission, <post_processing.add_trailing_space>, self.announce_paste,
   report)` using the module-level function of that name; `report(error)` is
   `error_log.report(error, stage='replace')` (#84: a Shift+Enter that fell back to a plain paste is
   recorded as a paste-category event, code `replace-refused`; `show_error` lists it on the 診斷
   page without a second toast or label, `error_log.QUIET_CODES`). A `PasteNotSent` that comes out
-  of it goes to `error_log.report(error, stage='paste')`, like a dictation's (#141, #142).
+  of it goes to `error_log.report(error, stage='paste')`, like a dictation's (#141, #142), and so does a
+  `TargetWindowGone`.
+  Where `input_simulator.waits_for_the_clipboard()` (Windows with `input_method: clipboard`) it is not called
+  here but submitted to the typing worker: text, target, submission and the trailing
+  space are read before; whether the last paste can be replaced is judged when its turn comes, behind the
+  dictations before it; `announce_paste` is called through `_on_gui`; any other exception is reported by the
+  worker's `on_error`. So the GUI thread waits neither for the paste before nor for the clipboard's owner.
+  At the exit a correction that is still queued is dropped, as a dictation is.
 - `announce_paste(kind, message)`: `ConfigManager.console_print(message)`;
   `tray_icon.setToolTip('WhisperWriter — ' + message)` (em dash with spaces; set directly on the
   tray icon object, not through `Tray`); then, only when `rec_indicator` is truthy:
@@ -818,7 +830,9 @@ offered to the status page as the fact `last_api_timing`.
 - `begin_cleanup()` first, under `_engine_lock` (a fresh lock when missing), sets `_shutting_down =
   True` and takes `_arriving_engine` (default none), setting it to `None`; the returned function
   closes that engine if it has a callable `close` — one the worker handed over but the GUI
-  thread has not adopted; one still being built is closed by its worker (§9.1). The two release, in this order, each only if present and truthy: `ipc_server.close()`;
+  thread has not adopted; one still being built is closed by its worker (§9.1). Then
+  `_save_open_text(self)` (#281): `transcripts_view.flush_drafts()`, then `transcripts_store.flush()`,
+  each if present, a failure logged and not raised; it writes nothing the second time. The two release, in this order, each only if present and truthy: `ipc_server.close()`;
   `win_hotkey.unregister()` (released before a restarted process registers it again);
   `key_listener.stop()`; `resource_sampler.close()`; `typist.close()`; `input_simulator.cleanup()`;
   `download_queue.close()` (#246); the engine's `close()` if it has a callable one (the whisper.cpp backend owns a server child
@@ -839,9 +853,24 @@ offered to the status page as the fact `last_api_timing`.
   On Linux a frozen program that runs from an AppImage (#33, `appimage.current_file()`, which follows a file renamed meanwhile) starts the
   `.AppImage` file instead, in the home folder: `sys.executable` is on a mount that ends with the
   process.
-- `run()`: `signal_wakeup.install(app)` (#180: a signal's Python handler, the evdev backend's
-  SIGTERM, runs at once instead of when the loop next runs Python, 24 s later in tools/gnome-test),
-  then `sys.exit(app.exec())`.
+- `run()`: `signal_wakeup.install(app, on_signal=sigterm.limit)` (#180: a signal's Python handler, the evdev
+  backend's SIGTERM, runs at once instead of when the loop next runs Python, 24 s later in
+  tools/gnome-test; #282 below), then `sys.exit` with the code of `app.exec()`. After a SIGTERM
+  (`sigterm.received()`) `stop_result_thread()` comes in between, a failure logged: Qt aborts the
+  process when it destroys a thread that still runs.
+- SIGTERM on Linux (#282, `sigterm.py`): the program's entry calls `sigterm.install()` before it makes
+  `WhisperWriterApp`, so before the key listener exists. In the event loop SIGTERM ends it with
+  `QCoreApplication.exit(0)` from a zero timer: `aboutToQuit` saves the text, no window is asked, a
+  recording is still written. At most `LIMIT_S` (5 s) after the signal `alarm()` ends the process; a thread
+  of `signal_wakeup` sets it, because no handler runs while the main thread stands in C code. A second
+  SIGTERM, and one before the loop runs, end the process at once.
+- `_about_to_quit()`, the slot of `aboutToQuit` (#281): `_save_open_text(self)`, then a line in the log when
+  `_shutting_down` is not set. It is what is left when nobody called `cleanup()`: an installer closes
+  the program, or the Windows session ends (`WM_ENDSESSION`, which `_end_window` hears). Windows may
+  stop the process as soon as the message is answered, so the slot does nothing slow, asks nothing
+  and runs no event loop. After `cleanup()` it finds nothing to write.
+  Before the event loop runs (`QThread.loopLevel()` is 0), where Qt's `quit()` does nothing, it also
+  starts a zero timer on `app.quit`: the start goes on, and the program ends at the loop's first turn (#248).
 
 ## 17. Activation key handling
 
@@ -906,10 +935,14 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   `on_transcription_complete`; **continuous mode only** (0.3.0, #75): `sessionEndedSignal` →
   `on_session_ended`, and a new `SessionBuffer` (`continuous_session.py`) is made as `_session`,
   holding the paste target (`input_simulator.target_window_id`, which `on_activation` has just
-  remembered) and the label's session text is cleared (`rec_indicator.set_session_text('')`); every
+  remembered), the recorder's `mark` becomes `partial(OfSession, buffer)`, so that all it reports names its own
+  buffer (#287; `_session` is only that of the newest session),
+  and the label's session text is cleared (`rec_indicator.set_session_text('')`); every
   other mode sets `_session = None`; `timingSignal` → `note_transcription_timing` (#26, both
   recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for
-  during the recording happens when it is over); then (#180) when `_take` is not None, `finished` →
+  during the recording happens when it is over); then, when `_take` is not None and no session is made, the
+  recorder's `mark` becomes `partial(TakeText, target=input_simulator.target_window_id)`, so that the window this
+  recording began in arrives with its text (§17.5); then (#180) when `_take` is not None, `finished` →
   `functools.partial(end_take, take)` and `_take` is set back to None. The tray connection is
   unconditional: with the label off the tray icon is the only status feedback.
 - `end_take(take)` (#180): `typist.submit(input_simulator.take_over, take)` when both exist, so the
@@ -921,8 +954,8 @@ the first engine is still loading (`_engine_loading`, default False; #50).
 ### 17.4 `stop_result_thread()`
 
 `result_thread.stop()` if the thread exists and is running (and then, #89, the transcript box beside
-the REC label closes: `rec_indicator.end_session_text()`, since a cancelled session pastes nothing);
-otherwise nothing. (Nothing in `src/` calls it any more; the continuous-mode tests use it.)
+the REC label closes: `rec_indicator.end_session_text()`, since a cancelled session pastes nothing, and
+`_session` is set to none, so that a segment still on its way does not open it again); otherwise nothing. (Nothing in `src/` calls it any more; the continuous-mode tests use it.)
 
 ### 17.5 `on_transcription_complete(result)` — the thread's `resultSignal`
 
@@ -933,13 +966,16 @@ In this order:
    `result_thread.audio_seconds` here, which is none for the continuous recorder — the default
    mode — and for a newer take started before this queued result was handled; the status page
    then fell back to bare absolute seconds.)
-2. `typist.submit(input_simulator.typewrite, result)` — typing happens on the worker, in arrival
+2. `typist.submit(input_simulator.typewrite, result, target=result.target)` for a `TakeText` (the text of a
+   recording that `on_activation` began), else `typist.submit(input_simulator.typewrite, result)`. The window
+   comes with the text and is not read here: this slot is queued, and the next recording may have begun, in
+   another window, since the recorder emitted. Typing happens on the worker, in arrival
    order, never on the GUI thread (a long text takes about a second per 200 characters).
    **[QUIRK]** an empty string is submitted too (the thread emits `''` after an error), and the
-   completion chime below also plays then. **While a continuous session runs (`_session` is a
-   `SessionBuffer`, #75) nothing is typed**: the result is added to the buffer (a blank one adds
-   nothing) and `rec_indicator.set_session_text(buffer.text())` shows what the session has said
-   so far (#89: in the transcript box beside the REC label, no longer inside it; it stays through
+   completion chime below also plays then. **A segment of a continuous session (an `OfSession`; or any result
+   while `_session` is a `SessionBuffer`, #75) is not typed**: it is added to ITS buffer (a blank one adds
+   nothing) and, when that is `_session`, `rec_indicator.set_session_text(buffer.text())` shows what the session
+   has said so far (#89: in the transcript box beside the REC label, no longer inside it; it stays through
    Transcribing and closes only at §17.5a); steps 3 and the counts (`record_daily_stats`) still happen per segment, step 4 does not.
 3. `correction_popup.refresh()` (the history file already has the new line).
 4. If no session is running and `misc.noise_on_completion` is truthy: `chime.play()` — a call
@@ -955,7 +991,8 @@ Why: continuous mode used to type each segment into whatever window had the focu
 was ready, so a user who switched to a PDF while talking got the text in the PDF and lost the focus.
 Now the segments pile up (§17.5) and are pasted once, here.
 
-1. Take `_session` and set it to none; with none, or a buffer that holds nothing (the session
+1. Take the buffer that the `OfSession` names, else `_session`; set `_session` to none when it is that one (when
+   the next session has begun already, #287, it stays); with none, or a buffer that holds nothing (the session
    heard nothing), return: nothing is pasted, nothing chimes. `failed` makes no difference: a
    session that ended on a failure still pastes what was heard (the recorder reported the failure).
 2. `typist.submit(_deliver_session, buffer.target, buffer.text(), buffer.segment_count)`. The text is the segments
@@ -972,7 +1009,8 @@ Now the segments pile up (§17.5) and are pasted once, here.
    thread, when `misc.noise_on_completion` is truthy.
 4. (#89) The transcript box beside the REC label closes AFTER the paste, whatever it did:
    `rec_indicator.end_session_text()` (when `rec_indicator` is truthy) runs on the GUI thread
-   from the typing worker's `finally`; a session with nothing to paste (step 1) closes it at once.
+   from the typing worker's `finally`; a session with nothing to paste (step 1) closes it at once. Neither
+   does when the next session has begun meanwhile (#287): the box is that one's now.
    While the session's last segment is still being transcribed (the label says Transcribing) the
    box stays with the text so far, and that segment's text is appended when it arrives (§17.5).
 
