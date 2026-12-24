@@ -5,7 +5,9 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
-## 未發佈
+## 0.4.0-rc.6
+
+第六個 0.4.0 候選版（測試版）：寫對的人名和地名不會再被轉換改錯（「里長」不再變成「裡長」）；程式開著很久時，記憶體不會再一直增加；faster-whisper 引擎預告在 0.5.0 移除，現在不必做任何事。
 
 ### 改變
 
