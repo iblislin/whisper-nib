@@ -29,6 +29,9 @@ clips) the number is a gain inside each model, and the difference is that of the
 "without": F in a measure leaves out the clips whose reference row has a true field F, for example those whose sentence stands
 in a training list. "only": {F: value} counts the clips alone whose reference row has that value. "also_against": more models that `run` is compared with, in the same way.
 
+"numbers_in_one_form": true gives every error rate a second time, KEY/numbers, with digits read out in Chinese characters on both
+sides (number_form.py). A comparison with the stock model needs it: that model mostly writes digits, ours mostly do not.
+
 "combined": [{"key", "kind", "of": [keys]}] puts measures together: "mean" is the mean of their differences with one range (parts
 with the same clips are drawn together, parts with other clips apart), "count" the clips that all of them count.
 
@@ -50,6 +53,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..', '..', 'src')]
+import number_form  # noqa: E402
 import private_file  # noqa: E402
 from whisperwriter.evalset import mixed_errors as me  # noqa: E402
 
@@ -60,6 +64,7 @@ PAUSE, NEAR = 0.3, 0.6  # seconds
 MARKS = frozenset('，。？！、；：,.?!;:')
 COUNTS = ('ends_early', 'twice', 'with_words', 'latin')     # numbers of clips, no rate and no range
 SCALE = {'segments': 1}
+NUMBERS = 'numbers'     # the key of an error rate with numbers in one form (number_form.py)
 
 
 class Wrong(ValueError):
@@ -180,6 +185,8 @@ class Counter:
 
     def count(self, kind, ref, row, field, table=None, listed='listed'):
         said = row['said']
+        if table == NUMBERS:
+            return number_form.count(ref[field], said)
         if kind in ('mer', 'ends_early'):
             a, b = self.units(ref[field], table), self.units(said, table)
             ops = [op for op, *_ in me.align(a, b)]
@@ -326,13 +333,13 @@ def score(job, folder='.', weights=None, answers=None, engines=None):
                     answers.extend(f'{m["key"]}\tsaid: {r[field]}\twritten: {rows[k]["said"]}' for (k, r), hit in zip(wanted.items(), out[-1][1][:, 0]) if hit)
             return out
 
-        for table in (None, *counter.forms) if kind == 'mer' else (None,):
+        for table in (None, *counter.forms, *([NUMBERS] if job.get('numbers_in_one_form') else [])) if kind == 'mer' else (None,):
             key, scale = m['key'] + (f'/{table}' if table else ''), SCALE.get(kind, 100)
             if key in keys:
                 raise Wrong(f'two measures have the key {key}')
             keys.add(key)
             terms = {model: arrays(model, table) for model in models}
-            about = {'set': m['set'], 'kind': kind, 'judge': 'mer-s2twp@2' if kind == 'mer' else f'{kind}@1',
+            about = {'set': m['set'], 'kind': kind, 'judge': ('mer-s2twp-numbers@1' if table == NUMBERS else 'mer-s2twp@2') if kind == 'mer' else f'{kind}@1',
                      **{k: spec.get(k, 'not said') for k in ('context', 'prompt', 'engine')}, 'clips': len(wanted)}
             for model, t in terms.items():
                 counts = [[int(a[:, 0].sum()), int(a[:, 1].sum())] for _, a in t]
@@ -404,6 +411,7 @@ def main(argv=None):
         return 1
     out = {'format': 1, 'stage': 'evaluate', 'round': job['round'], 'weights': weights or {},
            'scorer': {'score_round_sha256': sha256(os.path.abspath(__file__)), 'mixed_errors_sha256': sha256(me.__file__),
+                      **({'number_form_sha256': sha256(number_form.__file__)} if job.get('numbers_in_one_form') else {}),
                       'opencc': opencc_version(), 'draws': BOOT, 'seed': SEED},
            'engines': engines,         # with --weights: which engine wrote each file
            'results': results, 'differences': differences, 'warnings': []}

@@ -354,6 +354,7 @@ relative to its folder.
 | `run`, `base`, `models` | the new model, the one it is compared with, and all that are measured |
 | `texts` | where a model's file lies, with `{model}` and `{file}` |
 | `equal_forms` | a file of lines `cycle gan = CycleGAN`: every error rate comes a second time, `/equal-forms`, with both ways counted as one. Lines with Han characters (`計劃 = 計畫`, or one character) are looked for after the conversion to Traditional characters. Without the file no number changes. Several tables: `{"equal-forms": FILE, "equal-forms-2": FILE}`, each with a rate of that name |
+| `numbers_in_one_form` | `true`: every error rate comes a second time, `/numbers`, with digits read out in Chinese characters on both sides (`number_form.py`). For a comparison with the stock model, which mostly writes digits: r7.1 less stock on Common Voice 300 is -4.46 points without it and -3.29 with it |
 | `capitals` | the tables `phrase, form, kind, verdict`; only `sure` counts |
 | `sets.NAME` | `refs` (JSON lines), `id` (the fields that name a clip), `field` (the reference text, default `text`), `file` |
 | `measures[]` | `key`, `kind`, `set`, and what differs from the set: `file`, `where` (`{"arm": "Z"}`), `output_field` (the field with the output, default `text`), `minus` (the file or arm to subtract, inside each model), `at_least` (`["duration", 20]`), `only` (`{"kind": "near"}`: the clips whose reference row says so), `group`, `listed`; `context`, `prompt`, `engine` are only passed on |

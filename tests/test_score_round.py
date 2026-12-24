@@ -65,6 +65,16 @@ class Counting(Folder):
         self.assertEqual((n['mer/new']['value'], n['mer/old']['value']), (round(pair['rate'], 2), round(pair['base_rate'], 2)))
         self.assertEqual((n['mer/against-old']['value'], n['mer/against-old']['range']), (round(pair['diff'], 2), [round(pair['lo'], 2), round(pair['hi'], 2)]))
 
+    def test_numbers_in_one_form_stand_beside_the_plain_rate(self):
+        refs, measure = [{'text': '他買了兩百個蘋果'}, {'text': '今天天氣很好'}], [{'kind': 'mer'}, {'kind': 'twice'}]
+        texts = {'new-a': ['他買了兩百個蘋果', '今天天氣很號'], 'old-a': ['他買了200個蘋果', '今天天氣很好']}
+        plain = self.numbers(self.job(refs, texts, measure))
+        both = self.numbers(self.job(refs, texts, measure, numbers_in_one_form=True))
+        self.assertEqual({k: both[k] for k in plain}, plain)
+        self.assertEqual(set(both) - set(plain), {'mer/numbers/new', 'mer/numbers/old', 'mer/numbers/against-old'})
+        self.assertEqual([both[k]['counts'] for k in ('mer/old', 'mer/numbers/old', 'mer/numbers/new')], [[[2, 14]], [[0, 14]], [[1, 14]]])
+        self.assertEqual([both[k]['judge'] for k in ('mer/old', 'mer/numbers/old')], ['mer-s2twp@2', 'mer-s2twp-numbers@1'])
+
     def test_a_text_that_stops_early_and_one_that_is_there_twice(self):
         refs = [{'text': LONG}] * 4
         texts = [LONG, LONG[:-8], LONG[:-7], LONG[:12] + LONG]
