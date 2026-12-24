@@ -25,6 +25,8 @@ import subprocess
 import tempfile
 import unittest
 
+from PySide6.QtGui import QImage
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
@@ -213,10 +215,25 @@ class Render(unittest.TestCase):
             done = subprocess.run(
                 [sys.executable, os.path.join(REPO, 'tools', 'readme_screenshots.py'),
                  '--lang', 'en', '--scale', '1.0', '--out', out,
-                 '--shot', 'continuous', '--shot', 'correction'],
+                 '--shot', 'continuous', '--shot', 'correction', '--shot', 'round-label'],
                 env=environment, capture_output=True, text=True, timeout=300)
             self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-            self.assertEqual(sorted(os.listdir(out)), ['en-continuous.png', 'en-correction.png'])
+            self.assertEqual(sorted(os.listdir(out)),
+                             ['en-continuous.png', 'en-correction.png', 'en-round-label.png'])
+            # #311: pixel ratio 2 although this process has 1, three states side by side, and
+            # nothing behind them (the README is read on a white page and on a dark one)
+            picture = os.path.join(out, 'en-round-label.png')
+            width, height = png_size(picture)
+            self.assertTrue(1100 < width < 2000 and 400 < height < 800, (width, height))
+            image = QImage(picture)
+            for x, y in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)):
+                self.assertEqual(image.pixelColor(x, y).alpha(), 0, (x, y))
+            below_the_logo = int(height * 0.565)    # on each disc, clear of logo, waveform and ring
+            discs = [image.pixelColor(width * (2 * i + 1) // 6, below_the_logo) for i in range(3)]
+            self.assertTrue(all(c.alpha() > 150 for c in discs), [c.name() for c in discs])
+            self.assertGreater(discs[0].red() - discs[0].blue(), 100, 'recording is red')
+            for disc in discs[1:]:
+                self.assertLess(abs(disc.red() - disc.blue()), 20, 'the others are grey')
             width, height = png_size(os.path.join(out, 'en-correction.png'))
             self.assertEqual(height, shots.CORRECTION_HEIGHT)   # the page's own height at ratio 1
             self.assertGreater(width, 800)

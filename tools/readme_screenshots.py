@@ -17,6 +17,9 @@ one pixel ratio, because Qt reads QT_SCALE_FACTOR when the QApplication is creat
     docs/images/<lang>-recording.png       Settings > Recording
     docs/images/<lang>-continuous.png      the continuous-mode REC label and its transcript box
                                            (typed text and the engraved nib spinner)
+    docs/images/<lang>-round-label.png     the round status label (style `ring`, #311): recording,
+                                           transcribing and done side by side on a transparent
+                                           background, at pixel ratio 2 whatever the process has
     docs/images/<lang>-correction.png      the Correction page: diff highlight, the label
                                            statistics row with its ratio bar
     docs/images/<lang>-transcripts.png     the Transcripts page: drop zone, export toolbox
@@ -61,7 +64,8 @@ import readme_screenshot as shared  # noqa: E402  (isolate_environment, offscree
 
 LANGUAGES = {'zh_TW': 'zh-TW', 'en': 'en'}     # UI language -> the name in the file names
 HERO = 'main-window'
-PAGE_SHOTS = ('status', 'recording', 'continuous', 'correction', 'transcripts', 'api')
+PAGE_SHOTS = ('status', 'recording', 'continuous', 'correction', 'transcripts', 'api',
+              'round-label')
 HERO_SCALE = 2.0
 PAGE_SCALE = 1.0
 
@@ -69,6 +73,10 @@ PAGE_SCALE = 1.0
 # and outside the label's holiday icons (seasonal.py, #82), so a retake does not depend on today.
 DAY = datetime.date(2026, 12, 14)
 SERVER = 'https://asr.example.com/v1'   # the example server of the API picture
+ROUND_LABEL_SCALE = 2         # the pixel ratio of the round label's picture: sharp at 200 %
+ROUND_CAPTION_COLOUR = '#7d7d7d'  # a grey that reads on GitHub's white page and on its dark one
+ROUND_CAPTION_PX = 22
+WAVE_LEVELS = 100             # levels of one turn of the waveform, 30 ms each
 SETTLE_S = 5.0
 TRANSITION_S = 0.8            # longer than the fomantic-qt default transition (0.1 s) with a wide margin
 BACKDROP = '#f4f4f4'            # what the REC label and its box are drawn on (they float over any window)
@@ -564,6 +572,139 @@ class Shooter:
                 box.hide()
                 badge.deleteLater()
                 self.pump()
+
+    def round_states(self):
+        """The real round label (style `ring`) taken through one long take: [(caption, picture,
+        bottom)] for recording, transcribing and done. A picture is the label's window as it paints
+        itself, `bottom` how far below the disc's centre it has drawn something. The clock and the
+        speech are invented; `done` is the full ring that the label keeps for a moment before it
+        goes (the program shows no word there)."""
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtGui import QImage, QPainter
+        from whisperwriter.i18n import translate
+        from whisperwriter.ui import preview_wave
+        from whisperwriter.ui.label_style import SPECTRUM_BANDS, STYLES
+        from whisperwriter.ui.rec_indicator import RecIndicator
+        from whisperwriter.ui.theme import BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
+
+        now = [100.0]
+        captions = {'zh_TW': ('錄音中', translate('rec_indicator', 'Transcribing'), '完成'),
+                    'en': ('Recording', translate('rec_indicator', 'Transcribing'), 'Done')}
+        with self.configured():
+            badge = RecIndicator(platform_name='xcb', compositor_probe=lambda: True,
+                                 position_source=lambda: 'top', playful_source=lambda: False,
+                                 opacity_source=lambda: BADGE_BACKGROUND_OPACITY_DEFAULT_PCT,
+                                 cursor_source=lambda: QPoint(-10 ** 6, -10 ** 6),
+                                 clock=lambda: now[0], today_source=lambda: DAY,
+                                 style_source=lambda: STYLES['ring'])
+            badge._size_on = lambda _screen: 1.0        # its reference size (#253)
+            badge.face()._rng = random.Random(shared.SEED)
+
+            def tick(seconds):
+                now[0] += seconds
+                badge._repaint_levels()
+
+            def picture(caption):
+                image = QImage(badge.size() * ROUND_LABEL_SCALE, QImage.Format_ARGB32_Premultiplied)
+                image.setDevicePixelRatio(ROUND_LABEL_SCALE)
+                image.fill(Qt.transparent)
+                painter = QPainter(image)
+                badge._paint_label(painter)
+                painter.end()
+                return caption, image, badge._disc_centre()
+
+            try:
+                badge.updateStatus('recording')
+                voice = preview_wave.InventedBands(SPECTRUM_BANDS, shared.SEED)
+                speech = preview_wave.stressed_speech_stream(shared.SEED)
+                for count in range(1000):
+                    level = next(speech)
+                    badge.push_level(level)
+                    badge.push_bands(voice.next(level))
+                    tick(0.03)
+                    # one turn of the waveform is full, and two ripples or more are on their way
+                    # but none far out yet: a far one would push the names away from the discs
+                    face = badge.face()
+                    far = max((face._reach_of(r, now[0]) for r in face.ripples), default=0.0)
+                    # (and in the middle of a word: the spectrum's bars stand high)
+                    if count >= 3 * WAVE_LEVELS and len(face.ripples) >= 2 and 1.15 < far < 1.35 \
+                            and level > 0.15:       # (a peak is a bar's height squared)
+                        break
+                else:
+                    raise RuntimeError('the invented speech sent no ripples')
+                states = [picture(captions[self.language][0])]
+                badge.updateStatus('transcribing')
+                tick(1.0)                       # the change of colour has run out
+                badge.set_progress(0.6)
+                tick(1.0)                       # the ring has glided there
+                states.append(picture(captions[self.language][1]))
+                badge.set_progress(None)        # what the program sends at the end of a long take
+                badge.updateStatus('idle')
+                # the ring fills in DURATION_FAST_MS (0.3 s), then stays CLOSE_DWELL_MS
+                tick(0.35)                      # it is full; the label is still there
+                if not badge.isVisible() or badge.progress_shown() != 1.0:
+                    raise RuntimeError('the label did not keep its full ring')
+                states.append(picture(captions[self.language][2]))
+                return states
+            finally:
+                badge.updateStatus('idle')
+                badge.hide()
+                badge.deleteLater()
+                self.pump()
+
+    def shot_round_label(self):
+        """The three states of the round label side by side, each with its name below, on a
+        transparent background: the README is read on a white page and on a dark one."""
+        from PySide6.QtCore import QRect, QRectF, QSize, Qt
+        from PySide6.QtGui import QColor, QFont, QImage, QPainter
+        states = self.round_states()
+        ratio = ROUND_LABEL_SCALE
+        drawn = []                                  # each picture's painted rectangle, logical px
+        for _caption, image, _centre in states:
+            box = painted_rect(image)               # the faintest ripple included
+            drawn.append(QRectF(box.x() / ratio, box.y() / ratio,
+                                box.width() / ratio, box.height() / ratio))
+        # one column width, and every disc's centre at the same height
+        half = math.ceil(max(max(centre.x() - box.left(), box.right() - centre.x())
+                             for (_c, _i, centre), box in zip(states, drawn)))
+        above = math.ceil(max(centre.y() - box.top() for (_c, _i, centre), box in zip(states, drawn)))
+        below = math.ceil(max(box.bottom() - centre.y() for (_c, _i, centre), box in zip(states, drawn)))
+        margin, gap = 8, 10                         # around the whole, and above the names
+        font = QFont(self.app.font())
+        font.setPixelSize(ROUND_CAPTION_PX)
+        font.setBold(True)
+        line = 2 * ROUND_CAPTION_PX
+        size = QSize(2 * margin + len(states) * 2 * half, 2 * margin + above + below + gap + line)
+        out = QImage(size * ratio, QImage.Format_ARGB32_Premultiplied)
+        out.setDevicePixelRatio(ratio)
+        out.fill(Qt.transparent)
+        painter = QPainter(out)
+        painter.setRenderHint(QPainter.TextAntialiasing)
+        painter.setFont(font)
+        painter.setPen(QColor(ROUND_CAPTION_COLOUR))
+        for index, (caption, image, centre) in enumerate(states):
+            middle = margin + (2 * index + 1) * half
+            painter.drawImage(QRectF(middle - centre.x(), margin + above - centre.y(),
+                                     image.width() / ratio, image.height() / ratio),
+                              image, QRectF(image.rect()))
+            painter.drawText(QRect(middle - half, margin + above + below + gap, 2 * half, line),
+                             Qt.AlignHCenter | Qt.AlignTop, caption)
+        painter.end()
+        return out
+
+
+def painted_rect(image):
+    """The smallest QRect of `image` (pixels) outside which it is fully transparent."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QImage
+    alpha = image.convertToFormat(QImage.Format_Alpha8)
+    data = bytes(alpha.constBits())
+    stride, width = alpha.bytesPerLine(), alpha.width()
+    rows = [data[y * stride:y * stride + width] for y in range(alpha.height())]
+    used = [y for y, row in enumerate(rows) if any(row)]
+    left = min(len(rows[y]) - len(rows[y].lstrip(b'\0')) for y in used)
+    right = max(len(rows[y].rstrip(b'\0')) for y in used)
+    return QRect(left, used[0], right - left, used[-1] - used[0] + 1)
 
 
 def optimise(path):
