@@ -555,7 +555,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - The tabs are a Fomantic `ui vertical tabular menu` (`ui/widgets/vertical_tabs.py` `VerticalTabs`; app-side because fomantic-qt 0.8.0's `Menu` has no icon items in a vertical menu, group headers, dot marks or keyboard focus, #16 F7): a left column,
   each item a Phosphor icon + text, compact (about 40 px), scrolling with the Qt default scroll
   bar when the items do not fit. Groups are separated by a `ui dividing header` (fomantic-qt's `Header`, `ui/widgets/header.py`): the first group
-  holds the pages that are not settings — 狀態, 修正, 逐字稿 (#14), 詞庫 (#224), 診斷, 關於 (rc.8, user 2026-12-06: About
+  holds the pages that are not settings — 狀態, 修正, 詞庫 (#224), 逐字稿 (#14), 診斷, 關於 (rc.8, user 2026-12-06: About
   and Diagnostics are not settings, so they leave the bottom of the settings group; About
   last, as most programs do) — then
   「設定」 over the settings tabs, and nothing after them. A new page takes an
