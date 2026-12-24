@@ -49,17 +49,17 @@ class NotEditable(Base):
         APP.processEvents()
         before = f.display.text()
         self.assertTrue(f.display.isReadOnly())
-        f.display.setFocus()
-        QTest.keyClicks(f.display, '/tmp/typed')
-        QTest.keyClick(f.display, Qt.Key_Backspace)
+        f.display.field.setFocus()
+        QTest.keyClicks(f.display.field, '/tmp/typed')
+        QTest.keyClick(f.display.field, Qt.Key_Backspace)
         self.assertEqual(f.display.text(), before)
         self.assertIsNone(f.value())
-        self.assertFalse(f.display.acceptDrops())
+        self.assertFalse(f.display.field.acceptDrops())
 
     def test_no_editable_line_edit_anywhere_in_it(self):
         f = self.field()
         edits = f.findChildren(QLineEdit)
-        self.assertEqual(edits, [f.display], 'control: the display is found')
+        self.assertEqual(edits, [f.display.field], 'control: the display is found')
         self.assertTrue(all(e.isReadOnly() for e in edits))
 
 
@@ -85,12 +85,41 @@ class Display(Base):
 
     def test_action_input_look(self):
         f = self.field()
-        self.assertEqual(f.display.property(ROLE), 'action-input-control')
+        f.resize(500, f.sizeHint().height())
+        f.show()
+        APP.processEvents()
         self.assertEqual(f.browse_button.text(), '瀏覽')
         self.assertEqual(f.clear_button.text(), '清除')
+        self.assertEqual(f.display.actions(), (f.browse_button, f.clear_button))
+        self.assertEqual(f.display.action_side(), 'right')
         self.assertEqual(f.browse_button.corners, (False, False, False, False))
         self.assertEqual(f.clear_button.corners, (False, True, True, False))
-        self.assertEqual(f.row.spacing(), 0)     # attached: no gap between input and buttons
+        box = f.display.field_rect()
+        # attached: no gap between the input and the buttons, all one height
+        self.assertEqual(f.browse_button.x(), round(box.right()))
+        self.assertEqual(f.clear_button.x(), f.browse_button.geometry().right() + 1)
+        self.assertEqual(f.clear_button.geometry().right() + 1, f.display.width())
+        for button in (f.browse_button, f.clear_button):
+            self.assertEqual((button.y(), button.height()), (0, f.display.height()))
+
+    def test_tab_goes_through_the_parts_from_the_left(self):
+        f = self.field()
+        f.set_value('/x')           # 「清除」 is enabled
+        f.show()
+        f.activateWindow()
+        APP.processEvents()         # an earlier test's window may still be the active one
+        f.display.field.setFocus()
+        self.assertIs(APP.focusWidget(), f.display.field)
+        for widget in (f.browse_button, f.clear_button):
+            QTest.keyClick(APP.focusWidget(), Qt.Key_Tab)
+            self.assertIs(APP.focusWidget(), widget)
+
+    def test_the_tooltip_is_the_displays_not_the_buttons(self):
+        f = self.field()
+        f.set_value('/data/rec')
+        self.assertEqual(f.display.field.toolTip(), '/data/rec')
+        self.assertEqual((f.display.toolTip(), f.browse_button.toolTip(),
+                          f.clear_button.toolTip()), ('', '', ''))
 
 
 class Browse(Base):

@@ -399,15 +399,10 @@ class DictionaryPage(QWidget):
         self.add_button = Button(tr(ADD), 'primary', icon='plus')
         self.add_button.setObjectName('dictionary_add_button')
         self.add_button.clicked.connect(self.add)
-        adding = QWidget()
-        row = QHBoxLayout(adding)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(self._gap)
-        row.addWidget(self.new_word, 1)
-        row.addWidget(self.add_button)
+        self.new_word.set_action(self.add_button)     # `ui action input`: one bar, no gap (#276)
         inputs = FieldRow(self._gap)        # one row, or two in a narrow window
         inputs.add_field(self.search)
-        inputs.add_field(adding)
+        inputs.add_field(self.new_word)
         layout.addWidget(inputs)
 
         self.view = ButtonGroup([(name, tr(text).format(count=0)) for name, text in (
