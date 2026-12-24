@@ -63,7 +63,8 @@ def as_list(text):
 
 # Defaults changed after rc.3: the models' value, where it is not the fixture's. #86: the API
 # base URL is empty (null) and the window shows OpenAI's address as a placeholder.
-CHANGED_SINCE_RC3 = {'model_options.api.base_url': None}
+CHANGED_SINCE_RC3 = {'model_options.api.base_url': None,
+                     'model_options.whispercpp.threads': None}      # #272: automatic
 
 
 def rc3_entries():
@@ -377,7 +378,7 @@ class A3MissingSections(FacadeCase):
                          {'hotkey': 'win+q', 'history_length': 100})
         self.assertEqual(cm.get_config_section('model_options', 'whispercpp'), {
             'server_path': None, 'model_path': None, 'vad_model_path': None, 'device': 'gpu',
-            'flash_attn': 'auto', 'threads': 4, 'stream_precision': 'q8_0',
+            'flash_attn': 'auto', 'threads': None, 'stream_precision': 'q8_0',
             'suppress_nst': True, 'extra_args': None})
         self.assertEqual(cm.get_config_value('misc', 'save_recordings'), 5)
         self.assertIs(cm.get_config_value('misc', 'print_to_terminal'), True)

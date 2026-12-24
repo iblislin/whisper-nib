@@ -3191,6 +3191,13 @@ class TranscriptionCompleteSpec(Base):
         host.typist.submit.assert_called_once_with(host.input_simulator.typewrite, 'hello')
         host.input_simulator.typewrite.assert_not_called()
 
+    def test_the_window_of_the_recording_goes_with_its_text(self):
+        host = self.make()
+        host.input_simulator.target_window_id = 'THE NEXT ONE'
+        host.on_transcription_complete(main.TakeText('hello', 'ITS OWN'))
+        host.typist.submit.assert_called_once_with(host.input_simulator.typewrite, 'hello', target='ITS OWN')
+        self.assertIs(type(host.typist.submit.call_args.args[1]), str)
+
     def test_the_real_worker_types_results_in_arrival_order(self):
         from whisperwriter.typing_worker import OrderedWorker
         typed = []

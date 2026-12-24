@@ -195,7 +195,10 @@ class ResultThread(QThread):
     """Records one take and emits its transcription; see the module docstring."""
 
     statusSignal = Signal(str)
-    resultSignal = Signal(str)
+    # The text, a str; `object`, so that what `mark` made of it arrives as it is. main.py sets `mark` before
+    # the start: when the text arrives, a newer take may have begun, and nothing else tells which take it is of.
+    resultSignal = Signal(object)
+    mark = staticmethod(lambda text: text)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     # #255: how loud each band of the voice is in each 30 ms frame (voice_spectrum.BandMeter), only
     # with `wants_bands`, which main.py sets before the start when the label shows the spectrum
@@ -300,7 +303,7 @@ class ResultThread(QThread):
             if not self.is_running:
                 return
             self.statusSignal.emit('idle')
-            self.resultSignal.emit(text)
+            self.resultSignal.emit(self.mark(text))
             if self._released is not None:
                 log.info('release to text: %d ms (%.1f s of sound)',
                          (monotonic() - self._released) * 1000, self.audio_seconds)

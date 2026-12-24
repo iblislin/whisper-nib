@@ -225,6 +225,7 @@ class ConstantsSpec(unittest.TestCase):
         self.assertEqual(sim_mod.WINDOWS_FREE_TIMEOUT_S, 2.0)
         self.assertEqual(sim_mod.WINDOWS_FREE_AT_KEY_S, 0.3)
         self.assertEqual(sim_mod.WINDOWS_READ_TIMEOUT_S, 3.0)
+        self.assertEqual(sim_mod.WINDOWS_LOOK_AGAIN_S, 0.3)
         self.assertEqual(sim_mod.DEFAULT_PASTE_KEY, 'ctrl+v')
         self.assertEqual(sim_mod.PASTE_KEY_BY_WINDOW_CLASS, {'urxvt': 'ctrl+Meta_L+v'})
 
@@ -855,6 +856,16 @@ class ClipboardX11Spec(Base):
         self.assertEqual(sim.target_window_id, '111')
 
     # -- replace -----------------------------------------------------------------------------
+
+    def test_a_target_of_its_own_and_the_remembered_one_stays(self):
+        sim = self.make(target='222')               # of a newer recording
+        for target, window in (('111', '111'), (None, '333')):
+            with self.subTest(target=target):
+                self.events.clear()
+                self.desktop.active = '333'
+                sim.typewrite('x', target=target)
+                self.assertIn(['xdotool', 'windowactivate', '--sync', window], self.runs())
+                self.assertEqual(sim.target_window_id, '222')
 
     def test_replace_sends_backspaces_inside_the_guarded_bracket_then_pastes(self):
         sim = self.make(target='111')

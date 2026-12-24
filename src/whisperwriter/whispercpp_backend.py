@@ -33,6 +33,10 @@ the carried prompt still comes first in every window and the previous window's t
 fills the 223 - N tokens left after it, so it never pushes the hotwords out (see
 max_context_for). max_context=0 would drop the prompt as well, and max_context=1 makes
 v1.9.6 throw (n_take1 becomes -1 in whisper_full_with_state).
+That covers the previous window inside one request. The text of an earlier request (continuous
+mode, transcripts) is joined to the prompt by the app, and whisper.cpp keeps only the LAST 223
+tokens of the whole string: transcription.context_to_send gives that text no more than the
+hotwords leave, so that they are not cut off at the start (#283).
 
 The server's stdout and stderr are merged into one pipe. Each line goes to a bounded
 in-memory ring (used for the prompt probe and for start-up error messages) and to
@@ -86,6 +90,7 @@ import numpy as np
 
 from whisperwriter import app_paths
 from whisperwriter import config_models
+from whisperwriter import cpu_threads
 from whisperwriter import load_progress
 from whisperwriter import local_http
 from whisperwriter import pdeathsig
@@ -293,19 +298,46 @@ class DeviceLog:
         return None, 'other'
 
 
+def extra_flag_value(extra_args, flags):
+    """The value of the last of `flags` in extra_args, or None. Takes the string the settings
+    store as well as parse_options' list; a string that cannot be split counts as none
+    (parse_options refuses it: no server runs with it)."""
+    if isinstance(extra_args, str):
+        try:
+            extra_args = shlex.split(extra_args)
+        except ValueError:
+            return None
+    args = list(extra_args or [])
+    for flag, value in reversed(list(zip(args, args[1:]))):
+        if flag in flags:
+            return value
+    return None
+
+
+DEVICE_FLAGS = ('-dev', '--device')
+
+
 def gpu_device_index(opts, environ=None):
     """whisper-server's gpu_device: -dev/--device in extra_args, else WHISPER_ARG_DEVICE, else 0."""
-    args = list(opts.get('extra_args') or [])
-    value = None
-    for i, a in enumerate(args):
-        if a in ('-dev', '--device') and i + 1 < len(args):
-            value = args[i + 1]
+    value = extra_flag_value(opts.get('extra_args'), DEVICE_FLAGS)
     if value is None:
         value = (os.environ if environ is None else environ).get('WHISPER_ARG_DEVICE')
     try:
         return int(value) if value is not None else 0
     except ValueError:
         return 0
+
+
+def threads_in_use(section):
+    """(number, origin) of the -t the server runs with, from the settings section as stored:
+    origin is 'extra_args' (its -t / --threads comes later on the command line and wins),
+    'setting' or 'automatic'."""
+    value = extra_flag_value(section.get('extra_args'), ('-t', '--threads'))
+    if value is not None:
+        return value, 'extra_args'
+    if section.get('threads') is not None:
+        return section['threads'], 'setting'
+    return cpu_threads.automatic(), 'automatic'
 
 
 def resolve_flash_attn(setting, vendor):
@@ -462,7 +494,7 @@ def parse_options(model_options):
                               '(path to a ggml model such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
 
     threads = section.get('threads')
-    threads = 4 if threads is None else threads
+    threads = cpu_threads.automatic() if threads is None else threads
     if isinstance(threads, bool) or not isinstance(threads, int) or threads < 1:
         raise WhisperCppError(f'model_options.whispercpp.threads must be a positive integer, got {threads!r}.')
 
@@ -683,7 +715,9 @@ def max_context_for(prompt, prompt_tokens, condition_on_previous_text=False):
     min(-mc, n_text_ctx / 2) = min(-mc, 224) tokens. With carry_initial_prompt the prompt's
     last min(N, budget - 1) tokens are fixed once per request and put into EVERY window first;
     previous-window text only fills what is left after them (the most recent tokens of the
-    window before). Previous text therefore never pushes the hotwords out, whatever -mc is.
+    window before). Previous-window text therefore never pushes the hotwords out, whatever -mc
+    is. This says nothing about text the app joins to `prompt` itself: only the last 223 tokens
+    of `prompt` are kept (transcription.context_to_send keeps it within them, #283).
 
     Args:
         prompt (str): The prompt that will be sent ('' for none).
