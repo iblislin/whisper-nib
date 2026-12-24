@@ -193,8 +193,8 @@ The page "Diagnostics" shows the folders in use. "Open log folder" in the tray m
 |---|---|---|
 | `config.yaml` | Your settings | Your dictionary |
 | `recordings` | The newest recordings, their text, and your labels | **Yes** |
-| `whisperwriter.log` | What the program did (Windows only) | **Possibly**, see below |
-| `logs\whisper-server.log` | The engine: graphics card, settings, times. It keeps three files of about 2 MB | No |
+| `whisperwriter.log` | What the program did (Windows only). It keeps three files of about 2 MB | **Possibly**, see below |
+| `logs\whisper-server.log` | The engine: graphics card, settings, times. It keeps six files of about 2 MB | No |
 | `logs\updater.log`, `logs\msiexec-update.log` | The steps of an update | No |
 
 You can edit `config.yaml` in Notepad. Save it as UTF-8 and start the program again.

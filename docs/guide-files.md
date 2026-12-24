@@ -65,7 +65,7 @@ Linux 的 AppImage 沒有 `whisperwriter.log`。這些內容寫到終端機，�
 
 **把記錄交給別人之前，請先打開檔案看一看。**
 
-`whisper-server.log` 約 2 MB 換一個檔，最多保留三個。
+記錄檔約 2 MB 換一個檔。`whisperwriter.log` 最多保留三個，`whisper-server.log` 最多保留六個。
 
 ## 換資料夾
 
