@@ -78,10 +78,12 @@ def reference_bezier(x1, y1, x2, y2, x):
     return point((lo + hi) / 2, y1, y2)
 
 
-def rows_differ(a, b, top, bottom):
-    """Whether two same-sized images differ anywhere in rows [top, bottom)."""
+def rows_differ(a, b, top, bottom, within=0):
+    """Whether two same-sized images differ anywhere in rows [top, bottom), by more than `within` of 255
+    a channel."""
     a, b = argb(a), argb(b)
     return any(a.pixel(x, y) != b.pixel(x, y)
+               and max(abs(p - q) for p, q in zip(a.pixelColor(x, y).getRgb(), b.pixelColor(x, y).getRgb())) > within
                for y in range(top, bottom) for x in range(a.width()))
 
 
@@ -279,31 +281,23 @@ class Spin(unittest.TestCase):
                 self.assertLessEqual(extent[1], right + 1, (dpr, angle))
             self.assertIsNotNone(self.nib_extent(dpr, 45.0), 'control: the nib is measured')
 
-    def test_the_lit_microphone_stays_too_but_for_the_steps_of_its_softness(self):
-        # a turning picture is on the screen for one frame: three steps, not five (icons, #273)
-        self.assertIsNotNone(self.status.light, 'control')
-        for dpr in (1.0, 2.0):
-            rest = argb(self.status.logo_pixmap(dpr, 0.0).toImage())
-            rows = int(170 * rest.width() / 256)
-            for angle in (10, 60, 90, 180, 300):
-                turned = argb(self.status.logo_pixmap(dpr, float(angle)).toImage())
-                self.assertLessEqual(max(
-                    abs(p - q) for y in range(rows) for x in range(rest.width())
-                    for p, q in zip(rest.pixelColor(x, y).getRgb(), turned.pixelColor(x, y).getRgb())), 5, (dpr, angle))
-
     def test_the_microphone_stays_while_the_nib_turns(self):
-        for dpr in (1.0, 2.0):
-            rest = self.diagnostics.logo_pixmap(dpr, 0.0).toImage()
+        # but for the steps of its softness: a turning picture is on the screen for one frame and has
+        # three, not five (icons.LOGO_SOFT_STEPS_TURNING, #273): 5 of 255 at most
+        self.assertIsNotNone(self.status.light, 'control: one has the light of its window, ...')
+        self.assertIsNone(self.diagnostics.light, '... the other the one straight above')
+        for logo, dpr in ((self.status, 1.0), (self.status, 2.0), (self.diagnostics, 1.0), (self.diagnostics, 2.0)):
+            rest = logo.logo_pixmap(dpr, 0.0).toImage()
             unit = rest.width() / 256
             # everything above the nib: the capsule, the whole yoke and the stem's upper end
             # (the yoke's lower edge and rim end at 170.7 on the grid, the nib starts below)
             mic_rows = (0, int(170 * unit))
             nib_rows = (int(176 * unit), rest.height())
             for angle in range(10, 360, 10):
-                turned = self.diagnostics.logo_pixmap(dpr, float(angle)).toImage()
-                self.assertFalse(rows_differ(rest, turned, *mic_rows), (dpr, angle, 'mic'))
-            quarter = self.diagnostics.logo_pixmap(dpr, 60.0).toImage()
-            self.assertTrue(rows_differ(rest, quarter, *nib_rows), (dpr, 'nib'))
+                turned = logo.logo_pixmap(dpr, float(angle)).toImage()
+                self.assertFalse(rows_differ(rest, turned, *mic_rows, within=5), (dpr, angle, 'mic'))
+            quarter = logo.logo_pixmap(dpr, 60.0).toImage()
+            self.assertTrue(rows_differ(rest, quarter, *nib_rows, within=5), (dpr, 'nib'))
             self.assertFalse(rows_differ(rest, rest, *nib_rows), 'control: equal images agree')
             self.assertTrue(rows_differ(rest, quarter, 0, rest.height()))
 

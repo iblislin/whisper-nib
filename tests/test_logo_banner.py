@@ -122,6 +122,14 @@ class Banner(unittest.TestCase):
             self.assertEqual(banner.objectName(), 'page_logo', name)
             self.assertEqual(page.findChildren(aw.LogoBanner), [banner], name)
 
+    def test_every_page_has_the_soft_logo_and_only_the_status_page_turns_its_light(self):
+        self.assertIsNotNone(self.w.status_page.findChild(aw.LogoBanner).light)
+        for page in (self.w.diagnostics_page, self.w.about_page):
+            banner = page.findChild(aw.LogoBanner)
+            self.assertIsNone(banner.light)
+            self.assertEqual(banner.logo_pixmap(1.0).toImage(),
+                             icons.logo_pixmap(banner.width(), 1.0, 0.0, 0).toImage())
+
     def test_it_is_centred_and_its_content_follows_below_it(self):
         self.w.resize(1000, 800)
         self.w.show()

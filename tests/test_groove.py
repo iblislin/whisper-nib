@@ -132,6 +132,7 @@ class OneRecipe(unittest.TestCase):
                            ('ring', lambda: groove.ring_groove_image(101, 40, 8, FLOOR, WALL, RIM)),
                            ("the round label's logo", lambda: icons.round_engraved_logo_pixmap(80, 1.0, tones, 2.6)),
                            ("the bar label's logo", lambda: icons.engraved_logo_pixmap(40, 2.0, INK, RIM)),
+                           ("the transcript box's logo", lambda: icons.engraved_glyph_image(64, 2, 0.0, INK, RIM)),
                            ("the program's logo", lambda: icons._logo_image(32, 0.0, 0.0))):
             with mock.patch.object(soft_shade, 'faded', wraps=soft_shade.faded) as made:
                 draw()

@@ -10,8 +10,8 @@ its cycle is paced, so the look can be replaced without touching the box's layou
 
 `NibSpinnerPainter` (the maintainer's choice, 2026-12-14) is the app logo's glyph, microphone and
 pen nib, letterpressed exactly as the REC label's Transcribing logo is (`icons.letterpress_image`):
-`ENGRAVE_INK` over the box's fill, a white highlight one device px below the strokes, composited in
-device pixels by `icons.engraved_glyph_image`. Not the progress groove (#108). The nib makes the
+`ENGRAVE_INK` over the box's fill, a white highlight below the strokes that fades where it has room
+(from a screen scale of 1.5 on, two device px), composited in device pixels by `icons.engraved_glyph_image`. Not the progress groove (#108). The nib makes the
 status page logo's turn (`icons._paint_nib_turn`, `LOGO_SPIN_MS`, `EASE_IN_OUT`) while the
 microphone stays, then rests `LOGO_SPIN_PAUSE_MS` before the next turn.
 """

@@ -122,7 +122,7 @@ class LogoBanner(QWidget):
 
     `light=True` (#273, logo_light.FOLLOWS_THE_WINDOW) lights it from a lamp over
     the screen's upper edge, so its shadows turn smoothly as the window moves; the turning nib
-    has the same light.
+    has the same light. Without it the light stays straight above, and the shadows fade all the same.
     """
 
     def __init__(self, parent=None, spin=False, light=False):
@@ -172,7 +172,7 @@ class LogoBanner(QWidget):
         `nib_angle` degrees (the current one by default)."""
         return icons.logo_pixmap(self._side, self.devicePixelRatioF() if dpr is None else dpr,
                                  self._nib_angle if nib_angle is None else nib_angle,
-                                 None if self.light is None else self.light.shown())
+                                 0 if self.light is None else self.light.shown())
 
     def _on_logo(self, pos):
         """Whether `pos` is on the rounded square rather than a transparent corner."""

@@ -120,20 +120,19 @@ def engraved_logo_size(height_px, dpr):
     return glyph_w / dpr, glyph_h / dpr, soft_shade.reach(max(1, round(dpr))) / dpr
 
 
-def letterpress_image(width, height, offset, fg, highlight, draw_glyph, soft=False):
+def letterpress_image(width, height, offset, fg, highlight, draw_glyph, steps):
     """The letterpress engraving, shared by the REC label's Transcribing logo (`engraved_logo_pixmap`)
     and the transcript box's spinner (`engraved_glyph_image`). `draw_glyph(painter)` paints the glyph
     into a `width` x `height` canvas; it is coloured twice: first in `highlight`, `offset` device px
     lower, then in `fg` on top, so a light edge shows under every stroke as if pressed into the
-    surface. The result is `height + offset` tall with a transparent background. QtSvg has no
-    filters, hence the two passes. A colour is a QColor or anything QColor() parses; pass opaque
-    colours, or the highlight shows through. `soft`: the light edge fades (ui/widgets/soft_shade.py),
-    where `offset` leaves room for it, and the picture is as much taller as that reaches."""
+    surface. QtSvg has no filters, hence the two passes. A colour is a QColor or anything QColor()
+    parses; pass opaque colours, or the highlight shows through. The light edge fades in `steps`
+    (ui/widgets/soft_shade.py); with an `offset` of one px there is no room for that and it is hard. The
+    result is `height + soft_shade.reach(offset)` tall with a transparent background."""
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtGui import QColor, QImage, QPainter
     from whisperwriter.ui.widgets import soft_shade
-    soft = soft and offset >= soft_shade.SOFT_FROM
-    below = soft_shade.reach(offset) if soft else offset
+    below = soft_shade.reach(offset)
 
     def tinted(color, room=0, down=0.0):
         image = QImage(width, height + room, QImage.Format_ARGB32_Premultiplied)
@@ -155,8 +154,8 @@ def letterpress_image(width, height, offset, fg, highlight, draw_glyph, soft=Fal
     out.fill(Qt.transparent)
     painter = QPainter(out)
     try:
-        if soft:
-            light = soft_shade.faded(lambda way: tinted(highlight, below, way), offset)
+        if offset >= soft_shade.SOFT_FROM:
+            light = soft_shade.faded(lambda way: tinted(highlight, below, way), offset, steps)
             painter.drawImage(QPoint(0, 0), _tinted(light, highlight))
         else:
             painter.drawImage(QPoint(0, offset), tinted(highlight))
@@ -183,6 +182,7 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
     """
     from PySide6.QtCore import QByteArray, QRectF
     from PySide6.QtGui import QPixmap
+    from whisperwriter.ui.widgets import soft_shade
     try:
         from PySide6.QtSvg import QSvgRenderer
     except ImportError:
@@ -196,7 +196,7 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
     glyph_w = max(1, round(glyph_h * bounds.width() / bounds.height()))
     out = letterpress_image(glyph_w, glyph_h, offset, fg, highlight,
                             lambda painter: renderer.render(painter, QRectF(0, 0, glyph_w, glyph_h)),
-                            soft=True)
+                            soft_shade.SOFT_STEPS)
     pm = QPixmap.fromImage(out)
     pm.setDevicePixelRatio(dpr)
     return pm
@@ -513,7 +513,7 @@ def _paint_nib_turn(painter, nib_renderer, cx, cy, scale, nib_angle, shift, exte
     turn.rotate(nib_angle, Qt.YAxis, LOGO_SPIN_PERSPECTIVE * scale)
     turn.translate(-cx * scale, -cy * scale)
     painter.setRenderHint(painter.RenderHint.Antialiasing, True)
-    painter.setTransform(turn)
+    painter.setTransform(turn, True)        # on top of the painter's own: the light edge is drawn moved down
     nib_renderer.render(painter, QRectF(0, 0, extent, extent))
 
 
@@ -716,16 +716,18 @@ def _glyph_parts():
 def engraved_glyph_image(physical, offset, nib_angle, fg, highlight):
     """The logo's glyph alone (no blue square) letterpressed into a surface, as a physical x physical
     QImage of device pixels, exactly as the REC label's Transcribing logo is (`letterpress_image`):
-    the glyph, Thin strokes, fills the height less `offset` and is centred, and the white highlight
-    sits `offset` device px below the ink. The pen nib is turned `nib_angle` degrees about the
+    the glyph, Thin strokes, fills the height less what the white highlight below it reaches, and is
+    centred; the highlight is `offset` device px deep and fades like the label's, in fewer steps while
+    the nib turns (LOGO_SOFT_STEPS_TURNING). The pen nib is turned `nib_angle` degrees about the
     vertical axis by `_paint_nib_turn`, the same function the status page's logo uses; the
     microphone stays. Rendered at the pixels asked for, nothing resampled. The artwork is the Thin
     one (this is for 24 physical px and up, where the logo is engraved; below that the logo has its
     own heavier flat artwork, which a line-high spinner never reaches)."""
     from PySide6.QtCore import QRectF
     from PySide6.QtGui import QPainter
+    from whisperwriter.ui.widgets import soft_shade
     mic_renderer, nib_renderer, (cx, cy), bounds = _glyph_parts()
-    glyph_h = max(1, physical - offset)
+    glyph_h = max(1, physical - soft_shade.reach(offset))
     scale = glyph_h / bounds.height()
     left, top = physical / 2 - bounds.center().x() * scale, -bounds.top() * scale
     extent = 256 * scale
@@ -735,7 +737,9 @@ def engraved_glyph_image(physical, offset, nib_angle, fg, highlight):
         mic_renderer.render(painter, QRectF(left, top, extent, extent))
         _paint_nib_turn(painter, nib_renderer, cx, cy, scale, nib_angle, (left, top), extent)
 
-    return letterpress_image(physical, glyph_h, offset, fg, highlight, draw_glyph)
+    resting = nib_angle % 360.0 == 0.0
+    return letterpress_image(physical, glyph_h, offset, fg, highlight, draw_glyph,
+                             soft_shade.SOFT_STEPS if resting else LOGO_SOFT_STEPS_TURNING)
 
 
 def _render(path, logical_px, color, dpr):

@@ -3,9 +3,9 @@
 """
 #108: the transcript box's spinner is the logo's glyph, engraved, with the status page logo's nib turn.
 
-- the status page's logo is byte-identical to what it was before the turn's drawing was moved into
-  `icons._paint_nib_turn` (SHA-256 of the rendered pixels at two sizes and seven angles, taken
-  before the refactor), so the page's behaviour did not change;
+- the program's logo with its hard engraving (what the .ico has) is byte-identical to what it was before
+  the turn's drawing was moved into `icons._paint_nib_turn` (SHA-256 of the rendered pixels at two sizes
+  and seven angles, taken before the refactor);
 - the REC label's Transcribing logo (`icons.engraved_logo_pixmap`) is byte-identical to what it was
   before its letterpress was shared with the spinner (SHA-256 at two sizes and scales);
 - the status page logo (`icons._logo_image`) and the spinner (`icons.engraved_glyph_image`) turn the
@@ -35,6 +35,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import icons  # noqa: E402
+from whisperwriter.ui.widgets import soft_shade  # noqa: E402
 
 # icons._logo_image(px, angle) before #108 touched icons.py: first 16 hex digits of the SHA-256
 # of its ARGB32-premultiplied pixels.
@@ -156,6 +157,48 @@ class C_The_engraved_glyph(unittest.TestCase):
         self.assertIn(rgb_of(QColor(INK)), seen)
         self.assertIn(rgb_of(QColor(HIGHLIGHT)), seen)
         self.assertNotIn(rgb_of(QColor(WALL)), seen)
+
+
+class C2_Its_highlight_fades(unittest.TestCase):
+    """The rule "Shadows fade": from two device px on the light edge fades (ui/widgets/soft_shade.py)."""
+
+    def glyph(self, offset, angle=0.0, px=160):
+        return icons.engraved_glyph_image(px, offset, angle, QColor(INK), QColor(HIGHLIGHT))
+
+    def test_five_steps_at_rest_three_while_it_turns_none_with_one_pixel(self):
+        for offset, angle, steps in ((1, 0.0, None), (1, 70.0, None), (2, 0.0, 5), (2, 360.0, 5), (2, 70.0, 3)):
+            with mock.patch.object(soft_shade, 'faded', wraps=soft_shade.faded) as made, \
+                    mock.patch.object(icons, '_paint_nib_turn', wraps=icons._paint_nib_turn) as drawn:
+                self.glyph(offset, angle)
+            self.assertEqual([call.args[2] for call in made.call_args_list], [steps] if steps else [], (offset, angle))
+            self.assertEqual(drawn.call_count, 1 + (steps or 1), (offset, angle))
+
+    def test_it_is_the_size_asked_for_with_all_of_the_fade_in_it(self):
+        for offset in (1, 2, 3):
+            image = self.glyph(offset)
+            self.assertEqual((image.width(), image.height()), (160, 160))
+            last = max(rows_of(image, INK))
+            self.assertLessEqual(last, 159 - soft_shade.reach(offset))
+            # the light edge is under the nib's tip too, at rest and turned (the nib moves with the edge)
+            for picture in (image, self.glyph(offset, 40.0)):
+                self.assertTrue(alpha_columns(picture, [last + offset]), offset)
+
+    def test_the_rows_below_the_yoke_and_below_the_nib_fade(self):
+        image = self.glyph(4)
+        for name, columns, bottom in (('yoke', range(45, 70), 110), ('nib', range(80, 100), 160)):
+            fades = []
+            for x in columns:
+                column = [image.pixelColor(x, y) for y in range(bottom)]
+                ink = [y for y, c in enumerate(column) if c.alpha() == 255 and rgb_of(c) == rgb_of(QColor(INK))]
+                if ink:
+                    fades.append(sum(10 < c.alpha() < 245 for c in column[max(ink) + 1:]))
+            self.assertGreater(len(fades), 10, f'{name}: control')
+            self.assertGreaterEqual(sorted(fades)[len(fades) // 2], 4, name)
+
+    def test_the_microphone_stays_while_the_nib_turns_but_for_the_steps(self):
+        rest, turned = self.glyph(2), self.glyph(2, 130.0)
+        self.assertLessEqual(max(abs(a - b) for y in range(80) for x in range(160) for a, b in zip(
+            rest.pixelColor(x, y).getRgb()[3:], turned.pixelColor(x, y).getRgb()[3:])), 8)
 
 
 # icons.engraved_logo_pixmap(height, dpr, ENGRAVE_INK over the label, white) before the letterpress
