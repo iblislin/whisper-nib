@@ -1,4 +1,4 @@
-From 66a2fa301efa45fcdeb0b2f4d522f0068790bb08 Mon Sep 17 00:00:00 2001
+From a0ca4c9f0d5bc84f3e1c0df309ff2932ed7d94d2 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Thu, 24 Dec 2026 15:23:51 +0800
 Subject: [PATCH 16/16] whisper : cut the prompt into tokens as the model's
@@ -30,8 +30,8 @@ square of a run of Han characters (223 tokens of Mandarin: 5 ms before,
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  src/whisper-unicode.h | 218 ++++++++++++++++++++++++++++++++++++++++++
- src/whisper.cpp       | 180 ++++++++++++++++++++++++++--------
- 2 files changed, 359 insertions(+), 39 deletions(-)
+ src/whisper.cpp       | 183 +++++++++++++++++++++++++++--------
+ 2 files changed, 362 insertions(+), 39 deletions(-)
  create mode 100644 src/whisper-unicode.h
 
 diff --git a/src/whisper-unicode.h b/src/whisper-unicode.h
@@ -259,7 +259,7 @@ index 0000000..d02a2ca
 +    return whisper_unicode_in(whisper_unicode_numbers, cp) ? WHISPER_UNICODE_NUMBER : WHISPER_UNICODE_OTHER;
 +}
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index f5e16cc..b37073c 100644
+index f5e16cc..d9a684d 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
 @@ -2,6 +2,7 @@
@@ -284,7 +284,17 @@ index f5e16cc..b37073c 100644
  #include <vector>
  
  #ifdef _MSC_VER
-@@ -3331,62 +3334,161 @@ static bool log_mel_spectrogram(
+@@ -1693,6 +1696,9 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+         WHISPER_LOG_INFO("%s: n_langs       = %d\n", __func__, vocab.num_languages());
+     }
+ 
++    // a program that counts the tokens of a prompt itself reads here how this build cuts it
++    WHISPER_LOG_INFO("%s: prompt tokenizer = bpe\n", __func__);
++
+     const ggml_type wtype = wctx.wtype;
+     const ggml_type vtype = wctx.wtype == GGML_TYPE_F32 ? GGML_TYPE_F32 : GGML_TYPE_F16; // conv type
+ 
+@@ -3331,61 +3337,160 @@ static bool log_mel_spectrogram(
      return true;
  }
  
@@ -383,15 +393,15 @@ index f5e16cc..b37073c 100644
 +                while (end < n && cls[end] == cls[j]) {
 +                    ++end;
 +                }
-+            }
-+        }
+             }
+         }
 +
 +        // '\s+(?!\S)' leaves the last space to the word after it; '\s+' takes what is left
 +        if (end == 0) {
 +            end = i + 1;
 +            while (end < n && cls[end] == WHISPER_UNICODE_SPACE) {
 +                ++end;
-             }
++            }
 +            if (end < n && end - i > 1) {
 +                --end;
 +            }
@@ -472,8 +482,8 @@ index f5e16cc..b37073c 100644
 +            tokens.push_back(it->second);
 +        } else {
 +            WHISPER_LOG_ERROR("unknown token\n");
-         }
-     }
++        }
++    }
 +}
 +
 +// split text into tokens
@@ -481,10 +491,9 @@ index f5e16cc..b37073c 100644
 +    std::vector<whisper_vocab::id> tokens;
 +    for (const auto & word : split_words(text)) {
 +        tokenize_word(vocab, word, tokens);
-+    }
+     }
  
      return tokens;
- }
 -- 
 2.56.1
 

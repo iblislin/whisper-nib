@@ -189,7 +189,10 @@ class TheWorkflow(unittest.TestCase):
         script = read(SCRIPT)
         used = {'packaging/linux/common.sh', 'packaging/linux/pins.env', 'tools/native-sanitizers.sh',
                 '.github/workflows/native-sanitizers.yml', 'packaging/whisper.cpp/patches/*.patch',
-                'tools/streaming-d/wcpp_server.py', 'tools/streaming-d/wcpp_adapter.py'}       # imported
+                'tools/streaming-d/wcpp_server.py', 'tools/streaming-d/wcpp_adapter.py',        # imported
+                'src/whisperwriter/whispercpp_tokens.py',
+                # what the server test's "tokens" case reads (#294)
+                'tests/fixtures/whispercpp_token_ids.json', 'assets/whisper-tokenizer.json'}
         used |= set(re.findall(r'\$REPO/(tools/streaming-d/\w+\.py)', script))
         self.assertEqual(set(paths), used)
         for path in paths:

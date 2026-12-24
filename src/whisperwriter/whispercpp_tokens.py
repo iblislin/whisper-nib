@@ -26,9 +26,10 @@ computed here from the same two things the server uses:
         "not a letter, not a digit", and cuts each word into the longest vocabulary entry that
         is a prefix of what is left.
 
-    count_tokens() is the larger of the two, because the app does not know which server runs:
-    with N too small, -mc N + 1 would cut the start of the hotwords; a few too many only leave
-    room for as many tokens of previous text.
+    count_tokens() takes the one the running server uses: the fork says so while it loads the
+    model (`prompt tokenizer = bpe`, whispercpp_backend.DeviceLog); a server that does not say
+    it is unpatched. With another count than the server's, -mc N + 1 could cut the start of the
+    hotwords.
 
 The vocabulary holds all 256 single bytes, so the "unknown token" branch of whisper.cpp never
 fires on a real model; the port skips a byte there as it does. A model file holds no special
@@ -195,15 +196,17 @@ def tokenize(vocabulary, text):
             for token in _cut_word(vocabulary.token_to_id, word.encode('utf-8', 'surrogateescape'))]
 
 
-def count_tokens(vocabulary, text):
+def count_tokens(vocabulary, text, bpe=True):
     """
-    How many tokens a whisper.cpp server may make of `text` (str, or bytes as sent): the larger
-    of the fork's count and an unpatched server's.
+    How many tokens a whisper.cpp server makes of `text` (str, or bytes as sent).
+
+    Args:
+        bpe (bool): the server has patch 0016 (the shipped ones do); False for one without.
 
     Returns:
         int: 0 for an empty text.
     """
-    return max(len(tokenize(vocabulary, text)), count_stock(vocabulary, text))
+    return len(tokenize(vocabulary, text)) if bpe else count_stock(vocabulary, text)
 
 
 def count_stock(vocabulary, text):

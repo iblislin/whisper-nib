@@ -164,6 +164,7 @@ class TokenBudget(QObject):
                      for path, meta in metas.items()},
             'model_dir': model_dir,
             'model_name': model_name,
+            'leading_space': prompt_budget.leading_space(use_api, backend),
         }
 
     def count_if_shown(self):
@@ -201,7 +202,8 @@ class TokenBudget(QObject):
             tokenizer = prompt_budget.tokenizer_for(snapshot['model_dir'], snapshot['model_name'])
             for path, text in snapshot['texts'].items():
                 if path not in snapshot['unsent']:
-                    result['counts'][path] = prompt_budget.count_tokens(text, tokenizer)
+                    result['counts'][path] = prompt_budget.count_tokens(
+                        text, tokenizer, snapshot['leading_space'])
         except prompt_budget.TokenizerUnavailable as problem:
             result['reason'] = problem.reason
         relay.send('computed', sequence, result)

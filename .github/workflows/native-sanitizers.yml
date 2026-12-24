@@ -27,6 +27,10 @@ on:
       - tools/streaming-d/wcpp_server.py
       - tools/streaming-d/wcpp_adapter.py
       - tools/streaming-d/tiny_model.py
+      # the server test's "tokens" case: the program's count, the texts and the tokenizer
+      - src/whisperwriter/whispercpp_tokens.py
+      - tests/fixtures/whispercpp_token_ids.json
+      - assets/whisper-tokenizer.json
       - .github/workflows/native-sanitizers.yml
   workflow_dispatch:
     inputs:

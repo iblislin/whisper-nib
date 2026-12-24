@@ -160,6 +160,7 @@ _USING_GPU = re.compile(r'whisper_backend_init_gpu: using (\D+?)(\d+) backend')
 _NO_GPU = re.compile(r'whisper_backend_init_gpu: no GPU found')
 _FLASH_LINE = re.compile(r'whisper_init_with_params_no_state: flash attn\s*=\s*(\d+)')
 _FTYPE_LINE = re.compile(r'whisper_model_load: ftype\s*=\s*(\d+)')
+_BPE_LINE = re.compile(r'whisper_model_load: prompt tokenizer = bpe')      # patch 0016 (#294)
 # The --print-realtime segment format (server.cpp whisper_print_segment_callback): the only
 # shape in which v1.9.6 would put transcribed text on its stdout. Never written anywhere.
 _SEGMENT_LINE = re.compile(r'^\s*\[\d{2}:\d{2}:\d{2}\.\d{3} --> \d{2}:\d{2}:\d{2}\.\d{3}\]')
@@ -232,6 +233,7 @@ class DeviceLog:
             'none' from "no GPU found", None before either line.
         flash_attn (int | None): the server's own "flash attn = N".
         ftype (int | None): the model's ggml ftype (7 = q8_0, 1 = f16).
+        prompt_bpe (bool): the server cuts a prompt by byte pair encoding (patch 0016).
     """
 
     def __init__(self):
@@ -240,8 +242,12 @@ class DeviceLog:
         self.used = None
         self.flash_attn = None
         self.ftype = None
+        self.prompt_bpe = False
 
     def feed(self, line):
+        if _BPE_LINE.search(line):
+            self.prompt_bpe = True
+            return
         m = _VK_DEVICE.match(line)
         if m:
             self.vulkan[int(m.group(1))] = (m.group(2).strip(), m.group(3).strip())
@@ -1458,6 +1464,11 @@ class WhisperCppBackend:
                     f'loaded in {server.load_s:.2f} s')
         return server
 
+    @property
+    def prompt_bpe(self):
+        """How the running server cuts a prompt: True with patch 0016 (whispercpp_tokens)."""
+        return self.server.device_log.prompt_bpe
+
     def _count_prompt_for(self, server):
         """The prompt's token count, for the server that was just started."""
         self.probe = PromptTokenProbe(server)
@@ -1487,7 +1498,7 @@ class WhisperCppBackend:
             return 0, 'none'
         vocabulary = whispercpp_tokens.vocabulary_for(self.running_model or opts['model_path'])
         if vocabulary is not None:
-            return whispercpp_tokens.count_tokens(vocabulary, prompt), 'local'
+            return whispercpp_tokens.count_tokens(vocabulary, prompt, self.prompt_bpe), 'local'
         if not self.probe.cached(prompt):
             self._event('the model file vocabulary is unreadable; asking the server for the prompt '
                         'token count (one slow request)')

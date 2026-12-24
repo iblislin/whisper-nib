@@ -581,6 +581,18 @@ class LocalPromptCount(FakeServerCase):
             self.assertEqual((b.prompt_tokens, b.prompt_source), (9, 'server probe'))
         self.assertEqual(len(self.probes()), 2)
 
+    def test_the_count_is_of_the_cutting_the_running_server_has(self):
+        # #294: the fork says at load time that it cuts by byte pair encoding; a server that says
+        # nothing takes the longest entry. With ' Kaf' and no steps to it the two differ.
+        from whisperwriter import transcription
+        path = self.model(small_vocabulary_tokens(b'Kaf'))
+        for lines, tokens in (([], 3), (['whisper_model_load: prompt tokenizer = bpe'], 5)):
+            b = self.backend(whispercpp={'model_path': path}, device_lines=lines)
+            b.update_options(dict(b.opts, hotwords='Kafka'))
+            self.assertEqual((b.prompt_bpe, b.prompt_tokens), (bool(lines), tokens))
+            # the text before is counted the same way
+            self.assertEqual(transcription._whispercpp_token_counter(path, b.prompt_bpe)('Kafka'), tokens)
+
     def test_the_ready_event_says_where_the_count_came_from(self):
         lines = []
         self.backend(whispercpp={'model_path': self.model()}, log=lines.append)

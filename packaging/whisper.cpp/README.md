@@ -25,7 +25,7 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 | `0013-examples-stream-decode-adapter-offline-pass-and-over.patch` | `whisper-stream-decode` 加 `--adapter`、`--offline`（放開後的離線整段重算）、`--overlap` | `examples/stream-decode/stream-decode.cpp` +172 / −6 |
 | `0014-Fix-the-use-after-free-when-the-KV-cache-re-allocati.patch` | **上游 master 的 `9f255e3b`（#4218）原樣 cherry-pick；下一個含它的 whisper.cpp 版本就可以拿掉**。第一次用 beam 時 self-attention 的 KV cache 要加大，配置失敗時 v1.9.6 把呼叫端的 state 釋放掉，之後再用或再釋放就崩潰；修正後保留 state，並把 cache 配回預設大小（約 10 MB）。連這 10 MB 也配不到時，下一個要偵測語言的請求仍會讓 process 停在 assertion | `src/whisper.cpp` +11 / −2 |
 | `0015-server-streaming-preview-routes-stream-adapter.patch` | `whisper-server` 加 `--stream-adapter`、`--stream-language` 與 `/stream/*` 路由：同一個 process、同一份模型，邊錄邊給預覽，`/inference` 同時照常服務（見下面「server 的串流路由」） | `examples/server/stream-routes.h` +511、`examples/server/server.cpp` +44 / −1、`examples/server/CMakeLists.txt` ±1 |
-| `0016-whisper-cut-the-prompt-into-tokens-as-the-model-s-to.patch` | `tokenize()`（prompt 切成 token）改成和模型自己的 tokenizer 相同：從單一位元組開始，反覆合併 id 最小的相鄰一對（byte pair encoding），不合併成 special token；切詞改用 Unicode 的字母與數字（以前只認 ASCII），不再用 `std::regex`（#294） | `src/whisper.cpp` +141 / −39、`src/whisper-unicode.h` +218（產生的表） |
+| `0016-whisper-cut-the-prompt-into-tokens-as-the-model-s-to.patch` | `tokenize()`（prompt 切成 token）改成和模型自己的 tokenizer 相同：從單一位元組開始，反覆合併 id 最小的相鄰一對（byte pair encoding），不合併成 special token；切詞改用 Unicode 的字母與數字（以前只認 ASCII），不再用 `std::regex`。載入模型時印一行 `whisper_model_load: prompt tokenizer = bpe`，讓自己數 prompt token 的程式（WhisperNib）知道這個 server 用哪一種切法；server 的自我測試（`wcpp_server_test.py` 的 `tokens`）比對兩邊的數目（#294） | `src/whisper.cpp` +144 / −39、`src/whisper-unicode.h` +218（產生的表） |
 
 16 個 patch，合計 15 個檔；ggml 與 `include/whisper.h` 沒有改。
 
@@ -43,7 +43,7 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 **CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
 （`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
 這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
-`e128e19a8cf75a9f57ba9a7f4a8df2dcc38f5250`，16 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`eb1186209b341ec0a459b717b68eee3f24e57555`，16 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
 `.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
 （`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
 

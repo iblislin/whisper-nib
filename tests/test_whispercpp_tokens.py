@@ -117,13 +117,33 @@ class TheModelsCutting(unittest.TestCase):
                  if wt.tokenize(self.vocabulary, text) != ids]
         self.assertEqual(wrong, [])
 
-    def test_the_count_is_enough_for_the_fork_and_for_stock_whisper_cpp(self):
+    def test_the_programs_count_is_the_engines(self):
         differ = 0
         for text, ids in self.cases:
+            self.assertEqual(wt.count_tokens(self.vocabulary, text), len(ids), text[:60])
             stock = wt.count_stock(self.vocabulary, text)
+            self.assertEqual(wt.count_tokens(self.vocabulary, text, bpe=False), stock, text[:60])
             differ += stock != len(ids)
-            self.assertEqual(wt.count_tokens(self.vocabulary, text), max(stock, len(ids)), text[:60])
         self.assertGreater(differ, 0)       # control: the two cuttings are not the same thing
+
+    def test_the_settings_counter_counts_as_the_engine(self):
+        try:
+            from tokenizers import Tokenizer
+        except ImportError:
+            self.skipTest('tokenizers is not installed')
+        from whisperwriter import prompt_budget
+        hf = Tokenizer.from_file(BUNDLED)
+        self.assertFalse(prompt_budget.leading_space(False, 'whispercpp'))
+        self.assertTrue(prompt_budget.leading_space(False, 'faster_whisper'))
+        self.assertTrue(prompt_budget.leading_space(True, 'whispercpp'))
+        # a setting's text has no spaces at its ends (the counter cuts them off)
+        cases = [(text, ids) for text, ids in self.cases if text == text.strip()]
+        self.assertGreater(len(cases), 25)
+        for text, ids in cases:
+            self.assertEqual(prompt_budget.count_tokens(text, hf, leading_space=False), len(ids), text[:60])
+        # control: with faster-whisper's space the first word of a list is another one
+        self.assertNotEqual(prompt_budget.count_tokens('Kubernetes', hf),
+                            prompt_budget.count_tokens('Kubernetes', hf, leading_space=False))
 
     def test_bytes_that_are_no_utf_8_are_kept_one_by_one(self):
         vocabulary = wt.Vocabulary({bytes([b]): b for b in range(256)})
