@@ -27,6 +27,7 @@ is left alone; a file that was made with other settings or another model stops t
 nothing but counts is printed.
 """
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -141,11 +142,14 @@ class Server:
         self.backend = whispercpp_backend.WhisperCppBackend(transcription.whispercpp_options(), log=lambda _line: None, log_dir=False)
         if self.backend.vendor == 'cpu':
             raise Wrong('the server computes on the processor')
+        self.bpe = self.backend.prompt_bpe
+        if self.bpe == bool(job.decode.get('old_tokens')):
+            raise Wrong('the server cuts a prompt in another way than the job says (`old_tokens`, patch 0016 of whisper.cpp)')
         self.vocabulary = whispercpp_tokens.vocabulary_for(model_file)
 
     def fit(self, words, limit):
         words = list(words)
-        while words and self.tokens.count_tokens(self.vocabulary, ', '.join(words)) > limit:
+        while words and self.tokens.count_tokens(self.vocabulary, ', '.join(words), self.bpe) > limit:
             words.pop()
         return words
 
@@ -168,7 +172,7 @@ class Server:
         prompt = self.backend.opts['hotwords']
         if self.backend.restarts:
             raise Wrong('the server was restarted: this is not one run')
-        return {**out, 'raw': raw, 'text': text, 'window': self.window, 'sent': len(sent), 'tokens': self.tokens.count_tokens(self.vocabulary, prompt) if prompt else 0}
+        return {**out, 'raw': raw, 'text': text, 'window': self.window, 'sent': len(sent), 'tokens': self.tokens.count_tokens(self.vocabulary, prompt, self.bpe) if prompt else 0}
 
     def close(self):
         self.backend.close()
@@ -195,6 +199,10 @@ def settings(job, spec, model_sha, words):
              'refs_sha256': sha256(job.at(s['refs'])), 'model_sha256': model_sha}
     if spec['engine'] == 'server':
         about.update(server_sha256=sha256(job.at(job.decode['server'])), vad_sha256=sha256(job.at(job.decode['vad'])))
+        # a server with shared libraries is mostly what lies beside it
+        libs = sorted(glob.glob(os.path.join(os.path.dirname(job.at(job.decode['server'])), 'lib*.so')))
+        if any('whisper' in os.path.basename(p) for p in libs):
+            about['server_libs_sha256'] = {os.path.basename(p): sha256(p) for p in libs}
         if 'tokens' in spec.get('list', {}):
             about['words_sha256'] = hashlib.sha256('\n'.join(words).encode()).hexdigest()
     return about

@@ -147,6 +147,13 @@ class StoppingAndGoingOn(Folder):
         with self.assertRaisesRegex(decode_round.Wrong, 'made in another way'):      # a trial is not the whole set
             self.run_it(idle)
 
+    def test_another_library_beside_the_server_is_another_server(self):
+        self.put('libwhisper.so', 'one')
+        self.run_it(FakeEngine())
+        self.put('libwhisper.so', 'two')
+        with self.assertRaisesRegex(decode_round.Wrong, 'made in another way'):
+            self.run_it(FakeEngine())
+
     def test_the_scorer_reads_it_and_knows_whose_it_is(self):
         self.run_it(FakeEngine())
         with open(os.path.join(self.at, 'job.json'), encoding='utf-8') as f:
@@ -163,7 +170,7 @@ class StoppingAndGoingOn(Folder):
 
 
 class FakeBackend:
-    vendor, restarts = 'cuda', 0
+    vendor, restarts, prompt_bpe = 'cuda', 0, True
 
     def __init__(self, opts, **_kwargs):
         self.opts, self.sent = opts, []
@@ -194,7 +201,9 @@ class TheProgramsOwnRequest(Folder):
         self.addCleanup(setattr, ConfigManager, '_instance', old)
         from whisperwriter import whispercpp_tokens
         with mock.patch.object(whispercpp_backend, 'WhisperCppBackend', FakeBackend), mock.patch.object(whispercpp_tokens, 'vocabulary_for', lambda _path: None), \
-                mock.patch.object(whispercpp_tokens, 'count_tokens', lambda _vocabulary, text: len(text)):
+                mock.patch.object(whispercpp_tokens, 'count_tokens', lambda _vocabulary, text, _bpe: len(text)):
+            with mock.patch.object(FakeBackend, 'prompt_bpe', False), self.assertRaisesRegex(decode_round.Wrong, 'cuts a prompt in another way'):
+                decode_round.Server(self.job(), os.path.join(self.at, 'm.bin'))         # a build without patch 0016
             server = decode_round.Server(self.job(), os.path.join(self.at, 'm.bin'))
             sound = np.full(3 * 16000, 1000, np.int16)
             out = server.ask(sound, ['林小華', '陳大文'], '剛才說的話', {'window': [4, 15]})
