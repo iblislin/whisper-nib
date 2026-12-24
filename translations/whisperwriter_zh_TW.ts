@@ -360,6 +360,18 @@ The third-party components shipped with the program and the full texts of their 
         <translation>在這裡存下的修正不會馬上改變目前的模型，而是留作標註。累積足夠的標註後，可以用上方按鈕取得的訓練 skill，拿這些標註訓練你自己的模型。</translation>
     </message>
     <message>
+        <source>Only entries without a label</source>
+        <translation>只看還沒標註的</translation>
+    </message>
+    <message>
+        <source>{count} entry</source>
+        <translation>{count} 筆</translation>
+    </message>
+    <message>
+        <source>{count} entries</source>
+        <translation>{count} 筆</translation>
+    </message>
+    <message>
         <source>Transcripts</source>
         <translation>逐字稿</translation>
     </message>
@@ -2356,6 +2368,10 @@ This cannot be undone.</source>
     <message>
         <source>Label only: no paste, the window stays open</source>
         <translation>只標註，不貼上、不關閉</translation>
+    </message>
+    <message>
+        <source>everything here has a label</source>
+        <translation>清單裡的都標註了</translation>
     </message>
 </context>
 <context>

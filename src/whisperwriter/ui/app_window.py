@@ -47,6 +47,7 @@ from whisperwriter.ui.tokens import ACTION_GAP_EM, px
 from whisperwriter.ui import motion
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.buttons import Button
+from whisperwriter.ui.widgets.toggle import Toggle
 from whisperwriter.ui import theme
 from whisperwriter.ui.settings_window import SettingsWindow, tab_icon
 from whisperwriter.ui.correction_panel import CorrectionPanel, CorrectionState
@@ -79,6 +80,10 @@ LABELS_FOR_TRAINING = QT_TRANSLATE_NOOP(
     'app_window', 'A correction saved here does not change the current model right away: it is '
                   'kept as a label. Once you have enough of them, the training skill (the buttons '
                   'above) can train a personal model from them.')
+# #322: the switch over the list of the 修正 page, and the count at the right end of its line
+ONLY_UNLABELLED = QT_TRANSLATE_NOOP('app_window', 'Only entries without a label')
+ONE_LEFT = QT_TRANSLATE_NOOP('app_window', '{count} entry')
+MANY_LEFT = QT_TRANSLATE_NOOP('app_window', '{count} entries')
 # #14: the Transcripts page's tab, button and the queue line when nothing runs
 TRANSCRIPTS_TAB = QT_TRANSLATE_NOOP('app_window', 'Transcripts')
 DICTIONARY_TAB = QT_TRANSLATE_NOOP('app_window', 'Dictionary')
@@ -467,7 +472,27 @@ class CorrectionPage(QWidget):
         self.label_stats = LabelStats(state)
         layout.addWidget(self.label_stats)
         self.panel = CorrectionPanel(state=state, pastes=False, shortcuts=False)
+        # #322: a line of its own between the bar of shares and the list: the switch on the
+        # left, what is left to label on the right. Off at every start; not a setting.
+        row = QHBoxLayout()
+        self.unlabelled_toggle = Toggle(tr(ONLY_UNLABELLED))
+        self.unlabelled_toggle.setObjectName('correction_only_unlabelled')
+        self.unlabelled_toggle.toggled.connect(self.panel.set_unlabelled_only)
+        row.addWidget(self.unlabelled_toggle)
+        row.addStretch(1)
+        self.unlabelled_count = _label('', 'count')
+        self.unlabelled_count.setObjectName('correction_unlabelled_count')
+        self.unlabelled_count.setWordWrap(False)
+        row.addWidget(self.unlabelled_count)
+        layout.addLayout(row)
         layout.addWidget(self.panel, 1)
+        self.panel.listed.connect(self._show_unlabelled_count)
+        self._show_unlabelled_count()
+
+    def _show_unlabelled_count(self):
+        count = self.panel.unlabelled_count()
+        text = tr(ONE_LEFT) if count == 1 else tr(MANY_LEFT)
+        self.unlabelled_count.setText(text.format(count=count))
 
     def showEvent(self, event):
         super().showEvent(event)

@@ -38,10 +38,22 @@ From top to bottom:
 1. "Floating window" opens the correction window. The two buttons beside it are for [your own model](#train-your-own-model).
 2. The numbers count the labelled, corrected and exactly right dictations, and the minutes of sound.
 3. In the bar, blue means corrected and green means exactly right.
-4. The list has the recent dictations.
-5. The upper box has the recognised text. Red marks what you changed.
-6. The lower box has your text. Green marks what is new.
-7. The waveform plays the recording.
+4. The switch "Only entries without a label". The number at the right is how many have no label.
+5. The list has the recent dictations.
+6. The upper box has the recognised text. Red marks what you changed.
+7. The lower box has your text. Green marks what is new.
+8. The waveform plays the recording.
+
+To label only what has no label:
+
+1. Switch on "Only entries without a label".
+2. Correct the text and press Enter. If nothing is wrong, click "Label".
+3. The row leaves the list, and the next older one is selected.
+
+"No speech in this segment" and "Exclude from training" count as labels.
+Weak evidence (Enter without a change) does not.
+The row that you are editing does not leave by itself.
+The correction window has no such switch. The switch is off each time the program starts.
 
 "Entries in the list" sets how many dictations you see: 100 by default, from 10 to 10000.
 A dictation older than the [saved recordings](guide-install.md#how-many-recordings-the-program-keeps) has only its text.

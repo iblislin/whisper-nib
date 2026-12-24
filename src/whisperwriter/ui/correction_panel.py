@@ -323,6 +323,27 @@ def session_layout(entries, sessions):
     return rows
 
 
+def filtered_layout(layout, listed):
+    """`layout` (session_layout's rows) with only the entries `listed(index)` is true for (#322).
+    A session's header counts what is left of its rows, and goes with the last one."""
+    rows = []
+    position = 0
+    while position < len(layout):
+        row = layout[position]
+        if row[0] == 'header':
+            members = layout[position + 1:position + 1 + row[2]]
+            kept = [member for member in members if listed(member[1])]
+            if kept:
+                rows.append(('header', row[1], len(kept)))
+                rows += kept
+            position += 1 + row[2]
+        else:
+            if listed(row[1]):
+                rows.append(row)
+            position += 1
+    return rows
+
+
 def session_header(session_id, count):
     """「連續錄音 HH:MM · N 段」: the header of a session's rows; the time is the session's
     start, taken from its id (the shape of a wav name, 'YYYYMMDD-HHMMSS-mmm'). One segment
@@ -361,6 +382,9 @@ STATUS_ICONS = {
 SILENCE_ACTION = 'silence'
 CLEAR_ACTION = 'clear'
 EXCLUDE_ACTION = 'exclude'
+# What counts as labelled for 「只看還沒標註的」 (#322): corrected, verified, marked as without speech,
+# or kept out of training. Weak evidence ('weak') is no label.
+GIVEN_LABELS = ('edit', 'accept', SILENCE_ACTION, EXCLUDE_ACTION)
 
 
 def status_icon(action, size, device_pixel_ratio=1.0):
@@ -1177,6 +1201,8 @@ class CorrectionPanel(QWidget):
     # an emptied box, or any key on the empty message: the popup closes (the embedded view
     # does not connect this)
     closeRequested = Signal()
+    # the list was filled again or a label changed (the 「修正」 page shows unlabelled_count, #322)
+    listed = Signal()
 
     def __init__(self, state=None, player=None, font=None, pastes=None, shortcuts=True,
                  parent=None, stretch_list=False, candidates=None):
@@ -1223,6 +1249,7 @@ class CorrectionPanel(QWidget):
         self._row_specs = []
         self._icons = {}            # (action, size, pixel ratio) -> QIcon, for this filling
         self._icons_for = None
+        self._unlabelled_only = False   # #322: see set_unlabelled_only
         # Color the content like the popup always did, and the same wherever it sits.
         self.setStyleSheet(
             f'QLabel, QListWidget, QPlainTextEdit {{ color: {theme.TEXT};'
@@ -1444,41 +1471,89 @@ class CorrectionPanel(QWidget):
         else:
             self._stale = True
 
-    def _rebuild(self, select_newest=False):
+    def set_unlabelled_only(self, on):
+        """「只看還沒標註的」 (#322): list only the entries without a label (GIVEN_LABELS). The
+        selected one also stays while a correction is being typed in it. Not kept or stored."""
+        if on == self._unlabelled_only:
+            return
+        self._unlabelled_only = on
+        if not on:
+            self.empty_label.setText(translate('correction_popup', 'no recent dictation'))
+        self._row_specs = []    # thousands of rows come or go: comparing old with new costs more
+        self.list.blockSignals(True)
+        self.list.clear()
+        self.list.blockSignals(False)
+        self._rebuild()
+
+    def _rebuild(self, select_newest=False, labelled_now=None):
         """Fill the list from the state. The selected entry stays selected (it may shift down a
         row) and its text box is left exactly as it is, so an edit in progress is never
-        overwritten; only if nothing was selected, or `select_newest`, is the newest selected."""
+        overwritten; only if nothing was selected, or `select_newest`, is the newest selected.
+        With only the unlabelled listed (#322), a selected entry that leaves the list hands the
+        selection to the next older one, else the one above. `labelled_now`: the entry whose
+        label has just been written."""
         self._stale = False     # so that showEvent does not fill the list a second time
         entries = self.state.entries
         row = self.list.currentRow()
-        selected = self._shown_wav if 0 <= row else None
+        selected = self._shown_wav if 0 <= row or self._unlabelled_only else None
         was_empty = self._empty
-        self._empty = not entries
+        layout = self.state.layout()
+        if self._unlabelled_only:
+            def listed(index):
+                wav = entries[index][0]
+                if self.state.statuses.get(wav) not in GIVEN_LABELS:
+                    return True
+                return wav == selected and wav != labelled_now and wav in self.state.drafts
+            layout = filtered_layout(layout, listed)
+        self._empty = not layout
+        if self._unlabelled_only:       # else the source's own text stays (逐字稿 sets one)
+            self.empty_label.setText(translate('correction_popup', 'no recent dictation')
+                                     if not entries else
+                                     translate('correction_popup', 'everything here has a label'))
         self.empty_label.setVisible(self._empty)
         for widget in self._content_widgets():
             widget.setVisible(not self._empty)
         self.list.blockSignals(True)     # do not let a row change reset the text box
-        self._layout_rows = self.state.layout()
+        self._layout_rows = layout
         self._entry_rows = {value: row for row, (kind, value, _extra)
                             in enumerate(self._layout_rows) if kind == 'entry'}
         self._fill_list([self._row_spec(*row) for row in self._layout_rows])
         wavs = [wav for wav, _ in entries]
-        keep = selected in wavs and not select_newest and not was_empty
+        here = wavs.index(selected) if selected in wavs and not select_newest and not was_empty \
+            else None
+        keep = here in self._entry_rows
         if keep:
-            current = self._row_of_entry(wavs.index(selected))
+            current = self._row_of_entry(here)
             self.list.setCurrentRow(current)
             self.list.scrollToItem(self.list.item(current))     # kept rows do not scroll by themselves
         self.list.blockSignals(False)
-        if not entries:
+        self.listed.emit()
+        if self._empty:
+            if entries:
+                self._let_go()
             return
         if not keep:
-            newest = self._row_of_entry(0)      # the top row, below its session's header if any
+            shown = sorted(self._entry_rows)    # entry indexes, newest first
+            # the next older one than the entry that left, else the one above; else the newest
+            entry = shown[0] if here is None else next((i for i in shown if i > here), shown[-1])
+            target = self._row_of_entry(entry)
             self.list.setCurrentRow(-1)
-            self.list.setCurrentRow(newest)  # fires _on_row_changed to fill the box
-            self.list.scrollToTop()             # with its session's header in sight
+            self.list.setCurrentRow(target)     # fires _on_row_changed to fill the box
+            if here is None:
+                self.list.scrollToTop()         # with its session's header in sight
             # the signal fires only on a change: fill by hand when that row was already current
-            if self._shown_wav != wavs[0] or select_newest:
-                self._on_row_changed(newest)
+            if self._shown_wav != wavs[entry] or select_newest:
+                self._on_row_changed(target)
+
+    def _let_go(self):
+        """Nothing is listed: no row's text or sound stays behind (its draft is kept already)."""
+        self._shown_wav = None
+        self._audio_token += 1          # an answer still on its way is dropped
+        self._clip_wanted[0] = 0
+        self._clip_awaited = False
+        self._set_play_when_read(False)
+        self.player.stop()
+        self.player.clearSource()
 
     def _content_widgets(self):
         """Everything but the empty-state message."""
@@ -1489,13 +1564,28 @@ class CorrectionPanel(QWidget):
             widgets.append(self.shortcuts)
         return widgets
 
+    def unlabelled_count(self):
+        """How many entries of the history have no label (GIVEN_LABELS)."""
+        return sum(1 for wav, _ in self.state.entries
+                   if self.state.statuses.get(wav) not in GIVEN_LABELS)
+
     def _label_changed(self, wav):
+        if self._unlabelled_only:           # the row may leave the list, or come back
+            if not self.isVisible():
+                self._stale = True
+                return
+            if wav == self._shown_wav:
+                self._keep_draft()          # what was submitted is no draft any more
+            labelled = self.state.statuses.get(wav) in GIVEN_LABELS
+            self._rebuild(labelled_now=wav if labelled else None)
+            return
         for row in range(self.list.count()):
             item = self.list.item(row)
             if self._entries_wav(row) == wav:
                 action = self.state.statuses.get(wav)
                 self._set_status(item, action)
                 self._row_specs[row] = self._row_specs[row][:3] + (action,) + self._row_specs[row][4:]
+        self.listed.emit()
         # the top box is the recognition, which a label does not change (#106)
 
     def _entries_wav(self, row):
@@ -1593,9 +1683,11 @@ class CorrectionPanel(QWidget):
     def _step_row(self, step):
         """Alt+Up / Alt+Down in the text box: select the row above / below; the keyboard
         stays in the text box."""
-        entry = self._current_entry() + step
-        if not self._empty and 0 <= entry < len(self.state.entries):
-            self.list.setCurrentRow(self._row_of_entry(entry))
+        row = self.list.currentRow() + step
+        while 0 <= row < len(self._layout_rows) and self._layout_rows[row][0] == 'header':
+            row += step
+        if not self._empty and 0 <= row < len(self._layout_rows):
+            self.list.setCurrentRow(row)
             self.edit.setFocus()
 
     def _load_audio(self, row):
