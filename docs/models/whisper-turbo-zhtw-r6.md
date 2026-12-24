@@ -97,6 +97,10 @@ CER %，括號內是 95% 信賴區間；差 ＝ r6 − r4（百分點，負的�
 | 　其中說話者與句子都不在任何模型訓練資料的部分（183） | 6.20 [4.46, 8.20] | **5.00** [3.53, 6.72] | −1.20 [−2.22, −0.20] `*` |
 | formosaspeech，30 秒以內（99） | 11.69 [9.73, 13.85] | 12.28 [10.37, 14.31] | +0.58 [−0.59, +1.86] |
 
+> **註（2026-12-25，數字的寫法）：** 朗讀的句子裡有數字時，r6 多半寫成中文數字，r4 多半寫成阿拉伯數字，上表也計入了寫法不同的部分。把數字統一成同一種寫法之後，
+> formosaspeech 30 秒以內是 r4 11.15、r6 10.11，差 **−1.04 [−1.69, −0.37]**；維護者聽寫的差是 −1.11 [−1.96, −0.33]；Common Voice 不變。同樣的統一也讓 r6 在 Common Voice 上對 Breeze-ASR-25 的優勢看不出來（見「與其他模型並排」）。
+> 做法：計分前，參考答案與模型輸出裡的阿拉伯數字都讀成中文，原本就是中文的數字不動；有幾種正確讀法時，取最接近另一邊的那一種，每個模型都一樣。
+
 ### 不加 hotwords：r6 對 r4
 
 | 評估集（段數） | r4 | r6 | 差（配對區間） |
@@ -106,6 +110,9 @@ CER %，括號內是 95% 信賴區間；差 ＝ r6 − r4（百分點，負的�
 | 　其中 183 段 | 6.07 [4.35, 8.06] | **5.00** [3.59, 6.64] | −1.07 [−2.11, −0.06] `*` |
 | formosaspeech，30 秒以內（99） | 11.74 [9.79, 13.88] | 12.26 [10.41, 14.26] | +0.53 [−0.70, +1.90] |
 | formosaspeech，全部（300） | 27.91 [24.62, 31.41] | **25.00** [21.67, 28.59] | −2.91 [−4.26, −1.67] `*` |
+
+> **註（2026-12-25，數字的寫法）：** 統一寫法之後，formosaspeech 30 秒以內是 r4 11.23、r6 10.11，差 **−1.12 [−1.83, −0.45]**；全部 300 段是 r4 27.26、r6 23.37，差 −3.89 [−5.14, −2.78]；
+> 維護者聽寫的差是 −0.44 [−1.40, +0.62]；Common Voice 不變。但 r6 在 Common Voice 上對 Breeze-ASR-25 的優勢也因此看不出來（見「與其他模型並排」）。
 
 ### 每一組的白話結論
 
@@ -121,15 +128,16 @@ CER %，括號內是 95% 信賴區間；差 ＝ r6 − r4（百分點，負的�
   > 比 r4 低 1.69 [−2.63, −0.80] 與 1.48 [−2.43, −0.56] 個百分點，結論不變。其中 4 段在「句子不在任何模型訓練資料」的 183 段裡，所以那一組的說法不正確：
   > 拿掉後（179 段）的差是 −0.95 [−1.93, 0.00] 與 −0.81 [−1.85, +0.20]，**不能再說區間不含 0**。
 
-- **formosaspeech 30 秒以內（99 段）**：**r6 沒有比較好。** 點估計比 r4 高 0.58（加 hotwords）與 0.53（不加）個百分點，
-  區間都含 0，看不出差異；r6 並沒有在這一組變好。
-- **formosaspeech 全部（300 段，含超過 30 秒的長篇，不加 hotwords）**：r6 比 r4 低 2.91 [−4.26, −1.67] 個百分點。
+- **formosaspeech 30 秒以內（99 段）**：上表的點估計比 r4 高 0.58（加 hotwords）與 0.53（不加）個百分點，區間都含 0；但那是因為 r4 寫阿拉伯數字、r6 寫中文數字。
+  數字統一成同一種寫法之後，**r6 比 r4 低約 1 個百分點**：−1.04 [−1.69, −0.37]（加 hotwords）與 −1.12 [−1.83, −0.45]（不加），區間都不含 0。（2026-12-25 更正；原本寫「r6 沒有比較好」。）
+  同一個更正也有對 r6 不利的一面：在 Common Voice 上，r6 和 Breeze-ASR-25 看不出差異（−1.33 [−3.04, +0.13]），對原版的優勢從 4.8 降到 3.5 個百分點。
+- **formosaspeech 全部（300 段，含超過 30 秒的長篇，不加 hotwords）**：r6 比 r4 低 2.91 [−4.26, −1.67] 個百分點，統一數字寫法之後是 3.89 [−5.14, −2.78]。
 - **長錄音加 hotwords**：80 段超過 30 秒的 formosaspeech，用 app 的做法（hotwords 與前一段文字合計最多 223 個 token）是 24.9，不加 hotwords 是 25.7，
   差 −0.8 [−2.3, +0.3]，看不出差異。直接用 faster-whisper 而沒有這個限制時是 39.3，80 段裡有 26 段出現亂碼（見「使用方式」）。
 
 ### 與其他模型並排（不加 hotwords，未配對）
 
-只列有用的對照；除了表中標明的配對差，沒有做其他配對檢定。
+只列有用的對照；除了標明的配對差與表下 2026-12-25 的註，沒有做其他配對檢定。
 
 | 評估集 | r6 | 原版 large-v3-turbo | Breeze-ASR-25 |
 |---|---|---|---|
@@ -137,9 +145,19 @@ CER %，括號內是 95% 信賴區間；差 ＝ r6 − r4（百分點，負的�
 | Common Voice zh-TW test（300） | 5.12 [3.92, 6.31] | 9.87 [7.90, 11.93] | 7.75 [5.81, 9.85] |
 | formosaspeech，30 秒以內（99） | 12.26 [10.41, 14.26] | 9.47 [7.78, 11.35] | 8.73 [7.14, 10.43] |
 
-- 在 formosaspeech 30 秒以內這一組，**r6 比原版 large-v3-turbo 差**：配對差 +2.79 [+1.61, +4.02]（不加 hotwords）。
-  r4 在同一組的 11.74 也比原版高，所以這是微調之後延續下來的退步，不是 r6 才有的。
-- 與 Breeze-ASR-25 在 formosaspeech 30 秒以內的差距（12.26 對 8.73）沒有做配對檢定；兩個區間 [10.41, 14.26] 與 [7.14, 10.43] 幾乎不重疊。
+> **註（2026-12-25，數字的寫法）：** 朗讀的句子裡有數字時，r6 多半寫成中文數字，原版 large-v3-turbo 與 Breeze-ASR-25 多半寫成阿拉伯數字，所以上表也計入了寫法不同的部分。統一成同一種寫法之後的 CER：
+>
+> | 評估集 | r6 | 原版 large-v3-turbo | Breeze-ASR-25 | r6 − 原版 | r6 − Breeze-ASR-25 |
+> |---|---|---|---|---|---|
+> | 維護者聽寫（50） | 3.30 [2.14, 4.81] | 4.38 [3.32, 5.51] | 3.36 [2.01, 4.88] | −1.08 [−2.37, +0.52] | −0.06 [−1.24, +1.05] |
+> | Common Voice zh-TW test（300） | 5.12 [3.92, 6.31] | 8.66 [6.85, 10.49] | 6.46 [4.66, 8.36] | −3.54 [−5.11, −2.16] | −1.33 [−3.04, +0.13] |
+> | formosaspeech，30 秒以內（99） | 10.11 [8.35, 12.03] | 9.29 [7.59, 11.15] | 8.34 [6.73, 10.02] | +0.82 [+0.15, +1.57] | +1.78 [+0.97, +2.67] |
+>
+> 這讓 r6 在 Common Voice 上的優勢變小：比原版低 3.5 個百分點（原本 4.8），和 Breeze-ASR-25 **看不出差異**（原本低 2.6，區間不含 0）。它也讓 r6 在 formosaspeech 上落後得比較少，但仍然比兩者差。
+
+- 在 formosaspeech 30 秒以內這一組，**r6 比原版 large-v3-turbo 差**：數字統一寫法之後，配對差 +0.82 [+0.15, +1.57]；原本是 +2.79 [+1.61, +4.02]，其中大部分來自數字的寫法（不加 hotwords）。
+  r4 在同一組也比原版差（統一寫法之後 +1.95 [+1.16, +2.78]，原本 +2.27 [+1.42, +3.14]），所以這是微調之後延續下來的退步，不是 r6 才有的；r6 比 r4 補回了一半以上。
+- 與 Breeze-ASR-25 在 formosaspeech 30 秒以內的差距，數字統一寫法之後是 10.11 對 8.34，兩個區間 [8.35, 12.03] 與 [6.73, 10.02] 有重疊，但配對差 +1.78 [+0.97, +2.67] 不含 0：r6 仍然比較差（原本 12.26 對 8.73）。
 - 維護者聽寫 50 段上，三個模型的區間互相重疊很多，這組資料分不出它們的高低。
 
 ### 速度與記憶體
@@ -262,7 +280,7 @@ dev 集只用來記錄與選 checkpoint；它裡面的說話者與訓練資料�
 - **評估資料少、說話者單一。** 聽寫的 50 段（共 13.7 分鐘）只有維護者一個人，而他也在訓練資料裡（其他錄音）。
   95 % 區間都在 ±1.5 個百分點以上，所以只有配對區間不含 0 的差才可以當作成立。沒有量過其他說話者、口音與環境。
 - **不加 hotwords 時，聽寫上的進步沒有證明**（−0.45 [−1.38, +0.66]）。
-- **formosaspeech 30 秒以內沒有進步**，而且比原版 `large-v3-turbo` 差（見「評估」）。
+- **formosaspeech 30 秒以內比原版 `large-v3-turbo` 差**：數字統一寫法之後 +0.82 [+0.15, +1.57] 個百分點（原本 +2.79）；比 r4 好約 1 個百分點。同樣統一寫法之後，在 Common Voice 上看不出比 Breeze-ASR-25 好（見「評估」）。
 - **長篇與古典文字。** formosaspeech 是約 50 秒的長篇朗讀，內容偏古典小說，參考答案漏字約三成（#87 先前的分析，這次沒有重量）；
   那一組的 CER 同時反映模型與參考答案的品質，不要把它當成日常口述的代表。
 - **hotwords 搭配長音訊**：直接用 faster-whisper 時要關掉前文（見「使用方式」），否則輸出會被切斷。
@@ -322,9 +340,13 @@ so the weights may reflect it; recordings and transcripts are not distributed.
 | Common Voice zh-TW test, 300 | 6.91 [5.42, 8.45] | 5.08 [3.88, 6.33] | −1.83 [−2.78, −0.95] |
 | formosaspeech up to 30 s, 99 | 11.69 [9.73, 13.85] | 12.28 [10.37, 14.31] | +0.58 [−0.59, +1.86] |
 
-- **Not better:** formosaspeech up to 30 s (no proven difference, point estimate higher; also worse than the stock
-  large-v3-turbo there: +2.79 [+1.61, +4.02] without hotwords). **Without hotwords the dictation gain is not proven**
-  (−0.45 [−1.38, +0.66]).
+> **Note (2026-12-25, how numbers are written):** in read sentences r6 mostly writes numbers in Chinese numerals and r4 mostly in digits, so the table also counts a difference in writing. With numbers in one form (digits read out in Chinese in the references and in every output, Chinese numerals left alone),
+> formosaspeech up to 30 s is 11.15 for r4 and 10.11 for r6, difference **−1.04 [−1.69, −0.37]**; dictation −1.11 [−1.96, −0.33]; Common Voice does not change. The same step also takes away r6's lead over Breeze-ASR-25 on Common Voice (−1.33 [−3.04, +0.13], without hotwords).
+
+- **formosaspeech up to 30 s:** with numbers in one form r6 is about 1 point better than r4 (−1.04 [−1.69, −0.37] with hotwords, −1.12 [−1.83, −0.45] without; corrected 2026-12-25, this page said "not better" before),
+  but still worse than the stock large-v3-turbo there: +0.82 [+0.15, +1.57] without hotwords (before: +2.79 [+1.61, +4.02]) and worse than Breeze-ASR-25: +1.78 [+0.97, +2.67].
+- **Common Voice, without hotwords, numbers in one form:** 3.5 points better than stock (−3.54 [−5.11, −2.16]; before −4.75); no difference shown against Breeze-ASR-25 (−1.33 [−3.04, +0.13]).
+- **Without hotwords the dictation gain over r4 is not proven** (−0.45 [−1.38, +0.66]).
 - Speed and memory equal r4 (RTF 0.0171 on the dictation set, peak GPU memory 2,566 MiB, V100, batch 1).
 - Long clips with hotwords: in plain faster-whisper pass `condition_on_previous_text=False`, otherwise the prompt fills the 448-token window and the output is cut off. WhisperNib limits it itself (80 clips over 30 s: 24.9 with hotwords, 25.7 without).
 - The ggml files were measured too (whisper.cpp v1.9.6, the app's options, hotwords on, CER %): dictation, 50 clips: r4 `q8_0` 4.38,
