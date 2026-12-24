@@ -17,6 +17,8 @@ AMD、NVIDIA、Intel 的顯示卡都可以。請用廠商最新版的驅動程�
 
 ## 選哪一個檔案
 
+[README](../README.md#windows) 的連結下載第一個檔案。其他檔案都在[最新版本的下載頁](https://github.com/iblislin/whisper-nib/releases/latest)。
+
 | 檔案 | 內容 | 適合誰 |
 |---|---|---|
 | `WhisperNib-<版本>-q8_0.msi` | 程式加上辨識模型（模型約 0.84 GiB） | 第一次安裝的人。裝好就能用 |
@@ -36,7 +38,7 @@ AMD、NVIDIA、Intel 的顯示卡都可以。請用廠商最新版的驅動程�
 
 這一步可以略過。
 
-1. 從同一個下載頁取得 `SHA256SUMS.txt`。
+1. 從[最新版本的下載頁](https://github.com/iblislin/whisper-nib/releases/latest)取得 `SHA256SUMS.txt`。
 2. 打開 PowerShell，切換到下載的資料夾。
 3. 執行 `Get-FileHash .\檔名.msi`。
 4. 比對畫面上的值和 `SHA256SUMS.txt` 裡的值。

@@ -19,7 +19,11 @@ AppImage 是一個可以直接執行的檔案。它不必安裝，也不需要 r
 ./WhisperNib-<版本>-x86_64.AppImage --appimage-extract-and-run
 ```
 
-要核對下載的檔案，請下載 `SHA256SUMS-linux.txt`，再執行 `sha256sum -c SHA256SUMS-linux.txt`。
+要核對下載的檔案：
+
+1. 從[最新版本的下載頁](https://github.com/iblislin/whisper-nib/releases/latest)取得 `SHA256SUMS-linux.txt`。
+2. 把它放在 AppImage 的旁邊。
+3. 執行 `sha256sum -c SHA256SUMS-linux.txt`。
 
 想在終端機設成可執行，用 `chmod +x WhisperNib-*.AppImage`。
 只用 API 模式的話，不需要下載模型。

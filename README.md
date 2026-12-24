@@ -38,26 +38,24 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 你需要 Windows 10 或 11（64 位元）和麥克風。
 建議有獨立顯示卡。沒有也能用，但一句話可能要等數秒到數十秒。
 
-1. 打開[最新正式版的下載頁](https://github.com/iblislin/whisper-nib/releases/latest)。
-2. 在「Assets」下載 `WhisperNib-<版本>-q8_0.msi`。它附有辨識模型，也就是把聲音變成文字的檔案。
-3. 按兩下這個檔案。
-4. 看到「Windows 已保護您的電腦」時，按「其他資訊」，再按「仍要執行」。安裝檔沒有數位簽章，所以 Windows 會問。
-5. 按「安裝」。不需要系統管理員權限。
-6. 從開始功能表打開「WhisperNib」。
+1. 下載 [WhisperNib 的 Windows 安裝檔](https://github.com/iblislin/whisper-nib/releases/download/v0.4.0/WhisperNib-0.4.0-q8_0.msi)。它附有辨識模型，也就是把聲音變成文字的檔案。
+2. 按兩下這個檔案。
+3. 看到「Windows 已保護您的電腦」時，按「其他資訊」，再按「仍要執行」。安裝檔沒有數位簽章，所以 Windows 會問。
+4. 按「安裝」。不需要系統管理員權限。
+5. 從開始功能表打開「WhisperNib」。
 
-其他安裝檔、檔案核對與移除，見 [Windows 安裝說明](docs/guide-install-windows.md)。
+其他檔案都在[最新版本的下載頁](https://github.com/iblislin/whisper-nib/releases/latest)。怎麼選、怎麼核對與移除，見 [Windows 安裝說明](docs/guide-install-windows.md)。
 
 ### Linux
 
 你需要 x86_64 的電腦。系統是 Ubuntu 22.04、Debian 12、Fedora 或更新的版本。
 
-1. 打開[最新正式版的下載頁](https://github.com/iblislin/whisper-nib/releases/latest)。
-2. 在「Assets」下載 `WhisperNib-<版本>-x86_64.AppImage`。
-3. 把檔案放進你可以寫入的資料夾，例如 `~/Applications`。
-4. 在檔案管理員的「內容」勾選可執行。
-5. 按兩下打開它。
-6. 在「狀態」頁按「前往模型下載」。
-7. 按藍色的「下載」，等它完成。檔案約 0.9 GB。
+1. 下載 [WhisperNib 的 AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.4.0/WhisperNib-0.4.0-x86_64.AppImage)。
+2. 把檔案放進你可以寫入的資料夾，例如 `~/Applications`。
+3. 在檔案管理員的「內容」勾選可執行。
+4. 按兩下打開它。
+5. 在「狀態」頁按「前往模型下載」。
+6. 按藍色的「下載」，等它完成。檔案約 0.9 GB。
 
 **GNOME 和 KDE 的使用者**：桌面可能要你先允許快捷鍵和貼上，見 [Linux 說明](docs/guide-linux.md#x11-和-wayland)。
 

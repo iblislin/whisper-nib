@@ -402,6 +402,12 @@ CI 在 runner 的互動式桌面上用真的鍵盤操作每個對話框，截圖
 7. 換 whisper.cpp 版本：改 workflow 的 `WHISPER_CPP_TAG`／`WHISPER_CPP_SHA`，並在 `build-whispercpp.ps1` 任意改一行註解（快取 key 含腳本 hash 與 tag，tag 變了其實就會重建）。MSI 內附的 `whisper-server.exe` 是 fork（v1.9.6 加 `packaging/whisper.cpp/patches/` 的 patch 系列，#168）：`build-whispercpp.ps1` 用 `git am` 套用並要求 tree hash 等於 workflow 的 `WHISPER_CPP_PATCHED_TREE`（與 `packaging/linux/pins.env` 同值）；快取 key 也含 patch 檔，換 patch 會自動重建；`ci.py stage` 讀輸出資料夾的 `whisper.cpp-fork.txt`，patch 清單與 checkout 不符（例如還在用舊的快取）就失敗，也不會把測試程式 `whisper-stream-*.exe` 放進 MSI。更新 patch 系列的步驟在 `packaging/whisper.cpp/README.md`。MSVC 建置只能在 Windows runner 上驗證，本機沒有 MSVC。換模型：建新的 `models-*` release，在 `src/whisperwriter/models.py` 的 `ROUNDS` 最前面加一筆、`MODEL_ASSETS` 加一組（`MODELS_TAG` 就是最前面那一輪的 release；CI 與程式都讀它，新的一輪就是 MSI 內附的模型，程式裡的清單把舊的一輪標為「舊版」，見 `docs/models.md` 的「Rounds of the model」，#78）。舊的 release 不要刪也不要改：已安裝的舊版只認得它（#42 的 `models-r32` 就是這樣保留下來的，CI 的「Check the legacy models release is untouched」每次都檢查）。
 8. 換 Python 版本：改 workflow 的 `PYTHON_VERSION`。發版前要確認它是**該 minor 在 python.org 上最新、而且有 Windows 安裝檔的 patch**，而且該 minor 還在 bugfix 階段（見下節）。
 
+**正式版還要改 README 的下載連結**（#312）。`README.md` 和 `README.en.md` 直接連到安裝檔和 AppImage，連結裡有版本號。
+
+1. 在寫 CHANGELOG 的正式版標題（`## X.Y.Z`）的那個 commit，把連結改成新版本。tag 和檔名都要改。
+2. 執行 `tests/test_readme_downloads.py`。連結還是舊版本，或指到 `-rc` 版時，它會失敗。
+3. release 完成後，在瀏覽器按一次每個連結。在那之前，連結的回應是 404。
+
 ### Python 版本檢查（#38）
 
 Python 3.12 在 3.12.10 之後只出原始碼、不再有 Windows 安裝檔，所以 MSI 曾經一路附著一個沒有後續安全修補的 Python，卻沒有任何東西警告。`tools/python_currency.py` 就是為了讓這件事不能再默默發生（只用標準函式庫，測試在 `tests/test_python_currency.py`，不連網）：
