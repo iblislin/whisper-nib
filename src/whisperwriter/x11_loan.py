@@ -94,7 +94,8 @@ def text_content(text):
 
 def _same_text(found, text):
     """Is the text `found` (LOST, None: there is none) the same as `text`? Line ends may have changed."""
-    return found not in (None, LOST) and found.replace('\r\n', '\n').rstrip() == text.replace('\r\n', '\n').rstrip()
+    return (found is not None and found is not LOST
+            and found.replace('\r\n', '\n').rstrip() == text.replace('\r\n', '\n').rstrip())
 
 
 class Loan:
@@ -193,7 +194,7 @@ class Loan:
     def give_back(self):
         """Put the old content back, unless the clipboard has got a newer one or it is LOST; whether it
         was."""
-        if self.saved == LOST:
+        if self.saved is LOST:
             return False
         if self.ours() and self._clipboard._ask(self._clipboard._give_back, self, None):
             return True
@@ -312,7 +313,7 @@ class Clipboard:
         loan = self.loan()
         if loan is None:
             return None
-        if loan.back or loan.saved != LOST and loan.sent and loan.verdict() == READ:
+        if loan.back or loan.saved is not LOST and loan.sent and loan.verdict() == READ:
             return loan.saved if isinstance(loan.saved, str) else None
         return loan.dictated
 

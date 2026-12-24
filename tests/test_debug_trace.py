@@ -246,7 +246,7 @@ class TimingLines(Isolated):
         self.host.tray = mock.MagicMock()
         self.original_typewrite = self.host.input_simulator.typewrite
 
-    def dictate(self, seconds=1.2, session=None):
+    def dictate(self, seconds=1.2, session=None, mark=lambda text: text):
         """What a recorder does with one take, minus the microphone; returns the stdout."""
         audio = np.zeros(int(seconds * 16000), dtype=np.int16)
         out = io.StringIO()
@@ -254,7 +254,7 @@ class TimingLines(Isolated):
             debug_trace.install_timing()
             debug_trace._wrap_typing_and_chime(self.host)
             text = result_thread.transcribe(audio, FakeEngine(), session=session)
-            self.host.on_transcription_complete(text)
+            self.host.on_transcription_complete(mark(text))
             self.assertTrue(self.host.typist.drain(5))
             deadline = time.monotonic() + 5
             while not [l for l in out.getvalue().splitlines() if l.startswith('timing:')] \
@@ -310,6 +310,15 @@ class TimingLines(Isolated):
         self.original_typewrite.assert_not_called()
         self.chime_play.assert_not_called()
         self.assertEqual(self.host._session.text(), text)
+        self.assertNotIn(text.strip(), output)
+
+    def test_also_when_the_recorder_names_the_session(self):
+        # #287: that one may be over for `_session`, or not the newest
+        from whisperwriter.continuous_session import OfSession, SessionBuffer
+        self.host.rec_indicator, session = None, SessionBuffer('WINDOW')
+        text, output = self.dictate(mark=lambda text: OfSession(session, text))
+        self.assertIn('typing=held', self.timing_lines(output)[0])
+        self.assertEqual(session.text(), text)
         self.assertNotIn(text.strip(), output)
 
     def test_without_the_completion_sound_the_line_still_comes_and_chime_is_a_dash(self):

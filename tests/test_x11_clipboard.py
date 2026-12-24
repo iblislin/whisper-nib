@@ -11,6 +11,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import re
 import shutil
 import subprocess
 import threading
@@ -51,6 +52,35 @@ class WhichTypes(unittest.TestCase):
         self.assertEqual(worth_keeping(['TIMESTAMP', 'MULTIPLE', 'SAVE_TARGETS', 'text/uri-list',
                                         'application/x-openoffice-link;windows_formatname="Link"']),
                          ['text/uri-list'])
+
+
+class TheMarkIsNoText(unittest.TestCase):
+    """LOST was the string 'lost', so a clipboard that held that word was taken for "could not be kept"."""
+
+    # the shortcut portal has its own LOST, a reason in words; it is no clipboard mark
+    OWN_LOST = (os.path.join('wayland', 'shortcut.py'), os.path.join('ui', 'wayland_block.py'))
+
+    def test_the_mark_is_no_string(self):
+        self.assertNotIsInstance(LOST, str)
+        self.assertIsNot(LOST, 'lost')
+        self.assertNotEqual(LOST, 'lost')
+        self.assertEqual(repr(LOST), 'LOST')
+
+    def test_the_source_tells_it_by_identity_only(self):
+        comparison = re.compile(r'(?:==|!=)\s*LOST\b|\bLOST\s*(?:==|!=)|\bin\s*\([^()]*\bLOST\b')
+        top = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'whisperwriter')
+        found, identities = [], 0
+        for folder, _, files in os.walk(top):
+            for name in files:
+                path = os.path.join(folder, name)
+                if not name.endswith('.py') or path.endswith(self.OWN_LOST):
+                    continue
+                with open(path, encoding='utf-8') as file:
+                    text = file.read()
+                found += [f'{os.path.relpath(path, top)}: {hit.group(0)}' for hit in comparison.finditer(text)]
+                identities += len(re.findall(r'\bis (?:not )?LOST\b', text))
+        self.assertEqual(found, [], 'use `is` / `is not` with LOST, never a comparison by value')
+        self.assertGreater(identities, 0, 'the scan reads the source (the control)')
 
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'X11 only')
@@ -112,6 +142,119 @@ class OnAnXServer(unittest.TestCase):
         self.xclip('-i', data=b'\xff\xfe\x00')
         self.assertEqual(x11_clipboard.read(LONG_S), LOST)
         self.assertEqual(x11_clipboard.lost_because, 'it was no readable text')
+
+    def test_an_owner_that_refuses_everything_has_an_empty_content(self):
+        for listed in ('UTF8_STRING,STRING', 'image/png,text/html,UTF8_STRING'):
+            with self.subTest(listed=listed):
+                x11_user.own(self, listed)
+                self.assertEqual(x11_clipboard.read(LONG_S), {})
+                self.assertIsNone(x11_clipboard.read_text(LONG_S))
+        x11_user.own(self, 'image/png,UTF8_STRING', {'UTF8_STRING': b'x'})
+        self.assertEqual(x11_clipboard.read(LONG_S), {'UTF8_STRING': ('UTF8_STRING', 8, b'x')})
+
+    def test_a_refusal_may_mean_not_yet(self):
+        for busy in (1, 3, 7):      # requests; a round asks each of the two types
+            with self.subTest(busy=busy):
+                x11_user.own(self, 'UTF8_STRING,STRING', {'UTF8_STRING': b'x'}, busy=busy)
+                self.assertEqual(x11_clipboard.read(LONG_S), 'x')
+        x11_user.own(self, 'image/png,UTF8_STRING', {'UTF8_STRING': b'x'}, busy=2)
+        self.assertEqual(x11_clipboard.read(LONG_S), {'UTF8_STRING': ('UTF8_STRING', 8, b'x')})
+
+    def read_and_note(self):
+        """(what read() says, the types it asked for, how long it slept)"""
+        asked, slept, real, sleep = [], [], x11_clipboard._Reader.ask, time.sleep
+
+        def ask(reader, target, *most):
+            asked.append(target)
+            return real(reader, target, *most)
+
+        def pause(seconds):
+            slept.append(seconds)
+            sleep(seconds)
+        with mock.patch.object(x11_clipboard._Reader, 'ask', ask), \
+                mock.patch.object(x11_clipboard, 'time', mock.Mock(monotonic=time.monotonic, sleep=pause)):
+            return x11_clipboard.read(LONG_S), asked, slept
+
+    def test_one_that_gives_at_once_is_not_waited_for(self):
+        for given in ('UTF8_STRING', 'STRING'):     # the first type, or only the second
+            with self.subTest(given=given):
+                x11_user.own(self, 'UTF8_STRING,STRING', {given: b'x'})
+                found, asked, slept = self.read_and_note()
+                self.assertEqual((found, slept, x11_clipboard.asked_again), ('x', [], ''))
+                self.assertEqual(asked, ['TARGETS', 'UTF8_STRING', 'STRING'][:2 if given == 'UTF8_STRING' else 3])
+
+    def test_a_text_and_a_picture_that_are_there_a_moment_later(self):
+        x11_user.own(self, 'UTF8_STRING', {'UTF8_STRING': b'x'}, away=0.15)
+        self.assertEqual(x11_clipboard.read(LONG_S), 'x')
+        self.assertRegex(x11_clipboard.asked_again, r'came at asking [2-5], after 0\.\d s')
+        rich = {'image/png': PICTURE[:5000], 'text/html': b'<b>x</b>'}
+        x11_user.own(self, 'image/png,text/html', rich, away=0.15)
+        self.assertEqual({name: each[2] for name, each in x11_clipboard.read(LONG_S).items()}, rich)
+
+    def test_what_was_refused_in_the_asking_in_which_it_became_free_is_asked_again(self):
+        rich = {'image/png': b'png', 'text/html': b'html'}
+        x11_user.own(self, 'image/png,text/html', rich, busy=3)     # the second asking: only the HTML
+        found = x11_clipboard.read(LONG_S)
+        self.assertEqual(list(found), ['image/png', 'text/html'])
+        x11_user.own(self, 'UTF8_STRING,STRING', {'UTF8_STRING': '字'.encode(), 'STRING': b'?'}, busy=3)
+        self.assertEqual(x11_clipboard.read(LONG_S), '字')
+
+    def test_one_that_is_away_too_long_is_taken_for_empty_and_the_log_can_say_so(self):
+        x11_user.own(self, 'UTF8_STRING', {'UTF8_STRING': b'x'}, away=2)
+        began = time.monotonic()
+        self.assertEqual(x11_clipboard.read(LONG_S), {})
+        self.assertGreaterEqual(time.monotonic() - began, 0.5)
+        self.assertRegex(x11_clipboard.asked_again,
+                         r'refused for \d\.\d s in 5 askings, taken for empty')
+
+    def test_another_owner_meanwhile_is_read(self):
+        x11_user.own(self, 'UTF8_STRING')
+
+        def copy_first(seconds):
+            if x11_clipboard_time.sleep.call_count == 1:
+                x11_user.copy(self, 'newer')
+        with mock.patch.object(x11_clipboard, 'time',
+                               mock.Mock(monotonic=time.monotonic,
+                                         sleep=mock.Mock(side_effect=copy_first))) as x11_clipboard_time:
+            self.assertEqual(x11_clipboard.read(LONG_S), 'newer')
+
+    def test_an_owner_that_ends_meanwhile_is_not_one_that_gave_nothing(self):
+        owner = x11_user.own(self, 'UTF8_STRING')
+
+        def end(seconds):
+            owner.kill()
+            owner.wait()
+        with mock.patch.object(x11_clipboard, 'time', mock.Mock(monotonic=time.monotonic, sleep=end)):
+            self.assertIsNone(x11_clipboard.read(LONG_S))
+        self.assertEqual(x11_clipboard.asked_again, '')
+
+    def test_one_that_refuses_all_along_is_asked_a_few_times_over_the_pauses(self):
+        x11_user.own(self, 'UTF8_STRING')
+        asked, real = [], x11_clipboard._Reader.ask
+
+        def ask(reader, target, *most):
+            asked.append(target)
+            return real(reader, target, *most)
+        with mock.patch.object(x11_clipboard._Reader, 'ask', ask):
+            began = time.monotonic()
+            self.assertEqual(x11_clipboard.read(LONG_S), {})
+            took = time.monotonic() - began
+        self.assertEqual(asked, ['TARGETS', 'UTF8_STRING'] * (len(x11_clipboard.ASK_AGAIN_AFTER_S) + 1))
+        self.assertGreaterEqual(took, sum(x11_clipboard.ASK_AGAIN_AFTER_S))
+        self.assertLessEqual(sum(x11_clipboard.ASK_AGAIN_AFTER_S), 0.5)     # what a paste may wait for it
+
+    def test_the_asking_again_stays_within_the_time_of_the_reading(self):
+        x11_user.own(self, 'UTF8_STRING')
+        with mock.patch.object(x11_clipboard, 'ASK_AGAIN_AFTER_S', (30, 30)):
+            began = time.monotonic()
+            self.assertEqual(x11_clipboard.read(5), {})      # not LOST: it was refused, not silent
+            self.assertLess(time.monotonic() - began, 25)
+
+    def test_one_that_lists_nothing_is_not_known_to_give_nothing(self):
+        for listed in ('', '-'):
+            with self.subTest(listed=listed):
+                x11_user.own(self, listed)
+                self.assertIsNone(x11_clipboard.read(LONG_S))
 
     def test_too_large_is_lost(self):
         for most, lost in ((len(PICTURE), False), (len(PICTURE) - 1, True), (1000, True)):

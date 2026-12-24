@@ -6,6 +6,8 @@ How the correction popup's text reaches the target window: replace in place, or 
 Kept out of main.py so it can be tested with a stub InputSimulator; main.py only supplies
 the real simulator and the `announce` callback that shows the user what happened.
 """
+import functools
+
 from whisperwriter.i18n import translate
 from whisperwriter.input_simulation import (EXACT_CARET_BEHIND, EXACT_DONE, EXACT_UNKNOWN,
                                             ReplaceRequest)
@@ -33,6 +35,10 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     report(error): called with a ReplaceRefused whenever Shift+Enter fell back to a plain
         paste; main.py hands it to error_log.
 
+    On Windows this runs on the typing worker, behind the dictations before it. Whether the last paste can be
+    replaced is judged here, when the pastes before it are done: a correction of a dictation that was still
+    being pasted finds it.
+
     Plain Enter never replaces. Shift+Enter replaces only if every guard in
     LastPaste.replace_blocker passes, and the same guard runs again right before the first
     BackSpace; whichever guard fails is named in the message.
@@ -44,7 +50,8 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     """
     if add_trailing_space:
         text += ' '
-    simulator.target_window_id = target
+    # (not through target_window_id: that is the window of a dictation that may be under way)
+    typewrite = functools.partial(simulator.typewrite, target=target)
 
     last = simulator.last_paste
 
@@ -60,7 +67,7 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
             report(ReplaceRefused(reason))
 
     if submission is None or not submission.verified:
-        remember_correction(simulator.typewrite(text))
+        remember_correction(typewrite(text))
         return
 
     expected = last.expected_for(submission.original,
@@ -75,7 +82,7 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
              and last.exact_blocker(expected, target, submission.row) is None)
     blocker = guard()
     if blocker is not None and not exact:
-        remember_correction(simulator.typewrite(text))
+        remember_correction(typewrite(text))
         if blocker.startswith(NOT_SUPPORTED):
             refused(blocker, translate(
                 'correction_paste', 'replace is not supported here; delete the old text by hand'))
@@ -85,7 +92,7 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
 
     # Either guard has just proved last.text == expected, so this is the pasted length. The BackSpace
     # guard is asked again before the first one, so a caret that moved gets none.
-    result = simulator.typewrite(
+    result = typewrite(
         text, replace=ReplaceRequest(len(expected), guard, expected if exact else None))
     remember_correction(result)
     if result.exact == EXACT_UNKNOWN:
