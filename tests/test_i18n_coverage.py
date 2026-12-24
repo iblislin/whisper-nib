@@ -43,6 +43,8 @@ SKIPPED_FILES = {
     'ui/status_phrases.py': 'per-language phrase lists, picked by the interface language',
     # The numerals step (#5): the numerals, measure words and set words its rules look for.
     'numerals.py': 'the Chinese words the numerals_to_digits rules match, data not UI text',
+    # The conversion for Taiwan (#303): the characters and words its rules look for.
+    'taiwan_script.py': 'the characters the conversion for Taiwan matches, data not UI text',
 }
 
 # Calls whose text arguments reach the user.

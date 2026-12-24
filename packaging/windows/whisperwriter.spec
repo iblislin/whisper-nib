@@ -51,6 +51,8 @@ datas = [
     (os.path.join(SRC, 'whisperwriter', 'model_recommendations.yaml'), 'whisperwriter'),
     # the words OpenCC mis-converts, read by postprocess.py when it is imported (next to the module)
     (os.path.join(SRC, 'whisperwriter', 'opencc_builtin_keep.json'), 'whisperwriter'),
+    # which characters are Simplified or Traditional only (#303), read by taiwan_script.py likewise
+    (os.path.join(SRC, 'whisperwriter', 'opencc_tables.json'), 'whisperwriter'),
     # the CT2 stock models' pinned file list and digests (#54), read by ct2_models next to the module
     (os.path.join(SRC, 'whisperwriter', 'ct2_catalogue.json'), 'whisperwriter'),
     (os.path.join(ASSETS, '*.png'), 'assets'),

@@ -676,6 +676,8 @@ class ChangeDetectionTests(unittest.TestCase):
         for path, expected in (('server/gateway/app.py', 'true'),
                                ('deploy/images/cuda/Dockerfile', 'true'),
                                ('src/whisperwriter/postprocess.py', 'true'),
+                               ('src/whisperwriter/taiwan_script.py', 'true'),
+                               ('src/whisperwriter/opencc_tables.json', 'true'),
                                ('src/whisperwriter/main.py', 'false'),
                                ('tests/test_tray.py', 'false')):
             with self.subTest(path=path):

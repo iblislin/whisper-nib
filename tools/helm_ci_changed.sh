@@ -11,7 +11,7 @@
 # request's base); run inside the checkout, with history.
 set -euo pipefail
 
-PATHS='^(deploy/helm/|deploy/images/|server/|tests/fixtures/helm/|tests/contract/|tests/test_helm_chart\.py$|tools/helm_smoke\.sh$|tools/helm_ci_changed\.sh$|tools/fetch_k8s_tools\.sh$|tools/contract_check\.py$|src/whisperwriter/(__init__\.py|postprocess\.py|numerals\.py|opencc_builtin_keep\.json)$|\.github/workflows/server\.yml$)'
+PATHS='^(deploy/helm/|deploy/images/|server/|tests/fixtures/helm/|tests/contract/|tests/test_helm_chart\.py$|tools/helm_smoke\.sh$|tools/helm_ci_changed\.sh$|tools/fetch_k8s_tools\.sh$|tools/contract_check\.py$|src/whisperwriter/(__init__\.py|postprocess\.py|numerals\.py|taiwan_script\.py|opencc_tables\.json|opencc_builtin_keep\.json)$|\.github/workflows/server\.yml$)'
 
 answer() {
     echo "run=$1"
