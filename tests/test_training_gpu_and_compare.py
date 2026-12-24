@@ -171,6 +171,13 @@ class Scoring(unittest.TestCase):
                                      self.metric)
         self.assertEqual(len(counts), 1)
 
+    def test_spaces_between_characters_go_before_the_conversion(self):
+        # OpenCC finds no word in spaced characters: only the unspaced side would get the other word
+        def convert(text):
+            return text.replace('參數', '引數')
+        refs, right, wrong = {'1': '調 參 數'}, {'1': '調參數'}, {'1': '調參考'}
+        self.assertEqual(compare.clip_counts(refs, right, wrong, self.metric, convert), [(0, 2, 3)])
+
     def test_score_prints_numbers_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             def jsonl(name, rows):

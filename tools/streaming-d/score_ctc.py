@@ -204,7 +204,8 @@ def main():
     ap.add_argument('--long', type=int, default=0)
     ap.add_argument('--s2twp', action='store_true',
                     help='convert every text, reference included, with OpenCC s2twp first (as #71 round 1 dev did): '
-                         "Whisper's decoder sometimes writes Simplified characters, the CTC head cannot")
+                         "Whisper's decoder sometimes writes Simplified characters, the CTC head cannot. Spaces "
+                         'between two Chinese characters go before the conversion (since 2026-12-24)')
     ap.add_argument('--base', default='', help='a run to compare the final-text CER with (paired bootstrap)')
     ap.add_argument('--mer', action='store_true',
                     help='add "mer", "cer_by_script", "terms" and (with --base) "versus_base_mer" objects (mixed '
@@ -219,7 +220,7 @@ def main():
         from opencc import OpenCC
         conv = OpenCC('s2twp').convert
         plain = cc.score_key
-        cc.score_key = lambda text: plain(conv(text or ''))
+        cc.score_key = lambda text: plain(conv(mixed_errors.join_han(text)))
     audio_of = None
     if a.clips:
         import eval_ctc
