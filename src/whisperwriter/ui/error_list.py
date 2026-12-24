@@ -60,6 +60,8 @@ LIST_ROLE = 'error-list'            # the list's `semanticRole`, what the styles
 STRETCH = (3, 2, 6)                 # time, category, what happened: they share what the buttons leave
 DETAILS, COLLAPSE, COPY = 'details', 'collapse', 'copy'     # the buttons' names (and the labels')
 TRACEBACK = 3                       # the index of the traceback in DETAIL_ROLE's tuple
+# The heights kept: the log's rows at a few widths. A window that is dragged asks at every width.
+HEIGHT_CACHE_SIZE = 1024
 
 Lengths = namedtuple('Lengths', 'pad_v pad_h gap button_h part_gap')
 
@@ -217,6 +219,8 @@ class ErrorDelegate(QStyledItemDelegate):
         key = (index.data(SIGNATURE_ROLE), width, self._base())
         found = self._heights.get(key)
         if found is None:
+            if len(self._heights) >= HEIGHT_CACHE_SIZE:
+                self._heights.clear()
             found = self._heights[key] = self._measure(index, width)
         return found
 

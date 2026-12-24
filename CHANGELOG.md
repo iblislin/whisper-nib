@@ -23,6 +23,11 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 ### 新增
 
 - **Colab notebook 和訓練 skill 可以做 q6_k 檔**（#313）：給沒有獨立顯示卡的電腦。在 notebook 第 3 步勾 `MAKE_GGML_Q6K`。說明也改正了：ggml 檔不只 Windows 版能用，Linux AppImage 也用它。
+## 未發布
+
+### 修正
+
+- **拖動視窗寬度後，「診斷」頁的錯誤清單不再一直佔著記憶體**（#268）：清單過去為每一個寬度記住每一列的高度，拖過一輪可以多佔十幾 MB 到數十 MB。
 
 ## 0.4.0-rc.7
 
