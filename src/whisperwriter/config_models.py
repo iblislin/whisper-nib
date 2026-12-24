@@ -753,8 +753,8 @@ CAPABILITIES = {
     # the settings window)
     'updater': QT_TRANSLATE_NOOP(
         'config_models',
-        'Only the Windows installer (MSI) has the updater; it has no effect when running from '
-        'source.'),
+        'Only a version installed with the Windows installer (MSI), and the AppImage, can '
+        'update themselves.'),
     'ctranslate2': QT_TRANSLATE_NOOP(
         'config_models',
         'This version has no faster-whisper (CTranslate2); use whispercpp instead.'),
@@ -772,6 +772,9 @@ CAPABILITIES = {
 # (#66 M0: the streaming partials are an experiment that most installations cannot run). The live
 # Whisper preview is neither hidden nor greyed (#235): it says what it needs (ui/preview_needs.py).
 HIDDEN_WITHOUT = frozenset({'streaming_partials'})
+# The same on one platform only: on Linux nothing but the AppImage updates itself, and a program
+# run from source does not show the Updates settings (#314). On Windows they stay, greyed.
+HIDDEN_WITHOUT_ON = {'linux': frozenset({'updater'})}
 
 
 class Environment(typing.NamedTuple):
@@ -785,8 +788,10 @@ def detect_capabilities():
     import shutil
     from whisperwriter import app_paths
     found = set()
-    if app_paths.is_frozen() and sys.platform == 'win32':
-        found.add('updater')
+    if app_paths.is_frozen():
+        from whisperwriter import updater
+        if updater.can_update():
+            found.add('updater')
     if importlib.util.find_spec('ctranslate2') is not None:
         found.add('ctranslate2')
     for tool in ('ydotool', 'dotool'):
@@ -815,7 +820,8 @@ def _environment_verdict(meta_platforms, meta_requires, environment):
         return Applicability(False, True, platform_reason(meta_platforms))
     missing = [c for c in (meta_requires or []) if c not in environment.capabilities]
     if missing:
-        return Applicability(False, missing[0] in HIDDEN_WITHOUT,
+        hidden = HIDDEN_WITHOUT | HIDDEN_WITHOUT_ON.get(environment.platform, frozenset())
+        return Applicability(False, missing[0] in hidden,
                              CAPABILITIES.get(missing[0], missing[0]))
     return None
 
@@ -1986,7 +1992,8 @@ class CorrectionPopup(Section):
 class Updates(Section):
     auto_check: bool = Field(
         True, title='Auto check',
-        json_schema_extra=ui(apply='live', portability=PORTABLE, platforms=['win32'], requires=['updater']),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, platforms=['win32', 'linux'],
+                               requires=['updater']),
         description=(
             'Look for a new version soon after start and then once a day.\n\n'
             'A new version is only announced (a notification and a tray menu item); nothing is '
@@ -1994,7 +2001,8 @@ class Updates(Section):
             'checks at any time.'))
     channel: Literal['stable', 'beta'] = Field(
         'stable', title='Channel',
-        json_schema_extra=ui(apply='live', portability=PORTABLE, platforms=['win32'], requires=['updater']),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, platforms=['win32', 'linux'],
+                               requires=['updater']),
         description=(
             'Which versions are offered.\n'
             '• stable: released versions only.\n'

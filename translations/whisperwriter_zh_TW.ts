@@ -2113,8 +2113,8 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>需要 Ctrl / Alt / Shift / Win 其中至少一個，加上一個字母、數字或 F1～F24（例如 Win+Q）</translation>
     </message>
     <message>
-        <source>Only the Windows installer (MSI) has the updater; it has no effect when running from source.</source>
-        <translation>只有 Windows 安裝版（MSI）有更新程式，從原始碼執行時沒有作用。</translation>
+        <source>Only a version installed with the Windows installer (MSI), and the AppImage, can update themselves.</source>
+        <translation>只有用 Windows 安裝檔（MSI）安裝的版本和 AppImage 能自己更新。</translation>
     </message>
     <message>
         <source>This version has no faster-whisper (CTranslate2); use whispercpp instead.</source>
