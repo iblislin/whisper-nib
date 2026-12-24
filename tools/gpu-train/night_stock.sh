@@ -111,7 +111,7 @@ if [[ "$ran" == 0 ]]; then
   say "no arm could start; H and N take the card"
   echo "STOPPED: no arm from the stock model could start; H and N take the card" > "$P/NIGHT"
   exec 8>&-
-  exec env -u SET -u NIGHT -u GOING bash "$OTHER"
+  exec env -u SET -u NIGHT -u GOING UNTIL="$(date -d '+1 minute' +%H:%M)" bash "$OTHER"           # it has waited long enough, line or no line
 fi
 done=""
 for arm in B D A; do [[ ! -e "$P/logs/probe-$arm/DONE" ]] || done+=" $arm"; done
