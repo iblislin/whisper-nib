@@ -3961,51 +3961,43 @@ def cmd_check_size(args):
 
 # --- release notes --------------------------------------------------------------------------
 
-F16_BLOCK = re.compile(r'^<!-- f16:begin -->\n(.*?)^<!-- f16:end -->\n', re.DOTALL | re.MULTILINE)
-# a version section of the template: `## X.Y.Z 更新內容`, optionally followed by `：<subtitle>`
-VERSION_SECTION = re.compile(r'^## (\d+\.\d+\.\d+) 更新內容(?:：.*)?$', re.MULTILINE)
-# the last line of every release page: the full history lives in the CHANGELOG
-CHANGELOG_LINE = '完整的歷史更新內容見 [CHANGELOG](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md)。'
-
-
-def keep_version_section(text, version):
-    """Drop every version section but the one of `version`'s base version (x.y.z, any -rc.N
-    dropped); the intro and the general sections stay. A release whose template has no such
-    section is refused, because a release without notes is a mistake. A 0.0.<run> CI build is
-    not a release: it keeps no version section and is not refused."""
-    m = VERSION_RE.fullmatch(version)
-    if not m:
-        fail(f'version {version!r} is not x.y.z or x.y.z-rc.N')
-    x, y, z = m.groups()[:3]
-    base = f'{x}.{y}.{z}'
-    ci_build = (x, y) == ('0', '0')
-    parts = re.split(r'(?m)^(?=## )', text)       # each part: one `## ` section, the intro first
-    kept, found = [parts[0]], False
-    for part in parts[1:]:
-        section = VERSION_SECTION.match(part)
-        if section is None:                        # a general section
-            kept.append(part)
-        elif section.group(1) == base:
-            kept.append(part)
-            found = True
-    if not found and not ci_build:
-        fail(f'{version}: the release notes template has no "## {base} 更新內容" section; '
-             'add it before tagging')
-    return ''.join(kept)
+# The part of the template that only a release candidate shows, with the version it was written for.
+RC_BLOCK = re.compile(r'^<!-- rc:begin (\S+) -->\n(.*?)^<!-- rc:end -->\n', re.DOTALL | re.MULTILINE)
+COMMENT = re.compile(r'<!--.*?-->\n?', re.DOTALL)
+FEATURES = re.compile(r'^## (\d+\.\d+\.\d+) 的新功能$', re.MULTILINE)
 
 
 def render_notes(template_text, version, commit, sizes):
-    """The release notes for `version`: the lines between `<!-- f16:begin -->` and `<!-- f16:end -->`
-    (the f16 MSI's table row, the f16 upgrade note) kept only for a version that has an f16 MSI
-    (f16_wanted); every version section but this release's (keep_version_section); placeholders
-    filled; and CHANGELOG_LINE appended. The marker lines themselves never reach the notes."""
-    keep = f16_wanted(version)
-    text = F16_BLOCK.sub(lambda m: m.group(1) if keep else '', template_text)
-    text = keep_version_section(text, version)
+    """The release page for `version`. A release candidate keeps the part between the rc markers,
+    a final version does not; HTML comments go; the placeholders are filled.
+
+    A release is refused when the text was written for another version: the heading 「X.Y.Z 的新功能」
+    has to name its X.Y.Z, and the rc:begin marker the exact candidate. A 0.0.<run> CI build is not
+    a release: it is never refused and shows no rc part."""
+    m = VERSION_RE.fullmatch(version)
+    if not m:
+        fail(f'version {version!r} is not x.y.z or x.y.z-rc.N')
+    base, candidate = '.'.join(m.groups()[:3]), m.group(4)
+    if m.groups()[:2] != ('0', '0'):
+        features = FEATURES.findall(template_text)
+        if features != [base]:
+            fail(f'{version}: the release notes template needs one heading "## {base} 的新功能", '
+                 f'it has {features}; update it before tagging')
+        blocks = [block[0] for block in RC_BLOCK.findall(template_text)]
+        if candidate and blocks != [version]:
+            fail(f'{version}: the rc part of the release notes template is for {blocks}; '
+                 'write it for this candidate before tagging')
+    text = RC_BLOCK.sub(lambda block: block.group(2) if candidate else '', template_text)
+    text = COMMENT.sub('', text)
     text = text.replace('@VERSION@', version).replace('@COMMIT@', commit)
     for key, value in sizes.items():
         text = text.replace(f'@SIZE_{key}@', value)
-    return text + ('' if text.endswith('\n') else '\n') + '\n' + CHANGELOG_LINE + '\n'
+    return text
+
+
+def size_text(size):
+    """956172947 -> '956 MB': the unit the documents use."""
+    return f'{size / 1e9:.2f} GB' if size >= 1e9 else f'{size / 1e6:.0f} MB'
 
 
 def cmd_notes(args):
@@ -4014,7 +4006,7 @@ def cmd_notes(args):
     sizes = {}
     for item in args.size or []:
         key, path = item.split('=', 1)
-        sizes[key] = f'{os.path.getsize(path) / GIB:.2f} GiB' if os.path.exists(path) else '—'
+        sizes[key] = size_text(os.path.getsize(path)) if os.path.exists(path) else '—'
     text = render_notes(template, args.version, args.commit, sizes)
     with open(args.out, 'w', encoding='utf-8', newline='\n') as f:
         f.write(text)
