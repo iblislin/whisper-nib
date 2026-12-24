@@ -34,19 +34,53 @@ The cost is one pass over the corrections at the first use; see "Cost".
 | Source | What it gives |
 |---|---|
 | the vocabulary in the settings (`model_options.common.hotwords`) | every word |
-| `corrections.jsonl`, the replaced parts of an edit | the word the user changed to: a Latin term, or a Han word of 2 to 4 characters that stands in at least 2 texts |
+| `corrections.jsonl`, the replaced parts of an edit | the word the user changed to: a Latin term, or a Han word of 2 to 4 characters that stands in at least 2 texts (see "Chinese words") |
 | `corrections.jsonl`, the text of an edit or an accept; a transcript line the user edited | a Latin term in at least 3 texts, the first and the last at least a day apart |
 | the user | every word added by hand |
 
 - Only text the user confirmed counts. Unconfirmed recognised text would teach the dictionary the
   recogniser's own mistakes. A transcript line that was not edited is therefore not a source.
 - Records excluded from training (#186), weak labels and cleared texts do not count.
-- A Han word from running text is not a source now: to find new Han words needs a segmentation, and
-  how often the user writes an ordinary word is already in `Learned.used`.
+- A Han word from running text is not a source now (see "Chinese words"). How often the user writes an
+  ordinary word is already in `Learned.used`.
 
 **Reused code.** `learned_corrections.read_rows` (the last strong label of each record, exclusions
 applied) and `learned_corrections.pairs_of` (the replaced parts). `Learned` stays the only learner
 of "A was changed to B"; the dictionary holds words, never pairs. `prompt_budget` counts tokens.
+
+## Chinese words (#275, 2026-12-24)
+
+Chinese has no spaces, so the changed characters of an edit are often a piece of a word. With the
+pronunciation dictionary and its word frequencies (`lexicon.py`) on the computer the text is cut into
+words (`word_cutting.py`, `text_words.py`). It is never downloaded for this. Without it everything is as before.
+
+**What an edit gives**, for each changed place (`WordCutter.whole_words`):
+
+| The changed characters | What enters |
+|---|---|
+| are a word (部署) | that word |
+| are a word inside a longer one (演算 in 演算法) | the longer word, when the shorter one stands nowhere else; else the shorter one |
+| are a piece of words | the whole words of 2 to 4 characters that hold one of them, also when only one character was changed |
+| touch a word and a character of no word (王小明) | the whole place, when the word stands nowhere else; else the word (部署, not 的部署) |
+| belong to no word | the changed characters, when they are 2 to 4 |
+
+- A word that everybody uses does not enter as a whole word: more than 30 in a million words of the
+  counted text (`COMMON`). The user corrected one character of 我們, and that is nothing to remember.
+  When the user changed to the whole word, it enters as before.
+- **A dictionary file without word frequencies is not used here** (the one that developer mode makes itself):
+  it cannot tell common words. On the public history 我們, 這個 and 一個 came in with it, and the page
+  suggested 11.2 words for the vocabulary instead of 4.8.
+- The word must still stand in at least 2 texts.
+
+**Frequent words** are built and switched off (`UNUSUAL = None`): a word that this user writes far more often
+than the language does. The rule that was to find the number failed; the figures are in
+`docs/superpowers/specs/2026-12-24-candidate-list-design.md`, part (g).
+
+**Never touched:** what the user added or excluded, and the words of the settings. Their text, readings
+and state do not pass through any of this.
+
+**Kept in memory:** the pieces of each text, as long as the text is there. A deleted or excluded record is
+forgotten at the next pass, like everything else.
 
 ## Growth and age
 
@@ -196,6 +230,9 @@ proportion to the records: about 3 to 4 s at 94,000 records, which is more than 
 rate. The pass runs on a worker thread, at the first reader and not at the start of the app. A saved
 correction only makes the next reader do the pass again. An unchanged source costs a few `stat`
 calls. If this becomes too slow, the pass can continue from the end of the file.
+
+With the cutting of Chinese words the first pass takes about twice as long, the next ones cut only new
+texts (34,000 characters on a core held to 30 %: 0.53 s and then 0.43 s, without cutting 0.26 and 0.23 s).
 
 ## Privacy
 

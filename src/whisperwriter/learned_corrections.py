@@ -48,17 +48,32 @@ UNIT = re.compile(r"[A-Za-z0-9]+(?:[.+#_'-]+[A-Za-z0-9]+)*|.", re.S)
 Pair = namedtuple('Pair', 'old new widened')
 
 
+def _replaced(a, b):
+    """(i1, i2, j1, j2) of every replaced span of the units `a` and `b` that is a correction."""
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag != 'replace':
+            continue
+        old, new = ''.join(a[i1:i2]), ''.join(b[j1:j2])
+        if old.strip() and new.strip() and len(old) <= MAX_OLD and len(new) <= MAX_NEW:
+            yield i1, i2, j1, j2
+
+
+def changed_spans(draft, corrected):
+    """[start, end) in `corrected` of every replaced span of `pairs_of`, without the widened ones."""
+    b = UNIT.findall(corrected)
+    ends = [0]
+    for unit in b:
+        ends.append(ends[-1] + len(unit))
+    return [(ends[j1], ends[j2]) for _, _, j1, j2 in _replaced(UNIT.findall(draft), b)]
+
+
 def pairs_of(draft, corrected):
     """The `Pair`s of one correction: every replaced span, and each one widened by the Han
     character on either side when the span and its replacement are Han."""
     a, b = UNIT.findall(draft), UNIT.findall(corrected)
     out = []
-    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-        if tag != 'replace':
-            continue
+    for i1, i2, j1, j2 in _replaced(a, b):
         old, new = ''.join(a[i1:i2]), ''.join(b[j1:j2])
-        if not old.strip() or not new.strip() or len(old) > MAX_OLD or len(new) > MAX_NEW:
-            continue
         out.append(Pair(old, new, False))
         if all(is_han(c) for c in old + new):
             if i1 > 0 and is_han(a[i1 - 1]):

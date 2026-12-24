@@ -26,8 +26,9 @@ import time
 from collections import Counter, defaultdict, namedtuple
 from datetime import datetime, timezone
 
+from whisperwriter import text_words
 from whisperwriter.learned_corrections import (
-    DAY_S, HALF_LIFE_DAYS, MAX_NEW, LearnedFile, pairs_of, read_rows, timestamp)
+    DAY_S, HALF_LIFE_DAYS, MAX_NEW, LearnedFile, changed_spans, pairs_of, read_rows, timestamp)
 from whisperwriter.terms import Term, TermSource
 from whisperwriter.word_cutting import is_han
 
@@ -83,9 +84,10 @@ def latin_terms(text):
     return [t for t in LATIN_TERM.findall(text) if is_term(t)]
 
 
-def corrected_words(draft, text):
+def corrected_words(draft, text, han=True):
     """The words an edit changed something to: whole Latin terms (also where only a part of one was
-    replaced), a phrase of up to three of them, and Han spans of 2 to MAX_HAN characters."""
+    replaced), a phrase of up to three of them, and Han spans of 2 to MAX_HAN characters (not with
+    `han` False: then `corrected_han_words` finds them)."""
     news = [pair.new.strip() for pair in pairs_of(draft, text) if not pair.widened]
     parts = {p.casefold() for new in news for p in re.findall(r'[A-Za-z0-9]+', new)}
     had = {t.casefold() for t in LATIN_TERM.findall(draft)}
@@ -93,10 +95,18 @@ def corrected_words(draft, text):
            and any(p.casefold() in parts for p in re.findall(r'[A-Za-z0-9]+', t))]
     for new in dict.fromkeys(news):
         if 2 <= len(new) <= MAX_HAN and all(is_han(c) for c in new):
-            out.append(new)
+            if han:
+                out.append(new)
         elif _PHRASE.fullmatch(new) and all(is_term(t) for t in new.split()):
             out.append(new)
     return out
+
+
+def corrected_han_words(cutter, draft, text):
+    """[(words, whole)] of `text_words.WordCutter.whole_words`, for each changed span that is Han."""
+    out = [cutter.whole_words(text, start, end) for start, end in changed_spans(draft, text)
+           if all(is_han(c) for c in text[start:end])]
+    return [found for found in dict.fromkeys(out) if found != ((), None)]
 
 
 def _finder(word):
@@ -112,9 +122,13 @@ def _finder(word):
     return lambda text: key in text and pattern.search(text) is not None
 
 
-def build(texts, vocabulary=(), hands=(), now=None):
+def build(texts, vocabulary=(), hands=(), now=None, cutter=None, factor=text_words.UNUSUAL):
     """The dictionary's Entries, the heaviest first, from `Text`s, the words of the settings and the
-    user's `Hand` decisions. The same arguments give the same result; `now` is for replays."""
+    user's `Hand` decisions. The same arguments give the same result; `now` is for replays.
+
+    With a `cutter` (text_words.WordCutter) a corrected Han span becomes whole words. With a `factor`
+    too, a Chinese word can enter because it is frequent (`text_words.unusual`). Without a cutter, on
+    a computer that has no pronunciation dictionary, neither happens."""
     now = time.time() if now is None else now
     texts = sorted(texts, key=lambda t: t.when)
     settings = {}
@@ -138,6 +152,7 @@ def build(texts, vocabulary=(), hands=(), now=None):
     fixed = defaultdict(list)           # key -> times of the corrections to it
     spelled = defaultdict(Counter)      # key -> Counter of spellings in the texts
     chosen = defaultdict(Counter)       # key -> Counter of spellings the user corrected to
+    spans = defaultdict(list)           # (words, whole) of a corrected Han span -> their times
     for when, draft, text in texts:
         seen = set()
         for token in latin_terms(text):
@@ -147,32 +162,58 @@ def build(texts, vocabulary=(), hands=(), now=None):
                 seen.add(key)
                 used[key].append(when)
         if draft is not None:
-            for word in corrected_words(draft, text):
+            for word in corrected_words(draft, text, han=cutter is None):
                 key = key_of(word)
                 fixed[key].append(when)
                 chosen[key][word] += 1
+            for found in corrected_han_words(cutter, draft, text) if cutter is not None else ():
+                spans[found].append(when)
 
     # Words that are not one Latin token are looked for in the texts themselves
     folded = None
-    for key in {*settings, *fixed, *hands} - used.keys():
+    corrected = {word for words, whole in spans for word in (*words, whole) if word}
+    for key in {*settings, *fixed, *hands, *corrected} - used.keys():
         if LATIN_TERM.fullmatch(key) and is_term(key):
             continue                    # it would have been found as a token
         if folded is None:
             folded = [(t.when, t.text.casefold()) for t in texts]
         found = _finder(key)
         used[key] = [when for when, text in folded if found(text)]
+    for (words, whole), times in spans.items():
+        # A word that never stands without the characters beside it is a piece of a longer one: 小明
+        # in 王小明 and 演算 in 演算法, but not 部署 in 的部署.
+        if whole and all(len(used[word]) <= len(used[whole]) for word in words):
+            words = (whole,)
+        for word in words:
+            fixed[word] += times
+            chosen[word][word] += len(times)
+
+    frequent = {}                       # Chinese words: like `used`, only those with enough of them
+    if cutter is not None and factor is not None:
+        cuts = [cutter.cut(t.text) for t in texts]
+        found = defaultdict(list)
+        for (when, _, _), cut in zip(texts, cuts):
+            for word in cut.words + cut.rows:
+                found[word].append(when)
+        found = {word: times for word, times in found.items()
+                 if len(times) >= MIN_TEXTS and times[-1] - times[0] >= MIN_SPREAD_S}
+        own = text_words.unusual({word: len(times) for word, times in found.items()}, cuts,
+                                 cutter.commonness, factor)
+        frequent = {word: found[word] for word in own}
+    if cutter is not None:
+        cutter.keep_only([t.text for t in texts])
 
     def aged(times):
         return sum(0.5 ** (max(0.0, now - t) / DAY_S / HALF_LIFE_DAYS) for t in times)
 
     named, computed = [], []
-    for key in {*settings, *fixed, *used, *hands}:
-        times, fixes, hand = used.get(key, ()), fixed.get(key, ()), hands.get(key)
+    for key in {*settings, *fixed, *used, *hands, *frequent}:
+        times, fixes, hand = used.get(key, frequent.get(key, ())), fixed.get(key, ()), hands.get(key)
         added = hand is not None and hand.state == ADDED
         blocked = hand is not None and hand.state == BLOCKED
         by_fix = bool(fixes) and (not all(is_han(c) for c in key) or len(times) >= MIN_HAN_TEXTS)
-        by_text = len(times) >= MIN_TEXTS and times[-1] - times[0] >= MIN_SPREAD_S \
-            and LATIN_TERM.fullmatch(key) is not None
+        by_text = key in frequent or len(times) >= MIN_TEXTS \
+            and times[-1] - times[0] >= MIN_SPREAD_S and LATIN_TERM.fullmatch(key) is not None
         origins = tuple(name for name, has in zip(ORIGINS, (added, key in settings, by_fix,
                                                             by_text)) if has)
         if not origins and not blocked:
@@ -182,7 +223,7 @@ def build(texts, vocabulary=(), hands=(), now=None):
         elif key in settings:
             text = settings[key]
         else:
-            spellings = chosen.get(key) or spelled[key]
+            spellings = chosen.get(key) or spelled.get(key) or {key: 1}
             text = max(spellings, key=lambda s: (spellings[s], s))
         evidence = aged(times) + CORRECTION_FACTOR * aged(fixes)
         if added or key in settings:
@@ -382,13 +423,17 @@ class PersonalDictionary(TermSource):
     and returns the same tuple until then. Thread-safe; for a worker thread.
 
     `recordings`, `transcripts` and `vocabulary` are callables (the settings can change); `path` is
-    where the hand-made decisions are."""
+    where the hand-made decisions are. `lexicon` gives the pronunciation dictionary (lexicon.Words),
+    the same object until it changed, or None. Without one that has word frequencies Chinese words are
+    not cut (`build` without a cutter)."""
 
-    def __init__(self, path, recordings, transcripts=None, vocabulary=tuple):
+    def __init__(self, path, recordings, transcripts=None, vocabulary=tuple, lexicon=lambda: None):
         self.hands = HandFile(path)
         self._recordings = recordings
         self._transcripts = EditedTranscripts(transcripts) if transcripts is not None else None
         self._vocabulary = vocabulary
+        self._lexicon = lexicon
+        self._cutter = None         # keeps the words of each text until the text or the lexicon changes
         self._lock = threading.Lock()
         self._stamp = None
         self._entries = self._terms = ()
@@ -400,6 +445,12 @@ class PersonalDictionary(TermSource):
             folder = self._recordings()
             vocabulary = tuple(self._vocabulary() or ())
             files = self._transcripts.files() if self._transcripts is not None else {}
+            lexicon = self._lexicon()
+            if lexicon is not None and lexicon.frequency('') is None:
+                lexicon = None      # it cannot tell 我們 from a word of this user: better not at all
+            if lexicon is not (self._cutter.lexicon if self._cutter is not None else None):
+                self._cutter = text_words.WordCutter(lexicon) if lexicon is not None else None
+                self._stamp = None
             # taken before the files are read: a change in between is seen by the next call
             stamp = (LearnedFile._stamp_of(folder), file_stamp(self.hands.path), vocabulary, files)
             if stamp != self._stamp:
@@ -410,7 +461,7 @@ class PersonalDictionary(TermSource):
                 texts = correction_texts(folder)
                 if files:
                     texts += self._transcripts.texts(files)
-                self._entries = build(texts, vocabulary, hands)
+                self._entries = build(texts, vocabulary, hands, cutter=self._cutter)
                 self._terms = tuple(Term(e.text, e.weight, e.readings, e.origins[0])
                                     for e in self._entries if not e.blocked)
                 self._blocked = frozenset(key_of(e.text) for e in self._entries if e.blocked)
@@ -470,11 +521,13 @@ def default_dictionary():
     """The app's one dictionary: every reader and the page share it."""
     if not _DEFAULT:
         from whisperwriter import app_paths
+        from whisperwriter.homophone_candidates import InstalledLexicon
         from whisperwriter.transcripts.store import transcripts_dir
         from whisperwriter.utils import ConfigManager
         _DEFAULT.append(PersonalDictionary(
             app_paths.personal_dictionary_path, app_paths.recordings_dir, transcripts_dir,
-            lambda: ConfigManager.get_config_value('model_options', 'common', 'hotwords')))
+            lambda: ConfigManager.get_config_value('model_options', 'common', 'hotwords'),
+            InstalledLexicon().get))
     return _DEFAULT[0]
 
 

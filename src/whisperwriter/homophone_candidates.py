@@ -571,6 +571,30 @@ def load_lexicon(path=None, cedict=ensure_cedict):
         return CompactLexicon(data)
 
 
+class InstalledLexicon:
+    """The compact dictionary when it is on this computer, for a reader that can do without: it is never
+    made or downloaded here. `get()` gives the same object until the file changed, or None."""
+
+    def __init__(self, path=lexicon_path):
+        self._path = path
+        self._stamp = self._lexicon = None
+
+    def get(self):
+        try:
+            info = os.stat(self._path())
+            stamp = info.st_mtime_ns, info.st_size, info.st_ino
+        except OSError:
+            stamp = None
+        if stamp != self._stamp:
+            self._stamp, self._lexicon = stamp, None
+            if stamp is not None:
+                try:
+                    self._lexicon = CompactLexicon(self._path())
+                except OSError as error:
+                    print(f'the pronunciation dictionary is not used ({type(error).__name__})')
+        return self._lexicon
+
+
 def without_model(lexicon):
     """The ranker for a user who has no language model (the maintainer, 2026-12-24): by how common the
     words are, when the dictionary file says it; else by the sound."""

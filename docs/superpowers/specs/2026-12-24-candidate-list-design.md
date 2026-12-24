@@ -67,7 +67,7 @@ New modules are in `src/whisperwriter/`. "Order" is the order to build them.
 | (a) compact dictionary | `lexicon.py`, `tools/build_lexicon.py` | 2.4 MB | about 3 MB | 1, built |
 | (b) word cutting | `word_cutting.py` | – | – | 2, built |
 | (i, j) attribution | licence files, 「關於」 page | – | – | with 1 |
-| (g) personal dictionary | `personal_dictionary.py` | – | – | 3 |
+| (g) personal dictionary | `personal_dictionary.py`, `text_words.py` | – | – | 3; whole words built, frequent words off |
 | (e) n-gram reader | `char_ngram.py`, `tools/build_char_ngram.py` | 50 MB (trigram) | the pages in use | 4, built |
 | (f) ranking | `homophone_candidates.py`, `word_frequency.py` | – | – | 5; 5a, the order without a model, built |
 | (c, d) sound costs, only if judged good | `sound_costs.py`, a table file | under 300 KB | under 2 MB [E] | 6 |
@@ -302,6 +302,12 @@ The 4-gram stays possible: the reader takes any order.
   [−0.8, 1.6]). So part of the gain is the kind of sentence, and on `test` there is none (44.2 against 44.1 %). Taken because the rule said
   `dev` decides. Lectures (NTUML2021, licence not confirmed, for the diagnosis only): +0.5 [0.2, 0.9]. **Speeches of the Legislative Yuan
   were not counted:** they were approved for measuring only, and a frequency table that ships is more than that (question 5).
+- **A fault in the text, found on 2026-12-24: OpenCC `s2twp` also exchanges words.** The Wikipedia text was converted with it, so 支持 (now
+  支援), 項目 (專案), 設備 (裝置), 消息 (訊息), 聯繫 (聯絡) and 台灣 (臺灣) stand almost nowhere in it, although people in Taiwan say them every day, and the
+  program itself protects some of them (`opencc_builtin_keep.json`). Converted again with `s2tw`, characters only, and with the spellings of
+  a word counted together (`build_lexicon.py pool`), the order by frequency is as good on `dev` (58.7 against 58.6 %; 1.4 % of its sentences
+  are themselves changed by `s2twp`, so it cannot show the gain). **The file that ships should be made from the `s2tw` text. The n-grams,
+  the trigram of 28 MB too, are trained on the `s2twp` text and should be built again before they are offered.**
 - **"Made here" loses this order.** A dictionary that the program makes on the user's computer has no counts, so the list falls back to the
   sound: 23.9 instead of 58.6 % on `dev`.
 - **A click never selects more than its word without the n-gram file.** Common words alone take in a neighbour in 17 to 37 % of the clicks
@@ -312,27 +318,42 @@ The 4-gram stays possible: the reader takes any order.
 
 ### (g) The personal dictionary
 
-1. **A corrected span becomes whole words.** Today a change of two characters inside a word of four gives these two. New: cut the Han run of
-   the corrected text around the change with `segment`; take every word that holds a changed character. A word of one character is dropped.
-   If the change lies only in characters that belong to no longer word (a name), the changed characters stay as they are today, two to four
-   of them. The two-texts rule (`MIN_HAN_TEXTS`) stays.
-2. **Frequent Chinese words enter.** The units are the dictionary words of `segment`, and rows of two to four single characters that stand
-   together in at least three texts (names). A word enters when all of this holds: at least three texts; first and last at least a day apart
-   (both as for Latin words); and it is **unusual for the language**: its count is above what its general frequency explains. In numbers:
-   *n* uses in *N* words, general share *p* (the frequency byte): enter when the lower 95 % limit of the Poisson rate for *n* is above *R* ×
-   *N* × *p*. *R* is the one number to find. A row of single characters has no frequency byte; its share is the one of the rarest word in
-   the dictionary.
-3. **The rule for *R*, on public text.** One speaker's speeches, in the order of time, play the user (Legislative Yuan, approved for
-   measuring, with its attribution; the lectures of NTUML2021 as a second kind of text). Learn from the first half. Two figures: *common
-   words let in* = the share of the entries that also are entries of at least one tenth of the other speakers (target: at most 5 %); *worth*
-   = the share of the entries that the speaker says again in the second half. Take the smallest *R* that meets the target on half of the
-   speakers; report it on the other half.
-4. **The list reads the dictionary** through `terms.TermSource`: its terms are candidates when their sound is near, with the term's weight
-   in nats. `blocked()` words are never offered. A Latin term needs a reading, which only the user can give today; the others come later.
-5. **Time.** Cutting 34,000 characters takes about 0.35 s with (a) [E], against 35 ms for the whole pass today. So the words of a text are
-   kept by the text's record until it changes; only new texts are cut.
+`docs/personal-dictionary-design.md`, "Chinese words", has the rules as built. Points 1 and 5 are built and used as soon as a dictionary
+file **with word frequencies** is on the computer (without them the dictionary got worse on the public history: 我們 and 這個 came in, so such a
+file is not used here); point 2 is built and **switched off**, because its rule found no number; point 4 is the next step.
 
-Tests: spans inside, across and at the end of a word; names; the time-ordered replay gives the same entries as one pass.
+1. **A corrected span becomes whole words** (built). The Han row around the change is cut with `segment`. New against the first plan: a word
+   that everybody uses (more than 30 in a million, about the 5,000 most common) does not enter this way, and a word that the user really
+   changed to stays when it also stands alone. Without the first rule 23 words a person came in, 我們 and 這個 among them.
+2. **Frequent Chinese words** (built, off). A word enters when it stands in at least three texts, the first and the last at least a day
+   apart, and the lower 95 % limit of the Poisson rate for its *n* texts is above *R* × *N* × *p* (*N* pieces in all texts, *p* the share in
+   the language). A row of two to four single characters is a possible name; its *p* is the one of its rarest character.
+3. **The rule for *R* gave no number** (2026-12-24, Legislative Yuan speeches, 21 speakers who choose; written down before the run). The
+   target was: at most 5 % of the entries are also entries of a tenth of the other speakers.
+
+| *R* | Entries per speaker | Shared by a tenth of the others (target 5 %) | Said again later | Among the 5,000 most common words |
+|---:|---:|---:|---:|---:|
+| 1 | 151 | 60.1 % | 77.7 % | 66.0 % |
+| 10 | 53 | 39.4 % | 67.8 % | 25.4 % |
+| 50 | 14 | 28.8 % | 63.2 % | 4.3 % |
+| 200 | 4 | 21.0 % | 54.8 % | 0.0 % |
+| 1000 | 1 | 30.8 % | 51.3 % | 0.0 % |
+
+   The most shared words at a high *R* are 萊豬, 紓困, 跳電, 缺電: legislators speak about the same things in the same months. So the rule measures
+   a shared subject as well as common language, and no *R* can meet it. The other 11 speakers were not looked at. **Proposal, not used:**
+   judge "common" by the last column, which does not depend on the other speakers; there *R* = 50 meets 5 % (seen already, so the 11
+   speakers have to confirm it).
+4. **The list reads the dictionary** through `terms.TermSource` (next step): its terms are candidates when their sound is near, with the
+   term's weight in nats; `blocked()` words are never offered. A name that the pronunciation dictionary does not have gets its readings from
+   its characters. A Latin term needs a reading, which only the user can give today.
+5. **Only new texts are cut** (built). 34,000 characters in 4,181 texts, on a core held to 30 %: 0.53 s the first time and 0.43 s the next,
+   against 0.26 and 0.23 s without cutting. All of it on the page's worker thread.
+
+**A dictionary that exists already**, on a public history (48 made-up users of 900 Common Voice sentences each, what the recogniser wrote
+against what was read): of 15.6 Chinese entries 14.4 stay, 1.2 fall out and 7.0 come in. Three quarters of what falls out are pieces (星聚,
+腮而立, 入非非) and joined words (行使權利); the rest are words that never stand without the longer one (演算 in 演算法). What comes in is a word of the
+dictionary in 95 of 100 (個資, 語音, 積體電路, 健保), but also plain ones (那種, 不行, 女人). The words offered for the recogniser's vocabulary go from 4.8
+to 6.4. What the user added, excluded or put into the vocabulary was the same for all 48.
 
 ### (h) The window
 
@@ -467,11 +488,11 @@ development figure.** The new list is judged on the reserved part, **once**, whe
   the 4-gram, **and each of them with the near sounds below the first three rows** (part (c)). Nobody decodes a reserved clip before that.
 - **The one number that decides** (fixed on 2026-12-24, before any reserved clip was decoded). All homophones of the reserved part in one
   pool; every place counts the same, whatever its source or noise; Common Voice in quiet, 5 dB and 0 dB, FormosaSpeech as it is. The limit
-  of 50 % in the first three is for the share itself; the interval stands beside it, and so do the two sources and the quiet clips alone.
-  By the counts of `test` about 780 of these places will come from Common Voice and 570 from FormosaSpeech [E].
+  of 50 % in the first three is for the share itself; the interval stands beside it, and so do the two sources and the quiet clips alone. By
+  the counts of `test` about 780 of these places will come from Common Voice and 570 from FormosaSpeech [E].
   - **Which source is nearer to a dictation:** Common Voice, by the kind of text: single sentences of today's Chinese. FormosaSpeech has
-    long passages, many of them from novels a hundred and more years old. But neither is a dictation: both are read from a page, and
-    nobody chose the words while speaking.
+    long passages, many of them from novels a hundred and more years old. But neither is a dictation: both are read from a page, and nobody
+    chose the words while speaking.
   - **Why this gives no weight:** the difference in the texts is a reason for *some* weight, but not for any one value, and the results by
     source were known before the question was asked. Every weight for Common Voice would raise the figure. So the pool stays as it was
     written first. What a dictation really gives is judged on the maintainer's own corrections (question 3), not by a weight here.
