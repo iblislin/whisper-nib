@@ -7,7 +7,7 @@ correction box, pick a word that SOUNDS like it instead of typing.
 Nothing here touches Qt; the correction panel calls `CandidateEngine.suggest` on a worker thread.
 
 **Where candidates come from.**
-- A pronunciation dictionary (CC-CEDICT, CC BY-SA 4.0, read as it is published: `load_cedict`). A
+- A pronunciation dictionary (CC-CEDICT, CC BY-SA 4.0, in the compact form of lexicon.py). A
   word is a candidate for a span when one of its readings has the same toneless syllables as one of
   the span's readings under the Taiwan-accent mergers of #62 (zh/z, ch/c, sh/s, -ing/-in, -eng/-en;
   `accent_key`). #229 decided that the length may change by one syllable for two syllables run
@@ -32,7 +32,6 @@ returns, and the time it has. A KenLM file over the `ngram_tokens` units needs n
 WHISPERNIB_CANDIDATE_LM (`default_ranker`). Without a model `PriorRanker` orders by the prior, the
 user's corrections and the number of dictionary entries.
 """
-import functools
 import gzip
 import itertools
 import math
@@ -40,196 +39,11 @@ import os
 import re
 import threading
 import time
-from collections import defaultdict, namedtuple
+from collections import namedtuple
 
-# -- readings and the Taiwan-accent mergers ---------------------------------------------------
-
-# Initials, longest first so that zh is not read as z + h. y and w are not initials: they are
-# written glides, expanded into the final by `split_syllable`.
-INITIALS = ('zh', 'ch', 'sh', 'b', 'p', 'm', 'f', 'd', 't', 'n', 'l', 'g', 'k', 'h', 'j', 'q',
-            'x', 'r', 'z', 'c', 's')
-_FLAT = {'zh': 'z', 'ch': 'c', 'sh': 's'}
-# The pinyin spellings that abbreviate a final (iou -> iu, uei -> ui, uen -> un)
-_ABBREVIATED = {'iu': 'iou', 'ui': 'uei', 'un': 'uen'}
-# A non-palatal initial before i/ü becomes the palatal one in a fused syllable (z + iang = jiang)
-_PALATAL = {'z': 'j', 'g': 'j', 'c': 'q', 'k': 'q', 's': 'x', 'h': 'x'}
-
-Reading = namedtuple('Reading', 'syllables tones')
-
-
-def is_han(ch):
-    code = ord(ch)
-    return 0x4e00 <= code <= 0x9fff or 0x3400 <= code <= 0x4dbf or 0xf900 <= code <= 0xfaff
-
-
-# The functions of one or two syllables are cached: there are about 1,300 syllables, and reading
-# the dictionary asks for each of them hundreds of times.
-
-@functools.lru_cache(maxsize=None)
-def split_tone(syllable):
-    """(toneless lower-case syllable with ü as v, tone) of a numbered one; no number is tone 5."""
-    tone = int(syllable[-1]) if syllable and syllable[-1] in '12345' else 5
-    return re.sub(r'[1-5]$', '', syllable).lower().replace('u:', 'v'), tone
-
-
-def split_syllable(syllable):
-    """(initial, final) of a toneless pinyin syllable, the final written in full: the y / w glides
-    expanded (yang -> iang, wo -> uo, yu -> vu written v), ju / qu / xu read as jv / qv / xv, and
-    iu / ui / un as iou / uei / uen. ü may be written v or u:."""
-    s = syllable.lower().replace('ü', 'v').replace('u:', 'v')
-    s = re.sub(r'[1-5]$', '', s)
-    if s.startswith('y'):
-        rest = s[1:]
-        if rest.startswith('u'):
-            return '', 'v' + rest[1:]
-        return '', rest if rest.startswith('i') else 'i' + rest
-    if s.startswith('w'):
-        rest = s[1:]
-        return '', 'u' if rest == 'u' else 'u' + rest
-    for initial in INITIALS:
-        if s.startswith(initial):
-            final = s[len(initial):]
-            break
-    else:
-        initial, final = '', s
-    if initial in ('j', 'q', 'x') and final.startswith('u'):
-        final = 'v' + final[1:]
-    return initial, _ABBREVIATED.get(final, final)
-
-
-@functools.lru_cache(maxsize=None)
-def accent_key(syllable, merge=True):
-    """A syllable's key: 'initial|final'. With `merge` (the default) the Taiwan-accent strong
-    mergers fold zh/ch/sh into z/c/s and -ing/-eng into -in/-en, so syllables that differ only by
-    them share a key; without it the key is the exact toneless syllable."""
-    initial, final = split_syllable(syllable)
-    if merge:
-        initial = _FLAT.get(initial, initial)
-        if final.endswith('ng') and final[:-2] in ('i', 'e'):
-            final = final[:-1]
-    return f'{initial}|{final}'
-
-
-@functools.lru_cache(maxsize=None)
-def fuse(first, second):
-    """The one syllable two syllables run together into (#229): the first one's initial and the
-    second one's final, the initial made palatal before i / ü (zhe + yang -> jiang). Returns
-    its merged key."""
-    initial = _FLAT.get(split_syllable(first)[0], split_syllable(first)[0])
-    final = split_syllable(second)[1]
-    if final.endswith('ng') and final[:-2] in ('i', 'e'):
-        final = final[:-1]
-    if (final.startswith('v') or (final.startswith('i') and final != 'i')) and initial in _PALATAL:
-        initial = _PALATAL[initial]
-    return f'{initial}|{final}'
-
-
-@functools.lru_cache(maxsize=None)
-def fusable(first, second):
-    """Whether two syllables run together into one: only behind a consonant (這樣 -> 醬,
-    知道 -> 造); a vowel-initial first syllable has no initial to keep."""
-    return split_syllable(first)[0] != ''
-
-
-def word_key(syllables, merge=True):
-    return tuple(accent_key(s, merge) for s in syllables)
-
-
-# -- the dictionary ---------------------------------------------------------------------------
-
-CEDICT_LINE = re.compile(r'^(\S+) (\S+) \[([^\]]+)\] /(.*)/\s*$')
-# An entry none of whose senses is more than one of these is a form nobody dictates today
-# (「夅」 "old variant of 降"): it would only crowd the nine places of the popup.
-OBSOLETE_SENSE = re.compile(
-    r'^(?:old |archaic |ancient |Japanese |obscure |erroneous |\(old\) |\(archaic\) )*'
-    r'(?:variant of|used in|surname|see )', re.I)
-
-
-class Lexicon:
-    """Words with their readings, indexed by sound.
-
-    `readings[word]` lists the word's `Reading`s; `index[key]` the words whose reading has that
-    merged key (a tuple, one entry per syllable); `fused1[key]` the two-character words whose fused
-    reading is that one-syllable key; `senses[word]` how many dictionary lines the word has (a weak
-    stand-in for how common it is)."""
-
-    MAX_LENGTH = 4
-
-    def __init__(self, entries=()):
-        self.readings = defaultdict(list)
-        self.senses = defaultdict(int)
-        self.offered = set()
-        for entry in entries:
-            self.add(*entry)
-        self._build()
-
-    def add(self, word, syllables, offered=True):
-        """One dictionary line. A word every line of which is `offered=False` (an obsolete form)
-        still gives its reading to the spans it is part of, but is never suggested."""
-        reading = Reading(*zip(*map(split_tone, syllables)))
-        self.senses[word] += 1
-        if offered:
-            self.offered.add(word)
-        if reading not in self.readings[word]:
-            self.readings[word].append(reading)
-
-    def _build(self):
-        self.index = defaultdict(set)
-        self.fused1 = defaultdict(set)
-        for word, readings in self.readings.items():
-            if word not in self.offered:
-                continue
-            for reading in readings:
-                self.index[word_key(reading.syllables)].add(word)
-                if len(word) == 2 and fusable(*reading.syllables):
-                    self.fused1[(fuse(*reading.syllables),)].add(word)
-
-    def char_readings(self, ch):
-        return self.readings.get(ch, [])
-
-    def span_readings(self, span, cap=16):
-        """The readings of `span`: its own when the dictionary lists it, else every combination of
-        its characters' readings (at most `cap`). Empty when a character has no reading."""
-        if span in self.readings:
-            return list(self.readings[span])
-        per = [self.char_readings(ch)[:4] for ch in span]
-        if not all(per):
-            return []
-        out = []
-        for combo in itertools.islice(itertools.product(*per), cap):
-            out.append(Reading(tuple(r.syllables[0] for r in combo),
-                               tuple(r.tones[0] for r in combo)))
-        return out
-
-
-def parse_cedict(lines):
-    """(traditional word, [numbered syllables], offered) per CC-CEDICT line: Han-only words of 1
-    to 4 characters whose reading has one syllable per character. `offered` is False when every
-    sense of the line is an obsolete form (OBSOLETE_SENSE)."""
-    for line in lines:
-        if line.startswith('#'):
-            continue
-        m = CEDICT_LINE.match(line)
-        if not m:
-            continue
-        word, syllables = m.group(1), m.group(3).split()
-        if (1 <= len(word) <= Lexicon.MAX_LENGTH and len(syllables) == len(word)
-                and all(is_han(c) for c in word)):
-            senses = [x.strip() for x in m.group(4).split('/') if x.strip()]
-            yield word, syllables, not all(OBSOLETE_SENSE.match(x) for x in senses)
-
-
-def load_cedict(path):
-    """A Lexicon from a CC-CEDICT file (plain or .gz), as MDBG publishes it."""
-    with open(path, 'rb') as f:
-        data = f.read()
-    if path.endswith('.gz'):
-        # All at once, never line by line through gzip.open: that gives the interpreter lock away
-        # at each of its thousands of small reads, and beside a busy GUI thread it waited 5 ms to
-        # get it back every time (measured: 11 s instead of 2.6 s).
-        data = gzip.decompress(data)
-    return Lexicon(parse_cedict(data.decode('utf-8').splitlines()))
-
+from whisperwriter.lexicon import (  # noqa: F401  (some only for the tools and the tests)
+    CEDICT_LINE, CompactLexicon, Lexicon, LexiconError, Reading, accent_key, build, fusable, fuse,
+    is_han, load_cedict, parse_cedict, split_syllable, split_tone, word_key, write_lexicon)
 
 # -- spans --------------------------------------------------------------------------------------
 
@@ -296,10 +110,10 @@ def segment(lexicon, text):
         ways = []
         for length in range(1, min(Lexicon.MAX_LENGTH, end) + 1):
             word = text[end - length:end]
-            if length == 1 or word in lexicon.readings or MEASURED.fullmatch(word):
+            if length == 1 or word in lexicon or MEASURED.fullmatch(word):
                 words, squares, rare = best[end - length][0]
                 ways.append(((words + 1, squares + length * length,
-                              rare - math.log(lexicon.senses.get(word) or 1)), length))
+                              rare - math.log(lexicon.lines(word) or 1)), length))
         best.append(min(ways))
     lengths, end = [], len(text)
     while end:
@@ -355,7 +169,7 @@ Candidate = namedtuple('Candidate', 'start end text sound kind')
 
 def _sound(lexicon, word, readings):
     exact = {tuple(accent_key(s, merge=False) for s in r.syllables) for r in readings}
-    for r in lexicon.readings.get(word, ()):
+    for r in lexicon.readings_of(word):
         if tuple(accent_key(s, merge=False) for s in r.syllables) in exact:
             return 'homophone'
     return 'tw-near'
@@ -370,15 +184,15 @@ def span_candidates(lexicon, text, start, end, merges=True):
     readings = lexicon.span_readings(span)
     out = {}
     for reading in readings:
-        for word in lexicon.index.get(word_key(reading.syllables), ()):
+        for word in lexicon.words_of(word_key(reading.syllables)):
             if word != span and len(word) == len(span):
                 out.setdefault(word, Candidate(start, end, word, _sound(lexicon, word, readings),
                                                'same'))
         if len(span) == 1:
-            for word in lexicon.fused1.get(word_key(reading.syllables), ()):
+            for word in lexicon.fused_words(*word_key(reading.syllables)):
                 out.setdefault(word, Candidate(start, end, word, 'fused', 'split'))
         elif len(span) == 2 and merges and fusable(*reading.syllables):
-            for word in lexicon.index.get((fuse(*reading.syllables),), ()):
+            for word in lexicon.words_of((fuse(*reading.syllables),)):
                 if word != span:
                     out.setdefault(word, Candidate(start, end, word, 'fused', 'merge'))
     return list(out.values())
@@ -408,7 +222,7 @@ def prior(lexicon, candidate, span_readings):
     p = PRIOR[candidate.sound]
     if candidate.kind == 'same':
         tones = {r.tones for r in span_readings}
-        if any(r.tones in tones for r in lexicon.readings.get(candidate.text, ())):
+        if any(r.tones in tones for r in lexicon.readings_of(candidate.text)):
             p += PRIOR_SAME_TONES
     return p
 
@@ -550,7 +364,7 @@ Option = namedtuple('Option', 'text nats candidate learned')
 class CandidateEngine:
     """Loads the lexicon and the ranker once, on first use, and suggests replacements.
 
-    `lexicon_loader()` returns a Lexicon (or raises OSError); `ranker_loader()` a Ranker;
+    `lexicon_loader()` returns a lexicon.Words (or raises OSError); `ranker_loader()` a Ranker;
     `learned()` the current learned_corrections.Learned (None: nothing to learn from).
     `can_warm()` says whether `warm` may load the dictionary: opening a window must not start a
     download. For a worker thread; one lock keeps two first calls from loading twice."""
@@ -615,7 +429,7 @@ class CandidateEngine:
             for new, bonus in learned.bonuses(span, now).items():
                 if new in out:
                     out[new] = out[new]._replace(nats=out[new].nats + bonus, learned=True)
-                elif new in self.lexicon.readings or not learned.only_widened(span, new):
+                elif new in self.lexicon or not learned.only_widened(span, new):
                     out[new] = Option(new, bonus, Candidate(start, end, new, 'learned', 'other'),
                                       True)
         return list(out.values())
@@ -695,7 +509,7 @@ class CandidateEngine:
         if not options:
             return []
         ranked = sorted(self._gains(text, start, end, list(options.values())),
-                        key=lambda x: (-x[0], -self.lexicon.senses.get(x[1].candidate.text, 0),
+                        key=lambda x: (-x[0], -self.lexicon.lines(x[1].candidate.text),
                                        x[1].text))
         return [Suggestion(start, end, o.text, rank, o.candidate.sound, o.candidate.kind,
                            round(gain, 3), o.learned)
@@ -746,6 +560,36 @@ def ensure_cedict(directory=None, url=CEDICT_URL, timeout=30):
     return path
 
 
+LEXICON_FILE = 'lexicon-1.bin'          # lexicon.VERSION: a new version is a new file
+
+
+def lexicon_path():
+    """Where the compact dictionary lies: the one place that says so. Today it is made on this
+    computer (`load_lexicon`); a file that comes with the program would be named here."""
+    return os.path.join(dictionary_dir(), LEXICON_FILE)
+
+
+def load_lexicon(path=None, cedict=ensure_cedict):
+    """The CompactLexicon at `path` (None: `lexicon_path`). One that is missing or cannot be read is
+    made first, from the file that `cedict()` names, which may be downloaded. When the made file
+    cannot be written, this run uses it from memory."""
+    path = path or lexicon_path()
+    try:
+        return CompactLexicon(path)
+    except FileNotFoundError:
+        pass
+    except LexiconError as error:
+        print(f'candidates: {error}; it is made again')
+    data = build(cedict())
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write_lexicon(data, path)
+        return CompactLexicon(path)
+    except OSError as error:
+        print(f'candidates: the dictionary file was not written ({type(error).__name__})')
+        return CompactLexicon(data)
+
+
 def default_ranker():
     path = os.environ.get(LM_ENV)
     if path and os.path.exists(path):
@@ -754,10 +598,11 @@ def default_ranker():
 
 
 def default_engine():
-    """The app's engine: the downloaded dictionary, the model of WHISPERNIB_CANDIDATE_LM, and the
+    """The app's engine: the compact dictionary, the model of WHISPERNIB_CANDIDATE_LM, and the
     corrections in the recordings folder."""
     from whisperwriter import app_paths, learned_corrections
     return CandidateEngine(
-        lambda: load_cedict(ensure_cedict()), default_ranker,
+        load_lexicon, default_ranker,
         learned_corrections.LearnedFile(app_paths.recordings_dir).get,
-        can_warm=lambda: os.path.exists(os.path.join(dictionary_dir(), CEDICT_FILE)))
+        can_warm=lambda: os.path.exists(lexicon_path())
+        or os.path.exists(os.path.join(dictionary_dir(), CEDICT_FILE)))

@@ -62,7 +62,7 @@ New modules are in `src/whisperwriter/`. "Order" is the order to build them.
 
 | Part | Module | On disk | In memory | Order |
 |---|---|---:|---:|---:|
-| (a) compact dictionary | `lexicon.py`, `tools/build_lexicon.py` | about 2.2 MB | the pages in use | 1 |
+| (a) compact dictionary | `lexicon.py`, `tools/build_lexicon.py` | 2.4 MB | about 3 MB | 1, built |
 | (b) word cutting | `word_cutting.py` | – | – | 2 |
 | (i, j) attribution | licence files, 「關於」 page | – | – | with 1 |
 | (g) personal dictionary | `personal_dictionary.py` | – | – | 3 |
@@ -80,41 +80,47 @@ fall away without harm to the others.
 
 `Lexicon` today: 117,114 words, 87 MB, 1.9 s to load [M]. All characters are in the Basic Multilingual Plane, so a character is two bytes.
 
-One file, `lexicon.bin`: a head (magic `WNLEXICN`, version, table of the blocks with offset and length, the date and the SHA-256 of the
-CC-CEDICT file), then the blocks, little-endian unless said otherwise:
+**Built** (2026-12-24). One file, `lexicon-1.bin` (the 1 is the version): a fixed part (magic `WNLEXICN`, version, length of the head,
+CRC-32), a head in JSON (the date and the SHA-256 of the CC-CEDICT file, the notice, the syllables, the places of the blocks), then the
+blocks, all little-endian. The docstring of `lexicon.py` is the full description.
 
 | Block | Content | Size [M] |
 |---|---|---:|
-| words 1 to 4 | per length: the words sorted, UTF-16 **big-endian**, so that byte order is word order | 571 KB |
-| first reading | per word one u16: its first reading, counted from the start of its length | 234 KB |
+| words 1 to 4 | per length: the words sorted, each as **one number** (16 bits per character), so that `bisect` compares numbers in C | 620 KB |
+| beyond | per word one u16: how many readings the words before it have beyond one each; this gives its first reading | 234 KB |
 | readings | per reading one u16 per character: the number of the toned syllable (1,560 of them) | 575 KB |
-| flags, senses | per word one byte: offered or not, number of dictionary lines up to 127 | 117 KB |
-| frequency | per word one byte: how common it is, in steps of 1/8 nat | 117 KB |
-| sound index | the readings of offered words as u32, sorted by their merged syllables | 445 KB |
+| flags, lines | per word one byte: offered or not, number of dictionary lines up to 127 | 117 KB |
+| frequency | per word one byte: how common it is, in steps of 1/8 nat; left out when there are no counts | 117 KB |
+| sound index | the offered words as u32, sorted by their merged syllables | 443 KB |
 | fused index | the same for the two-character words by their fused syllable | 204 KB |
-| syllables | the text of each toned syllable, its merged key and its Zhuyin parts | under 30 KB [E] |
+| head | syllables, merged keys, places | 43 KB |
 
-About 2.3 MB; less than the 3 to 5 MB that were expected. No hash table: a look-up is a binary search in a memory map.
+2,353,736 bytes; less than the 3 to 5 MB that were expected. No hash table: a look-up is a binary search in a memory map. The Zhuyin parts of
+(d) are not in it: they follow from the text of the syllable. The questions a reader may ask are the class `Words`; both forms answer it:
 
-    class CompactLexicon:
-        def __init__(self, path): ...            # maps the file; checks head, version and lengths
+    class CompactLexicon(Words):
+        def __init__(self, source): ...          # a path (mapped) or bytes; checks version and lengths
         def __contains__(self, word) -> bool     # touches only the word blocks
         def lines(self, word) -> int             # today's `senses`
-        def frequency(self, word) -> float       # nats; 0.0 for the most common word
+        def frequency(self, word) -> float       # nats; 0.0 for the most common word; None without counts
         def readings_of(self, word) -> list      # today's Reading tuples
         def words_of(self, key) -> list          # today's `index[key]`
         def fused_words(self, key) -> list       # today's `fused1[key]`
         def is_offered(self, word) -> bool
 
-- **Time.** A word look-up: 6.5 µs against 0.3 µs in a dict [M]. A query looks at a few hundred words, so 1 to 2 ms more [E]. Loading: under
-  5 ms [E].
-- **Where the file is made.** By `tools/build_lexicon.py` in our build, and shipped in the program (question 1). The program then needs no
-  network for the list, and `ensure_cedict` goes away.
-- **Tests.** Over the whole dictionary: every word, every reading, every key of both indexes gives what `Lexicon` gives, as sets; every
-  absent neighbour (one character changed) is absent. A cut file, a wrong version and a wrong length are refused with one message. Two
-  builds from one input are the same bytes. `Lexicon` stays as the reference in the tests and the build tool.
-- **Frequency** comes from the text that the n-gram is made of: `segment` cuts it, the words are counted. That text is Wikipedia (CC BY-SA
-  4.0), the same licence as the dictionary.
+- **Time** [M]. Opened in 0.7 ms. One question: is it a word 0.8 µs (0.2 in the dict), its readings 2.0 µs (0.4), the words of a sound 9.4
+  µs (0.3). A list takes about 2 ms more in the median.
+- **Memory** [M]. 2.4 MB after opening and 3.3 MB after three lists, against 82 MB.
+- **Where the file is made:** open (question 1), and both ways are there. `lexicon.build` is a function of the CC-CEDICT file, and of the
+  counts when there are some. `homophone_candidates.lexicon_path` is the one place that says where the file lies. Today (developer mode) the
+  program makes it at the first use from the downloaded CC-CEDICT, without frequencies.
+- **Tests.** Over the whole CC-CEDICT, `tools/build_lexicon.py check`: 0 answers differ for every word, reading, line count, one neighbour of
+  each word, every key of both indexes and every pair of merged syllables. In the suite the same comparison runs over a made-up dictionary,
+  because CC-CEDICT is not in the repository. A cut file, another version and a wrong length are refused. Two builds from one input are
+  the same bytes. `Lexicon` stays as the reference and as what the builder reads.
+- **Frequency** comes from the text that the n-gram is made of: Chinese Wikipedia, dump of 2026-12-01, converted with OpenCC (CC BY-SA 4.0, the
+  licence of the dictionary). `segment` cuts it; 401 million words were counted, 108,856 of the 117,114 occur [M]. Nothing reads the
+  frequency yet.
 
 ### (b) Word cutting
 

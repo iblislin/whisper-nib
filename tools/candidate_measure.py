@@ -359,7 +359,8 @@ def main(argv=None):
     m = sub.add_parser('measure')
     m.add_argument('cases')
     m.add_argument('--part', required=True, choices=PARTS)
-    m.add_argument('--cedict', required=True)
+    m.add_argument('--cedict', required=True,
+                   help='the dictionary: a CC-CEDICT file, or a .bin of tools/build_lexicon.py')
     m.add_argument('--lm', help='a KenLM model; none: by sound')
     m.add_argument('--source', nargs='+', help='only these sources')
     m.add_argument('--json', help='also write the result here')
@@ -380,12 +381,12 @@ def main(argv=None):
     rows = [r for r in rows if r['part'] == a.part and (not a.source or r['source'] in a.source)]
     if not any(run['kind'] == 'case' for row in rows for run in row['runs']):
         parser.error('no case in this part')
-    lexicon = hc.load_cedict(a.cedict)
+    lexicon = (hc.CompactLexicon if a.cedict.endswith('.bin') else hc.load_cedict)(a.cedict)
     ranker = hc.KenLMRanker(a.lm) if a.lm else hc.PriorRanker()
     engine = hc.CandidateEngine(lambda: lexicon, lambda: ranker)
     engine.ready()
     started = time.monotonic()
-    result = {'part': a.part, 'lm': os.path.basename(a.lm or ''),
+    result = {'part': a.part, 'dictionary': type(lexicon).__name__, 'lm': os.path.basename(a.lm or ''),
               **summary(engine, rows, measure_rows(engine, rows))}
     result['good_enough'] = verdict(result)
     result['minutes'] = round((time.monotonic() - started) / 60, 1)

@@ -22,7 +22,7 @@
 | whisper.cpp | MIT | Windows 版內建的語音辨識引擎 |
 | FFmpeg（只能解碼的版本：`ffmpeg.exe` 與 libav* DLL，CI 從釘住 SHA-256 的官方 tarball 編譯，見 `docs/windows-msi.md`「FFmpeg（#14）」） | LGPL-2.1-or-later（不含任何 GPL 或 nonfree 元件，動態連結） | Windows 版「逐字稿」視窗把影音檔解碼成音訊（0.3.0 起）；Linux 用系統的 `ffmpeg` |
 | OpenCC | Apache-2.0 | 簡繁轉換 |
-| CC-CEDICT（MDBG） | CC BY-SA 4.0 | 修正視窗的同音字候選（#242，原型，只在開發者模式）：第一次使用時下載原檔到使用者的資料夾，不隨程式散布，也不修改 |
+| CC-CEDICT（MDBG） | CC BY-SA 4.0 | 修正視窗的同音字候選（#242，原型，只在開發者模式）：第一次使用時下載原檔到使用者的資料夾，並在這台電腦上轉成精簡的字典檔（#275，檔頭寫明來源、授權與改動）；兩者都不隨程式散布 |
 | whisper-large-v3-turbo（模型的基底） | MIT | 微調模型的基底 |
 | Whisper 的 tokenizer 詞彙（`assets/whisper-tokenizer.json`，取自 openai/whisper-large-v3-turbo） | MIT | 計算初始提示詞與自訂詞彙的 token 數（0.2.0-rc.6 起隨 Windows 安裝版附上） |
 | Hugging Face tokenizers | Apache-2.0 | 上述 token 的計算（Windows 安裝版內附） |
@@ -65,7 +65,7 @@ Linux 的 AppImage（#33）在 `usr/lib/whispernib/licenses/` 附上同樣的四
 | whisper.cpp | MIT | speech recognition engine bundled in the Windows build |
 | FFmpeg (a decode-only build: `ffmpeg.exe` and the libav* DLLs, compiled in CI from the official tarball pinned by SHA-256; see `docs/windows-msi.md`, 「FFmpeg（#14）」) | LGPL-2.1-or-later (no GPL or nonfree component, dynamically linked) | decodes media files to audio for the 「逐字稿」 (Transcripts) window of the Windows build (from 0.3.0); Linux uses the system `ffmpeg` |
 | OpenCC | Apache-2.0 | Simplified-to-Traditional conversion |
-| CC-CEDICT (MDBG) | CC BY-SA 4.0 | the homophone candidates of the correction window (#242, a prototype, dev mode only): downloaded unmodified into the user's data folder on first use, not shipped with the program |
+| CC-CEDICT (MDBG) | CC BY-SA 4.0 | the homophone candidates of the correction window (#242, a prototype, dev mode only): downloaded into the user's data folder on first use and converted there into a compact dictionary file (#275; its head names the source, the licence and the changes); neither is shipped with the program |
 | whisper-large-v3-turbo (base of the fine-tuned model) | MIT | base of the fine-tuned model |
 | Whisper tokenizer vocabulary (`assets/whisper-tokenizer.json`, from openai/whisper-large-v3-turbo) | MIT | counts the tokens of the initial prompt and the hotwords (shipped with the Windows installer from 0.2.0-rc.6) |
 | Hugging Face tokenizers | Apache-2.0 | does that counting (bundled in the Windows installer) |
