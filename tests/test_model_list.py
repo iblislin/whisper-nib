@@ -394,7 +394,7 @@ class Placement(ListCase):
                                                 'r7.1-preview', 'r6-q8_0', 'r6-f16',
                                                 'r6-preview'])
         self.assertEqual(self.list.title.text(), '可用的模型')
-        self.assertEqual(self.list.cell_tooltip('q8_0', 0), Q8)
+        self.assertEqual(self.list.cell_tooltip('q8_0', 0).split('\n\n')[0], Q8)
         self.assertIn('r3.2 q8_0', self.list.cell('q8_0', 0))
 
     def test_the_list_is_its_own_block_right_under_the_field(self):
@@ -599,6 +599,42 @@ class States(ListCase):
         self.list.refresh()
         self.assertEqual({k for k in self.list.keys()
                           if self.list.button(k).kind == theme.PRIMARY_VARIANT}, {'r7.1-q6_k'})
+
+    def test_a_rows_tooltip_says_whom_the_file_is_for_and_follows_the_recommendation(self):
+        # #272
+        self.addCleanup(models.note_server_device, False)
+        q6 = models.asset_by_key('r7.1-q6_k').file
+        name, text = self.list.cell_tooltip('r7.1-q6_k', 0).split('\n\n')
+        self.assertEqual(name, q6)
+        self.assertIn('沒有獨立顯示卡', text)
+        self.assertNotIn('建議', text)
+        self.assertIn('建議', self.list.cell_tooltip('r7.1-q8_0', 0))
+        models.note_server_device(True)
+        self.list.refresh()
+        self.assertIn('建議', self.list.cell_tooltip('r7.1-q6_k', 0))
+        self.assertNotIn('建議', self.list.cell_tooltip('r7.1-q8_0', 0))
+        with mock.patch.object(self.list.table, 'set_tooltip') as set_tooltip:
+            self.list.refresh()                 # nothing changed: nothing is set again
+        set_tooltip.assert_not_called()
+
+    def test_the_line_about_q6_k_shows_only_without_a_card_and_until_it_is_in_use(self):
+        # #272
+        self.addCleanup(models.note_server_device, False)
+        hint = self.list.hint
+        self.assertTrue(hint.isHidden())        # a computer with a card, or nothing known
+        models.note_server_device(True)
+        self.list.refresh()
+        self.assertFalse(hint.isHidden())
+        self.assertIn('r7.1 q6_k', self.list.hint_text(self.list.in_use_key()))
+        with mock.patch.object(hint, 'setText') as set_text:
+            self.list.refresh()
+        set_text.assert_not_called()
+        layout = self.list.layout()
+        self.assertGreater(layout.indexOf(hint), layout.indexOf(self.list.table))
+        self.put(models.asset_by_key('r7.1-q6_k').file, b'q')
+        self.list.refresh()
+        self.assertEqual(self.list.in_use_key(), 'r7.1-q6_k')       # control
+        self.assertTrue(hint.isHidden())
 
     def test_a_downloaded_model_not_in_use_offers_use(self):
         self.put(Q8, self.gh.model)

@@ -142,6 +142,10 @@ PREVIEW_ROW = QT_TRANSLATE_NOOP('model_list', '{round} live preview')
 PREVIEW_TIP = QT_TRANSLATE_NOOP(
     'model_list', 'An extra file that lets the program show text while you are still speaking. It '
                   'is not a model: it works only together with {round} (q8_0 or f16).')
+# #272: under the table where q6_k is the recommended file and another one is in use
+NO_CARD_HINT = QT_TRANSLATE_NOOP(
+    'model_list', 'This computer has no discrete graphics card, so {name} is recommended: it is '
+                  'faster on the processor, and as far as we could measure just as accurate.')
 # #232: deleting
 DELETE = QT_TRANSLATE_NOOP('model_list', 'Delete')
 DELETE_NAME = QT_TRANSLATE_NOOP('model_list', 'Delete {name}')
@@ -338,6 +342,7 @@ class ModelList(QWidget):
         self._buttons = {}          # key -> its Button
         self._deletes = {}          # key -> its trash Button (#232)
         self._profiles = None       # what the profiles select, read once per showing
+        self._hinted = ''           # the line of `hint` as last set
         self._states = {}           # key -> the state shown
         rows = []
         self.row_of = {}            # key -> its row of the table (a group's title takes a row)
@@ -371,8 +376,6 @@ class ModelList(QWidget):
         for column in self.narrow_columns():
             # a width of 1 px: the column is its longest word wide, and gets none of the rest
             self.table.set_column_width(column, 1)
-        for spec in self.specs:
-            self.table.set_tooltip(self.row_of[spec.key], 0, self.row_tip(spec))
         layout.addWidget(self.table)
         # the folded group (#188): closed until something the user works with is inside
         # (_show_fold); while it slides the page grows with the table in the same pass
@@ -380,6 +383,12 @@ class ModelList(QWidget):
         self._settled = False       # False until the first refresh has run (it opens with no slide)
         if self.fold_row is not None:
             self.table.grow_with_page()
+        # #272: which file to take on a computer without a graphics card; under the table, so that
+        # its coming and going never moves a row
+        self.hint = Message(None, '', variant='info')
+        self.hint.setObjectName('model_list_hint')
+        self.hint.hide()
+        layout.addWidget(self.hint)
         # why nothing can be listed or downloaded (no token, no network): one warning line
         self.message = Message(None, '', variant='warning')
         self.message.setObjectName('model_list_message')
@@ -466,7 +475,8 @@ class ModelList(QWidget):
     def row_tip(self, spec):
         if models.is_adapter(spec):
             return f'{spec.file}\n\n' + tr(PREVIEW_TIP).format(round=spec.round)
-        return spec.file
+        listing = getattr(self.controller, 'listing', None)
+        return f'{spec.file}\n\n' + _catalogue_remote(spec).describe(self._options, listing)
 
     def local_files(self, spec):
         """The files or folders on this computer that may be the row's model."""
@@ -802,10 +812,33 @@ class ModelList(QWidget):
     def _recommended_key(self):
         """The key of the recommended file on this computer (models.recommended_asset, #272)."""
         try:
-            options = ConfigManager.get_config_section('model_options')
+            self._options = ConfigManager.get_config_section('model_options')
         except RuntimeError:                # no configuration (a list built on its own)
-            options = None
-        return models.recommended_asset(options, getattr(self.controller, 'listing', None)).key
+            self._options = None
+        listing = getattr(self.controller, 'listing', None)
+        return models.recommended_asset(self._options, listing).key
+
+    def hint_text(self, in_use):
+        """The line under the table: only where the recommended file is the one for computers
+        without a graphics card and another model is in use (#272); else ''."""
+        spec = models.asset_by_key(self._recommended)
+        if spec.variant != models.NO_CARD_VARIANT or in_use == spec.key:
+            return ''
+        return tr(NO_CARD_HINT).format(name=self.row_name(spec))
+
+    def _show_tips(self):
+        """Each row's tooltip, set when it says something else than before."""
+        for spec in self.specs:
+            row, tip = self.row_of[spec.key], self.row_tip(spec)
+            if self.table.tooltip(row, 0) != tip:
+                self.table.set_tooltip(row, 0, tip)
+
+    def _show_hint(self, in_use):
+        text = self.hint_text(in_use)
+        if text != self._hinted:            # a message restyles for every setText (repaint cost)
+            self._hinted = text
+            self.hint.setText(text)
+        self.hint.setVisible(bool(text))
 
     # -- showing -----------------------------------------------------------------------------
     def refresh(self):
@@ -830,6 +863,8 @@ class ModelList(QWidget):
             self._show_state(spec, state)
             self._show_button(spec, state, self.can_download_row(spec))
         self._show_deletes()
+        self._show_tips()
+        self._show_hint(in_use)
         self._show_rows()
         self._show_fold()
         folder = self.folder()
@@ -1000,6 +1035,9 @@ class Ct2ModelList(ModelList):
 
     def is_recommended(self, spec):
         return spec.recommended
+
+    def hint_text(self, in_use):
+        return ''               # #272 is about whisper.cpp files
 
     def groups(self):
         """Our recommended (newest) round, our older rounds (#154; only when there are any), then

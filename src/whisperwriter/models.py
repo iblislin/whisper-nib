@@ -475,14 +475,14 @@ class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size sums pa
     def description(self):
         return self.describe()
 
-    def describe(self, model_options=None):
-        """The sentence about this file; `model_options` as for `recommended_asset`, which decides
+    def describe(self, model_options=None, listing=None):
+        """The sentence about this file; the arguments are `recommended_asset`'s, which decides
         whether it starts with "Recommended"."""
         from whisperwriter.i18n import translate
         if not is_newest(self.spec):
             return translate('models', 'An older round; {newest} is the newer one').format(
                 newest=NEWEST.key)
-        recommended = recommended_asset(model_options).key == self.spec.key
+        recommended = recommended_asset(model_options, listing).key == self.spec.key
         if self.spec.variant == 'q8_0':
             if not recommended:
                 return translate('models', 'Smaller and faster than f16, accurate enough for '

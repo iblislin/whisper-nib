@@ -3999,6 +3999,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>讓程式在你還在說話時就顯示文字的額外檔案。它不是模型，只能和 {round}（q8_0 或 f16）一起使用。</translation>
     </message>
     <message>
+        <source>This computer has no discrete graphics card, so {name} is recommended: it is faster on the processor, and as far as we could measure just as accurate.</source>
+        <translation>這台電腦沒有獨立顯示卡，建議用 {name}：用處理器時比較快，準確度目前量不出差別。</translation>
+    </message>
+    <message>
         <source>Delete</source>
         <translation>刪除</translation>
     </message>
