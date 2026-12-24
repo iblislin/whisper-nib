@@ -240,12 +240,19 @@ def configure_fomantic(app, font=None):
     2026-12-20), through fomantic-qt's theme variables. A form field's label is a little larger
     than the base font (`LABEL_FONT_PT`, #16 F4; Fomantic's own is a little smaller), through
     `form.labelFontSize`.
+
+    Every fomantic-qt animation takes the program's own curve, `tokens.EASE_IN_OUT` (maintainer
+    2026-12-24), not Fomantic's `ease`; the durations stay Fomantic's, and what turns or flows
+    without an end stays linear (fomantic-qt >= 0.20.0 keeps those apart). One keeps `ease`: the
+    width of a progress bar. It follows real progress, each new value starts its curve again, and
+    a curve that starts slowly falls behind (a new value every 25 ms: 214 ms late instead of 67).
     """
     import fomantic_qt
     font = app.font() if font is None else font
     base_px = QFontInfo(font).pixelSize()
     fomantic_qt.configure(
         em_px=base_px, families=font.families(),
+        easing='ease-in-out', animations={'progress.width': 'ease'},
         variables={'progress.labelFontWeight': PROGRESS_FONT_WEIGHT,
                    'progress.progressFontWeight': PROGRESS_FONT_WEIGHT,
                    # a length of the 14 px design (fomantic-qt scales it with the root em)

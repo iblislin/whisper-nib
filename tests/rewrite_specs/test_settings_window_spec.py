@@ -624,8 +624,9 @@ class SettingKinds(Case):
             self.assertAlmostEqual(w.settings[path].widget.width(), body[path], delta=2, msg=path)
 
     def test_a_plain_line_edit_fades_its_border_on_focus_like_the_other_inputs(self):
-        # #200: the text input is fomantic-qt's `Input`, whose border colour transition (100 ms,
-        # CSS `ease`) is its own (the stylesheet inputs get theirs from `FocusFade`)
+        # #200: the text input is fomantic-qt's `Input`, whose border colour transition (100 ms) is
+        # its own (the stylesheet inputs get theirs from `FocusFade`); tests/test_easing.py has the
+        # curve of both
         from fomantic_qt.input import declared_transitions
         w = self.synthetic(KINDS)
         for path in ('misc.name', 'misc.secret', 'misc.count'):     # #207: the number input too

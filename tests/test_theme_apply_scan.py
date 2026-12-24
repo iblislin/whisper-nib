@@ -111,9 +111,9 @@ class TheScanFindsWhatItShould(unittest.TestCase):
         self.assertGreater(len(modules), 100, 'control: the test modules were found')
         self.assertIn('theme_support.py', modules)
         self.assertNotIn(os.path.join('fixtures', 'vtab_rest_probe.py'), modules)
-        # control: the helper is where the one real call lives, so the scan sees real code
+        # control: the helper is where the two real calls live, so the scan sees real code
         self.assertEqual([name for _, name in raw_calls(read('theme_support.py'))],
-                         ['apply_theme'])
+                         ['configure_fomantic', 'apply_theme'])
 
 
 class EveryTestAppliesTheThemeThroughTheHelper(unittest.TestCase):

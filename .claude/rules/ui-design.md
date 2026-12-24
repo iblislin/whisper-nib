@@ -165,16 +165,23 @@ extend this section rather than styling a page by hand.
   step of WhisperNib's own scale in `ui/tokens.py`: `DURATION_FAST_MS` 300,
   `DURATION_BASE_MS` 600, `DURATION_SLOW_MS` 1200, `DURATION_EXTRA_SLOW_MS` 2400 (rc.5 item 18;
   the recording pulse is one 2400 ms breath). Never a bare millisecond literal in a widget.
-- **Animation easing** (#1, user 2026-12-08): the timing functions are tokens in
-  `ui/tokens.py`, built with `motion.cubic_bezier_curve(*TOKEN)` (an exact `BezierSpline`).
-  **An animation WhisperNib defines itself defaults to `EASE_IN_OUT`** (CSS `ease-in-out`,
-  `cubic-bezier(0.42, 0, 0.58, 1)`: the floating label's morph, the logo spin) unless one is
-  specified otherwise. **A Fomantic animation copies the CSS easing exactly**: `EASE`
-  (`cubic-bezier(0.25, 0.1, 0.25, 1)`) for every transition that names none (toggle, scrollbar
-  fade, form focus fade, progress sheen), `Linear` where the CSS says `linear`. The live waveform
-  rises at once and falls by `EASE_OUT` over `DURATION_FAST_MS` (`LevelEnvelope`, stepped by the
-  feed, no timer of its own). Never `QEasingCurve.InOutQuad` / `InOutCubic`: they are not CSS
-  curves, and `tests/test_easing.py` scans `src/` for them.
+- **Animation easing** (#1, user 2026-12-08; Fomantic's animations too since 2026-12-24): the timing
+  functions are tokens in `ui/tokens.py`, built with `motion.cubic_bezier_curve(*TOKEN)` (an exact
+  `BezierSpline`). **Every animation is `EASE_IN_OUT`** (CSS `ease-in-out`,
+  `cubic-bezier(0.42, 0, 0.58, 1)`), WhisperNib's own (the floating label's morph and breath, the
+  logo spin, the scrollbar fade, the form focus fade) and fomantic-qt's
+  (`fomantic_qt.configure(easing=...)` in `theme.configure_fomantic`: toggle, popup, modal, toast,
+  progress sheen), unless one is specified otherwise. The exceptions:
+  - **a bar that follows real progress keeps `EASE`** (`cubic-bezier(0.25, 0.1, 0.25, 1)`:
+    `progress.width` there, `rec_indicator.PROGRESS_EASING`): each new value starts the curve again,
+    and one that starts slowly falls behind;
+  - **what turns or flows without an end stays linear** (the loading rings); fomantic-qt keeps
+    these apart by itself;
+  - the live waveform rises at once and falls by `EASE_OUT` over `DURATION_FAST_MS`
+    (`LevelEnvelope`, stepped by the feed, no timer of its own).
+  A Fomantic animation still copies the CSS **duration**. Never
+  `QEasingCurve.InOutQuad` / `InOutCubic`: they are not CSS curves, and `tests/test_easing.py` scans
+  `src/` for them.
 
 ## Choosing the input widget (by the setting's type and options)
 
