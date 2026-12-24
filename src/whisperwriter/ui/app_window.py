@@ -84,8 +84,7 @@ LABELS_FOR_TRAINING = QT_TRANSLATE_NOOP(
                   'above) can train a personal model from them.')
 # #322: the switch over the list of the 修正 page, and the count at the right end of its line
 ONLY_UNLABELLED = QT_TRANSLATE_NOOP('app_window', 'Only entries without a label')
-ONE_LEFT = QT_TRANSLATE_NOOP('app_window', '{count} entry')
-MANY_LEFT = QT_TRANSLATE_NOOP('app_window', '{count} entries')
+UNLABELLED_LEFT = QT_TRANSLATE_NOOP('app_window', '{count} left')   # shown with the switch off too
 # #14: the Transcripts page's tab, button and the queue line when nothing runs
 TRANSCRIPTS_TAB = QT_TRANSLATE_NOOP('app_window', 'Transcripts')
 DICTIONARY_TAB = QT_TRANSLATE_NOOP('app_window', 'Dictionary')
@@ -498,9 +497,8 @@ class CorrectionPage(QWidget):
         self._show_unlabelled_count()
 
     def _show_unlabelled_count(self):
-        count = self.panel.unlabelled_count()
-        text = tr(ONE_LEFT) if count == 1 else tr(MANY_LEFT)
-        self.unlabelled_count.setText(text.format(count=count))
+        self.unlabelled_count.setText(
+            tr(UNLABELLED_LEFT).format(count=self.panel.unlabelled_count()))
 
     def showEvent(self, event):
         super().showEvent(event)

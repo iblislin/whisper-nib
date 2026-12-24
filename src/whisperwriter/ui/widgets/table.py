@@ -57,6 +57,7 @@ def group(title, bold=True, collapsible=False, summary='', expanded=False):
 
 class Table(fomantic_table.Table):
     rowActivated = Signal(int)      # a row was clicked or chosen with the keys (row index)
+    _only_height = False            # in a resizeEvent of a slide, which changes only the height
 
     def __init__(self, headers, collapsing=(), parent=None, overflow_wrap='normal'):
         # overflow_wrap='anywhere': a long path breaks in its cell instead of widening the page
@@ -232,10 +233,25 @@ class Table(fomantic_table.Table):
         # (fomantic-qt has already given the table its new fixed height, so the table's own size
         # cannot tell; a slide that runs can)
         super().updateGeometry()
-        if self._grow and self.isVisible() and any(
-                self.group_animation(t).state() != self.group_animation(t).State.Stopped
-                for t in self.groups()):
+        if self._grow and self.isVisible() and self._slides():
             grow_at_once(self)
+
+    def _slides(self):
+        return any(self.group_animation(t).state() != self.group_animation(t).State.Stopped
+                   for t in self.groups())
+
+    def resizeEvent(self, event):  # noqa: N802
+        """Each frame of a slide gives the table another height at the same width. fomantic-qt has
+        placed the rows for it already, and would measure every cell again here (#328)."""
+        self._only_height = (event.oldSize().width() == event.size().width() and self._slides())
+        try:
+            super().resizeEvent(event)
+        finally:
+            self._only_height = False
+
+    def relayout(self):
+        if not self._only_height:
+            super().relayout()
 
 
 def grow_at_once(widget):

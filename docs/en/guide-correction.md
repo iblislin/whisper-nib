@@ -67,6 +67,7 @@ To label only what has no label:
 "No speech in this segment" and "Exclude from training" count as labels.
 Weak evidence (Enter without a change) does not.
 The row that you are editing does not leave by itself.
+
 The correction window has no such switch. The switch is off each time the program starts.
 
 "Entries in the list" sets how many dictations you see: 100 by default, from 10 to 10000.

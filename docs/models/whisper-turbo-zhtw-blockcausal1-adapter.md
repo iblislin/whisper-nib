@@ -40,7 +40,7 @@ r7.1 的第一版檔案（沒有 `-v2`）仍在原本的 release，內容沒有�
 - **誰會用到**：WhisperNib 0.4.0 起的即時預覽。**0.3.x 用不到，不需要下載。**
 - **只影響預覽**：錄音中 adapter 打開；放開按鍵後 adapter 關掉，由原本的模型重算整段。adapter 關掉時，輸出與原本的模型逐字相同
   （r6、r7.1 各以 Common Voice 300 段與維護者聽寫 50 段核對）。
-- **GTX 1650（4 GB）開著 app 的情況還沒有實測**。
+- **GTX 1650（4 GB）開著 app 用過**（r7.1 q8_0、Vulkan、Windows）：`whisper-server` 用了 1,676 MB 顯示記憶體。預覽自己的延遲還沒有量。
 - **需要 WhisperNib 的 whisper.cpp 分支**：block-causal 的運算在 `packaging/whisper.cpp/patches/` 的 patch 裡，原版 whisper.cpp、
   faster-whisper 與 transformers 都不能直接使用這兩個檔案。
 
@@ -48,9 +48,9 @@ r7.1 的第一版檔案（沒有 `-v2`）仍在原本的 release，內容沒有�
 
 一般使用者（WhisperNib 0.4.0）：
 
-1. 準備和你用的模型同一輪的兩個檔案：這個 adapter，以及該輪的 **q8_0** 模型（`ggml-whisper-turbo-zhtw-<r7.1 或 r6>-q8_0.bin`，在「設定 › 模型」的清單下載）。
-2. 程式還不會替你下載 adapter。自己下載後放進模型資料夾（「設定 › 模型」清單下方的「開啟資料夾」），再重新啟動 WhisperNib。
-3. 打開「設定 › 錄音 › 提示 › 錄音時即時預覽（Whisper）」。
+1. 準備和你用的模型同一輪的兩個檔案：這個 adapter，以及該輪的 **q8_0** 模型（`ggml-whisper-turbo-zhtw-<r7.1 或 r6>-q8_0.bin`；r7.1 也可以用 q6_k。在「設定 › 模型」的清單下載）。
+2. 按「設定 › 錄音」的「下載預覽檔」，或按「設定 › 模型」清單裡「即時預覽」那一列的「下載」。附 q8_0 模型的 Windows 安裝檔和免安裝版已經內附 r7.1 的。
+3. 確認「設定 › 錄音 › 提示 › 錄音時即時預覽（Whisper）」開著。它預設開啟。
 
 預設用 q8_0；選了 r7.1 的 q6_k 檔就用 q6_k。f16 可以手動選。f16 或 q6_k 配置不起來時自動改用 q8_0。缺檔案或其他原因沒有預覽時，「狀態」頁會說明，聽寫照常。細節與限制見
 [`docs/whispercpp-backend.md`](../whispercpp-backend.md)。

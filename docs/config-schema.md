@@ -19,8 +19,8 @@ version is `config_models.SCHEMA_VERSION`; the steps between versions are `confi
 Up to version 6 the default was 4 threads on every computer, and every save wrote it. The step drops
 a stored 4 once; any other number is the user's choice and stays, and so is a 4 in a version-7 file.
 A profile that means its 4 declares `schema_version: 7`. A program of an older version opens a
-version-7 file read-only; with the whisper.cpp engine, 0.4.0 also reports an empty `threads` as a
-configuration problem and uses 4.
+version-7 file read-only; with the whisper.cpp engine, 0.4.0-rc.1 and rc.2 also report an empty `threads` as a
+configuration problem and use 4.
 
 ### Version 6: the live preview is on by default
 
@@ -128,7 +128,7 @@ Every setting carries `ui(portability=...)` (a test fails for one without it):
   address (it may be a tunnel on this machine), `use_api`.
 * `secret`: the API key. Never exported, never logged.
 
-The classes are for the configuration export / import planned for 0.2.1: export writes the
+The classes are for the configuration export / import (`config_transfer.py`): export writes the
 `portable` fields plus `schema_version`; import runs the same upgrade chain (with its questions),
 lists every change for confirmation, keeps `machine` fields from the current computer and never
 reads `secret` fields from the imported file.
