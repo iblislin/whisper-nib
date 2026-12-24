@@ -38,6 +38,8 @@ import re
 import sys
 import time
 
+import kept_out
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
 from whisperwriter import homophone_candidates as hc  # noqa: E402
@@ -191,6 +193,7 @@ def main(argv=None):
     k.add_argument('cedict')
     k.add_argument('lexicon')
     a = parser.parse_args(argv)
+    kept_out.check(a)
     if a.cmd == 'count':
         count(a.text, a.out, a.cedict, a.name, a.jobs)
     elif a.cmd == 'pool':

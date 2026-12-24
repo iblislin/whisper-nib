@@ -77,6 +77,7 @@ from whisperwriter import homophone_candidates as hc  # noqa: E402
 from whisperwriter.evalset import mixed_errors as me  # noqa: E402
 from whisperwriter.word_frequency import FrequencyRanker  # noqa: E402
 import candidate_hit_rate as chr_tool  # noqa: E402
+import kept_out  # noqa: E402
 
 PARTS = ('dev', 'test')
 TOPS = (1, 3, 5, 9)
@@ -387,6 +388,7 @@ def main(argv=None):
     m.add_argument('--source', nargs='+', help='only these sources')
     m.add_argument('--json', help='also write the result here')
     a = parser.parse_args(argv)
+    kept_out.check(a)
     if a.cmd == 'cases':
         rows = [row for path in a.inputs for row in rows_of(
             os.path.splitext(os.path.basename(path))[0], read_jsonl(path))]

@@ -34,6 +34,8 @@ import tempfile
 import time
 import wave
 
+import kept_out
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
@@ -246,6 +248,7 @@ def main(argv=None):
     parser.add_argument('--results', help='append the counts to this file')
     parser.add_argument('--check', action='store_true', help='make one pick by itself and end')
     a = parser.parse_args(argv)
+    kept_out.check(a)
     if a.lm:
         from whisperwriter import char_ngram
         if not char_ngram.is_char_ngram(a.lm):

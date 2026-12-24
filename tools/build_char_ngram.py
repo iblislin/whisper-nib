@@ -32,6 +32,8 @@ import sys
 import time
 import zlib
 
+import kept_out
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
 from whisperwriter import char_ngram as fmt  # noqa: E402
@@ -362,6 +364,7 @@ def main(argv=None):
     c.add_argument('--units', type=int, default=1_000_000)
     c.add_argument('--seed', type=int, default=275)
     a = parser.parse_args(argv)
+    kept_out.check(a)
     if a.cmd == 'build':
         build(a.arpa, a.out, a.dump, a.name, a.bits, a.units)
         return 0

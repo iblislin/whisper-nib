@@ -604,40 +604,43 @@ development figure.** The new list is judged on the reserved part, **once**, whe
     chose the words while speaking.
   - **Why this gives no weight:** the difference in the texts is a reason for *some* weight, but not for any one value, and the results by
     source were known before the question was asked. Every weight for Common Voice would raise the figure. So the pool stays as it was
-    written first. What a dictation really gives is judged on the maintainer's own corrections (question 3), not by a weight here.
+    written first. What the list gives the maintainer is judged on their own voice (question 3), not by a weight here.
 - **The near sounds are an arm of every measurement from now on**, on `dev` too: 47 % of the places have another sound, so they may be worth
   more than a larger model.
 
-### If the maintainer's own corrections are to judge condition 1 (question 3)
+### Condition 1 is judged on texts that the maintainer reads aloud (question 3)
 
-**Said openly.** This would replace a condition *after* its figures were seen. Condition 1 was written on 2026-12-24 before the first
-result, and every order then missed it on the public data (the best one: −0.34 s per place). The proposal is easier to meet, and something
-about its answer is known: with the 4-gram, 87.1 % of the maintainer's 93 homophone errors had the right word in the first five (#229). Not
-known are all Han places together, and any figure for the order that everybody gets. The rule below was written on 2026-12-24, before an
-answer and before anything was counted for it.
+**Said openly.** This replaces a condition *after* its figures were seen. Condition 1 was written on 2026-12-24 before the first result, and
+every order then missed it on the public data (the best one: −0.34 s per place). The proposal is easier to meet, and something about its
+answer is known: with the 4-gram, 87.1 % of the maintainer's 93 homophone errors had the right word in the first five (#229). Not known are
+all Han places together, and any figure for the order that everybody gets.
 
-**Agreed by the maintainer on 2026-12-24, in a stricter form:** only corrections made *after* 2026-12-24 decide. The table holds that form;
-nothing had been counted when it was written, not even how many corrections there are. From now on the rule is not changed. Nothing is
-counted before the program for it exists and the list is frozen.
+**The rule of 2026-12-24, the maintainer's own idea.** It takes the place of an earlier rule of the same day, by which 100 places of the
+maintainer's daily corrections, made after 2026-12-24 on at least 20 days, were to decide. Nothing had been counted by that rule. Why the
+new one is better: there is an answer without waiting until the middle of January; the right text is known, while a user also changes words
+that were heard correctly; and the set can judge each later speech model too. The 100 places and the 50 % stay.
 
-| | Fixed on 2026-12-24 |
+| | Fixed on 2026-12-24, before the first recording |
 |---|---|
-| From, to | corrections made from 2026-12-25, 00:00 Taiwan time, to the last full day before the run. **Only these decide.** The older ones are shown apart and decide nothing: they helped to shape the list, and part of their answer is known |
-| Which records | `corrections.jsonl`, the last strong label of each record, action `edit`. Corrections that were picked from a candidate list count like typed ones and are also shown apart |
-| Left out | weak labels, cleared texts and records excluded from training: the user did not confirm them. Edited transcript lines: other speakers, no dictation. A second record with the same recognised and corrected text. An edit that changes more than 30 % of the units (Han characters, Latin words): that is a new text, not a correction. How many are left out for each reason is reported |
-| A place | as in `tools/candidate_measure.py`: the runs of the Levenshtein alignment of the recognised with the corrected text; Han on both sides, one to four characters each, lengths within one; two forms of one character are equal. The texts are taken as they are, without OpenCC. Other runs (left out, added, Latin or digits, longer) are counted and shown, and do not judge |
-| Known fault | a user also changes words that were heard correctly. That cannot be told from an error, so it counts, against the list |
-| Counting | one count per place, not per text: a user meets places. A place counts the mean over a double click on each of its wrong characters |
+| The texts | ordinary prose on many subjects, written by Claude in another session, *without* looking at what any model gets wrong and without choosing words for their sound. One line is one recording. A batch is never changed after its first recording |
+| How many | the first batch has 5 subjects, 35 lines and 1,288 characters. It measures the rate of wrong places, and from that follows the number of further batches: the aim is 100 wrong places, about 20 subjects. The results of the first batch count, whatever they are |
+| Free speech | about a quarter of the whole set: the maintainer speaks freely on a given subject and corrects the text. It is also shown apart |
+| What was said | a place that was read differently from the text is no error of the model: the maintainer confirms it, and the reference is set to what was said |
+| A place | as in `tools/candidate_measure.py`: one to four Han characters on both sides, lengths within one, two forms of one character are equal. Each place counts once, as the mean over a double click on each of its wrong characters. The output of the recogniser gets the conversion of the program. Other differences are counted and shown, and do not judge |
 | Personal learning | none: no earlier corrections and no personal dictionary. The first day of a new user |
-| What is judged | the list that ships, as frozen: with the trigram, since it ships with the program (decided on 2026-12-24). The order by frequency, the 4-gram, and both with learning in the order of time, stand beside it and do not judge |
-| Limit | the right word in the first five at **50 %** or more of all these Han places. The share itself decides; its interval stands beside it: 95 %, 10,000 draws of whole days |
-| Smallest number | 100 places from 20 days (at 50 % that is about ± 10 points). With fewer there is **no answer**, neither yes nor no: the period goes on until the number is reached. Only the number of places may be looked at before that, no hit |
-| Once | one run, on the maintainer's computer only, by a program that was tested on invented records before. It prints counts and shares, never a text, a word or a file name. No record leaves the computer |
-| If it reaches 50 % | the list may ship, when conditions 2 to 4 and the check in part (f) hold too |
-| If it misses | the list stays in developer mode for everybody in 0.5.0, and the figures go to the maintainer. No other limit, order or period is tried on the same corrections. A changed list is judged on corrections made after that day, again at least 100 places from 20 days |
+| What is judged | the list that ships, as frozen, with the trigram. The order by frequency stands beside it and does not judge. The output names the list by the digests of its two files and of its code |
+| Limit | the right word in the first five in **50 %** of the wrong places, or more. The share itself decides; its interval stands beside it: 95 %, 10,000 draws of whole subjects |
+| Smallest number | 100 wrong places. With fewer there is **no verdict**, neither yes nor no |
+| Once | judged once, when the set is complete. The share after the first batch is shown and decides nothing |
+| Kept out | the set is never used for training, for tuning the list or for choosing between versions of it. The programs that build, tune or compare the list refuse its folder (`tools/kept_out.py`, with a test); who tunes the list does not open it |
+| Private | the recordings and what the models write stay on the maintainer's computer; only counts leave it. `tools/reading_count.py` prints counts and shares, never a text, a word, the id of a line, a subject or a file name; it was tested on invented data only |
+| If it reaches 50 % | the list may ship, when conditions 2 to 4 hold too |
+| If it misses | the list stays in developer mode for everybody in 0.5.0, and the figures go to the maintainer. No other limit or order is tried on the same set |
 
-What stays weak: it is one person, so it says what the list is worth to that person, not to everybody. And the 20 days mean that there is no
-answer before 2027-01-14.
+What stays weak: it is one person, so it says what the list is worth to that person, not to everybody. And three quarters of it are read
+from a page, so it is nearer to the public data than a dictation is; the free speech, shown apart, is the nearest to it.
+
+**To be fixed before the final run:** which speech model writes the text that is judged. The share depends on it.
 
 ## Open questions for the maintainer
 
@@ -650,8 +653,9 @@ answer before 2027-01-14.
    is.
 3. **Condition 1 counts all wrong places, and on public data it will probably stay unmet**, with the costs of #229 too. (A) The list ships
    when conditions 2 to 4 hold and the maintainer's own corrections, all Han places counted, reach 50 % in the first five. That changes a
-   condition after public figures were seen. (B) It waits for condition 1. **Answered on 2026-12-24: A, and only corrections made after that
-   day decide.** The rule stands above, before these questions. Blocks step 8 only.
+   condition after public figures were seen. (B) It waits for condition 1. **Answered on 2026-12-24: A,** and later that day, by the
+   maintainer's own idea, with texts read aloud in the place of the corrections. The rule stands above, before these questions. Blocks step
+   8 only.
 4. **May we write to the National Academy for Educational Research** and ask for its word list for measuring? (A) Yes. (B) No, the
    Ministry's dictionary is enough. *Advice: B now, A when the check leaves doubts.* Blocks nothing.
 5. **May the speeches of the Legislative Yuan be counted for the word frequencies?** They are the spoken Taiwan Chinese that Wikipedia

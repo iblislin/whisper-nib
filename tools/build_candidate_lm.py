@@ -24,6 +24,8 @@ import os
 import re
 import sys
 
+import kept_out
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
 from whisperwriter.homophone_candidates import is_han, ngram_tokens  # noqa: E402
@@ -58,6 +60,7 @@ def main(argv=None):
     # program's recommended configuration writes s2tw.
     parser.add_argument('--opencc', default='s2tw')
     a = parser.parse_args(argv)
+    kept_out.check(a)
     import opencc
     convert = opencc.OpenCC(a.opencc).convert
     count = 0
