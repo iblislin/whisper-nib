@@ -1,0 +1,188 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+One line in the log when the window stood still for more than 200 ms (#332), to hear of slow
+computers that we do not have:
+
+    ui: the window stood still for at least 640 ms at 21:52:01 (page '模型', computing 610 ms)
+
+A timer of `BEAT_MS` runs on the GUI thread only while one of our windows has the keyboard and
+something happens in it. In the tray, behind another program and in a window that nobody touches,
+nothing runs: after about two idle seconds the timer rests until the window's next event. A beat that
+comes too late shows the pause; its length is known to within one beat, so the line says the part that
+is certain.
+
+"computing" is the processor time of the GUI thread meanwhile. Near the length: our own work was slow.
+Near zero: it waited, for a file or a lock, or the whole computer stood still.
+
+It does not say where the program stood; `--debug-trace` does (`debug_trace.StallDetector`). Not
+`faulthandler.dump_traceback_later`: that C watchdog crashed the program on Windows (#54), and a stack
+holds file paths.
+
+- After `LINES` lines in a minute the rest of that minute becomes one line with their number and sum.
+- A suspend of the computer is no pause: two clocks are read, and one of them stops meanwhile.
+- main.py starts the watch when the program has finished starting.
+- Only the page's name, the lengths and the time are written, never a text or a title.
+"""
+import logging
+import sys
+import time
+
+from PySide6.QtCore import QObject, Qt, QTimer
+
+log = logging.getLogger('pause_watch')
+
+BEAT_MS = 100
+PAUSE_MS = 200
+LINES = 3
+MINUTE_S = 60.0
+IDLE_BEATS = 20
+IDLE_CPU_S = 0.04       # 2 % of the time of IDLE_BEATS; Windows counts it in steps of 16 ms
+ASLEEP_S = 0.5        # the clocks went apart by more than this: the computer was suspended
+
+
+def _clocks():
+    """A function that returns (seconds without a suspend, seconds with it)."""
+    if sys.platform == 'win32':
+        import ctypes
+        kernel32 = ctypes.WinDLL('kernel32')
+        unbiased = kernel32.QueryUnbiasedInterruptTime
+        unbiased.argtypes = [ctypes.POINTER(ctypes.c_ulonglong)]
+        unbiased.restype = ctypes.c_int
+        ticks = ctypes.c_ulonglong()
+
+        def read():
+            unbiased(ctypes.byref(ticks))
+            return ticks.value / 1e7, time.perf_counter()
+        return read
+    if hasattr(time, 'CLOCK_BOOTTIME'):
+        return lambda: (time.monotonic(), time.clock_gettime(time.CLOCK_BOOTTIME))
+    return lambda: (time.monotonic(), time.monotonic())
+
+
+class PauseWatch(QObject):
+    """app: the QApplication; page: a callable that returns the name of the page in view, or ''.
+    The clocks and the logger are given by the tests."""
+
+    def __init__(self, app, page, clocks=None, wall=time.time, cpu=time.thread_time, logger=log,
+                 parent=None):
+        super().__init__(parent)
+        self._app = app
+        self._page = page
+        self._read = clocks if clocks is not None else _clocks()
+        self._wall = wall
+        self._log = logger
+        self._last = None
+        self._minute = None             # when the minute of the first line began
+        self._written = 0
+        self._more, self._more_ms, self._more_longest = 0, 0.0, 0.0
+        self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.TimerType.CoarseTimer)
+        self._timer.setInterval(BEAT_MS)
+        self._timer.timeout.connect(self._beat)
+        self._cpu = cpu
+        self._last_cpu = 0.0
+        self._beats, self._used = 0, 0.0        # since the timer last looked whether it may rest
+        self._watched = None            # the QWindow whose next event ends the rest
+        app.focusWindowChanged.connect(self._focus_changed)
+        app.applicationStateChanged.connect(self._state_changed)
+        app.aboutToQuit.connect(self.stop)
+        self._state_changed(app.applicationState())
+
+    def running(self):
+        return self._timer.isActive()
+
+    def _state_changed(self, state):
+        if state == Qt.ApplicationState.ApplicationActive:
+            self._wake()
+        else:
+            if self._timer.isActive():
+                self._beat()            # the change itself may have come late
+            self._rest()
+
+    def stop(self):
+        self._state_changed(None)
+        self._app.applicationStateChanged.disconnect(self._state_changed)
+        self._app.focusWindowChanged.disconnect(self._focus_changed)
+        self._app.aboutToQuit.disconnect(self.stop)
+
+    # -- nothing happens: no timer ---------------------------------------------------------------
+    def _rest(self):
+        self._timer.stop()
+        self._unwatch()
+        self._write_sum()
+
+    def _wake(self):
+        self._unwatch()
+        if not self._timer.isActive():
+            self._last = self._read()
+            self._last_cpu = self._cpu()
+            self._beats, self._used = 0, 0.0
+            self._timer.start()
+
+    def _rest_when_idle(self, busy):
+        """Every `IDLE_BEATS` beats: the GUI thread had next to nothing to do, so the timer rests until
+        the window that has the keyboard gets an event."""
+        self._beats += 1
+        self._used += busy
+        if self._beats < IDLE_BEATS:
+            return
+        idle = self._used < IDLE_CPU_S
+        self._beats, self._used = 0, 0.0
+        window = self._app.focusWindow()
+        if window is not None and idle:
+            self._rest()
+            self._watched = window
+            window.installEventFilter(self)
+
+    def _unwatch(self):
+        window, self._watched = self._watched, None
+        if window is not None:
+            try:
+                window.removeEventFilter(self)
+            except RuntimeError:        # deleted, and the filter with it
+                pass
+
+    def _focus_changed(self, _window):
+        if self._watched is not None:
+            self._wake()
+
+    def eventFilter(self, _obj, _event):
+        """Never consumes an event. The first one ends the rest, before the program handles it: what it
+        takes to handle it is measured."""
+        if self._watched is not None:
+            self._wake()
+        return False
+
+    # -- the pauses --------------------------------------------------------------------------------
+    def _beat(self):
+        now, cpu = self._read(), self._cpu()
+        awake, total, busy = now[0] - self._last[0], now[1] - self._last[1], cpu - self._last_cpu
+        self._last, self._last_cpu = now, cpu
+        if self._minute is not None and now[0] - self._minute >= MINUTE_S:
+            self._write_sum()
+            self._minute = None
+        pause = awake * 1000.0 - BEAT_MS
+        if pause > PAUSE_MS and total - awake < ASLEEP_S:
+            self._note(pause, busy * 1000.0, now[0])
+        self._rest_when_idle(busy)
+
+    def _note(self, pause, busy, now):
+        if self._minute is None:
+            self._minute, self._written = now, 0
+        if self._written >= LINES:
+            self._more += 1
+            self._more_ms += pause
+            self._more_longest = max(self._more_longest, pause)
+            return
+        self._written += 1
+        at = time.strftime('%H:%M:%S', time.localtime(self._wall() - pause / 1000.0))
+        self._log.info("ui: the window stood still for at least %d ms at %s (page '%s', computing %d ms)",
+                       round(pause), at, self._page(), round(busy))
+
+    def _write_sum(self):
+        if self._more:
+            self._log.info('ui: the window stood still %d more times in that minute, %d ms together, '
+                           'the longest %d ms', self._more, round(self._more_ms),
+                           round(self._more_longest))
+        self._more, self._more_ms, self._more_longest = 0, 0.0, 0.0
