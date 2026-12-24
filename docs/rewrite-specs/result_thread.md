@@ -55,7 +55,8 @@ once when the session is over, after the last `resultSignal` and before the fina
 (`True`: it ended on a failure, such as a microphone that could not be opened; `False`: the user
 stopped it). Each segment's text goes through the same `mark`: main.py makes an `OfSession` of both, which
 names the session's buffer (#287). Never for a cancelled session (`stop()`), which delivers nothing. `main.py` collects
-the segments of the session and pastes them once when this arrives (main.md §17.5a).
+the segments of the session and pastes them once when this arrives (main.md §17.5a). `note_session_id`,
+another attribute main.py may set, is called with the session's id at its start, before any report (#321).
 
 Constructor `ResultThread(local_model=None)`; after construction:
 

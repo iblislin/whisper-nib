@@ -177,6 +177,13 @@ class RecorderSession(Base):
         self.assertEqual(len({s.session_id for s in got}), 1)
         self.assertRegex(got[0].session_id, SESSION_ID)
 
+    def test_the_owner_is_told_the_id_before_anything_is_recognised(self):      # #321
+        told = []
+        with mock.patch.object(rt_mod.ContinuousRecorder, 'note_session_id', staticmethod(
+                lambda session_id: told.append((session_id, len(self.transcriber.sessions))))):
+            _recorder, segs = self.run_session(2)
+        self.assertEqual(told, [(self.sessions(segs)[0].session_id, 0)])
+
     def test_the_session_id_is_the_start_time_of_the_session(self):
         from datetime import datetime
         before = datetime.now().replace(microsecond=0)

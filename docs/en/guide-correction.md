@@ -24,6 +24,20 @@ You can correct a wrong word in WhisperNib. The program pastes the right text an
 | Esc | Closes the window |
 | Ctrl+0 | Goes back to the default size (Windows) |
 
+The program pastes all segments of a recording in the mode "Continuous" at one time. Thus it also sends them together:
+
+| Key | What it does on a segment of a continuous recording |
+|---|---|
+| Enter, double click | Pastes the whole recording. The old text stays |
+| Shift+Enter | Replaces the whole recording and confirms the selected segment |
+| Right-click, "Paste this segment only" | Pastes the selected segment |
+
+Correct all the segments first, then press the key one time. Each segment that you changed becomes a label.
+
+- A segment with the label "No speech in this segment" is not sent.
+- If the text has more than 1000 characters, or if a segment is missing, the program pastes the corrected text beside the old text. It deletes nothing, and it tells you so.
+- With "Find the pasted text and replace it", there is no limit for the length.
+
 On Windows you can change the size of the window. The program remembers its size and place.
 
 ## The page "Correction"

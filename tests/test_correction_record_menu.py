@@ -97,7 +97,7 @@ class Case(unittest.TestCase):
         return view.record_menu
 
     def entries(self, menu):
-        return [a.text() for a in menu.actions() if not a.isSeparator()]
+        return [a.text() for a in menu.actions() if a.isVisible() and not a.isSeparator()]
 
     def status(self, view, wav):
         for row in range(view.list.count()):
@@ -125,7 +125,7 @@ class TheMenu(Case):
     def test_every_entry_has_an_icon(self):
         menu = self.right_click(self.panel, 0)
         for action in menu.actions():
-            if not action.isSeparator():
+            if action.isVisible() and not action.isSeparator():
                 self.assertFalse(action.icon().isNull(), action.text())
 
     def test_a_source_without_records_to_manage_has_no_menu(self):

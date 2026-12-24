@@ -1431,15 +1431,28 @@ Applying the settings restarts the server, which applies it.</source>
     </message>
     <message>
         <source>Which file of the selected model runs while the live preview is on. It also writes the final text.
-• q8_0: smaller, uses less GPU memory.
-• f16: needs about 0.7 GB more GPU memory. When it does not fit, the program goes on with q8_0 and says so on the Status page.
+• Small file: q6_k when you selected the q6_k file, else the 8-bit one. Uses less GPU memory.
+• f16: needs about 0.7 GB more GPU memory.
+
+When f16 or q6_k cannot start, the program uses another small file that is here and says so on the Status page.
 
 Applying the settings restarts the server, which applies it.</source>
-        <translation>開啟即時預覽時，使用所選模型的哪一個檔案；最後打出來的文字也由它轉寫。
-• q8_0：檔案較小，占用的 GPU 記憶體較少。
-• f16：大約多用 0.7 GB 的 GPU 記憶體。放不下時，程式會改用 q8_0 繼續執行，並在「狀態」頁說明。
+        <translation>開啟即時預覽時，使用所選模型的哪一個檔案。
+最後打出來的文字也由它轉寫。
+• 小檔：選了 q6_k 檔就用 q6_k，否則用 8 位元的檔案。占用的 GPU 記憶體較少。
+• f16：大約多用 0.7 GB 的 GPU 記憶體。
 
-套用設定時會重新啟動 server，新的選擇就會生效。</translation>
+f16 或 q6_k 啟動不了時，程式改用另一個現有的小檔，並在「狀態」頁說明。
+
+套用設定時會重新啟動 server。</translation>
+    </message>
+    <message>
+        <source>Small file (q8_0 or q6_k)</source>
+        <translation>小檔（q8_0 或 q6_k）</translation>
+    </message>
+    <message>
+        <source>f16</source>
+        <translation>f16</translation>
     </message>
 </context>
 <context>
@@ -2191,8 +2204,16 @@ A new version is only announced (a notification and a tray menu item); nothing i
 <context>
     <name>correction_paste</name>
     <message>
+        <source>a part of this continuous recording is missing; the rest was pasted</source>
+        <translation>這次連續錄音少了幾段，只貼上其餘的文字</translation>
+    </message>
+    <message>
         <source>replace is not supported here; delete the old text by hand</source>
         <translation>沒有取代，請手動刪除原本的文字</translation>
+    </message>
+    <message>
+        <source>not replaced: the last paste is not this recording with all its parts; delete the old text by hand</source>
+        <translation>沒有取代：上次貼上的不是這次完整的連續錄音，請手動刪除原本的文字</translation>
     </message>
     <message>
         <source>check the text: nobody can tell whether it was replaced. The corrected text is on the clipboard</source>
@@ -2326,6 +2347,14 @@ This cannot be undone.</source>
         <translation>沒有建議，請直接輸入</translation>
     </message>
     <message>
+        <source>Paste this segment only</source>
+        <translation>只貼這一段</translation>
+    </message>
+    <message>
+        <source>Label this segment only: no paste, the window stays open</source>
+        <translation>只標註這一段，不貼上、不關閉</translation>
+    </message>
+    <message>
         <source>Continuous {time} · 1 segment</source>
         <translation>連續錄音 {time} · 1 段</translation>
     </message>
@@ -2356,6 +2385,14 @@ This cannot be undone.</source>
     <message>
         <source>Open / close this window</source>
         <translation>開啟／關閉這個視窗</translation>
+    </message>
+    <message>
+        <source>Paste the whole recording</source>
+        <translation>貼上整段連續錄音</translation>
+    </message>
+    <message>
+        <source>Replace the whole recording</source>
+        <translation>取代整段連續錄音</translation>
     </message>
     <message>
         <source>no recent dictation</source>
@@ -3258,6 +3295,10 @@ This cannot be undone.</source>
         <translation>模型沒有刪除</translation>
     </message>
     <message>
+        <source>The corrections were not saved</source>
+        <translation>修正沒有存下來</translation>
+    </message>
+    <message>
         <source>The old text was not replaced</source>
         <translation>舊的文字沒有被取代</translation>
     </message>
@@ -3362,6 +3403,10 @@ This cannot be undone.</source>
         <translation>有模型檔案無法刪除</translation>
     </message>
     <message>
+        <source>Not all labels of this continuous recording could be saved</source>
+        <translation>這次連續錄音的標註沒有全部存下來</translation>
+    </message>
+    <message>
         <source>The OpenAI API needs an API key, and none is set</source>
         <translation>OpenAI API 需要 API 金鑰，但還沒有設定</translation>
     </message>
@@ -3454,6 +3499,10 @@ This cannot be undone.</source>
         <translation>可能有其他程式開著這個檔案：關閉後再試一次；是哪個檔案請看詳細內容</translation>
     </message>
     <message>
+        <source>The text is pasted all the same. Check the space on the disk, then label the segments again; the details say which file</source>
+        <translation>文字照常貼上。請檢查磁碟空間，再標註一次；詳細資料寫著是哪個檔案</translation>
+    </message>
+    <message>
         <source>Enter your API key in Settings &gt; API, or point the Base URL at a server of your own</source>
         <translation>請到「設定 › API」輸入你的 API 金鑰，或把 Base URL 改成你自己的伺服器</translation>
     </message>
@@ -3532,6 +3581,10 @@ This cannot be undone.</source>
     <message>
         <source>Close the programs that use the file</source>
         <translation>請關閉使用這個檔案的程式</translation>
+    </message>
+    <message>
+        <source>Check the space on the disk</source>
+        <translation>請檢查磁碟空間</translation>
     </message>
     <message>
         <source>Enter an API key in the settings</source>
@@ -3947,6 +4000,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>排隊中</translation>
     </message>
     <message>
+        <source>Older file</source>
+        <translation>舊版檔案</translation>
+    </message>
+    <message>
+        <source>This file was made before the q6_k model, so the live preview cannot run q6_k with it. Download the new one. The old file stays good for q8_0 and f16.</source>
+        <translation>這個檔案比 q6_k 模型早，即時預覽不能用它跑 q6_k。請下載新的檔案。舊檔案仍可用於 q8_0 和 f16。</translation>
+    </message>
+    <message>
         <source>Checking… {percent}%</source>
         <translation>檢查中… {percent}%</translation>
     </message>
@@ -4011,8 +4072,8 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>{round} 即時預覽</translation>
     </message>
     <message>
-        <source>An extra file that lets the program show text while you are still speaking. It is not a model: it works only together with {round} (q8_0 or f16).</source>
-        <translation>讓程式在你還在說話時就顯示文字的額外檔案。它不是模型，只能和 {round}（q8_0 或 f16）一起使用。</translation>
+        <source>An extra file that lets the program show text while you are still speaking. It is not a model: it works only together with {round}.</source>
+        <translation>讓程式在你還在說話時就顯示文字的額外檔案。它不是模型，只能和 {round} 一起使用。</translation>
     </message>
     <message>
         <source>This computer transcribes on the processor or an integrated graphics chip, so {name} is recommended. It is faster, and as far as we could measure just as accurate.</source>
@@ -6871,6 +6932,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>需要預覽檔 {file}，但這台電腦上沒有</translation>
     </message>
     <message>
+        <source>the preview file on this computer was made before the q6_k model; q6_k needs {file}</source>
+        <translation>這台電腦上的預覽檔比 q6_k 模型早，q6_k 需要 {file}</translation>
+    </message>
+    <message>
         <source>it only works for Chinese, and the language is set to another one</source>
         <translation>它只支援中文，而語言設定成另一種</translation>
     </message>
@@ -6907,8 +6972,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>whisper-server 回報錯誤（{step}，代碼 {code}）</translation>
     </message>
     <message>
-        <source>The live preview uses the q8_0 model instead of f16: {reason}.</source>
-        <translation>即時預覽改用 q8_0 模型，沒有使用 f16：{reason}。</translation>
+        <source>The live preview uses the {used} model instead of {precision}: {reason}.</source>
+        <translation>即時預覽改用 {used} 模型，沒有使用 {precision}：{reason}。</translation>
     </message>
     <message>
         <source>No live preview: {reason}. Dictation works as usual.</source>
@@ -6947,6 +7012,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>即時預覽還需要模型 {round} 的一個額外檔案，這台電腦上還沒有。</translation>
     </message>
     <message>
+        <source>The preview file on this computer was made before the q6_k model. For the live preview with q6_k, download the new one.</source>
+        <translation>這台電腦上的預覽檔比 q6_k 模型早。要用 q6_k 即時預覽，請下載新的檔案。</translation>
+    </message>
+    <message>
         <source>The live preview needs a graphics card. whisper-server is computing on the processor, which is too slow for it.</source>
         <translation>即時預覽需要顯示卡（GPU）。whisper-server 目前用處理器運算，速度跟不上。</translation>
     </message>
@@ -6961,6 +7030,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Dictation works as usual.</source>
         <translation>聽寫功能照常運作。</translation>
+    </message>
+    <message>
+        <source>The live preview runs on the q8_0 model: the preview file on this computer was made before the q6_k model. To run q6_k, download the new one.</source>
+        <translation>即時預覽目前用 q8_0 模型，因為這台電腦上的預覽檔比 q6_k 模型早。要用 q6_k，請下載新的檔案。</translation>
     </message>
     <message>
         <source>{text} {more}</source>

@@ -1360,7 +1360,7 @@ class Rounds(unittest.TestCase):
         client = self.client()
         listing = models.fetch_listing(client)
         self.assertEqual(client.asked, [R71_TAG, R6_TAG, R4_TAG, R32_TAG,
-                                        R71_TAG + '-blockcausal1', R6_TAG + '-blockcausal1'])
+                                        R71_TAG + '-blockcausal1-v2', R6_TAG + '-blockcausal1'])
         self.assertEqual(listing.adapters, (), 'these releases are not published here')
         self.assertEqual([m.file for m in listing.models],
                          [R71_Q8, R71_F16, R6_Q8, R6_F16, R4_Q8, R4_F16, Q8, F16])
@@ -1374,10 +1374,16 @@ class Rounds(unittest.TestCase):
         self.assertEqual(listing.sums['id'], 71)
 
     def test_the_preview_adapters_are_listed_with_their_own_release_and_sums(self):
-        # #235: names, tags and sizes as published on 2026-12-22
+        # #235: names, tags and sizes as published on 2026-12-22; #308: r7.1's second file, which
+        # lists q6_k too, under a name and a tag of its own, and the first one's published digest
         self.assertEqual([(a.key, a.round, a.tag, a.file, a.size) for a in models.ADAPTER_ASSETS], [
-            (f'{r}-preview', r, f'models-whisper-turbo-zhtw-{r}-blockcausal1',
-             f'whisper-turbo-zhtw-{r}-blockcausal1-adapter.gguf', 47217376) for r in ('r7.1', 'r6')])
+            ('r7.1-preview', 'r7.1', 'models-whisper-turbo-zhtw-r7.1-blockcausal1-v2',
+             'whisper-turbo-zhtw-r7.1-blockcausal1-adapter-v2.gguf', 47217472),
+            ('r6-preview', 'r6', 'models-whisper-turbo-zhtw-r6-blockcausal1',
+             'whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf', 47217376)])
+        self.assertEqual([tuple(o) for a in models.ADAPTER_ASSETS for o in a.older], [
+            ('whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf',
+             '4c9115cfe37f00c6f2d01d93689496b2a8bb708f8c9d8a0a6d916c3bbec81678', ('f16', 'q8_0'))])
         releases = {}
         for n, spec in enumerate(models.ADAPTER_ASSETS):
             releases[spec.tag] = {'tag_name': spec.tag, 'assets': [

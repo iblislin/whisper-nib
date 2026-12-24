@@ -27,10 +27,15 @@ tags:
 
 | 檔案 | 只能配這個模型 |
 |---|---|
-| `whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf` | whisper-turbo-zhtw **r7.1**（ggml f16 或 q8_0） |
+| `whisper-turbo-zhtw-r7.1-blockcausal1-adapter-v2.gguf` | whisper-turbo-zhtw **r7.1**（ggml q6_k、q8_0 或 f16） |
 | `whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf` | whisper-turbo-zhtw **r6**（ggml f16 或 q8_0） |
 
 檔案裡記著底模的指紋，載入到別的模型會被拒絕。
+
+r7.1 的第一版檔案（沒有 `-v2`）仍在原本的 release，內容沒有改。
+
+- 它只能配 f16 與 q8_0。
+- 兩版的權重逐位元相同。`-v2` 只多記了 q6_k 的指紋。
 
 - **誰會用到**：WhisperNib 0.4.0 起的即時預覽。**0.3.x 用不到，不需要下載。**
 - **只影響預覽**：錄音中 adapter 打開；放開按鍵後 adapter 關掉，由原本的模型重算整段。adapter 關掉時，輸出與原本的模型逐字相同
@@ -47,14 +52,29 @@ tags:
 2. 程式還不會替你下載 adapter。自己下載後放進模型資料夾（「設定 › 模型」清單下方的「開啟資料夾」），再重新啟動 WhisperNib。
 3. 打開「設定 › 錄音 › 提示 › 錄音時即時預覽（Whisper）」。
 
-預設用 q8_0；f16 可以手動選，配置不起來時自動改回 q8_0。缺檔案或其他原因沒有預覽時，「狀態」頁會說明，聽寫照常。細節與限制見
+預設用 q8_0；選了 r7.1 的 q6_k 檔就用 q6_k。f16 可以手動選。f16 或 q6_k 配置不起來時自動改用 q8_0。缺檔案或其他原因沒有預覽時，「狀態」頁會說明，聽寫照常。細節與限制見
 [`docs/whispercpp-backend.md`](../whispercpp-backend.md)。
 
 直接使用分支的伺服器（建置方式見 [`packaging/whisper.cpp/README.md`](../../packaging/whisper.cpp/README.md)）：
 
 ```
-whisper-server -m ggml-whisper-turbo-zhtw-r7.1-q8_0.bin --stream-adapter whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf
+whisper-server -m ggml-whisper-turbo-zhtw-r7.1-q8_0.bin --stream-adapter whisper-turbo-zhtw-r7.1-blockcausal1-adapter-v2.gguf
 ```
+
+## q6_k 與 q8_0 的預覽
+
+同一個 r7.1 adapter，配 q6_k 檔和配 q8_0 檔各跑一次。共 210 段：維護者聽寫 50 段、formosaspeech 20 段、Common Voice zh-TW
+140 段。CER（%）越低越好，差是 q6_k 減 q8_0 的百分點與 95 % 區間。
+
+| 量了什麼 | q6_k | q8_0 | 差 |
+|---|---|---|---|
+| 串流最後文字 | 5.90 | 5.87 | +0.02 [−0.10, +0.15] |
+| 錄音中畫面上的文字 | 6.02 | 5.95 | +0.07 [−0.04, +0.18] |
+| 100 段短句的錄音中畫面 | 11.27 | 10.10 | **+1.18 [+0.22, +2.43]** |
+
+- 短句的錄音中畫面，q6_k 比較差。放開按鍵後的最後文字看不出差異。
+- 每步時間的中位數是 q8_0 的 1.05 倍。顯示記憶體少約 160 MiB。
+- 只量了一張顯示卡（RTX 5060 Ti、Vulkan）。
 
 ## 評估
 
@@ -107,7 +127,7 @@ whisper-server -m ggml-whisper-turbo-zhtw-r7.1-q8_0.bin --stream-adapter whisper
 # English summary
 
 Two small LoRA adapters (about 47 MB each) that make whisper-turbo-zhtw show text **while you speak**. They are not models: each one
-works only with its own round (r7.1 or r6; ggml f16 or q8_0), and the loader refuses it on any other model by fingerprint. They are for the
+works only with its own round (r7.1: ggml q6_k, q8_0 or f16, in the `-v2` file; r6: f16 or q8_0), and the loader refuses it on any other model by fingerprint. They are for the
 live preview of WhisperNib 0.4.0 and later; 0.3.x does not use them. They need WhisperNib's whisper.cpp patches
 (`packaging/whisper.cpp/`); stock whisper.cpp, faster-whisper and transformers cannot load them.
 

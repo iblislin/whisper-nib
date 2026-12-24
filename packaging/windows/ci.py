@@ -133,8 +133,8 @@ FULL_VARIANT = models.FULL_VARIANT                   # the full MSI's model
 # ADAPTER_ASSETS, where the app looks for it). The adapter has a release of its own; its tag and the
 # SHA-256 of the published file are pinned here, so a new newest round fails until it is pinned.
 ADAPTER_PINS = {
-    'r7.1': ('models-whisper-turbo-zhtw-r7.1-blockcausal1',
-             '4c9115cfe37f00c6f2d01d93689496b2a8bb708f8c9d8a0a6d916c3bbec81678'),
+    'r7.1': ('models-whisper-turbo-zhtw-r7.1-blockcausal1-v2',
+             '02275bbd2c29927d6c5dee9c312575b069506903099260c8e46df2b098c114f2'),
 }
 ADAPTER_DOWNLOADS = 'adapter'    # fetch-models' subfolder: that release has a SHA256SUMS.txt too
 MARKER_NAME = 'ci-marker.txt'                        # a file the upgrades must leave in the models dir

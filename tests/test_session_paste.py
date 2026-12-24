@@ -347,12 +347,12 @@ class E_Main(unittest.TestCase):
         for texts in (('單段',), ('一', '二', '三')):
             self.host.result_thread = None
             note.reset_mock()
-            self.start_session()
+            self.start_session().note_session_id('SID')     # as the recorder does (#321)
             for text in texts:
                 self.host.on_transcription_complete(text)
             self.host.on_session_ended(False)
             self.drain()
-            note.assert_called_once_with(len(texts))
+            note.assert_called_once_with(len(texts), 'SID')
             self.now += 10
 
     def test_a_session_that_pasted_nothing_notes_nothing(self):

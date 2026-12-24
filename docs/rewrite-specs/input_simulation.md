@@ -315,12 +315,13 @@ Holds the same lock as `typewrite`. In order:
    applies, with the target being `target`; `target_window_id` stays as it is. A `target` of `None` (the platform would not name the
    window) is not checked: the paste goes to whatever has the focus, as `typewrite` does.
 
-The paste arms `last_paste` with the WHOLE session text, but the correction popup's newest entry is
-only the last segment, so Shift+Enter would find `text-mismatch`. `main.py` therefore calls
-`last_paste.note_session_paste(segments)` after a successful `paste_into` (#84): a session of one
-segment is an ordinary dictation and stays replaceable; more than one makes `replace_blocker`
-answer `session-paste (the last paste was a whole session of N dictations, not one; only a single
-dictation can be replaced)`. No whole-session replace exists.
+The paste arms `last_paste` with the WHOLE session text. `main.py` calls
+`last_paste.note_session_paste(segments, session_id)` after a successful `paste_into` (#84, #321): a session
+of one segment is an ordinary dictation. After more than one, a correction of a single dictation gets
+`session-paste (the last paste was a whole session of N dictations, not one)` from `replace_blocker`; only
+a correction of the whole session with the same `session_id` may replace it, and every other guard holds for
+it too: the segments' recognised texts, joined, must equal the pasted text. Another session, or one
+nobody named, gets `session-mismatch`.
 
 ### 5.4 `cleanup() -> None`
 

@@ -535,6 +535,8 @@ class ContinuousRecorder(QThread):
     # One segment's text, as `mark` made it; see ResultThread. main.py's mark names the session (#287).
     resultSignal = Signal(object)
     mark = staticmethod(lambda report: report)
+    # Told the session's id once, on this thread, before anything is reported (#321).
+    note_session_id = staticmethod(lambda session_id: None)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     bandsSignal = Signal(object)     # #255: the spectrum of each frame, as ResultThread.bandsSignal
     wants_bands = False
@@ -605,6 +607,7 @@ class ContinuousRecorder(QThread):
         threads = []
         try:
             self.session_id = session_id_now()
+            self.note_session_id(self.session_id)
             self.statusSignal.emit('recording')
             ConfigManager.console_print('Recording...')
             options = ConfigManager.get_config_section('recording_options')
