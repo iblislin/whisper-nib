@@ -220,14 +220,17 @@ def opencc_converter():
 
 
 def clip_counts(refs, hyps_a, hyps_b, metric, convert=None):
-    """[(edits A, edits B, reference length)] for the clips both files decoded."""
+    """[(edits A, edits B, reference length)] for the clips both files decoded. `convert` gets the texts
+    without the spaces between Chinese characters: OpenCC finds no word in spaced ones."""
+    if convert is not None:
+        from whisperwriter.evalset.mixed_errors import join_han     # load_metrics put --src on the path
     out = []
     for cid, ref in refs.items():
         if cid not in hyps_a or cid not in hyps_b:
             continue
         a, b = hyps_a[cid], hyps_b[cid]
         if convert is not None:
-            ref, a, b = convert(ref), convert(a), convert(b)
+            ref, a, b = (convert(join_han(text)) for text in (ref, a, b))
         ea, n = metric(ref, a)
         eb, _n = metric(ref, b)
         if n:

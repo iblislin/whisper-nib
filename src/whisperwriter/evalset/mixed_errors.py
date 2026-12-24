@@ -15,7 +15,10 @@ Latin letters and digits as one unit (a word), so both kinds of mistake cost abo
 
 Normalisation of the MER units (``mer_tokens``), in this order:
 
-1. optional conversion (``to_traditional``: OpenCC ``s2twp``, as the existing scorers do);
+1. optional conversion (``to_traditional``: OpenCC ``s2twp``, as the existing scorers do). White space
+   between two Han characters goes first (``join_han``): NTUML2021's references are written with a space
+   between the characters, where OpenCC finds no word, so only the output got the other word and a right
+   word counted as wrong (rates about 0.3 points too high there, until 2026-12-24);
 2. NFKC (full-width Latin and digits become ASCII, compatibility forms are folded);
 3. lower case (``Git`` and ``git`` are the same word);
 4. a Han character (CJK Unified Ideographs, their extensions and the compatibility block) is one
@@ -45,6 +48,7 @@ unit and those hypothesis units follow each other (an inserted word inside the t
 Recall = hits / reference occurrences. Precision = hits / occurrences of the term in the hypothesis.
 """
 import functools
+import re
 import unicodedata
 
 # --- units ---------------------------------------------------------------------------------
@@ -52,6 +56,8 @@ import unicodedata
 # code point ranges, not a character class: a Han literal in the code is a translation finding
 # (tests/test_i18n_coverage.py), and this is not text to translate
 _HAN_RANGES = ((0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xF900, 0xFAFF), (0x20000, 0x3134F))
+_HAN = '[' + ''.join(f'{chr(lo)}-{chr(hi)}' for lo, hi in _HAN_RANGES) + ']'
+_HAN_SPACE = re.compile(rf'(?<={_HAN})\s+(?={_HAN})')
 _APOSTROPHES = "'\u2019\u02bc"
 _DIGIT_JOINERS = '.,'
 
@@ -80,9 +86,16 @@ def _converter(config):
     return OpenCC(config).convert
 
 
+def join_han(text: str) -> str:
+    """``text`` without white space (full-width spaces, tabs and line ends too) between two Han characters.
+    Every scorer calls this before a conversion: a word of spaced characters is not in OpenCC's dictionaries.
+    A space beside a Latin word, a digit or a punctuation mark stays."""
+    return _HAN_SPACE.sub('', text or '')
+
+
 def to_traditional(text: str) -> str:
     """OpenCC ``s2twp``: the conversion the scorers apply before comparing (optional here)."""
-    return _converter('s2twp')(text or '')
+    return _converter('s2twp')(join_han(text))
 
 
 def _is_word_char(ch, in_word):
@@ -96,10 +109,11 @@ def _is_word_char(ch, in_word):
 def mer_tokens(text: str, convert=None) -> list:
     """The MER units of ``text`` (see the module docstring for the rules).
 
-    ``convert`` is an optional ``str -> str`` applied first, e.g. ``to_traditional``.
+    ``convert`` is an optional ``str -> str`` applied first, e.g. ``to_traditional``; it gets the text
+    after ``join_han``.
     """
     if convert is not None:
-        text = convert(text or '')
+        text = convert(join_han(text))
     text = unicodedata.normalize('NFKC', text or '').lower()
     out, word = [], []
     n = len(text)

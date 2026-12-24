@@ -96,17 +96,25 @@ reuse the `docker run` lines recorded in the P2 report.
 |---|---|---|
 | P0 | done | this file |
 | P1 | **done 04:3x, audited — two defects found, one fix DENIED** | see "P1 audit" below |
-| P2 | **done 04:22, audited** | baselines below; parent recomputed turbo/NTUML2021 with an independent implementation (local opencc + own edit distance): **12.50%**, identical. Image `breeze-train:cu124` uses transformers 4.57.6 / peft 0.21.0 (ctranslate2 4.8.2 needs `dtype=`); DataLoader `num_workers=0` (default docker shm too small → Bus error). This host's `nvidia-smi` is a shim that ignores `--query-*`; use the agent's `train/pick_gpu.sh`. Finished containers can stay `Up` — judge completion by the job log's terminal marker, then `docker stop` your own. Batch 16 peaks at 6.06 GB. |
+| P2 | **done 04:22, audited** | baselines below; parent recomputed turbo/NTUML2021 with an independent implementation (local opencc + own edit distance): **12.50%** (†, new 12.28%), identical. Image `breeze-train:cu124` uses transformers 4.57.6 / peft 0.21.0 (ctranslate2 4.8.2 needs `dtype=`); DataLoader `num_workers=0` (default docker shm too small → Bus error). This host's `nvidia-smi` is a shim that ignores `--query-*`; use the agent's `train/pick_gpu.sh`. Finished containers can stay `Up` — judge completion by the job log's terminal marker, then `docker stop` your own. Batch 16 peaks at 6.06 GB. |
 
 Baselines (fp16, beam 5, no VAD, no prompt/hotwords; CER after s2twp + punctuation/space strip):
 
 | model | formosaspeech (clean) | NTUML2021 test |
 |---|---|---|
-| large-v3-turbo | 24.60% | 12.50% |
-| Breeze-ASR-25 | 22.07% | 10.10% (contaminated: trained on it) |
+| large-v3-turbo | 24.60% | 12.50% †, new 12.28% |
+| Breeze-ASR-25 | 22.07% | 10.10% †, new 9.89% (contaminated: trained on it) |
+
+† **Correction of 2026-12-24, for every NTUML2021 CER in this file.** The references of NTUML2021 have a
+space between the characters. OpenCC finds no word there, so `s2twp` exchanged words in the output only, and
+right words counted as wrong. "New" is the same rule (`eval/cer.py`) on the same stored outputs with these
+spaces taken out first, as `score_ctc.py` does since commit 66310061. No prompt: turbo 12.50 → 12.28, Breeze
+10.10 → 9.89, pilot 12.06 → 12.01. Prompted: turbo 12.72 → 12.50, Breeze 9.91 → 9.69, r1 14.19 → 14.03, r2
+8.33 → 8.12, r3 9.99 → 9.78. So the pilot's in-domain gain over turbo is 0.27 points and not 0.44; no conclusion
+rests on it. The formosaspeech numbers do not change. More: `research/metrics-mer.md` §8.
 
 **The number the pilot has to beat is formosaspeech: turbo 24.60%, Breeze 22.07%.**
-| P3+P4 | **done 08:27 (PIPELINE_DONE), audited**: 2,870 steps, final dev loss 0.1187 (0.2651 at step 250). Parent recomputed pilot/formosaspeech independently: CER **24.66 %** (report 24.75 %; the 0.09 pp gap is normalisation detail), punctuation **10.13 / 100 chars** (identical; 296/300 hypotheses punctuated). No-prompt results: formosaspeech CER turbo 24.60 / Breeze 22.07 / pilot 24.75 — **no recognition gain**; NTUML2021 12.50 → 12.06 is in-domain, not evidence. Punctuation turbo 1.37 / Breeze 0.10 / **pilot 10.13** (reference 14.39) — the pilot learned to punctuate from FineWeb2's punctuated text. | was: dispatched ~04:55 as ONE detached pipeline container `bt-train-pipeline` (GPU 1 only, alongside TTS): waits to 06:30+08:00, snapshots synth manifest, mixes with NTUML2021 train (synth oversampled to ~30 %), LoRA until 08:15+08:00, merge→CT2, eval both sets + punctuation rate. Markers: `logs/train/PIPELINE_DONE` / `PIPELINE_FAILED`; log `logs/train/pipeline.log` | report → scratchpad `pilot/p3-pipeline-report.md`; results `eval/results/pilot-report.md` |
+| P3+P4 | **done 08:27 (PIPELINE_DONE), audited**: 2,870 steps, final dev loss 0.1187 (0.2651 at step 250). Parent recomputed pilot/formosaspeech independently: CER **24.66 %** (report 24.75 %; the 0.09 pp gap is normalisation detail), punctuation **10.13 / 100 chars** (identical; 296/300 hypotheses punctuated). No-prompt results: formosaspeech CER turbo 24.60 / Breeze 22.07 / pilot 24.75 — **no recognition gain**; NTUML2021 12.50 → 12.06 (†, new 12.28 → 12.01) is in-domain, not evidence. Punctuation turbo 1.37 / Breeze 0.10 / **pilot 10.13** (reference 14.39) — the pilot learned to punctuate from FineWeb2's punctuated text. | was: dispatched ~04:55 as ONE detached pipeline container `bt-train-pipeline` (GPU 1 only, alongside TTS): waits to 06:30+08:00, snapshots synth manifest, mixes with NTUML2021 train (synth oversampled to ~30 %), LoRA until 08:15+08:00, merge→CT2, eval both sets + punctuation rate. Markers: `logs/train/PIPELINE_DONE` / `PIPELINE_FAILED`; log `logs/train/pipeline.log` | report → scratchpad `pilot/p3-pipeline-report.md`; results `eval/results/pilot-report.md` |
 | P4b | **done 09:27, audited** (turbo prompted formosaspeech recomputed: CER 25.03 % vs 25.12 %, punct 12.47 identical) | `gpu-host:~/gpu-train/eval/results/prompted/report.md` |
 | P5 | **done** | Morning report below; profile installed, not activated |
 
@@ -335,7 +343,7 @@ headline cell independently: r2 prompted formosaspeech CER **26.28 %** (report 2
 | r1 pilot | 24.75 % | 27.53 % | 11.34 | 9.33 % |
 | **r2** | 27.05 % | 26.36 % | 10.49 | **1.33 %** (parent's stricter regex: 0 %) |
 
-NTUML2021 test: r2 **8.33 %** prompted vs turbo 12.72 % — but in-domain (same course,
+NTUML2021 test: r2 **8.33 %** (†, new 8.12) prompted vs turbo 12.72 % (†, new 12.50) — but in-domain (same course,
 same lecturer as its train split), so it is not evidence of general gain.
 
 **Reading.** Round 2 fixed every formatting defect round 1 had (spacing, repetition,
@@ -369,7 +377,7 @@ average-linkage clusters cut at 0.25), with a multi-speaker control:
 real data is his course, and `prepare_prompts.py` took "the first 30 clips" of a shuffled
 NTUML2021 stream, so the files named `spk000`–`spk029` are 30 *clips* of him, not 30
 speakers. That matches the result shape exactly: a large gain on his voice (NTUML2021
-12.72 → 8.33 %), a loss on everyone else's. **Next round: more speakers, not more hours**
+12.72 → 8.33 %; †, new 12.50 → 8.12), a loss on everyone else's. **Next round: more speakers, not more hours**
 — prompts chosen one per speaker from a multi-speaker set with speaker ids (Common Voice
 zh-TW), multi-speaker real data mixed in to dilute NTUML2021, and never formosaspeech
 (it is the held-out eval set). Details: `gpu-host:~/gpu-train/analysis/speakers/`.
@@ -419,11 +427,11 @@ all five models, prompt and no prompt. Markers `logs/train/r3/R3_DONE|R3_FAILED`
 
 | CER, prompted | formosaspeech | NTUML2021 test | **CV zh-TW test** |
 |---|---|---|---|
-| turbo | 25.12 % | 12.72 % | 9.29 % |
-| Breeze-ASR-25 | **21.83 %** | 9.91 % (contaminated) | 7.87 % |
-| r1 | 27.53 % | 14.19 % (in-domain) | 11.33 % |
-| r2 | 26.36 % | 8.33 % (in-domain) | 9.91 % |
-| **r3** | 27.54 % | 9.99 % (in-domain) | **6.50 %** |
+| turbo | 25.12 % | 12.72 % †, new 12.50 | 9.29 % |
+| Breeze-ASR-25 | **21.83 %** | 9.91 % †, new 9.69 (contaminated) | 7.87 % |
+| r1 | 27.53 % | 14.19 % †, new 14.03 (in-domain) | 11.33 % |
+| r2 | 26.36 % | 8.33 % †, new 8.12 (in-domain) | 9.91 % |
+| **r3** | 27.54 % | 9.99 % †, new 9.78 (in-domain) | **6.50 %** |
 
 Parent's checks: r3 prompted CV CER recomputed independently — **6.50 %**, identical;
 sentence leakage CV test→train **1 / 300**. **Refuted hypothesis:** r3 is not worse only on
