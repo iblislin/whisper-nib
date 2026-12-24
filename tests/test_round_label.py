@@ -808,5 +808,49 @@ class Unchanged(unittest.TestCase):
         self.assertEqual(set(rec_indicator.STYLES), {'recording', 'transcribing', 'error'})
 
 
+class RoundEnds(unittest.TestCase):
+    """The bars around the logo end as those of the rectangular label do: round, inside their length."""
+
+    RADIUS = 400
+
+    def tips(self, paint):
+        """(first column, last column, thickness at the tip, thickness in the middle) of the bar to the
+        right of the centre, which `paint(face, painter, centre)` draws."""
+        face = round_label.RoundFace(lambda: 0.0)
+        face.configure(LabelStyle(round=True, ripples=False), False, True)
+        image = QImage(2 * self.RADIUS, 2 * self.RADIUS, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.Antialiasing)
+        paint(face, painter, QPointF(self.RADIUS, self.RADIUS))
+        painter.end()
+        thick = [sum(image.pixelColor(x, y).alpha() > 127 for y in range(self.RADIUS - 60, self.RADIUS + 60))
+                 for x in range(self.RADIUS, 2 * self.RADIUS)]
+        lit = [x for x, n in enumerate(thick) if n]
+        return lit[0], lit[-1], thick[lit[-1]], thick[(lit[0] + lit[-1]) // 2]
+
+    def check(self, paint, height):
+        first, last, tip, middle = self.tips(paint)
+        self.assertAlmostEqual(first, round_label.WAVE_BASE * self.RADIUS, delta=2)
+        self.assertAlmostEqual(last, (round_label.WAVE_BASE + height) * self.RADIUS, delta=2)
+        self.assertLess(tip, 0.7 * middle)
+
+    def test_the_waveform(self):
+        # four places: the newest bar stands at the top, the one after it (the oldest) to the right
+        self.check(lambda face, painter, centre: face._paint_wave(painter, centre, self.RADIUS, [1.0] * 4),
+                   round_label.WAVE_HEIGHT * (1 - round_label.WAVE_QUIET))
+
+    def test_the_spectrum(self):
+        with mock.patch.object(round_label, 'evened_bands', list):      # one band: a bar on either side
+            self.check(lambda face, painter, centre: face._paint_spectrum(painter, centre, self.RADIUS, [1.0]),
+                       round_label.WAVE_HEIGHT)
+
+    def test_a_silent_band_is_a_dot(self):
+        with mock.patch.object(round_label, 'evened_bands', list):
+            first, last, _tip, middle = self.tips(
+                lambda face, painter, centre: face._paint_spectrum(painter, centre, self.RADIUS, [0.0]))
+        self.assertAlmostEqual(last - first + 1, middle, delta=2)
+
+
 if __name__ == '__main__':
     unittest.main()
