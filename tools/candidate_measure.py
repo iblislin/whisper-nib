@@ -360,7 +360,7 @@ def main(argv=None):
     m.add_argument('cases')
     m.add_argument('--part', required=True, choices=PARTS)
     m.add_argument('--cedict', required=True)
-    m.add_argument('--lm', help='a KenLM model; none: by sound')
+    m.add_argument('--lm', help='an n-gram file, ours or KenLM\'s; none: by sound')
     m.add_argument('--source', nargs='+', help='only these sources')
     m.add_argument('--json', help='also write the result here')
     a = parser.parse_args(argv)
@@ -381,7 +381,7 @@ def main(argv=None):
     if not any(run['kind'] == 'case' for row in rows for run in row['runs']):
         parser.error('no case in this part')
     lexicon = hc.load_cedict(a.cedict)
-    ranker = hc.KenLMRanker(a.lm) if a.lm else hc.PriorRanker()
+    ranker = hc.load_ranker(a.lm) if a.lm else hc.PriorRanker()
     engine = hc.CandidateEngine(lambda: lexicon, lambda: ranker)
     engine.ready()
     started = time.monotonic()

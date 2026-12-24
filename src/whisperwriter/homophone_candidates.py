@@ -488,40 +488,75 @@ def ngram_tokens(text):
     return out
 
 
-class KenLMRanker(Ranker):
-    """A KenLM n-gram of any order over `ngram_tokens` units (the `kenlm` module and a model file,
-    binary or ARPA; neither is a dependency of the app). `rank` scores only what the candidate can
+class _UnitRanker(Ranker):
+    """An n-gram over `ngram_tokens` units. A subclass has `order`, `_start(sentence_start)` and
+    `_step(state, unit)` -> (log10 probability, state). `rank` scores only what the candidate can
     change: its own tokens and the `order - 1` after it, in the context of the `order - 1` before."""
+
+    def _feed(self, state, tokens):
+        total = 0.0
+        for token in tokens:
+            score, state = self._step(state, token)
+            total += score
+        return total, state
+
+    def rank(self, left, right, candidates):
+        reach = self.order - 1
+        before, after = ngram_tokens(left), ngram_tokens(right)
+        state = self._start(len(before) < reach)
+        if len(before) >= reach:
+            before = before[len(before) - reach:]
+        _, state = self._feed(state, before)
+        tail = after[:reach] if len(after) >= reach else after + ['</s>']
+        return [self._feed(state, ngram_tokens(c) + tail)[0] * math.log(10) for c in candidates]
+
+
+class KenLMRanker(_UnitRanker):
+    """A KenLM n-gram of any order (the `kenlm` module and a model file, binary or ARPA; neither is
+    a dependency of the app)."""
     name = 'kenlm'
 
     def __init__(self, path):
         import kenlm
         self._kenlm = kenlm
         self.model = kenlm.Model(path)
+        self.order = self.model.order
 
-    def _feed(self, state, tokens):
-        total = 0.0
-        for token in tokens:
-            after = self._kenlm.State()
-            total += self.model.BaseScore(state, token, after)
-            state = after
-        return total, state
-
-    def rank(self, left, right, candidates):
-        reach = self.model.order - 1
-        before, after = ngram_tokens(left), ngram_tokens(right)
+    def _start(self, sentence_start):
         state = self._kenlm.State()
-        if len(before) < reach:
+        if sentence_start:
             self.model.BeginSentenceWrite(state)
         else:
             self.model.NullContextWrite(state)
-            before = before[len(before) - reach:]
-        _, state = self._feed(state, before)
-        tail = after[:reach] if len(after) >= reach else after + ['</s>']
-        return [self._feed(state, ngram_tokens(c) + tail)[0] * math.log(10) for c in candidates]
+        return state
+
+    def _step(self, state, unit):
+        after = self._kenlm.State()
+        return self.model.BaseScore(state, unit, after), after
 
     def score(self, texts):
         return [self.model.score(' '.join(ngram_tokens(t)), bos=True, eos=True) * math.log(10)
+                for t in texts]
+
+
+class NgramRanker(_UnitRanker):
+    """An n-gram file of our own format (char_ngram.py, made by tools/build_char_ngram.py), read
+    without KenLM."""
+    name = 'char-ngram'
+
+    def __init__(self, path):
+        from whisperwriter import char_ngram
+        self.model = char_ngram.CharNgram(path)
+        self.order = self.model.order
+
+    def _start(self, sentence_start):
+        return self.model.begin() if sentence_start else self.model.nothing()
+
+    def _step(self, state, unit):
+        return self.model.step(state, unit)
+
+    def score(self, texts):
+        return [self._feed(self.model.begin(), ngram_tokens(t) + ['</s>'])[0] * math.log(10)
                 for t in texts]
 
 
@@ -713,7 +748,7 @@ def timed_suggest(engine, text, start, end, limit=9, now=None):
 
 CEDICT_URL = 'https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz'
 CEDICT_FILE = 'cedict_1_0_ts_utf-8_mdbg.txt.gz'
-LM_ENV = 'WHISPERNIB_CANDIDATE_LM'      # a KenLM model file; unset means no n-gram
+LM_ENV = 'WHISPERNIB_CANDIDATE_LM'      # an n-gram file (ours or KenLM's); unset means none
 
 
 def dictionary_dir():
@@ -746,10 +781,17 @@ def ensure_cedict(directory=None, url=CEDICT_URL, timeout=30):
     return path
 
 
+def load_ranker(path):
+    """The ranker for a model file: a file of our format says so in its first bytes, any other one
+    is KenLM's."""
+    from whisperwriter import char_ngram
+    return NgramRanker(path) if char_ngram.is_char_ngram(path) else KenLMRanker(path)
+
+
 def default_ranker():
     path = os.environ.get(LM_ENV)
     if path and os.path.exists(path):
-        return KenLMRanker(path)
+        return load_ranker(path)
     return PriorRanker()
 
 
