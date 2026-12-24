@@ -55,7 +55,7 @@ class Case(unittest.TestCase):
         return self.raw(path).replace(os.linesep.encode(), b'\n')
 
     def names(self):
-        return sorted(os.listdir(self.tmp))
+        return sorted(os.listdir(os.path.dirname(self.path)))
 
     def everything(self):
         """The kept files' content, oldest first."""
@@ -142,21 +142,24 @@ class Limits(Case):
                                                         crash_at_the_last_move)),
                              ('remove', mock.patch.object(rotating_log.os, 'remove', crash))):
             with self.subTest(where):
-                for name in self.names():
-                    os.remove(os.path.join(self.tmp, name))
+                # a folder for each case: the stream that "crashed" is never closed, and Windows
+                # removes no file that is open
+                folder = os.path.join(self.tmp, where)
+                os.mkdir(folder)
+                self.path = os.path.join(folder, 'app.log')
                 self.old_file(100)
                 # the removal of a left-over .tail at the start must not be the crash
                 with patch, self.assertRaises(Crash):
                     with mock.patch.object(RotatingTextLog, '_take_in_leftovers', lambda s: None):
                         RotatingTextLog(self.path, max_bytes=100)
                 after = self.open(max_bytes=100)
-                kept = b''.join(self.raw(os.path.join(self.tmp, n)) for n in self.names())
+                kept = b''.join(self.raw(os.path.join(folder, n)) for n in self.names())
                 self.assertIn(b'old 0099\n', kept)
                 self.assertNotIn('app.log.rotating', self.names())
                 self.assertNotIn('app.log.tail', self.names())
                 for name in self.names():
-                    self.assertLessEqual(os.path.getsize(os.path.join(self.tmp, name)), 100, name)
-                after.close()           # Windows removes no file that is open
+                    self.assertLessEqual(os.path.getsize(os.path.join(folder, name)), 100, name)
+                after.close()
 
     def test_a_file_left_aside_is_not_written_over(self):
         log = self.open(max_bytes=20)
