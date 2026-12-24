@@ -51,7 +51,15 @@ An owner that does not hand over a format within READ_S costs the old content, n
 (Clipboard._interrupt). What stays impossible: an owner whose thread answers nothing at all. To take the
 clipboard over, Windows itself asks it (EmptyClipboard) and waits, so that paste fails (#197).
 An owner that is only busy (Excel, which makes a large format on its window's thread) lets lend() wait in the same
-place; the user may have gone to another window by then, so the caller looks again (WindowsRoute._back_to_the_target).
+place: on the typing worker for LEND_S, on the GUI thread for ANSWER_S. The user may have gone to another
+window by then, so the caller looks again (WindowsRoute._back_to_the_target).
+While an owner makes a format the clipboard is open in our hands, and no other program can paste. A take that
+is over therefore lets go at once; one that goes on does not, however long it takes, because WHOEVER GIVES UP
+THE WAIT GIVES UP THE CONTENT: a format that is handed over after the asker has closed the clipboard is
+refused (SetClipboardData fails with 1418, ERROR_CLIPBOARD_NOT_OPEN) and stays only promised. Measured on
+Windows 2026-12-24 with an owner that needs 1200 ms: with a limit of 0.5 s here it was asked three times
+during one take of 5 s, refused each time, and the user's picture was lost. The promise itself stays: the
+next one who asks, for example the user's own paste after a cancelled take, waits the owner's time again.
 
 WHOSE it is afterwards (#278): nobody's. Before anybody else gets the clipboard, Windows tells the owner's
 window (WM_DESTROYCLIPBOARD) and waits until it has answered, and our window procedures are Python: they need
@@ -88,6 +96,10 @@ OPEN_S = 0.5
 OPEN_POLL_S = 0.005
 # The longest a caller waits for the thread (#197).
 ANSWER_S = 2.0
+# But lend() on the typing worker, for an owner that is busy: Excel makes the RTF of 130,000 cells in 3.9 to 4.2 s
+# (measured 2026-12-24), and lend() may ask for that format itself. Our windows must not stand behind this wait:
+# only since a correction is pasted by the worker too (main.paste_correction) can it be so long.
+LEND_S = 6.0
 # How long a paste may be held up by the formats that read_ahead() has not read yet (#257).
 READ_S = 0.5
 INTERRUPT_EVERY_S = 0.05
@@ -101,6 +113,10 @@ QUIET_TIMEOUT_S = 1.5
 # From, to (s after a change): when the clipboard service of Windows has it open. Seen between 200 and
 # 212 ms; the rest is room for a computer that is busy, and for a program that needs a moment to read.
 SERVICE_S = (0.17, 0.25)
+# How long the key keeps out of its way. The changes that are known are over after SERVICE_S[1]; as long again
+# is for one that comes meanwhile. Longer than that helps nobody: with a change every 80 ms or less (the length
+# of SERVICE_S) there is never a gap.
+PAUSE_S = 2 * SERVICE_S[1]
 # How long a clipboard manager gets to read a text it was refused before.
 MANAGER_S = 0.3
 # Programs that read every new clipboard and never paste it: the remote desktop's clipboard, and the
@@ -176,6 +192,7 @@ class Loan:
 
     viewer = False              # the text is really there, for a remote viewer (hand_to_viewer)
     key_at = None               # when key_is_next() was called
+    crowded = False             # somebody changes the clipboard all the time (pause_before_key)
     for_everybody = False       # the paste broke off: whoever asks gets the text, before a key or without one
 
     def __init__(self, clipboard, saved):
@@ -235,12 +252,18 @@ class Loan:
 
     def pause_before_key(self, hold):
         """Wait until a key that goes down `hold` seconds from now does not meet the clipboard
-        service."""
+        service. After PAUSE_S it goes down all the same (`crowded`): it may be lost then, and without it
+        the paste certainly is; the text itself would not stay on such a clipboard either."""
         first, last = SERVICE_S
+        end = time.monotonic() + PAUSE_S
         while True:
-            down = time.monotonic() + hold
+            now = time.monotonic()
+            down = now + hold
             meets = [change for change in self._clipboard.changes if first < down - change < last]
             if not meets:
+                return
+            if now >= end:
+                self.crowded = True
                 return
             time.sleep(max(meets) + last - down + POLL_S)
 
@@ -333,10 +356,13 @@ class Clipboard:
         self._names = {}            # process id -> is it one of MANAGERS
         self.changes = ()           # when the last changes were; replaced on the clipboard's thread only
         self._ahead = None          # the Content read ahead, whole or in part; the thread only
+        self._take = None           # stands for the take that read_ahead() was called for, until forget()
+        self._late = None           # the _Answer of a caller that has waited for the thread for READ_S
+        self._lending = None        # that of the lend() under way; the caller's thread sets it
         # The thread only: the job under way; which opening of the clipboard is the current one (None: it
         # is closed); and whether that one waits for the owner to hand over a format.
         self._job, self._opening, self._waits = None, None, False
-        self._stuck = False         # a call that _interrupt() gave up has not come back yet
+        self._stuck = 0             # how many calls that _interrupt() gave up have not come back yet
         self._inside = False        # _interrupt() is doing jobs
 
     # -- the thread ------------------------------------------------------------------------------
@@ -346,19 +372,20 @@ class Clipboard:
         if self._ahead is not None and self._ahead.sequence != self._api.sequence():
             self._ahead = None
 
-    def _tell(self, work):
-        """work(given_up) on the thread, some time; nobody waits for it."""
+    def _tell(self, work, *arguments):
+        """work(given_up, *arguments) on the thread, some time; nobody waits for it."""
         self.watch()
-        self._jobs.put((work, (), _Answer()))
+        self._jobs.put((work, arguments, _Answer()))
         if self._api is not None:       # else the thread looks once it has started
             self._api.wake()
 
-    def _ask(self, work, *arguments):
-        """work(given_up, *arguments) on the thread; its value, or its exception, or Busy.
+    def _ask(self, work, *arguments, answer=None, within=None):
+        """work(given_up, *arguments) on the thread; its value, or its exception, or Busy after `within`
+        seconds (None: ANSWER_S).
 
         given_up(): the caller has gone. Asked before every step that changes the clipboard, so that a
         call which hung does not overwrite something newer when it comes back."""
-        answer = _Answer()
+        answer, within = answer or _Answer(), ANSWER_S if within is None else within
         ready = self.watch()
         with self._start:
             ready.wait(ANSWER_S)
@@ -368,13 +395,16 @@ class Clipboard:
         self._api.wake()
         if self._stuck:
             self._api.interrupt()           # the wake only arrives when the call has come back
-        end = time.monotonic() + ANSWER_S
-        answered = self._api.wait(answer.done, min(READ_S, ANSWER_S))
+        end = time.monotonic() + within
+        answered = self._api.wait(answer.done, min(READ_S, within))
         while not answered and time.monotonic() < end:
+            self._late = answer
             self._api.interrupt()           # again and again: the reading may only be about to begin
             answered = self._api.wait(answer.done, INTERRUPT_EVERY_S)
-        if not answered and answer.give_up():
-            raise Busy(f'the clipboard gave no answer within {ANSWER_S:g} s')
+        if self._late is answer:
+            self._late = None               # (its value may hold what the user had)
+        if answer.give_up():            # (or give_up_lending() has done it)
+            raise Busy(f'the clipboard gave no answer within {within:g} s')
         answer.done.wait()
         if answer.error is not None:
             raise answer.error
@@ -417,17 +447,17 @@ class Clipboard:
             answer.finish(error=error)
 
     def _interrupt(self):
-        """Somebody has waited long enough for an owner that does not hand over a format. This runs on the
-        thread, INSIDE the call that waits: Windows delivers sent messages to a thread that waits for the
-        answer to one. So the clipboard, which only this thread can close, is closed here, the content
-        is given up, and the waiting jobs are done at once. The call that waited returns some time later
-        and finds that nothing is left to do. Until then every job is done in here."""
+        """Somebody has waited long enough for an owner that does not hand over a format, or the take it was
+        read for is over. This runs on the thread, INSIDE the call that waits: Windows delivers sent messages
+        to a thread that waits for the answer to one. So the clipboard, which only this thread can close, is
+        closed here, the content is given up, and the waiting jobs are done at once. The call that waited
+        returns some time later and finds that nothing is left to do. Until then every job is done in here."""
         job = None
-        if self._waits:
-            self._waits, self._stuck = False, True
-            self._ahead.lose()      # with its sequence number, so nobody asks the owner again
+        if self._waits and self._enough():
+            self._waits, job = False, self._job
+            self._stuck += 1
+            self._ahead.lose()          # with its sequence number, so no paste asks the owner again
             self._close(self._opening)
-            job = self._job
         elif not self._stuck or self._inside:
             return
         self._inside = True         # (a job in here may wait too, and get this message)
@@ -437,6 +467,12 @@ class Clipboard:
             self._run_jobs()
         finally:
             self._inside = False
+
+    def _enough(self):
+        """May the wait for an owner end? The end of a take ends only the reading for that take, not what a
+        paste reads."""
+        late, (work, arguments, _answer) = self._late, self._job
+        return late is not None and late.wanted() or work == self._read_ahead and arguments[0] is not self._take
 
     def _asked_for_text(self, process):
         """Windows wants the text on offer for `process`: the text, or None."""
@@ -488,12 +524,13 @@ class Clipboard:
         self._lender = self._real = None
 
     def _ask_owner(self, number, most):
-        opening, self._waits = self._opening, True
+        opening, self._waits, inside = self._opening, True, self._inside
         try:
             return self._api.read(number, most)
         finally:
             if opening is not self._opening:
-                self._stuck = False
+                self._stuck -= 1
+                self._inside = inside       # back in the job that an _interrupt() further out was doing
                 raise _Interrupted
             self._waits = False
 
@@ -509,17 +546,19 @@ class Clipboard:
                 break
         return content
 
-    def _read_ahead(self, _given_up):
+    def _read_ahead(self, _given_up, take):
+        """One format, and then the next one, until `take` is over."""
         # what is there while a loan is out is ours, and a clipboard somebody uses is left to them
-        if self._loan is not None and self.is_owner() or not self._api.open(None):
+        if (take is not self._take or self._loan is not None and self.is_owner()
+                or not self._api.open(None)):
             return
         opening = self._opening = object()
         try:
-            content = self._read(lambda: True)
+            content = self._read(lambda: True)      # (no limit: see "WHAT is kept" above)
         finally:
             self._close(opening)
         if content.todo:
-            self._tell(self._read_ahead)
+            self._tell(self._read_ahead, take)
 
     def _forget(self, _given_up):
         self._ahead = None
@@ -645,12 +684,17 @@ class Clipboard:
     def let_it_be_read(self, seconds):
         """Our own window is about to put something newer there (#278): wait until the text of a paste under
         way has been read, at most until `seconds` after its key."""
-        never = threading.Event()
-        while True:
+        def read():
             offer = self._loan              # (one look: the thread may replace it)
-            if (offer is None or not offer[0].waits_for_its_reader() or not self.is_owner()
-                    or time.monotonic() >= offer[0].key_at + seconds):
-                return
+            return (offer is None or not offer[0].waits_for_its_reader() or not self.is_owner()
+                    or time.monotonic() >= offer[0].key_at + seconds)
+        self.wait_until(read)
+
+    def wait_until(self, done, seconds=None):
+        """Wait for done(), for at most `seconds` (None: done() has a limit of its own); on the GUI thread
+        too, which answers messages meanwhile."""
+        never, end = threading.Event(), None if seconds is None else time.monotonic() + seconds
+        while not done() and (end is None or time.monotonic() < end):
             self._api.wait(never, OPEN_POLL_S)
 
     def is_manager(self, process):
@@ -664,16 +708,35 @@ class Clipboard:
 
     def read_ahead(self):
         """A paste will come: start to read what it has to keep. Waits for nothing."""
-        self._tell(self._read_ahead)
+        self._take = take = object()
+        self._tell(self._read_ahead, take)
 
     def forget(self):
-        """No paste comes: what was read ahead does not stay in memory. Waits for nothing."""
+        """No paste comes: what was read ahead does not stay in memory, and a reading under way lets go of
+        the clipboard. Waits for nothing."""
+        self._take = None
         if self._thread is not None:
             self._tell(self._forget)
+            if self._api is not None:
+                self._api.interrupt()
 
     def lend(self, text):
         """Offer `text`, and keep what is there now for Loan.give_back(); the Loan."""
-        return self._ask(self._lend, text)
+        answer = self._lending = _Answer()
+        try:
+            gui = threading.current_thread() is threading.main_thread()
+            return self._ask(self._lend, text, answer=answer, within=ANSWER_S if gui else LEND_S)
+        finally:
+            self._lending = None
+
+    def give_up_lending(self):
+        """The program ends: a lend() under way on another thread raises Busy now, and offers nothing any
+        more when the owner answers. Whether there was one."""
+        answer = self._lending
+        if answer is None or not answer.give_up():
+            return False
+        answer.done.set()
+        return True
 
     def put(self, text):
         """Put `text` there for good."""

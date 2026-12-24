@@ -27,7 +27,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
 from fake_windows_clipboard import MANAGER, RDPCLIP, SERVICE, WORD, FakeWindows  # noqa: E402
-from whisperwriter import error_log, input_simulation, win_clipboard  # noqa: E402
+from whisperwriter import error_log, input_simulation, simulate, win_clipboard  # noqa: E402
 from whisperwriter.input_simulation import (ClipboardBusy, InputSimulator, PasteNotRead,  # noqa: E402
                                             PasteNotSent, TargetWindowGone, WindowsRoute)
 from whisperwriter.last_paste import LastPaste  # noqa: E402
@@ -436,6 +436,13 @@ class TheWindowAfterALongWait(HeldChord):
         self.windows.on_change = self.windows.opened = None
         self.assertEqual(self.windows.paste(MANAGER), 'NEW')
 
+    def test_the_dev_switch_shows_it_once(self):
+        simulate.arm('another-window')
+        self.addCleanup(simulate.disarm)
+        self.not_pasted(self.type()[1], PasteNotSent, keys=['activate'])
+        self.assertIsNone(self.type('next')[1])
+        self.assertEqual(self.pasted, [(str(WORD), 'next')])
+
     def test_nothing_happens_when_it_is_still_in_front(self):
         self.windows.hang = Busy(self.long_s)
         self.assertIsNone(self.type()[1])
@@ -559,6 +566,241 @@ class TheWindowAfterALongWait(HeldChord):
         self.assertEqual(self.pasted, [(str(WORD), 'first'), (str(MANAGER), 'second')])
 
 
+class AnOwnerWhoseThreadIsBusy(HeldChord):
+    """Excel makes the RTF of a large range on its window's thread, for about 4 s. Until it is through, nobody
+    can take the clipboard from it; a paste on the typing worker waits for that. The real limits."""
+
+    def setUp(self):
+        super().setUp()
+        self.on_ctrl = lambda: None
+        self.reported, self.go_on = [], threading.Event()
+        self.addCleanup(self.go_on.set)
+        patch = mock.patch.object(error_log, 'report', lambda error, stage: self.reported.append(type(error)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def busy_until(self, go_on, entered=None):
+        """The owner is busy until `go_on` is set."""
+        class Owner:
+            @staticmethod
+            def wait(_most):
+                if entered is not None:
+                    entered.set()
+                go_on.wait(RETURNS_WITHIN_S * 3)
+
+            set = go_on.set
+        self.windows.hang = Owner
+
+    def test_the_paste_comes_late_and_not_never(self):
+        for left in (1.0, 3.0, 5.5):
+            with self.subTest(left=left):
+                self.pasted.clear()
+                self.windows.hang = Busy(left)
+                self.assertIsNone(self.type()[1])
+                self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'OLD'))
+        self.assertEqual(self.reported, [])
+
+    def test_also_when_the_next_format_is_the_slow_one(self):
+        # idle when the paste comes; lend() asks for at least one more format before it looks at the time
+        self.windows.copy_all({13: input_simulation.win_clipboard.encode('OLD'),
+                               8: self.windows.slow(b'picture', self.go_on, busy=True)})
+        timer = threading.Timer(4.2, self.go_on.set)
+        timer.start()
+        self.addCleanup(timer.join)
+        self.assertIsNone(self.type()[1])
+        self.assertEqual(self.pasted, ['NEW'])
+        self.assertEqual(self.reported, [input_simulation.ClipboardNotKept], 'the content is given up, as before')
+
+    def test_after_the_limit_it_fails_and_the_clipboard_is_put_right_when_the_owner_answers(self):
+        for name, there, stays in (('all was read', {13: 'OLD'}, 'OLD'),
+                                   ('something could not be kept', {13: 'OLD', 0x201: 'private'}, 'NEW')):
+            with self.subTest(name):
+                self.keys.clear()
+                closed = threading.Event()
+                self.windows.copy_all({number: win_clipboard.encode(text) for number, text in there.items()})
+                self.windows.on_change = closed.set
+                self.windows.hang = Busy(7.0)
+                _result, error = self.type()
+                self.assertIsInstance(error, ClipboardBusy)
+                self.assertEqual(self.keys, [])
+                self.assertTrue(closed.wait(RETURNS_WITHIN_S))
+                self.clipboard._ask(lambda given_up: None)      # (the late one is over)
+                self.assertEqual((self.windows.text(), self.windows.left_behind()), (stays, set()))
+                self.windows.on_change = None
+
+    def test_the_gui_thread_does_not_wait_so_long(self):
+        self.busy_until(self.go_on)
+        began = time.monotonic()
+        with self.assertRaises(ClipboardBusy):
+            self.sim.typewrite('NEW')
+        self.assertLess(time.monotonic() - began, win_clipboard.LEND_S - 1)
+
+    def test_nor_does_any_other_call(self):
+        self.busy_until(self.go_on)
+        box = []
+
+        def put():
+            began = time.monotonic()
+            try:
+                self.clipboard.put('another')
+            except win_clipboard.Busy:
+                box.append(time.monotonic() - began)
+        worker = threading.Thread(target=put)
+        worker.start()
+        worker.join()
+        self.assertLess(box[0], win_clipboard.LEND_S - 1)
+
+    def test_a_take_that_begins_and_is_cancelled_meanwhile_changes_nothing(self):
+        def other():
+            self.sim.takes = 7
+            self.sim.remember_target_window()
+            self.clipboard.forget()             # (take_over() waits for the paste; this is the worst case)
+        self.windows.hang = Busy(1.0, other)
+        self.assertIsNone(self.type()[1])
+        self.assertEqual((self.pasted, self.windows.text(), self.reported), (['NEW'], 'OLD', []))
+
+    # -- the end of the program --------------------------------------------------------------------
+
+    def paste_under_way(self):
+        entered, box = threading.Event(), []
+        self.busy_until(self.go_on, entered)
+        worker = threading.Thread(target=lambda: box.append(self.type()[1]))
+        worker.start()
+        self.addCleanup(worker.join)
+        self.addCleanup(self.go_on.set)
+        self.assertTrue(entered.wait(RETURNS_WITHIN_S))
+        return worker, box
+
+    def test_the_end_of_the_program_waits_for_it_as_for_any_paste(self):
+        worker, box = self.paste_under_way()
+        timer = threading.Timer(0.5, self.go_on.set)
+        timer.start()
+        self.addCleanup(timer.join)
+        with mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', RETURNS_WITHIN_S):
+            self.sim._route.leave()
+        self.assertEqual((self.pasted, self.windows.text(), self.windows.left_behind()), (['NEW'], 'OLD', set()))
+        worker.join()
+        self.assertEqual(box, [None])
+
+    def test_an_answer_in_the_last_moment_is_not_overlooked(self):
+        real, answered, go_on = self.clipboard.lend, threading.Event(), threading.Event()
+        self.addCleanup(go_on.set)
+
+        def lend(text):
+            loan = real(text)
+            answered.set()
+            go_on.wait(RETURNS_WITHIN_S)            # the worker is not awake yet
+            return loan
+        self.on_v = lambda: None
+        with mock.patch.object(self.clipboard, 'lend', lend), \
+                mock.patch.object(input_simulation, 'WINDOWS_READ_TIMEOUT_S', 0.05):
+            worker = threading.Thread(target=self.type)
+            worker.start()
+            self.addCleanup(worker.join)
+            self.assertTrue(answered.wait(RETURNS_WITHIN_S))
+            timer = threading.Timer(0.3, go_on.set)
+            timer.start()
+            self.addCleanup(timer.join)
+            with mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', 0.05):
+                self.sim._route.leave()
+            self.assertEqual((self.windows.text(), self.windows.left_behind()), ('NEW', set()))
+            worker.join()
+
+    def test_but_no_longer_and_nothing_is_offered_afterwards(self):
+        for name, there, stays in (('all was read', {13: 'OLD'}, 'OLD'),
+                                   ('something could not be kept', {13: 'OLD', 0x201: 'private'}, 'NEW')):
+            with self.subTest(name):
+                self.go_on.clear()
+                self.windows.copy_all({number: win_clipboard.encode(text) for number, text in there.items()})
+                with mock.patch.object(win_clipboard, 'LEND_S', RETURNS_WITHIN_S * 3):
+                    worker, box = self.paste_under_way()
+                before = self.sim._route._waiting = mock.Mock()     # the paste before, not over yet either
+                with mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', 0.3):
+                    self.sim._route.leave()
+                self.sim._route._waiting = None
+                before.keep.assert_not_called()         # it would only wait behind this one
+                worker.join()                   # at once: it does not wait for the owner any more
+                self.assertFalse(self.go_on.is_set())
+                self.assertIsInstance(box[0], ClipboardBusy)
+                self.go_on.set()
+                self.clipboard._ask(lambda given_up: None)      # (the late one is over)
+                self.assertEqual((self.windows.text(), self.windows.left_behind()), (stays, set()))
+        self.assertEqual((self.keys, self.pasted), ([], []))
+
+
+class AClipboardThatNeverComesToRest(HeldChord):
+    """Another program puts something there again and again, faster than the key's 80 ms gap."""
+
+    read_timeout_s = 0.05
+
+    def setUp(self):
+        super().setUp()
+        self.on_ctrl = lambda: None
+        self.reported, over = [], threading.Event()
+        patch = mock.patch.object(error_log, 'report', lambda error, stage: self.reported.append(error))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.pause = threading.Event()      # set: it takes a rest
+
+        def changes():
+            while not over.wait(0.02):
+                with self.windows.lock:         # (nobody can copy while the clipboard is open)
+                    if not self.pause.is_set() and self.windows.opened is None:
+                        self.windows.copy('another')
+        thread = threading.Thread(target=changes)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(over.set)
+        self.clipboard.watch().wait(RETURNS_WITHIN_S)
+        while not self.clipboard.changes or (           # for so long that the key is in its way at once
+                time.monotonic() - self.clipboard.changes[0] < win_clipboard.SERVICE_S[1]):
+            time.sleep(0.01)
+
+    def test_the_key_goes_out_all_the_same_and_the_text_arrives(self):
+        def on_v():
+            self.pause.set()                # (that the program in front is quicker than the next change)
+            self.pasted.append(self.windows.paste(WORD))
+        lend = self.clipboard.lend
+
+        def lend_and_rest(text):            # the last one, right before V
+            if ('down', input_simulation.Key.ctrl) in self.keys:
+                self.pause.set()
+                time.sleep(0.05)            # (a change that was under way)
+            return lend(text)
+        self.on_v = on_v
+        with mock.patch.object(self.clipboard, 'lend', lend_and_rest):
+            result, error = self.type()
+        self.assertEqual((result.pasted, error, self.pasted, self.reported), (True, None, ['NEW'], []))
+        self.assertEqual(self.windows.text(), 'another')
+
+    def overtaken(self):
+        """Nobody reads the text before the other program's next change. The limit has been reached, which
+        is said here: a computer that stalls for 0.1 s makes a real gap."""
+        def on_v():
+            while self.windows.owned_by != WORD:
+                time.sleep(0.001)
+        self.on_v = on_v
+        patch = mock.patch.object(win_clipboard.Loan, 'pause_before_key',
+                                  lambda loan, hold: setattr(loan, 'crowded', True))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_text_that_was_overtaken_is_told(self):
+        # it is gone from the clipboard, so "nobody read it, it is still there" would be wrong
+        self.overtaken()
+        _result, error = self.type()
+        self.assertIsInstance(error, ClipboardBusy)
+        self.assertNotIn('NEW', str(error))
+        self.assertFalse(self.sim.last_paste.armed, 'nothing to replace')
+
+    def test_also_for_a_correction(self):
+        self.overtaken()
+        self.sim.typewrite('NEW')           # on this thread, which does not wait
+        self.finish()
+        self.assertEqual([type(error) for error in self.reported], [ClipboardBusy])
+        self.assertFalse(self.sim.last_paste.armed)
+
+
 class APasteThatBrokeOff(HeldChord):
     """Another program has the clipboard open for longer than every limit, so no V goes out and the text
     cannot really be put there either. It lets go only after the paste has failed."""
@@ -648,10 +890,67 @@ class TheProgramEndsDuringAPaste(Case):
         self.sim.typewrite('NEW')
         self.assertIsNone(self.windows.text(), 'control: only offered')
         self.assertEqual(self.windows.left_behind(), {self.windows.owned_by})
-        self.sim._route.leave()
+        with mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', 0.05):
+            self.sim._route.leave()
         self.assertEqual((self.windows.text(), self.windows.left_behind()), ('NEW', set()))
         self.assertEqual(self.windows.paste(WORD), 'NEW', 'a late reader still gets it')
         self.windows.copy('newer')          # ends the wait of the thread behind the paste
+
+    def test_nobody_waits_when_there_is_nothing_to_wait_for(self):
+        with mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', RETURNS_WITHIN_S * 100):
+            self.sim._route.leave()                     # (a wait here would last half an hour)
+            self.assertIsNone(self.type()[1])
+            self.sim._route.leave()
+        self.assertEqual(self.windows.text(), 'OLD')
+
+    def test_a_paste_that_was_proved_is_brought_to_its_end(self):
+        # on the typing worker, which only waits until the program in front is through
+        read = threading.Event()
+
+        def on_v():
+            self.pasted.append(self.windows.paste(WORD))
+            read.set()
+        self.on_v = on_v
+        worker = threading.Thread(target=self.type)
+        worker.start()
+        self.assertTrue(read.wait(RETURNS_WITHIN_S))
+        self.assertIsNone(self.leave_from_the_gui_thread())
+        self.assertEqual((self.pasted, self.windows.text(), self.windows.left_behind()), (['NEW'], 'OLD', set()))
+        worker.join()
+
+    def leave_from_the_gui_thread(self):
+        """This one. It has to go on answering messages, so every wait is the clipboard's own."""
+        waits, real = [], self.windows.wait
+
+        def wait(done, seconds):
+            waits.append(threading.current_thread())
+            return real(done, seconds)
+        with mock.patch.object(self.windows, 'wait', wait), \
+                mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', RETURNS_WITHIN_S):
+            self.sim._route.leave()
+        self.assertIn(threading.main_thread(), waits)
+
+    def test_the_limit_is_long_enough_for_an_ordinary_paste(self):
+        # and shorter than the 5 s after which Windows calls a window that does not answer hung
+        whole = (input_simulation.CLIPBOARD_RESTORE_DELAY + AProgramBuiltOnChromium.read_timeout_s
+                 + win_clipboard.QUIET_S)
+        self.assertGreater(input_simulation.WINDOWS_LEAVE_S, whole)
+        self.assertLess(input_simulation.WINDOWS_LEAVE_S, 5)
+
+
+class TheProgramEndsWhileAPageIsHeldUp(SeveralReadings):
+    """Nobody can tell whether the page has pasted yet: a program built on Chromium."""
+
+    read_timeout_s = 1.5
+
+    def test_the_old_content_is_back_and_the_page_did_not_get_it(self):
+        self.reads((0.01, WORD, False), (0.9, WORD, False))
+        self.assertIsNone(self.type()[1])
+        self.assertEqual(self.windows.text(), 'NEW', 'control: the paste has returned, and still waits')
+        with mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', RETURNS_WITHIN_S):
+            self.sim._route.leave()
+        self.assertEqual((self.pasted, self.windows.text(), self.windows.left_behind()),
+                         (['NEW', 'NEW'], 'OLD', set()))
 
 
 class ATextNobodyReads(Case):
@@ -690,7 +989,7 @@ class ATextNobodyReads(Case):
 class AClipboardThatDoesNotAnswer(Case):
     def setUp(self):
         super().setUp()
-        for target, name, value in ((win_clipboard, 'ANSWER_S', 0.2),
+        for target, name, value in ((win_clipboard, 'ANSWER_S', 0.2), (win_clipboard, 'LEND_S', 0.2),
                                     (input_simulation, 'WINDOWS_FREE_TIMEOUT_S', 0.05)):
             patch = mock.patch.object(target, name, value)
             patch.start()

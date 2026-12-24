@@ -209,7 +209,8 @@ class TranscriptSource(CorrectionSource):
     def _deliver(self, payload):
         serial, key, data, message = payload
         done = self._answers.pop(serial, None)
-        if done is not None and key is not None and not self._closed:
+        # (a clip whose decode began before the user went on can end after the newer one)
+        if done is not None and key is not None and serial == self._latest[0] and not self._closed:
             done(key, data, message)
 
     def wait_for_clips(self, timeout_ms=30000):

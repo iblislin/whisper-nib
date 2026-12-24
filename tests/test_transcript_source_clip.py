@@ -71,6 +71,27 @@ class TheRelay(Case):
         self.assertIsNone(source._relay.parent())
 
 
+class TheOrderOfTheAnswers(Case):
+    def test_a_clip_that_ends_after_a_newer_one_is_not_delivered(self):
+        source, answers = self.source(clip_loader=lambda *a: b'\0\0'), []
+
+        def done(key, data, message):
+            answers.append(key)
+
+        with mock.patch.object(source._pool, 'start') as start:
+            source.load_audio('0', done)
+            first = start.call_args.args[0]
+            late = (first._serial, *first._answer())        # decoded while it was the newest
+            source.load_audio('1', done)
+            second = start.call_args.args[0]
+        self.assertEqual(late[1], '0', 'control: the first clip has an answer')
+        second.run()
+        source._relay.deliver(late)
+        for _ in range(5):
+            APP.processEvents()
+        self.assertEqual(answers, ['1'])
+
+
 class ResultAfterTheSourceIsGone(Case):
     def test_a_clip_that_ends_after_the_source_was_deleted_is_dropped_without_error(self):
         started, release = threading.Event(), threading.Event()

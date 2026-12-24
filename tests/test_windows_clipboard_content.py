@@ -17,7 +17,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
-from fake_windows_clipboard import WORD, FakeWindows  # noqa: E402
+from fake_windows_clipboard import ERROR_CLIPBOARD_NOT_OPEN, WORD, FakeWindows  # noqa: E402
 from test_windows_clipboard_bounded import RETURNS_WITHIN_S  # noqa: E402
 from test_windows_clipboard_bounded import Case as RouteCase  # noqa: E402
 from wait_support import assert_within  # noqa: E402
@@ -236,6 +236,7 @@ class AnOwnerThatHangs(RouteCase):
         self.picture()
         self.pasted_all_the_same()
         self.assertEqual(self.windows.text(), 'NEW')
+        self.assertIsNone(self.clipboard._late, 'its value may hold what the user had')
 
     def test_also_when_it_hangs_since_the_recording_began(self):
         self.picture()
@@ -267,13 +268,171 @@ class AnOwnerThatHangs(RouteCase):
     def test_one_that_answers_nothing_at_all_costs_the_paste(self):
         # impossible: Windows asks the owner before anybody else can have the clipboard (#197)
         self.picture(busy=True)
-        with mock.patch.object(win_clipboard, 'ANSWER_S', 1.0):
+        with mock.patch.object(win_clipboard, 'LEND_S', 1.0):
             _result, error = self.type()
         self.assertIsInstance(error, ClipboardBusy)
         self.sim.keyboard.press.assert_not_called()
         self.go_on.set()
         assert_within(self, lambda: self.windows.text() == 'NEW', 'the text to be left there at least')
         assert_within(self, lambda: self.windows.opened is None, 'the clipboard to be closed')
+
+
+class AnOwnerThatIsSlowWhileTheUserSpeaks(RouteCase):
+    """Reading ahead has the clipboard open while the owner makes a format, and then nobody else can paste.
+    `make`: the owner of the picture; it is done when `go_on` is set."""
+
+    def setUp(self):
+        super().setUp()
+        self.go_on, self.asked = threading.Event(), []
+        self.addCleanup(self.go_on.set)
+        self.reported = []
+        patch = mock.patch.object(error_log, 'report', lambda error, stage: self.reported.append(type(error)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def limit(self, seconds):
+        """How long a paste may wait for a format."""
+        patch = mock.patch.object(win_clipboard, 'READ_S', seconds)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def recording(self):
+        """The user has copied something slow, and a recording has begun."""
+        make = self.windows.slow(b'picture', self.go_on)
+
+        def asked():
+            self.asked.append(DIB)
+            return make()
+        self.windows.copy_all({RTF: b'rtf', DIB: asked, UNICODE: encode('OLD')}, NAMES)
+        self.sim.remember_target_window()
+        assert_within(self, lambda: self.asked, 'the owner to be asked for the picture')
+
+    def others_can_paste(self):
+        assert_within(self, lambda: self.windows.opened is None, 'the clipboard to be closed')
+        self.assertFalse(self.go_on.is_set(), 'the owner still works')
+
+    def test_a_cancelled_take_lets_go_of_the_clipboard_at_once(self):
+        self.limit(RETURNS_WITHIN_S * 100)
+        self.recording()
+        self.assertIsNotNone(self.windows.opened, 'control: it is open for the reading')
+        self.sim.take_over(self.sim.takes)
+        self.others_can_paste()
+        assert_within(self, lambda: self.clipboard._ahead is None, 'what was read to be forgotten')
+
+    def test_and_is_not_read_to_the_end_afterwards(self):
+        self.limit(RETURNS_WITHIN_S * 100)
+        self.recording()
+        self.sim.take_over(self.sim.takes)
+        self.others_can_paste()
+        self.go_on.set()
+        self.assertEqual(self.clipboard._ask(lambda given_up: 'answers'), 'answers')
+        self.clipboard._ask(lambda given_up: None)      # (behind anything the late answer has asked for)
+        self.assertEqual((self.asked, self.clipboard._ahead, self.windows.text()), ([DIB], None, 'OLD'))
+
+    def test_nor_begun_when_the_thread_comes_to_it_only_then(self):
+        go_on = threading.Event()
+        self.addCleanup(go_on.set)
+        self.clipboard._tell(lambda given_up: go_on.wait(RETURNS_WITHIN_S))
+        self.sim.remember_target_window()
+        self.sim.take_over(self.sim.takes)
+        go_on.set()
+        self.clipboard._ask(lambda given_up: None)
+        self.assertEqual(self.windows.reads, [])
+
+    def test_the_next_one_who_pastes_gets_what_the_cancelled_take_was_waiting_for(self):
+        # Windows refuses the answer that comes after we have let go, and the owner is asked again
+        answers = []
+
+        def text():
+            answers.append(1)
+            return make()
+        make = self.windows.slow(encode('OLD'), self.go_on)
+        self.windows.copy_all({UNICODE: text})
+        self.sim.remember_target_window()
+        assert_within(self, lambda: answers, 'the owner to be asked')
+        self.sim.take_over(self.sim.takes)
+        self.others_can_paste()
+        self.go_on.set()
+        assert_within(self, lambda: self.windows.errors, 'the late answer')
+        self.assertEqual((self.windows.errors, self.windows.formats),
+                         ([ERROR_CLIPBOARD_NOT_OPEN], {UNICODE: text}), 'refused, and still promised')
+        self.assertEqual((self.windows.paste(WORD), len(answers)), ('OLD', 2))
+
+    def test_a_take_that_goes_on_waits_as_long_as_the_owner_needs(self):
+        # to give up the wait is to give up the content; a limit of READ_S here lost the user's picture
+        self.limit(0.05)
+        self.recording()
+        time.sleep(0.3)         # (control: test_also_when_it_hangs..., where a paste ends this wait)
+        self.assertIsNotNone(self.windows.opened)
+        self.go_on.set()
+        assert_within(self, lambda: UNICODE in self.windows.reads, 'the reading to go on')
+        self.comes_back(asked=1)
+        self.assertEqual(self.windows.errors, [])
+
+    def comes_back(self, asked):
+        self.assertIsNone(self.type()[1])
+        self.assertEqual(list(self.windows.formats.items()),
+                         [(RTF, b'rtf'), (DIB, b'picture'), (UNICODE, encode('OLD'))])
+        self.assertEqual((self.pasted, self.reported, len(self.asked)), (['NEW'], [], asked))
+
+    def test_a_new_take_right_after_a_cancelled_one_asks_again(self):
+        # while the owner still works for the first one, whose answer is refused
+        self.recording()
+        self.sim.take_over(self.sim.takes)
+        self.others_can_paste()
+        self.sim.remember_target_window()
+        self.go_on.set()
+        assert_within(self, lambda: UNICODE in self.windows.reads, 'the new take to read it all')
+        self.comes_back(asked=2)
+        self.assertEqual(self.windows.errors, [ERROR_CLIPBOARD_NOT_OPEN])
+
+    def test_the_end_of_one_take_does_not_stop_what_a_paste_reads(self):
+        self.limit(RETURNS_WITHIN_S)
+        with mock.patch.object(win_clipboard, 'ANSWER_S', RETURNS_WITHIN_S):
+            self.windows.copy_all({DIB: self.windows.slow(b'picture', self.go_on), UNICODE: encode('OLD')})
+            worker = threading.Thread(target=self.type)
+            worker.start()
+            assert_within(self, lambda: self.clipboard._waits, 'the paste to wait for the owner')
+            answered = win_clipboard._Answer()          # nor does a caller who has just got its answer
+            answered.finish()
+            self.clipboard._late = answered
+            self.clipboard.forget()
+            handled = threading.Event()
+            self.windows.send(handled.set)
+            self.assertTrue(handled.wait(RETURNS_WITHIN_S))
+            self.assertTrue(self.clipboard._waits, 'it goes on waiting')
+            self.go_on.set()
+            worker.join()
+        self.assertEqual((list(self.windows.formats), self.reported), ([DIB, UNICODE], []))
+
+    def test_two_owners_that_hang_one_inside_the_other(self):
+        # the jobs of the first one's wait go on when the second one's is over, and are not interrupted
+        self.limit(0.05)
+        self.recording()
+        self.sim.take_over(self.sim.takes)
+        self.others_can_paste()
+        second, seen = threading.Event(), []
+        self.addCleanup(second.set)
+        self.windows.copy_all({DIB: self.windows.slow(b'another', second)})
+        self.assertIsNone(self.type()[1])
+        self.assertEqual((self.pasted, self.reported, self.clipboard._stuck), (['NEW'], [ClipboardNotKept], 2))
+        self.clipboard._tell(lambda given_up: seen.append((self.clipboard._stuck, self.clipboard._inside)))
+        second.set()
+        assert_within(self, lambda: seen, 'the job behind the second owner')
+        self.assertEqual(seen, [(1, True)])
+        self.go_on.set()
+        self.clipboard._ask(lambda given_up: None)
+        assert_within(self, lambda: (self.clipboard._stuck, self.clipboard._inside) == (0, False), 'both to be over')
+
+    def test_only_the_input_method_that_lends_the_clipboard_reads_ahead(self):
+        for method, reads in (('pynput', []), ('clipboard', [UNICODE])):
+            with self.subTest(method):
+                self.sim.input_method = method
+                self.windows.copy('OLD')
+                self.windows.reads.clear()
+                self.sim.remember_target_window()
+                self.clipboard._ask(lambda given_up: None)      # behind the reading
+                self.assertEqual(self.windows.reads, reads)
 
 
 class TheWholePaste(RouteCase):

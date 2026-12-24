@@ -135,6 +135,9 @@ The underlying facts:
     - **Never `QClipboard.setMimeData()` with a `QMimeData` made in Python**, although it frees the GIL: the
       clipboard holds it until the program ends, and freeing it after Python has gone is a segmentation fault
       (`Shiboken::Object::destroy` under `exit()`, 2 of 2 runs).
+    - **Who gives up the wait for a Windows clipboard format gives up the content**: a format that its owner
+      hands over after the asker has closed the clipboard is refused (1418) and stays only promised (measured
+      2026-12-24 with an owner that needs 1200 ms; `win_clipboard.py`, "WHAT is kept").
     - A measurement of the GIL needs its control: the tests' modal guard turned Qt's `exec()` into a Python
       function, which frees the GIL, and every raw call looked harmless until the control failed.
 
