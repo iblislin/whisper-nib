@@ -99,6 +99,8 @@ class Truth:
         """The letters of what came before (about 400 of them), '' when nobody knows."""
         audio, src = row.get("first_audio", row["audio"]), row.get("joined_from") or row["src"]
         out = ""
+        if row["src"] == "joined" and "first_audio" not in row:         # r8's own joined rows do not say what they begin with
+            return out
         if src == "ntuml":
             lecture, n = lecture_case.clip_of(audio)
             while n - 1 in self.lecture[lecture] and len(out) < 400:
