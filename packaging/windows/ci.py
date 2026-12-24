@@ -3594,10 +3594,15 @@ def starts_of(events, exe, app_pid):
     return [e.pid for e in first if e.pid not in package], package
 
 
-def refused_by_msiexec(msi, log, expected):
+# A text file named .msi: MsiVerifyPackageW said 1619 on Windows Server 2022 (run 51515305389); 1620 is the
+# documented code of a file that is no package. The program treats both alike.
+NO_PACKAGE_CODES = (1619, 1620)
+
+
+def refused_by_msiexec(msi, log, *expected):
     """
-    The real msiexec with the program's own command line on `msi`, which it must refuse with the code
-    `expected` without running a package; the program's own question (updater.install_never_began) is
+    The real msiexec with the program's own command line on `msi`, which it must refuse with one of the
+    codes `expected` without running a package; the program's own question (updater.install_never_began) is
     asked about it at the same time. Returns the seconds msiexec took, None when it did not end (it is
     stopped then). WWRELAUNCH is left out.
     """
@@ -3621,7 +3626,7 @@ def refused_by_msiexec(msi, log, expected):
     print(f'msiexec exit {code} after {took:.3f} s; install_never_began said {seen!r} after {asked:.3f} s; '
           f'the last lines of its log ({len(text)} characters):\n  '
           + '\n  '.join(line[:300] for line in text.splitlines()[-12:]), flush=True)
-    problems = refusal_problems(code, expected, took, seen, asked, text)
+    problems = refusal_problems(code, code if code in expected else expected[0], took, seen, asked, text)
     if problems:
         fail('; '.join(problems))
     return None if code is None else took
@@ -3743,7 +3748,7 @@ def check_update_while_busy(args, exe, msi, sums, app_log):
 
 def check_update_no_package(args, exe, msi):
     """
-    #211: a file that is no installation package (1620). Asserted: Windows says so before anything is
+    #211: a file that is no installation package (NO_PACKAGE_CODES). Asserted: Windows says so before anything is
     released, so the program refuses and starts nothing; the good package passes; the real msiexec
     refuses the file too, without our sequence in its log.
     """
@@ -3754,8 +3759,8 @@ def check_update_no_package(args, exe, msi):
         f.write('This is no installation package.\n' * 200)
     codes = msi_ready.package_error(msi), msi_ready.package_error(broken)
     print(f'MsiVerifyPackage: {codes[0]} for the package, {codes[1]} for a text file', flush=True)
-    if codes != (0, 1620):
-        fail(f'expected 0 and 1620, not {codes}')
+    if codes[0] != 0 or codes[1] not in NO_PACKAGE_CODES:
+        fail(f'expected 0 and one of {NO_PACKAGE_CODES}, not {codes}')
     sums, report = os.path.join(log_dir, 'update-broken-SHA256SUMS.txt'), os.path.join(log_dir, 'update-1620.json')
     with open(sums, 'w', encoding='utf-8') as f:
         f.write(f'{sha256(broken)}  {os.path.basename(broken)}\n')
@@ -3769,8 +3774,8 @@ def check_update_no_package(args, exe, msi):
         fail('the install step of a file that is no package did not end')
     said = read_report(report)
     print(f'app pid {app.pid} exit {code}; report {said}')
-    if code != 2 or said.get('result') != 'error' or '1620' not in str(said.get('error')):
-        fail(f'the program did not refuse the file with 1620: exit {code}, {said}')
+    if code != 2 or said.get('result') != 'error' or str(codes[1]) not in str(said.get('error')):
+        fail(f'the program did not refuse the file with {codes[1]}: exit {code}, {said}')
     events = process_creations(since)
     print_events(f'a file that is no package, since {since}', events)
     if not any(e.pid == app.pid for e in events):
@@ -3780,9 +3785,9 @@ def check_update_no_package(args, exe, msi):
         fail('something was started for a file that is no package')
     if os.path.exists(updater.pending_path(updater.updates_dir())):
         fail('the refused update left its record')
-    took = refused_by_msiexec(broken, os.path.join(log_dir, 'update-1620-bare.log'), 1620)
+    took = refused_by_msiexec(broken, os.path.join(log_dir, 'update-1620-bare.log'), *NO_PACKAGE_CODES)
     os.remove(broken)
-    ok(f'a file that is no package: refused before anything was released; msiexec gives 1620 after {took} s '
+    ok(f'a file that is no package: refused before anything was released; msiexec too, after {took} s '
        f'(None: not within {REFUSED_WAIT_S} s)')
 
 

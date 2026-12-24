@@ -2052,6 +2052,13 @@ class MsiexecRefuses(unittest.TestCase):
         self.error = 'something else'
         self.assertIn('did not refuse the file with 1620', self.check(while_busy=False))
 
+    def test_windows_may_call_a_file_that_is_no_package_1619(self):
+        from whisperwriter import msi_ready
+        self.error = 'cannot open the file (error 1619)'
+        for code, refused in ((1619, True), (1603, False), (0, False)):
+            with mock.patch.object(msi_ready, 'package_error', lambda path: code if 'broken' in path else 0):
+                self.assertEqual('FAILED' not in self.check(while_busy=False), refused, code)
+
     def test_the_figures_of_a_refusal(self):
         def wrong(code=1618, took=0.2, seen=1618, asked=0.2, text=self.HEAD):
             return ci.refusal_problems(code, 1618, took, seen, asked, text)
