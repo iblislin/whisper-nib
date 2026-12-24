@@ -149,13 +149,14 @@ class Limits(Case):
                 with patch, self.assertRaises(Crash):
                     with mock.patch.object(RotatingTextLog, '_take_in_leftovers', lambda s: None):
                         RotatingTextLog(self.path, max_bytes=100)
-                self.open(max_bytes=100)
+                after = self.open(max_bytes=100)
                 kept = b''.join(self.raw(os.path.join(self.tmp, n)) for n in self.names())
                 self.assertIn(b'old 0099\n', kept)
                 self.assertNotIn('app.log.rotating', self.names())
                 self.assertNotIn('app.log.tail', self.names())
                 for name in self.names():
                     self.assertLessEqual(os.path.getsize(os.path.join(self.tmp, name)), 100, name)
+                after.close()           # Windows removes no file that is open
 
     def test_a_file_left_aside_is_not_written_over(self):
         log = self.open(max_bytes=20)
