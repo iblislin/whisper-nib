@@ -1325,6 +1325,34 @@ class Review(Case):
         self.assertEqual(window.panel.entries[0][1], '使用者改的')
         self.assertEqual(window.panel.list.count(), 5)
 
+    def test_only_the_open_transcript_has_its_lines_in_memory(self):
+        """#324, and what was typed a moment ago is on disk before the lines go."""
+        first, second = (self.transcript(name=name).id for name in ('a.mp4', 'b.mp4'))
+        whole = self.store._cache
+        window = self.window(None)
+        wait_until(lambda: not list(whole), what='the list has the heads only')
+        window.open_transcript(first)
+        self.edit_row(window, 0, '改過的')
+        window.panel.list.setCurrentRow(1)
+        window.panel.edit.setPlainText('還沒送出的')
+        self.assertEqual(self.store.load(first).drafts, {}, 'the control: not saved yet')
+        window.open_transcript(second)
+        wait_until(lambda: list(whole) == [second], what='the lines of the first are gone')
+        kept = TranscriptStore(root=self.store.root).load(first)
+        self.assertEqual((kept.cues[0].edited, kept.drafts), ('改過的', {1: '還沒送出的'}))
+        window.open_transcript(first)
+        self.assertEqual([c.text for c in window._all_cues()][0], '改過的')
+        window.panel.list.setCurrentRow(1)
+        self.assertEqual(window.panel.edit.toPlainText(), '還沒送出的')
+
+    def test_a_row_whose_file_went_bad_opens_nothing(self):
+        record = self.transcript().id
+        window = self.window(None)
+        with open(os.path.join(self.store.folder(record), 'transcript.json'), 'w') as f:
+            f.write('{')
+        self.assertFalse(window.open_transcript(record))
+        self.assertIsNone(window.source)
+
     def test_range_selection_survives_a_live_append(self):
         record = self.transcript(n=6, status=tstore.RUNNING)
         self.queue.current = record.id

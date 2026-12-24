@@ -2337,7 +2337,7 @@ class WhisperWriterApp(QObject):
     def _transcript_name(self, tid):
         """The file name of a transcript, None when it is gone."""
         try:
-            return self.transcripts_store.load(tid).source_name
+            return self.transcripts_store.head(tid).source_name
         except (AttributeError, KeyError, OSError, ValueError):
             return None
 
@@ -2361,7 +2361,7 @@ class WhisperWriterApp(QObject):
             self.notify(TRAY_HINT_TITLE, tr(TRANSCRIPT_DONE).format(name=name))
         elif status == 'failed':
             from whisperwriter.ui.failure_words import failure_text
-            reason = failure_text(self.transcripts_store.load(tid).error)
+            reason = failure_text(self.transcripts_store.head(tid).error)
             self.notify(TRAY_HINT_TITLE, tr(TRANSCRIPT_FAILED).format(name=name, reason=reason))
 
     def _confirm_transcripts_exit(self):

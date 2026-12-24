@@ -588,7 +588,7 @@ class TranscriptsView(QWidget):
         rows = []
         for tid in active:
             try:
-                transcript = self.store.load(tid)
+                transcript = self.store.head(tid)
             except (KeyError, OSError, ValueError):
                 continue
             rows.append((tid, transcript, tid == current))
@@ -626,7 +626,7 @@ class TranscriptsView(QWidget):
         for t in shown:
             action = (translate(CONTEXT, RESUME), can_start) if self._can_continue(t) else None
             said.append((t.id, self._name_text(t), time.strftime('%Y-%m-%d', time.localtime(t.created)),
-                         hms(t.duration_s), str(len(t.cues)), action))
+                         hms(t.duration_s), str(t.line_count), action))
         if said != self._past_said:
             cells = {}
             for tid, *_texts, action in said:
@@ -857,10 +857,11 @@ class TranscriptsView(QWidget):
     def open_transcript(self, tid):
         """Show a transcript (finished, interrupted or still running) in the review area."""
         try:
-            self.store.load(tid)
-        except (KeyError, OSError, ValueError):
+            transcript = self.store.load(tid)       # held here: the page must not read it twice
+        except (KeyError, OSError, ValueError) as e:
+            print(f'transcripts: cannot open {tid!r}: {type(e).__name__}')
             return False
-        self._show_review(tid)
+        self._show_review(transcript.id)
         if not self.two_columns():
             QTimer.singleShot(0, self._reveal_detail)
         return True
@@ -1155,7 +1156,7 @@ class TranscriptsView(QWidget):
             print(f'transcripts: export: wrote {count} audio file(s) ({fmt}) to '
                   f'{os.path.dirname(outcome.files[-1]) if outcome.files else ""}')
             try:
-                self.store.load(tid)
+                self.store.head(tid)
             except (KeyError, OSError, ValueError):
                 return          # the transcript was deleted meanwhile: nothing to attach them to
             self._remember_exports(tid, outcome.files)
