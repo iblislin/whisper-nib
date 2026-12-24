@@ -67,8 +67,9 @@ if os.name == 'nt':
     except ImportError:
         pass
 
-from PySide6.QtCore import QEventLoop, QObject, QProcess, QTimer, QUrl, Signal, Slot  # noqa: E402
-from PySide6.QtGui import QDesktopServices, QIcon  # noqa: E402
+from PySide6.QtCore import (  # noqa: E402
+    QEventLoop, QObject, QProcess, Qt, QThread, QTimer, QUrl, Signal, Slot)
+from PySide6.QtGui import QDesktopServices, QIcon, QWindow  # noqa: E402
 from PySide6.QtNetwork import QLocalServer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -94,6 +95,7 @@ from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
 from whisperwriter import shipped_files  # noqa: E402
 from whisperwriter import signal_wakeup  # noqa: E402
+from whisperwriter import sigterm  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import win_cursor  # noqa: E402
 from whisperwriter import win_tray_select  # noqa: E402
@@ -102,8 +104,8 @@ from whisperwriter.audio_player import Chime  # noqa: E402
 from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
-from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
-from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TargetWindowGone  # noqa: E402
+from whisperwriter.continuous_session import OfSession, SessionBuffer  # noqa: E402
+from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TakeText, TargetWindowGone  # noqa: E402
 from whisperwriter.key_listener import InputEvent, KeyCode, KeyListener, parse_key_names  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
@@ -363,6 +365,12 @@ def _end_session_text(host):
     indicator = getattr(host, 'rec_indicator', None)
     if indicator:
         indicator.end_session_text()
+
+
+def _close_session_box(host):
+    """The same, unless the next session has begun meanwhile: the box is that one's now (#287)."""
+    if not isinstance(getattr(host, '_session', None), SessionBuffer):
+        _end_session_text(host)
 
 
 def _mic_session(host, what):
@@ -670,28 +678,47 @@ def _run_logged(what, function):
         print(f'Startup: {what} failed: {error!r}')
 
 
+def _save_open_text(host):
+    """Write the text that is still held back: the draft that the 「逐字稿」 page has not given to
+    the store yet, then what the store holds back. Safe to call again, and to break off (each file
+    is replaced whole). Also runs in aboutToQuit (#281): at the end of a session Windows may stop
+    the process as soon as that returns, so nothing slow, no question and no event loop. A module
+    function, so the stub hosts that borrow begin_cleanup need nothing new."""
+    view = getattr(host, 'transcripts_view', None)
+    if view is not None:
+        _run_logged('the open draft', view.flush_drafts)
+    transcripts = getattr(host, 'transcripts_store', None)
+    if transcripts is not None:
+        _run_logged('the transcript store', transcripts.flush)
+
+
+def _window_that_hears_the_end(platform=None):
+    """Windows: a window that is never shown, so that the program hears WM_ENDSESSION, with which an
+    installer (the Restart Manager) and the end of the session end a program; the caller holds it.
+    None elsewhere.
+
+    Qt (6.12.1) answers that message only in the window procedure of a QWindow (qwindowscontext.cpp,
+    EndSessionApplicationEvent). Its hidden helper windows ignore it (qwindowsscreen.cpp,
+    qwindowstheme.cpp), and the tray's as well (qwindowssystemtrayicon.cpp): until the tray icon
+    exists nobody closes the program (#248), and with the tray icon alone it does not hear the end of
+    the session (#281). Tool: neither on the taskbar nor in Alt-Tab, and without focus, should
+    anybody ever show it. Qt closes it with the other windows when the program quits."""
+    if (platform or sys.platform) != 'win32':
+        return None
+    window = QWindow()
+    window.setFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                    | Qt.WindowType.WindowDoesNotAcceptFocus)
+    window.create()
+    return window
+
+
 def _relaunch_windows(args, exe=None, system=None, winreg=None, run=None):
     """The installed Windows program starts itself again (#159): through the shell, so the
     RUNASADMIN layer of 「以系統管理員身分執行」 applies; unelevated when this process is elevated
     and nothing asks for it any more; without elevation when the UAC prompt is refused
     (run_as_admin.relaunch). True when it started, False to fall back to a plain start."""
-    import subprocess
     from whisperwriter import run_as_admin
-    exe = exe or sys.executable
-    system = system if system is not None else run_as_admin.default_system()
-    if system is None:
-        return False
-    try:
-        task_on = run_as_admin.task_exists(run_as_admin.task_name(), run or subprocess.run)
-    except OSError:
-        task_on = False
-    try:
-        how = run_as_admin.relaunch(exe, args, system, winreg=winreg, task_on=task_on)
-    except OSError as error:
-        print(f'Restart: starting through the shell failed: {error!r}')
-        return False
-    print(f'Restart: started again ({how})')
-    return True
+    return run_as_admin.start_again(args, exe=exe, system=system, winreg=winreg, run=run)
 
 
 def _prepare_api_key():
@@ -998,6 +1025,10 @@ class WhisperWriterApp(QObject):
         # the QCoreApplication it makes while it waits for the lock (a restart's hand-over, #57),
         # so normally there is none here; an existing one is reused.
         self.app = QApplication.instance() or QApplication(sys.argv)
+        # #281: an installer or the end of the Windows session ends the program through this signal
+        # and not through exit_app(). #248: from now on, not only once the tray icon is there.
+        self.app.aboutToQuit.connect(self._about_to_quit)
+        self._end_window = _window_that_hears_the_end()
         # The theme comes before any widget so that every widget is born with its font.
         apply_theme(self.app)
         keep_running_without_windows(self.app)
@@ -2043,24 +2074,28 @@ class WhisperWriterApp(QObject):
         self._ensure_correction_popup().toggle()
 
     def open_correction_popup_from_tray(self):
-        # The tray click has just moved the focus, so the target is the last dictation's window.
-        self.open_correction_popup(self.input_simulator.target_window_id)
+        # The tray click has just moved the focus, so the target is the window of the newest entry, which the
+        # popup selects. Not target_window_id: that is a recording's that may still be going on (#287).
+        self.open_correction_popup(getattr(self, '_entry_window', self.input_simulator.target_window_id))
 
     def paste_correction(self, text, target):
-        submission = self.correction_popup.submission       # (the popup forgets it after this)
-        if self.input_simulator.exact_replace_on() is True:
-            # #85: asking the other program for its text may take seconds. The typing worker has the
-            # time, and the correction stays in order with the dictations there.
+        # All the user asked for is read here; the popup forgets its submission after this.
+        submission = self.correction_popup.submission
+        trailing_space = ConfigManager.get_config_value('post_processing', 'add_trailing_space')
+        if self.input_simulator.waits_for_the_clipboard() is True:
+            # Windows: other programs may take seconds to give the clipboard, to read it, or to tell their
+            # text (#85), and this waits behind a dictation that is still being pasted: our windows would
+            # stand still. The typing worker has the time, and the order stays.
             self.typist.submit(
-                self._paste_correction, text, target, submission,
+                self._paste_correction, text, target, submission, trailing_space,
                 lambda kind, message: self._on_gui(lambda: self.announce_paste(kind, message)))
         else:
-            self._paste_correction(text, target, submission, self.announce_paste)
+            self._paste_correction(text, target, submission, trailing_space, self.announce_paste)
 
-    def _paste_correction(self, text, target, submission, announce):
+    def _paste_correction(self, text, target, submission, trailing_space, announce):
+        """On the typing worker on Windows: nothing of Qt is touched here."""
         try:
-            paste_correction(self.input_simulator, text, target, submission,
-                             ConfigManager.get_config_value('post_processing', 'add_trailing_space'),
+            paste_correction(self.input_simulator, text, target, submission, trailing_space,
                              announce, lambda error: error_log.report(error, stage='replace'))
         # #141, #142: told like a dictation that was not pasted
         except (PasteNotSent, TargetWindowGone) as error:
@@ -2356,11 +2391,9 @@ class WhisperWriterApp(QObject):
         with lock:
             self._shutting_down = True
             arriving, self._arriving_engine = getattr(self, '_arriving_engine', None), None
-        # transcript edits and cues the store still holds back are written before anything else
-        # can fail (an update exits through here too, without the question of exit_app)
-        transcripts = getattr(self, 'transcripts_store', None)
-        if transcripts is not None:
-            _run_logged('the transcript store', transcripts.flush)
+        # before anything else can fail (an update exits through here too, without the question of
+        # exit_app)
+        _save_open_text(self)
         ipc = getattr(self, 'ipc_server', None)
         if ipc:
             ipc.close()
@@ -2443,14 +2476,31 @@ class WhisperWriterApp(QObject):
                 return
         QProcess.startDetached(sys.executable, args)
 
+    def _about_to_quit(self):
+        """However the program ends, last of all. Nothing else is needed when nobody called cleanup():
+        a recording is still written, whisper-server ends (both at the interpreter's exit)."""
+        _save_open_text(self)
+        if not getattr(self, '_shutting_down', False):
+            print('Ended from outside (an installer, the end of the session): the open text is saved')
+        if QThread.currentThread().loopLevel() == 0:
+            # #248: asked before the event loop runs, where quit() does nothing (a call of the start
+            # that waits for another program lets the message in): end at the loop's first turn.
+            # Not here: the start writes files.
+            QTimer.singleShot(0, self.app.quit)
+
     def run(self):
         # From the loop's first turn, not before: "ready" tells a second launch that this
         # process answers a wake request now (single_instance.mark_ready, #137).
         QTimer.singleShot(0, single_instance.mark_ready)
         # #180: a signal's Python handler (the evdev backend's SIGTERM) runs at once, not when the
         # loop next happens to run Python
-        signal_wakeup.install(self.app)
-        sys.exit(self.app.exec())
+        signal_wakeup.install(self.app, on_signal=sigterm.limit)
+        code = self.app.exec()
+        if sigterm.received() and getattr(self, 'result_thread', None) is not None:
+            # A dictation that still runs: Qt aborts the process when it destroys a running thread,
+            # which systemd takes for a failure. Here, after the text is saved, and within the limit.
+            _run_logged('the end of the dictation', self.stop_result_thread)
+        sys.exit(code)
 
     # ----------------------------------------------------------------------------------
     # recording
@@ -2594,6 +2644,9 @@ class WhisperWriterApp(QObject):
             # the focus NOW (on_activation remembered it before calling this), when it ends
             simulator = getattr(self, 'input_simulator', None)
             self._session = SessionBuffer(getattr(simulator, 'target_window_id', None))
+            # Everything the recorder reports names this buffer: the next session may have begun, in
+            # another window, before the report arrives (#287). `_session` is only the newest one.
+            thread.mark = functools.partial(OfSession, self._session)
             indicator = self.rec_indicator
             if indicator:
                 # Queued before thread.start(), so it reaches the label before the session's
@@ -2641,6 +2694,10 @@ class WhisperWriterApp(QObject):
         # by remember_target_window() (None without a simulator)
         take, self._take = getattr(self, '_take', None), None
         if take is not None:
+            if self._session is None:
+                # The window that was in front NOW travels with the text (a session's is in its buffer):
+                # when the text arrives, the next recording may have begun in another window.
+                thread.mark = functools.partial(TakeText, target=self.input_simulator.target_window_id)
             thread.finished.connect(functools.partial(self.end_take, take))
         thread.start()
 
@@ -2659,6 +2716,7 @@ class WhisperWriterApp(QObject):
             _end_session_text(self)     # a cancelled session pastes nothing: the box has no paste to wait for
             if isinstance(getattr(self, '_session', None), SessionBuffer):
                 _mic_session(self, 'over')       # #150: a pending warning no longer has a text to wait for
+                self._session = None        # a segment still on its way does not open the box again
 
     def record_daily_stats(self, text):
         """Count the finished dictation for the heatmap (#16): counts only, on the stats worker
@@ -2679,18 +2737,28 @@ class WhisperWriterApp(QObject):
         # The 「最近一次轉寫」 figures arrive separately, through note_transcription_timing (#26).
         # Typing runs on a worker, in arrival order; an empty string is submitted as well
         # (the thread emits one after an error) and the chime below still plays.
-        session = getattr(self, '_session', None)
+        newest = session = getattr(self, '_session', None)
+        if isinstance(result, OfSession):
+            session, result = result
         if not isinstance(session, SessionBuffer):
             session = None          # (a stub host that never started one has none)
         if session is not None:
             # #75: a continuous session types nothing while it runs: the segment joins the
             # session's text, which the label shows and on_session_ended() pastes once
             session.add(result)
+            if result.strip():
+                self._entry_window = session.target
             indicator = getattr(self, 'rec_indicator', None)
-            if indicator:
+            if indicator and session is newest:
                 indicator.set_session_text(session.text())
         else:
-            self.typist.submit(self.input_simulator.typewrite, result)
+            if isinstance(result, TakeText):
+                if result.strip():
+                    self._entry_window = result.target
+                target, result = result.target, str(result)
+                self.typist.submit(self.input_simulator.typewrite, result, target=target)
+            else:                   # the '' after an error; a recording nobody started with the hotkey (--replay)
+                self.typist.submit(self.input_simulator.typewrite, result)
             indicator = getattr(self, 'rec_indicator', None)
             if indicator:
                 # #234 round 3: the take's preview, held in the box, becomes this text
@@ -2751,9 +2819,12 @@ class WhisperWriterApp(QObject):
         started in. A session that heard nothing pastes nothing; one that ended on a failure
         (`failed`, a microphone that broke) still pastes what was heard, and the failure itself
         was reported by the recorder."""
-        session, self._session = getattr(self, '_session', None), None
+        newest = getattr(self, '_session', None)
+        session = failed.session if isinstance(failed, OfSession) else newest
+        if session is newest:
+            self._session = None        # else the next one has begun already (#287)
         if not isinstance(session, SessionBuffer) or not session:
-            _end_session_text(self)     # nothing to paste: the transcript box has nothing to wait for
+            _close_session_box(self)    # nothing to paste: the transcript box has nothing to wait for
             _mic_session(self, 'over')
             return
         self.typist.submit(self._deliver_session, session.target, session.text(),
@@ -2773,7 +2844,7 @@ class WhisperWriterApp(QObject):
             _run_on_gui(self, self.open_correction_popup)
             raise
         finally:
-            _run_on_gui(self, lambda: _end_session_text(self))
+            _run_on_gui(self, lambda: _close_session_box(self))
         self.input_simulator.last_paste.note_session_paste(segments)
 
         def completed():
@@ -2838,6 +2909,7 @@ if __name__ == '__main__':
         # #88: the app's own INFO records (page-switch timing, ...) go to stdout, the application
         # log; after install_log_stamps() so they carry its stamps, before the window is built.
         app_logging.configure()
+        sigterm.install()       # #282; before the key listener, whose evdev backend hands on to it
         application = WhisperWriterApp(
             config_seeded=bool(frozen_paths and frozen_paths.get('seeded')), guest=guest)
         debug_trace.attach(application)

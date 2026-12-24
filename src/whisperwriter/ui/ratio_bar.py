@@ -11,7 +11,8 @@ track and the segments from the same tokens (`ui/tokens.py`, docs/ui-theme.md): 
 the height of `.ui.small.progress .bar` (`PROGRESS_SMALL_*`, 1em of the 13/14 rem font). The
 segments are clipped to the track's rounded shape, so only the bar's two outer ends are round and
 the joint between the colours is straight; they hold no text. The width eases for
-`PROGRESS_FILL_MS` with `EASE` when the shares change (`.bar { transition: width .1s ease }`).
+`PROGRESS_FILL_MS` when the shares change (`.bar { transition: width .1s ease }`), with the
+program's own curve `EASE_IN_OUT`: the shares follow no running job.
 
 The two counts are the first and the second segment, left to right. The widths are exact: the
 first is `round(width * first / (first + second))` px and the second takes the rest, so no pixel
@@ -51,7 +52,7 @@ class RatioBar(QWidget):
         self._shown_first = 0.0         # the first segment's share as painted (eased)
         self._animation = live_animation(self)
         self._animation.setDuration(tokens.PROGRESS_FILL_MS)
-        self._animation.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE))     # CSS `ease`
+        self._animation.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE_IN_OUT))
         self._animation.valueChanged.connect(while_alive(self, self._eased))
         self._base = max(1, self.fontInfo().pixelSize())
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)

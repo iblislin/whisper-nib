@@ -40,6 +40,7 @@ from updater_support import end_controller, end_worker  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
 from whisperwriter import error_log  # noqa: E402
 from whisperwriter import main  # noqa: E402
+from whisperwriter import msi_ready  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import update_ui  # noqa: E402
 from whisperwriter import update_toast  # noqa: E402
@@ -728,6 +729,47 @@ class WaitingForTheUser(Case):
         assert_within(self, lambda: self.installed, 'the installation')
         self.assertFalse(self.ctl._look_timer.isActive())
 
+    def test_another_installation_is_named_and_waited_for(self):
+        running = [True]                            # #211
+        self.ctl._other_installation = msi_ready.BusyWait(lambda: running[0])
+        self.download()
+        self.reach('waiting')
+        self.assertIn('另一個安裝', self.block.message.text())
+        self.assertIn('另一個安裝', [n for n in self.notes if '準備好' in n][0])
+        self.assertEqual(self.on_screen(*self.BUTTONS, 'row'), ['stop_button'])
+        self.assertEqual(self.installed, [])
+        running[0] = False
+        assert_within(self, lambda: self.installed, 'the installation')
+
+    def test_the_wait_for_another_installation_can_be_cancelled(self):
+        self.ctl._other_installation = msi_ready.BusyWait(lambda: True)
+        self.download()
+        self.reach('waiting')
+        QTest.mouseClick(self.block.stop_button, Qt.LeftButton)
+        self.assertEqual(self.ctl.state, 'cancelled')
+        self.assertFalse(self.ctl._look_timer.isActive())
+        self.assertEqual(self.installed, [])
+        self.assertFalse(os.path.exists(self.upd.path))
+
+    def test_after_ten_minutes_of_another_installation_it_goes_on(self):
+        now = [0.0]
+        self.ctl._other_installation = msi_ready.BusyWait(lambda: True, lambda: now[0])
+        self.download()
+        self.reach('waiting')
+        now[0] = msi_ready.WAIT_S - 1
+        self.ctl._install_when_free()
+        self.assertEqual((self.ctl.state, self.installed), ('waiting', []))
+        now[0] = msi_ready.WAIT_S
+        assert_within(self, lambda: self.installed, 'the installation')
+
+    def test_a_file_that_is_no_package_is_a_failure_that_says_what_to_do(self):
+        with mock.patch.object(msi_ready, 'package_error', lambda path: 1620):
+            self.download()
+            self.reach('failed')
+        self.assertIn('1620', self.block.message.text())
+        self.assertIn('防毒', self.block.message.text())
+        self.assertEqual(self.installed, [])
+
     def test_something_that_begins_in_the_last_moment_stops_it(self):
         self.download()
         self.reach('installing')
@@ -892,7 +934,7 @@ class WhatCountsAsBusy(Case):
 
     def test_every_name_has_a_text(self):
         names = {'dictation', 'clipboard', 'settings', 'correction', 'dialog', 'transcripts', 'export', 'model',
-                 'engine'}
+                 'engine', 'installer'}
         self.assertEqual(set(update_ui.BLOCKERS), names)
         for name in names:
             self.assertNotEqual(update_ui.blocker_text(name), update_ui.BLOCKERS[name], 'translated')

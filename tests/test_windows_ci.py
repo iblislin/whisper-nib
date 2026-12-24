@@ -17,9 +17,13 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
+import threading
+import types
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1271,7 +1275,7 @@ class RenameShimSource(unittest.TestCase):
                       self.workflow)
         self.assertIn('ci.py check-shim build/shim/WhisperWriter.exe', self.workflow)
         # q8_0, app, f16, and the update test's newer app MSI (#77)
-        self.assertEqual(self.workflow.count('wix build '), 4)
+        self.assertEqual(self.workflow.count('wix build packaging/windows/WhisperWriter.wxs '), 4)
         self.assertEqual(self.workflow.count('-d "ShimPath=$shim"'), 4)
         self.assertEqual(self.workflow.count('$shim = (Resolve-Path build/shim/WhisperWriter.exe).Path'), 4)
 
@@ -1530,6 +1534,143 @@ EXE = r'C:\Users\runneradmin\AppData\Local\Programs\WhisperNib\WhisperNib.exe'
 MSIEXEC = r'C:\Windows\System32\msiexec.exe'
 
 
+class ClosedWhileStarting(unittest.TestCase):
+    """#248, ci.py close-while-starting: the judgement, and the walk with a stand-in for Windows."""
+
+    OBSERVERS = ['Qt6121ThemeChangeObserverWindow', 'Qt6121ScreenChangeObserverWindow', 'IME']
+    OURS, TRAY = 'Qt6121QWindowToolSaveBits', 'Qt6121TrayIconMessageWindowClass'
+    NO_WINDOW = ci.Closed('at once', 0, 351, 0.0, None, None, 'none', [], 0, False)
+    TOO_EARLY = ci.Closed('at the first window', 2, 351, 5.0, None, None, 'app start', OBSERVERS, 0, False)
+    HELD = ci.Closed('held', 2, 0, 3.0, 3.4, 0, 'app start', [OURS, *OBSERVERS], 0, True)
+    UP = ci.Closed('when it was up', 2, 0, 0.5, 0.8, 0, 'engine ready', [TRAY, OURS, *OBSERVERS], 0, True)
+    CANCELLED = UP._replace(when=f'3 s, by a {ci.CANCELLED}', ended_s=None, code=None, told=False)
+    ROWS = len(ci.CLOSE_HELD_S) + 2 + len(ci.CLOSE_AFTER_S)
+
+    def test_a_cancelled_log_off_must_not_end_it(self):
+        self.assertEqual(ci.judge_closed([self.HELD, self.CANCELLED, self.UP]), [])
+        for bad in ({'ended_s': 0.3, 'code': 0, 'told': True}, {'told': True}):
+            with self.subTest(bad):
+                (wrong,) = ci.judge_closed([self.HELD, self.CANCELLED._replace(**bad), self.UP])
+                self.assertIn('it ended or was about to', wrong)
+
+    def test_a_program_with_a_window_that_hears_it_must_end(self):
+        self.assertEqual(ci.judge_closed([self.TOO_EARLY, self.HELD, self.NO_WINDOW, self.UP]), [])
+        for windows in ([self.OURS], [self.TRAY]):
+            with self.subTest(windows):
+                stays = self.HELD._replace(when='then', windows=windows + self.OBSERVERS, ended_s=None, code=None)
+                (wrong,) = ci.judge_closed([self.HELD, stays, self.NO_WINDOW, self.UP])
+                self.assertIn('asked then', wrong)
+
+    def test_the_rows_of_main_without_the_window_fail(self):
+        # run 51426460762: nobody to hear it, so no row by itself is a fault, but the step must not pass
+        held = self.TOO_EARLY._replace(phase='Qt ready')
+        up = self.UP._replace(windows=[self.TRAY, *self.OBSERVERS])
+        (wrong,) = ci.judge_closed([self.TOO_EARLY, held, self.NO_WINDOW, up])
+        self.assertIn('nothing here is about #248', wrong)
+
+    def test_it_must_end_well(self):
+        for bad, said in (({'code': 1}, 'ended with 1'), ({'servers': 1}, 'left whisper-server'),
+                          ({'told': False}, 'open text is lost')):
+            with self.subTest(said):
+                (wrong,) = ci.judge_closed([self.HELD, self.UP._replace(**bad)])
+                self.assertIn(said, wrong)
+
+    def test_nothing_measured_is_no_success(self):
+        for rows in ([], [self.NO_WINDOW], [self.HELD, self.NO_WINDOW]):
+            with self.subTest(rows=len(rows)):
+                self.assertTrue(any('prove nothing' in wrong for wrong in ci.judge_closed(rows)))
+
+    def test_only_rows_of_a_running_loop_say_nothing_about_the_start(self):
+        # run 51419952504: every row with a window ended, and every one of them in the event loop
+        (wrong,) = ci.judge_closed([self.NO_WINDOW, self.UP, self.UP])
+        self.assertIn('nothing here is about #248', wrong)
+
+    def test_the_phases_are_those_the_program_prints_before_its_loop(self):
+        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as f:
+            source = f.read()
+        for phase in ci.BEFORE_THE_LOOP:
+            self.assertEqual(source.count(f"log_startup_phase('{phase}')"), 1, phase)
+        self.assertEqual(source.count(f"print('{ci.ENDED_LINE}"), 1)
+
+    STAYS = len(ci.CLOSE_HELD_S)        # the row of the cancelled log-off
+
+    def walk(self, ends=lambda row: row != ClosedWhileStarting.STAYS, phase='app start'):
+        """Run the step; `ends(row)`: whether the program ends; `phase`: what its log says last.
+        Returns (status, the text, what was done to each program)."""
+        done = []
+
+        class App:
+            pid = 7
+
+            def __init__(self, _cmd):
+                self.returncode, self.row, self.asked = None, len(done), threading.Event()
+                self.log = f'Startup: {phase} at +0.49 s\nrow {self.row}\n'
+                done.append([])
+                state.app = self
+
+            def poll(self):
+                return None
+
+            def wait(self, _timeout):
+                if self.asked.is_set() and not ends(self.row):
+                    self.asked.clear()          # the wait of the clean-up, after taskkill, succeeds
+                    raise ci.subprocess.TimeoutExpired('x', 0)
+                self.returncode = 0
+                self.log += ci.ENDED_LINE
+        state = types.SimpleNamespace(app=None)
+
+        def sleep(seconds):
+            if seconds == ci.HELD_FOR_S:        # as on Windows: the question comes while it is held
+                self.assertTrue(state.app.asked.wait(10))
+            elif seconds != 1 or not state.app.asked.is_set():
+                done[-1].append(seconds)
+
+        def ask(app, how='asked'):
+            done[-1].append(how)
+            app.asked.set()
+            return 2, 0, 0.5
+        out = io.StringIO()
+        with mock.patch.object(ci.subprocess, 'Popen', App), mock.patch.object(ci.subprocess, 'run') as run, \
+                mock.patch.object(ci.time, 'sleep', sleep), mock.patch.object(ci, 'ask_to_close', ask), \
+                mock.patch.object(ci, 'say_log_off', lambda app: ask(app, 'log-off')), \
+                mock.patch.object(ci, 'say_cancelled', lambda app: ask(app, 'cancelled')), \
+                mock.patch.object(ci, 'windows_of', lambda pid: [self.OURS]), \
+                mock.patch.object(ci, 'set_suspended', lambda app, on: done[-1].append('stop' if on else 'go')), \
+                mock.patch.object(ci, 'servers_running', lambda: 0), \
+                mock.patch.object(ci, 'app_log_since', lambda _: (state.app.log if state.app else '', 0)), \
+                mock.patch.object(ci, 'app_log_tail'), contextlib.redirect_stdout(out):
+            try:
+                ci.main(['close-while-starting', '--exe', 'x.exe'])
+                status = 0
+            except SystemExit as stop:
+                status = stop.code
+        self.assertEqual(run.call_count, len(done), 'every program is ended, also the one that stayed')
+        return status, out.getvalue(), done
+
+    def test_it_is_held_while_it_is_asked_before_the_loop(self):
+        status, text, done = self.walk()
+        self.assertEqual(status, 0, text)
+        self.assertEqual(done, [[held, 'stop', 'asked', 'go'] for held in ci.CLOSE_HELD_S]
+                         + [[3, 'cancelled'], [3, 'log-off']] + [[after, 'asked'] for after in ci.CLOSE_AFTER_S])
+        self.assertEqual(text.count(f'STILL RUNS after {ci.STAYS_S} s'), 1)
+        self.assertEqual(text.count('phase "app start"'), self.ROWS)
+
+    def test_every_moment_is_tried_and_printed_also_after_a_wrong_one(self):
+        status, text, done = self.walk(ends=lambda row: row not in (1, self.STAYS))
+        self.assertNotEqual(status, 0)
+        self.assertEqual((len(done), text.count('the answer 0'), text.count('STILL RUNS')),
+                         (self.ROWS, self.ROWS, 2))
+
+    def test_it_fails_when_it_always_came_too_late(self):
+        status, text, _done = self.walk(phase='tray shown')
+        self.assertNotEqual(status, 0)
+        self.assertEqual(text.count('STILL RUNS'), 1, 'the cancelled log-off only')
+
+    def test_the_workflow_runs_it_as_a_step_of_its_own(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            self.assertEqual(f.read().count('run: python packaging/windows/ci.py close-while-starting '), 1)
+
+
 class UpdateArm(unittest.TestCase):
     def quiet(self, fn):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -1573,10 +1714,18 @@ class UpdateArm(unittest.TestCase):
         in_use = self.LOG + ('MSI (s) (A0:B0) [12:00:05:260]: RESTART MANAGER: Detected that application '
                              'with id 4242, friendly name \'WhisperNib\', holds file[s] in use.\n')
         reboot = self.LOG.replace('status: 0.', 'status: 3010.')
-        for text, clock in ((self.LOG, later), (in_use, 12 * 3600), (reboot, 12 * 3600),
+        close = 12 * 3600 + 5.25 - 0.29  # it ended before, but not long enough before (#211)
+        for text, clock in ((self.LOG, later), (self.LOG, close), (in_use, 12 * 3600), (reboot, 12 * 3600),
                             ('no actions\n', 12 * 3600)):
             with self.subTest(text=text[-60:], clock=clock), self.assertRaises(SystemExit):
                 self.quiet(lambda: ci.check_update_log(text, clock))
+        self.assertAlmostEqual(self.quiet(lambda: ci.check_update_log(self.LOG, close - 0.02)), 0.31, places=3)
+
+    def test_the_margin_is_printed_with_our_sequences_first_line(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci.update_margin('MSI (s) (A0:B0) [12:00:04:150]: Doing action: INSTALL\n' + self.LOG, 12 * 3600 + 4.25)
+        self.assertIn('ended 1.000 s before InstallValidate (INSTALL 1.100 s before it', out.getvalue())
 
     def test_a_utf16_log_is_decoded(self):
         raw = self.LOG.encode('utf-16')
@@ -1742,7 +1891,7 @@ class AnUpdateThatFails(unittest.TestCase):
         source = inspect.getsource(ci.check_failed_update)
         written, started = source.index("f.write('ci.py update-test"), source.index('run_install_step(')
         self.assertLess(written, started)
-        self.assertIn('\n    app, _, argv = run_install_step(', source, 'inside a `with`, the file is still open')
+        self.assertIn('\n    app, exited, argv = run_install_step(', source, 'inside a `with`, the file is still open')
 
     def test_the_older_version_must_be_back_file_by_file(self):
         before = {'a': '1', 'b': '2'}
@@ -1774,6 +1923,170 @@ class AnUpdateThatFails(unittest.TestCase):
     def test_the_log_lines_of_both_relaunch_actions_are_shown(self):
         text = 'a\nDoing action: RelaunchAfterFailure\nSkipping action: RelaunchApp\nb'
         self.assertEqual(len(ci.relaunch_lines(text)), 2)
+
+
+class MsiexecRefuses(unittest.TestCase):
+    """#211, ci.py update-test: msiexec ends before our package runs. The whole of both checks runs here,
+    with a stand-in for everything of Windows."""
+    HEAD = 'MSI (c) (C4:78) [12:00:00:000]: Resetting cached policy values\r\n'
+    BUSY_LOG = 'MSI (s) (84:4C) [12:00:00:100]: Doing action: INSTALL\r\n'
+    APP, AGAIN = 100, 400
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.updates, self.logs = os.path.join(self.tmp, 'updates'), os.path.join(self.tmp, 'logs')
+        os.makedirs(self.updates)
+        os.makedirs(self.logs)
+        self.app_log = os.path.join(self.tmp, 'app.log')
+        self.msi = os.path.join(self.updates, 'new.msi')
+        write(self.msi, b'msi')
+        self.args = SimpleNamespace(log_dir=self.logs, new_version='1.0.1', new_msi=os.path.join(self.tmp, 'new.msi'))
+        # what the stand-ins do, for a test to change
+        self.busy, self.took, self.code = False, 0.1, 1618
+        self.starts = [ev(EXE, EXE, self.AGAIN, self.APP)]
+        self.said = "updater: previous update result 1618 for '1.0.1'\n"
+        self.error, self.ran = 'cannot open the file (error 1620)', []
+        from whisperwriter import msi_ready, updater
+        real_wait = ci.wait_for
+        for owner, name, stand_in in (
+                (ci.subprocess, 'Popen', self.popen), (ci.subprocess, 'run', self.run_tool),
+                (ci, 'run_install_step', self.install_step), (ci, 'process_creations', lambda _since: self.events),
+                (ci, 'installed_products', lambda: [('{1}', 'WhisperNib')]), (ci, 'install_dir', lambda: self.tmp),
+                (ci, 'bundle_version', lambda _dir: '1.0.0'), (ci, 'app_log_tail', lambda _n: None),
+                (ci, 'print_busy', lambda _when: self.busy), (ci.time, 'sleep', lambda _s: None),
+                (ci, 'wait_for', lambda what, ready, _s, step=0: real_wait(what, ready, 0.2, 0)),
+                (msi_ready, 'installer_busy', lambda: self.busy),
+                (msi_ready, 'package_error', lambda path: 1620 if 'broken' in path else 0),
+                (updater, 'updates_dir', lambda: self.updates),
+                (updater, 'install_never_began', lambda process, _log: process.seen)):
+            patch = mock.patch.object(owner, name, stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def popen(self, cmd):
+        self.ran.append(cmd)
+        self.events = [ev(EXE, r'C:\python.exe', self.APP, 7)]
+        if cmd[0] == EXE:                       # the install step of a broken file
+            write(cmd[cmd.index('--report') + 1],
+                  json.dumps({'result': 'error', 'error': self.error}).encode())
+            return SimpleNamespace(pid=self.APP, wait=lambda timeout: 2, kill=lambda: None)
+        log = cmd[cmd.index('/l*v') + 1]
+        if ci.BUSY_MSI in cmd[2]:
+            self.busy = True
+            write(log, self.BUSY_LOG.encode())
+            return SimpleNamespace(poll=lambda: None, wait=lambda timeout: 1603, returncode=None)
+        code = 1620 if 'broken' in cmd[2] else self.code
+        write(log, (self.HEAD + f'MainEngineThread is returning {code}\r\n').encode())
+
+        def wait(timeout):
+            if self.took is None:
+                raise subprocess.TimeoutExpired('msiexec', timeout)
+            return code
+        return SimpleNamespace(seen=None if self.took is None else code, wait=wait, kill=lambda: self.ran.append('killed'))
+
+    def run_tool(self, cmd, **_kw):
+        if 'waitfor.exe' in cmd and cmd[0] == 'taskkill':
+            self.busy = False
+        self.ran.append(cmd)
+        return SimpleNamespace(stdout='waitfor.exe  12 Console', returncode=0)
+
+    def install_step(self, exe, msi, _sums, _version, _report):
+        self.ran.append('the program')
+        self.events = [ev(EXE, r'C:\python.exe', self.APP, 7), ev(MSIEXEC, EXE, 200, self.APP), *self.starts]
+        write(self.app_log, self.said.encode())
+        log = os.path.join(self.tmp, 'msiexec-update.log')
+        write(log, b'x')
+        return SimpleNamespace(pid=self.APP), None, ['msiexec.exe', '/i', msi, '/l*v', log, 'WWRELAUNCH=1']
+
+    def check(self, while_busy=True):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                if while_busy:
+                    ci.check_update_while_busy(self.args, EXE, self.msi, 'sums', self.app_log)
+                else:
+                    ci.check_update_no_package(self.args, EXE, self.msi)
+            except SystemExit as error:
+                return f'FAILED {out.getvalue()} {error}'
+        return out.getvalue()
+
+    def test_a_1618_that_the_program_answers(self):
+        said = self.check()
+        self.assertNotIn('FAILED', said)
+        self.assertIn('started itself again, once, and said why once', said)
+        self.assertFalse(self.busy, 'the other installation was ended')
+        self.assertIn(['taskkill', '/T', '/F', '/PID', str(self.AGAIN)], self.ran)
+
+    def test_two_starts_or_msiexecs_or_none_fail(self):
+        for starts in ([], self.starts + [ev(EXE, MSIEXEC, 500, 300)], [ev(EXE, MSIEXEC, 500, 300)],
+                       self.starts + [ev(EXE, EXE, 500, self.APP)]):
+            self.starts = starts
+            self.assertIn('FAILED', self.check(), starts)
+            self.assertFalse(self.busy, 'ended after a failure too')
+
+    def test_a_wrong_or_a_second_report_fails(self):
+        for said in ('', self.said * 2, self.said.replace('1618', '1603'), self.said.replace('1.0.1', '1.0.2')):
+            self.said = said
+            self.assertIn('FAILED', self.check(), said)
+
+    def test_a_refusal_that_takes_too_long_is_printed_and_the_program_is_not_run(self):
+        self.took = None
+        said = self.check()
+        self.assertIn('NOT COVERED', said)
+        self.assertNotIn('FAILED', said)
+        self.assertIn('killed', self.ran)
+        self.assertNotIn('the program', self.ran)
+        self.assertFalse(self.busy)
+
+    def test_another_code_than_1618_fails(self):
+        self.code = 1603
+        self.assertIn('msiexec ended with 1603, not 1618', self.check())
+
+    def test_a_file_that_is_no_package(self):
+        said = self.check(while_busy=False)
+        self.assertNotIn('FAILED', said)
+        self.assertIn('refused before anything was released', said)
+        self.assertEqual(os.listdir(self.updates), ['new.msi'], 'the broken file is gone')
+        self.error = 'something else'
+        self.assertIn('did not refuse the file with 1620', self.check(while_busy=False))
+
+    def test_windows_may_call_a_file_that_is_no_package_1619(self):
+        from whisperwriter import msi_ready
+        self.error = 'cannot open the file (error 1619)'
+        for code, refused in ((1619, True), (1603, False), (0, False)):
+            with mock.patch.object(msi_ready, 'package_error', lambda path: code if 'broken' in path else 0):
+                self.assertEqual('FAILED' not in self.check(while_busy=False), refused, code)
+
+    def test_the_figures_of_a_refusal(self):
+        def wrong(code=1618, took=0.2, seen=1618, asked=0.2, text=self.HEAD):
+            return ci.refusal_problems(code, 1618, took, seen, asked, text)
+        from whisperwriter import updater
+        limit = updater.SEQUENCE_WAIT_S
+        self.assertEqual(wrong(), [])
+        self.assertEqual(wrong(took=3.07, asked=3.07), [], 'a real 1618: it waited for it')
+        self.assertEqual(wrong(took=limit + 3, seen=None, asked=limit + 0.01), [], 'it left at its limit')
+        self.assertEqual(wrong(code=None, took=60, seen=None, asked=limit + 0.01), [])
+        for change in ({'code': 1603, 'seen': 1603}, {'seen': None}, {'asked': limit + 0.6, 'took': limit + 3},
+                       {'text': self.BUSY_LOG}):
+            self.assertEqual(len(wrong(**change)), 1, change)
+
+    def test_who_started_it(self):
+        events = [ev(EXE, r'C:\python.exe', 100, 7), ev(EXE, EXE, 400, 100), ev(EXE, EXE, 401, 400),
+                  ev(EXE, MSIEXEC, 500, 300), ev(MSIEXEC, EXE, 200, 100)]
+        self.assertEqual(ci.starts_of(events, EXE, 100), ([400], [500]))
+
+    def test_the_workflow_builds_the_other_installation_and_hands_it_on(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn(f'-o build/update-test/{ci.BUSY_MSI}', text)
+        self.assertIn(f"$env:NEXT_MSI, 'build/update-test/{ci.BUSY_MSI}'", text, 'handoff-check refuses a stranger')
+        import inspect
+        source = inspect.getsource(ci.cmd_update_test)
+        order = [source.index(f'    {name}(args') for name in (
+            'check_update_no_package', 'check_update_while_busy', 'check_failed_update')]
+        self.assertEqual(order, sorted(order))
 
 
 def fake_pe_imports(imports=(), delay_imports=()):

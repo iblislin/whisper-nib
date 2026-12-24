@@ -8,6 +8,7 @@ repository.
 
 | File | Role |
 |---|---|
+| `Dockerfile` | the training container `breeze-train:cu124` in which every pipeline here runs; its head says which driver libraries have to be beside it |
 | `build_train_mix_r31.py` | builds the training mix (round 3.2 used it unchanged); imports the two label helpers below |
 | `build_train_mix_r4.py` | round-4 copy of the above plus an opt-in extra manifest |
 | `train_lora_r32.py` | LoRA training (single GPU or `torchrun` DDP); any Whisper base via `--base-model` (turbo, large-v3, Breeze: nothing assumes a layer count or mel size) |
@@ -32,6 +33,7 @@ repository.
 | `pipeline_r8.sh`, `launch_r8.sh` | the short-window runs (#145) on r7.1's data and recipe: `probe` and `control` from r7.1's weights, `full` from the base model, `mix-joined` and `probe2` with the joined rows; GPU 1 only, under the shared `gpu1.lock` |
 | `test_short_window.py` | CPU tests of the above: a clip in a mixed batch gets the states and logits it gets when it is cut alone (the trainer wiring is in `test_train_main_cpu.py`) |
 | `merge_adapter.py` | the merge step of `merge_and_convert.sh`: LoRA into the base model, saved as plain Hugging Face weights, never with a CTC head; `--best-dev` merges the best-dev adapter |
+| `lora_rank_use.py` | run by `merge_and_convert.sh` after every merge (#293): how many of the LoRA's directions hold 90 % of the change, and a WARNING at 80 % of the rank or more in any part of the model; never stops a merge; `--json` for the record of the round |
 | `test_resumable_train.py`, `test_train_main_cpu.py` | CPU tests of the above, including the "resumed run equals uninterrupted run" proof (see "Checks") |
 | `test_ctc_aux.py`, `test_ctc_export.py` | CPU tests of the CTC loss (against stock `ctc_loss` and brute-force path enumeration), the gradients, and the export |
 | `test_best_dev.py`, `test_spec_augment.py`, `test_merge_best_dev.py` | CPU tests of the best-dev keeper, SpecAugment, and merging from best-dev (including `merge_and_convert.sh` with stubbed tools) |

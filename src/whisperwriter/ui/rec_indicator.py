@@ -98,7 +98,7 @@ import weakref
 from collections import deque, namedtuple
 
 from PySide6.QtCore import (
-    QAbstractAnimation, QEasingCurve, QPointF, QRect, QRectF, QSize, Qt, QTimer, Slot,
+    QAbstractAnimation, QPointF, QRect, QRectF, QSize, Qt, QTimer, Slot,
 )
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF,
@@ -276,6 +276,9 @@ NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
 MORPH_EASING = motion.cubic_bezier_curve(*EASE_IN_OUT)
 METERS_PER_INCH = 0.0254  # QImage stores its resolution in dots per metre
 # The progress bar's fill follows the value like Fomantic's `.bar { transition: width .1s ease }`.
+# It stays `ease` where the program's other animations are EASE_IN_OUT, for the reason of
+# `progress.width` in theme.configure_fomantic: it follows real progress, and each new value starts
+# the curve again, so one that starts slowly would fall behind.
 PROGRESS_EASING = motion.cubic_bezier_curve(*EASE)
 # Where the label sits (rc.8 item 4, `misc.status_position`): an edge of the screen's available
 # area, centred along it.
@@ -433,7 +436,7 @@ class RecIndicator(QWidget):
         self._background = LABEL_BACKGROUND
         self.pulse = self._looping(1.0, 1.0, PULSE_MS)    # icon opacity
         self.pulse.setKeyValueAt(0.5, PULSE_MIN_OPACITY)
-        self.pulse.setEasingCurve(QEasingCurve.InOutSine)
+        self.pulse.setEasingCurve(MORPH_EASING)      # the same down as up: the curve is symmetric
         self.morph = live_animation(self)            # REC -> Transcribing, progress 0..1
         self.morph.setStartValue(0.0)
         self.morph.setEndValue(1.0)
@@ -979,12 +982,13 @@ class RecIndicator(QWidget):
             self.update()
 
     def _arc_turn(self):
-        """How far round (0..1) a round label's turning arc is now, by the clock; None where there
-        is no arc: not transcribing, a progress value to show, or less motion asked for."""
+        """How far round (0..1) a round label's turning arc is now, by the clock: each turn begins and
+        ends slowly at the top (EASE_IN_OUT, the logo's spin). None where there is no arc: not transcribing, a progress value to show, or less motion asked for."""
         if not self._style.round or self._status != 'transcribing' or self._progress is not None \
                 or self._face.still:
             return None
-        return (self._clock() - self._transcribing_since) * 1000 / LOGO_SPIN_MS % 1.0
+        return MORPH_EASING.valueForProgress(
+            (self._clock() - self._transcribing_since) * 1000 / LOGO_SPIN_MS % 1.0)
 
     def _ring_to_fill(self):
         """Whether 'idle' ends a take whose ring is on screen and whose transcription has ended (a

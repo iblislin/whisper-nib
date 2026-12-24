@@ -438,9 +438,22 @@ class Ring(Case):
         for share in (0.0, 0.25, 0.5, 0.75, 1.0, 2.25):
             self.now = start + share * self.TURN_S           # no tick in between
             arc = filled(badge)
-            middle = (share % 1) * 360 + 45
+            middle = rec_indicator.MORPH_EASING.valueForProgress(share % 1) * 360 + 45
             self.assertIn(round(middle) % 360, arc, share)
             self.assertNotIn(round(middle + 180) % 360, arc, share)
+
+    def test_each_turn_of_the_arc_begins_and_ends_slowly(self):
+        badge = self.transcribing()
+        start, turns = self.now, []
+        for tenth in range(10):
+            self.now = start + tenth / 10 * self.TURN_S
+            turns.append(badge._arc_turn())
+        turns.append(1.0)
+        steps = [b - a for a, b in zip(turns, turns[1:])]
+        self.assertLess(steps[0], 0.03)
+        self.assertLess(steps[-1], 0.03)
+        self.assertGreater(steps[5], 0.15)
+        self.assertEqual(steps[:5], sorted(steps[:5]))
 
     def test_the_tick_repaints_the_rings_band_and_only_while_the_arc_shows(self):
         badge = self.transcribing()
@@ -806,6 +819,50 @@ class Raised(CarvedLogo):
 class Unchanged(unittest.TestCase):
     def test_every_status_the_bar_knows_is_drawn_by_the_round_ones(self):
         self.assertEqual(set(rec_indicator.STYLES), {'recording', 'transcribing', 'error'})
+
+
+class RoundEnds(unittest.TestCase):
+    """The bars around the logo end as those of the rectangular label do: round, inside their length."""
+
+    RADIUS = 400
+
+    def tips(self, paint):
+        """(first column, last column, thickness at the tip, thickness in the middle) of the bar to the
+        right of the centre, which `paint(face, painter, centre)` draws."""
+        face = round_label.RoundFace(lambda: 0.0)
+        face.configure(LabelStyle(round=True, ripples=False), False, True)
+        image = QImage(2 * self.RADIUS, 2 * self.RADIUS, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.Antialiasing)
+        paint(face, painter, QPointF(self.RADIUS, self.RADIUS))
+        painter.end()
+        thick = [sum(image.pixelColor(x, y).alpha() > 127 for y in range(self.RADIUS - 60, self.RADIUS + 60))
+                 for x in range(self.RADIUS, 2 * self.RADIUS)]
+        lit = [x for x, n in enumerate(thick) if n]
+        return lit[0], lit[-1], thick[lit[-1]], thick[(lit[0] + lit[-1]) // 2]
+
+    def check(self, paint, height):
+        first, last, tip, middle = self.tips(paint)
+        self.assertAlmostEqual(first, round_label.WAVE_BASE * self.RADIUS, delta=2)
+        self.assertAlmostEqual(last, (round_label.WAVE_BASE + height) * self.RADIUS, delta=2)
+        self.assertLess(tip, 0.7 * middle)
+
+    def test_the_waveform(self):
+        # four places: the newest bar stands at the top, the one after it (the oldest) to the right
+        self.check(lambda face, painter, centre: face._paint_wave(painter, centre, self.RADIUS, [1.0] * 4),
+                   round_label.WAVE_HEIGHT * (1 - round_label.WAVE_QUIET))
+
+    def test_the_spectrum(self):
+        with mock.patch.object(round_label, 'evened_bands', list):      # one band: a bar on either side
+            self.check(lambda face, painter, centre: face._paint_spectrum(painter, centre, self.RADIUS, [1.0]),
+                       round_label.WAVE_HEIGHT)
+
+    def test_a_silent_band_is_a_dot(self):
+        with mock.patch.object(round_label, 'evened_bands', list):
+            first, last, _tip, middle = self.tips(
+                lambda face, painter, centre: face._paint_spectrum(painter, centre, self.RADIUS, [0.0]))
+        self.assertAlmostEqual(last - first + 1, middle, delta=2)
 
 
 if __name__ == '__main__':

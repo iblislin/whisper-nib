@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 `.ui.inverted.dimmer`: the dimmer of the engine-reload overlay (#16 F5, #202). It is
-fomantic-qt's `Dimmer` (0.9.0, public API only: the fade is the dimmer module's 500 ms `fadeIn`
-with `ease`, the colour is rgba(255,255,255,.85) inverted) behind the call shape the program
+fomantic-qt's `Dimmer` (0.9.0, public API only: the fade is the dimmer module's 500 ms `fadeIn`,
+the colour is rgba(255,255,255,.85) inverted) behind the call shape the program
 has always used.
 
     dimmer = Dimmer(window, inverted=True, region=content_area)

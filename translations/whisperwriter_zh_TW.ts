@@ -1448,7 +1448,7 @@ Applying the settings restarts the server, which applies it.</source>
         <translation>執行緒數</translation>
     </message>
     <message>
-        <source>How many processor threads whisper-server uses (-t). Leave the field empty for automatic: it follows this computer's processor cores, at most 8.
+        <source>How many processor threads whisper-server uses (-t). Leave the field empty for automatic: it follows this computer&apos;s processor cores, at most 8.
 
 • Device GPU: the model runs on the graphics card, and these threads prepare the audio and choose the words.
 • Device CPU: they run the whole model.
@@ -4296,6 +4296,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>clipboard-not-kept：無法還原原本的剪貼簿</translation>
     </message>
     <message>
+        <source>another-window: another window comes to the front (Windows)</source>
+        <translation>another-window：另一個視窗跑到最前面（Windows）</translation>
+    </message>
+    <message>
+        <source>On Windows the next paste finds another window in front and leaves the text on the clipboard.</source>
+        <translation>在 Windows 上，下一次貼上會發現最前面是另一個視窗，文字留在剪貼簿。</translation>
+    </message>
+    <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
         <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
     </message>
@@ -6357,6 +6365,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>開著的詢問視窗回答完</translation>
     </message>
     <message>
+        <source>another installation, which is running on this computer now, has finished</source>
+        <translation>這台電腦正在進行的另一個安裝結束</translation>
+    </message>
+    <message>
         <source>An earlier update could not replace a file that was in use, so Windows will put an old file back the next time it restarts. Until then WhisperNib keeps working.&lt;br&gt;&lt;br&gt;After the restart, install version &lt;b&gt;{version}&lt;/b&gt; again: that repairs it, and your settings are kept. Installing it before the restart does not help.&lt;br&gt;&lt;br&gt;Download page: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
         <translation>先前某次更新時有檔案正在使用中、無法取代，所以 Windows 下次重新開機時會放回一個舊檔案。在那之前 WhisperNib 可以照常使用。&lt;br&gt;&lt;br&gt;重新開機之後，請再安裝一次 &lt;b&gt;{version}&lt;/b&gt; 版，就會修好，設定會保留。重新開機之前安裝沒有用。&lt;br&gt;&lt;br&gt;下載頁面：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
     </message>
@@ -6488,12 +6500,20 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>GitHub 回傳的 release 清單格式不對</translation>
     </message>
     <message>
+        <source>Windows Installer ended with code {code}, and WhisperNib could not be started again</source>
+        <translation>Windows Installer 以代碼 {code} 結束，WhisperNib 也無法重新開啟</translation>
+    </message>
+    <message>
         <source>Incomplete download: {progress}</source>
         <translation>下載不完整：{progress}</translation>
     </message>
     <message>
         <source>Not enough disk space: about {need} GB is needed, the disk of {folder} has only {free} GB left</source>
         <translation>磁碟空間不足：需要約 {need} GB，{folder} 所在的磁碟只剩 {free} GB</translation>
+    </message>
+    <message>
+        <source>Windows cannot open the downloaded installation file (error {code}). An antivirus program may have locked or removed it. Try again, or download the MSI from the releases page and open it yourself</source>
+        <translation>Windows 無法開啟下載的安裝檔（錯誤 {code}），可能被防毒軟體鎖住或移走了。請再試一次，或到 Releases 頁下載 MSI 自己安裝</translation>
     </message>
     <message>
         <source>Windows still has to finish an earlier installation the next time it restarts. Restart Windows first, then update</source>
@@ -6538,6 +6558,30 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>The update to {version} did not run: the program did not quit in time.</source>
         <translation>更新到 {version} 沒有進行：程式沒有在時限內結束。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: another installation was running on this computer. The current version stays in use. Update again when it has finished.</source>
+        <translation>更新到 {version} 沒有開始：這台電腦正在進行另一個安裝。仍使用目前的版本。等那個安裝結束，再更新一次。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: a policy on this computer forbids it. The current version stays in use. Ask whoever manages the computer to allow the installation.</source>
+        <translation>更新到 {version} 沒有開始：這台電腦的 Windows 原則禁止安裝。仍使用目前的版本。請洽管理這台電腦的人，請他允許安裝。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: the Windows Installer service cannot be reached. The current version stays in use. Restart Windows, then update again.</source>
+        <translation>更新到 {version} 沒有開始：無法使用 Windows Installer 服務。仍使用目前的版本。請重新開機，再更新一次。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: Windows could not open the installation file. The current version stays in use. Update again: the file is downloaded anew.</source>
+        <translation>更新到 {version} 沒有開始：Windows 無法開啟安裝檔。仍使用目前的版本。請再更新一次，安裝檔會重新下載。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: Windows could not write its log {log}. The current version stays in use. Look whether the disk is full, then update again.</source>
+        <translation>更新到 {version} 沒有開始：Windows 無法寫入記錄 {log}。仍使用目前的版本。請看看磁碟是不是滿了，再更新一次。</translation>
+    </message>
+    <message>
+        <source>The update to {version} failed, and Windows did not say why. The current version stays in use. The log is {log} in the folder &quot;Open log folder&quot; opens.</source>
+        <translation>更新到 {version} 失敗，Windows 沒有說明原因。仍使用目前的版本。記錄在「開啟記錄資料夾」的 {log}。</translation>
     </message>
     <message>
         <source>The update to {version} failed (msiexec exit code {code}); the current version stays in use. The log is {log} in the folder &quot;Open log folder&quot; opens.</source>

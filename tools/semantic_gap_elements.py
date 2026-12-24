@@ -131,7 +131,9 @@ ELEMENTS = [
                   'of the 修正 page, fomantic-qt 0.14.0). Fomantic\'s input has no '
                   'hover rule (the stylesheet input darkened its border under the pointer); '
                   '`:active` is overridden by `:focus` (later in input.css) and a pressed input '
-                  'is always focused, so it is never visible'),
+                  'is always focused, so it is never visible. The path field and 詞庫\'s field for a '
+                  'new word are `ui action input`: the same `Input` with `Button`s attached '
+                  '(`set_action`, #276)'),
     element('Plain line edit (list and chip editors)', ['QLineEdit'], 'elements/input: ui input',
             STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             notes='the add row of a list editor and the chip editor\'s edit box stay on the '
@@ -139,9 +141,6 @@ ELEMENTS = [
                   'table cell)',
             fixed='hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`)',
             was={'states': {'hover': N}}),
-    element('Action input (path display)', ['QLineEdit[action-input-control]'],
-            'elements/input: ui action input', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
-            fixed='hover (as the text input)', was={'states': {'hover': N}}),
     element('Number input', ['fomantic_qt.number_input.NumberInput',
                              'fomantic_qt.number_input._IntEditor',
                              'fomantic_qt.number_input._DoubleEditor'],
@@ -347,7 +346,7 @@ ELEMENTS = [
     element('Slider', ['fomantic_qt.slider.Slider'],
             'modules/slider: ui slider', HARNESS, 'slider', S(Y, NA, Y, Y, NA), 'painted',
             notes='#16 F9: `ui/widgets/slider.py` `Slider(FomanticSlider)`, width=None so it follows its layout; '
-                  'the thumb lights (#F2F2F2, 0.3 s `ease`) under the pointer and while the '
+                  'the thumb lights (#F2F2F2, 0.3 s) under the pointer and while the '
                   'slider has focus; disabled paints the whole slider at 0.5 opacity as one '
                   'group (slider.css `.ui.disabled.slider`). The read-out beside it is a plain '
                   'label inside `ui/widgets/slider.py` `LabeledSlider`'),

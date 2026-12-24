@@ -50,6 +50,7 @@ from whisperwriter import icons
 from whisperwriter import install_files
 from whisperwriter import model_delete
 from whisperwriter import models
+from whisperwriter import msi_ready
 from whisperwriter import resumable
 from whisperwriter import update_toast
 from whisperwriter import updater
@@ -127,6 +128,9 @@ BLOCKERS = {
     'correction': QT_TRANSLATE_NOOP(
         'update_ui', 'the correction you are typing has been submitted or closed'),
     'dialog': QT_TRANSLATE_NOOP('update_ui', 'the open question window has been answered'),
+    # named by the controller itself (msi_ready.BusyWait), not by main.py
+    'installer': QT_TRANSLATE_NOOP(
+        'update_ui', 'another installation, which is running on this computer now, has finished'),
 }
 # How often a waiting update looks whether it may go on.
 LOOK_MS = 500
@@ -306,10 +310,11 @@ class UpdateController(QObject):
     def __init__(self, notify, quit_app, auto_check=True, upd=None, reason='', parent=None,
                  updates_dir=None, before_install=None, prepare_exit=None, exit_now=None,
                  installed=None, install_dir=None, show_page=None, find_blockers=None,
-                 notify_click=None):
+                 notify_click=None, installer_busy=msi_ready.installer_busy):
         super().__init__(parent)
         self.show_page = show_page or (lambda: None)
         self.find_blockers = find_blockers or (lambda: ())
+        self._other_installation = msi_ready.BusyWait(installer_busy)       # #211
         self.notify_click = notify_click or (lambda title, message, _on_click: notify(title, message))
         # #130: the folder whose files an update must find free, and whose files Windows may have
         # queued for the next restart; None (tests, no installation) checks neither
@@ -726,6 +731,7 @@ class UpdateController(QObject):
         self.cancel_event = threading.Event()
         self.progress = (0, update.size)
         self._ready, self._waited, self._announced_wait = None, False, False
+        self._other_installation.begin()
         self._enter(DOWNLOADING)
         self._run(self._download_job(update, self.cancel_event))
 
@@ -750,7 +756,7 @@ class UpdateController(QObject):
                 updater.check_nothing_queued(folder)        # #130: before anything is downloaded
             path = upd.download(update, updates_dir, cancel=event, progress=progress)
             times.done('download verified')
-            checks()
+            checks(path)
             times.done('last checks')
             return path
 
@@ -763,8 +769,9 @@ class UpdateController(QObject):
         folder, before_install = self.install_dir, self.before_install
         waits_for = functools.partial(self._relay.send, '_installStep', updater.STEP_FILES)
 
-        def checks():
+        def checks(path):
             updater.check_installer_allowed()               # #164: a policy may have come since
+            updater.check_package(path)                     # #211: msiexec would end at once
             if folder:
                 updater.check_nothing_queued(folder)
             if before_install is not None:
@@ -812,7 +819,7 @@ class UpdateController(QObject):
     def _install_when_free(self):
         """Install, unless the user is in the middle of something (#144): the installation ends
         the program, so it waits and the page says for what."""
-        blockers = list(self.find_blockers())
+        blockers = self._blockers()
         if blockers:
             self._wait_for(blockers)
             return
@@ -825,7 +832,7 @@ class UpdateController(QObject):
             self._enter(VERIFYING_FILE)
 
             def work():
-                checks()
+                checks(path)
                 times.done('last checks')
                 return path
             self._run(work)
@@ -833,6 +840,11 @@ class UpdateController(QObject):
         self.blockers = []
         self._enter(INSTALLING)
         QTimer.singleShot(INSTALL_DELAY_MS, self, self._install_ready)
+
+    def _blockers(self):
+        """What the user is in the middle of, and another installation: msiexec would end at once
+        (1618), with this program already gone (#211)."""
+        return [*self.find_blockers(), *(['installer'] if self._other_installation.blocks() else [])]
 
     def _wait_for(self, blockers):
         self._waited = True
@@ -849,7 +861,7 @@ class UpdateController(QObject):
             ).format(version=self.pending.version, first=blocker_text(blockers[0])), self.show_page)
 
     def _install_ready(self):
-        blockers = list(self.find_blockers())
+        blockers = self._blockers()
         if blockers:            # begun, or delivered, since the last look
             self._wait_for(blockers)
         else:
@@ -921,7 +933,7 @@ class UpdateController(QObject):
         program cannot go on."""
         if handover.answered():             # 「結束」 was first
             return
-        if self.find_blockers():
+        if self._blockers():
             handover.answer(error=updater.Cancelled('begun meanwhile'))
             return
         handover.released = True

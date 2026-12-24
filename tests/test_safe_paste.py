@@ -701,7 +701,7 @@ class TheUserIsTold(PasteCase):
         # (WindowsRoute._back_to_the_target; here it is pasted on the GUI thread, where nobody else catches it)
         host = SimpleNamespace(input_simulator=self.sim)
         with mock.patch.object(main, 'paste_correction', side_effect=TargetWindowGone('111')):
-            main.WhisperWriterApp._paste_correction(host, '新', '111', None, mock.Mock())
+            main.WhisperWriterApp._paste_correction(host, '新', '111', None, False, mock.Mock())
         self.assertEqual(self.entry(), ('paste', 'target-gone', 'paste'))
 
     def test_the_words(self):

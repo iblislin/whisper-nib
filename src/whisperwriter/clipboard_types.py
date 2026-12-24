@@ -8,8 +8,17 @@ One copy is offered in many types, which its owner makes only when somebody asks
 that matters comes back, or nothing does and the user is told (LOST).
 """
 
+class _Lost:
+    """The mark for a content that is there and could not be kept; compared by identity only."""
+    __slots__ = ()
+
+    def __repr__(self):
+        return 'LOST'
+
+
 # In place of a content that is there and could not be kept: too large, or its owner did not answer.
-LOST = 'lost'
+# Not a string, because a user may have copied that very word: compare with `is`, never with `==`.
+LOST = _Lost()
 
 MAX_BYTES = 200_000_000
 

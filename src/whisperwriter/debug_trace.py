@@ -446,8 +446,9 @@ def _wrap_typing_and_chime(host):
         def timed_complete(result, *args, **kwargs):
             # #75: while a continuous session runs the result is not typed (no job above): it is
             # held for the session's one paste, so its line is written now, without paste/chime
-            if hasattr(getattr(host, '_session', None), 'target') and isinstance(result, str):
-                timing = _take(result)
+            session, text = result if isinstance(result, tuple) else (getattr(host, '_session', None), result)
+            if hasattr(session, 'target') and isinstance(text, str):
+                timing = _take(text)
                 if timing is not None:
                     timing.typing = 'suppressed' if _typing_mode == 'suppressed' else 'held'
                     timing.expect('held')
@@ -670,7 +671,7 @@ class Replay:
 
     # -- suppression ------------------------------------------------------------------------
 
-    def typewrite(self, text, replace=None):
+    def typewrite(self, text, replace=None, target=None):
         """Stands in for `InputSimulator.typewrite`: counts the result, types nothing."""
         self.suppressed += 1
         say(f'replay: result {self.suppressed} not typed ({len(text or "")} characters)')

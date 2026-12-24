@@ -24,6 +24,7 @@ import json
 import os
 import re
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -32,14 +33,46 @@ import time
 
 import numpy as np
 
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
 from wcpp_server import FIELDS, SAMPLE_RATE, Server, multipart, read_audio, tokens_of, wav_bytes  # noqa: E402
+
+from whisperwriter import whispercpp_tokens  # noqa: E402
+
+# the texts of the "tokens" case with the ids of the model's tokenizer, and that tokenizer
+TOKEN_TABLE = os.path.join(REPO, 'tests', 'fixtures', 'whispercpp_token_ids.json')
+TOKENIZER = os.path.join(REPO, 'assets', 'whisper-tokenizer.json')
+_TOO_LONG = re.compile(r'initial prompt is too long \((\d+) tokens\)')
+
+
+def model_with_the_vocabulary(source, out):
+    """A copy of the ggml file `source` that has the vocabulary of TOKENIZER: the tiny model's own (and so
+    its single bytes) is not the one of a real model."""
+    with open(TOKENIZER, encoding='utf-8') as f:
+        vocab = json.load(f)['model']['vocab']
+    # GPT-2 writes every byte as a visible character
+    printable = list(range(33, 127)) + list(range(161, 173)) + list(range(174, 256))
+    others = [b for b in range(256) if b not in printable]
+    decode = {chr(b): b for b in printable} | {chr(256 + i): b for i, b in enumerate(others)}
+    words = [bytes(decode[c] for c in token) for token, _ in sorted(vocab.items(), key=lambda kv: kv[1])]
+    with open(source, 'rb') as f:
+        data = f.read()
+    n_mel, n_fft = struct.unpack_from('<ii', data, 48)      # after the magic and 11 hyper-parameters
+    start = 56 + 4 * n_mel * n_fft
+    count, = struct.unpack_from('<i', data, start)
+    end = start + 4
+    for _ in range(count):
+        end += 4 + struct.unpack_from('<I', data, end)[0]
+    block = struct.pack('<i', len(words)) + b''.join(struct.pack('<I', len(w)) + w for w in words)
+    with open(out, 'wb') as f:
+        f.write(data[:start] + block + data[end:])
 
 STEPS = ['model', 'inference', 'adapter', 'stream', 'buffers', 'warmup']
 START = [f'{what} {step}' for step in STEPS for what in ('allocating', 'allocated')] + ['ready']
 ERR_MEMORY, ERR_ADAPTER = -4, -7
 MAX_FEED = 60 * SAMPLE_RATE * 2
-CASES = ('off', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
+CASES = ('off', 'tokens', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
 NO_VAD = [(k, v) for k, v in FIELDS if not k.startswith('vad')] + [('vad', 'false')]
 
 # From the Nth on (counted from 1), fails every allocation of at least FAIL_MIN bytes that ggml's CPU backend makes
@@ -94,10 +127,10 @@ class Suite:
         self.cancel_ms = self.leave_ms = None
         self.alloc = {}
 
-    def server(self, name, adapter=None, extra=(), **kw):
+    def server(self, name, adapter=None, extra=(), model=None, **kw):
         log = os.path.join(self.tmp, name + '.log')
         self.logs.append(log)
-        return Server(self.a.server, self.a.model, log, adapter, self.a.vad, [*extra, *self.a.extra], **kw)
+        return Server(self.a.server, model or self.a.model, log, adapter, self.a.vad, [*extra, *self.a.extra], **kw)
 
     # -- helpers ------------------------------------------------------------------------------
 
@@ -155,6 +188,39 @@ class Suite:
             c('kv self size' in s.log(), 'the log does name allocations (control)')
             c.same(s.request('GET', '/nothing')[0], 404, "an unknown path keeps the stock server's answer")
             c.same(s.stop(), 0, 'exit code after SIGTERM')
+
+    def case_tokens(self):
+        """The server cuts a prompt into as many tokens as the program counts, which is as many as the
+        model's tokenizer makes (patch 0016, #294)."""
+        c = self.check
+        with open(TOKEN_TABLE, encoding='utf-8') as f:
+            cases = json.load(f)['cases']
+        model = os.path.join(self.tmp, 'tokens-model.bin')
+        model_with_the_vocabulary(self.a.model, model)
+        vocabulary = whispercpp_tokens.read_vocabulary(model)
+        silence = np.zeros(SAMPLE_RATE, dtype=np.int16)
+        with self.server('tokens', model=model) as s:
+            c(s.up, 'the server starts with the vocabulary of the tokenizer')
+            c('whisper_model_load: prompt tokenizer = bpe' in s.log(), 'the server says how it cuts a prompt')
+            asked, wrong = 0, []
+            for text, ids in cases:
+                want = whispercpp_tokens.count_tokens(vocabulary, text)
+                if want != len(ids):
+                    wrong.append((text[:40], 'program', want, len(ids)))
+                if want < 2:
+                    continue        # the server names the count only when max_context=2 has to cut
+                before = len(s.log())
+                status, _ = s.infer(silence, [('response_format', 'text'), ('language', 'zh'), ('prompt', text),
+                                              ('carry_initial_prompt', 'true'), ('max_context', '2'),
+                                              ('beam_size', '1'), ('best_of', '1'), ('temperature', '0.00'),
+                                              ('temperature_inc', '0.00'), ('vad', 'false')])
+                found = _TOO_LONG.search(s.log()[before:])
+                got = int(found.group(1)) if status == 200 and found else None
+                asked += 1
+                if got != want:
+                    wrong.append((text[:40], 'server', got, want))
+            c(asked > 30, 'prompts were counted by the server', asked)
+            c.same(wrong, [], "the server's counts, the program's and the tokenizer's")
 
     def case_api(self):
         c = self.check
@@ -440,7 +506,7 @@ def main():
         p.add_argument(k, required=True)
     p.add_argument('--vad')
     p.add_argument('--alloc-failures', action='store_true')
-    p.add_argument('--only', choices=('off', 'kv_growth'), help='one case that needs no other case before it')
+    p.add_argument('--only', choices=('off', 'tokens', 'kv_growth'), help='one case that needs no other case before it')
     p.add_argument('--settle', type=float, default=0.3, help='seconds until a feed is surely running (default 0.3)')
     p.add_argument('--slow', type=float, default=1.0, help='factor on the time limits, for a sanitizer build')
     p.add_argument('--kv-min', type=int, default=50000000, metavar='BYTES')

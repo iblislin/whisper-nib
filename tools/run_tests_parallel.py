@@ -255,8 +255,8 @@ def _module_skip(name, seconds, reason):
 
 
 def reset_fomantic_config():
-    """Put fomantic-qt's process-wide root em, font family and theme variables back to its
-    defaults, unfrozen.
+    """Put fomantic-qt's process-wide root em, font family, theme variables and animation curves
+    back to its defaults, unfrozen.
 
     fomantic-qt freezes that configuration at the first widget and then refuses a different
     `configure()`; the application theme configures it (the app font's size and family), so a
@@ -270,6 +270,7 @@ def reset_fomantic_config():
     if config is not None:
         config._em_px = config.FOMANTIC_EM_PX
         config._families = None
+        config._easing, config._animations = None, {}       # (since fomantic-qt 0.20.0)
         config._frozen = False
         apply_variables = getattr(config, '_apply_variables', None)   # fomantic-qt with variables
         if apply_variables is not None:

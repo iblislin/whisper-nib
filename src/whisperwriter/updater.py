@@ -19,10 +19,18 @@ SHA256SUMS.txt -> copy the bundled model to the models folder if it is the one i
 install_and_exit(): record pending-update.json -> release everything (whisper-server stopped,
 hotkeys, the single-instance lock, the tray icon) -> start
 `%WINDIR%\\System32\\msiexec.exe /i <msi> /passive /norestart /l*v <log> WWRELAUNCH=1` ->
-the process ends at once (os._exit). The MSI starts the installed WhisperNib.exe after a
-successful install when WWRELAUNCH=1 (WhisperWriter.wxs RelaunchApp), and after a failed one the
-older version, once that is back, with --update-failed (RelaunchAfterFailure, #211). That next
-start reports the outcome (take_outcome).
+the process ends (os._exit) as soon as the MSI's own sequence has begun. The MSI starts the
+installed WhisperNib.exe after a successful install when WWRELAUNCH=1 (WhisperWriter.wxs
+RelaunchApp), and after a failed one the older version, once that is back, with --update-failed
+(RelaunchAfterFailure, #211). That next start reports the outcome (take_outcome).
+
+msiexec can also end before it runs our package at all: another installation is running (1618), a
+policy forbids it (1625), the service does not answer (1601), it cannot write its log (1622). What
+can be asked is asked before anything is released (check_installer_allowed, msi_ready.py). For the
+rest this process stays for a moment (install_never_began): the line SEQUENCE_BEGINS in msiexec's log
+means that the package takes over; msiexec's end without that line means that nobody does, so this
+process starts WhisperNib with --update-failed itself. Never both. It leaves SEQUENCE_WAIT_S after
+the start of msiexec whatever it sees; a code that comes later finds nobody, as before.
 
 Issue #77: until 0.2.1 a detached helper did the waiting and the relaunch; it was a hidden,
 policy-bypassing, encoded script, which a behaviour-based antivirus flagged as a trojan
@@ -40,10 +48,12 @@ Why msiexec cannot replace a file that is still in use, without a helper that wa
   - The order is therefore: everything that holds a file of the install dir is released first,
     synchronously, while the app is still fully alive (cleanup(): whisper-server is stopped and
     waited for); then msiexec is started; then the process ends with os._exit, which runs no
-    Python finalisation, no thread joins and no Qt teardown that could hang. What is left after
-    the launch is ExitProcess itself (milliseconds), while msiexec first has to start, reach the
-    Windows Installer service, open the package and run AppSearch, FindRelatedProducts and
-    costing (whole seconds) before it reaches InstallValidate.
+    Python finalisation, no thread joins and no Qt teardown that could hang. After the launch
+    msiexec first has to reach the Windows Installer service and open the package (0.2 to 0.35 s
+    to the first line of our sequence, when this process leaves in milliseconds), then to run
+    AppSearch, FindRelatedProducts and costing (about 1 s more) before it reaches InstallValidate.
+    Should this process still be there, the Restart Manager asks it to close (the GUI thread still
+    runs its event loop then), and SEQUENCE_WAIT_S ends it in any case.
   - Not chosen: letting Restart Manager shut the app down (MSIRMSHUTDOWN). In basic UI that is a
     question to the user, and a forced shutdown skips stopping whisper-server. Not chosen
     either: WiX's util:CloseApplication, which sends WM_CLOSE to top-level windows; a tray app's
@@ -84,6 +94,7 @@ import urllib.parse
 import urllib.request
 
 from whisperwriter import install_files
+from whisperwriter import msi_ready
 from whisperwriter.i18n import translate
 
 # Where releases are looked up, in order: (repository, send the build's token to it). The first
@@ -158,6 +169,16 @@ RESTART_CODES = (3010, 1641)
 # How long the update waits for other programs to let go of the install folder's files.
 FILES_FREE_WAIT_S = 15
 CLI_INSTALL_FLAG = '--update-from-file'
+# The line of msiexec's log with which our package's own sequence begins: from there on the package
+# starts WhisperNib again, whatever happens. English in every language of Windows.
+SEQUENCE_BEGINS = 'Doing action: INSTALL'
+# How long this process stays after the start of msiexec, at the very most, to see whether that line
+# comes (#211). It leaves as soon as the line is there; the limit is for a msiexec that takes its time to
+# refuse: with another installation under way 1618 came after 3.07 s on a real Windows (run 51518131392).
+# InstallValidate, where nothing of ours may hold a file, came 0.95 to 1.16 s after
+# the line in four real updates; packaging/windows/ci.py measures it in every build.
+SEQUENCE_WAIT_S = 5.0
+SEQUENCE_LOOK_S = 0.02
 
 
 class UpdateError(Exception):
@@ -1045,13 +1066,26 @@ def check_installer_allowed(elevated=None, platform=None, winreg=None, frozen=No
         ).format(policy=blocked))
 
 
+def check_package(msi):
+    """Raise UpdateError when Windows Installer cannot open the downloaded file (#211): it was checked
+    against its SHA-256, but an antivirus program can have taken it away or locked it since."""
+    code = msi_ready.package_error(msi)
+    if code:
+        print(f'updater: Windows Installer cannot open {msi} (error {code}); no update')
+        raise UpdateError(translate(
+            'updater', 'Windows cannot open the downloaded installation file (error {code}). An '
+                       'antivirus program may have locked or removed it. Try again, or download the '
+                       'MSI from the releases page and open it yourself').format(code=code))
+
+
 class _ShellStarted:
-    """What launch_installer returns for a start through the shell: no Popen, no pid."""
+    """What launch_installer returns when the shell gives no process: nothing to ask (`poll`)."""
     pid = '?'
 
 
 def launch_installer(argv, popen=None, elevate=False, system=None):
-    """Start msiexec detached from this process (which ends right after). Returns the Popen.
+    """Start msiexec detached from this process (which ends right after). Returns the Popen, or what
+    stands for it after a start through the shell (its `poll()` may be missing: _ShellStarted).
 
     #100: msiexec starts at normal priority whatever class this process has; the program its MSI
     custom action relaunches inherits msiexec's class, so it starts at normal too.
@@ -1063,8 +1097,8 @@ def launch_installer(argv, popen=None, elevate=False, system=None):
     if elevate:
         from whisperwriter import run_as_admin
         system = system if system is not None else run_as_admin.default_system()
-        system.shell_execute(argv[0], subprocess.list2cmdline(argv[1:]), None, verb='runas')
-        return _ShellStarted()
+        return system.shell_start(argv[0], subprocess.list2cmdline(argv[1:]), None,
+                                  verb='runas') or _ShellStarted()
     from whisperwriter.process_priority import NORMAL_PRIORITY_CLASS
     base = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) | NORMAL_PRIORITY_CLASS
     breakaway = 0x01000000   # CREATE_BREAKAWAY_FROM_JOB: survive a job the app may sit in
@@ -1121,6 +1155,17 @@ def write_pending(dest_dir, version, installed, msi, msi_log, now=None):
     return path
 
 
+def note_exit_code(dest_dir, code):
+    """Add msiexec's exit code to the record: this process saw it, and there may be no log (1622)."""
+    path = pending_path(dest_dir)
+    with open(path, encoding='utf-8') as f:
+        data = json.load(f)
+    data['exit_code'] = code
+    with open(path + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(path + '.tmp', path)
+
+
 def drop_pending(dest_dir):
     _remove(pending_path(dest_dir))
 
@@ -1131,19 +1176,22 @@ _LOG_STATUS_RES = (re.compile(r'Installation success or error status:\s*(\d+)'),
                    re.compile(r'MainEngineThread is returning (\d+)'))
 
 
+def read_msiexec_log(path):
+    """The text of msiexec's verbose log: UTF-16 with a BOM on current Windows, ANSI before."""
+    with open(path, 'rb') as f:
+        raw = f.read()
+    if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        return raw.decode('utf-16', 'replace')
+    return raw.decode('utf-8', 'replace')
+
+
 def msiexec_log_status(path):
-    """msiexec's final status from its verbose log (UTF-16 with a BOM on current Windows, ANSI
-    before), or None when there is no log or it has no final status yet."""
+    """msiexec's final status from its verbose log, or None when there is no log or it has no final
+    status yet."""
     try:
-        with open(path, 'rb') as f:
-            raw = f.read()
+        return msiexec_log_status_text(read_msiexec_log(path))
     except (OSError, TypeError):
         return None
-    if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
-        text = raw.decode('utf-16', 'replace')
-    else:
-        text = raw.decode('utf-8', 'replace')
-    return msiexec_log_status_text(text)
 
 
 def msiexec_log_status_text(text):
@@ -1243,6 +1291,7 @@ def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status,
 
       the running program is the version being installed  -> success (exit_code 0, or the log's
                                                              3010 / 1641: a restart is needed)
+      the record has msiexec's exit code (note_exit_code)  -> that code
       msiexec's log has a final status                     -> that status
       `failed`: the MSI started this program because the
       update failed (UPDATE_FAILED_FLAG)                   -> failure, status unknown ('?')
@@ -1256,6 +1305,8 @@ def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status,
     code = log_status(pending.get('msi_log'))
     if installed and installed == pending.get('version'):
         return {'version': version, 'exit_code': code if code in RESTART_CODES else 0}
+    if isinstance(pending.get('exit_code'), int):
+        return {'version': version, 'exit_code': pending['exit_code']}
     if code is not None:
         return {'version': version, 'exit_code': code}
     if failed:
@@ -1270,9 +1321,65 @@ def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status,
     return {'version': version, 'exit_code': '?'}
 
 
+def _never_began(proc, msi_log, stop):
+    """msiexec's exit code when it ended without running our package, None in every other case and in
+    every doubt; it may take as long as msiexec does (install_never_began limits it)."""
+    while not stop.is_set():
+        code = proc.poll()          # before the log: what an ended msiexec wrote is all there
+        try:
+            begun = SEQUENCE_BEGINS in read_msiexec_log(msi_log)
+        except FileNotFoundError:   # not written yet, or never (1622)
+            begun = False
+        if begun:
+            return None
+        if code is not None:
+            return None if code in (0, *RESTART_CODES) else code
+        stop.wait(SEQUENCE_LOOK_S)
+    return None
+
+
+def install_never_began(proc, msi_log, limit=SEQUENCE_WAIT_S):
+    """
+    Stay until it is known who starts WhisperNib again (#211). msiexec's exit code when it ended before
+    our package's sequence began (1618, 1625, 1601 ...): then nobody does but this process. None when
+    the sequence has begun, after `limit` seconds, or when it cannot be told (no process to ask, a log
+    that cannot be read): leave at once. The looking is on a thread of its own, so that nothing it
+    waits for, a file or a process, can keep this process beyond the limit.
+    """
+    if getattr(proc, 'poll', None) is None:
+        return None
+    stop, found = threading.Event(), []
+
+    def look():
+        with contextlib.suppress(Exception):
+            found.append(_never_began(proc, msi_log, stop))
+
+    looker = threading.Thread(target=look, name='msiexec', daemon=True)
+    looker.start()
+    looker.join(limit)
+    stop.set()
+    return found[0] if found else None
+
+
+def start_after_no_install(dest_dir, code, start_again=None):
+    """Nothing was installed: record why, and start this version again as the package does after a
+    failed update. Whether it started."""
+    from whisperwriter import run_as_admin
+    try:
+        note_exit_code(dest_dir, code)
+    except (OSError, ValueError) as e:      # the log may still say it
+        say(f'updater: could not record the result: {type(e).__name__}')
+    if start_again is None:
+        if not getattr(sys, 'frozen', False):
+            return False
+        start_again = run_as_admin.start_again
+    return start_again([UPDATE_FAILED_FLAG])
+
+
 def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_exit=None,
                      on_launch_failed=None, popen=None, exit_=hard_exit, log=print,
-                     install_dir=None, elevate=None, on_step=None, before_start=None, times=None):
+                     install_dir=None, elevate=None, on_step=None, before_start=None, times=None,
+                     start_again=None):
     """
     The in-app update's last step, shared by the tray (update_ui.UpdateController.install) and
     the CI arm (cli_install_main): record pending-update.json, release everything that holds a
@@ -1287,7 +1394,8 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     pending file is taken back and Cancelled goes on to the caller.
 
     Raises UpdateError, with nothing released, when msiexec.exe is missing, when a policy forbids
-    the installation (check_installer_allowed, #164) or the pending file or the log cannot be
+    the installation (check_installer_allowed, #164), when Windows Installer cannot open the package
+    (check_package, #211) or the pending file or the log cannot be
     written: the program keeps running. When starting msiexec fails AFTER the release, whatever was
     raised, the pending file is removed and `on_launch_failed(error)` decides (the program is
     already half shut down; the tray quits normally). Never returns otherwise.
@@ -1297,6 +1405,11 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     to on_launch_failed as well.
 
     `elevate`: start msiexec elevated (#159); None asks installer_needs_elevation().
+
+    After the start this process stays for a moment (install_never_began, at most SEQUENCE_WAIT_S):
+    when msiexec ends without running our package, nobody else starts WhisperNib again, so it does
+    that itself (`start_again(args)`, for tests; #211) and then ends. When that start fails,
+    on_launch_failed gets the reason.
     """
     from whisperwriter import app_paths
     step = on_step or (lambda _step, _programs=(): None)
@@ -1310,6 +1423,7 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     if elevate is None:
         elevate = installer_needs_elevation()
     check_installer_allowed(elevated=True if elevate else None)     # #164: nothing released yet
+    check_package(msi)                                              # #211: the same
     try:
         os.makedirs(log_dir, exist_ok=True)
         write_pending(dest_dir, version, installed, msi, msi_log)
@@ -1340,6 +1454,7 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
                 before_start()
             except Exception as e:      # noqa: BLE001 -- a notification must not stop an update
                 say(f'updater: before the start of msiexec: {type(e).__name__}: {e}', log)
+        old_log = not _removed(msi_log)     # it could hold the line that is looked for
         proc = launch_installer(argv, popen=popen, elevate=elevate)
     except Exception as e:              # noqa: BLE001 -- see above
         drop_pending(dest_dir)
@@ -1350,9 +1465,38 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     # msiexec replaces the files that this process holds: nothing may keep it from ending
     say('msiexec started', times.done)
     say(f'updater: msiexec pid {getattr(proc, "pid", "?")} installs {msi} '
-        f'({installed} -> {version}); this process ends now', log)
+        f'({installed} -> {version})', log)
+    code = None if old_log else install_never_began(proc, msi_log)
+    if code is not None:
+        say(f'updater: msiexec ended with {code} before the installation began', log)
+        failure = None
+        try:
+            started = start_after_no_install(dest_dir, code, start_again)
+        except Exception as e:          # noqa: BLE001 -- said to the user below
+            started, failure = False, f'{type(e).__name__}: {e}'
+        if not started:
+            say(f'updater: WhisperNib could not be started again: {failure}', log)
+            drop_pending(dest_dir)      # it is said now
+            if on_launch_failed is not None:
+                on_launch_failed(UpdateError(translate(
+                    'updater', 'Windows Installer ended with code {code}, and WhisperNib could not be '
+                               'started again').format(code=code)))
+            return None
+    say('updater: this process ends now', log)
     exit_(0)
     return proc
+
+
+def _removed(path):
+    """Whether there is no file `path` (any more)."""
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        say(f'updater: could not remove {path}: {type(e).__name__}')
+        return False
+    return True
 
 
 def _take_result_file(dest_dir):
@@ -1448,10 +1592,48 @@ def describe_result(result):
         return False, translate(
             'updater', 'The update to {version} did not run: the program did not quit in '
                        'time.').format(version=version)
-    return False, translate(
-        'updater', 'The update to {version} failed (msiexec exit code {code}); the current '
-                   'version stays in use. The log is {log} in the folder "Open log folder" '
-                   'opens.').format(version=version, code=code, log=MSIEXEC_LOG_FILE)
+    return False, describe_failure(code, version)
+
+
+def describe_failure(code, version):
+    """Why the update to `version` did not happen, for msiexec's exit `code` ('?': unknown), and what
+    the user can do."""
+    if code == 1618:
+        text = translate(
+            'updater', 'The update to {version} did not begin: another installation was running on '
+                       'this computer. The current version stays in use. Update again when it has '
+                       'finished.')
+    elif code == 1625:
+        text = translate(
+            'updater', 'The update to {version} did not begin: a policy on this computer forbids it. '
+                       'The current version stays in use. Ask whoever manages the computer to allow '
+                       'the installation.')
+    elif code in (1601, 1631):
+        text = translate(
+            'updater', 'The update to {version} did not begin: the Windows Installer service cannot '
+                       'be reached. The current version stays in use. Restart Windows, then update '
+                       'again.')
+    elif code in (1619, 1620):
+        text = translate(
+            'updater', 'The update to {version} did not begin: Windows could not open the '
+                       'installation file. The current version stays in use. Update again: the file '
+                       'is downloaded anew.')
+    elif code == 1622:
+        text = translate(
+            'updater', 'The update to {version} did not begin: Windows could not write its log '
+                       '{log}. The current version stays in use. Look whether the disk is full, then '
+                       'update again.')
+    elif code == '?':
+        text = translate(
+            'updater', 'The update to {version} failed, and Windows did not say why. The current '
+                       'version stays in use. The log is {log} in the folder "Open log folder" '
+                       'opens.')
+    else:
+        text = translate(
+            'updater', 'The update to {version} failed (msiexec exit code {code}); the current '
+                       'version stays in use. The log is {log} in the folder "Open log folder" '
+                       'opens.')
+    return text.format(version=version, code=code, log=MSIEXEC_LOG_FILE)
 
 
 # --- CI dry run: WhisperNib.exe --update-check --report <json> ---------------------------

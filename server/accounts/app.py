@@ -492,6 +492,16 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
                             httponly=True, secure=True, samesite='lax', path='/')
         return response
 
+    def session_for_sign_in(request, keep_user=False):
+        """The browser's session with LOGIN_TTL_S of room for the sign-in that begins now. An older
+        one may end sooner: its cookie would be gone before the person is back from the provider. It
+        is not prolonged for somebody who is signed in: `user` is left out (they are signing in again
+        anyway), or with `keep_user` the session stays as it is."""
+        session, until = load_session(request) or {'exp': 0}, clock() + LOGIN_TTL_S
+        if session['exp'] < until and not (keep_user and _user_of(session)):
+            session = {**{k: session[k] for k in ('login', 'app') if k in session}, 'exp': until}
+        return session
+
     def _user_of(session):
         user = session.get('user')
         if isinstance(user, dict) and isinstance(user.get('p'), str) \
@@ -586,7 +596,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         except oidc_mod.OidcError as err:
             log.warning('login provider=%s failed: %s', provider.id, err.code)
             raise HTTPException(status_code=502)
-        session = load_session(request) or {'exp': clock() + LOGIN_TTL_S}
+        session = session_for_sign_in(request)
         session['login'] = {'provider': provider.id, 'state': state, 'nonce': nonce,
                             'verifier': verifier, 'exp': clock() + LOGIN_TTL_S}
         return send(RedirectResponse(url, status_code=302), session)
@@ -746,7 +756,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
                 or challenge is None or not _CHALLENGE.fullmatch(challenge) \
                 or state is None or not _STATE.fullmatch(state) or device is None:
             raise HTTPException(status_code=400)
-        session = load_session(request) or {'exp': clock() + LOGIN_TTL_S}
+        session = session_for_sign_in(request, keep_user=True)
         # A new request replaces a pending one (a retry from the app must work), but never
         # silently: it gets a new id, which the consent form carries and /app/authorize/confirm
         # insists on, so a page that showed the OLD request cannot approve this one, and the

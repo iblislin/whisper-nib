@@ -575,6 +575,22 @@ class TheBar(Case):
 
 
 class ChangesOfTheDictionary(Case):
+    def test_add_is_attached_to_the_field(self):
+        """`ui action input` (#276): one bar, no gap, the same height; Tab goes text, then button."""
+        page = self.page()
+        field, button = page.new_word, page.add_button
+        self.assertIs(field.action(), button)
+        self.assertEqual(field.action_side(), 'right')
+        self.assertEqual(button.x(), round(field.field_rect().right()))
+        self.assertEqual(button.geometry().right() + 1, field.width())
+        self.assertEqual((button.y(), button.height()), (0, field.height()))
+        self.assertEqual(button.corners, (False, True, True, False))
+        self.assertEqual(button.accessibleName() or button.text(), '加入')
+        page.activateWindow()
+        field.field.setFocus()
+        QTest.keyClick(field.field, Qt.Key_Tab)
+        self.assertIs(APP.focusWidget(), button)
+
     def test_add(self):
         page = self.page()
         page.new_word.setText('  Nginx   Plus ')

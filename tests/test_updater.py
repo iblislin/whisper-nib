@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -1222,14 +1223,19 @@ class Installer(unittest.TestCase):
         # #159: an unelevated msiexec cannot relaunch a program that has the RUNASADMIN layer
         # (CreateProcess -> 740), so then msiexec itself is started elevated.
         calls = []
-        system = SimpleNamespace(shell_execute=lambda *a, **kw: calls.append((a, kw)))
+        process = SimpleNamespace(pid=8, poll=lambda: None)
+
+        def start(answer):
+            return updater.launch_installer(
+                argv, popen=lambda *a, **kw: self.fail('Popen'), elevate=True,
+                system=SimpleNamespace(shell_start=lambda *a, **kw: calls.append((a, kw)) or answer))
         argv = [r'C:\Windows\System32\msiexec.exe', '/i', r'C:\a b\x.msi', 'WWRELAUNCH=1']
-        updater.launch_installer(argv, popen=lambda *a, **kw: self.fail('Popen'), elevate=True,
-                                 system=system)
+        self.assertIs(start(process), process, 'its end can be seen (#211)')
         (exe, params, cwd), kw = calls[0]
         self.assertEqual(exe, argv[0])
         self.assertEqual(params, '/i "C:\\a b\\x.msi" WWRELAUNCH=1')
         self.assertEqual(kw, {'verb': 'runas'})
+        self.assertFalse(hasattr(start(None), 'poll'), 'no handle from the shell')
 
     def test_elevation_is_needed_only_with_the_layer_and_an_unelevated_process(self):
         from test_run_as_admin import EXE, FakeSystem, FakeWinreg
@@ -1403,6 +1409,15 @@ class InstallAndExit(unittest.TestCase):
         self.assertEqual(self.order, [])
         self.assertFalse(os.path.exists(updater.pending_path(self.dest)))
 
+    def test_a_file_that_is_no_package_releases_nothing(self):
+        with mock.patch.object(updater.msi_ready, 'package_error', return_value=1620), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(updater.UpdateError) as caught:
+                self.run_it()
+        self.assertIn('1620', str(caught.exception))
+        self.assertEqual(self.order, [])
+        self.assertFalse(os.path.exists(updater.pending_path(self.dest)))
+
     def test_a_failed_launch_drops_the_record_and_does_not_exit(self):
         failed = []
 
@@ -1515,6 +1530,190 @@ class InstallAndExit(unittest.TestCase):
     def test_headless_flag_never_claims_the_lock(self):
         from whisperwriter import single_instance
         self.assertFalse(single_instance.guarded([updater.CLI_INSTALL_FLAG, MSI]))
+
+
+HEAD = ('=== Verbose logging started', 'MSI (c) (C4:78) [22:42:37:001]: Resetting cached policy values')
+BEGUN = 'MSI (s) (84:4C) [22:42:37:210]: Doing action: INSTALL'
+
+
+class FakeMsiexec:
+    """msiexec with the package's own custom actions: it writes `lines` into the log (None: it writes
+    none), ends with `code` (None: it goes on), and starts WhisperNib again itself exactly when its log
+    says that the sequence has begun and it ended (RelaunchApp, RelaunchAfterFailure)."""
+    pid = 99
+
+    def __init__(self, starts, code, lines=HEAD, looks=2):
+        self.starts, self.code, self.lines, self.looks = starts, code, lines, looks
+
+    def start(self, argv, creationflags, **kw):
+        self.old_log = os.path.exists(argv[6])
+        if self.lines is not None:
+            with open(argv[6], 'wb') as f:
+                f.write(utf16_log(*self.lines))
+            if self.code is not None and BEGUN in self.lines:
+                self.starts.append('package')
+        return self
+
+    def poll(self):
+        self.looks -= 1
+        return None if self.looks > 0 else self.code
+
+
+class WhoStartsItAgain(unittest.TestCase):
+    """#211: msiexec that ends before our package's sequence starts nothing, so this process does;
+    from the first line of the sequence on the package does. Exactly one of the two."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dest, self.logs = os.path.join(tmp.name, 'updates'), os.path.join(tmp.name, 'logs')
+        os.makedirs(self.logs)
+        self.msi_log = os.path.join(self.logs, updater.MSIEXEC_LOG_FILE)
+        self.starts, self.exits, self.failed = [], [], []
+        patch = mock.patch.object(updater, 'installer_present', return_value=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def update(self, msiexec, start_again=None):
+        def ours(args):
+            self.starts.append(('ours', args))
+            return True
+        begin = time.monotonic()
+        with contextlib.redirect_stdout(io.StringIO()):
+            updater.install_and_exit(
+                MSI, '0.2.2', '0.2.1', self.dest, log_dir=self.logs, prepare_exit=lambda: None,
+                popen=msiexec.start, exit_=self.exits.append, log=lambda m: None,
+                on_launch_failed=self.failed.append, start_again=start_again or ours)
+        return time.monotonic() - begin
+
+    def told(self):
+        """What the program that is started again says, and that it says it once."""
+        result = updater.take_outcome(self.dest, '0.2.1', failed=True)
+        self.assertIsNone(updater.take_outcome(self.dest, '0.2.1', failed=True))
+        ok, text = updater.describe_result(result)
+        self.assertFalse(ok)
+        return result['exit_code'], text
+
+    OURS = [('ours', ['--update-failed'])]
+    # a word of the text for each code of the table that has one of its own
+    CODES = {1618: '另一個安裝', 1625: '原則', 1601: 'Windows Installer 服務', 1631: 'Windows Installer 服務',
+             1619: '安裝檔', 1620: '安裝檔', 1622: '磁碟', 1632: '1632', 1613: '1613', 1633: '1633',
+             1623: '1623', 1639: '1639', 1638: '1638', 1602: '取消', 1603: '1603'}
+
+    def test_every_code_before_the_sequence_is_ours_and_says_why_once(self):
+        for code, word in self.CODES.items():
+            with self.subTest(code=code):
+                self.starts.clear()
+                self.exits.clear()
+                lines = None if code == 1622 else (
+                    *HEAD, f'MSI (c) (C4:78) [22:42:37:064]: MainEngineThread is returning {code}')
+                self.update(FakeMsiexec(self.starts, code, lines))
+                self.assertEqual((self.starts, self.exits), (self.OURS, [0]))
+                told, text = self.told()
+                self.assertEqual(told, code)
+                self.assertIn(word, text)
+        self.assertEqual(self.failed, [])
+
+    def test_every_code_within_the_sequence_is_the_packages(self):
+        for code in (*self.CODES, 0, 3010, 1641):
+            with self.subTest(code=code):
+                self.starts.clear()
+                self.update(FakeMsiexec(self.starts, code, (*HEAD, BEGUN), looks=1))
+                self.assertEqual(self.starts, ['package'])
+
+    def test_an_installation_that_goes_on_is_left_at_its_first_line(self):
+        took = self.update(FakeMsiexec(self.starts, None, (*HEAD, BEGUN)))
+        self.assertEqual((self.starts, self.exits), ([], [0]))
+        self.assertLess(took, updater.SEQUENCE_WAIT_S)
+
+    def test_a_success_without_the_line_starts_nothing(self):
+        for code in (0, 3010, 1641):
+            self.update(FakeMsiexec(self.starts, code))
+        self.assertEqual((self.starts, self.exits), ([], [0, 0, 0]))
+
+    def test_the_line_is_found_when_it_comes_later(self):
+        msiexec = FakeMsiexec(self.starts, None)
+        polls = []
+
+        def poll():
+            polls.append(1)
+            if len(polls) == 3:
+                with open(self.msi_log, 'ab') as f:
+                    f.write((BEGUN + '\r\n').encode('utf-16-le'))
+        msiexec.poll = poll
+        self.update(msiexec)
+        self.assertEqual((self.starts, self.exits, len(polls)), ([], [0], 3))
+
+    def test_it_never_stays_longer_than_the_limit(self):
+        hangs = threading.Event()
+        self.addCleanup(hangs.set)
+        silent, stuck = FakeMsiexec(self.starts, None), FakeMsiexec(self.starts, 1618)
+        stuck.poll = lambda: hangs.wait(30)         # a call that does not come back
+        for msiexec in (silent, stuck):
+            with mock.patch.object(updater.install_never_began, '__defaults__', (0.2,)):
+                took = self.update(msiexec)
+            self.assertGreaterEqual(took, 0.2)
+            self.assertLess(took, 4)                # 0.2 s and a machine that stalls
+        self.assertEqual((self.starts, self.exits), ([], [0, 0]))
+        self.assertGreater(updater.SEQUENCE_WAIT_S, 3.5, "a real 1618 took 3.07 s")
+        self.assertLessEqual(updater.SEQUENCE_WAIT_S, 5.0)
+
+    def test_an_old_log_is_not_read_as_the_new_one(self):
+        def write_old():
+            with open(self.msi_log, 'wb') as f:
+                f.write(utf16_log(*HEAD, BEGUN))
+        write_old()
+        msiexec = FakeMsiexec(self.starts, 1622, lines=None)
+        self.update(msiexec)
+        self.assertFalse(msiexec.old_log)
+        self.assertEqual(self.starts, self.OURS)
+        self.starts.clear()
+        write_old()                                 # and one that cannot be removed: leave at once
+        with mock.patch.object(updater.os, 'remove', side_effect=PermissionError('in use')):
+            self.update(FakeMsiexec(self.starts, 1622, lines=None))
+        self.assertEqual((self.starts, self.exits), ([], [0, 0]))
+
+    def test_any_doubt_leaves_at_once(self):
+        with mock.patch.object(updater, 'read_msiexec_log', side_effect=PermissionError('locked')):
+            took = self.update(FakeMsiexec(self.starts, 1618))
+        self.assertLess(took, updater.SEQUENCE_WAIT_S)
+        broken = FakeMsiexec(self.starts, 1618)
+        broken.poll = mock.Mock(side_effect=OSError('no such handle'))
+        self.update(broken)
+        without = FakeMsiexec(self.starts, 1618)
+        without.poll = None                         # started through the shell, no handle
+        self.update(without)
+        self.assertEqual((self.starts, self.exits), ([], [0, 0, 0]))
+
+    def test_a_start_that_fails_is_said_by_the_program_that_still_runs(self):
+        for start_again in (lambda args: False, mock.Mock(side_effect=OSError('refused'))):
+            self.failed.clear()
+            self.update(FakeMsiexec(self.starts, 1618), start_again)
+            self.assertEqual(len(self.failed), 1)
+            self.assertIn('1618', str(self.failed[0]))
+            self.assertEqual(self.exits, [], 'on_launch_failed decides')
+            self.assertFalse(os.path.exists(updater.pending_path(self.dest)), 'said, so not again')
+
+    def test_the_result_is_recorded_before_the_start(self):
+        def start_again(args):
+            self.starts.append(self.told()[0])
+            return True
+        self.update(FakeMsiexec(self.starts, 1625), start_again)
+        self.assertEqual(self.starts, [1625])
+
+    def test_from_source_nothing_is_started(self):
+        with mock.patch('whisperwriter.run_as_admin.start_again') as start:
+            os.makedirs(self.dest)
+            updater.write_pending(self.dest, '0.2.2', '0.2.1', MSI, MSI_LOG)
+            self.assertFalse(updater.start_after_no_install(self.dest, 1618))
+            start.assert_not_called()
+            with mock.patch.object(sys, 'frozen', True, create=True):
+                updater.start_after_no_install(self.dest, 1618)
+            start.assert_called_once_with(['--update-failed'])
+
+    def test_the_new_version_decides_before_a_recorded_code(self):
+        self.update(FakeMsiexec(self.starts, 1618))
+        self.assertEqual(updater.take_outcome(self.dest, '0.2.2')['exit_code'], 0)
 
 
 class FakePolicyRegistry:
@@ -2067,7 +2266,7 @@ class Controller(unittest.TestCase):
             check.assert_called_once()
             self.assertIs(caught.exception, blocked)
             with self.assertRaises(updater.UpdateError):    # the last look before installing
-                ctl._last_checks()()
+                ctl._last_checks()('/x/a.msi')
         with contextlib.redirect_stdout(io.StringIO()):
             ctl.on_download_finished(None, blocked)
         self.assertEqual(ctl.state, 'failed')

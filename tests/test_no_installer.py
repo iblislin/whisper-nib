@@ -71,9 +71,9 @@ class TheRealStart(unittest.TestCase):
     def test_stand_ins_go_on_working(self):
         popen = mock.Mock(return_value=SimpleNamespace(pid=7))
         self.assertEqual(updater.launch_installer(ARGV, popen=popen).pid, 7)
-        system = SimpleNamespace(shell_execute=mock.Mock())
+        system = SimpleNamespace(shell_start=mock.Mock())
         updater.launch_installer(ARGV, elevate=True, system=system)
-        system.shell_execute.assert_called_once()
+        system.shell_start.assert_called_once()
 
     def test_the_end_of_a_patch_takes_nothing_away(self):
         for owner, name in ((subprocess, 'Popen'), (subprocess.Popen, '__init__'),
