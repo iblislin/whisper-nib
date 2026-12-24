@@ -9,6 +9,7 @@
 #
 # The same as the control: list, dev set and its prompts, seed, steps, learning rate, noise, SpecAugment, CTC, full windows, time stamps.
 # `control --smoke 20` is a proof of the code: its losses must be those of the control's own log.
+# SET=stock: other arms, another start and another list, everything else as above; see below.
 # Privacy: nothing here prints a training label or a prompt (counts, hashes and losses only).
 set -euo pipefail
 STEP="${1:?data, control, N or H}"; shift
@@ -17,11 +18,41 @@ SMOKE=0
 [[ "$(id -u)" != "0" ]] || { echo "pipeline_probes.sh: running as root; use launch_probes.sh" >&2; exit 2; }
 umask 077
 C="$(dirname "$(readlink -f "$0")")"
-R=/work/r81/probes
-IN=/work/r81/in DATA=$R/data LIST=/work/train/r7data/r71 START=/work/models/r7/r7.1/r7.1-bestdev-merged-hf
+SET="${SET:-probes}"
+R=/work/r81/$SET
+IN=/work/r81/in DATA=$R/data
 WORDS=(--hotwords-file /work/train/r32_live_hotwords.txt --terms-file /work/train/r32_terms.txt)
+if [[ "$SET" == stock ]]; then
+  # A (no prompt), B (only prompts that help), D (r8.1's candidate list as it is): from the stock model, on that list's rows, a run of 1,200 steps of its own.
+  # Its dev set and that set's mixed prompts are the same for the three. The LAST step is kept, checkpoints as in the round
+  KNOWN=" A B D " LIST=/work/r81/data START=openai/whisper-large-v3-turbo EVERY=250 KEEP=3
+else
+  KNOWN=" control N H " LIST=/work/train/r7data/r71 START=/work/models/r7/r7.1/r7.1-bestdev-merged-hf EVERY=200 KEEP=2
+fi
 mkdir -p "${HOME:?}"
-(cd "$LIST" && sha256sum --status -c GATES_OK) || { echo "r7.1's list is not the one that passed its gates" >&2; exit 1; }
+(cd "$LIST" && sha256sum --status -c GATES_OK) || { echo "$LIST is not the list that passed its gates" >&2; exit 1; }
+
+if [[ "$STEP" == data && "$SET" == stock ]]; then
+  # prompts-B.jsonl is there: row_prompts.py --lists helping --texts helping, the same draw as the list's own prompts
+  BASE=openai/whisper-large-v3-turbo X=/w/c71/r6bc/data
+  ln -f "$LIST/prompts.jsonl" "$DATA/prompts-D.jsonl" 2> /dev/null || cp "$LIST/prompts.jsonl" "$DATA/prompts-D.jsonl"
+  cp "$LIST/dev-prompts.jsonl" "$DATA/dev-prompts.jsonl"
+  python3 "$C/prompt_arms.py" --mix "$LIST/train_mix.jsonl" --mixed "$DATA/prompts-D.jsonl" --helping "$DATA/prompts-B.jsonl" --none "$DATA/prompts-A.jsonl"
+  for arm in B A D; do
+    python3 "$C/verify_items_r81.py" --mix "$LIST/train_mix.jsonl" --prompts "$DATA/prompts-$arm.jsonl" --base-model "$BASE"
+    (cd "$DATA" && sha256sum "prompts-$arm.jsonl" dev-prompts.jsonl > "GATES_OK-$arm" && cat "GATES_OK-$arm")
+  done
+  # the limits are those of the mixed list; which of them cannot fit A and B is said in their records, none is changed. D's count is the list's own
+  for arm in B A; do
+    python3 "$C/data_sense.py" --mix "$LIST/train_mix.jsonl" --prompts "$DATA/prompts-$arm.jsonl" --lectures /work/data/ntuml2021/train/manifest.jsonl \
+      --judged /work/eval/ntuml2021/manifest.jsonl /w/r8-shortwin/ctx/L.jsonl "$X/cv300/manifest.jsonl" "$X/longref/manifest.jsonl" /work/eval/v3t87/own/records.jsonl \
+      /w/private-r7eval/heldout413/manifest.jsonl /work/r81/judging/near-sound.jsonl /work/r81/judging/names.jsonl "$LIST/dev.jsonl" \
+      --names "$IN/names-set.json" "$IN/names2-set.json" --list-words "$LIST/list-words.txt" --cedict "$IN/cedict.txt.gz" --base-model "$BASE" \
+      --passes 0.48 --limits "$C/data_sense_r81.json" --out "$DATA/data_sense-$arm.json" || true
+  done
+  echo "DATA DONE"
+  exit 0
+fi
 
 if [[ "$STEP" == data ]]; then
   X=/w/c71/r6bc/data BASE=openai/whisper-large-v3-turbo LECTURES=/work/data/ntuml2021/train/manifest.jsonl
@@ -62,9 +93,9 @@ if [[ "$STEP" == data ]]; then
   exit 0
 fi
 
-case "$STEP" in control|N|H) ;; *) echo "pipeline_probes.sh: unknown step $STEP" >&2; exit 2 ;; esac
+[[ "$KNOWN" == *" $STEP "* ]] || { echo "pipeline_probes.sh: unknown step $STEP" >&2; exit 2; }
 (cd "$DATA" && sha256sum --status -c "GATES_OK-$STEP") || { echo "the side files are not those that were checked" >&2; exit 1; }
-RUN="probe-$STEP" EVERY=200 EXTRA=()
+RUN="probe-$STEP" EXTRA=()
 if [[ "$SMOKE" != 0 ]]; then RUN="smoke-$STEP"; EVERY="$SMOKE"; EXTRA=(--stop-at-step "$SMOKE"); fi
 MODELS="$R/models/$RUN" LOGS="$R/logs/$RUN" CKPT="$R/models/$RUN/$RUN/checkpoints"
 mkdir -p "$MODELS" "$LOGS"
@@ -80,7 +111,7 @@ python3 "$C/train_lora_r32.py" \
   --base-model "$START" --run-name "$RUN" --models-dir "$MODELS" --log-dir "$LOGS" \
   --batch-size 16 --grad-accum 2 --lr 1e-4 --warmup-steps 200 --lr-decay cosine \
   --dev-loss-every "$EVERY" --checkpoint-every "$EVERY" \
-  --checkpoint-dir "$CKPT" --resume auto --keep-checkpoints 2 --keep-best-dev --max-steps 1200 ${EXTRA[@]+"${EXTRA[@]}"} \
+  --checkpoint-dir "$CKPT" --resume auto --keep-checkpoints "$KEEP" --keep-best-dev --max-steps 1200 ${EXTRA[@]+"${EXTRA[@]}"} \
   --lora-r 32 --lora-alpha 64 --lora-dropout 0.1 --weight-decay 0.05 \
   --ctc-weight 0.1 --ctc-targets chars --ctc-norm frames --ctc-warmup-steps 300 --max-grad-norm 1.0 \
   --spec-augment --freq-mask-param 15 --num-freq-masks 2 --time-mask-param 50 --num-time-masks 2 \
@@ -92,7 +123,9 @@ log "train: $STOP"
 if [[ "$SMOKE" != 0 ]]; then touch "$LOGS/DONE"; exit 0; fi
 [[ "$STOP" == "stop_reason=max_steps" ]] || { log "stopped before the last step: launch the same command again"; exit 1; }
 PHASE=merge_convert
-bash "$C/merge_and_convert.sh" --best-dev "$CKPT" "$MODELS/merged-hf" "$MODELS/ct2" "$START" >> "$LOGS/merge-convert.log" 2>&1
+FROM=(--best-dev "$CKPT")
+[[ "$SET" != stock ]] || FROM=("$MODELS/$RUN/final")
+bash "$C/merge_and_convert.sh" "${FROM[@]}" "$MODELS/merged-hf" "$MODELS/ct2" "$START" >> "$LOGS/merge-convert.log" 2>&1
 grep -q "CT2 model loaded OK" "$LOGS/merge-convert.log"
 PHASE=ggml
 GGML_TOOLS=/w/r81-decode/ggml-tools bash "$C/to_ggml.sh" "$MODELS/merged-hf" "$MODELS/$RUN-q8_0.bin" q8_0 >> "$LOGS/merge-convert.log" 2>&1

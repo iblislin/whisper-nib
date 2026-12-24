@@ -15,17 +15,19 @@
 set -euo pipefail
 WHAT="${1:?try or go}"; shift
 W="${GPU_TRAIN_DIR:-$HOME/gpu-train}"
-P="$W/r8.1/probes"
+export SET="${SET:-probes}"                # stock: A, B and D from the stock model; there is no older run whose steps they must repeat
+case "$SET" in probes) KNOWN=" N H " RUNS=r7.1-prompt-probes ;; stock) KNOWN=" A B D " RUNS=stock-prompt-probes ;; *) echo "run_probes.sh: unknown set $SET" >&2; exit 2 ;; esac
+P="$W/r8.1/$SET"
 SELF="$(dirname "$(readlink -f "$0")")"
 LAUNCH="$P/repo/tools/gpu-train/launch_probes.sh"
 RECORD="${CONTROL_LOG:-$W/r8-shortwin/logs/shortwindow-control/shortwindow-control.log}"
-BY_HAND="${BY_HAND:-$W/rounds/runs/r7.1-prompt-probes/by_hand.sh}"
+BY_HAND="${BY_HAND:-$W/rounds/runs/$RUNS/by_hand.sh}"
 umask 077
 mkdir -p "$P/logs"
 say() { echo "[$(date '+%F %T')] $*" | tee -a "$P/logs/night.log"; }
 watch() { python3 -I "$SELF/probe_watch.py" "$@"; }
 [[ $# -gt 0 ]] || { echo "run_probes.sh: which arms?" >&2; exit 2; }
-for arm in "$@"; do [[ "$arm" == N || "$arm" == H ]] || { echo "run_probes.sh: unknown arm $arm" >&2; exit 2; }; done
+for arm in "$@"; do [[ "$KNOWN" == *" $arm "* ]] || { echo "run_probes.sh: unknown arm $arm" >&2; exit 2; }; done
 
 smoke() {              # 20 steps from the beginning, never a run that goes on from an older one
   rm -rf "$P/models/smoke-$1" "$P/logs/smoke-$1"
@@ -33,7 +35,7 @@ smoke() {              # 20 steps from the beginning, never a run that goes on f
 }
 
 if [[ "$WHAT" == try ]]; then
-  if [[ ! -e "$P/TRIED-control" ]]; then
+  if [[ "$SET" == probes && ! -e "$P/TRIED-control" ]]; then
     say "20 steps with the control's own prompts"
     smoke control || { say "the control's 20 steps did not end"; exit 3; }         # 3: may be tried again; 1: must not
     said="$(watch same "$P/logs/smoke-control/smoke-control.log" "$RECORD")" || { say "STOP: not the control's steps: $said"; exit 1; }
@@ -43,9 +45,13 @@ if [[ "$WHAT" == try ]]; then
   for arm in "$@"; do
     rm -f "$P/TRIED-$arm"
     smoke "$arm" || { say "the 20 steps of $arm did not end"; exit 3; }
-    ! said="$(watch same "$P/logs/smoke-$arm/smoke-$arm.log" "$RECORD")" || { say "STOP: $arm has other prompts and the same steps: $said"; exit 1; }
+    said=""
+    if [[ "$SET" == probes ]]; then
+      ! said="$(watch same "$P/logs/smoke-$arm/smoke-$arm.log" "$RECORD")" || { say "STOP: $arm has other prompts and the same steps: $said"; exit 1; }
+      said="; not the control's steps, as it must be: $said"
+    fi
     well="$(watch well "$P/logs/smoke-$arm")" || { say "STOP: $arm is not well: $well"; exit 1; }
-    say "$arm, 20 steps: $well; not the control's steps, as it must be: $said"
+    say "$arm, 20 steps: $well$said"
     echo "$well" > "$P/TRIED-$arm"
   done
   exit 0
@@ -53,8 +59,9 @@ fi
 
 [[ "$WHAT" == go ]] || { echo "run_probes.sh: unknown step $WHAT" >&2; exit 2; }
 ready() {
-  local need
-  for need in TRIED-control "TRIED-$1" "YES-$1" "KEPT_OUT-$1" "record/$1-before.json" "data/GATES_OK-$1"; do
+  local need control=(TRIED-control)
+  [[ "$SET" == probes ]] || control=()
+  for need in ${control[@]+"${control[@]}"} "TRIED-$1" "YES-$1" "KEPT_OUT-$1" "record/$1-before.json" "data/GATES_OK-$1"; do
     [[ -s "$P/$need" ]] || { echo "$need is missing"; return 1; }
   done
 }

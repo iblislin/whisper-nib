@@ -14,7 +14,10 @@
 set -euo pipefail
 WHAT="${1:?data, smoke or run}"; shift
 W="${GPU_TRAIN_DIR:-$HOME/gpu-train}"
-D="$W/r8.1" P="$W/r8.1/probes"
+# SET=probes: H and N, from r7.1. SET=stock: A, B and D, from the stock model, in r8.1/stock.
+SET="${SET:-probes}"
+case "$SET" in probes) KNOWN=" N H " ;; stock) KNOWN=" A B D " ;; *) echo "launch_probes.sh: unknown set $SET" >&2; exit 2 ;; esac
+D="$W/r8.1" P="$W/r8.1/$SET"
 SELF="$(dirname "$(readlink -f "$0")")"
 [[ "$SELF" == "$P"/* ]] || { echo "launch_probes.sh: run the copy below $P" >&2; exit 2; }
 umask 077
@@ -27,9 +30,9 @@ container() {          # container NAME GPU|CPU ARGUMENTS...
   else run=(taskset -c "${CPUS:-20-23}" nice -n 19); fi
   docker run --rm --init --name "$name" --user "$(id -u):$(id -g)" --network none ${more[@]+"${more[@]}"} \
     -e HOME=/tmp/home -e HF_HOME=/tmp/home/.cache/huggingface -e HF_HUB_CACHE=/hf-cache -e TRANSFORMERS_CACHE=/hf-cache \
-    -e HF_HUB_OFFLINE=1 -e PYTHONDONTWRITEBYTECODE=1 -e OMP_NUM_THREADS=8 ${ARMS:+-e ARMS="$ARMS"} \
+    -e HF_HUB_OFFLINE=1 -e PYTHONDONTWRITEBYTECODE=1 -e OMP_NUM_THREADS=8 -e SET="$SET" ${ARMS:+-e ARMS="$ARMS"} \
     -v "$W":/w:ro -v "$W/train":/work/train:ro -v "$W/data":/work/data:ro -v "$W/eval":/work/eval:ro -v "$W/train/hf-cache":/hf-cache:ro \
-    -v "$W/private-r6":/work/user:ro -v "$W/models":/work/models:ro -v "$D":/work/r81:ro -v "$P":/work/r81/probes -w /work/r81/probes \
+    -v "$W/private-r6":/work/user:ro -v "$W/models":/work/models:ro -v "$D":/work/r81:ro -v "$P":"/work/r81/$SET" -w "/work/r81/$SET" \
     breeze-train:cu124 ${run[@]+"${run[@]}"} bash "/work/r81/${SELF#"$D"/}/pipeline_probes.sh" "$@"
 }
 
@@ -53,12 +56,12 @@ on_the_card() {        # on_the_card NAME ARGUMENTS...: one container, alone on 
 }
 
 case "$WHAT" in
-  data) container r81-probes-data CPU data ;;
+  data) container "r81-$SET-data" CPU data ;;
   smoke) on_the_card "r81-smoke-${1:?arm}" "$1" --smoke "${2:?steps}" ;;
   run)
     [[ $# -gt 0 ]] || { echo "launch_probes.sh: which arms, in which order?" >&2; exit 2; }
     for arm in "$@"; do
-      [[ "$arm" == N || "$arm" == H ]] || { echo "launch_probes.sh: unknown arm $arm" >&2; exit 2; }
+      [[ "$KNOWN" == *" $arm "* ]] || { echo "launch_probes.sh: unknown arm $arm" >&2; exit 2; }
       [[ -s "$P/data/GATES_OK-$arm" ]] || { echo "launch_probes.sh: arm $arm has no checked side file" >&2; exit 2; }
     done
     if [[ -z "${DETACHED:-}" ]]; then

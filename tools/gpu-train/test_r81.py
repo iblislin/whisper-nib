@@ -36,6 +36,7 @@ import more_rows
 import one_form
 import probe_prompts
 import probe_watch
+import prompt_arms
 import row_prompts as rp
 import test_train_main_cpu as smoke
 import train_lora_r32 as trainer
@@ -412,6 +413,114 @@ rm -f "$P/stopped"; cp "{self.bin}/sick" "$L/probe-H.log"; touch "$P/up"; for i 
             self.assertIn(old, self.log())
             self.write(os.path.join(self.p, "a.log"), self.log().replace(old, new))
             self.assertFalse(probe_watch.same(os.path.join(self.p, "a.log"), self.record)[0], new)
+
+
+class StockNight(unittest.TestCase):
+    """`night_stock.sh` with run_probes.sh and probe_watch.py as they are, and stand-ins for docker, the launcher, the records and the judging."""
+    write, log = staticmethod(ProbeNight.write), staticmethod(ProbeNight.log)
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root, self.p, self.bin = d.name, os.path.join(d.name, "r8.1", "stock"), os.path.join(d.name, "bin")
+        for name in ("night_stock.sh", "run_probes.sh", "probe_watch.py"):
+            os.makedirs(os.path.join(self.p, "starter"), exist_ok=True)
+            shutil.copy(os.path.join(HERE, name), os.path.join(self.p, "starter"))
+        self.write(os.path.join(self.bin, "docker"), "#!/bin/bash\nexit 0\n")
+        self.write(os.path.join(self.bin, "by_hand.sh"), f'echo x > "{self.p}/record/$2-$1.json"\n')
+        self.write(os.path.join(self.bin, "other.sh"), f'echo "${{SET:-unset}} ${{NIGHT:-unset}}" > "{self.root}/other"\n')
+        self.write(os.path.join(self.root, "mark"), "CARD FREE nib3-script\n")
+        self.write(os.path.join(self.bin, "steps"), self.log())
+
+    def ready(self, *arms):
+        for arm in arms:
+            for name in (f"YES-{arm}", f"KEPT_OUT-{arm}", f"record/{arm}-before.json", f"data/GATES_OK-{arm}"):
+                self.write(os.path.join(self.p, name), "x")
+
+    def night(self, run='touch "$L/DONE"', smoke="", judge="", **env):
+        self.write(os.path.join(self.bin, "judge.sh"), f'echo judge $1 $4 $7 >> "{self.p}/course"\n{judge}\n')
+        self.write(os.path.join(self.p, "repo", "tools", "gpu-train", "launch_probes.sh"), f'''P="{self.p}"; [[ "$SET" == stock ]] || exit 9
+if [[ "$1" == smoke ]]; then L="$P/logs/smoke-$2"; mkdir -p "$L"; echo "smoke $2" >> "$P/course"; arm="$2"; {smoke or ":"}; cp "{self.bin}/steps" "$L/smoke-$2.log"; touch "$L/DONE"; exit; fi
+arm="$2"; L="$P/logs/probe-$arm"; mkdir -p "$L"; echo "run $arm" >> "$P/course"; {run}\n''')
+        done = subprocess.run(["bash", os.path.join(self.p, "starter", "night_stock.sh")], capture_output=True, text=True, timeout=90, env={
+            **os.environ, "GPU_TRAIN_DIR": self.root, "PATH": f"{self.bin}:{os.environ['PATH']}", "NIGHT": "1", "MARK_LOG": os.path.join(self.root, "mark"), "PAUSE": "0", "EVERY": "0.1",
+            "AGAIN": "0", "LET_GO": "0", "GRACE": "2", "BY_HAND": os.path.join(self.bin, "by_hand.sh"), "JUDGE": os.path.join(self.bin, "judge.sh"), "OTHER": os.path.join(self.bin, "other.sh"), **env})
+
+        def read(path):
+            with contextlib.suppress(FileNotFoundError), open(path) as f:
+                return f.read().strip()
+            return ""
+        return read(os.path.join(self.p, "NIGHT")), read(os.path.join(self.p, "course")).split("\n"), done.stdout + done.stderr, read(os.path.join(self.root, "other"))
+
+    def test_all_three_in_their_order_and_the_first_two_are_judged_first(self):
+        self.ready("B", "D", "A")
+        end, course, said, other = self.night()
+        self.assertEqual((end, other), ("DONE: B, D, A and their judging", ""), said)
+        self.assertEqual(course, ["smoke B", "run B", "smoke D", "run D", "judge B D", "smoke A", "run A", "judge A"])
+
+    def test_an_arm_that_is_ready_later_is_taken_later(self):
+        self.ready("D")
+        later = " ".join(f'mkdir -p "$P/data"; echo x > "$P/{n}";' for n in ("YES-B", "KEPT_OUT-B", "record/B-before.json", "data/GATES_OK-B"))
+        end, course, said, _ = self.night(f'[[ "$arm" == D ]] && {{ {later} }}; touch "$L/DONE"')
+        self.assertEqual(course, ["smoke D", "run D", "smoke B", "run B", "judge B D"], said)
+        self.assertTrue(end.startswith("STOPPED: DONE are B D; judged are B D"), end)
+        self.assertIn("A lacks YES-A", said)
+
+    def test_a_run_that_dies_gives_way_and_the_others_are_judged(self):
+        self.ready("B", "D", "A")
+        end, course, said, _ = self.night('[[ "$arm" == B ]] && { echo dead > "$L/FAILED"; exit 1; }; touch "$L/DONE"')
+        self.assertEqual(course, ["smoke B", "run B", "smoke D", "run D", "judge D", "smoke A", "run A", "judge A"], said)
+        self.assertTrue(end.startswith("STOPPED: DONE are D A"), end)
+
+    def test_sick_first_steps_keep_an_arm_from_starting(self):
+        self.ready("B", "D", "A")
+        self.write(os.path.join(self.bin, "nan"), self.log(loss="nan"))
+        end, course, said, _ = self.night(smoke=f'[[ "$arm" == B ]] && {{ cp "{self.bin}/nan" "$L/smoke-B.log"; touch "$L/DONE"; exit; }}')
+        self.assertNotIn("run B", course, said)
+        self.assertEqual(course[1:3], ["smoke D", "run D"])
+        self.assertIn("B does not start", said)
+
+    def test_h_and_n_take_the_card_only_when_none_could_start(self):
+        end, course, said, other = self.night()
+        self.assertTrue(end.startswith("STOPPED: no arm from the stock model could start"), said)
+        self.assertEqual((course, other), ([""], "unset unset"))
+
+    def test_a_judging_that_dies_or_hangs_does_not_stop_the_next_arm(self):
+        for judge, words in (("exit 7", "ended with 7, the lock is free"), ("sleep 60", "ended with 124, the lock is free")):
+            with self.subTest(words):
+                self.setUp()
+                self.ready("B", "D", "A")
+                end, course, said, _ = self.night(judge=judge, JUDGE_SECONDS="1")
+                self.assertIn(words, said)
+                self.assertEqual(course[-3:], ["smoke A", "run A", "judge A"])
+                self.assertIn("a judging failed", end)
+
+
+class PromptArms(unittest.TestCase):
+    """prompt_arms.py: B is D with the useless prompts out, A has none, and nothing else differs."""
+    D = [dict(row=0, use=0, check="a", ts=True, kind="both", list=["x", "y"], said=["x"], text="t", text_kind="other", ids=[1]),
+         dict(row=1, use=0, check="b", ts=False, kind="list", list=["z"], said=[], ids=[2]), dict(row=2, use=0, check="c", ts=False, kind="text", text="t", text_kind="real", ids=[3])]
+    B = [dict(row=0, use=0, check="a", ts=True, kind="list", list=["x", "y"], said=["x"], ids=[1]), dict(row=1, use=0, check="b", ts=False, kind="none"), D[2]]
+
+    def test_what_is_equal_and_what_is_refused(self):
+        prompt_arms.check(self.D, self.B)
+        none = [prompt_arms.without_prompt(x) for x in self.D]
+        self.assertEqual({prompt_arms.common(x) for x in (self.D, self.B, none)}, {prompt_arms.common(self.D)})
+        self.assertEqual(none[0], dict(row=0, use=0, check="a", ts=True, kind="none"))
+        for n, change, words in ((0, {"ts": False}, "another row"), (1, dict(self.D[1]), "does not help"), (0, {"list": ["x"]}, "another list"), (0, {"list": None, "kind": "none"}, "another list"),
+                                 (2, {"text": None}, "missing"), (1, dict(kind="text", text="t", text_kind="real", ids=[4]), "nowhere"), (1, {"ids": [5]}, "do not agree"),
+                                 (0, dict(text="t", text_kind="other"), "does not help")):
+            bad = [dict(x) for x in self.B]
+            bad[n] = {k: v for k, v in {**bad[n], **change}.items() if v is not None}
+            with self.assertRaisesRegex(SystemExit, f"line {n + 1}: .*{words}"):
+                prompt_arms.check(self.D, bad)
+        with self.assertRaises(SystemExit):
+            prompt_arms.check(self.D, self.B[:2])
+
+    def test_what_is_learnt_beside_which_prompt(self):
+        tokens = {0: 5, 1: 7, 2: 11}
+        self.assertEqual(prompt_arms.beside(self.D, [0, 1, 2], tokens), {"a prompt that helps": (2, 16), "a useless prompt": (2, 12)})
+        self.assertEqual(prompt_arms.beside(self.B, [0, 1], tokens), {"a prompt that helps": (1, 5), "no prompt": (1, 7)})
 
 
 class Probes(unittest.TestCase):
