@@ -855,9 +855,13 @@ offered to the status page as the fact `last_api_timing`.
   process.
 - `run()`: `signal_wakeup.install(app, on_signal=sigterm.limit)` (#180: a signal's Python handler, the evdev
   backend's SIGTERM, runs at once instead of when the loop next runs Python, 24 s later in
-  tools/gnome-test; #282 below), then `sys.exit` with the code of `app.exec()`. After a SIGTERM
-  (`sigterm.received()`) `stop_result_thread()` comes in between, a failure logged: Qt aborts the
-  process when it destroys a thread that still runs.
+  tools/gnome-test; #282 below), then `sys.exit` with the code of `app.exec()`. In between (#285), first,
+  when `_shutting_down` (default False) is not set, `_end_paste(self)`: `typist.close()` and
+  `input_simulator.cleanup()`, each if present, as `begin_cleanup()` does, so that a paste under way keeps the
+  time its route gives it; then, however the loop ended, `_end_dictation(result_thread)`: a recorder that still runs gets `cancel()` and at
+  most `DICTATION_EXIT_WAIT_S` (2 s). When it runs on (a transcription), a line is printed, the recordings
+  are finished as in `cleanup()`, and `updater.hard_exit(code)` ends the process: Qt aborts the process
+  (-6) when it destroys a thread that still runs, and systemd takes that for a crash.
 - SIGTERM on Linux (#282, `sigterm.py`): the program's entry calls `sigterm.install()` before it makes
   `WhisperWriterApp`, so before the key listener exists. In the event loop SIGTERM ends it with
   `QCoreApplication.exit(0)` from a zero timer: `aboutToQuit` saves the text, no window is asked, a

@@ -253,9 +253,13 @@ class ResultThread(QThread):
         self._released = self._released or monotonic()
         self._set_flag('is_recording', False)
 
+    def cancel(self):
+        """The part of stop() that neither waits nor announces anything (the program ends, #285)."""
+        self._set_flag('is_running', False)
+
     def stop(self):
         """Cancel the dictation: announce 'idle', then block until the thread body returns."""
-        self._set_flag('is_running', False)
+        self.cancel()
         self.statusSignal.emit('idle')
         self.wait()
 
@@ -581,10 +585,14 @@ class ContinuousRecorder(QThread):
         """End the session after finishing the current segment and everything queued."""
         self._blocks.put(None)
 
-    def stop(self):
-        """Cancel the session: announce 'idle', then block until the thread has returned."""
+    def cancel(self):
+        """As ResultThread.cancel()."""
         self.is_running = False
         self._blocks.put(None)
+
+    def stop(self):
+        """Cancel the session: announce 'idle', then block until the thread has returned."""
+        self.cancel()
         self.statusSignal.emit('idle')
         self.wait()
 
