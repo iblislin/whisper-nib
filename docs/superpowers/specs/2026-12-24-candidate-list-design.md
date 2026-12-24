@@ -323,6 +323,15 @@ the old one meets breaks. The old files stay until the new ones are accepted.
 - **A click never selects more than its word without the n-gram file.** Common words alone take in a neighbour in 17 to 37 % of the clicks
   on a right word [M]. So a ranker says whether it `widens`; the order by sound alone does not either. With the n-gram today's rule stays.
   The price is small: 2.1 points of the first three, measured with the sound only.
+- **The n-gram and the frequency together: one try** (rule written on 2026-12-24, before the run). In some of the drawn examples the order
+  by frequency was better than the trigram. *Form:* score = the trigram's score + *w* × ln of the most probable cut into words, with three
+  characters on either side (the figure of `FrequencyRanker` without its 0.4). The trigram is the one that the rule in part (e) accepts;
+  everything else stays, also that a click may widen. *Choice of w:* 0.05, 0.1, 0.2, 0.3, 0.4 or 0.6, on one half of `dev` (new ruler),
+  split by the sentence that was read: SHA-256 of `275-mix:` and the sentence, first byte even; the most homophones in the first three, at a
+  tie the smaller *w*. *Report:* once on the other half, against the trigram alone, paired, 95 % by speaker: homophones in the first three
+  and first, and the clicks on right words that select too much. *Taken* only when the whole interval of the first three is above 0, the
+  first one is not surely worse, and at most 2 % of the clicks on a right word select too much. Else it is dropped. No other form is tried.
+  (A speaker can stand in both halves, and the examples that gave the idea are in `dev`.)
 - All constants (`PRIOR*`, `SURE_NATS`, `EXTEND_NATS`) are chosen again on `dev`, once, when (e) is there. If (d) comes later, its weight
   and limit order only the rows below the kept ones.
 
