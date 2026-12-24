@@ -66,10 +66,19 @@ PIECE = 200_000
 # A receiver that asks for no more pieces is given up after this.
 IDLE_S = 30.0
 # Programs that read new clipboards and do not paste them: clipboard managers, remote desktops, virtual
-# machines.
+# machines. The names are those of the program files (/proc/<pid>/exe), which a distribution may change.
+# Most of them read at once, before the key, and count for nothing anyway; the names matter for one that
+# asks now and then: autocutsel every 0.5 s, x11vnc every 1 to 2 s. Without its name its reading was taken
+# for the paste (5 and 10 of 10 pastes that no program took; docs/clipboard-programs.md). A new name needs
+# to have been seen there reading by itself, or its source quoted. Never one that can be the program in
+# front: gnome-shell, Xwayland, xclip, python3.
 MANAGERS = frozenset({
     'copyq', 'klipper', 'plasmashell', 'parcellite', 'clipit', 'xfce4-clipman', 'gpaste-daemon', 'diodon',
-    'greenclip', 'remmina', 'xfreerdp', 'vncviewer', 'spice-vdagent', 'VBoxClient', 'vmtoolsd'})
+    'greenclip', 'remmina', 'xfreerdp', 'vncviewer', 'spice-vdagent', 'VBoxClient', 'vmtoolsd',
+    # seen on 2026-12-24 (tools/clipboard-probe/x11_managers.py)
+    'autocutsel', 'x11vnc', 'krfb', 'kdeconnectd', 'qlipper', 'clipcatd', 'krdc', 'gnome-connections',
+    # Debian's names for clipit, xfreerdp and vncviewer
+    'clipit.real', 'xfreerdp3', 'xtigervncviewer'})
 # A Chromium BROWSER reads the text at once when Ctrl+V comes, whatever its page does, and once more when
 # the page pastes (measured 2026-12-23 with Chromium 159, tools/clipboard-probe/chromium_x11.py: 12 ms, and
 # 1008 ms for a page that was busy for 1 s). So the first look proves nothing. Electron 45 and Firefox
