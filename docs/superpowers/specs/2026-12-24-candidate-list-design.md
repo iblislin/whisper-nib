@@ -323,15 +323,23 @@ the old one meets breaks. The old files stay until the new ones are accepted.
 - **A click never selects more than its word without the n-gram file.** Common words alone take in a neighbour in 17 to 37 % of the clicks
   on a right word [M]. So a ranker says whether it `widens`; the order by sound alone does not either. With the n-gram today's rule stays.
   The price is small: 2.1 points of the first three, measured with the sound only.
-- **The n-gram and the frequency together: one try** (rule written on 2026-12-24, before the run). In some of the drawn examples the order
-  by frequency was better than the trigram. *Form:* score = the trigram's score + *w* × ln of the most probable cut into words, with three
-  characters on either side (the figure of `FrequencyRanker` without its 0.4). The trigram is the one that the rule in part (e) accepts;
-  everything else stays, also that a click may widen. *Choice of w:* 0.05, 0.1, 0.2, 0.3, 0.4 or 0.6, on one half of `dev` (new ruler),
-  split by the sentence that was read: SHA-256 of `275-mix:` and the sentence, first byte even; the most homophones in the first three, at a
-  tie the smaller *w*. *Report:* once on the other half, against the trigram alone, paired, 95 % by speaker: homophones in the first three
-  and first, and the clicks on right words that select too much. *Taken* only when the whole interval of the first three is above 0, the
-  first one is not surely worse, and at most 2 % of the clicks on a right word select too much. Else it is dropped. No other form is tried.
-  (A speaker can stand in both halves, and the examples that gave the idea are in `dev`.)
+- **Two repairs of the order with the trigram, one try** (rule written on 2026-12-24, before the run; an earlier rule with (b) alone was
+  replaced before anything was run). In the drawn examples a candidate of another length often stood high and was hardly ever right (管 → 拐彎,
+  你 → 哪裡), and in some the order by frequency was better than the trigram.
+  - *Arms:* (a) one more cost for a candidate of another length made by two syllables run together: 1, 2, 3, 4, 6 or 10 nats on top of
+    today's
+    2. (b) The trigram's score + *w* × ln of the most probable cut into words, with three characters on either side (the figure of
+    `FrequencyRanker` without its 0.4), *w* 0.05, 0.1, 0.2, 0.3, 0.4 or 0.6. (c) Both, with the two numbers as (a) and (b) chose them.
+    Everything else stays, also that a click may widen. The trigram is the one that the rule in part (e) accepts.
+  - *Choice:* on one half of `dev` (new ruler), split by the sentence that was read: SHA-256 of `275-mix:` and the sentence, first byte
+    even; the most homophones in the first three, at a tie the smaller number.
+  - *Report:* once on the other half, paired, 95 % by speaker: homophones and all wrong places, first three and first one; apart, the places
+    whose right answer *is* of another length, with their number; the clicks on right words that select too much.
+  - *Which wins:* the order of simplicity is "as it is", (a), (b), (c). An arm takes the place of the simpler one that leads only when the
+    whole interval of its gain over that one, homophones in the first three, is above 0; the first one is not surely worse; and at most 2 %
+    of the clicks on a right word select too much. The loss at answers of another length is shown and does not decide: these places are in
+    the total already. No other form or number is tried.
+  - (A speaker can stand in both halves, and the examples that gave the idea are in `dev`. So the reserved clips have the last word.)
 - All constants (`PRIOR*`, `SURE_NATS`, `EXTEND_NATS`) are chosen again on `dev`, once, when (e) is there. If (d) comes later, its weight
   and limit order only the rows below the kept ones.
 
@@ -380,6 +388,8 @@ file is not used here); point 2 is built and **switched off**, because its rule 
    readings from its characters. A Latin term needs a reading in pinyin (`ke lao de`), which only the user can give; no page asks for one
    yet. The weight and the user's corrections come from the same texts, so the larger of the two counts, not the sum. Not built: two
    syllables run together for an own term. Without the n-gram a click takes only its word, so a name of three characters has to be selected.
+   *Time* [M]: none that can be measured. 3,000 made-up terms, 592 lists on one core of a workstation: 10.7 ms in the median and 19.8 ms at
+   95 %, against 10.3 and 19.0 ms without a dictionary; the index of the 3,000 is made in 42 ms, once after each change.
 5. **Only new texts are cut** (built). 34,000 characters in 4,181 texts, on a core held to 30 %: 0.53 s the first time and 0.43 s the next,
    against 0.26 and 0.23 s without cutting. All of it on the page's worker thread.
 
@@ -396,6 +406,8 @@ the caret; a pick is one undo step.
 
 - **Someone who has never heard of it.** Two moments: (1) one line under the correction box, 「按兩下錯字，可以從清單挑同音的字」, until the first pick or
   until it is closed, then never again; (2) the first time the list opens, its last row says 「直接打字也可以」. No tour, no window of its own.
+- **To build with step 8: a place for the reading of an English word.** The list takes one for a term with Latin letters (part (g), point
+  4), and the file of the personal dictionary keeps it, but no page asks for it. It belongs to the chosen word on the page 「詞庫」.
 - **Never in the way of typing.** Typing replaces the selection and closes the list, as today. The list never takes the focus. It never
   opens by itself: not while typing, not at a caret, not because the recogniser is unsure. A test types a sentence at full speed over an
   open list and compares the text with a box that has no list.
