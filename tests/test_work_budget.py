@@ -4,8 +4,9 @@
 #330: what each interaction may cost, as counts: paints, layouts, resizes, file calls, our own refreshes.
 A repaint or layout storm looks right and passes every other test; until now a person had to feel it.
 
-- BUDGETS: what each interaction of fixtures/work_budget_probe.py did when it was written, the most of five
-  runs with few and five with many rows, ten at the same time. A kind that is not named has the budget 0.
+- BUDGETS: what each interaction of fixtures/work_budget_probe.py did, the most of 24 runs at the same
+  time on each of two machines with other fonts, half of them with many rows. Few runs are not enough: a
+  busy machine lays a page out once more. A kind that is not named has the budget 0.
 - A count may be above its budget by a tenth, or by SLACK where a tenth is less: about one more repaint
   of the window. Another font changed no count by more, but for resize_model_page (see there).
 - With many rows an interaction costs what it costs with few, or it is in GROWS.
@@ -32,7 +33,8 @@ PROBE = os.path.join(REPO, 'tests', 'fixtures', 'work_budget_probe.py')
 BUDGETS = {
     # another page and back; the marker of the tab column glides for about 20 frames
     'open 狀態': {'layouts': 7, 'painted_px': 9142868, 'paints': 226, 'refreshes': 1},
-    'open 修正': {'file_calls': 6, 'layouts': 11, 'painted_px': 9257826, 'paints': 239, 'refreshes': 1},
+    'open 修正': {'file_calls': 6, 'layouts': 11, 'painted_px': 9257826, 'paints': 250, 'refreshes': 1,
+                'resizes': 6},
     'open 詞庫': {'file_calls': 1, 'layouts': 7, 'painted_px': 11018536, 'paints': 230, 'refreshes': 1,
                 'resizes': 2},
     'open 逐字稿': {'layouts': 9, 'painted_px': 11060678, 'paints': 239},
@@ -55,13 +57,13 @@ BUDGETS = {
     'scroll_transcripts': {'painted_px': 95240495, 'paints': 523},
     # ten characters
     'type_a_correction': {'painted_px': 5304590, 'paints': 112},
-    'type_in_a_setting': {'field_heights': 12, 'layouts': 6, 'painted_px': 2282700, 'paints': 134,
-                          'polishes': 2, 'refreshes': 10, 'resizes': 6},
+    'type_in_a_setting': {'field_heights': 24, 'layouts': 12, 'painted_px': 2282700, 'paints': 134,
+                          'polishes': 2, 'refreshes': 10, 'resizes': 10},
     # ten reports, a second
     'download_ticks': {'layouts': 6, 'painted_px': 382368, 'paints': 594},
     'transcript_ticks': {'layouts': 7, 'painted_px': 5053250, 'paints': 131, 'resizes': 2},
-    'dictation_ends_on_history': {'file_calls': 7, 'layouts': 3, 'painted_px': 2528664, 'paints': 19,
-                                  'refreshes': 1, 'rows_made': 1},
+    'dictation_ends_on_history': {'file_calls': 7, 'layouts': 7, 'painted_px': 2606616, 'paints': 34,
+                                  'refreshes': 1, 'resizes': 4, 'rows_made': 1},
     'dictation_ends_on_status': {'file_calls': 7, 'layouts': 2},
     # 1800 levels, 3600 frames of the label
     'record_a_minute': {'painted_px': 41140800, 'paints': 3600},
@@ -70,7 +72,7 @@ BUDGETS = {
     # once more: 14 layouts and 99 heights in the suite's container, none and 75 on a workstation.
     'resize_model_page': {'blurred_px': 1799160, 'field_heights': 99, 'layouts': 14,
                           'painted_px': 61495163, 'paints': 422, 'resizes': 775, 'table_layouts': 5},
-    'resize_history': {'painted_px': 45263040, 'paints': 300, 'resizes': 170},
+    'resize_history': {'painted_px': 45263040, 'paints': 310, 'resizes': 180},
     'resize_transcripts': {'painted_px': 57672806, 'paints': 387, 'resizes': 285, 'table_layouts': 5},
 }
 SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'polishes': 3,
