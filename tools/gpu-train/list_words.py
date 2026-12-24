@@ -41,11 +41,11 @@ NO_NOUN = re.compile(
     r"|^(?:[a-z-]+(?:ful|ous|ive|ic|ical|ed|able|ible|ish|less|ate|ing|ary|ent|ant|al|free|y)|sweet|exact|precise|extreme|genuine|whole|entire"
     r"|related|clear|new|old|big|small|vast|mellow|abrupt|abundant|deep|cold|warm|hot|dark|strong|weak|quick|slow|rich|poor|pure|smart|calm|sad)(?:;|,|$)", re.I)
 NO_NOUN_HAN = re.compile(
-    "[什有沒不很太個這那某每幾剛啊嗎呢吧嘛囉你我罷]|^[一兩二三]|的$|^(?:週|星期|禮拜)|^(?:大橋|市中|西方|老是|日本人|中國人|美國人|外國人)$|^[泰義日美中]式$|^[多違感英內在的攸全依缺無好難隨]|[性點處步時]$|^(.)\\1$|^(?:昨|今|明|前|後)[天晚年日]$")
+    "[什有沒不很太個這那某每幾剛啊嗎呢吧嘛囉你我罷]|^[一兩二三]|的$|^(?:週|星期|禮拜)|^(?:大橋|市中|西方|老是|日本人|中國人|美國人|外國人)$|^[泰義日美中]式$|^[多違感英內在的攸全依缺無好難隨]|[性點處步時]$|^(.)\\1$|^[一二三四五六七八九十百千零]+$|^(?:昨|今|明|前|後)[天晚年日]$")
 TERM_END = re.compile("(?:主義|定律|定理|效應|方程|方程式|函數|演算法|神經|細胞|分佈|係數|電路|協定|學習|系統|矩陣|共振|守恆|失調|[率酸鈣鈉鉀鹽炎症素酶癌])$")
 FIELD = re.compile(r"\([^)]*\b(?:comput|chem|physics|medic|math|bio|anatom|geolog|astronom|electr|engineer|linguist|econom|financ|law|legal|psycholog|philosoph"
                    r"|statistic|genetic|pharmac|artificial intelligence)\w*[^)]*\)", re.I)
-NO_NAME_SENSE =re.compile(r"^(?:January|February|March|April|May|June|July|August|September|October|November|December)\b|\b\w+day\b|month|day of|week|language|surname|dynasty|used in|abbr\. for|variant", re.I)
+NO_NAME_SENSE =re.compile(r"^(?:January|February|March|April|May|June|July|August|September|October|November|December)\b|\b\w*day\b|festival|(?:north|south)(?:east|west)\w* part|side$|month|week|language|surname|dynasty|used in|abbr\. for|variant", re.I)
 NAME_END = re.compile(
     "(?:路|街|巷|橋|站|線|區|里|村|鄉|鎮|縣|市|寺|廟|宮|山|溪|湖|島|港|院|館|廳|局|署|園|交流道|隧道|公路|大道|道路|機場|大學|國小|國中|高中"
     "|中心|市場|廣場|大樓|公所|教會|車隊|公司|協會|基金會|步道|鐵道|古道|車道|水庫|瀑布|溫泉|夜市|商圈)$")
@@ -56,7 +56,8 @@ NO_NAME = re.compile(
 # English that nobody lists; a lecture's own terms stay
 ORDINARY = set("""abuse action actor add address amazing based best big billion bird block broke call case cat class code column corporation curve curves
     eigen example exp expert feed frame generation graph hour image implementation inner label learning machine max mean module node norm normal normalize
-    notation root sample score soft standard station term tree variational window
+    notation root sample score soft standard station term tree variational window accuracy algorithm binary bug former forgetting hack law miss nips
+    problem process results survey yeah
  come connected connection consistency conversion copy
     critical curiosity cycle data deadline deep default demonstrate demonstration does dot element error exceptions fat field fine fit fold foreign
     forward freestyle fully function general god growing hat head her hidden how's hundred hungry information input internal it's key kind knowledge

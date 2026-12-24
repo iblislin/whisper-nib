@@ -84,7 +84,7 @@ SIZES = {"terms": (30, 60), "names": (5, 60)}
 SAME_WORD = 5                    # a word is a decoy from so many labels at most
 # Rows with a said Latin term that stand in the list once more (more_rows.py), each time with a list. Not all of these lists help:
 # a row that always finds its word would teach to write the list.
-AGAIN_HELPS = 0.4
+AGAIN_HELPS = 0.33
 SPEECH_OVER, SPEECH = 60, 0.75   # an unrelated text of more characters is continuous speech in this share; the others are sentences side by side
 STOP = set("the and you for are this that with not but can have has was from one two three all your our out how what why who when "
            "then than okay yes just very more most some any use used let get set new old good too also its into only same other "
@@ -120,12 +120,10 @@ def fold(text):
     return _one_script()(text)
 
 
-@functools.lru_cache(maxsize=200000)
 def program_form(text):
-    """The characters that the program writes: its own conversion, 臺 and not 台. Without the step that changes words (s2twp makes
-    檔案 of 文件), for a word must stay the word that was said."""
-    from whisperwriter.postprocess import convert_keeping
-    return convert_keeping(text, "s2tw", None)
+    """臺 and 裡, as the program writes them after its conversion. Only these two: the whole conversion also changes words (檔案 for
+    文件) and damages names (甲后線, the railway to 后里, becomes 甲後線)."""
+    return text.translate({ord("台"): "臺", ord("裏"): "裡"})
 
 
 def said_somehow(word, text):
@@ -605,7 +603,7 @@ class Builder:
         if kind in ("text", "both"):
             text, out["text_kind"], word = self.text_for(row, rng, float(row["duration"]))
             shown = program_form(text)                          # as the program would send it; the label keeps its own form
-            text = shown if len(shown) == len(text) and (word is None or said(word, shown)) else text
+            text = shown if word is None or said(word, shown) else text
         style = rng.choice(("whisper.cpp", "faster-whisper"))
         ids, text = self.tokens.fit(", ".join(listed), text, style) if listed or text else ([], "")
         if not text:

@@ -358,7 +358,7 @@ class Prompts(unittest.TestCase):
                 self.assertAlmostEqual(useful, min(.16 * fewer, .33, has * .45 / (lists / fewer)))
 
     def test_a_prompt_has_the_characters_that_the_program_writes(self):
-        self.assertEqual((rp.program_form("台東路"), rp.program_form("文件")), ("臺東路", "文件"))
+        self.assertEqual([rp.program_form(w) for w in ("台東路", "文件", "甲后線")], ["臺東路", "文件", "甲后線"])
         self.rows += [dict(audio=f"/cv/w{i}.wav", text=t, duration=3.0, src="cv17") for i, t in enumerate(["台東路", "我到台東路去", "這裡沒有"] * 20)]
         b, seen = self.builder(), collections.Counter()
         for u in range(400):
