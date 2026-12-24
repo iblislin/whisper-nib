@@ -144,6 +144,10 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
   - 不會重新開啟的：安裝根本沒有開始，例如另一個安裝正在進行（1618）；手動安裝失敗（沒有 `WWRELAUNCH`）。
   - 其他程式占用檔案時（#130），兩種設定結果相同。關得掉的程式會被關閉：移除舊版是另一個獨立的安裝，它會自己用 Restart Manager 關閉，更新時在命令列上給的屬性傳不到那裡。關不掉的，更新以 3010 結束，Windows 下次重新開機時才換掉那個檔案。這時更新若又失敗，舊版照樣回來並啟動，被占用的檔案排在下次重新開機時換回**舊版自己的**內容：復原時會先取消新版排的動作（從 msiexec 的記錄讀到的，沒有真的重新開機確認）。
   - CI 的 `update-test` 每次先做一次會失敗的更新：新版多一個檔案，測試在它的位置放一個不是空的資料夾（Windows Installer 錯誤 1301，已有同名的資料夾；移除舊版只刪空的資料夾，不會動它），所以更新在移除舊版之後才失敗；接著確認舊版逐檔相同、重新開啟一次、通知一次。
+- **安裝根本沒有開始的情形，結束程式之前先問（#211，`msi_ready.py`）**：msiexec 若在執行我們的套件之前就結束，套件裡的 `RelaunchAfterFailure` 不會執行。所以程式還在的時候先看兩件事：
+  - 另一個安裝正在進行（msiexec 會以 1618 結束）：看 `Global\_MSIExecute` 這個 mutex 在不在（打不開、但存在也算在）。在就等，「更新」頁寫出在等「這台電腦正在進行的另一個安裝結束」，可以按「取消」。最多等 10 分鐘就照樣開始，因為任何程式都可以建立同名的 mutex，不能讓它永遠擋住更新。
+  - 安裝檔打不開（1619、1620）：`MsiVerifyPackageW` 說不行，就不釋放任何東西，程式繼續執行，頁面寫出可以怎麼做。
+  - 問不到答案時一律放行。
 - **版本變低的檔案會在更新時不見**：新版的某個 DLL 或 EXE 的檔案版本比已安裝的低時，Windows Installer 在移除舊版之前就決定保留舊檔，接著舊檔跟著舊版一起被移除，更新卻回報成功（量過，兩種設定都一樣）。`previous-upgrade-test` 會逐檔比對上一個正式版，有檔案的版本變低或不見就失敗。0.2.2 到 0.3.6 更新到 0.4.0-rc.1 都沒有這種檔案。
 - **記錄**：每一步都 `print`（進 `whisperwriter.log`）；從下載的最後一個位元組起，每一步花的時間各記一行 `updater: step: …`（下載已核對、最後檢查、可以安裝、檔案已釋放、沒有其他程式使用檔案、msiexec 已啟動，#250）；token 不會出現在任何記錄、例外訊息或 `repr` 中（`test_token_never_logged` 用一個哨兵 token 跑過成功、401、連不上、未預期的例外各條路徑後檢查輸出）。
 - **CI**：`--selftest` 的報告多了 `version` 與 `update_token: present|absent`（不含值），`smoke-selftest` 核對兩者，而且 `update_token` 必須是 `absent`（0.2.2 起 bundle 裡沒有 token 檔）。新步驟「Updater check (dry run, no download)」跑 `WhisperNib.exe --update-check --report …`：用凍結後的程式、不帶 token 查真正的 API，印出會提供的版本或 up to date，並確認 updater 是啟用的。

@@ -1448,7 +1448,7 @@ Applying the settings restarts the server, which applies it.</source>
         <translation>執行緒數</translation>
     </message>
     <message>
-        <source>How many processor threads whisper-server uses (-t). Leave the field empty for automatic: it follows this computer's processor cores, at most 8.
+        <source>How many processor threads whisper-server uses (-t). Leave the field empty for automatic: it follows this computer&apos;s processor cores, at most 8.
 
 • Device GPU: the model runs on the graphics card, and these threads prepare the audio and choose the words.
 • Device CPU: they run the whole model.
@@ -6349,6 +6349,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>開著的詢問視窗回答完</translation>
     </message>
     <message>
+        <source>another installation, which is running on this computer now, has finished</source>
+        <translation>這台電腦正在進行的另一個安裝結束</translation>
+    </message>
+    <message>
         <source>An earlier update could not replace a file that was in use, so Windows will put an old file back the next time it restarts. Until then WhisperNib keeps working.&lt;br&gt;&lt;br&gt;After the restart, install version &lt;b&gt;{version}&lt;/b&gt; again: that repairs it, and your settings are kept. Installing it before the restart does not help.&lt;br&gt;&lt;br&gt;Download page: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
         <translation>先前某次更新時有檔案正在使用中、無法取代，所以 Windows 下次重新開機時會放回一個舊檔案。在那之前 WhisperNib 可以照常使用。&lt;br&gt;&lt;br&gt;重新開機之後，請再安裝一次 &lt;b&gt;{version}&lt;/b&gt; 版，就會修好，設定會保留。重新開機之前安裝沒有用。&lt;br&gt;&lt;br&gt;下載頁面：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
     </message>
@@ -6486,6 +6490,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Not enough disk space: about {need} GB is needed, the disk of {folder} has only {free} GB left</source>
         <translation>磁碟空間不足：需要約 {need} GB，{folder} 所在的磁碟只剩 {free} GB</translation>
+    </message>
+    <message>
+        <source>Windows cannot open the downloaded installation file (error {code}). An antivirus program may have locked or removed it. Try again, or download the MSI from the releases page and open it yourself</source>
+        <translation>Windows 無法開啟下載的安裝檔（錯誤 {code}），可能被防毒軟體鎖住或移走了。請再試一次，或到 Releases 頁下載 MSI 自己安裝</translation>
     </message>
     <message>
         <source>Windows still has to finish an earlier installation the next time it restarts. Restart Windows first, then update</source>

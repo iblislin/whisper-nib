@@ -1403,6 +1403,15 @@ class InstallAndExit(unittest.TestCase):
         self.assertEqual(self.order, [])
         self.assertFalse(os.path.exists(updater.pending_path(self.dest)))
 
+    def test_a_file_that_is_no_package_releases_nothing(self):
+        with mock.patch.object(updater.msi_ready, 'package_error', return_value=1620), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(updater.UpdateError) as caught:
+                self.run_it()
+        self.assertIn('1620', str(caught.exception))
+        self.assertEqual(self.order, [])
+        self.assertFalse(os.path.exists(updater.pending_path(self.dest)))
+
     def test_a_failed_launch_drops_the_record_and_does_not_exit(self):
         failed = []
 
@@ -2067,7 +2076,7 @@ class Controller(unittest.TestCase):
             check.assert_called_once()
             self.assertIs(caught.exception, blocked)
             with self.assertRaises(updater.UpdateError):    # the last look before installing
-                ctl._last_checks()()
+                ctl._last_checks()('/x/a.msi')
         with contextlib.redirect_stdout(io.StringIO()):
             ctl.on_download_finished(None, blocked)
         self.assertEqual(ctl.state, 'failed')

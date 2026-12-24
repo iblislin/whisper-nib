@@ -84,6 +84,7 @@ import urllib.parse
 import urllib.request
 
 from whisperwriter import install_files
+from whisperwriter import msi_ready
 from whisperwriter.i18n import translate
 
 # Where releases are looked up, in order: (repository, send the build's token to it). The first
@@ -1045,6 +1046,18 @@ def check_installer_allowed(elevated=None, platform=None, winreg=None, frozen=No
         ).format(policy=blocked))
 
 
+def check_package(msi):
+    """Raise UpdateError when Windows Installer cannot open the downloaded file (#211): it was checked
+    against its SHA-256, but an antivirus program can have taken it away or locked it since."""
+    code = msi_ready.package_error(msi)
+    if code:
+        print(f'updater: Windows Installer cannot open {msi} (error {code}); no update')
+        raise UpdateError(translate(
+            'updater', 'Windows cannot open the downloaded installation file (error {code}). An '
+                       'antivirus program may have locked or removed it. Try again, or download the '
+                       'MSI from the releases page and open it yourself').format(code=code))
+
+
 class _ShellStarted:
     """What launch_installer returns for a start through the shell: no Popen, no pid."""
     pid = '?'
@@ -1287,7 +1300,8 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     pending file is taken back and Cancelled goes on to the caller.
 
     Raises UpdateError, with nothing released, when msiexec.exe is missing, when a policy forbids
-    the installation (check_installer_allowed, #164) or the pending file or the log cannot be
+    the installation (check_installer_allowed, #164), when Windows Installer cannot open the package
+    (check_package, #211) or the pending file or the log cannot be
     written: the program keeps running. When starting msiexec fails AFTER the release, whatever was
     raised, the pending file is removed and `on_launch_failed(error)` decides (the program is
     already half shut down; the tray quits normally). Never returns otherwise.
@@ -1310,6 +1324,7 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     if elevate is None:
         elevate = installer_needs_elevation()
     check_installer_allowed(elevated=True if elevate else None)     # #164: nothing released yet
+    check_package(msi)                                              # #211: the same
     try:
         os.makedirs(log_dir, exist_ok=True)
         write_pending(dest_dir, version, installed, msi, msi_log)
