@@ -1419,30 +1419,24 @@ Applying the settings restarts the server, which applies it.</source>
     </message>
     <message>
         <source>Which file of the selected model runs while the live preview is on. It also writes the final text.
-• Automatic: q6_k when you selected the q6_k file, else q8_0.
-• q8_0: always q8_0.
-• f16: needs about 0.7 GB more GPU memory than q8_0.
+• Small file: q6_k when you selected the q6_k file, else the 8-bit one. Uses less GPU memory.
+• f16: needs about 0.7 GB more GPU memory.
 
-When f16 or q6_k cannot start, q8_0 is used if its file is here. The Status page then says so.
+When f16 or q6_k cannot start, the program uses another small file that is here and says so on the Status page.
 
 Applying the settings restarts the server, which applies it.</source>
         <translation>開啟即時預覽時，使用所選模型的哪一個檔案。
 最後打出來的文字也由它轉寫。
-• 自動：選了 q6_k 檔就用 q6_k，否則用 q8_0。
-• q8_0：固定用 q8_0。
-• f16：比 q8_0 多用大約 0.7 GB 的 GPU 記憶體。
+• 小檔：選了 q6_k 檔就用 q6_k，否則用 8 位元的檔案。占用的 GPU 記憶體較少。
+• f16：大約多用 0.7 GB 的 GPU 記憶體。
 
-f16 或 q6_k 啟動不了時，有 q8_0 檔就改用它。「狀態」頁會說明。
+f16 或 q6_k 啟動不了時，程式改用另一個現有的小檔，並在「狀態」頁說明。
 
 套用設定時會重新啟動 server。</translation>
     </message>
     <message>
-        <source>Automatic</source>
-        <translation>自動</translation>
-    </message>
-    <message>
-        <source>q8_0</source>
-        <translation>q8_0</translation>
+        <source>Small file (q8_0 or q6_k)</source>
+        <translation>小檔（q8_0 或 q6_k）</translation>
     </message>
     <message>
         <source>f16</source>
@@ -6922,8 +6916,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>whisper-server 回報錯誤（{step}，代碼 {code}）</translation>
     </message>
     <message>
-        <source>The live preview uses the q8_0 model instead of {precision}: {reason}.</source>
-        <translation>即時預覽改用 q8_0 模型，沒有使用 {precision}：{reason}。</translation>
+        <source>The live preview uses the {used} model instead of {precision}: {reason}.</source>
+        <translation>即時預覽改用 {used} 模型，沒有使用 {precision}：{reason}。</translation>
     </message>
     <message>
         <source>No live preview: {reason}. Dictation works as usual.</source>

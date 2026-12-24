@@ -342,7 +342,7 @@ class ADownloadBringsThePreview(twp.Files):
 
     def test_the_new_adapter_moves_a_q6_k_from_q8_0_to_itself(self):
         # #308: with the old adapter q8_0 stands in; the download of the new one ends that
-        host = self.host(Q6, Q8, OLD_ADAPTER, selected=Q6, precision='auto')
+        host = self.host(Q6, Q8, OLD_ADAPTER, selected=Q6, precision='q8_0')
         self.arrives(host, ADAPTER)
         self.assertEqual(self.started(), [(Q8, OLD_ADAPTER), (Q6, ADAPTER)])
         self.assertEqual(host.local_model.preview, wp.State(True, precision='q6_k'))

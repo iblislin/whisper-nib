@@ -119,7 +119,7 @@ class ShippedPrecision(Files):
         self.put(Q8, F16, ADAPTER)
         cm = self.configure(F16, stream={})     # the selected file does not decide the precision
         shipped = cm.load_default_config()['model_options']['whispercpp']['stream_precision']
-        self.assertEqual(shipped, 'auto')
+        self.assertEqual(shipped, 'q8_0')
         cm.config['model_options']['whispercpp']['stream_precision'] = shipped
         self.build()
         self.assertEqual(self.started(), [(Q8, ADAPTER)])
@@ -140,27 +140,26 @@ class Plan(Files):
         new, old = ADAPTER, OLD_ADAPTER
         table = {
             # (selected, setting): {adapters on disk: expected}
-            **{(selected, setting): {
+            **{(selected, 'q8_0'): {
                 'none': (selected, None, None, wp.ADAPTER_MISSING, None),
                 'old': (Q8, old, None, None, None),
                 'new': (Q8, new, None, None, None),
                 'both': (Q8, new, None, None, None),
-            } for selected, setting in ((Q8, 'auto'), (F16, 'auto'), (Q8, 'q8_0'), (F16, 'q8_0'),
-                                        (Q6, 'q8_0'))},
+            } for selected in (Q8, F16)},
+            (Q6, 'q8_0'): {
+                'none': (Q6, None, None, wp.ADAPTER_MISSING, None),
+                'old': (Q8, old, None, None, wp.ADAPTER_OLD),
+                'new': (Q6, new, Q8, None, None),
+                'both': (Q6, new, Q8, None, None),
+            },
             **{(selected, 'f16'): {
                 'none': (selected, None, None, wp.ADAPTER_MISSING, None),
                 'old': (F16, old, Q8, None, None),
                 'new': (F16, new, Q8, None, None),
                 'both': (F16, new, Q8, None, None),
             } for selected in (Q8, F16, Q6)},
-            (Q6, 'auto'): {
-                'none': (Q6, None, None, wp.ADAPTER_MISSING, None),
-                'old': (Q8, old, None, None, wp.ADAPTER_OLD),
-                'new': (Q6, new, Q8, None, None),
-                'both': (Q6, new, Q8, None, None),
-            },
         }
-        self.assertEqual(len(table), 9)
+        self.assertEqual(len(table), 6)
         for adapters in ('none', 'old', 'new', 'both'):
             for name in (old, new):
                 if os.path.exists(self.path(name)):
@@ -187,16 +186,36 @@ class Plan(Files):
         self.assertEqual(wp.plan(self.path(Q6), use_gpu=False),
                          wp.Plan(self.path(Q6), reason=wp.NO_GPU))
 
+    def test_the_small_file_is_q6_k_where_only_that_one_is_on_the_disk(self):
+        self.put(F16, Q6, ADAPTER)
+        self.assertEqual(wp.plan(self.path(F16)), wp.Plan(self.path(Q6), self.path(ADAPTER)))
+        # f16 is followed by it then, and by nothing where the adapter cannot run it
+        self.assertEqual(wp.plan(self.path(F16), 'f16'),
+                         wp.Plan(self.path(F16), self.path(ADAPTER), self.path(Q6)))
+        os.remove(self.path(ADAPTER))
+        self.put(OLD_ADAPTER)
+        self.assertEqual(wp.plan(self.path(F16)),
+                         wp.Plan(self.path(F16), reason=wp.ADAPTER_OLD, file=ADAPTER))
+        self.assertEqual(wp.plan(self.path(F16), 'f16'),
+                         wp.Plan(self.path(F16), self.path(OLD_ADAPTER)))
+        adapter = models.adapter_asset('r7.1')
+        self.assertIs(wp.wants_newer_adapter(adapter, self.path(F16), 'q8_0', True), True)
+
+    def test_without_any_small_file_the_missing_one_is_q8_0(self):
+        self.put(F16, ADAPTER)
+        self.assertEqual(wp.plan(self.path(F16)),
+                         wp.Plan(self.path(F16), reason=wp.MODEL_FILE_MISSING, file=Q8))
+
     def test_q6_k_with_the_new_adapter_alone_runs_the_preview(self):
         self.put(Q6, ADAPTER)
-        backend = self.start(Q6, precision='auto', stream={}, using='Vulkan0', device_lines=VULKAN)
+        backend = self.start(Q6, precision='q8_0', stream={}, using='Vulkan0', device_lines=VULKAN)
         self.assertEqual(self.started(), [(Q6, ADAPTER)])
         self.assertEqual(backend.preview, wp.State(True, precision='q6_k'))
         self.assertDictates(backend)
 
     def test_q6_k_with_the_old_adapter_alone_dictates_and_says_what_is_missing(self):
         self.put(Q6, OLD_ADAPTER)
-        backend = self.start(Q6, precision='auto', stream={}, using='Vulkan0', device_lines=VULKAN)
+        backend = self.start(Q6, precision='q8_0', stream={}, using='Vulkan0', device_lines=VULKAN)
         self.assertEqual(self.started(), [(Q6, None)])
         self.assertDictates(backend)
         options = self.cm.config['model_options']
@@ -208,7 +227,7 @@ class Plan(Files):
 
     def test_the_old_adapter_and_both_files_run_on_q8_0_and_offer_the_new_one(self):
         self.put(Q6, Q8, OLD_ADAPTER)
-        backend = self.start(Q6, precision='auto', stream={}, using='Vulkan0', device_lines=VULKAN)
+        backend = self.start(Q6, precision='q8_0', stream={}, using='Vulkan0', device_lines=VULKAN)
         self.assertEqual(self.started(), [(Q8, OLD_ADAPTER)])
         self.assertEqual((backend.preview.ready, backend.preview.precision,
                           backend.preview.earlier.reason, backend.preview.earlier.precision),
@@ -221,7 +240,7 @@ class Plan(Files):
 
     def test_a_q8_0_that_runs_with_the_old_adapter_asks_for_nothing(self):
         self.put(Q8, OLD_ADAPTER)
-        backend = self.start(Q8, precision='auto', stream={}, using='Vulkan0', device_lines=VULKAN)
+        backend = self.start(Q8, precision='q8_0', stream={}, using='Vulkan0', device_lines=VULKAN)
         self.assertEqual(backend.preview, wp.State(True, precision='q8_0'))
         needed = wp.need(self.cm.config['model_options'], True, True, backend, {})
         self.assertEqual((needed.fix, wp.need_text(needed)), (None, ''))
@@ -229,17 +248,17 @@ class Plan(Files):
     def test_the_list_offers_the_new_file_only_to_who_runs_q6_k(self):
         adapter = models.adapter_asset('r7.1')
         self.put(Q6, Q8, OLD_ADAPTER)
-        for selected, setting, on, wanted in ((Q6, 'auto', True, True), (Q6, None, True, True),
-                                              (Q6, 'auto', False, False), (Q6, 'q8_0', True, False),
-                                              (Q6, 'f16', True, False), (Q8, 'auto', True, False)):
+        for selected, setting, on, wanted in ((Q6, 'q8_0', True, True), (Q6, None, True, True),
+                                              (Q6, 'q8_0', False, False), (Q6, 'f16', True, False),
+                                              (Q8, 'q8_0', True, False), (F16, 'q8_0', True, False)):
             with self.subTest(selected=selected, setting=setting, preview=on):
                 self.assertIs(wp.wants_newer_adapter(adapter, self.path(selected), setting, on),
                               wanted)
         self.put(ADAPTER)
-        self.assertIs(wp.wants_newer_adapter(adapter, self.path(Q6), 'auto', True), False)
+        self.assertIs(wp.wants_newer_adapter(adapter, self.path(Q6), 'q8_0', True), False)
         os.remove(self.path(ADAPTER))
         os.remove(self.path(OLD_ADAPTER))     # nothing at all: the row says 「未下載」 as ever
-        self.assertIs(wp.wants_newer_adapter(adapter, self.path(Q6), 'auto', True), False)
+        self.assertIs(wp.wants_newer_adapter(adapter, self.path(Q6), 'q8_0', True), False)
 
     def test_an_older_adapter_is_verified_by_its_own_digest_and_never_written_over(self):
         adapter = models.adapter_asset('r7.1')
@@ -338,7 +357,7 @@ class Start(Files):
 
     def test_q6_k_that_cannot_be_allocated_goes_on_as_q8_0(self):
         self.put(Q6)
-        b = self.start(Q6, precision='auto', stream={Q6: {'fail': [-4, 'buffers']}})
+        b = self.start(Q6, precision='q8_0', stream={Q6: {'fail': [-4, 'buffers']}})
         self.assertEqual(self.started(), [(Q6, ADAPTER), (Q8, ADAPTER)])
         self.assertEqual((b.preview.ready, b.preview.precision, b.preview.earlier.precision),
                          (True, 'q8_0', 'q6_k'))
@@ -348,7 +367,7 @@ class Start(Files):
     def test_q6_k_that_fails_without_q8_0_dictates_without_a_preview(self):
         os.remove(self.path(Q8))
         self.put(Q6)
-        b = self.start(Q6, precision='auto', stream={'*': {'fail': [-4, 'stream']}})
+        b = self.start(Q6, precision='q8_0', stream={'*': {'fail': [-4, 'stream']}})
         self.assertEqual(self.started(), [(Q6, ADAPTER)])
         self.assertEqual((b.preview.ready, b.preview.reason), (False, wp.OUT_OF_MEMORY))
         self.assertDictates(b)

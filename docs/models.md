@@ -292,8 +292,9 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
 ## The live preview adapters (#208)
 
 The live preview needs, next to a model of round r7.1 or r6, the LoRA adapter of that round (about
-47 MB) and a model file of the round. By default that is the q8_0 file, and the q6_k file when the
-q6_k one is selected (#308; `model_options.whispercpp.stream_precision`, `whispercpp_preview.plan`).
+47 MB) and a model file of the round. By default that is "the small file" (#308): q6_k when the
+q6_k one is selected, or is the only small one there, else q8_0
+(`model_options.whispercpp.stream_precision`, `whispercpp_preview.plan`).
 
 | Adapter file | Release | Fits |
 |---|---|---|

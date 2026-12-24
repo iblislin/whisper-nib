@@ -13,14 +13,6 @@ version is `config_models.SCHEMA_VERSION`; the steps between versions are `confi
 | 4 → 5 | `upgrade_4_to_5` | 0.2.1 #13: the file may carry the top-level keys `model_overrides` and `model_reviews`; the step changes no content |
 | 5 → 6 | `upgrade_5_to_6` | 0.4.0 #235: a stored `misc.whisper_stream_preview: false` is dropped, so the new default (on) holds |
 | 6 → 7 | `upgrade_6_to_7` | #272: a stored `model_options.whispercpp.threads: 4` is dropped, so the new default (empty: automatic) holds |
-| 7 → 8 | `upgrade_7_to_8` | #308: a stored `model_options.whispercpp.stream_precision: q8_0` is dropped, so the new default (`auto`) holds |
-
-### Version 8: the preview's precision is automatic
-
-Up to version 7 the default was `q8_0`, and every save wrote it. With `auto` a selected q6_k file runs
-the preview as itself, so the step drops a stored `q8_0` once. `f16` stays, and so does a `q8_0` in a
-version-8 file. A profile that means its `q8_0` declares `schema_version: 8`. A program of an older
-version opens a version-8 file read-only.
 
 ### Version 7: automatic threads
 

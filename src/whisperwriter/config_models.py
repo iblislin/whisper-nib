@@ -192,7 +192,7 @@ APPLY_LEVELS = ('live', 'reload_backend', 'restart')
 # The version of the configuration file's shape (rc.7 item 1, docs/config-schema.md). 1 is what
 # 0.2.0 wrote before the key existed; every version above it is one upgrade step in
 # config_upgrade.STEPS (a test pins the two together). Raise it only together with a new step.
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 7
 
 # `ui(portability=...)`, on every setting (a test fails for one without it): what may travel
 # with an exported configuration.
@@ -1327,28 +1327,27 @@ class WhisperCpp(Section):
             'audio and choose the words.\n'
             '• Device CPU: they run the whole model.\n\n'
             'The voice activity detector always uses 4 threads of its own.'))
-    # #208: q8_0 for everyone, f16 by hand (maintainer, 2026-12-20; no VRAM detection). #308: a
-    # selected q6_k runs as itself. It chooses the file of the selected model's round while the
-    # preview is on; whispercpp_preview.wanted_precision and plan.
-    stream_precision: Literal['auto', 'q8_0', 'f16'] = Field(
-        'auto', title='Model precision with the live preview',
+    # #208: the small file for everyone, f16 by hand (maintainer, 2026-12-20; no VRAM detection).
+    # #308: the stored 'q8_0' means "the small file", q6_k when that one is selected. It chooses the
+    # file of the selected model's round while the preview is on; whispercpp_preview.wanted_precision.
+    stream_precision: Literal['q8_0', 'f16'] = Field(
+        'q8_0', title='Model precision with the live preview',
         json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_RUN,
                              applies_when=[PREVIEW_ON],
                              option_labels={
-                                 'auto': QT_TRANSLATE_NOOP(
-                                     'config:model_options.whispercpp.stream_precision', 'Automatic'),
                                  'q8_0': QT_TRANSLATE_NOOP(
-                                     'config:model_options.whispercpp.stream_precision', 'q8_0'),
+                                     'config:model_options.whispercpp.stream_precision',
+                                     'Small file (q8_0 or q6_k)'),
                                  'f16': QT_TRANSLATE_NOOP(
                                      'config:model_options.whispercpp.stream_precision', 'f16')}),
         description=(
             'Which file of the selected model runs while the live preview is on. It also writes the '
             'final text.\n'
-            '• Automatic: q6_k when you selected the q6_k file, else q8_0.\n'
-            '• q8_0: always q8_0.\n'
-            '• f16: needs about 0.7 GB more GPU memory than q8_0.\n\n'
-            'When f16 or q6_k cannot start, q8_0 is used if its file is here. The Status page then '
-            'says so.\n\n'
+            '• Small file: q6_k when you selected the q6_k file, else the 8-bit one. Uses less GPU '
+            'memory.\n'
+            '• f16: needs about 0.7 GB more GPU memory.\n\n'
+            'When f16 or q6_k cannot start, the program uses another small file that is here and '
+            'says so on the Status page.\n\n'
             'Applying the settings restarts the server, which applies it.'))
     suppress_nst: bool = Field(
         True, title='Suppress NST',

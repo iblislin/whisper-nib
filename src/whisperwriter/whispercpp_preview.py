@@ -9,8 +9,8 @@ for that and nothing that runs: whispercpp_backend starts the server, whisper_st
 
 - `plan()`: from the model in use to the files the server is started with. The adapter belongs to the
   model's round (models.ADAPTER_ASSETS), and with the preview on the precision is a setting of its own
-  (model_options.whispercpp.stream_precision; by default q8_0, and q6_k when the q6_k file is
-  selected, `wanted_precision`).
+  (model_options.whispercpp.stream_precision; the small file, q8_0 or q6_k, unless the user chose
+  f16, `wanted_precision`).
 - `StartupLog`: the `whispernib-stream:` lines of the server's start-up. They name the step a server
   that died was in, so that running out of GPU memory, which may crash it, has a reason.
 - `State`: whether the preview is possible, with a reason code; `state()` answers for the whole
@@ -27,7 +27,8 @@ from typing import NamedTuple, Optional
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 
-DEFAULT_PRECISION = 'auto'      # of the setting model_options.whispercpp.stream_precision
+DEFAULT_PRECISION = 'q8_0'      # of the setting model_options.whispercpp.stream_precision
+SMALL = ('q8_0', 'q6_k')        # the files that value stands for, q8_0 first
 LANGUAGE = 'zh'                 # what the adapters were trained on (zh-TW speech)
 MIN_API = 3                     # WHISPER_STREAM_API_VERSION: adapters arrived with 3
 
@@ -93,19 +94,25 @@ def fixed_language(language):
 class Plan(NamedTuple):
     model: str                          # the model file to start the server with
     adapter: Optional[str] = None       # None: no preview, for `reason`
-    fallback: Optional[str] = None      # the q8_0 file to go on with when an f16 or q6_k stream fails
+    fallback: Optional[str] = None      # the small file to go on with when the stream fails
     reason: Optional[str] = None
     file: Optional[str] = None          # the name of the file that is missing
     earlier: Optional[tuple] = None     # the State of what was asked for, when q8_0 stands in
 
 
-def wanted_precision(selected, setting=DEFAULT_PRECISION):
-    """The precision the preview runs in for the model file `selected` with the setting
-    `setting`: an explicit 'f16' or 'q8_0' as it says; the default ('auto') is q6_k for a
-    selected q6_k file and q8_0 for every other one."""
-    if setting not in (None, DEFAULT_PRECISION):
-        return setting
-    return 'q6_k' if precision_of(selected) == 'q6_k' else 'q8_0'
+def wanted_precision(selected, setting=DEFAULT_PRECISION, environ=None):
+    """The precision the preview runs in for the model file `selected` with the setting `setting`.
+    'f16' is f16. 'q8_0' (the default) means "the small file" (#308): the selected one when it is
+    q8_0 or q6_k; else q8_0, or q6_k when only that file of the round is on the disk."""
+    if setting == 'f16':
+        return 'f16'
+    asset = models.asset_of(selected)
+    if asset is None or asset.variant in SMALL:
+        return asset.variant if asset is not None else 'q8_0'
+    specs = {a.variant: a for a in models.assets_of(asset.round)}
+    there = [v for v in SMALL
+             if v in specs and models.find_model(specs[v], near=selected, environ=environ)]
+    return there[0] if there else 'q8_0'
 
 
 def plan(selected, precision=DEFAULT_PRECISION, use_gpu=True, environ=None, language=None):
@@ -113,7 +120,7 @@ def plan(selected, precision=DEFAULT_PRECISION, use_gpu=True, environ=None, lang
     Without a preview the plan is `selected` itself, untouched. `language` is the dictation
     language; with automatic detection the preview assumes LANGUAGE.
 
-    With the setting at its default a selected q6_k runs as itself, every other file as q8_0
+    With the setting at its default the small file runs: a selected q6_k as itself
     (`wanted_precision`). When only the preview file that predates q6_k is here, q8_0 stands in if
     its file is here too; else there is no preview, and the selected file runs."""
     if fixed_language(language) not in (None, LANGUAGE):
@@ -131,13 +138,18 @@ def plan(selected, precision=DEFAULT_PRECISION, use_gpu=True, environ=None, lang
             return selected
         return models.find_model(specs[variant], near=selected, environ=environ)
 
-    precision = wanted_precision(selected, precision)
+    precision = wanted_precision(selected, precision, environ)
     model = file_of(precision)
     if model is None:
         return Plan(selected, reason=MODEL_FILE_MISSING, file=specs[precision].file)
     path = models.find_adapter(adapter, environ, variant=precision)
     if path is not None:
-        return Plan(model, path, file_of('q8_0') if precision != 'q8_0' else None)
+        fallback = file_of('q8_0') if precision != 'q8_0' else None
+        # f16 is followed by q6_k where there is no q8_0 and this adapter lists q6_k
+        if (fallback is None and precision == 'f16' and 'q6_k' in specs
+                and path == models.find_adapter(adapter, environ, variant='q6_k')):
+            fallback = file_of('q6_k')
+        return Plan(model, path, fallback)
     reason = ADAPTER_OLD if models.find_adapter(adapter, environ) else ADAPTER_MISSING
     if precision == 'q6_k':
         q8, older = file_of('q8_0'), models.find_adapter(adapter, environ, variant='q8_0')
@@ -148,10 +160,11 @@ def plan(selected, precision=DEFAULT_PRECISION, use_gpu=True, environ=None, lang
 
 def wants_newer_adapter(adapter, selected, setting, preview_on, environ=None):
     """Whether what the user runs needs the current file of `adapter` while only an older one is
-    here (#308): the preview on, a q6_k file of its round selected and the setting at its default.
-    The model list then offers the download; for everybody else the older file is good."""
+    here (#308): the preview on and q6_k the file it would run in (`wanted_precision`). The model
+    list then offers the download; for everybody else the older file is good."""
     asset = models.asset_of(selected) if preview_on else None
-    if asset is None or asset.round != adapter.round or wanted_precision(selected, setting) != 'q6_k':
+    if (asset is None or asset.round != adapter.round
+            or wanted_precision(selected, setting, environ) != 'q6_k'):
         return False
     return (models.find_adapter(adapter, environ, variant='q6_k') is None
             and models.find_adapter(adapter, environ) is not None)
@@ -312,7 +325,8 @@ def state(model_options, preview_on, engine=None, environ=None, edited=False):
     selected, precision, use_gpu = _choice(options, environ)
     if asked and (selected, use_gpu) == (facts.opts.get('selected_model'),
                                          bool(facts.opts.get('use_gpu'))):
-        runs, started = wanted_precision(selected, precision), precision_of(facts.opts.get('model_path'))
+        runs = wanted_precision(selected, precision, environ)
+        started = precision_of(facts.opts.get('model_path'))
         # q8_0 standing in for a q6_k that lacks its preview file is that engine's choice too
         if started == runs or (runs == 'q6_k' and started == 'q8_0'
                                and facts.opts.get('stream_earlier')):
@@ -368,7 +382,7 @@ def need(model_options, preview_on, label_on=True, engine=None, environ=None):
     asset = models.asset_of(selected)
     fix = None
     stood_in = got.ready and got.earlier is not None and got.earlier.reason in _NEEDS_FILE
-    precision = wanted_precision(selected, precision)
+    precision = wanted_precision(selected, precision, environ)
     if (got.reason in _NEEDS_FILE or got.reason == ADAPTER_REFUSED or stood_in) and asset is not None:
         fix = Fix(FIX_DOWNLOAD, models.adapter_asset(asset.round).key)
     elif got.reason == MODEL_FILE_MISSING:
@@ -442,8 +456,9 @@ def text(state):
             return ''
         return translate(
             'whispercpp_preview',
-            'The live preview uses the q8_0 model instead of {precision}: {reason}.').format(
-                precision=state.earlier.precision, reason=reason_text(state.earlier))
+            'The live preview uses the {used} model instead of {precision}: {reason}.').format(
+                used=state.precision, precision=state.earlier.precision,
+                reason=reason_text(state.earlier))
     reason = reason_text(state)
     if not reason:
         return ''
