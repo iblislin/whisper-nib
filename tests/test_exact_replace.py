@@ -59,7 +59,8 @@ class StandIn:
         self.calls.append(('cancel',))
         self.case.selected = None
 
-    def arrived(self, new):
+    def arrived(self, new, untouched):
+        self.untouched = untouched
         return self.sees if new in self.case.field else False
 
     def close(self):
@@ -156,6 +157,14 @@ class ItIsReplacedWhereItIs(Case):
                 self.assertEqual(self.reports, [], 'the correction did not fail')
                 self.assertEqual(self.windows.text(), 'OLD')
                 self.assertFalse(self.sim.last_paste.armed)
+
+    def test_a_key_of_the_user_after_the_paste_is_told_to_the_replacer(self):
+        # it may ask for the caret again only while nobody touched the field (#280)
+        self.user_types('and more')
+        self.correct()
+        self.assertTrue(self.exact.untouched(), 'our own Ctrl+V does not count')
+        self.user_types('!')
+        self.assertFalse(self.exact.untouched())
 
     def test_a_second_correction_finds_the_first(self):
         self.user_types('and more')

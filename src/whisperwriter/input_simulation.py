@@ -1704,7 +1704,7 @@ class InputSimulator:
             last.disarm('the paste did not go out cleanly')
             exact.forget()
             raise
-        seen = exact.arrived(new)
+        seen = exact.arrived(new, lambda: last.moves == moves)
         if not seen:
             # as above; and no Ctrl+Z either (docs/research/accessibility-replace.md, section 7)
             last.disarm('nobody saw whether the correction arrived')
