@@ -102,18 +102,22 @@ class _Reader(Selection):
 def read(seconds, selection='CLIPBOARD'):
     """What is on the clipboard (or on the PRIMARY selection): {target: (type, format, bytes)}, or a text (str) when it offers nothing
     else; LOST when it is there and cannot be kept; None when it is empty, or when nobody can tell: its
-    owner does not list its types, or the X server cannot be asked."""
+    owner does not list its types, or the X server cannot be asked. An empty dict: there is an owner, it
+    lists types and refuses each of them, so nobody could paste anything from it and there is nothing to
+    keep or to lose."""
     return _with_reader(seconds, _everything, selection)
 
 
 def read_text(seconds, selection='CLIPBOARD'):
     """The text alone, whatever other types its owner gives it; None when the clipboard is empty, or holds
-    a picture, files or formatted text: those are not read, they may be large."""
+    a picture, files or formatted text: those are not read, they may be large. None too when its owner
+    refuses every text type."""
     def text(reader):
         names = _names(reader)
         if names is None or any(name.startswith(('image/', 'text/html', 'text/uri-list')) for name in names):
             return None
-        return _text(reader, [name for name in names if name in TEXT])
+        found = _text(reader, [name for name in names if name in TEXT])
+        return None if found == {} else found
     return _with_reader(seconds, text, selection)
 
 
@@ -157,7 +161,7 @@ def _everything(reader):
         if found is not None:
             content[name] = (reader.display.get_atom_name(found[0]), *found[1:])
             left -= len(found[2])
-    return content or _lost('none of its types came')
+    return content      # empty: every one was refused
 
 
 def _lost(reason):
@@ -167,7 +171,9 @@ def _lost(reason):
 
 
 def _text(reader, names):
-    """The text of an owner that offers nothing else. STRING is Latin-1 by its rules."""
+    """The text of an owner that offers nothing else. STRING is Latin-1 by its rules. An empty dict when
+    every type is refused; None when it offers none."""
+    came = False        # bytes came that are no text
     for name in sorted(names, key=lambda name: (name != 'UTF8_STRING', 'utf' not in name.lower(), name == 'STRING')):
         found = reader.ask(name)
         if found is LOST:
@@ -177,5 +183,7 @@ def _text(reader, names):
                 return found[2].decode('latin-1' if name == 'STRING' and found[0] == reader.Xatom.STRING
                                        else 'utf-8')
             except UnicodeDecodeError:
-                continue
-    return _lost('it was no readable text') if names else None
+                came = True
+    if came:
+        return _lost('it was no readable text')
+    return {} if names else None

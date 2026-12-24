@@ -101,6 +101,17 @@ Not all read within `CLIPBOARD_READ_TIMEOUT_S`, or more than 200 MB: `LOST`, not
 `ClipboardNotKept` is reported. Step 2 is for an owner that does not list its types, and for a session
 where the X server cannot be asked. Wayland (`data_control.py`) follows the same rules.
 
+An owner that lists types that matter and **refuses every one of them** (SelectionNotify without a
+property; a remote desktop client can do that for what is on the other computer) gives nothing
+anybody could paste, so nothing is lost: `x11_clipboard.read()` returns `{}`, step 2 is not run, and
+the paste goes as with an empty clipboard (afterwards empty, unless somebody has taken it
+meanwhile), with no `ClipboardNotKept`; the log line says that the owner before gave nothing. If some
+types come and others are refused, what came is kept. `LOST` stays for no answer in time, too
+large, bytes that are no text, and a failed reading. An owner that refuses `TARGETS` or lists no
+type is not known to give nothing: step 2 runs as before. `read_text()` (the echo check) returns
+`None` for an owner that refuses, so it is never taken for our own text. In a Wayland session with
+data-control a source cannot refuse: it closes the pipe with no bytes, which is an empty content.
+
 1. If a Qt application instance exists **and Qt owns the clipboard**, return Qt's clipboard text and
    do not run any external program (asking an external tool would deadlock: the external tool waits
    for the owner, i.e. this very thread). Any error in this step is ignored and the next step runs.

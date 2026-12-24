@@ -113,6 +113,21 @@ class OnAnXServer(unittest.TestCase):
         self.assertEqual(x11_clipboard.read(LONG_S), LOST)
         self.assertEqual(x11_clipboard.lost_because, 'it was no readable text')
 
+    def test_an_owner_that_refuses_everything_has_an_empty_content(self):
+        for listed in ('UTF8_STRING,STRING', 'image/png,text/html,UTF8_STRING'):
+            with self.subTest(listed=listed):
+                x11_user.own(self, listed)
+                self.assertEqual(x11_clipboard.read(LONG_S), {})
+                self.assertIsNone(x11_clipboard.read_text(LONG_S))
+        x11_user.own(self, 'image/png,UTF8_STRING', {'UTF8_STRING': b'x'})
+        self.assertEqual(x11_clipboard.read(LONG_S), {'UTF8_STRING': ('UTF8_STRING', 8, b'x')})
+
+    def test_one_that_lists_nothing_is_not_known_to_give_nothing(self):
+        for listed in ('', '-'):
+            with self.subTest(listed=listed):
+                x11_user.own(self, listed)
+                self.assertIsNone(x11_clipboard.read(LONG_S))
+
     def test_too_large_is_lost(self):
         for most, lost in ((len(PICTURE), False), (len(PICTURE) - 1, True), (1000, True)):
             # each time anew: xclip ends when a receiver goes away in the middle

@@ -303,7 +303,8 @@ def _qt_owned_primary_text():
 
 def read_clipboard_for_restore():
     """What to put back after a paste: a text (str), everything a richer copy offers (#257, a dict of
-    x11_clipboard.py), LOST when that cannot be kept, or None when there is nothing. (X11; Windows has
+    x11_clipboard.py), LOST when that cannot be kept, or None when there is nothing. An empty dict: the
+    owner lists types and refuses each, and xclip is not asked again. (X11; Windows has
     win_clipboard.py.)
 
     Bounded in time: each external read is cut off after CLIPBOARD_READ_TIMEOUT_S.
@@ -330,6 +331,8 @@ _xwayland_clipboards = {CLIPBOARD: x11_loan.Clipboard(anybody=True),
                         PRIMARY: x11_loan.Clipboard(selection='PRIMARY', anybody=True)}
 # Why _read_x11_selection() last had nothing to give (for the log line of a paste).
 _not_read_because = ''
+# Why there is nothing to put back although the clipboard had an owner (for the same line).
+_OWNER_GAVE_NOTHING = 'its owner gave nothing'
 
 
 def let_the_paste_arrive():
@@ -591,7 +594,9 @@ class X11Route:
                 self._saved = None
             return self._saved
         self._saved, self._why = read_clipboard_for_restore(), x11_clipboard.lost_because
-        if self._saved is None and not _x11_clipboard.is_empty():
+        if self._saved == {}:       # an owner that gives nothing: there is nothing to put back
+            self._saved, self._why = None, _OWNER_GAVE_NOTHING
+        elif self._saved is None and not _x11_clipboard.is_empty():
             self._saved, self._why = LOST, _not_read_because
         return self._saved
 
@@ -756,7 +761,12 @@ def _what_became_of(loan, verdict, back, ours):
     else:
         read = 'nobody read it'
     if back:
-        now = f'the {"old content is back" if loan.saved is not None else "clipboard is empty again"}, {passed}'
+        if loan.saved is not None:
+            now = f'the old content is back, {passed}'
+        elif loan.why == _OWNER_GAVE_NOTHING:
+            now = f'the clipboard is empty, the owner before gave nothing, {passed}'
+        else:
+            now = f'the clipboard is empty again, {passed}'
     elif not ours:
         now = f'something newer is on the clipboard, {passed}'
     elif loan.saved == LOST:
@@ -1277,6 +1287,8 @@ def _read_through_xwayland(which):
     if last is not None and (last.ours() or clipboard.echo(last) is not None):
         return None if last.told else _from_x11(last.saved)
     content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S, which.upper())
+    if content == {}:       # an owner that gives nothing
+        return None
     if content is None:
         content = _read_x11_selection(which)
         if content is None and not clipboard.is_empty():

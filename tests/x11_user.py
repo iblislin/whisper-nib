@@ -9,6 +9,7 @@ in setUp() came last and stayed for good. Here xclip runs in the foreground, cop
 selection, and the test's cleanup ends it.
 """
 import subprocess
+import sys
 import time
 
 LIMIT_S = 20
@@ -27,6 +28,67 @@ def owner_of(selection='CLIPBOARD'):
         return next((int(each.value[0]) for each in found if each.value), None)
     finally:
         server.close()
+
+
+# An owner that lists types and gives only some of them, as a remote desktop client can for what is on the
+# other computer: `OWNER LISTED RETAKE LATE TYPE=HEX...`. LISTED: the types, comma separated ('' for none,
+# '-' to refuse the list itself). A type that has no TYPE=HEX is refused. RETAKE > 0: it takes the clipboard
+# again so often. LATE: it answers for a content only so many seconds after it was asked.
+OWNER = r'''
+import select, sys, time
+from Xlib import X, Xatom, display
+from Xlib.protocol import event as events
+d = display.Display()
+w = d.screen().root.create_window(-10, -10, 1, 1, 0, X.CopyFromParent)
+clipboard = d.intern_atom('CLIPBOARD')
+listed, retake, late = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
+given = dict((d.intern_atom(n), (n, bytes.fromhex(h))) for n, h in (a.split('=') for a in sys.argv[4:]))
+w.set_selection_owner(clipboard, X.CurrentTime)
+d.sync()
+print('window', w.id, flush=True)
+again = time.monotonic() + retake
+while True:
+    d.flush()
+    if not d.pending_events():
+        select.select([d.fileno()], [], [], max(0, again - time.monotonic()) if retake else None)
+    if retake and time.monotonic() >= again:
+        w.set_selection_owner(clipboard, X.CurrentTime)
+        d.sync()
+        again = time.monotonic() + retake
+    while d.pending_events():
+        request = d.next_event()
+        if request.type != X.SelectionRequest:
+            continue
+        place = request.property
+        if request.target == d.intern_atom('TARGETS') and listed != '-':
+            names = [d.intern_atom(n) for n in listed.split(',') if n]
+            request.requestor.change_property(place, Xatom.ATOM, 32, [request.target, *names])
+        elif request.target in given:
+            time.sleep(late)
+            request.requestor.change_property(place, request.target, 8, given[request.target][1])
+        else:
+            place = X.NONE
+        request.requestor.send_event(events.SelectionNotify(
+            time=request.time, requestor=request.requestor, selection=request.selection,
+            target=request.target, property=place))
+'''
+
+
+def own(test, listed, given=None, retake=0, late=0):
+    """Have OWNER on the clipboard: `listed` types, of which it gives those in `given` ({type: bytes})."""
+    process = subprocess.Popen(
+        [sys.executable, '-c', OWNER, listed, str(retake), str(late),
+         *(f'{name}={data.hex()}' for name, data in (given or {}).items())],
+        stdout=subprocess.PIPE, text=True)
+
+    def end():
+        process.kill()
+        process.wait()
+        process.stdout.close()
+    test.addCleanup(end)
+    # (python-xlib prints a warning first when the display has no key file)
+    test.assertTrue(any(line.startswith('window') for line in process.stdout), 'the owner started')
+    return process
 
 
 def copy(test, data, *arguments, selection='CLIPBOARD'):
