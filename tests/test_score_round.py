@@ -294,6 +294,27 @@ class ToGgml(Folder):
         self.assertEqual(self.run_it().returncode, 3)
         self.assertEqual(self.read(), 'old')
 
+    def test_several_files_come_from_one_conversion_or_none_at_all(self):
+        with open(os.path.join(self.tools, 'convert-h5-to-ggml.py')) as f:
+            self.put('tools/convert-h5-to-ggml.py', f.read() + 'open(Path(sys.argv[0]).parent.parent / "times", "a").write("x")\n')
+        self.sums = ''.join(f'{score_round.sha256(os.path.join(self.tools, n))}  {n}\n' for n in sorted(os.listdir(self.tools)))
+        q8, q6 = (os.path.join(self.at, x) for x in ('q8.bin', 'q6.bin'))
+        for more, code in (((q8,), 2), ((q8, 'q9'), 2), ((self.out, 'q8_0'), 2)):
+            self.assertEqual(self.run_it('f16', *more).returncode, code, more)
+        self.assertNotEqual(self.run_it('f16', q8, 'q8_0', BROKEN='1').returncode, 0)
+        self.assertEqual(sorted(os.listdir(self.at)), ['hf', 'times', 'tools'])
+        os.unlink(os.path.join(self.at, 'times'))
+        done = self.run_it('f16', q8, 'q8_0', q6, 'q6_k')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        said = []
+        for path in (self.out, q8, q6, os.path.join(self.at, 'times')):
+            with open(path) as f:
+                said.append(f.read())
+        self.assertEqual(said, ['fp16 mel weights', 'q8_0 fp16 mel weights', 'q6_k fp16 mel weights', 'x'])
+        os.unlink(self.out)
+        self.assertEqual(self.run_it('f16', q8, 'q8_0').returncode, 3)
+        self.assertFalse(os.path.exists(self.out))
+
     def test_other_programs_are_refused(self):
         done = self.run_it(GGML_TOOLS_SUMS='')
         self.assertEqual(done.returncode, 3)
