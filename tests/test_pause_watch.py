@@ -160,7 +160,52 @@ class RestsWhileNothingHappens(Base):
         self.assertFalse(watch.running())
 
 
+class WhileTheEdgeIsDragged(Base):
+    """Windows lets the timer wait while the window follows the mouse."""
+    def drag(self, kind):
+        self.watch()
+        self.app.window = QObject()
+        self.app.focusWindowChanged.emit(self.app.window)
+        for _ in range(8):
+            self.now[0] += 0.1
+            self.now[1] += 0.1
+            APP.sendEvent(self.app.window, QEvent(kind))
+        self.after(50)
+        return self.lines
+
+    def test_a_window_that_follows_the_mouse_does_not_stand_still(self):
+        self.assertEqual(self.drag(QEvent.Type.Resize), [])
+
+    def test_another_event_is_no_beat(self):
+        self.assertEqual(len(self.drag(QEvent.Type.MouseMove)), 1)      # the control
+
+    def test_a_pause_between_two_sizes(self):
+        self.drag(QEvent.Type.Resize)
+        self.now[0] += 0.74
+        self.now[1] += 0.74
+        APP.sendEvent(self.app.window, QEvent(QEvent.Type.Resize))
+        self.assertIn('at least 640 ms', self.lines[0])
+
+
 class ALine(Base):
+    def test_a_rest_does_not_end_the_minute(self):
+        watch = self.watch()
+        self.app.window = QObject()
+        for _ in range(7):                      # 7 pauses, a rest after each
+            APP.sendEvent(self.app.window, QEvent(QEvent.Type.UpdateRequest))
+            self.after(600)
+            for _ in range(2 * pause_watch.IDLE_BEATS):
+                if watch.running():
+                    self.after(100)
+            self.assertFalse(watch.running())
+        self.assertEqual(len(self.lines), pause_watch.LINES)
+        self.now[0] += 60
+        self.now[1] += 60
+        APP.sendEvent(self.app.window, QEvent(QEvent.Type.UpdateRequest))
+        self.after(100)
+        self.assertEqual(len(self.lines), pause_watch.LINES + 1)
+        self.assertIn('4 more times', self.lines[-1])
+
     def test_a_pause(self):
         self.watch()
         self.cpu += 0.61

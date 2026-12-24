@@ -10,7 +10,8 @@ A timer of `BEAT_MS` runs on the GUI thread only while one of our windows has th
 something happens in it. In the tray, behind another program and in a window that nobody touches,
 nothing runs: after about two idle seconds the timer rests until the window's next event. A beat that
 comes too late shows the pause; its length is known to within one beat, so the line says the part that
-is certain.
+is certain. While somebody drags the window's edge, Windows lets the beats wait although the window
+follows the mouse (measured: 1 s, a precise timer too), so a new size of the window is a beat as well.
 
 "computing" is the processor time of the GUI thread meanwhile. Near the length: our own work was slow.
 Near zero: it waited, for a file or a lock, or the whole computer stood still.
@@ -28,7 +29,7 @@ import logging
 import sys
 import time
 
-from PySide6.QtCore import QObject, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 
 log = logging.getLogger('pause_watch')
 
@@ -83,7 +84,7 @@ class PauseWatch(QObject):
         self._cpu = cpu
         self._last_cpu = 0.0
         self._beats, self._used = 0, 0.0        # since the timer last looked whether it may rest
-        self._watched = None            # the QWindow whose next event ends the rest
+        self._watched = None            # the QWindow that has the keyboard: its events end the rest
         app.focusWindowChanged.connect(self._focus_changed)
         app.applicationStateChanged.connect(self._state_changed)
         app.aboutToQuit.connect(self.stop)
@@ -109,11 +110,11 @@ class PauseWatch(QObject):
     # -- nothing happens: no timer ---------------------------------------------------------------
     def _rest(self):
         self._timer.stop()
-        self._unwatch()
+        self._watch(None)
         self._write_sum()
 
     def _wake(self):
-        self._unwatch()
+        self._watch(self._app.focusWindow())
         if not self._timer.isActive():
             self._last = self._read()
             self._last_cpu = self._cpu()
@@ -131,31 +132,40 @@ class PauseWatch(QObject):
         self._beats, self._used = 0, 0.0
         window = self._app.focusWindow()
         if window is not None and idle:
-            self._rest()
-            self._watched = window
-            window.installEventFilter(self)
+            self._timer.stop()          # the sum of the minute waits: a rest is not its end
+            self._watch(window)
 
-    def _unwatch(self):
-        window, self._watched = self._watched, None
-        if window is not None:
+    def _watch(self, window):
+        old, self._watched = self._watched, window
+        if old is window:
+            return
+        if old is not None:
             try:
-                window.removeEventFilter(self)
+                old.removeEventFilter(self)
             except RuntimeError:        # deleted, and the filter with it
                 pass
+        if window is not None:
+            window.installEventFilter(self)
 
     def _focus_changed(self, _window):
-        if self._watched is not None:
+        if self._timer.isActive() or self._watched is not None:
             self._wake()
 
-    def eventFilter(self, _obj, _event):
+    def eventFilter(self, _obj, event):
         """Never consumes an event. The first one ends the rest, before the program handles it: what it
         takes to handle it is measured."""
-        if self._watched is not None:
+        if not self._timer.isActive():
             self._wake()
+        elif event.type() == QEvent.Type.Resize:
+            self._used += self._look()
         return False
 
     # -- the pauses --------------------------------------------------------------------------------
     def _beat(self):
+        self._rest_when_idle(self._look())
+
+    def _look(self):
+        """Note the time since the last look if it was a pause; returns the processor time in it."""
         now, cpu = self._read(), self._cpu()
         awake, total, busy = now[0] - self._last[0], now[1] - self._last[1], cpu - self._last_cpu
         self._last, self._last_cpu = now, cpu
@@ -165,7 +175,7 @@ class PauseWatch(QObject):
         pause = awake * 1000.0 - BEAT_MS
         if pause > PAUSE_MS and total - awake < ASLEEP_S:
             self._note(pause, busy * 1000.0, now[0])
-        self._rest_when_idle(busy)
+        return busy
 
     def _note(self, pause, busy, now):
         if self._minute is None:
