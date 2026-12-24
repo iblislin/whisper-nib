@@ -83,8 +83,9 @@ Whisper emits Simplified Chinese for `language: zh` no matter what the initial p
 says, so `convert_with_opencc()` runs the output through the system `opencc` binary,
 driven by the new `post_processing.opencc_config` setting.
 
-`s2twp` is the configured value because it converts characters *and* substitutes
-Taiwanese vocabulary. The difference is not cosmetic:
+`s2tw` is the configured value since 2026-10-05: it converts characters only. `s2twp`,
+configured before, also substitutes Taiwanese vocabulary, and on 207 drafts every word it
+swapped was one the user had really said (文件 → 檔案). The difference is not cosmetic:
 
 ```
 input   他用软件通过网络发送信息，程序打印出内存地址
