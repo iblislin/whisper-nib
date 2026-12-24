@@ -35,6 +35,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QVBoxLayout, QWidget  # noqa: E402
 
@@ -98,6 +99,31 @@ class Segment(unittest.TestCase):
         self.assertEqual(segment.y(), group.y() + group.height())
         rect = segment.box_rect()
         self.assertEqual((rect.left(), rect.top(), rect.width()), (0.0, 0.0, float(segment.width())))
+
+    def test_a_tall_segment_looks_as_fomantic_qt_paints_it(self):
+        # #328: its shadow is made from a short box; the pixels stay the same
+        from fomantic_qt.segment import Segment as FomanticSegment
+        pictures = {}
+        for scale in (1.0, 1.25, 1.5, 1.75, 2.0):
+            for height in (60, 137, 300, 701):
+                for kind in (FomanticSegment, AttachedSegment):
+                    host = QWidget()
+                    self.addCleanup(host.deleteLater)
+                    segment = AttachedSegment(host) if kind is AttachedSegment else FomanticSegment(
+                        width=None, attached='bottom', follows_attached=True, flush=True,
+                        parent=host)
+                    segment.setGeometry(13, 11, 400, height)
+                    host.resize(440, height + 30)
+                    image = QImage(round(440 * scale), round((height + 30) * scale),
+                                   QImage.Format_ARGB32_Premultiplied)
+                    image.setDevicePixelRatio(scale)
+                    image.fill(QColor('#eeeeee'))
+                    host.render(image)
+                    pictures[kind] = image
+                with self.subTest(scale=scale, height=height):
+                    self.assertEqual(pictures[AttachedSegment], pictures[FomanticSegment])
+                    colours = {image.pixel(image.width() // 2, y) for y in range(image.height())}
+                    self.assertGreater(len(colours), 3, 'ground, box, border and shadow')
 
     def test_a_top_attached_button_group_spans_the_width_with_only_its_top_corners_round(self):
         group = ButtonGroup([(False, 'Local'), (True, 'API')], False, attached='top')
