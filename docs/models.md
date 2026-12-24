@@ -149,7 +149,8 @@ files; the CT2 models and the program's own update start again from zero, as bef
   the end of its download or a 「取消」. `<name>.part.lock` keeps two downloads from writing one part.
 
 **Packed copies (#274, `packed_model.py`).** Where a model's release also has `<file>.packed`, that one
-travels and is unpacked into the same `.part`; no release has one yet. The bar counts the bytes that
+travels and is unpacked into the same `.part`; r7.1 has them for q8_0, q6_k and f16; the older rounds and the
+preview files do not. The bar counts the bytes that
 travel, the list shows the size on the disk. A fault of the packed file itself ends in the plain asset,
 once, and for 6 s the row says why it begins again (「壓縮檔無法使用，改為下載原檔…」). The format, and the
 rules for going on, are in [`packed-models.md`](packed-models.md).
