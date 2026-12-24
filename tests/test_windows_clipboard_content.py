@@ -268,7 +268,7 @@ class AnOwnerThatHangs(RouteCase):
     def test_one_that_answers_nothing_at_all_costs_the_paste(self):
         # impossible: Windows asks the owner before anybody else can have the clipboard (#197)
         self.picture(busy=True)
-        with mock.patch.object(win_clipboard, 'ANSWER_S', 1.0):
+        with mock.patch.object(win_clipboard, 'LEND_S', 1.0):
             _result, error = self.type()
         self.assertIsInstance(error, ClipboardBusy)
         self.sim.keyboard.press.assert_not_called()

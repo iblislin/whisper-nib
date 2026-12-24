@@ -792,10 +792,16 @@ class WindowsRoute(X11Route):
         """Windows keeps the clipboard, but for an offer that nobody has read. A paste that is not over gets
         the time it would have had, up to WINDOWS_LEAVE_S, and then the old content is back: never earlier,
         because the program in front would paste that. When the time is not enough, or the paste broke off,
-        its text is really put there now. Also because no window of ours may own the clipboard while Python
+        its text is really put there now; one that still waits for the clipboard is given up. Also because no window of ours may own the clipboard while Python
         shuts down: its thread gets the GIL no more, and whoever copies then would wait for it (#278)."""
-        # (`_loan` is looked at first: restore() sets `_waiting` before it clears that)
-        _windows_clipboard.wait_until(lambda: self._loan is None and self._waiting is None, WINDOWS_LEAVE_S)
+        # (in this order: _lend() sets `_loan` before it clears `_taking`, restore() `_waiting` before `_loan`)
+        _windows_clipboard.wait_until(
+            lambda: not self._taking and self._loan is None and self._waiting is None, WINDOWS_LEAVE_S)
+        if self._taking:
+            if _windows_clipboard.give_up_lending():
+                # The owner is still busy. Nothing of ours is there; another call would only wait behind it.
+                return
+            _windows_clipboard.wait_until(lambda: not self._taking, 1)      # it has just been answered
         self._keep(self._loan or self._waiting or self._broken)     # (the newest: only that one can be there)
 
     _lending = False        # the next set_selections() is a paste's: it lends
@@ -803,6 +809,7 @@ class WindowsRoute(X11Route):
     _waiting = None         # that of a paste whose keys are out, while its old content is not back yet
     _broken = None          # that of a paste that broke off, only on offer: somebody kept the clipboard open
     _waited = False         # this paste had to wait for the clipboard
+    _taking = False         # it is waiting for it now
 
     def recording_started(self):
         # while the user speaks: a picture or a large table takes time to read (#257)
@@ -834,8 +841,11 @@ class WindowsRoute(X11Route):
             self._clipboard(_windows_clipboard.put, text)
 
     def _lend(self, text):
-        began = time.monotonic()
-        self._loan = self._clipboard(_windows_clipboard.lend, text)
+        began, self._taking = time.monotonic(), True
+        try:
+            self._loan = self._clipboard(_windows_clipboard.lend, text)
+        finally:
+            self._taking = False
         if time.monotonic() - began > WINDOWS_LOOK_AGAIN_S:
             self._waited = True
 

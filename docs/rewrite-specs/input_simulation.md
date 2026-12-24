@@ -549,7 +549,9 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   - The program ends while a paste is not over: `cleanup()` waits for it, for at most `WINDOWS_LEAVE_S`, and the
     old content goes back by the rules above, never earlier: the program in front would paste it. It costs
     nothing when no paste is under way. When the time is over first (a remote viewer), or nobody has read the
-    text, the text stays, really there. After it no window of ours owns the clipboard (#278).
+    text, the text stays, really there. A `lend` that still waits for the owner counts as a paste that is not
+    over; when the time is up it is given up at once: no key, and when the owner answers, the old content (or
+    the text, when that could not be kept) is really put there. After it no window of ours owns the clipboard (#278).
   - A correction is pasted by the typing worker, in its turn behind the dictations
     (`waits_for_the_clipboard()`, main.md `paste_correction`). A paste on the GUI thread would still do all of
     step 10 after `CLIPBOARD_RESTORE_DELAY` on a thread `clipboard-later`, which reports a `PasteNotRead` itself;
@@ -572,7 +574,8 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     Limit: a text that comes back changed, or after the old content has gone back, counts as a copy.
   Pinned by `tests/test_remote_viewer_paste.py`.
 - **No clipboard call waits without a limit (#197).** Every call runs on the clipboard's own thread
-  and the caller waits at most 2 s (`win_clipboard.ANSWER_S`), then `ClipboardBusy` (a
+  and the caller waits at most 2 s (`win_clipboard.ANSWER_S`; `lend` on the typing worker 6 s, `LEND_S`, for an
+  owner whose thread is busy, such as Excel with a large copy), then `ClipboardBusy` (a
   `PyperclipException`); a call that answers later changes nothing any more. A set with no answer
   fails the paste, a restore with no answer leaves the pasted text. A caller on the GUI thread goes on
   answering sent messages while it waits: the clipboard may belong to our own Qt.
