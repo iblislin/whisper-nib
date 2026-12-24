@@ -25,6 +25,9 @@ clips) the number is a gain inside each model, and the difference is that of the
   marks        punctuation marks for 100 letters, digits and characters
   capitals     words with a sure capital that are written so, of those found (percent); small: the same for ordinary words
 
+"combined": [{"key", "kind", "of": [keys]}] puts measures together: "mean" is the mean of their differences with one range (parts
+with the same clips are drawn together, parts with other clips apart), "count" the clips that all of them count.
+
 All ranges are 95 % bootstrap intervals: clips drawn with replacement, or groups of clips ("group": a field of the
 reference row), 10,000 times, seed 0, the same draws for every model. Texts, names and clip ids are never printed or
 written: numbers only.
@@ -196,18 +199,18 @@ class Counter:
         return good, found
 
 
-def draws(groups):
+def draws(groups, seed=SEED):
     """BOOT rows of clip counts: how often each clip is drawn. Clips of one group are drawn together."""
     names = {g: i for i, g in enumerate(dict.fromkeys(groups))}
     index = np.array([names[g] for g in groups])
-    drawn = np.random.default_rng(SEED).integers(0, len(names), (BOOT, len(names)))
+    drawn = np.random.default_rng(seed).integers(0, len(names), (BOOT, len(names)))
     times = np.zeros((BOOT, len(names)), np.int32)
     np.add.at(times, (np.arange(BOOT)[:, None], drawn), 1)
     return times[:, index].astype(float)
 
 
-def summary(terms, times, scale):
-    """Value and range of a sum of rates: terms = [(sign, array of (number, of how many))]."""
+def spread_of(terms, times, scale):
+    """(value, BOOT values) of a sum of rates: terms = [(sign, array of (number, of how many))]."""
     value, spread = 0.0, np.zeros(BOOT)
     for sign, a in terms:
         if not a[:, 1].sum():
@@ -215,6 +218,14 @@ def summary(terms, times, scale):
         value += sign * scale * a[:, 0].sum() / a[:, 1].sum()
         below = times @ a[:, 1]
         spread += sign * scale * (times @ a[:, 0]) / np.where(below == 0, np.nan, below)
+    return value, spread
+
+
+def summary(terms, times, scale):
+    return number_of(*spread_of(terms, times, scale))
+
+
+def number_of(value, spread):
     # + 0.0 makes 0.0 of -0.0
     return {'value': round(float(value), 2) + 0.0, 'range': [round(float(x), 2) + 0.0 for x in np.nanpercentile(spread, [2.5, 97.5])]}
 
@@ -239,7 +250,7 @@ def score(job, folder='.', weights=None):
     counter = Counter(equal_forms(at(job['equal_forms'])) if job.get('equal_forms') else (),
                       capital_words(map(at, job['capitals'])) if job.get('capitals') else ({}, set()))
     refs = {name: by_id(last_steps(read_jsonl(at(s['refs']))), s['id'], f'references of {name}') for name, s in job['sets'].items()}
-    results, differences, keys = [], [], set()
+    results, differences, keys, kept = [], [], set(), {}
     for m in job['measures']:
         kind, spec = m['kind'], {**job['sets'][m['set']], **m}
         wanted, field = refs[m['set']], spec.get('field', 'text')
@@ -278,6 +289,25 @@ def score(job, folder='.', weights=None):
             both = terms[run] + [(-s, a) for s, a in terms[base]]
             number = {'value': sum(int(s * a[:, 0].sum()) for s, a in both)} if kind in COUNTS else summary(both, times, scale)
             differences.append({'key': f'{key}/against-{base}', 'set': m['set'], 'kind': kind, **number})
+            kept[key] = terms, both, [r[spec['group']] if spec.get('group') else k for k, r in wanted.items()], scale
+    for c in job.get('combined', []):
+        if c['key'] in keys or not set(c['of']) <= kept.keys():
+            raise Wrong(f'{c["key"]}: the key is there already, or one of its parts is not measured')
+        keys.add(c['key'])
+        parts = [kept[k] for k in c['of']]
+        if c['kind'] == 'mean':         # of the differences run minus base
+            if len({tuple(p[2]) for p in parts}) not in (1, len(parts)):
+                raise Wrong(f'{c["key"]}: some of its parts have the same clips and some have not')
+            # the same clips are drawn together; clips of different sets one set at a time
+            apart = len({tuple(p[2]) for p in parts}) > 1
+            drawn = [spread_of(p[1], draws(p[2], SEED + i if apart else SEED), p[3]) for i, p in enumerate(parts)]
+            differences.append({'key': f'{c["key"]}/against-{base}', 'kind': 'mean', 'of': c['of'], **number_of(*(sum(x) / len(parts) for x in zip(*drawn)))})
+        elif c['kind'] == 'count':      # clips of all the parts together
+            total = {model: sum(int(p[0][model][0][1][:, 0].sum()) for p in parts) for model in models}
+            results += [{'key': f'{c["key"]}/{m}', 'model': m, 'kind': 'count', 'of': c['of'], 'value': n, 'clips': sum(len(p[2]) for p in parts)} for m, n in total.items()]
+            differences.append({'key': f'{c["key"]}/against-{base}', 'kind': 'count', 'of': c['of'], 'value': total[run] - total[base]})
+        else:
+            raise Wrong(f'{c["key"]}: unknown kind {c["kind"]}')
     return results, differences
 
 

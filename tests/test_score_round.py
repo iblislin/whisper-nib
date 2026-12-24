@@ -125,6 +125,32 @@ class Counting(Folder):
         alone, grouped = (self.one('found', refs, texts, **g)['found/new']['range'] for g in ({}, {'group': 'who'}))
         self.assertGreater(grouped[1] - grouped[0], alone[1] - alone[0])
 
+    def combined(self, combined, second='s'):
+        refs = [{'text': '我們今天去公園'}] * 30
+        half = ['我們今天去公園', '我們今天去花園'] * 15
+        job = self.job(refs, {'new-a': half, 'old-a': ['我們今天去公園'] * 30, 'new-b': half[1:] + half[:1], 'old-b': ['我們今天去公園'] * 30},
+                       [{'kind': 'mer', 'key': 'a'}, {'kind': 'mer', 'key': 'b', 'set': second, 'file': 'b'}, {'kind': 'with_words', 'key': 'w'}, {'kind': 'found', 'key': 'f'}], combined=combined)
+        self.put('refs.jsonl', [{'id': i, 'name': '花園', **r} for i, r in enumerate(refs)])
+        self.put('other.jsonl', [{'id': i, 'name': '花園', 'x': 1, **r} for i, r in enumerate(refs)])
+        job['sets']['t'] = {'refs': 'other.jsonl', 'id': ['id'], 'file': 'a', 'group': 'id'}
+        return job
+
+    def test_the_mean_of_differences_over_the_same_clips(self):
+        n = self.numbers(self.combined([{'key': 'm', 'kind': 'mean', 'of': ['a', 'b']}]))
+        self.assertEqual(n['m/against-old']['value'], n['a/against-old']['value'])
+        self.assertEqual(n['m/against-old']['range'], [n['m/against-old']['value']] * 2)        # b is wrong just where a is right
+        self.assertLess(n['a/against-old']['range'][0], n['a/against-old']['value'])
+
+    def test_a_count_over_several_measures(self):
+        n = self.numbers(self.combined([{'key': 'c', 'kind': 'count', 'of': ['w', 'f']}]))
+        self.assertEqual([n[k]['value'] for k in ('c/new', 'c/old', 'c/against-old')], [45, 30, 15])
+
+    def test_a_combination_of_what_is_not_there(self):
+        for c, words in (({'key': 'c', 'kind': 'mean', 'of': ['a', 'z']}, 'not measured'), ({'key': 'a', 'kind': 'mean', 'of': ['a']}, 'there already'),
+                         ({'key': 'c', 'kind': 'sum', 'of': ['a']}, 'unknown kind')):
+            with self.assertRaisesRegex(score_round.Wrong, words):
+                self.numbers(self.combined([c]))
+
     def test_only_the_longer_clips(self):
         refs = [{'text': '好', 'seconds': s} for s in (3, 20, 31)]
         self.assertEqual(self.one('mer', refs, ['壞', '好', '好'], at_least=['seconds', 20])['mer/new']['counts'], [[0, 2]])
