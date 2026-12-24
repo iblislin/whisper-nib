@@ -5,6 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+### 改變
+
+- **faster-whisper（ctranslate2）引擎將在 0.5.0 移除，由 whisper.cpp 取代**（#272）：現在不必做任何事，選了它的人照常使用，只會在設定「模型」頁的「後端」下面看到一行說明。Windows 版和 AppImage 本來就用 whisper.cpp，不受影響；有這個引擎的只有從原始碼安裝的 Linux 版。想先換的人，做法和各種模型的情況寫在 [`docs/whispercpp-backend.md`](docs/whispercpp-backend.md#從-faster-whisper-換過來)。轉寫伺服器的辨識引擎也會在 0.5.0 換成 whisper.cpp，現在同樣不必做任何事。
+
 ## 0.4.0-rc.5
 
 第五個 0.4.0 候選版（測試版）：狀態標籤的動畫依照螢幕的更新頻率走，比較順；進度的圓環、通知和錯誤都刻進圓盤裡，陰影有漸層；Linux 開著某些剪貼簿程式時，沒有貼上的口述也會通知你。

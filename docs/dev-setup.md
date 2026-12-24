@@ -17,6 +17,8 @@
 
 pydantic 依平台分成兩個版本（Linux 2.13.4、Windows 2.14.4），是 #17 刻意保留的現況，不是錯誤。
 
+faster-whisper（CTranslate2）引擎將在 0.5.0 移除，由 whisper.cpp 取代（#272）。現在不必更換；想先換，見 [`whispercpp-backend.md`](whispercpp-backend.md#從-faster-whisper-換過來)。
+
 ## 安裝 Poetry
 
 需要 Poetry 2.x；Windows 的依賴清單要用 `poetry export`，所以還要 poetry-plugin-export。建議裝在自己的 venv，不要裝進專案的 venv：

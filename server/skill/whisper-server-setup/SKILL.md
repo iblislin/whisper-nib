@@ -113,6 +113,9 @@ stops you until the user decides; `WARN` is something to tell them. Then decide:
 | AMD / Intel (`/dev/dri` only) | The Vulkan image is a preview and not released yet: CPU variant |
 | Kubernetes | The Helm chart is not published yet: Compose on one host |
 
+The published backend image decodes with faster-whisper. In 0.5.0 whisper.cpp takes its place. Nothing
+has to be done now: install as described here, and tell the user only if they ask about the engine.
+
 A GPU that other programs already use: check `nvidia-smi --query-gpu=memory.used,memory.total` and
 say how much is free before you reserve it; a larger model needs more.
 

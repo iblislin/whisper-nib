@@ -10,6 +10,9 @@ backend per GPU family, as in [`server/DESIGN.md`](../../server/DESIGN.md):
 | `whisper-server:<ver>-cuda` | [`cuda/`](cuda/Dockerfile) | The decoding backend for NVIDIA GPUs: upstream [speaches](https://github.com/speaches-ai/speaches) v0.8.3 (faster-whisper) with our defaults, a non-root user, a key-from-file entrypoint and `/licenses`. 6.9 GB | 0.3.0; **provisional** until the GPU arm of the spike (server plan Task 9) decides "as-is, patched or our own backend" |
 | `whisper-server:<ver>-vulkan` | [`vulkan/`](vulkan/Dockerfile) | The decoding backend for AMD and Intel GPUs: upstream [LocalAI](https://github.com/mudler/LocalAI) v5.2.0 (Vulkan) with its whisper.cpp backend installed by digest. 4.9 GB | **not yet released**: ships only if it is measured on a real AMD or Intel GPU, otherwise 0.3.1 |
 
+The engine of the `-cuda` image, faster-whisper, is replaced by whisper.cpp in 0.5.0 (#272). Nothing has
+to be done now.
+
 `<ver>` is the one WhisperNib version (`pyproject.toml`; app and server share it). Upstream
 versions never appear in our tags; they are pinned by digest inside each Dockerfile.
 

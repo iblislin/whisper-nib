@@ -1266,6 +1266,9 @@ class SettingsWindow(Window):
         block_layout.addWidget(setting.field)
         segment = AttachedSegment(spacing=spacing)
         segment.setObjectName(f'{setting.prefix}_segment')
+        if setting.meta.get('option_help'):
+            # between the buttons and the segment the line would part the two: it opens the segment
+            segment.content_layout.addWidget(setting.field.hint_label)
         holder = QVBoxLayout()
         holder.setContentsMargins(margins.left(), 0, margins.right(), margins.bottom())
         holder.addWidget(segment)
