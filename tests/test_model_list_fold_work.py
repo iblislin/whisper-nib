@@ -19,7 +19,7 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'model_list_fold_probe.py')
-FRAMES = 20
+FRAMES = 20     # at least so many: a slide takes 350 ms
 SLIDES = ('first', 'open', 'close')
 
 
@@ -40,8 +40,8 @@ class OneOpening(unittest.TestCase):
 
     def test_the_group_slid_and_the_counters_count(self):
         for which, slide in self.slides:
-            self.assertEqual(slide['heights'], FRAMES - 1, f'{which}: a new height on each frame')
-            self.assertGreaterEqual(slide['segment_paints'], FRAMES - 1, which)
+            self.assertGreaterEqual(slide['heights'], FRAMES, f'{which}: a new height on each frame')
+            self.assertGreaterEqual(slide['segment_paints'], FRAMES, which)
         for present, result in self.results.items():
             self.assertEqual([result[name]['phase'] for name in SLIDES],
                              ['open', 'open', 'closed'], present)
@@ -59,7 +59,7 @@ class OneOpening(unittest.TestCase):
 
     def test_the_segment_is_painted_about_once_a_frame(self):
         for which, slide in self.slides:
-            self.assertLessEqual(slide['segment_paints'], 2 * FRAMES, which)
+            self.assertLessEqual(slide['segment_paints'], 2 * slide['frames'], which)
 
     def test_nothing_is_refreshed_or_read_from_the_disk(self):
         for which, slide in self.slides:
