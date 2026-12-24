@@ -12,6 +12,8 @@ the costs of sounds), #274 (packed downloads), #62.
 - The dictionary is CC-CEDICT, with its attribution, in a compact form of our own.
 - Word cutting also serves the personal dictionary.
 - The n-gram gets a reader of our own and is an optional download. No code of KenLM is used.
+- A user without the n-gram gets the list ordered by how common the words are, with an offer to download the model (the maintainer,
+  2026-12-24).
 
 ## What the first measurement says
 
@@ -28,8 +30,8 @@ Three things follow, and they shape the design:
 
 1. **Without a model the list is not good enough.** Three of four homophones are not in the first three, and one click in seven on a right
    word selects more than the word. "Works, but could be better" is not true.
-2. **The frequency of the words alone doubles it.** With a stand-in for the frequency (part (f)) and no context, the first three hold 48 to
-   52 % of the homophones instead of 26 % (`dev` part) [M]. That is one byte per word: 0.12 MB in the dictionary file.
+2. **The frequency of the words doubles it.** One byte per word in the dictionary file (0.12 MB) puts 53.3 % of the homophones of `dev` into
+   the first three instead of 26 % [M]; on `test` it is 42.4 % (part (f)).
 3. **Almost half of the wrong places have another sound** (47 %: 1,151 of 2,442). Today's list can never have the right word there. The
    costs of confusion of #229 bring some of them in, but the first form of them also pushes right words out, so there is no table to ship
    yet (part (d)).
@@ -95,8 +97,8 @@ blocks, all little-endian. The docstring of `lexicon.py` is the full description
 | fused index | the same for the two-character words by their fused syllable | 204 KB |
 | head | syllables, merged keys, places | 43 KB |
 
-2,353,736 bytes; less than the 3 to 5 MB that were expected. No hash table: a look-up is a binary search in a memory map. The Zhuyin parts of
-(d) are not in it: they follow from the text of the syllable. The questions a reader may ask are the class `Words`; both forms answer it:
+2,353,736 bytes; less than the 3 to 5 MB that were expected. No hash table: a look-up is a binary search in a memory map. The Zhuyin parts
+of (d) are not in it: they follow from the text of the syllable. The questions a reader may ask are the class `Words`; both forms answer it:
 
     class CompactLexicon(Words):
         def __init__(self, source): ...          # a path (mapped) or bytes; checks version and lengths
@@ -114,13 +116,13 @@ blocks, all little-endian. The docstring of `lexicon.py` is the full description
 - **Where the file is made:** open (question 1), and both ways are there. `lexicon.build` is a function of the CC-CEDICT file, and of the
   counts when there are some. `homophone_candidates.lexicon_path` is the one place that says where the file lies. Today (developer mode) the
   program makes it at the first use from the downloaded CC-CEDICT, without frequencies.
-- **Tests.** Over the whole CC-CEDICT, `tools/build_lexicon.py check`: 0 answers differ for every word, reading, line count, one neighbour of
-  each word, every key of both indexes and every pair of merged syllables. In the suite the same comparison runs over a made-up dictionary,
-  because CC-CEDICT is not in the repository. A cut file, another version and a wrong length are refused. Two builds from one input are
-  the same bytes. `Lexicon` stays as the reference and as what the builder reads.
-- **Frequency** comes from the text that the n-gram is made of: Chinese Wikipedia, dump of 2026-12-01, converted with OpenCC (CC BY-SA 4.0, the
-  licence of the dictionary). `segment` cuts it; 401 million words were counted, 108,856 of the 117,114 occur [M]. Nothing reads the
-  frequency yet.
+- **Tests.** Over the whole CC-CEDICT, `tools/build_lexicon.py check`: 0 answers differ for every word, reading, line count, one neighbour
+  of each word, every key of both indexes and every pair of merged syllables. In the suite the same comparison runs over a made-up
+  dictionary, because CC-CEDICT is not in the repository. A cut file, another version and a wrong length are refused. Two builds from one
+  input are the same bytes. `Lexicon` stays as the reference and as what the builder reads.
+- **Frequency** comes from the text that the n-gram is made of: Chinese Wikipedia, dump of 2026-12-01, converted with OpenCC (CC BY-SA 4.0,
+  the licence of the dictionary). `segment` cuts it; 401 million words were counted, 108,856 of the 117,114 occur [M]. Its
+  reader is `word_frequency.py`, part (f).
 
 ### (b) Word cutting
 
@@ -128,11 +130,12 @@ blocks, all little-endian. The docstring of `lexicon.py` is the full description
 dictionary only for `word in lexicon` and `lexicon.lines(word)`, so the readings are never read from the disk. Its two readers import it and
 not each other.
 
-- **Built** (2026-12-24). The module imports nothing else of the program. `homophone_candidates` hands its names on, so its readers did not change.
+- **Built** (2026-12-24). The module imports nothing else of the program. `homophone_candidates` hands its names on, so its readers did not
+  change.
 - Time: 81 characters in 0.36 ms with the compact dictionary, 0.19 ms before [M]. A click on the GUI thread cuts at most 81 characters.
 - Same result as before: the pinned examples, and the same cuts of 10,000 public sentences (352,598 characters) as the code before step 1.
-- A whole list with the 4-gram, the same 2,000 clicks: 6.5 ms in the median and 17 ms at 95 %, with the old dictionary 4.5 and 11 ms [M]. If a slow
-  computer needs it, the answers by sound can be kept for the length of one list.
+- A whole list with the 4-gram, the same 2,000 clicks: 6.5 ms in the median and 17 ms at 95 %, with the old dictionary 4.5 and 11 ms [M]. If
+  a slow computer needs it, the answers by sound can be kept for the length of one list.
 - The frequency as a better tie-break than the number of dictionary lines is a later experiment, judged against the ICU figure of
   `candidate_hit_rate.py --node`. It is not part of the move.
 
@@ -252,11 +255,27 @@ them (4-grams pruned harder) are the first thing to measure after the reader is 
     score = context (n-gram) + today's prior of the sound + the user's own words and corrections
 
 - `Ranker` stays the contract. `rank` and the choice of the span (`word_at`) do not change with step 5.
-- **Without the n-gram file** `FrequencyRanker` takes the frequency from the dictionary. On `dev`: homophones in the first three 48.2 % with
-  today's bonus for longer words, 52.3 % without, against 26.0 % [M]. This stand-in used the n-gram's own score of the word alone; the real
-  one byte per word has to be measured.
-- **A click never selects more than its word without the n-gram file.** Frequency alone selects too much in 17 to 37 % of the clicks on a
-  right word [M]. With the n-gram today's rule stays. The price is small: 2.1 points of the first three, measured with the sound only.
+- **Without the n-gram file** `word_frequency.FrequencyRanker` orders the list (built, not yet switched on: that is step 5). A candidate is
+  worth the most probable way to cut it into dictionary words, together with three characters on either side; a word's probability is its
+  share of the counted text. So 事 comes before 是 after 故. The real frequency byte, on `dev` [M]:
+
+| Order | Homophones, first three | All places, first five | 95 % of the lists |
+|---|---:|---:|---:|
+| sound only | 26.0 % | 21.1 % | 11 ms |
+| frequency, the candidate alone | 45.4 % [43.2, 47.6] | 28.0 % | 12 ms |
+| the same with today's bonus for longer words | 44.9 % | 27.8 % | 16 ms |
+| with one character on either side | 52.2 % | 31.3 % | 19 ms |
+| **with three characters on either side (taken)** | **53.3 %** [51.1, 55.4] | 31.6 % | 22 ms |
+| 4-gram | 70.5 % | 39.2 % | 15 ms |
+
+- **The check of that decision.** On unseen data at least 50 % of the homophones in the first three, and at most 2 % of the clicks on a
+  right word that select too much. If it fails, the figures go back to the maintainer; nobody switches to a trigram in the packages alone.
+  **It is in doubt:** on `test`, the second development figure (953 homophones, 805 of them FormosaSpeech), the first three hold 42.4 %
+  [38.9, 46.3]: Common Voice 51.2 % [37.1, 65.3], FormosaSpeech 40.8 % [37.3, 44.5]. The check counts all homophones of the reserved part
+  together and shows the two sources apart.
+- **A click never selects more than its word without the n-gram file.** Common words alone take in a neighbour in 17 to 37 % of the clicks
+  on a right word [M]. So a ranker says whether it `widens`. With the n-gram today's rule stays. The price is small: 2.1 points of the first
+  three, measured with the sound only.
 - All constants (`PRIOR*`, `SURE_NATS`, `EXTEND_NATS`) are chosen again on `dev`, once, when (e) is there. If (d) comes later, its weight
   and limit order only the rows below the kept ones.
 
@@ -399,29 +418,32 @@ development figure.** The new list is judged on the reserved part, **once**, whe
 | `dev`: Common Voice 17 test, first half; Common Voice 25; half of our 300 clips each of FormosaSpeech and NTUML2021 | 509 + others | development, constants are chosen here |
 | `test`: Common Voice 17 test, 303 cases of the second half; the other half of FormosaSpeech (1,286) and NTUML2021 (47) | 199 + others | second development figure |
 | the other 806 cases of the second half | 502 | put aside, used for nothing: these are the speakers of the reserved part |
-| **reserved: 1,654 clips of Common Voice 17 test** (1.7 h) | 502 | never decoded by r8, r7.1, our teacher model or Cohere Transcribe 2, as far as the runs on the test host show; neither clip nor sentence is in the training data of r8 |
+| **reserved: 1,587 clips of Common Voice 17 test** (1.7 h) | 500 | never decoded by r8, r7.1, our teacher model or Cohere Transcribe 2, as far as the runs on the test host show; neither clip nor sentence is in the training data of r8 |
 | **reserved: 96 passages of the FormosaSpeech test split** (47 min, under 45 s each) | not named | not among our 300, neither text nor passage number; the longer ones are left out, because the measurement of long read passages used them. A speaker can also be in our 300 |
 
-- **The list** is `reserved.tsv`, 1,750 lines `<set><tab><clip>`, sorted, kept with the report of this task. SHA-256:
-  `f4ef3e3ce10a2882232c8f775367cfc5d74ec688955dd808386570539d7261de`.
-- **There are enough.** 930 clips in quiet, 5 dB and 0 dB gave 1,109 cases, so 1,654 should give about 2,000 [E]: a gain of the first five
-  is then known to about ± 2.7 points [E]. FormosaSpeech adds about 900 cases in 96 recordings [E].
+- **The list** is `reserved.tsv`, 1,683 lines `<set><tab><clip>`, sorted, kept with the report of this task. SHA-256:
+  `6ac2124717a61f423ae4fd4fdb487f2e669d8acc03aab8034fd0ed158f8d528b`. It had 1,750 lines at first; 67 clips were taken out on the same day,
+  before anything of it was decoded, because the measurement of #283 had fixed them earlier.
+- **There are enough.** 930 clips in quiet, 5 dB and 0 dB gave 1,109 cases, so 1,587 should give about 1,900 [E]: a gain of the first five
+  is then known to about ± 2.8 points [E]. FormosaSpeech adds about 900 cases in 96 recordings [E].
 - **What is not possible.** No whole speaker of Common Voice 17 test is unused. In Common Voice 25 only 35 clips of 12 speakers are free of
   the training data. NTUML2021 has 14,616 more test clips, but one teacher, and 300 clips gave 30 cases: it stays out. 189 of the 502
   speakers have other clips in Common Voice 25, so the recogniser may know the voice; the list does not.
 - FormosaSpeech was recorded in Taiwan. Some of its passages are from novels and web pages written elsewhere, so it is only used for
   measuring.
-- **The order:** freeze the list, write the conditions, decode, judge once: the new list, the trigram and the frequency list in the same
-  run. Nobody decodes a reserved clip before that.
+- **The order:** freeze the list, write the conditions, decode, judge once, all arms in the same run: the list by frequency, the trigram,
+  the 4-gram, **and each of them with the near sounds below the first three rows** (part (c)). Nobody decodes a reserved clip before that.
+- **The near sounds are an arm of every measurement from now on**, on `dev` too: 47 % of the places have another sound, so they may be worth
+  more than a larger model.
 
 ## Open questions for the maintainer
 
 1. **Where does the compact dictionary come from?** (A) Shipped in the program: 2.3 MB, works without a network, one version for everybody;
    the packages then contain a CC BY-SA 4.0 file. (B) Made on the user's computer from the MDBG download: nothing to ship, 3 s once, needs
-   the network, and MDBG gets a request from each user. *Advice: A.* Blocks step 1.
-2. **What does a user without the n-gram file get?** (A) The list with the frequency of the words, and the offer to download. (B) The list
-   only after the download. (C) A trigram inside the packages, about 30 MB more to download for everybody. *Advice: A, if condition 4 holds
-   and the first three reach 50 % in the last judgement; else C.* Blocks steps 5 and 7.
+   the network, and MDBG gets a request from each user. *Advice: A.* Not answered yet. **The answer to question 2 speaks for A:** a file made on
+   the user's computer has no frequencies, because the counts come from our text. With B the counts would have to be shipped or fetched too.
+2. **What does a user without the n-gram file get?** Answered on 2026-12-24: the list ordered by how common the words are, with an offer to
+   download. Our check of it is in part (f).
 3. **Condition 1 counts all wrong places, and on public data it will probably stay unmet**, with the costs of #229 too. (A) The list ships
    when conditions 2 to 4 hold and the maintainer's own corrections, all Han places counted, reach 50 % in the first five. (B) It waits for
    condition 1. *Advice: A:* the public data has far more errors of another sound than a dictation. Blocks step 8 only.
