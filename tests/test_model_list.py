@@ -344,7 +344,8 @@ class Download(ControllerCase):
 class Names(unittest.TestCase):
     def test_a_short_name_per_catalogue_model(self):
         self.assertEqual([models.short_name(s) for s in models.MODEL_ASSETS],
-                         ['r7.1 q8_0', 'r7.1 f16', 'r6 q8_0', 'r6 f16', 'r4 q8_0', 'r4 f16', 'r3.2 q8_0',
+                         ['r7.1 q8_0', 'r7.1 q6_k', 'r7.1 f16', 'r6 q8_0', 'r6 f16', 'r4 q8_0',
+                          'r4 f16', 'r3.2 q8_0',
                           'r3.2 f16'])
 
     def test_the_catalogue_key_of_a_path(self):
@@ -389,8 +390,9 @@ class Placement(ListCase):
         self.assertEqual([k for k in self.list.keys() if not k.endswith('-preview')],
                          [s.key for s in models.MODEL_ASSETS])
         # #235: the live preview's file is a row right after the models of its round
-        self.assertEqual(self.list.keys()[:6], ['r7.1-q8_0', 'r7.1-f16', 'r7.1-preview',
-                                                'r6-q8_0', 'r6-f16', 'r6-preview'])
+        self.assertEqual(self.list.keys()[:7], ['r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16',
+                                                'r7.1-preview', 'r6-q8_0', 'r6-f16',
+                                                'r6-preview'])
         self.assertEqual(self.list.title.text(), '可用的模型')
         self.assertEqual(self.list.cell_tooltip('q8_0', 0), Q8)
         self.assertIn('r3.2 q8_0', self.list.cell('q8_0', 0))
@@ -523,11 +525,12 @@ class States(ListCase):
         self.assertEqual(table.cell(self.list.fold_row, 0), '舊版')
         self.assertEqual(table.groups(), [self.list.fold_row])
         self.assertEqual(self.list.group_members[self.list.group_rows[0]],
-                         ['r7.1-q8_0', 'r7.1-f16', 'r7.1-preview'])
+                         ['r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16', 'r7.1-preview'])
         self.assertEqual(self.list.fold_keys,
                          ['r6-q8_0', 'r6-f16', 'r6-preview', 'r4-q8_0', 'r4-f16', 'q8_0', 'f16'])
         # r7.1 on top, then r6, r4 and r3.2: the older rounds under 「舊版」 in order, newest first
-        newest = [self.list.row_of[k] for k in ('r7.1-q8_0', 'r7.1-f16', 'r7.1-preview')]
+        newest = [self.list.row_of[k]
+                  for k in ('r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16', 'r7.1-preview')]
         older = [self.list.row_of[k] for k in self.list.fold_keys]
         self.assertEqual(newest, sorted(newest))
         self.assertEqual(older, sorted(older))
@@ -565,6 +568,22 @@ class States(ListCase):
         self.assertGreater(lay.col_w[3], widest)
         self.assertEqual(table.width(), width)
         self.assertGreater(len(lay.lines[self.list.group_rows[0]][0]), 1, 'the title wrapped')
+
+    def test_a_file_its_release_does_not_carry_has_no_row_unless_it_is_here(self):
+        # #272: r7.1 before q6_k is uploaded. A round that could not be read keeps its rows.
+        self.show_list()
+        self.assertIsNone(self.ctl.remote('r7.1-q6_k'))
+        self.assertNotIn('r7.1-q6_k', self.list.hidden_keys, 'control: no r7.1 release at all')
+        listing = self.ctl.listing
+        spec = models.asset_by_key('r7.1-q8_0')
+        self.ctl.listing = listing._replace(
+            models=[*listing.models, models.RemoteModel(spec, {'name': spec.file}, 5)])
+        self.list.refresh()
+        self.assertIn('r7.1-q6_k', self.list.hidden_keys)
+        self.assertNotIn('r7.1-q8_0', self.list.hidden_keys)
+        self.put(models.asset_by_key('r7.1-q6_k').file, b'q')
+        self.list.refresh()
+        self.assertNotIn('r7.1-q6_k', self.list.hidden_keys)
 
     def test_only_the_recommended_row_gets_the_primary_download_button(self):
         from whisperwriter.ui import theme
@@ -785,8 +804,8 @@ class FoldedOlder(ControllerCase):
         self.assertEqual(self.phase(panel), 'closed')
         self.assertFalse(panel.folded_open())
         self.assertEqual(table.focusPolicy(), Qt.TabFocus)
-        # one table: 「最新」, its two models and their preview file, 「舊版」, its six models and one
-        self.assertEqual(table.row_count(), 1 + 3 + 1 + 7)
+        # one table: 「最新」, its three models and their preview file, 「舊版」, its six models and one
+        self.assertEqual(table.row_count(), 1 + 4 + 1 + 7)
         self.assertEqual(len(table.group_rows(panel.fold_row)), 7)
         panel.show()
         self.assertFalse(panel.button('q8_0').isVisible())
@@ -796,9 +815,10 @@ class FoldedOlder(ControllerCase):
         panel = self.make()
         self.assertEqual(list(panel.table.headers), ['模型', '大小', '狀態', '動作'])
         self.assertEqual([panel.cell(k, 0) for k in panel.keys()],
-                         ['r7.1 q8_0', 'r7.1 f16', 'r7.1 即時預覽', 'r6 q8_0', 'r6 f16', 'r6 即時預覽',
+                         ['r7.1 q8_0', 'r7.1 q6_k', 'r7.1 f16', 'r7.1 即時預覽', 'r6 q8_0', 'r6 f16',
+                          'r6 即時預覽',
                           'r4 q8_0', 'r4 f16', 'r3.2 q8_0', 'r3.2 f16'])
-        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 10)
+        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 11)
 
     def test_the_folded_rows_line_up_with_the_ones_above(self):
         # the newest model is in use and an older one is downloaded: its 「使用」 button is wider

@@ -41,6 +41,7 @@ SENTINEL = 'github_pat_SENTINEL_0123456789abcdef'
 Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
 F16 = 'ggml-whisper-turbo-zhtw-r3.2-f16.bin'
 R71_Q8 = 'ggml-whisper-turbo-zhtw-r7.1-q8_0.bin'       # #177: the newest round
+R71_Q6 = 'ggml-whisper-turbo-zhtw-r7.1-q6_k.bin'       # #272: added to the r7.1 release later
 R71_F16 = 'ggml-whisper-turbo-zhtw-r7.1-f16.bin'
 R71_TAG = 'models-whisper-turbo-zhtw-r7.1'
 R6_Q8 = 'ggml-whisper-turbo-zhtw-r6-q8_0.bin'           # #152: the round before it, still listed
@@ -59,6 +60,7 @@ R6_RELEASE = {
 # --json assets`, 2026-12-21)
 R71_RELEASE = {
     R71_Q8: (874188075, 'c4bbc345b1ee1ddbcd8e6697e43ce4afed3f59dc7c87c77e0b4029b98e71a46f'),
+    R71_Q6: (680343215, '927a6dea630bba5104ab953070817fe02f3289afa02314b2d7b21295ad2ec2fc'),
     R71_F16: (1624555275, 'bb0ff89cf84b9e4e22db56c2cb870f48843e696ab2662380895781cefa27b39c'),
 }
 R32_TAG = 'models-whisper-turbo-zhtw-r3.2'
@@ -107,10 +109,10 @@ class SharedConstant(unittest.TestCase):
         self.assertEqual(models.BUNDLED_FILE, 'ggml-whisper-turbo-zhtw.bin')
         self.assertEqual(models.BUNDLED_RELATIVE, 'models/ggml-whisper-turbo-zhtw.bin')
         self.assertEqual([a.key for a in models.MODEL_ASSETS],
-                         ['r7.1-q8_0', 'r7.1-f16', 'r6-q8_0', 'r6-f16', 'r4-q8_0', 'r4-f16',
-                          'q8_0', 'f16'])
+                         ['r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16', 'r6-q8_0', 'r6-f16', 'r4-q8_0',
+                          'r4-f16', 'q8_0', 'f16'])
         self.assertEqual([a.file for a in models.MODEL_ASSETS],
-                         [R71_Q8, R71_F16, R6_Q8, R6_F16, R4_Q8, R4_F16, Q8, F16])
+                         [R71_Q8, R71_Q6, R71_F16, R6_Q8, R6_F16, R4_Q8, R4_F16, Q8, F16])
         self.assertEqual([a.key for a in models.MODEL_ASSETS if a.recommended], ['r7.1-q8_0'])
         self.assertEqual(models.VAD_FILE, 'ggml-silero-v6.2.0.bin')
         self.assertEqual(models.SUMS_FILE, 'SHA256SUMS.txt')
@@ -119,7 +121,7 @@ class SharedConstant(unittest.TestCase):
         sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
         import ci
         # the full MSI bundles the NEWEST round: its files by variant
-        self.assertEqual(ci.MODEL_NAME, {'q8_0': R71_Q8, 'f16': R71_F16})
+        self.assertEqual(ci.MODEL_NAME, {'q8_0': R71_Q8, 'q6_k': R71_Q6, 'f16': R71_F16})
         self.assertEqual(ci.VAD_NAME, models.VAD_FILE)
         self.assertEqual(ci.INSTALLED_MODEL_NAME, models.BUNDLED_FILE)
 
@@ -339,6 +341,26 @@ class Listing(unittest.TestCase):
     def test_each_model_carries_the_sums_of_its_own_release(self):
         rel = self.release(self.asset(1, R71_Q8, 5), self.asset(9, 'SHA256SUMS.txt', 3), tag=R71_TAG)
         self.assertEqual([m.sums['id'] for m in models.list_models(rel).models], [9])
+
+    def test_q6_k_is_listed_between_q8_0_and_f16_and_says_whom_it_is_for(self):
+        # #272
+        rel = self.release(self.asset(1, R71_Q8, 874), self.asset(2, R71_F16, 1624),
+                           self.asset(3, R71_Q6, 680), self.asset(4, 'SHA256SUMS.txt', 300),
+                           tag=R71_TAG)
+        listing = models.list_models(rel)
+        self.assertEqual([m.key for m in listing.models], ['r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16'])
+        q6 = listing.models[1]
+        self.assertFalse(q6.recommended)
+        self.assertIn('沒有獨立顯示卡', q6.description)
+        self.assertEqual(models.short_name(q6.spec), 'r7.1 q6_k')
+        self.assertEqual(models.catalogue_key('/m/' + R71_Q6), 'r7.1-q6_k')
+
+    def test_a_release_without_q6_k_still_lists_the_others(self):
+        # #272: r7.1 before the file is uploaded
+        rel = self.release(self.asset(1, R71_Q8, 874), self.asset(2, R71_F16, 1624),
+                           self.asset(4, 'SHA256SUMS.txt', 300), tag=R71_TAG)
+        listing = models.list_models(rel, models.assets_of('r7.1'))
+        self.assertEqual([m.key for m in listing.models], ['r7.1-q8_0', 'r7.1-f16'])
 
     def test_the_vad_and_the_sums_are_not_offered_as_models(self):
         names = [m.file for m in models.list_models(self.full()).models]
@@ -993,7 +1015,7 @@ class LegacyNames(unittest.TestCase):
     def test_what_a_new_install_sees_carries_only_the_new_name(self):
         shown = [models.MODELS_TAG, models.BUNDLED_FILE, models.BUNDLED_RELATIVE] + [
             a.file for a in models.MODEL_ASSETS]
-        self.assertEqual(sum('whisper-turbo-zhtw' in s for s in shown), 11)     # positive: N = all
+        self.assertEqual(sum('whisper-turbo-zhtw' in s for s in shown), 12)     # positive: N = all
         self.assertFalse([s for s in shown if 'breeze' in s])
         self.assertNotEqual(models.MODELS_TAG, models.LEGACY_MODELS_TAG)
 

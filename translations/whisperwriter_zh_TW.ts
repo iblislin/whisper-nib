@@ -4088,6 +4088,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>建議使用：檔案較小、速度較快，日常聽寫夠用</translation>
     </message>
     <message>
+        <source>For computers without a graphics card: faster on the processor, and just as accurate as far as we could measure</source>
+        <translation>給沒有獨立顯示卡的電腦：用處理器時比較快，準確度目前量不出差別</translation>
+    </message>
+    <message>
         <source>More accurate, but larger: needs about 0.7 GB more GPU memory</source>
         <translation>準確度較高，但檔案較大，需要多約 0.7 GB 的顯示記憶體</translation>
     </message>

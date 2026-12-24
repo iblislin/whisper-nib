@@ -89,6 +89,8 @@ MODELS_TAG = NEWEST.tag         # the newest round's release: what the MSI bundl
 ModelAsset = collections.namedtuple('ModelAsset', 'key file recommended round variant')
 MODEL_ASSETS = (
     ModelAsset('r7.1-q8_0', 'ggml-whisper-turbo-zhtw-r7.1-q8_0.bin', True, 'r7.1', 'q8_0'),
+    # for computers without a graphics card (#272); a release that lacks it lists the others
+    ModelAsset('r7.1-q6_k', 'ggml-whisper-turbo-zhtw-r7.1-q6_k.bin', False, 'r7.1', 'q6_k'),
     ModelAsset('r7.1-f16', 'ggml-whisper-turbo-zhtw-r7.1-f16.bin', False, 'r7.1', 'f16'),
     ModelAsset('r6-q8_0', 'ggml-whisper-turbo-zhtw-r6-q8_0.bin', False, 'r6', 'q8_0'),
     ModelAsset('r6-f16', 'ggml-whisper-turbo-zhtw-r6-f16.bin', False, 'r6', 'f16'),
@@ -449,6 +451,9 @@ class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size sums pa
         if self.spec.variant == 'q8_0':
             return translate('models', 'Recommended: smaller and faster, accurate enough for '
                                        'everyday dictation')
+        if self.spec.variant == 'q6_k':
+            return translate('models', 'For computers without a graphics card: faster on the '
+                                       'processor, and just as accurate as far as we could measure')
         if self.spec.variant == 'f16':
             return translate('models', 'More accurate, but larger: needs about 0.7 GB more GPU '
                                        'memory')

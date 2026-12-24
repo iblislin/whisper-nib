@@ -206,7 +206,7 @@ faster-whisper 和 server 模式裡，`initial_prompt` 和前文是同一串，�
 
 ### 精度：預設 q8_0
 
-「設定 › 模型 › 即時預覽時的模型精度」（`model_options.whispercpp.stream_precision`，只有預覽開著時出現）。開著預覽時，用的是選用模型那一輪的 q8_0 檔，**不論你在清單上選的是哪個精度**；這個檔案也負責最後的轉寫。
+「設定 › 模型 › 即時預覽時的模型精度」（`model_options.whispercpp.stream_precision`，只有預覽開著時出現）。開著預覽時，用的是選用模型那一輪的 q8_0 檔，**不論你在清單上選的是哪個精度**（包括只有 r7.1 有的 q6_k）；這個檔案也負責最後的轉寫。
 
 - 預設 **q8_0**，所有人都一樣。2026-12-20 維護者決定，取代先前的「f16，4 GB 以下用 q8_0」（見 [`research/streaming-whispercpp-189.md`](research/streaming-whispercpp-189.md) §5）。
 - **f16** 要手動選，多用約 0.7 GB 顯示記憶體。f16 配置不起來時，程式自己改用 q8_0，原因寫在「狀態」頁。你存的 f16 選擇不變。q8_0 也失敗時，沒有預覽，聽寫照常。

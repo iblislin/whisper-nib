@@ -255,7 +255,9 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
 
 - `models.ROUNDS` is newest first; a round is "older" by position alone, and a new round is one new
   entry at the front plus one block of `MODEL_ASSETS` (key `<round>-<variant>`, e.g. `r7.1-q8_0`; r3.2
-  predates the scheme and keeps its bare keys `q8_0` / `f16`, which never change). The list puts the
+  predates the scheme and keeps its bare keys `q8_0` / `f16`, which never change). A round has q8_0 and
+  f16; r7.1 also has q6_k (`r7.1-q6_k`, smaller, for computers without a graphics card, #272). A file
+  that a round's release does not carry has no row unless a copy is on this computer. The list puts the
   newest round under 「最新」 and the others under 「舊版」; only the newest round's q8_0 is
   recommended (the primary download button).
 - `models.fetch_listing` reads every round's release. A round whose release cannot be read is left

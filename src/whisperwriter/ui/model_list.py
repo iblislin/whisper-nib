@@ -476,9 +476,16 @@ class ModelList(QWidget):
         return controller is not None and controller.can_download()
 
     def row_hidden(self, spec):
-        """Whether the row is left out for now (our own CT2 model while its release does not
-        carry it); a group whose rows are all hidden hides its title too."""
-        return False
+        """Whether the row is left out for now; a group whose rows are all hidden hides its title
+        too. Here: a model that its round's release, which was read, does not carry (r7.1 q6_k
+        before it is published, #272), and of which there is no copy on this computer: its
+        「下載」 could do nothing."""
+        controller = self.controller
+        if controller is None or controller.listing is None or models.is_adapter(spec):
+            return False
+        return (spec.round in {m.spec.round for m in controller.listing.models}
+                and controller.remote(spec.key) is None
+                and not self.local_files(spec) and not self._busy_with(spec.key))
 
     def row_size(self, path):
         """The size of a local file (a folder: its weights) in bytes."""

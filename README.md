@@ -127,7 +127,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 
 - **語言**：Whisper 沒有 zh-TW 這個選項，繁體中文請選「中文（zh）」，由微調模型加上 OpenCC 產生繁體字。第一項「自動偵測」會讓 Whisper 每段錄音自己判斷。
 - **運算裝置**：選 CPU 就完全用處理器。Flash attention 預設 `auto`（在 Intel 內顯上關閉，其他開啟）；執行緒數、VAD 過濾（把沒人說話的部分切掉，避免長停頓讓模型編出字）、抑制非語音標記，通常不用動。
-- **可用的模型**：「模型路徑」下方的清單把每一輪的 whisper-turbo-zhtw 列在一起，最新的一輪（目前是 **r7.1**，q8_0 為建議）在「最新」，舊的輪次（r6、r4、r3.2）在「舊版」；每一列都有自己的下載、狀態與「使用」。舊版不會被移除：已下載的 r6、r4、r3.2（包括舊名 `ggml-breeze-turbo-r32-*.bin`）照常可用，也不會重複下載。每個檔案下載後都會用它所屬 release 的 `SHA256SUMS.txt` 核對。各輪的差異與數字見 model card：[r7.1](docs/models/whisper-turbo-zhtw-r7.1.md)、[r6](docs/models/whisper-turbo-zhtw-r6.md)、[r4](docs/models/whisper-turbo-zhtw-r4.md)、[r3.2](docs/models/whisper-turbo-zhtw-r3.2.md)。
+- **可用的模型**：「模型路徑」下方的清單把每一輪的 whisper-turbo-zhtw 列在一起，最新的一輪（目前是 **r7.1**，q8_0 為建議；另有給沒有獨立顯示卡電腦的 q6_k）在「最新」，舊的輪次（r6、r4、r3.2）在「舊版」；每一列都有自己的下載、狀態與「使用」。舊版不會被移除：已下載的 r6、r4、r3.2（包括舊名 `ggml-breeze-turbo-r32-*.bin`）照常可用，也不會重複下載。每個檔案下載後都會用它所屬 release 的 `SHA256SUMS.txt` 核對。各輪的差異與數字見 model card：[r7.1](docs/models/whisper-turbo-zhtw-r7.1.md)、[r6](docs/models/whisper-turbo-zhtw-r6.md)、[r4](docs/models/whisper-turbo-zhtw-r4.md)、[r3.2](docs/models/whisper-turbo-zhtw-r3.2.md)。
 - **新模型通知**：目前使用的是舊一輪的模型（例如 r6 或 r4）、而且更新的一輪還沒有下載時，程式會**只提醒一次**：「有新的模型 whisper-turbo-zhtw r7.1」，附 model card 連結，可選［下載］或［稍後］。按哪一個都不會再提醒同一輪；［下載］會開啟上面的清單並開始下載建議的檔案。**程式不會替你換模型**：下載完成後，在清單按該列的「使用」再按「套用」才會切換（模型路徑留空的人，清單的「使用中」是資料夾裡最新的那個檔案，下載完成後就會是新的那個）。API 模式與 CTranslate2 後端不會收到這個通知。
 - **模型路徑**：預設（留空或維持預設值）時程式自己找模型：先找 `%LOCALAPPDATA%\WhisperNib\models`（升級的電腦是 `%LOCALAPPDATA%\WhisperWriter\models`；完整版內附的模型與程式內下載的模型都在這裡），再找 rc.5 完整版留在安裝資料夾 `models\` 的檔案；想換自己的 ggml 模型才需要改。
 

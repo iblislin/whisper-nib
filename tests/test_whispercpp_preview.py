@@ -32,6 +32,7 @@ from whisperwriter.utils import ConfigManager  # noqa: E402
 
 Q8 = 'ggml-whisper-turbo-zhtw-r7.1-q8_0.bin'
 F16 = 'ggml-whisper-turbo-zhtw-r7.1-f16.bin'
+Q6 = 'ggml-whisper-turbo-zhtw-r7.1-q6_k.bin'
 R6_Q8 = 'ggml-whisper-turbo-zhtw-r6-q8_0.bin'
 R4_Q8 = 'ggml-whisper-turbo-zhtw-r4-q8_0.bin'
 ADAPTER = 'whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf'       # as published
@@ -130,6 +131,24 @@ class ShippedPrecision(Files):
 
 
 class Plan(Files):
+    def test_a_selected_q6_k_runs_the_preview_on_the_precision_set_for_it(self):
+        # #272: the preview's precision is q8_0 or f16, whatever file is selected
+        self.put(Q6, ADAPTER)
+        self.assertEqual(wp.plan(self.path(Q6)),
+                         wp.Plan(self.path(Q6), reason=wp.MODEL_FILE_MISSING, file=Q8))
+        self.put(Q8, F16)
+        self.assertEqual(wp.plan(self.path(Q6)), wp.Plan(self.path(Q8), self.path(ADAPTER)))
+        self.assertEqual(wp.plan(self.path(Q6), 'f16'),
+                         wp.Plan(self.path(F16), self.path(ADAPTER), self.path(Q8)))
+        self.assertEqual(wp.plan(self.path(Q6), use_gpu=False),
+                         wp.Plan(self.path(Q6), reason=wp.NO_GPU))
+
+    def test_with_only_q6_k_dictation_goes_on_without_a_preview(self):
+        self.put(Q6, ADAPTER)
+        backend = self.start(Q6)
+        self.assertEqual(self.started(), [(Q6, None)])
+        self.assertDictates(backend)
+
     def test_the_adapter_belongs_to_the_round_of_the_model(self):
         self.put(Q8, R6_Q8, ADAPTER, R6_ADAPTER)
         for model, adapter in ((Q8, ADAPTER), (R6_Q8, R6_ADAPTER)):
