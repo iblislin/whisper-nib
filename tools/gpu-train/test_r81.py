@@ -33,6 +33,7 @@ import leave_out
 import lecture_case
 import list_words
 import more_rows
+import one_form
 import row_prompts as rp
 import test_train_main_cpu as smoke
 import train_lora_r32 as trainer
@@ -358,7 +359,9 @@ class Prompts(unittest.TestCase):
                 self.assertAlmostEqual(useful, min(.16 * fewer, .33, has * .45 / (lists / fewer)))
 
     def test_a_prompt_has_the_characters_that_the_program_writes(self):
-        self.assertEqual([rp.program_form(w) for w in ("台東路", "文件", "甲后線")], ["臺東路", "文件", "甲后線"])
+        for text, want in (("台東路", "臺東路"), ("文件", "文件"), ("甲后線", "甲后線"), ("兄台在天台山的舞台", "兄台在天台山的舞臺"), ("郭台銘講台語", "郭台銘講臺語"),
+                           ("爲了裏面的祕密", "為了裡面的秘密")):
+            self.assertEqual(one_form.one_form(text), want)
         self.rows += [dict(audio=f"/cv/w{i}.wav", text=t, duration=3.0, src="cv17") for i, t in enumerate(["台東路", "我到台東路去", "這裡沒有"] * 20)]
         b, seen = self.builder(), collections.Counter()
         for u in range(400):
@@ -370,6 +373,20 @@ class Prompts(unittest.TestCase):
             seen["said"] += "台東路" in x.get("said", ())
             self.assertNotIn("臺東路", x.get("list", ()))
         self.assertGreater(min(seen["decoy"], seen["said"]), 0)
+
+    def test_the_labels_get_one_form_and_keep_the_old_one_beside_it(self):
+        path, out, summary = (os.path.join(self.d, n) for n in ("m", "o", "s"))
+        rows = [dict(self.rows[0], text="我在台北"), dict(self.rows[1], text="臺北"), dict(self.rows[2], text="兄台")]
+        joined.write_jsonl(path, rows)
+        with contextlib.redirect_stdout(io.StringIO()):
+            one_form.main(["--mix", path, "--out", out, "--summary", summary])
+            new = joined.read_jsonl(out)
+            self.assertEqual([r["text"] for r in new], ["我在臺北", "臺北", "兄台"])
+            self.assertEqual([r.get("label_before") for r in new], ["我在台北", None, None])
+            with open(summary, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["labels by pair"], {"台 臺": 1})
+            one_form.main(["--mix", path, "--out", out, "--summary", summary, "--off"])
+        self.assertEqual(joined.read_jsonl(out), rows)
 
     def test_nearly_alike_is_one_beginning_or_one_end(self):
         dictionary = "\n".join(f"{w} {w} [{p}] /x/" for w, p in (("孟子", "meng4 zi3"), ("梅子", "mei2 zi5"), ("蒙子", "meng2 zi3"), ("中東", "zhong1 dong1"), ("重點", "zhong4 dian3"),

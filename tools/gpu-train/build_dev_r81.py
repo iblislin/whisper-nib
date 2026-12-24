@@ -25,6 +25,7 @@ from build_joined_rows import SR, join_parts  # noqa: E402
 from build_train_mix_r4 import read_jsonl, write_jsonl  # noqa: E402
 from clean_labels import clean_cjk_spacing  # noqa: E402
 from label_norm_r31 import normalise_label  # noqa: E402
+from one_form import one_form  # noqa: E402
 
 CV, LECTURE, LONG = 288, 192, 32
 MIN_S, MAX_S = 15.0, 28.0
@@ -70,14 +71,14 @@ def main(argv=None):
     root, clips = os.path.dirname(os.path.abspath(a.lectures)), {}
     for r in read_jsonl(a.lectures):
         clip = lecture_case.clip_of(r["audio"])
-        text = normalise_label(tables.write(clean_cjk_spacing(r["text"].strip()), clip, letters=True))
+        text = one_form(normalise_label(tables.write(clean_cjk_spacing(r["text"].strip()), clip, letters=True)))
         if clip not in taken and text and letters(text) not in texts:
             clips[clip] = dict(audio=os.path.join(root, r["audio"]), text=text, duration=r["duration"])
     free = {}
     for lecture, n in clips:
         free.setdefault(lecture, []).append(n)
     names = [letters(w) for w in names_kept_out(a.forbidden)]
-    rows = [dict(audio=r["audio"], text=r["text"], duration=r["duration"], src="cv17", part="cv") for r in read_jsonl(a.dev)
+    rows = [dict(audio=r["audio"], text=one_form(r["text"]), duration=r["duration"], src="cv17", part="cv") for r in read_jsonl(a.dev)
             if not any(w in letters(r["text"]) for w in names)][:CV]
     clips = {c: v for c, v in clips.items() if not any(w in letters(v["text"]) for w in names)}
     free = {lecture: [n for n in numbers if (lecture, n) in clips] for lecture, numbers in free.items()}

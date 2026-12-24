@@ -48,6 +48,7 @@ from build_joined_rows import join_parts  # noqa: E402
 from build_train_mix_r4 import read_jsonl  # noqa: E402
 from clean_labels import clean_cjk_spacing  # noqa: E402
 from list_words import is_name, is_term, read_kinds  # noqa: E402
+from one_form import one_form  # noqa: E402
 
 MAX_TOKENS = 223                  # of a prompt, both engines
 MAX_CHARS = 200                   # of the text before (transcription.CONTEXT_MAX_CHARS)
@@ -118,12 +119,6 @@ def _one_script():
 def fold(text):
     """One spelling for the variants of a character: 台 and 臺, 老板 and 老闆. For comparing only."""
     return _one_script()(text)
-
-
-def program_form(text):
-    """臺 and 裡, as the program writes them after its conversion. Only these two: the whole conversion also changes words (檔案 for
-    文件) and damages names (甲后線, the railway to 后里, becomes 甲後線)."""
-    return text.translate({ord("台"): "臺", ord("裏"): "裡"})
 
 
 def said_somehow(word, text):
@@ -560,7 +555,7 @@ class Builder:
         if not picked:
             kind = "none"
         if kind in ("near", "same"):
-            picked = [program_form(w) for w in picked]
+            picked = [one_form(w) for w in picked]
         near = picked[:] if kind in ("near", "same") else []
         form = "names" if near else form                        # these words are Chinese
         size, seen = rng.randint(*SIZES[form]), {w.lower() for w in picked}
@@ -568,7 +563,7 @@ class Builder:
             if len(picked) >= size:
                 break
             w = self.decoy(form, group, own_terms, rng)
-            w = w and program_form(w)
+            w = w and one_form(w)
             if not w or w.lower() in seen or said_somehow(w, text) or self.words.sounds_said(w, text):
                 continue
             seen.add(w.lower())
@@ -602,7 +597,7 @@ class Builder:
                 out["near"] = near
         if kind in ("text", "both"):
             text, out["text_kind"], word = self.text_for(row, rng, float(row["duration"]))
-            shown = program_form(text)                          # as the program would send it; the label keeps its own form
+            shown = one_form(text)                              # as the program would send it
             text = shown if word is None or said(word, shown) else text
         style = rng.choice(("whisper.cpp", "faster-whisper"))
         ids, text = self.tokens.fit(", ".join(listed), text, style) if listed or text else ([], "")

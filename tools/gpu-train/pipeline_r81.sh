@@ -10,6 +10,7 @@
 # What differs from r8 (pipeline_r8.sh full), each behind a value of its own:
 #   leave_out.py                      no row that holds a judged sentence
 #   lecture_case.py [--letters]       the English of the lecture labels with its true capitals
+#   one_form.py                       臺 and not 台, 裡 and not 裏: labels, lists and texts in the program's own form
 #   build_joined_rows.py --seams      time stamps and spaces at the seams; 4 % of the rows and not 10 %
 #   more_rows.py                      the clips with a said Latin term more often, each time with a list
 #   row_prompts.py -> --row-prompts   what stands in the prompt, a new draw for every use
@@ -49,8 +50,10 @@ if [[ "$STEP" == data ]]; then
   (cd "$OLD" && sha256sum --status -c GATES_OK) || { echo "r7.1's mix is not the one that passed its gates" >&2; exit 1; }
   echo "== labels"
   python3 "$C/leave_out.py" --mix "$OLD/train_mix.jsonl" --checks "$IN/leave-out.txt" --out "$DATA/kept.jsonl"
-  python3 "$C/lecture_case.py" --mix "$DATA/kept.jsonl" "${TABLES[@]}" --letters --out "$DATA/single.jsonl" \
+  python3 "$C/lecture_case.py" --mix "$DATA/kept.jsonl" "${TABLES[@]}" --letters --out "$DATA/cased.jsonl" \
     --summary "$DATA/case.json"
+  [[ "$(recipe one_form "$C/data_sense_r81.json")" == True ]] && FORM=() || FORM=(--off)
+  python3 "$C/one_form.py" --mix "$DATA/cased.jsonl" --out "$DATA/single.jsonl" --summary "$DATA/one-form.json" ${FORM[@]+"${FORM[@]}"}
   (cd "$DATA" && sha256sum single.jsonl > SINGLE_OK)
   JOINED="$(recipe joined "$C/data_sense_r81.json")" FEWER="$(recipe fewer_lists "$C/data_sense_r81.json")"
   echo "== joined rows ($JOINED), lists divided by $FEWER"
@@ -87,7 +90,7 @@ with open(sys.argv[1], encoding="utf-8") as f, open(sys.argv[2], "w", encoding="
     python3 "$C/label_norm_r31.py" --check-jsonl "$DATA/speech.jsonl" --label "$list" | tee -a "$DATA/$list-gates.log" \
       | grep -q '"gate_ok": true' || { echo "gate: label normalisation in $list" >&2; exit 1; }
   done
-  rm -f "$DATA/speech.jsonl" "$DATA/kept.jsonl"
+  rm -f "$DATA/speech.jsonl" "$DATA/kept.jsonl" "$DATA/cased.jsonl"
   python3 "$C/verify_items_r81.py" --mix "$DATA/train_mix.jsonl" --prompts "$DATA/prompts.jsonl" --base-model "$BASE"
   python3 "$C/verify_items_r81.py" --mix "$DATA/dev.jsonl" --prompts "$DATA/dev-prompts.jsonl" --base-model "$BASE"
   python3 "$C/data_sense.py" --mix "$DATA/train_mix.jsonl" --prompts "$DATA/prompts.jsonl" --lectures "$LECTURES" \
