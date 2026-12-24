@@ -26,10 +26,10 @@ import time
 from collections import Counter, defaultdict, namedtuple
 from datetime import datetime, timezone
 
-from whisperwriter.homophone_candidates import is_han
 from whisperwriter.learned_corrections import (
     DAY_S, HALF_LIFE_DAYS, MAX_NEW, LearnedFile, pairs_of, read_rows, timestamp)
 from whisperwriter.terms import Term, TermSource
+from whisperwriter.word_cutting import is_han
 
 FORMAT = 1
 ADDED, REMOVED, BLOCKED = STATES = ('added', 'removed', 'blocked')

@@ -56,11 +56,7 @@ import sys
 import zlib
 from collections import defaultdict, namedtuple
 
-
-def is_han(ch):
-    code = ord(ch)
-    return 0x4e00 <= code <= 0x9fff or 0x3400 <= code <= 0x4dbf or 0xf900 <= code <= 0xfaff
-
+from whisperwriter.word_cutting import is_han
 
 # -- readings and the Taiwan-accent mergers ---------------------------------------------------
 

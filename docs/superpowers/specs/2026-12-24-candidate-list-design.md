@@ -63,7 +63,7 @@ New modules are in `src/whisperwriter/`. "Order" is the order to build them.
 | Part | Module | On disk | In memory | Order |
 |---|---|---:|---:|---:|
 | (a) compact dictionary | `lexicon.py`, `tools/build_lexicon.py` | 2.4 MB | about 3 MB | 1, built |
-| (b) word cutting | `word_cutting.py` | – | – | 2 |
+| (b) word cutting | `word_cutting.py` | – | – | 2, built |
 | (i, j) attribution | licence files, 「關於」 page | – | – | with 1 |
 | (g) personal dictionary | `personal_dictionary.py` | – | – | 3 |
 | (e) n-gram reader | `char_ngram.py`, `tools/build_char_ngram.py` | 48 to 242 MB | the pages in use | 4 |
@@ -109,7 +109,7 @@ blocks, all little-endian. The docstring of `lexicon.py` is the full description
         def is_offered(self, word) -> bool
 
 - **Time** [M]. Opened in 0.7 ms. One question: is it a word 0.8 µs (0.2 in the dict), its readings 2.0 µs (0.4), the words of a sound 9.4
-  µs (0.3). A list takes about 2 ms more in the median.
+  µs (0.3). A whole list: see (b).
 - **Memory** [M]. 2.4 MB after opening and 3.3 MB after three lists, against 82 MB.
 - **Where the file is made:** open (question 1), and both ways are there. `lexicon.build` is a function of the CC-CEDICT file, and of the
   counts when there are some. `homophone_candidates.lexicon_path` is the one place that says where the file lies. Today (developer mode) the
@@ -128,8 +128,11 @@ blocks, all little-endian. The docstring of `lexicon.py` is the full description
 dictionary only for `word in lexicon` and `lexicon.lines(word)`, so the readings are never read from the disk. Its two readers import it and
 not each other.
 
-- Time: 81 characters in 0.8 ms with binary search, 0.12 ms with today's dict [M]. A click on the GUI thread cuts at most 81 characters.
-- Same result as today: the pinned examples, and equality with today's `segment` on 10,000 public sentences.
+- **Built** (2026-12-24). The module imports nothing else of the program. `homophone_candidates` hands its names on, so its readers did not change.
+- Time: 81 characters in 0.36 ms with the compact dictionary, 0.19 ms before [M]. A click on the GUI thread cuts at most 81 characters.
+- Same result as before: the pinned examples, and the same cuts of 10,000 public sentences (352,598 characters) as the code before step 1.
+- A whole list with the 4-gram, the same 2,000 clicks: 6.5 ms in the median and 17 ms at 95 %, with the old dictionary 4.5 and 11 ms [M]. If a slow
+  computer needs it, the answers by sound can be kept for the length of one list.
 - The frequency as a better tie-break than the number of dictionary lines is a later experiment, judged against the ICU figure of
   `candidate_hit_rate.py --node`. It is not part of the move.
 

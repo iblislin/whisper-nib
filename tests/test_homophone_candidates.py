@@ -158,57 +158,6 @@ def words_lexicon():
     return hc.Lexicon(hc.parse_cedict(CEDICT_LINES + WORDS))
 
 
-class Words(unittest.TestCase):
-    """What a double click selects in a correct text (the maintainer, 2026-12-23: as a browser)."""
-
-    def word(self, text, position, lexicon=None):
-        span = hc.dictionary_word(lexicon or words_lexicon(), text, position)
-        return span and text[span[0]:span[1]]
-
-    def test_the_sentence_is_cut_into_words_not_the_longest_first(self):
-        text = '研究生命起源'      # the longest first: 研究生, 命, 起源
-        self.assertEqual(hc.segment(words_lexicon(), text), [2, 2, 2])
-        self.assertEqual([self.word(text, i) for i in range(6)],
-                         ['研究'] * 2 + ['生命'] * 2 + ['起源'] * 2)
-
-    def test_of_two_cuts_the_one_with_more_dictionary_lines(self):
-        lines = ['甲乙 甲乙 [jia3 yi3] /made up/', '乙丙 乙丙 [yi3 bing3] /made up/']
-        for more, expected in ((lines[0], [2, 1]), (lines[1], [1, 2])):
-            lexicon = hc.Lexicon(hc.parse_cedict(lines + [more]))
-            self.assertEqual(hc.segment(lexicon, '甲乙丙'), expected)
-
-    def test_a_number_or_a_pronoun_joins_its_measure_word(self):
-        for text in ('兩個', '這次', '每天', '一位'):
-            self.assertEqual(self.word('我' + text + '好', 1), text)
-        for text in ('他的', '也是', '這好', '個兩'):
-            self.assertEqual(self.word(text, 0), text[0])
-
-    def test_a_character_alone_only_when_no_word_holds_it(self):
-        self.assertEqual(self.word('我研究', 0), '我')
-        self.assertEqual(self.word('我研究', 1), '研究')
-        self.assertEqual(self.word('龘', 0), '龘', 'not in the dictionary at all')
-
-    def test_a_word_ends_at_a_mark_a_space_and_a_latin_word(self):
-        self.assertEqual(self.word('研，究', 0), '研')
-        self.assertEqual(self.word('研究cloud', 4), 'cloud')
-        self.assertEqual(self.word('Qt研究', 2), '研究')
-        self.assertIsNone(self.word('， ', 1))
-
-    def test_past_the_last_character_it_is_the_word_before(self):
-        self.assertEqual(self.word('我研究', 3), '研究')
-
-    def test_without_a_dictionary_it_is_the_character(self):
-        self.assertEqual(hc.dictionary_word(None, '我研究', 1), (1, 2))
-        self.assertEqual(hc.dictionary_word(None, 'use cloud', 5), (4, 9))
-
-    def test_a_long_text_is_not_cut_as_a_whole(self):
-        seen = []
-        with mock.patch.object(hc, 'segment', lambda lexicon, text: seen.append(text) or [
-                1] * len(text)):
-            self.assertEqual(self.word('好' * 5000, 2500), '好')
-        self.assertLessEqual(len(seen[0]), 2 * hc.CONTEXT_REACH + 1)
-
-
 class DoubleClick(unittest.TestCase):
     """CandidateEngine.word_at: the word, and more when an error has cut it."""
 

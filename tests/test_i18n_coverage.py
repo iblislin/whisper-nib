@@ -93,7 +93,7 @@ ALLOWED_HAN = {
     ('selftest.py', '我们用软件通过网络发送这个文件的参数'): 'the OpenCC probe input (Simplified on purpose)',
     ('label_rules.py', '一二兩三四五六七八九十百千萬幾這那每某哪另0123456789'):
         'the characters after which 隻 is a measure word (label repair guard), data not UI text',
-    ('homophone_candidates.py',
+    ('word_cutting.py',
      '[一二兩三四五六七八九十百千萬幾這那每][個位名次種條張件台臺輛本隻頭份場段年天日月週歲點分秒元塊頁行篇句首則項組批'
      '層家間座棟把支枝顆粒片杯碗瓶盒箱包袋套雙對副部章節回遍趟倍人字步邊區筆樣]'):
         'a number or pronoun with its measure word, one word for a double click (#242), data',
