@@ -33,6 +33,7 @@ from whisperwriter import icons
 from whisperwriter import personal_dictionary
 from whisperwriter import prompt_budget
 from whisperwriter import shipped_files
+from whisperwriter import simulate
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import logo_light
 from whisperwriter.ui.widgets.clipboard_calls import copy_text
@@ -53,6 +54,7 @@ from whisperwriter.ui.settings_window import SettingsWindow, tab_icon
 from whisperwriter.ui.correction_panel import CorrectionPanel, CorrectionState
 from whisperwriter.ui.cursor_trace_block import CursorTraceBlock
 from whisperwriter.ui.dictionary_page import DictionaryPage
+from whisperwriter.ui.event_counter_block import EventCounterBlock
 from whisperwriter.ui.label_stats import LabelStats
 from whisperwriter.ui.recent_errors import RecentErrorsBlock
 from whisperwriter.ui.status_page import StatusPage, TITLE as STATUS_TITLE
@@ -303,8 +305,9 @@ class DiagnosticsPage(QWidget):
 
     def __init__(self, parent=None, error_log_source=None, dev_mode=None, cursor_tracer=None):
         """error_log_source: a callable returning the ErrorLog behind 「最近的錯誤」 (default:
-        the app's); dev_mode: whether the test-error menu shows (default: simulate.dev_mode());
-        cursor_tracer: the CursorTracer behind the cursor-trace switch (default: the process's)."""
+        the app's); dev_mode: whether the test-error menu and the repaint counter show (default:
+        simulate.dev_mode()); cursor_tracer: the CursorTracer behind the cursor-trace switch
+        (default: the process's)."""
         super().__init__(parent)
         base = _base(self)
         self._runtime = lambda: {}
@@ -351,6 +354,11 @@ class DiagnosticsPage(QWidget):
         # #120: the mouse-cursor trace switch, always shown (not dev mode only), off by default
         self.cursor_trace = CursorTraceBlock(tracer=cursor_tracer, open_folder=self._logs_clicked)
         layout.addWidget(self.cursor_trace)
+        # #331: how often each widget was painted, in developer mode only
+        self.event_counter = None
+        if simulate.dev_mode() if dev_mode is None else dev_mode:
+            self.event_counter = EventCounterBlock()
+            layout.addWidget(self.event_counter)
         self.body = QWidget()
         self.body_layout = QVBoxLayout(self.body)
         self.body_layout.setContentsMargins(0, 0, 0, 0)
