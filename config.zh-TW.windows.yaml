@@ -112,9 +112,10 @@ model_options:
     # the path runs, nothing more. A/B it on recordings/ before switching.
     # (On Windows this local section is unused: use_api sends audio to the remote server.)
     compute_type: float16
-    # Each dictation is an independent utterance. Conditioning on previous text
-    # invites repetition loops without helping short recordings.
-    condition_on_previous_text: false
+    # Within one recording over 30 s, the next window sees the text before. Measured with
+    # whisper.cpp and r7.1 q8_0 (#325, 62 public recordings): +0.01 [-0.29, +0.40] points, no
+    # more repetitions, also after a wrong or a repeating text. Off here until 0.4.0-rc.9.
+    condition_on_previous_text: true
     # The large-v3 family hallucinates text over silence, so filter it out first.
     vad_filter: true
     model_path: null
