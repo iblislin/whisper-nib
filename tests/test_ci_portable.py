@@ -466,23 +466,14 @@ class Workflow(unittest.TestCase):
         self.assertIn('--size portable=$zip --size portable_q8_0=$zipQ8', publish)
         self.assertIn('ci.py sums out/SHA256SUMS.txt @assets', publish, 'the sums cover the zips: they are in @assets')
 
-    def test_the_notes_have_a_row_for_each_zip_and_the_unblock_step(self):
-        with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
-            template = f.read()
-        for version in ('0.2.2', '0.2.0'):
-            text = ci.render_notes(template, version, 'abc', {'q8_0': '1', 'app': '2', 'f16': '3',
-                                                              'portable': '4 GiB', 'portable_q8_0': '5 GiB'})
-            self.assertIn(f'| `WhisperNib-{version}-portable.zip` | 無 | 4 GiB |', text)
-            self.assertIn(f'| `WhisperNib-{version}-q8_0-portable.zip` | whisper-turbo-zhtw r7.1 q8_0 | 5 GiB |', text)
-        section = text.split('## 免安裝版（zip）')[1].split('## 第一次執行')[0]
-        self.assertIn('解除封鎖', section)
-        self.assertLess(section.index('解除封鎖'), section.index('解壓縮到任何資料夾'),
-                        'unblock BEFORE unzipping: the first thing the section says')
+    def test_the_page_about_the_zips_says_to_unblock_first(self):
+        # the release page links to this section (tests/test_release_page.py checks the link)
+        with open(os.path.join(REPO, 'docs', 'release-files.md'), encoding='utf-8') as f:
+            section = f.read().split('\n## 免安裝版\n')[1]
+        self.assertLess(section.index('勾選下方的「解除封鎖」'), section.index('解壓縮到任何資料夾'),
+                        'unblock BEFORE unzipping: the first steps of the section')
         self.assertIn('%APPDATA%', section)
         self.assertIn('不會自動更新', section)
-        # the published file names are the ones ci.py makes
-        for with_model in (False, True):
-            self.assertIn(ci.portable_zip_name('@VERSION@', with_model), template)
 
 
 if __name__ == '__main__':

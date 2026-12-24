@@ -428,106 +428,6 @@ class UpgradeCode(unittest.TestCase):
         self.assertEqual(ci.UPGRADE_CODE, '{' + declared.upper() + '}')
 
 
-class Notes(unittest.TestCase):
-    """A release page keeps the intro, the general sections and only its own version section
-    (`## X.Y.Z 更新內容`); a 0.0.<run> CI build keeps no version section at all."""
-
-    CHANGELOG = ('完整的歷史更新內容見 [CHANGELOG]'
-                 '(https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md)。')
-    SIZES = {'q8_0': '1 GiB', 'app': '2 GiB', 'f16': '3 GiB', 'portable': '4 GiB', 'portable_q8_0': '5 GiB'}
-    SYNTHETIC = ('intro v@VERSION@\n\n'
-                 '## 0.2.3 更新內容\n\n- old change\n\n'
-                 '## 0.2.4 更新內容：a subtitle\n\n- new change @COMMIT@\n\n'
-                 '## 下載哪一個\n\n| 檔案 | 大小 |\n|---|---|\n| `x.msi` | @SIZE_q8_0@ |\n')
-
-    @staticmethod
-    def version_headings(text):
-        """The X.Y.Z of every version section left in a rendered text."""
-        return re.findall(r'^## (\d+\.\d+\.\d+) 更新內容', text, re.MULTILINE)
-
-    @staticmethod
-    def real_template():
-        with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
-            return f.read()
-
-    def test_placeholders(self):
-        template = '## 0.1.0 更新內容\n\nv@VERSION@ @COMMIT@ @SIZE_q8_0@\n\n## 下載哪一個\n\n@SIZE_q8_0@\n'
-        text = ci.render_notes(template, '0.1.0', 'abc123', {'q8_0': '0.82 GiB'})
-        self.assertIn('\nv0.1.0 abc123 0.82 GiB\n', text)
-        self.assertIn('\n0.82 GiB\n', text)
-        self.assertNotIn('@', text)
-
-    def test_a_release_keeps_only_its_own_version_section(self):
-        text = ci.render_notes(self.real_template(), '0.2.3', 'abc', self.SIZES)
-        self.assertEqual(self.version_headings(text), ['0.2.3'])
-        self.assertIn('新增免安裝的 zip 版', text)            # the 0.2.3 section itself
-        self.assertIn('## 下載哪一個', text)                  # general sections stay
-        self.assertIn('## 系統需求', text)
-        self.assertEqual(text.rstrip('\n').splitlines()[-1], self.CHANGELOG)
-        self.assertNotIn('@', text)
-
-    def test_a_prerelease_keeps_the_section_of_its_base_version(self):
-        text = ci.render_notes(self.SYNTHETIC, '0.2.4-rc.1', 'abc', self.SIZES)
-        self.assertEqual(self.version_headings(text), ['0.2.4'])
-        self.assertIn('- new change abc', text)
-        self.assertNotIn('- old change', text)
-        self.assertIn('intro v0.2.4-rc.1', text)
-        self.assertEqual(text.rstrip('\n').splitlines()[-1], self.CHANGELOG)
-
-    def test_a_release_without_a_section_is_refused(self):
-        for version in ('0.2.5', '0.2.5-rc.1'):
-            with self.subTest(version=version):
-                out = io.StringIO()
-                with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
-                    ci.render_notes(self.SYNTHETIC, version, 'abc', self.SIZES)
-                self.assertIn('FAIL', out.getvalue())
-                self.assertIn('0.2.5', out.getvalue())
-
-    def test_a_ci_build_keeps_no_version_section_and_is_not_refused(self):
-        text = ci.render_notes(self.real_template(), '0.0.123', 'abc', self.SIZES)
-        self.assertEqual(self.version_headings(text), [])
-        self.assertIn('## 下載哪一個', text)
-        self.assertEqual(text.rstrip('\n').splitlines()[-1], self.CHANGELOG)
-
-    @staticmethod
-    def points_at_another_version(line):
-        """A 見上方／見下方 followed on the same line by a version number: it sends the reader to
-        a version section that a release page may no longer carry."""
-        return re.search(r'見[上下]方[^\n]*?\d+\.\d+\.\d+', line) is not None
-
-    def test_no_rendered_page_points_at_a_version_section(self):
-        template = self.real_template()
-        versions = re.findall(r'^## (\d+\.\d+\.\d+) 更新內容', template, re.MULTILINE) + ['0.0.123', '0.2.3-rc.1']
-        self.assertGreater(len(versions), 5)                  # control: the real version sections
-        # control: the detector flags the old wording and not a pointer to a general section
-        self.assertTrue(self.points_at_another_version('（見上方 0.2.2。）'))
-        self.assertFalse(self.points_at_another_version('（見下方〈下載哪一個〉）'))
-        for version in versions:
-            with self.subTest(version=version):
-                text = ci.render_notes(template, version, 'abc', self.SIZES)
-                for line in text.splitlines():
-                    self.assertFalse(self.points_at_another_version(line), line[:120])
-
-    def test_template_has_no_unknown_placeholders(self):
-        with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
-            template = f.read()
-        zips = {'portable': '4', 'portable_q8_0': '5'}
-        for version, sizes in (('0.1.4', {'q8_0': '1', 'app': '2', 'f16': '3', **zips}),   # below 0.2.1: f16 too
-                               ('0.2.1', {'q8_0': '1', 'app': '2', **zips})):
-            with self.subTest(version=version):
-                text = ci.render_notes(template, version, 'abc', sizes)
-                self.assertNotIn('@', text, 'every @PLACEHOLDER@ is filled')
-                # the names the release really uploads (ci.release_assets), not the pre-rename ones
-                self.assertIn(f'| `WhisperNib-{version}-q8_0.msi` |', text)
-                self.assertIn(f'| `WhisperNib-{version}-app.msi` |', text)
-                # ... and the app MSI under the old name, which the installed updaters need (Q6)
-                self.assertIn(f'| `WhisperWriter-zhTW-{version}-app.msi` |', text)
-                self.assertNotIn(f'WhisperWriter-zhTW-{version}-q8_0.msi', text,
-                                 'no such file exists since the rename')
-                self.assertEqual(('f16' in sizes), (f'WhisperWriter-zhTW-{version}-f16.msi' in text),
-                                 'the f16 row is the one below 0.2.1 and keeps its old name')
-
-
 class PydanticInTheFrozenApp(unittest.TestCase):
     """J1 (docs/config-pydantic-test-list.md): the frozen app must carry pydantic-core, the
     compiled half of the config models. The selftest reports what it imported; CI fails a
@@ -909,8 +809,6 @@ class F16Transition(unittest.TestCase):
         cls.doc = yaml.safe_load(cls.text)
         cls.steps = windows_workflow.steps(cls.doc)
         cls.names = [s.get('name', '') for s in cls.steps]
-        with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
-            cls.template = f.read()
 
     def step(self, prefix):
         found = [s for s in self.steps if s.get('name', '').startswith(prefix)]
@@ -1029,45 +927,6 @@ class F16Transition(unittest.TestCase):
     def test_no_f16_input_or_hand_switch_is_left(self):
         self.assertNotIn('build_f16', self.text)
         self.assertNotIn('IN_F16', self.text)
-
-    # -- the release notes follow the rule too ----------------------------------------------
-
-    SIZES = {'q8_0': '0.83 GiB', 'app': '0.11 GiB', 'f16': '1.55 GiB',
-             'portable': '0.08 GiB', 'portable_q8_0': '0.85 GiB'}
-
-    def test_the_template_names_the_f16_msi_only_for_versions_that_have_one(self):
-        for version in ('0.2.0-rc.5', '0.2.0'):
-            with self.subTest(version=version):
-                text = ci.render_notes(self.template, version, 'abc', self.SIZES)
-                table = text.split('## 下載哪一個')[1].split('## 系統需求')[0]
-                self.assertIn(f'WhisperWriter-zhTW-{version}-f16.msi', table)
-                self.assertIn('1.55 GiB', table)
-        text = ci.render_notes(self.template, '0.2.1', 'abc', {'q8_0': '1 GiB', 'app': '2 GiB',
-                                                               'portable': '3 GiB', 'portable_q8_0': '4 GiB'})
-        table = text.split('## 下載哪一個')[1].split('## 系統需求')[0]
-        self.assertNotIn('-f16.msi', table)
-        self.assertIn('| `WhisperNib-0.2.1-app.msi` |', table)
-        self.assertIn('| `WhisperWriter-zhTW-0.2.1-app.msi` |', table, 'the copy the old updaters need')
-        self.assertNotIn('@', text)
-
-    def test_the_markers_never_reach_the_published_notes(self):
-        for version in ('0.2.0', '0.2.1'):
-            text = ci.render_notes(self.template, version, 'abc', self.SIZES)
-            self.assertNotIn('f16:begin', text)
-            self.assertNotIn('f16:end', text)
-            self.assertNotIn('<!--', text)
-        self.assertEqual(self.template.count('f16:begin'), self.template.count('f16:end'))
-        self.assertGreaterEqual(self.template.count('f16:begin'), 2)
-
-    def test_the_table_stays_a_table_with_and_without_the_f16_row(self):
-        # header, rule, q8_0, app, the app MSI under its old name, the two portable zips (+ f16)
-        for version, rows in (('0.2.0', 8), ('0.2.1', 7)):
-            with self.subTest(version=version):
-                text = ci.render_notes(self.template, version, 'abc', self.SIZES)
-                body = text.split('## 下載哪一個')[1]
-                block = body[body.index('| 檔案'):].split('\n\n')[0].splitlines()
-                self.assertTrue(all(l.startswith('|') for l in block), block)
-                self.assertEqual(len(block), rows)
 
 
 def msi_condition(condition, properties):
