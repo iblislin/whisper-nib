@@ -78,6 +78,9 @@ def mode_text(config):
     return translate('app_info', 'Local ({backend})').format(backend=backend)
 
 
+CHANNEL_ROW = 1         # where version_facts() puts the update channel
+
+
 def version_facts(config, frozen, build, variant, qt_version, pyside_version):
     """[(label, value)] for 「關於」, in display order (labels in the interface language)."""
     build = build or {}

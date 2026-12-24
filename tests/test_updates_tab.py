@@ -38,6 +38,8 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from fomantic_qt.contrib.centered_progress import CenteredProgress  # noqa: E402
 from updater_support import end_controller, end_worker  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
+from whisperwriter import app_info  # noqa: E402
+from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import error_log  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import msi_ready  # noqa: E402
@@ -54,6 +56,7 @@ from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whisperwriter.ui.updates_block import UpdatesBlock  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 NOTES = 'https://example.invalid/releases/v0.3.4'
 SIZE = 109_800_000
@@ -938,6 +941,34 @@ class WhatCountsAsBusy(Case):
         self.assertEqual(set(update_ui.BLOCKERS), names)
         for name in names:
             self.assertNotEqual(update_ui.blocker_text(name), update_ui.BLOCKERS[name], 'translated')
+
+
+class TheChannelShown(Case):
+    """#314: the tables of 「更新」 and 「關於」 show the channel in force, not the one at start."""
+
+    def rows(self, window):
+        return [table.cell(app_info.CHANNEL_ROW, 1)
+                for table in (window.updates_block.table, window.about_page.table)]
+
+    def test_after_an_apply_both_tables_and_the_copied_text_name_the_new_channel(self):
+        def facts(config, frozen=None):
+            return app_info.version_facts(config, True, {'version': '0.4.0'}, 'appimage', '6', '6')
+
+        with mock.patch.object(app_info, 'current_facts', facts):
+            window = self.build()
+        self.assertEqual(self.rows(window), ['stable', 'stable'])
+        ConfigManager.set_config_value('beta', 'updates', 'channel')
+        with mock.patch.object(app_paths, 'is_frozen', return_value=True):
+            window.show_update_channel()
+        self.assertEqual(self.rows(window), ['beta', 'beta'])
+        self.assertIn('beta', window.about_page.text())
+
+    def test_run_from_source_the_row_stays(self):
+        window = self.build()
+        before = self.rows(window)
+        ConfigManager.set_config_value('beta', 'updates', 'channel')
+        window.show_update_channel()
+        self.assertEqual(self.rows(window), before)
 
 
 class AppliedLive(Case):

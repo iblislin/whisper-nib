@@ -398,7 +398,8 @@ class Controller(Files):
             upd=kw.pop('upd', None), updates_dir=self.data, installed=OLD,
             prepare_exit=lambda: self.events.append('released'),
             exit_now=lambda code: self.events.append(f'exit {code}'),
-            running=kw.pop('running', None) or self.running(), environ=self.environ, start_args=['--x'])
+            running=kw.pop('running', None) or self.running(), environ=self.environ, start_args=['--x'],
+            **kw)
 
         def popen(argv, **options):
             self.events.append([os.path.basename(argv[0]), *argv[1:]])
@@ -411,6 +412,21 @@ class Controller(Files):
         self.addCleanup(menu.deleteLater)
         self.addCleanup(ctl.deleteLater)
         return ctl
+
+    def test_the_update_settings_apply_at_once(self):
+        # #314: the settings window offers them in the AppImage; no restart is needed
+        upd = FakeUpdater({})
+        upd.channel = 'stable'
+        ctl = self.make(upd=upd, auto_check=False)
+        with mock.patch('whisperwriter.updater.Worker'):
+            ctl.start()
+            self.assertIsNone(ctl.timer)
+            ctl.apply_settings(True, 'beta')
+            self.assertTrue(ctl.timer.isActive() and ctl._first_check.isActive())
+            self.assertEqual(upd.channel, 'beta')
+            ctl.apply_settings(False, 'stable')
+            self.assertFalse(ctl.timer.isActive() or ctl._first_check.isActive())
+            self.assertEqual(upd.channel, 'stable')
 
     def spin(self, done, seconds=30):
         deadline = time.monotonic() + seconds

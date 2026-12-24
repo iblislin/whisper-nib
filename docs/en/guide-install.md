@@ -169,14 +169,12 @@ You can work during the download. Then the program closes, installs the new vers
 
 The program checks for a new version once a day. It only tells you. **It downloads nothing before you confirm.**
 
-On Windows, "Auto check" turns this off. "Channel" sets which versions you get:
+"Auto check" turns this off. "Channel" sets which versions you get:
 
 | Channel | What you get |
 |---|---|
 | `stable` (default) | Final versions only |
 | `beta` | Final versions and test versions |
-
-The AppImage does not show these two settings. Change `auto_check` and `channel` under `updates` in the configuration file.
 
 Checks and downloads use GitHub. With a local model, the program uses the network only for updates and models.
 

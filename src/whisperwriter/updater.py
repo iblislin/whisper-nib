@@ -560,6 +560,16 @@ def availability(frozen, build_info, variant):
     return True, 'enabled'
 
 
+def can_update(frozen=None):
+    """Whether this program can replace itself (#314: the settings window offers the Updates
+    settings then): `from_environment`'s answer, without making an Updater. Reads two small
+    files of the bundle. Not run from source, and not the portable package on Windows."""
+    from whisperwriter import app_paths
+    frozen = app_paths.is_frozen(frozen)
+    return availability(frozen, load_build_info(app_paths.bundle_dir(frozen)),
+                        installed_variant(app_paths.install_dir(frozen)))[0]
+
+
 # --- the updater ----------------------------------------------------------------------------
 
 class LimitedProgress:
