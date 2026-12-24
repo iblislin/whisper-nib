@@ -29,8 +29,9 @@ sentence as it is + the prior (`PRIOR*`) + the user's own word use and correctio
 
 **A new language model** (#229) is a `Ranker`; its docstring is the contract: what it gets, what it
 returns, and the time it has. A KenLM file over the `ngram_tokens` units needs no code: name it in
-WHISPERNIB_CANDIDATE_LM (`default_ranker`). Without a model `PriorRanker` orders by the prior, the
-user's corrections and the number of dictionary entries.
+WHISPERNIB_CANDIDATE_LM (`default_ranker`). Without a model the list is ordered by how common the
+words are (word_frequency.py), or, when the dictionary file does not say that, by the prior, the user's
+corrections and the number of dictionary entries (`PriorRanker`).
 """
 import gzip
 import itertools
@@ -209,10 +210,11 @@ class Ranker:
 
 
 class PriorRanker(Ranker):
-    """No language model: the prior, the user's own corrections and words, and then the number of
-    dictionary entries decide."""
+    """No language model and no word frequencies: the prior, the user's own corrections and words, and
+    then the number of dictionary entries decide."""
     name = 'prior'
     uses_context = False
+    widens = False          # it took in a neighbour of a right word at one click in seven
 
 
 SENTENCE_END = re.compile(r'[。！？!?\n]')
@@ -331,8 +333,8 @@ class CandidateEngine:
                 try:
                     self.ranker = self._ranker_loader()
                 except Exception as error:     # no kenlm, an unreadable model: fall back
-                    print(f'candidates: no language model ({error}); ranking by sound only')
-                    self.ranker = PriorRanker()
+                    self.ranker = without_model(self.lexicon)
+                    print(f'candidates: no language model ({error}); order: {self.ranker.name}')
         return self.lexicon, self.ranker
 
     def warm(self):
@@ -527,19 +529,29 @@ def load_lexicon(path=None, cedict=ensure_cedict):
         return CompactLexicon(data)
 
 
-def default_ranker():
+def without_model(lexicon):
+    """The ranker for a user who has no language model (the maintainer, 2026-12-24): by how common the
+    words are, when the dictionary file says it; else by the sound."""
+    if lexicon.frequency('') is None:
+        return PriorRanker()
+    from whisperwriter.word_frequency import FrequencyRanker
+    return FrequencyRanker(lexicon)
+
+
+def default_ranker(lexicon):
     path = os.environ.get(LM_ENV)
     if path and os.path.exists(path):
         return KenLMRanker(path)
-    return PriorRanker()
+    return without_model(lexicon)
 
 
 def default_engine():
     """The app's engine: the compact dictionary, the model of WHISPERNIB_CANDIDATE_LM, and the
     corrections in the recordings folder."""
     from whisperwriter import app_paths, learned_corrections
-    return CandidateEngine(
-        load_lexicon, default_ranker,
+    engine = CandidateEngine(
+        load_lexicon, lambda: default_ranker(engine.lexicon),
         learned_corrections.LearnedFile(app_paths.recordings_dir).get,
         can_warm=lambda: os.path.exists(lexicon_path())
         or os.path.exists(os.path.join(dictionary_dir(), CEDICT_FILE)))
+    return engine

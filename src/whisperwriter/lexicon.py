@@ -187,6 +187,11 @@ class Words:
         string: `fuse`)."""
         raise NotImplementedError
 
+    def frequency(self, word):
+        """How common the word is, in nats below the most common one; None when it is not known for
+        any word."""
+        return None
+
     def span_readings(self, span, cap=16):
         """The readings of `span`: its own when the dictionary lists it, else every combination of
         its characters' readings (at most `cap`). Empty when a character has no reading."""

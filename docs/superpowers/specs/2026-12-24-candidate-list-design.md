@@ -68,8 +68,8 @@ New modules are in `src/whisperwriter/`. "Order" is the order to build them.
 | (b) word cutting | `word_cutting.py` | – | – | 2, built |
 | (i, j) attribution | licence files, 「關於」 page | – | – | with 1 |
 | (g) personal dictionary | `personal_dictionary.py` | – | – | 3 |
-| (e) n-gram reader | `char_ngram.py`, `tools/build_char_ngram.py` | 48 to 242 MB | the pages in use | 4 |
-| (f) ranking | `homophone_candidates.py` | – | – | 5 |
+| (e) n-gram reader | `char_ngram.py`, `tools/build_char_ngram.py` | 50 MB (trigram) | the pages in use | 4, built |
+| (f) ranking | `homophone_candidates.py`, `word_frequency.py` | – | – | 5; 5a, the order without a model, built |
 | (c, d) sound costs, only if judged good | `sound_costs.py`, a table file | under 300 KB | under 2 MB [E] | 6 |
 | (i) download and removal | `candidate_model.py` | – | – | 7 |
 | (h) the window | `ui/correction_panel.py`, `ui/widgets/candidate_popup.py` | – | – | 8 |
@@ -121,8 +121,8 @@ of (d) are not in it: they follow from the text of the syllable. The questions a
   dictionary, because CC-CEDICT is not in the repository. A cut file, another version and a wrong length are refused. Two builds from one
   input are the same bytes. `Lexicon` stays as the reference and as what the builder reads.
 - **Frequency** comes from the text that the n-gram is made of: Chinese Wikipedia, dump of 2026-12-01, converted with OpenCC (CC BY-SA 4.0,
-  the licence of the dictionary). `segment` cuts it; 401 million words were counted, 108,856 of the 117,114 occur [M]. Its
-  reader is `word_frequency.py`, part (f).
+  the licence of the dictionary). `segment` cuts it; 401 million words were counted, 108,856 of the 117,114 occur [M]. Its reader is
+  `word_frequency.py`, part (f).
 
 ### (b) Word cutting
 
@@ -219,14 +219,14 @@ one:
 | `word` | u16 | the last unit |
 | `prob` | u8 | number of the probability in a table of 256 values for this level |
 | `backoff` | u8 | the same for the back-off weight (not on the last level) |
-| `begin` | u16, and a u32 per 64 entries | where the group's continuations begin on the next level (not on the last level) |
+| `begin` | a **count** (u16) per entry, and a u32 per 64 entries | how many continuations the group has; the u32 says where those of the block begin on the next level (not on the last level). An offset from the u32 would not fit into 16 bits |
 
 - 65,535 units are kept, the most frequent; the rest are `<unk>`. This drops 0.1 % of the triples and groups of four [M]. Level 1 keeps its
   values as float32, because 256 steps are too rough there (an error up to 3.1 in log10) [M].
 - **No numpy is needed.** `bisect.bisect_left(view, unit, low, high)` searches a `memoryview` of the memory map in C. numpy is pinned in
   both packages, Windows and Linux, but the reader does not have to load it.
-- A list of 150 candidates with four units each to score takes about 1.5 ms [E]. Today's whole query with KenLM takes 4.3 ms in the median,
-  9.3 ms at 95 % [M].
+- Time inside a whole list, median: ours 6.7 ms with the trigram and 7.9 ms with the 4-gram, KenLM's own code 3.8 and 3.4 ms [M]. The limit
+  is 50 ms at 95 %; ours are at 12.5 and 14.1 ms.
 
 **The back-off arithmetic is exact.** For the unit *w* after the context *c*₁…*c*ₖ (*k* ≤ order − 1): take the longest end of the context
 for which the group with *w* exists; the result is its probability plus the back-off weights of all longer ends of the context that exist.
@@ -237,9 +237,12 @@ The reader's state is the list of the nodes of those ends, so one unit costs one
 quantisation, 1 million units, no difference above 0.00001; (2) with it, no difference above the sum of the step errors that the builder
 writes into the head. In the suite: a model of 20 units in ARPA text, with every probability worked out by hand.
 
-**Which file.** On the `dev` part the 4-gram puts 2.4 points [1.1, 3.8] more homophones into the first three than the trigram; the 5-gram
-(732 MB) only 1.0 [0.1, 2.0] more than the 4-gram [M]. A trigram in our layout is about 48 MB, about 30 MB packed [E]. The steps between
-them (4-grams pruned harder) are the first thing to measure after the reader is there. The packed form is the one of #274.
+**Built** (2026-12-24, `char_ngram.py`, `tools/build_char_ngram.py`). Over 1 million units the exact form differs from KenLM by at most
+0.0000013 in log10, and the quantised one stays inside its bound.
+
+**Which file: the trigram is offered** (decided 2026-12-24). It is a download of 28 MB and 50 MB on the disk; the 4-gram is 138 and 243 MB.
+On `dev` the 4-gram puts 2.4 points [1.1, 3.8] more homophones into the first three, and a 5-gram only 1.0 [0.1, 2.0] more than that [M].
+The 4-gram stays possible: the reader takes any order.
 
     class CharNgram:
         def __init__(self, path)                  # maps the file, checks the head
@@ -255,27 +258,51 @@ them (4-grams pruned harder) are the first thing to measure after the reader is 
     score = context (n-gram) + today's prior of the sound + the user's own words and corrections
 
 - `Ranker` stays the contract. `rank` and the choice of the span (`word_at`) do not change with step 5.
-- **Without the n-gram file** `word_frequency.FrequencyRanker` orders the list (built, not yet switched on: that is step 5). A candidate is
-  worth the most probable way to cut it into dictionary words, together with three characters on either side; a word's probability is its
-  share of the counted text. So 事 comes before 是 after 故. The real frequency byte, on `dev` [M]:
+- **Without the n-gram file** `word_frequency.FrequencyRanker` orders the list (built, step 5a). A candidate is worth the most probable way
+  to cut it into dictionary words, together with three characters on either side; a word's probability is its share of the counted text. So
+  事 comes before 是 after 故. This counts 0.4 against the priors of the sound. All was chosen on `dev`:
 
-| Order | Homophones, first three | All places, first five | 95 % of the lists |
-|---|---:|---:|---:|
-| sound only | 26.0 % | 21.1 % | 11 ms |
-| frequency, the candidate alone | 45.4 % [43.2, 47.6] | 28.0 % | 12 ms |
-| the same with today's bonus for longer words | 44.9 % | 27.8 % | 16 ms |
-| with one character on either side | 52.2 % | 31.3 % | 19 ms |
-| **with three characters on either side (taken)** | **53.3 %** [51.1, 55.4] | 31.6 % | 22 ms |
-| 4-gram | 70.5 % | 39.2 % | 15 ms |
+| Order | Homophones, first 1 / 3 / 5 | All places, first 1 / 3 / 5 | Too wide | ms, median / 95 % |
+|---|---:|---:|---:|---:|
+| sound only, a click never wider | 11.1 / 23.9 / 39.5 % | 5.7 / 12.4 / 20.5 % | 0 | 2.4 / 7.1 |
+| frequency, Wikipedia, weight 1 | 37.0 / 53.3 / 60.8 % | 19.2 / 27.7 / 31.6 % | 0 | 8.9 / 22.0 |
+| frequency, Wikipedia, weight 0.4 | 39.2 / 55.6 / 64.0 % | 20.3 / 28.8 / 33.2 % | 0 | 8.3 / 22.0 |
+| **frequency, Wikipedia + 0.2 Common Voice sentences, weight 0.4** | 39.1 / **58.6** [56.2, 61.0] / 65.0 % | 20.3 / 30.4 / 33.7 % | 0 | 8.2 / 20.8 |
+| trigram | 51.2 / 68.1 / 73.3 % | 26.6 / 35.4 / 38.0 % | 1.7 % | 7.0 / 16.8 |
+| 4-gram | 55.0 / 70.5 / 75.6 % | 28.6 / 36.6 / 39.2 % | 1.2 % | 7.3 / 18.1 |
 
-- **The check of that decision.** On unseen data at least 50 % of the homophones in the first three, and at most 2 % of the clicks on a
-  right word that select too much. If it fails, the figures go back to the maintainer; nobody switches to a trigram in the packages alone.
-  **It is in doubt:** on `test`, the second development figure (953 homophones, 805 of them FormosaSpeech), the first three hold 42.4 %
-  [38.9, 46.3]: Common Voice 51.2 % [37.1, 65.3], FormosaSpeech 40.8 % [37.3, 44.5]. The check counts all homophones of the reserved part
-  together and shows the two sources apart.
+  (Times: a workstation with five of these runs at once; the n-grams through KenLM.)
+
+- **The check of the maintainer's choice.** At least 50 % of the homophones in the first three, and at most 2 % of the clicks on a right
+  word that select too much. **On `test`, the second development figure, the first half fails:**
+
+| Order, on `test` | Homophones, first three (953) | Common Voice (121) | FormosaSpeech (805) | Too wide |
+|---|---:|---:|---:|---:|
+| sound only | 22.4 % [19.5, 25.6] | 19.0 % | 22.4 % | 0 |
+| **frequency as chosen** | **44.2 %** [40.4, 48.2] | 50.4 % [37.3, 63.8] | 42.9 % [38.8, 47.0] | 0 |
+| frequency, Wikipedia alone | 44.1 % [40.4, 48.1] | 50.4 % | 43.1 % | 0 |
+| trigram | 55.4 % [50.7, 60.3] | 72.7 % | 52.0 % | 2.1 % |
+| 4-gram | 61.1 % [56.9, 65.8] | 76.0 % | 58.3 % | 2.1 % |
+
+  Most of `test` is long read passages with old names. The figures go to the maintainer; nothing is switched. The reserved part decides, all
+  its homophones together, the two sources also shown apart.
+- **How Wikipedia fails for spoken Taiwan Chinese.** (1) It does not write what people say to each other: 你 is 145 times, 妳 17 times (11
+  uses only), 得 3 times, 這邊 2,427 times, 對不對 3,066 times and 這樣子 1,311 times as frequent in a small sample of read and spoken Taiwan text
+  (118,000 words) as in Wikipedia. On `dev` the word 妳 is missed at all 170 places (written 你), 牠 at 7 of 7 (他), 哪 at 7 of 12 (那), 醬 at 7 of
+  7 (這樣). (2) A common one-character word often beats the right one, although the neighbours speak for the right one: 地 written 的, 仍 written
+  人, 倒 written 到, 佑 written 有, 工 written 公. That is not the source; it needs the sentence, so the n-gram. (3) Words that no text has often:
+  names and rare verbs (樸, 吠, 崙豐). Words that Wikipedia hardly has at all (below 0.1 in a million) are only 0.2 % of that text: the fault is
+  in the shares, not in missing words.
+- **A second text.** Common Voice sentences (CC0 1.0, written and read by volunteers in Taiwan), 4,186 sentences without those that are read
+  in `dev`, `test` or the reserved part: +3.0 points [2.3, 3.8] on `dev`, all of it on Common Voice (+3.5) and none on FormosaSpeech (+0.4
+  [−0.8, 1.6]). So part of the gain is the kind of sentence, and on `test` there is none (44.2 against 44.1 %). Taken because the rule said
+  `dev` decides. Lectures (NTUML2021, licence not confirmed, for the diagnosis only): +0.5 [0.2, 0.9]. **Speeches of the Legislative Yuan
+  were not counted:** they were approved for measuring only, and a frequency table that ships is more than that (question 5).
+- **"Made here" loses this order.** A dictionary that the program makes on the user's computer has no counts, so the list falls back to the
+  sound: 23.9 instead of 58.6 % on `dev`.
 - **A click never selects more than its word without the n-gram file.** Common words alone take in a neighbour in 17 to 37 % of the clicks
-  on a right word [M]. So a ranker says whether it `widens`. With the n-gram today's rule stays. The price is small: 2.1 points of the first
-  three, measured with the sound only.
+  on a right word [M]. So a ranker says whether it `widens`; the order by sound alone does not either. With the n-gram today's rule stays.
+  The price is small: 2.1 points of the first three, measured with the sound only.
 - All constants (`PRIOR*`, `SURE_NATS`, `EXTEND_NATS`) are chosen again on `dev`, once, when (e) is there. If (d) comes later, its weight
   and limit order only the rows below the kept ones.
 
@@ -327,9 +354,10 @@ the caret; a pick is one undo step.
 
 ### (i) The model file: download, check, removal
 
+- **What is offered: the trigram, 28 MB** (part (e)).
 - One more entry in the list of model files, with the same way as the preview files: `resumable.Download` (goes on after an interruption),
   the packed form of #274, the SHA-256 of the release, a check of the free space before.
-- **Where the user meets it:** a line on the correction page: 「清單還可以更準：下載語言模型（約 NN MB）」 with one button. No question at the start of the
+- **Where the user meets it:** a line on the correction page: 「清單還可以更準：下載語言模型（約 28 MB）」 with one button. No question at the start of the
   program. During the download the list goes on with the frequency; afterwards the next list uses the model, without a restart.
 - **Removal** on the page of the models, with its size. On Windows a mapped file cannot be deleted: the engine closes the map first, and
   `CharNgram` has a `close()` for it.
@@ -440,8 +468,9 @@ development figure.** The new list is judged on the reserved part, **once**, whe
 
 1. **Where does the compact dictionary come from?** (A) Shipped in the program: 2.3 MB, works without a network, one version for everybody;
    the packages then contain a CC BY-SA 4.0 file. (B) Made on the user's computer from the MDBG download: nothing to ship, 3 s once, needs
-   the network, and MDBG gets a request from each user. *Advice: A.* Not answered yet. **The answer to question 2 speaks for A:** a file made on
-   the user's computer has no frequencies, because the counts come from our text. With B the counts would have to be shipped or fetched too.
+   the network, and MDBG gets a request from each user. *Advice: A.* Not answered yet. **The answer to question 2 speaks for A:** a file
+   made on the user's computer has no frequencies, because the counts come from our text. With B the counts would have to be shipped or
+   fetched too.
 2. **What does a user without the n-gram file get?** Answered on 2026-12-24: the list ordered by how common the words are, with an offer to
    download. Our check of it is in part (f).
 3. **Condition 1 counts all wrong places, and on public data it will probably stay unmet**, with the costs of #229 too. (A) The list ships
@@ -449,3 +478,6 @@ development figure.** The new list is judged on the reserved part, **once**, whe
    condition 1. *Advice: A:* the public data has far more errors of another sound than a dictation. Blocks step 8 only.
 4. **May we write to the National Academy for Educational Research** and ask for its word list for measuring? (A) Yes. (B) No, the
    Ministry's dictionary is enough. *Advice: B now, A when the check leaves doubts.* Blocks nothing.
+5. **May the speeches of the Legislative Yuan be counted for the word frequencies?** They are the spoken Taiwan Chinese that Wikipedia
+   lacks; 1,080 speeches, Open Government Data License 1.0, attribution required. Until now they are approved for measuring only. (A) Yes,
+   as a share of the counts, judged on `dev`. (B) No. *Advice: A.* Blocks nothing; it may raise the figure of the order without a model.

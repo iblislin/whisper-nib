@@ -172,9 +172,11 @@ class DoubleClick(unittest.TestCase):
                 self.assertEqual(self.span('我好研究好', position, ranker), '研究', ranker.name)
 
     def test_a_word_cut_in_two_by_an_error_is_selected_whole(self):
-        for ranker in (FakeRanker(liked=('問題',)), hc.PriorRanker()):
-            for position in (1, 2):
-                self.assertEqual(self.span('我問提好', position, ranker), '問提', ranker.name)
+        for position in (1, 2):
+            self.assertEqual(self.span('我問提好', position, FakeRanker(liked=('問題',))), '問提')
+
+    def test_without_a_language_model_never_more_than_the_word(self):
+        self.assertEqual([self.span('我問提好', i, hc.PriorRanker()) for i in (1, 2)], ['問', '提'])
 
     def test_never_less_than_the_word_and_the_list_still_has_the_fix(self):
         # 得問 is a word of this dictionary, so the error 提 stands alone; 問提 reaches past it
@@ -242,11 +244,10 @@ class Engine(unittest.TestCase):
         self.assertEqual([s.text for s in out], ['將', '這樣'])
 
     def test_a_double_click_finds_the_word_and_replaces_only_it(self):
-        for ranker in (FakeRanker(liked=('問題',)), hc.PriorRanker()):
-            for position in (3, 4):
-                out = self.engine(ranker).suggest('我覺得問提不好', position, position)
-                self.assertEqual({(s.start, s.end) for s in out}, {(3, 5)}, ranker.name)
-                self.assertIn('問題', [s.text for s in out])
+        for position in (3, 4):
+            out = self.engine(FakeRanker(liked=('問題',))).suggest('我覺得問提不好', position, position)
+            self.assertEqual({(s.start, s.end) for s in out}, {(3, 5)})
+            self.assertIn('問題', [s.text for s in out])
 
     def test_a_double_click_stays_on_the_character_when_that_is_the_better_fix(self):
         out = self.engine(FakeRanker(liked=('是',))).suggest('我四好', 1, 1)

@@ -8,7 +8,10 @@ one byte for a word (lexicon.py), so there is nothing to download.
 A candidate is worth the most probable way to cut it into dictionary words, together with the REACH
 characters on either side of it: a character that makes a common word with its neighbour is likelier than
 one that stands alone. A word's probability is its share of the counted text; that is a unigram model of
-words, not a language model.
+words, not a language model. It knows little of the sentence, so it counts only WEIGHT against what the
+engine knows of the sound and of the user.
+
+REACH and WEIGHT were chosen on the development part of tools/candidate_measure.py on 2026-12-24.
 """
 import math
 
@@ -24,11 +27,12 @@ class FrequencyRanker(Ranker):
     # words alone take in a neighbour far too often.
     widens = False
     REACH = 3
+    WEIGHT = 0.4
 
-    def __init__(self, lexicon, reach=REACH):
+    def __init__(self, lexicon, reach=REACH, weight=WEIGHT):
         if lexicon.frequency('') is None:
             raise ValueError('the dictionary has no word frequencies')
-        self.lexicon, self.reach = lexicon, reach
+        self.lexicon, self.reach, self.weight = lexicon, reach, weight
         counted = lexicon.head['frequency']
         self._top = math.log(counted['top'] / counted['total'])
         # a word or a sign that was never counted: half a time
@@ -63,7 +67,7 @@ class FrequencyRanker(Ranker):
     def rank(self, left, right, candidates):
         self._known.clear()         # of one list only: a word is asked for again and again within it
         near = max(0, len(left) - self.reach)
-        return [self._best(left[near:] + c + right[:self.reach]) for c in candidates]
+        return [self.weight * self._best(left[near:] + c + right[:self.reach]) for c in candidates]
 
     def score(self, texts):
         return self.rank('', '', texts)

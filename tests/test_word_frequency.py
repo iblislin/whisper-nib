@@ -12,8 +12,11 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import io
 import math
 import unittest
+from contextlib import redirect_stdout
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -62,10 +65,11 @@ class Order(unittest.TestCase):
         self.assertEqual(suggest('我故逝', 2, 3, lambda words: FrequencyRanker(words, 0))[0].text, '是')
 
     def test_the_worth_is_the_share_of_the_counted_text(self):
-        one, two = FrequencyRanker(lexicon()).rank('', '', ['問題', '文體'])
         total = sum(COUNTS.values())
-        self.assertAlmostEqual(one, math.log(900 / total), delta=1 / 16)
-        self.assertAlmostEqual(two, math.log(3 / total), delta=1 / 16)
+        for weight in (1.0, 0.5):
+            one, two = FrequencyRanker(lexicon(), weight=weight).rank('', '', ['問題', '文體'])
+            self.assertAlmostEqual(one, weight * math.log(900 / total), delta=1 / 16)
+            self.assertAlmostEqual(two, weight * math.log(3 / total), delta=1 / 16)
 
     def test_every_score_is_finite(self):
         texts = ['', 'Qt 6', '龘', '問，題', '問Qt題', '\U00020000']
@@ -82,13 +86,27 @@ class AClick(unittest.TestCase):
         self.assertEqual({(s.start, s.end) for s in suggest('我問提', 1, 1, Wide)}, {(1, 3)}, 'control')
 
 
-class WithoutFrequencies(unittest.TestCase):
-    def test_a_dictionary_without_them_is_refused_and_the_sound_decides(self):
-        words = lexicon(None)
+class WhoOrdersTheList(unittest.TestCase):
+    """The app's engine without a language model."""
+
+    def ranker(self, words, environ):
+        with mock.patch.object(hc, 'load_lexicon', lambda: words), \
+                mock.patch.dict(os.environ, environ), redirect_stdout(io.StringIO()):
+            return hc.default_engine().ready()[1].name
+
+    def test_the_frequencies_when_the_dictionary_has_them(self):
+        self.assertEqual(self.ranker(lexicon(), {hc.LM_ENV: ''}), 'frequency')
+
+    def test_the_sound_when_it_has_none(self):
+        self.assertEqual(self.ranker(lexicon(None), {hc.LM_ENV: ''}), 'prior')
+        self.assertEqual(self.ranker(lx.Lexicon(lx.parse_cedict(LINES)), {hc.LM_ENV: ''}), 'prior')
         with self.assertRaises(ValueError):
-            FrequencyRanker(words)
-        engine = hc.CandidateEngine(lambda: words, lambda: FrequencyRanker(words))
-        self.assertEqual(engine.ready()[1].name, 'prior')
+            FrequencyRanker(lexicon(None))
+
+    def test_the_frequencies_when_the_model_cannot_be_read(self):
+        with mock.patch.object(hc, 'KenLMRanker', side_effect=OSError('cut off')) as asked:
+            self.assertEqual(self.ranker(lexicon(), {hc.LM_ENV: __file__}), 'frequency')
+        asked.assert_called_once()
 
 
 if __name__ == '__main__':

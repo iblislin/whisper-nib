@@ -306,6 +306,12 @@ class TheTool(unittest.TestCase):
         self.run_tool('build', self.cedict, out, '--counts', counts)
         self.assertIn('0 answers differ', self.run_tool('check', self.cedict, out))
 
+    def test_a_second_text_gets_the_weight_of_its_share(self):
+        one, two = self.file('one.tsv', '# one\n甲\t900\n乙\t100\n'), self.file('two.tsv', '# two\n乙\t4\n丙\t1\n')
+        out = self.file('mixed.tsv')
+        self.run_tool('mix', one, two, out, '--share', '0.5')
+        self.assertEqual(lx.read_counts(out), ({'甲': 900, '乙': 900, '丙': 200}, '0.5 one; 0.5 two'))
+
     def test_a_difference_ends_the_check_with_an_error(self):
         out = self.file('lexicon.bin')
         self.run_tool('build', self.cedict, out)
