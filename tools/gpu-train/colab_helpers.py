@@ -107,10 +107,10 @@ DEFAULT_GRAD_ACCUM = 2
 MIN_GPU_MIB = 7680   # detect_gpu.py's MIN_GB (7.5): the measured peak plus some room, an estimate
 
 # Free space the run needs, added up from file sizes (the released r7.1 files and the size of the
-# adapter), not measured on a run. Kept: the results (CTranslate2 1.6 GB, q8_0 0.9 GB, optional f16
-# 1.6 GB) and at most three checkpoints and two adapters (about 1.3 GB). Scratch: the base in two
-# formats, the merged model, the CTranslate2 and ggml files.
-KEEP_GB = 6
+# adapter), not measured on a run. Kept: the results (CTranslate2 1.6 GB, q8_0 0.9 GB, optional
+# q6_k 0.7 GB, optional f16 1.6 GB) and at most three checkpoints and two adapters (about 1.3 GB).
+# Scratch: the base in two formats, the merged model, the CTranslate2 and ggml files.
+KEEP_GB = 7
 SCRATCH_GB = 12
 
 
@@ -519,8 +519,13 @@ class HubStore:
 SETTING_NAMES = (
     "CHECKPOINT_STORE", "HF_CHECKPOINT_REPO",                                         # the form of step 2
     "RUN_NAME", "SMOKE_TEST", "BATCH_SIZE", "GRAD_ACCUM", "USER_RECORDINGS_DIR",       # the form of step 3
-    "MAKE_GGML_Q8", "MAKE_GGML_F16", "KAGGLE_PREVIOUS_OUTPUT", "DOWNLOAD_Q8_IN_BROWSER",
+    "MAKE_GGML_Q8", "MAKE_GGML_Q6K", "MAKE_GGML_F16", "KAGGLE_PREVIOUS_OUTPUT", "DOWNLOAD_GGML_IN_BROWSER",
 )
+
+# A settings file written by an earlier copy of the notebook: its names that changed (#313), and the form values it
+# does not have yet (their form defaults).
+RENAMED_SETTINGS = {"DOWNLOAD_Q8_IN_BROWSER": "DOWNLOAD_GGML_IN_BROWSER"}
+ADDED_SETTINGS = {"MAKE_GGML_Q6K": False, "DOWNLOAD_GGML_IN_BROWSER": False}
 
 
 def settings_file(platform, home=None):
@@ -535,13 +540,19 @@ def settings_file(platform, home=None):
 
 
 def load_settings(platform, home=None):
-    """The saved form values ({} when there are none or the file is unreadable); only names of SETTING_NAMES."""
+    """The saved form values ({} when there are none or the file is unreadable); only names of SETTING_NAMES.
+    A value saved under an old name (RENAMED_SETTINGS) is returned under the new one."""
     try:
         with open(settings_file(platform, home), encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
         return {}
-    return {k: v for k, v in data.items() if k in SETTING_NAMES} if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    for old, new in RENAMED_SETTINGS.items():
+        if old in data:
+            data.setdefault(new, data[old])
+    return {k: v for k, v in data.items() if k in SETTING_NAMES}
 
 
 def save_settings(ns, platform=None, home=None, log=print):
@@ -589,6 +600,9 @@ def session(ns, paths=True, log=print, isdir=os.path.isdir):
     ns.setdefault("TOOLS", os.path.dirname(os.path.abspath(__file__)))
     for name, value in load_settings(platform).items():
         ns.setdefault(name, value)
+    if "RUN_NAME" in ns:                # step 3 has run, perhaps in an earlier copy of the notebook
+        for name, value in ADDED_SETTINGS.items():
+            ns.setdefault(name, value)
     rebuilt = "store" not in ns
     if rebuilt:
         ns["store"] = _rebuild_store(ns, platform, log, isdir)
@@ -1317,7 +1331,21 @@ def model_slug(run_name):
 def output_names(run_name):
     """File and folder names of the results in <persist>/outputs/."""
     slug = model_slug(run_name)
-    return {"ct2": f"{slug}-ct2", "ggml_f16": f"ggml-{slug}-f16.bin", "ggml_q8": f"ggml-{slug}-q8_0.bin"}
+    return {"ct2": f"{slug}-ct2", "ggml_f16": f"ggml-{slug}-f16.bin", "ggml_q8": f"ggml-{slug}-q8_0.bin",
+            "ggml_q6k": f"ggml-{slug}-q6_k.bin"}
+
+
+# The ggml files of output_names, in the order they are listed.
+GGML_KEYS = ("ggml_q8", "ggml_q6k", "ggml_f16")
+QUANT_TYPES = {"ggml_q8": "q8_0", "ggml_q6k": "q6_k"}    # what whisper-quantize makes from the f16 file
+
+# For whom each file is, by the end of its name (install_text).
+_GGML_WHOM = (
+    ("-q8_0.bin", "有獨立顯示卡的電腦用（約 0.9 GB）。", "For a computer with a graphics card (about 0.9 GB)."),
+    ("-q6_k.bin", "沒有獨立顯示卡的電腦用（約 0.7 GB）：用處理器比較快，準確度目前量不出差別。",
+     "For a computer without a graphics card (about 0.7 GB): faster on the processor, accuracy as good as far as we could measure."),
+    ("-f16.bin", "比較大（約 1.6 GB），比較精確。", "Larger (about 1.6 GB), more precise."),
+)
 
 
 def profile_yaml(profile_name, ct2_path, base_model):
@@ -1331,8 +1359,8 @@ def profile_yaml(profile_name, ct2_path, base_model):
 
 
 def install_text(paths, base_model, ct2_dir, ggml_files, store=None):
-    """Bilingual instructions printed at the end of the notebook (WhisperNib on Windows uses the
-    ggml file; WhisperNib on Linux uses the CTranslate2 folder through a profile). `store` is the
+    """Bilingual instructions printed at the end of the notebook (the Windows app and the Linux AppImage use a
+    ggml file; a Linux source install with faster-whisper uses the CTranslate2 folder through a profile). `store` is the
     HubStore when the results were uploaded to a Hugging Face repo instead of Drive (#113)."""
     slug = model_slug(paths.run_name)
     if store is not None and store.name == "huggingface":
@@ -1345,19 +1373,31 @@ def install_text(paths, base_model, ct2_dir, ggml_files, store=None):
     lines = [
         "=== 在 WhisperNib 裡使用這個模型 / Using the model in WhisperNib ===",
         "",
-        "A. Windows（whisper.cpp 後端 / ggml 檔）",
-        f"   1. {get_zh} 把下面其中一個 .bin 下載到你的電腦（q8_0 較小、較快，建議先用它）：",
-        f"      Download one of these .bin files {get_en} to your PC (q8_0 is smaller and faster):",
+        "A. Windows 版與 Linux AppImage（whisper.cpp / ggml 檔） · Windows app and Linux AppImage",
+        f"   1. {get_zh} 下載一個 .bin 到你的電腦。",
+        f"      Download one .bin file {get_en} to your PC.",
     ]
-    lines += [f"        {f}" for f in ggml_files] or ["        （本次沒有產生 ggml 檔 / no ggml file was produced）"]
+    for f in ggml_files:
+        lines.append(f"        {f}")
+        for suffix, zh, en in _GGML_WHOM:
+            if f.endswith(suffix):
+                lines += [f"          {zh}", f"          {en}"]
+    if not ggml_files:
+        lines.append("        （本次沒有產生 ggml 檔 / no ggml file was produced）")
     lines += [
-        "   2. 複製到 / Copy it into:   %LOCALAPPDATA%\\WhisperNib\\models\\",
-        "      （檔名要以 ggml- 開頭、副檔名 .bin；資料夾裡「最新的」ggml-*.bin 會被使用）",
-        "      (the name must start with ggml- and end with .bin; the NEWEST ggml-*.bin there is the one used)",
+        "   2. 複製到模型資料夾 / Copy it into the models folder:",
+        "        Windows:        %LOCALAPPDATA%\\WhisperNib\\models\\",
+        "        Linux AppImage: ~/.config/WhisperNib-AppImage/models/",
+        "      檔名要以 ggml- 開頭、副檔名 .bin。資料夾裡「最新的」ggml-*.bin 會被使用。",
+        "      The name must start with ggml- and end with .bin; the NEWEST ggml-*.bin there is the one used.",
+        "      資料夾裡放了兩個檔案時，自己選一個：打開「設定 › 模型」，在「模型路徑」按「瀏覽」，再按「套用」。",
+        "      With two files there, choose one yourself: Settings > Model, Browse at Model path, then Apply.",
         "   3. 重新啟動 WhisperNib；「狀態」頁會顯示目前使用的模型。",
         "      Restart WhisperNib; the Status page shows which model is in use.",
         "",
-        "B. Linux（CTranslate2 資料夾 + profile）",
+        "B. Linux 原始碼安裝，用 faster-whisper（CTranslate2 資料夾 + profile） · Linux source install with faster-whisper",
+        "   faster-whisper 將在 0.5.0 移除。改用 whisper.cpp 的人，在「模型路徑」選 A 的 ggml 檔。",
+        "   faster-whisper goes away in 0.5.0; with whisper.cpp, choose a ggml file of A at Model path.",
         f"   1. 把整個資料夾 / Copy the whole folder:  {ct2_dir}",
         f"      到 WhisperNib 資料夾底下的 models/{slug}-ct2/ / into models/{slug}-ct2/ of your WhisperNib folder",
         "   2. 建立 profile 檔 / Create the profile file ~/.config/whisperwriter/profiles/"
@@ -1366,10 +1406,11 @@ def install_text(paths, base_model, ct2_dir, ggml_files, store=None):
     ]
     lines += ["      " + ln for ln in profile_yaml(slug, f"models/{slug}-ct2", base_model).splitlines()]
     lines += ["", f"   3. 執行 / Run:   whisper-profile {slug}", "",
-              "注意 / Note: 架構和起點那一輪相同（whisper-large-v3-turbo，4 層 decoder），檔案大小也一樣。要換回原本的模型：",
-              "Windows 把新檔案移出那個資料夾再重新啟動；Linux 執行 whisper-profile none。",
-              "Same architecture (whisper-large-v3-turbo, a 4-layer decoder) and file size as the round it started from. To go "
-              "back: on Windows move the new file out of that folder and restart; on Linux run whisper-profile none.",
+              "注意 / Note: 架構和起點那一輪相同（whisper-large-v3-turbo，4 層 decoder），同一種格式的檔案大小也一樣。",
+              "要換回原本的模型：ggml 檔就移出模型資料夾，或把「模型路徑」改回原本的值，再重新啟動。profile 就執行 whisper-profile none。",
+              "Same architecture (whisper-large-v3-turbo, a 4-layer decoder) as the round it started from, and the same file size in "
+              "the same format. To go back: move the ggml file out of the models folder, or set Model path back, and restart; "
+              "with the profile run whisper-profile none.",
               "這個模型可能記住你說過的句子，請不要公開。 It may have memorised sentences you said: do not publish it."]
     return "\n".join(lines)
 

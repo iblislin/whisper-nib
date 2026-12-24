@@ -138,10 +138,11 @@ bash "$SRC/tools/gpu-train/merge_and_convert.sh" --best-dev "$W/models/$RUN/chec
 ```
 
 It must end with `CT2 model loaded OK`. For the Windows app and the AppImage (whisper.cpp), make
-the ggml file as the notebook does (whisper.cpp v1.9.6's converter, then `q8_0`):
+the ggml file as the notebook does: whisper.cpp v1.9.6's converter, then `q8_0` for a computer with
+a graphics card, or `q6_k` for one without (set `QUANT`; run the last command again for a second one):
 
 ```bash
-W="$HOME/whispernib-train"; RUN=personal; PY="$W/venv/bin/python"
+W="$HOME/whispernib-train"; RUN=personal; PY="$W/venv/bin/python"; QUANT=q8_0    # or q6_k
 git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp "$W/whisper.cpp"
 git clone --depth 1 https://github.com/openai/whisper "$W/openai-whisper"       # only for its mel filters
 mkdir -p "$W/ggml"
@@ -149,7 +150,7 @@ mkdir -p "$W/ggml"
 cmake -S "$W/whisper.cpp" -B "$W/whisper.cpp/build" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$W/whisper.cpp/build" --target whisper-quantize -j 4
 "$(find "$W/whisper.cpp/build" -name whisper-quantize -type f | head -1)" \
-  "$W/ggml/ggml-model.bin" "$W/ggml/ggml-$RUN-q8_0.bin" q8_0
+  "$W/ggml/ggml-model.bin" "$W/ggml/ggml-$RUN-$QUANT.bin" "$QUANT"
 ```
 
 ## Compare (SKILL.md step 6)
@@ -241,7 +242,9 @@ prints which one it used. The user runs it; you prepare the user folder and late
 3. The notebook compares the new model with its base round (its step 11) and prints the scores and an
    advice; ask the user for those lines (numbers only) or for `outputs/comparison.json`, and report
    them as SKILL.md step 6 says. Then install as for the other routes (the notebook writes
-   `outputs/<name>-ct2/` and `ggml-<name>-q8_0.bin`). Remind them to delete the folder from
+   `outputs/<name>-ct2/` and the ggml files ticked in its step 3: `ggml-<name>-q8_0.bin` by default, `-q6_k.bin`
+   with `MAKE_GGML_Q6K`, `-f16.bin` with `MAKE_GGML_F16`). Ask whether the user's computer has a graphics
+   card; without one, have them tick `MAKE_GGML_Q6K`. Remind them to delete the folder from
    Drive or Kaggle afterwards and, for a Hugging Face checkpoint repo, the repo and its token.
 
 ## Clean up (SKILL.md step 8)

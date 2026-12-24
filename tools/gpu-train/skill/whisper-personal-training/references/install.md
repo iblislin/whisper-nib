@@ -8,16 +8,19 @@ the user what to click.
 
 | WhisperNib | Engine | File |
 |---|---|---|
-| Windows installer, Linux AppImage | whisper.cpp | `ggml-<run>-q8_0.bin` (one file) |
-| Linux source checkout (or "faster-whisper" chosen in Settings) | CTranslate2 | the folder `<run>-ct2/` (holds `model.bin`) |
+| Windows installer, Linux AppImage, with a graphics card | whisper.cpp | `ggml-<run>-q8_0.bin` (one file, about 0.9 GB) |
+| Windows installer, Linux AppImage, without a graphics card | whisper.cpp | `ggml-<run>-q6_k.bin` (one file, about 0.7 GB): faster on the processor, accuracy as good as far as the project could measure |
+| Linux source checkout with faster-whisper (goes away in 0.5.0) | CTranslate2 | the folder `<run>-ct2/` (holds `model.bin`) |
+
+A `ggml-<run>-f16.bin` (about 1.6 GB, more precise) works like the other ggml files.
 
 ## Where to put it
 
 A folder of its own, for example `Documents/WhisperNib personal models/<run>/` (Windows) or
 `~/.local/share/whispernib-personal/<run>/` (Linux).
 
-**Not** in the app's `models` folder: on Windows the app uses the newest `ggml-*.bin` in
-`%LOCALAPPDATA%\WhisperNib\models\` by itself (docs/models.md, "Resolution order"), so a file put
+**Not** in the app's `models` folder: the app uses the newest `ggml-*.bin` in it by itself
+(Windows `%LOCALAPPDATA%\WhisperNib\models\`, AppImage `~/.config/WhisperNib-AppImage/models/`; docs/models.md, "Resolution order"), so a file put
 there is switched on at the next start.
 
 From a remote host, copy the files back with `rsync -a` or `scp` over ssh.
