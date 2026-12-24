@@ -35,6 +35,7 @@ import list_words
 import more_rows
 import one_form
 import probe_prompts
+import probe_watch
 import row_prompts as rp
 import test_train_main_cpu as smoke
 import train_lora_r32 as trainer
@@ -202,6 +203,114 @@ class ProbeStart(unittest.TestCase):
         self.assertEqual(self.run_arms("H")[0], 2)
         self.assertEqual(self.run_arms("control")[0], 2)
         self.assertFalse(os.path.exists(os.path.join(self.p, "course")))
+
+
+class ProbeNight(unittest.TestCase):
+    """`run_probes.sh` with stand-ins for docker, the launcher and the record keeper; probe_watch.py is the real one."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.p, self.bin = os.path.join(d.name, "r8.1", "probes"), os.path.join(d.name, "bin")
+        self.copy = os.path.join(self.p, "repo", "tools", "gpu-train")
+        for folder in (self.copy, self.bin, *(os.path.join(self.p, n) for n in ("data", "record", "starter"))):
+            os.makedirs(folder)
+        for name in ("run_probes.sh", "probe_watch.py"):
+            shutil.copy(os.path.join(HERE, name), os.path.join(self.p, "starter"))
+        self.record = os.path.join(d.name, "record.log")
+        self.write(self.record, self.log())
+        self.write(os.path.join(self.bin, "docker"), '#!/bin/bash\n[[ "$1" == ps ]] && { [[ -e "%s/up" ]] && echo 1; exit 0; }\n[[ "$1" == stop ]] && touch "%s/stopped"\nexit 0\n' % (self.p, self.p))
+        self.write(os.path.join(self.bin, "by_hand.sh"), f'echo "$*" >> "{self.p}/by_hand"\n')
+        self.env = {**os.environ, "GPU_TRAIN_DIR": d.name, "PATH": f"{self.bin}:{os.environ['PATH']}", "CONTROL_LOG": self.record, "PAUSE": "0", "EVERY": "0.1",
+                    "BY_HAND": os.path.join(self.bin, "by_hand.sh"), "GOING": "1"}
+
+    @staticmethod
+    def write(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+        os.chmod(path, 0o755)
+
+    @staticmethod
+    def log(off=0.0, n=20, each=9.4, loss=None):
+        return "".join(f"[x] rank0: step={i}/1200 loss={loss if loss and i == n else format(.4 + i / 100 + (off if i > 2 else 0), '.4f')} ce=0.3 ctc=6.5 lr={i * 5e-7:g} "
+                       f"gnorm=nan elapsed_s={i * each:.1f} epoch=0\n" for i in range(1, n + 1))
+
+    def launcher(self, logs, run="true"):
+        """logs: {arm: what its log says}; run: what `launch_probes.sh run ARM` does."""
+        for arm, text in logs.items():
+            self.write(os.path.join(self.bin, "log-" + arm), text)
+        self.write(os.path.join(self.copy, "launch_probes.sh"), f'''P="{self.p}"
+if [[ "$1" == smoke ]]; then L="$P/logs/smoke-$2"; mkdir -p "$L"; cp "{self.bin}/log-$2" "$L/smoke-$2.log"; touch "$L/DONE"; echo "smoke $2" >> "$P/course"; exit; fi
+arm="$2"; L="$P/logs/probe-$arm"; mkdir -p "$L"; echo "run $arm" >> "$P/course"; {run}\n''')
+
+    def night(self, *words):
+        done = subprocess.run(["bash", os.path.join(self.p, "starter", "run_probes.sh"), *words], env=self.env, capture_output=True, text=True, timeout=60)
+        course = os.path.join(self.p, "course")
+        with contextlib.suppress(FileNotFoundError):
+            with open(course) as f:
+                return done.returncode, done.stdout + done.stderr, f.read().split("\n")[:-1]
+        return done.returncode, done.stdout + done.stderr, []
+
+    def test_nothing_starts_when_the_controls_steps_are_not_those_of_the_record(self):
+        self.launcher({"control": self.log(.02), "N": self.log(.05)})
+        status, said, course = self.night("try", "N")
+        self.assertEqual((status, course), (1, ["smoke control"]))
+        self.assertIn("not the control's steps", said)
+        self.assertFalse(os.path.exists(os.path.join(self.p, "TRIED-control")))
+
+    def test_an_arm_with_the_controls_steps_is_no_arm(self):
+        self.launcher({"control": self.log(.0009), "N": self.log(.0009)})
+        status, said, course = self.night("try", "N")
+        self.assertEqual((status, course), (1, ["smoke control", "smoke N"]))
+        self.assertIn("other prompts and the same steps", said)
+
+    def test_an_arm_starts_only_when_all_is_there(self):
+        self.launcher({"control": self.log(), "N": self.log(.05), "H": self.log(.05)}, 'touch "$L/DONE"')
+        self.assertEqual(self.night("try", "N", "H")[0], 0)
+        need = ["YES-N", "record/N-before.json", "data/GATES_OK-N"]
+        for i, name in enumerate(need):
+            status, said, course = self.night("go", "N")
+            self.assertEqual((status, "run N" in course), (2, False))
+            self.assertIn(name + " is missing", said)
+            self.write(os.path.join(self.p, name), "x")
+        self.assertEqual(self.night("go", "H", "N")[0], 2)
+        self.assertNotIn("run N", self.night("go", "H", "N")[2])              # one arm that is not ready holds the call back, not half of it
+        status, said, course = self.night("go", "N")
+        self.assertEqual((status, course[-1]), (0, "run N"))
+        with open(os.path.join(self.p, "by_hand")) as f:
+            self.assertEqual(f.read(), "after N\n")
+
+    def ready(self):
+        for arm in "HN":
+            for name in ("TRIED-control", f"TRIED-{arm}", f"YES-{arm}", f"record/{arm}-before.json", f"data/GATES_OK-{arm}"):
+                self.write(os.path.join(self.p, name), "x")
+
+    def test_a_sick_run_is_stopped_and_the_next_one_starts(self):
+        self.ready()
+        for sick, words in ((self.log(loss="nan"), "no number at step 20"), (self.log(each=20), "20.0 s a step")):
+            with self.subTest(words):
+                self.write(os.path.join(self.bin, "sick"), sick)
+                self.launcher({}, f'''if [[ "$arm" == N ]]; then touch "$L/DONE"; exit; fi
+rm -f "$P/stopped"; cp "{self.bin}/sick" "$L/probe-H.log"; touch "$P/up"; for i in $(seq 100); do [[ -e "$P/stopped" ]] && break; sleep .1; done; rm -f "$P/up"; echo phase=train > "$L/FAILED"''')
+                status, said, course = self.night("go", "H", "N")
+                self.assertEqual((status, course[-2:]), (0, ["run H", "run N"]))
+                self.assertIn("H: STOPPED", said)
+                self.assertIn(words, said)
+                self.assertIn("H: FAILED (phase=train)", said)
+                self.assertIn("N: DONE", said)
+
+    def test_what_is_well_and_what_is_not(self):
+        logs = os.path.join(self.p, "logs", "probe-N")
+        self.assertTrue(probe_watch.well(logs, 18.8)[0])
+        self.write(os.path.join(logs, "probe-N.log"), self.log(n=205).replace("elapsed_s=1889.4", "elapsed_s=1889.4"))
+        self.assertEqual(probe_watch.well(logs, 18.8), (True, "step 205, loss 2.45, 9.4 s a step"))
+        self.assertEqual(probe_watch.well(logs, 18.8, time.time() + 14 * 60)[0], True)
+        self.assertEqual(probe_watch.well(logs, 18.8, time.time() + 16 * 60), (False, "nothing written for 16 minutes"))
+        self.assertFalse(probe_watch.same(self.record, os.path.join(self.p, "none.log"))[0])
+        for off, want in ((0, True), (.0029, True), (.004, False), (.02, False)):      # the mean of all twenty, two of them are the same
+            self.write(os.path.join(self.p, "a.log"), self.log(off))
+            self.assertEqual(probe_watch.same(os.path.join(self.p, "a.log"), self.record)[0], want, off)
 
 
 class Probes(unittest.TestCase):
@@ -431,9 +540,14 @@ class Prompts(unittest.TestCase):
         limits = {"recipe": {"fewer_lists": 1, "joined": 0.04, "short_windows": 0.5}, "limits": {"x": [0, 1]}, "fewer_lists": {"1": {"y": [1, 2]}, "2": {"y": [5, 6]}},
                   "joined": {"0.04": {"z": [3, 4]}}}
         self.assertEqual(data_sense.limits_of(limits), {"x": [0, 1], "y": [1, 2], "z": [3, 4]})
-        limits["recipe"]["joined"] = 0.01
-        with self.assertRaises(SystemExit):
-            data_sense.limits_of(limits)
+        for change, words in (({"joined": 0.01}, "no limits for joined 0.01"), ({"joined": 0}, "together"), ({"short_windows": 0}, "together"), ({"fewer_lists": 3}, "no limits for fewer_lists 3")):
+            with self.assertRaisesRegex(SystemExit, words):
+                data_sense.limits_of({**limits, "fewer_lists": {**limits["fewer_lists"], "3": {}}, "recipe": {**limits["recipe"], **change}})
+        with open(os.path.join(HERE, "data_sense_r81.json"), encoding="utf-8") as f:
+            whole = json.load(f)
+        for joined_rows, short in ((0.04, 0.5), (0, 0)):                 # the two recipes that are prepared, with either number of lists
+            for fewer in (2, 3):
+                self.assertGreater(len(data_sense.limits_of({**whole, "recipe": {"fewer_lists": fewer, "joined": joined_rows, "short_windows": short}})), 40)
         with open(os.path.join(HERE, "data_sense_r81.json"), encoding="utf-8") as f:
             self.assertGreater(len(data_sense.limits_of(json.load(f))), 20)
 

@@ -358,10 +358,13 @@ def pieces(text):
 
 def limits_of(limits):
     """The limits that always hold, and those of each choice in `recipe`: {"joined": 0.04} takes limits["joined"]["0.04"]."""
-    out = dict(limits["limits"])
-    for name, choice in limits.get("recipe", {}).items():
+    out, recipe = dict(limits["limits"]), limits.get("recipe", {})
+    if "joined" in recipe and "short_windows" in recipe and bool(recipe["joined"]) != bool(recipe["short_windows"]):
+        # short windows alone leave out passages of long sound, and joined rows alone have nothing to repair (#145)
+        raise SystemExit("joined rows and short windows go or stay together")
+    for name, choice in recipe.items():
         if name in limits:
-            if str(choice) not in limits[name]:
+            if not limits[name].get(str(choice)):
                 raise SystemExit(f"no limits for {name} {choice}")
             out.update(limits[name][str(choice)])
     return out
