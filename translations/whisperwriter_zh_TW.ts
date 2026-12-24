@@ -364,12 +364,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>只看還沒標註的</translation>
     </message>
     <message>
-        <source>{count} entry</source>
-        <translation>{count} 筆</translation>
-    </message>
-    <message>
-        <source>{count} entries</source>
-        <translation>{count} 筆</translation>
+        <source>{count} left</source>
+        <translation>還有 {count} 筆</translation>
     </message>
     <message>
         <source>Transcripts</source>
