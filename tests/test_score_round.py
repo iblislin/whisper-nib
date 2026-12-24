@@ -125,6 +125,29 @@ class Counting(Folder):
         alone, grouped = (self.one('found', refs, texts, **g)['found/new']['range'] for g in ({}, {'group': 'who'}))
         self.assertGreater(grouped[1] - grouped[0], alone[1] - alone[0])
 
+    def test_latin_letters_where_the_reference_has_none(self):
+        refs = [{'text': '拿完球'}, {'text': '用 git'}, {'text': '拿完球'}]
+        self.assertEqual(self.one('latin', refs, ['Na Wan Chiao', '用 git', '拿完球'])['latin/new']['value'], 1)
+
+    def test_clips_that_are_left_out(self):
+        refs = [{'text': '好', 'seen': seen} for seen in (True, False, False)]
+        self.assertEqual(self.one('mer', refs, ['壞', '好', '好'], without='seen')['mer/new']['counts'], [[0, 2]])
+        with self.assertRaisesRegex(score_round.Wrong, 'does not say'):
+            self.one('mer', [{'text': '好', 'seen': True}, {'text': '好'}], ['好', '好'], without='seen')
+
+    def test_a_second_model_to_compare_with(self):
+        job = self.job([{'text': '好'}] * 2, {'new-a': ['好', '好'], 'old-a': ['壞', '好'], 'older-a': ['壞', '壞']}, [{'kind': 'mer'}],
+                       models=['new', 'old', 'older'], also_against=['older'], combined=[{'key': 'm', 'kind': 'mean', 'of': ['mer']}])
+        n = self.numbers(job)
+        self.assertEqual([n[k]['value'] for k in ('mer/against-old', 'mer/against-older', 'm/against-older')], [-50.0, -100.0, -100.0])
+
+    def test_the_answers_with_a_word_that_nobody_said(self):
+        refs = [{'text': '我找他', 'listed': ['陳大文']}] * 2
+        job = self.job(refs, {'new-a': ['我找陳大文', '我找他'], 'old-a': ['陳大文', '陳大文']}, [{'kind': 'unsaid'}])
+        answers = []
+        score_round.score(job, self.at, None, answers)
+        self.assertEqual(answers, ['unsaid\tsaid: 我找他\twritten: 我找陳大文'])
+
     def combined(self, combined, second='s'):
         refs = [{'text': '我們今天去公園'}] * 30
         half = ['我們今天去公園', '我們今天去花園'] * 15

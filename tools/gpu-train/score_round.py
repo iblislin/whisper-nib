@@ -18,6 +18,7 @@ clips) the number is a gain inside each model, and the difference is that of the
   mer          wrong units of all units, mixed_errors with OpenCC s2twp, marks left out (percent)
   ends_early   clips whose last 8 units or more are missing             twice  clips that hold a passage of 10 units or more twice
   with_words   clips for which a letter or a digit comes out (non-speech)
+  latin        clips that are written with Latin letters although the reference has none
   found        clips in which the word `name` of the reference row is written (percent)
   unsaid       clips in which a word of the row's list ("listed": the field that holds it) is written that is not said (percent)
   pauses       pauses of 0.3 s or more between the parts of a sound with a segment end in them (percent)
@@ -25,12 +26,16 @@ clips) the number is a gain inside each model, and the difference is that of the
   marks        punctuation marks for 100 letters, digits and characters
   capitals     words with a sure capital that are written so, of those found (percent); small: the same for ordinary words
 
+"without": F in a measure leaves out the clips whose reference row has a true field F, for example those whose sentence stands
+in a training list. "also_against": more models that `run` is compared with, in the same way.
+
 "combined": [{"key", "kind", "of": [keys]}] puts measures together: "mean" is the mean of their differences with one range (parts
 with the same clips are drawn together, parts with other clips apart), "count" the clips that all of them count.
 
 All ranges are 95 % bootstrap intervals: clips drawn with replacement, or groups of clips ("group": a field of the
 reference row), 10,000 times, seed 0, the same draws for every model. Texts, names and clip ids are never printed or
-written: numbers only.
+written into the output: numbers only. --answers FILE (mode 600) gets each answer of `run` with a listed word that nobody said, word
+for word: it stays beside the texts.
 """
 import argparse
 import collections
@@ -52,7 +57,7 @@ TAIL = 8                # units missing at the end: the text stopped early
 PASSAGE, MORE = 10, 3   # units: a passage written twice, and by how much longer than any in the reference
 PAUSE, NEAR = 0.3, 0.6  # seconds
 MARKS = frozenset('，。？！、；：,.?!;:')
-COUNTS = ('ends_early', 'twice', 'with_words')      # numbers of clips, no rate and no range
+COUNTS = ('ends_early', 'twice', 'with_words', 'latin')     # numbers of clips, no rate and no range
 SCALE = {'segments': 1}
 
 
@@ -169,6 +174,8 @@ class Counter:
             return int(here >= PASSAGE and here > longest_twice(self.units(ref[field])) + MORE), 1
         if kind == 'with_words':
             return int(any(ch.isalnum() for ch in said)), 1
+        if kind == 'latin':
+            return int(bool(re.search('[A-Za-z]', said)) and not re.search('[A-Za-z]', ref[field])), 1
         if kind == 'found':
             return int(bool(me.find_runs(self.units(said), self.units(ref['name'])))), 1
         if kind == 'unsaid':
@@ -241,12 +248,13 @@ def of_these_weights(path, weights, what):
         raise Wrong(f'{what}: the texts are not from the weights of the round')
 
 
-def score(job, folder='.', weights=None):
+def score(job, folder='.', weights=None, answers=None):
     """(results, differences) of a job; paths are relative to `folder`. With `weights` the texts of `run` must be theirs."""
     at = lambda p: os.path.join(folder, p)      # noqa: E731
     run, base, models = job['run'], job['base'], job['models']
-    if run not in models or base not in models or len(set(models)) != len(models):
-        raise Wrong('`models` must hold `run` and `base`, each once')
+    bases = [base, *job.get('also_against', [])]
+    if not {run, *bases} <= set(models) or len(set(models)) != len(models):
+        raise Wrong('`models` must hold `run`, `base` and `also_against`, each once')
     counter = Counter(equal_forms(at(job['equal_forms'])) if job.get('equal_forms') else (),
                       capital_words(map(at, job['capitals'])) if job.get('capitals') else ({}, set()))
     refs = {name: by_id(last_steps(read_jsonl(at(s['refs']))), s['id'], f'references of {name}') for name, s in job['sets'].items()}
@@ -256,6 +264,10 @@ def score(job, folder='.', weights=None):
         wanted, field = refs[m['set']], spec.get('field', 'text')
         if 'at_least' in spec:
             wanted = {k: r for k, r in wanted.items() if r[spec['at_least'][0]] >= spec['at_least'][1]}
+        if 'without' in spec:
+            if any(spec['without'] not in r for r in wanted.values()):
+                raise Wrong(f'{m["key"]}: a reference row does not say whether it is `{spec["without"]}`')
+            wanted = {k: r for k, r in wanted.items() if not r[spec['without']]}
         times = None if kind in COUNTS else draws([r[spec['group']] if spec.get('group') else k for k, r in wanted.items()])
 
         def arrays(model, equal, spec=spec, wanted=wanted, field=field, kind=kind, m=m):
@@ -272,6 +284,8 @@ def score(job, folder='.', weights=None):
                 if missing:
                     raise Wrong(f'{what}: {missing} of {len(wanted)} clips have no text')
                 out.append((sign, np.array([counter.count(kind, r, rows[k], field, equal, spec.get('listed', 'listed')) for k, r in wanted.items()], float)))
+                if answers is not None and kind == 'unsaid' and model == run:
+                    answers.extend(f'{m["key"]}\tsaid: {r[field]}\twritten: {rows[k]["said"]}' for (k, r), hit in zip(wanted.items(), out[-1][1][:, 0]) if hit)
             return out
 
         for equal in (False, True) if kind == 'mer' and counter.forms else (False,):
@@ -286,9 +300,10 @@ def score(job, folder='.', weights=None):
                 counts = [[int(a[:, 0].sum()), int(a[:, 1].sum())] for _, a in t]
                 number = {'value': sum(s * c[0] for (s, _), c in zip(t, counts))} if kind in COUNTS else summary(t, times, scale)
                 results.append({'key': f'{key}/{model}', 'model': model, **about, **number, 'counts': counts})
-            both = terms[run] + [(-s, a) for s, a in terms[base]]
-            number = {'value': sum(int(s * a[:, 0].sum()) for s, a in both)} if kind in COUNTS else summary(both, times, scale)
-            differences.append({'key': f'{key}/against-{base}', 'set': m['set'], 'kind': kind, **number})
+            both = {b: terms[run] + [(-s, a) for s, a in terms[b]] for b in bases}
+            for b, t in both.items():
+                number = {'value': sum(int(s * a[:, 0].sum()) for s, a in t)} if kind in COUNTS else summary(t, times, scale)
+                differences.append({'key': f'{key}/against-{b}', 'set': m['set'], 'kind': kind, **number})
             kept[key] = terms, both, [r[spec['group']] if spec.get('group') else k for k, r in wanted.items()], scale
     for c in job.get('combined', []):
         if c['key'] in keys or not set(c['of']) <= kept.keys():
@@ -300,12 +315,14 @@ def score(job, folder='.', weights=None):
                 raise Wrong(f'{c["key"]}: some of its parts have the same clips and some have not')
             # the same clips are drawn together; clips of different sets one set at a time
             apart = len({tuple(p[2]) for p in parts}) > 1
-            drawn = [spread_of(p[1], draws(p[2], SEED + i if apart else SEED), p[3]) for i, p in enumerate(parts)]
-            differences.append({'key': f'{c["key"]}/against-{base}', 'kind': 'mean', 'of': c['of'], **number_of(*(sum(x) / len(parts) for x in zip(*drawn)))})
+            times = [draws(p[2], SEED + i if apart else SEED) for i, p in enumerate(parts)]
+            for b in bases:
+                drawn = [spread_of(p[1][b], t, p[3]) for p, t in zip(parts, times)]
+                differences.append({'key': f'{c["key"]}/against-{b}', 'kind': 'mean', 'of': c['of'], **number_of(*(sum(x) / len(parts) for x in zip(*drawn)))})
         elif c['kind'] == 'count':      # clips of all the parts together
             total = {model: sum(int(p[0][model][0][1][:, 0].sum()) for p in parts) for model in models}
             results += [{'key': f'{c["key"]}/{m}', 'model': m, 'kind': 'count', 'of': c['of'], 'value': n, 'clips': sum(len(p[2]) for p in parts)} for m, n in total.items()]
-            differences.append({'key': f'{c["key"]}/against-{base}', 'kind': 'count', 'of': c['of'], 'value': total[run] - total[base]})
+            differences += [{'key': f'{c["key"]}/against-{b}', 'kind': 'count', 'of': c['of'], 'value': total[run] - total[b]} for b in bases]
         else:
             raise Wrong(f'{c["key"]}: unknown kind {c["kind"]}')
     return results, differences
@@ -330,6 +347,7 @@ def main(argv=None):
     ap.add_argument('job')
     ap.add_argument('--out', required=True)
     ap.add_argument('--weights', help='merge.json of the round: its digests go into the output, and the texts of `run` must be from them')
+    ap.add_argument('--answers', help='a private file for the answers of `run` with a listed word that nobody said')
     args = ap.parse_args(argv)
     with open(args.job, encoding='utf-8') as f:
         job = json.load(f)
@@ -338,7 +356,12 @@ def main(argv=None):
         with open(args.weights, encoding='utf-8') as f:
             weights = {k: v for k, v in json.load(f).items() if k.endswith('_sha256')}
     try:
-        results, differences = score(job, os.path.dirname(os.path.abspath(args.job)), weights)
+        answers = [] if args.answers else None
+        results, differences = score(job, os.path.dirname(os.path.abspath(args.job)), weights, answers)
+        if args.answers:
+            with os.fdopen(os.open(args.answers, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as f:
+                f.writelines(line + '\n' for line in answers)
+            print(f'{len(answers)} answers with a listed word that nobody said: {args.answers}')
     except (Wrong, OSError, KeyError) as error:
         print(f'score_round: {type(error).__name__}: {error}', file=sys.stderr)
         return 1
