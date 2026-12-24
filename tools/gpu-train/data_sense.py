@@ -209,7 +209,10 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
             long["joined"] += r["duration"] * (r["src"] == "joined")
             long["all"] += r["duration"]
     share["rows of 15 s or more: hours of 100 that are joined"] = round(100 * long["joined"] / long["all"], 3) if long["all"] else None
-    for s, v in sorted(by.items()):
+    # one corpus, read in one way: its two parts count as one voice, and stand beside it
+    one = by.get("cv17", collections.Counter()) + by.get("cv25", collections.Counter())
+    long["Common Voice"] = long["cv17"] + long["cv25"]
+    for s, v in sorted({**by, **({"Common Voice": one} if one else {})}.items()):
         for kind in ("none", "list", "text", "both"):
             share[f"{s}: uses of 100, {kind}"] = round(100 * v[kind] / v["uses"], 3)
         share[f"{s}: hours of 100 in rows of 15 s or more"] = round(100 * long[s] / long["all"], 3) if long["all"] else None
@@ -233,11 +236,10 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
             share[f"lists {form}: words of 100 that are Latin, {what}"] = round(100 * n["Latin"] / sum(n.values()), 3) if n else None
     classes = ("names","Latin", "rare nouns", "commoner nouns", "other")
     for what in ("that are said", "that are not said"):
-        # the maintainer's own words are drawn for every list and are apart: they are no choice of the builder's
         n = {k: c[f"listed words that are said, {k}"] if what == "that are said" else c[f"listed words, {k}"] - c[f"listed words that are said, {k}"] for k in classes}
         for k in classes:
             share[f"listed words {what}: of 100, {k}"] = round(100 * n[k] / sum(n.values()), 3) if sum(n.values()) else None
-    said = [v for s in by if (v := share.get(f"{s}: lists of 100 with a said word")) is not None]
+    said = [v for s in ("Common Voice", *(set(by) - {"cv17", "cv25"})) if (v := share.get(f"{s}: lists of 100 with a said word")) is not None]
     share["lists of 100 with a said word: the most of a voice less the least"] = round(max(said) - min(said), 3) if said else None
     speech = [r for r in rows if r["text"].strip()]
     seams = sum(r["pieces"] - 1 for r in rows if r["src"] == "joined")

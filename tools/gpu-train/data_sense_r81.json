@@ -1,11 +1,11 @@
 {
- "written": "2026-12-24, evening. PROPOSED for candidate a, not agreed yet. The limits on lists and on texts that help were set around the counts of a simulated build (30,000 rows, two uses), so they hold the list to what was seen and are no independent test. The other limits are older: set before the list that they judged, but for those on long sound",
+ "written": "2026-12-24, evening. For candidate a, which the maintainer chose. The limits on lists and on texts that help were set around the counts of a simulated build (30,000 rows, two uses), so they hold the list to what was seen and are no independent test. The other limits are older: set before the list that they judged, but for those on long sound",
  "why": {
   "list: rows of 100 with a said word": "near 0 teaches to ignore the list (r8: 0.22), near 100 to write it unasked. Low here, for only names, terms and rare nouns are listed and few rows have one",
   "list: words of 100 that are said": "most of a user's words are not said in a clip",
   "list: rows of 100 with a word that sounds exactly like another that is said": "decoys are words of our own labels only, and few of them have such a twin",
   "text: of 100 that help": "really before, or with a name, a term or a rare noun of the row in it; r8: 0",
-  "cv17: lists of 100 with a said word, mostly Latin": "no Common Voice label has a Latin word, so there such a list never helps, as in use",
+  "Common Voice: lists of 100 with a said word, mostly Latin": "no Common Voice label has a Latin word, so there such a list never helps, as in use",
   "user clips: different prompts and modes for one clip, mean": "r8: 1; four copies in two passes can give 8",
   "uses of 100": "the table of the design: which voice gets which prompt",
   "hours of 100 in rows of 15 s or more": "the same table: whose voice the long sound is. Set after a trial build, only to hold the final list to it"
@@ -13,7 +13,7 @@
  "limits": {
   "list: rows of 100 with a said word": [7, 15],
   "list: words of 100 that are said": [0.2, 1.5],
-  "list: rows of 100 with a word that sounds exactly like another that is said": [null, 3],
+  "list: rows of 100 with a word that sounds exactly like another that is said": [0.02, 0.5],
   "listed words that are a whole label and no name": [null, 0],
   "listed words that are said: of 100, commoner nouns": [null, 1],
   "listed words that are not said: of 100, commoner nouns": [null, 1],
@@ -28,8 +28,9 @@
   "user: texts of 100 that help": [30, 42],
   "ntuml: texts of 100 that really came before": [59, 69],
   "user: texts of 100 that really came before": [30, 42],
-  "cv17: lists of 100 with a said word": [8, 16],
-  "cv25: lists of 100 with a said word": [5, 11],
+  "Common Voice: lists of 100 with a said word": [7, 12],
+  "Common Voice: lists of 100 with a said word, mostly Chinese": [12, 22],
+  "Common Voice: texts of 100 that help": [0.3, 5],
   "ntuml: lists of 100 with a said word": [12, 20],
   "user: lists of 100 with a said word": [12, 20],
   "lists of 100 with a said word: the most of a voice less the least": [null, 11],

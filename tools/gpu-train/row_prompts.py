@@ -417,22 +417,23 @@ class Builder:
             or any(plain[i:i + n] in runs for n, runs in self.judged_runs.items() for i in range(len(plain) - n + 1))
 
     def text_for(self, row, rng, seconds):
+        """(text, its kind, the word that a "shared" one shares with the row)."""
         chars = rng.randint(*LONG_CHARS) if seconds < SHORT_S and rng.random() < LONG else \
             rng.randint(8, LONG_CHARS[0] if seconds < SHORT_S else MAX_CHARS)
         text = self.real_text(row, chars)[-chars:]
         while text and self.holds_judged(text):         # what came after it is still the real text
             text = text[max(1, len(text) // 8):]
         if len(text) >= 8 and rng.random() < REAL:
-            return text, "real"
+            return text, "real", None
         if self.group(row) == "cv" and rng.random() < SHARED:
             text, word = self.shared_text(row, chars, rng)
             if word and not self.holds_judged(text):
-                return text, "shared"
+                return text, "shared", word
         for _ in range(20):
             text = self.other_text(row, chars, rng)
             if not self.holds_judged(text):
-                return text, "other"
-        return "", "other"
+                return text, "other", None
+        return "", "other", None
 
     def _parts(self, text):
         """The listable words of a label that are not the whole label."""
@@ -520,11 +521,13 @@ class Builder:
             if near:
                 out["near"] = near
         if kind in ("text", "both"):
-            text, out["text_kind"] = self.text_for(row, rng, float(row["duration"]))
+            text, out["text_kind"], word = self.text_for(row, rng, float(row["duration"]))
         style = rng.choice(("whisper.cpp", "faster-whisper"))
         ids, text = self.tokens.fit(", ".join(listed), text, style) if listed or text else ([], "")
         if not text:
             out.pop("text_kind", None)
+        elif out["text_kind"] == "shared" and not said(word, text):
+            out["text_kind"] = "other"                          # the list took the room, and the word went with the old end
         out["kind"] = "both" if listed and text else "list" if listed else "text" if text else "none"
         if listed:
             out.update(list=listed, said=[w for w in listed if said(w, row["text"])])

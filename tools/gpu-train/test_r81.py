@@ -237,6 +237,8 @@ class Prompts(unittest.TestCase):
                     self.assertTrue(before.endswith(x["text"]))
                 if x.get("text_kind") in ("other", "shared") and len(row["text"]) >= 3:
                     self.assertNotIn(rp.letters(row["text"]), rp.letters(x["text"]))
+                if x.get("text_kind") == "shared":                      # also when a long list has cut the text
+                    self.assertTrue(any(rp.said(w, x["text"]) for w, _ in self.words.listable(row["text"])))
                 self.assertLessEqual(len(x.get("ids", ())), 223)
         for want in ("none", "list", "text", "both"):
             self.assertGreater(kinds[want], 20)
@@ -303,6 +305,20 @@ class Prompts(unittest.TestCase):
         for text, want in (("資料呢", 1), ("公式資料", 1), ("資料", rp.WHOLE), ("你好", 0)):
             self.assertEqual(b.chance(text), want, msg=text)
             self.assertAlmostEqual(sum(bool(b.words_of_use(text, rng)) for _ in range(4000)) / 4000, want, delta=0.03, msg=text)
+
+    def test_a_text_whose_shared_word_the_list_pushed_out_is_an_unrelated_one(self):
+        b, row = self.builder(), self.rows[0]
+        kept, lost = 0, 0
+        long = ([f"Kubernetes{i}" for i in range(40)], "none", [], "terms")
+        with unittest.mock.patch.object(rp, "SHARED", 1), unittest.mock.patch.object(b, "list_for", lambda *_: long), \
+                unittest.mock.patch.object(b, "shared_text", lambda *_: ("公式在前面" + "天氣很好" * 45, "公式")):
+            for u in range(300):
+                x = b.use(0, row, u)
+                if x.get("text"):
+                    there = "公式" in x["text"]
+                    self.assertEqual(x["text_kind"], "shared" if there else "other")
+                    kept, lost = kept + there, lost + (not there)
+        self.assertGreater(min(kept, lost), 5, (kept, lost))
 
     def test_the_two_forms_of_a_list(self):
         """One as the maintainer's, nearly all Latin; a said word is of the script of its form; the maintainer's words only where they may stand."""
@@ -373,7 +389,7 @@ class Prompts(unittest.TestCase):
         self.assertFalse(b.holds_judged("是別的事情。第32句講的是"))
         row = next(r for r in self.rows if r["text"].startswith("第33句"))
         for i in range(200):
-            text, _ = b.text_for(row, random.Random(i), 2.0)
+            text, *_ = b.text_for(row, random.Random(i), 2.0)
             self.assertNotIn("別的事情第31句講的", rp.letters(text))
 
     def test_a_long_piece_of_what_is_judged_is_seen_a_short_one_not(self):
