@@ -696,6 +696,12 @@ class AnOwnerThatGivesNothing(Case):
         self.paste_and_look()
         self.assertEqual((self.on_the_clipboard(), self.reported), ('other', []))
 
+    def test_refused_once_and_then_given_it_comes_back(self):
+        x11_user.own(self, self.TEXT_TYPES, {'UTF8_STRING': '對方的字'.encode()}, busy=2)
+        self.paste_and_look()
+        self.assertEqual((self.on_the_clipboard(), self.reported), ('對方的字', []))
+        self.assertIn('the old content is back', self.verdicts()[0])
+
     def test_an_answer_that_comes_late_is_a_loss(self):
         x11_user.own(self, self.TEXT_TYPES, {'UTF8_STRING': b'x'}, late=1.5)
         self.paste(Program(self, '0'))
@@ -737,6 +743,32 @@ class AnOwnerThatGivesNothing(Case):
         x11_user.own(self, self.TEXT_TYPES)     # it took the clipboard again in between
         self.paste_and_look()
         self.assert_nothing_lost()
+
+    def waits(self):
+        return [line for line in self.lines if line.startswith('Clipboard read:')]
+
+    def test_only_the_first_paste_after_it_took_the_clipboard_waits(self):
+        for delay in ('0', 'never'):        # read, and not read: our text stays then
+            with self.subTest(delay=delay), mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', 0.3):
+                self.lines.clear()
+                x11_user.own(self, self.TEXT_TYPES)
+                program = Program(self, delay)
+                for text in ('A', 'B', 'C'):
+                    self.paste(program, text)
+                    self.join()
+                self.assertEqual(len(self.waits()), 1, self.lines)
+                self.assertRegex(self.waits()[0], r'refused for 0\.\d s in 5 askings, taken for empty')
+                x11_user.own(self, self.TEXT_TYPES)     # it takes the clipboard again
+                self.paste(program)
+                self.join()
+                self.assertEqual(len(self.waits()), 2, self.lines)
+
+    def test_a_correction_asks_once(self):
+        x11_user.own(self, self.TEXT_TYPES)
+        route = sim_mod.X11Route()
+        route.set_selections('A')       # no paste: the text is there for the user
+        route.set_selections('B')
+        self.assertEqual(len(self.waits()), 1, self.lines)
 
     def test_it_is_not_our_echo(self):
         loan = sim_mod._x11_clipboard.lend(NEW, OLD)
@@ -917,6 +949,16 @@ class ThroughXWayland(Case):
         self.join()
         self.assertEqual((program.pasted, self.reported, x11_user.owner_of(), self.on_primary()),
                          ([NEW], [], None, OLD))
+
+    def test_each_of_the_two_selections_is_waited_for_once(self):
+        x11_user.own(self, 'UTF8_STRING')
+        x11_user.own(self, 'UTF8_STRING', selection='PRIMARY')
+        program = Program(self, '0')
+        for text in ('A', 'B', 'C'):
+            self.paste(program, text)
+            self.join()
+        self.assertEqual(len([line for line in self.lines if line.startswith('Clipboard read:')]), 2, self.lines)
+        self.assertEqual(self.reported, [])
 
 
 class WithoutOwnership(Case):

@@ -101,9 +101,24 @@ Not all read within `CLIPBOARD_READ_TIMEOUT_S`, or more than 200 MB: `LOST`, not
 `ClipboardNotKept` is reported. Step 2 is for an owner that does not list its types, and for a session
 where the X server cannot be asked. Wayland (`data_control.py`) follows the same rules.
 
-An owner that lists types that matter and **refuses every one of them** (SelectionNotify without a
-property; a remote desktop client can do that for what is on the other computer) gives nothing
-anybody could paste, so nothing is lost: `x11_clipboard.read()` returns `{}`, step 2 is not run, and
+A refusal (SelectionNotify without a property) may mean "not yet": a remote desktop client refuses
+other requests while it fetches the content for one. So when every type is refused, `read()` asks
+again after each pause of `ASK_AGAIN_AFTER_S` (0.05, 0.1, 0.15, 0.2 s), as long as
+`CLIPBOARD_READ_TIMEOUT_S` leaves twice the pause; what comes then is kept, and what was still refused
+in that asking is asked for once more. Each asking takes the types the owner lists at that moment, so
+another owner is read as itself; one that does not list any more is handled as such an owner below.
+The paste logs `Clipboard read: its content came at asking N, after T s.` or `Clipboard read: its
+owner refused for T s in N askings, taken for empty.` `read_text()` asks once: it runs while a paste
+watches for an echo, and must not hold that up. Only the first paste after an owner took the selection
+waits: the paste takes the selection from it. In a Wayland session through XWayland each of the two
+selections can cost the pauses once.
+
+**A known loss that no notice reports:** an owner that is still fetching from a slow far computer for
+another asker, for longer than the pauses, is taken for empty, and its content does not come back.
+The log line above is how to find such a case.
+
+An owner that lists types that matter and **has refused every one of them all along** gives nothing
+anybody could paste, so nothing is lost (a paste is 0.5 s later for it): `x11_clipboard.read()` returns `{}`, step 2 is not run, and
 the paste goes as with an empty clipboard (afterwards empty, unless somebody has taken it
 meanwhile), with no `ClipboardNotKept`; the log line says that the owner before gave nothing. If some
 types come and others are refused, what came is kept. `LOST` stays for no answer in time, too

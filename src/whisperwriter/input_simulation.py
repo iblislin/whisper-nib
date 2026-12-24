@@ -313,9 +313,17 @@ def read_clipboard_for_restore():
     if owned is not None:
         return owned
     content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S)
+    _say_how_it_was_asked()
     if content is not None:
         return content
     return _read_x11_selection('clipboard')
+
+
+def _say_how_it_was_asked():
+    """A line of its own when x11_clipboard.read() had to ask again: an owner that is still fetching may be
+    taken for empty, and that must be found in the log later."""
+    if x11_clipboard.asked_again:
+        ConfigManager.console_print(f'Clipboard read: {x11_clipboard.asked_again}.')
 
 
 class ClipboardBusy(pyperclip.PyperclipException):
@@ -1287,6 +1295,7 @@ def _read_through_xwayland(which):
     if last is not None and (last.ours() or clipboard.echo(last) is not None):
         return None if last.told else _from_x11(last.saved)
     content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S, which.upper())
+    _say_how_it_was_asked()
     if content == {}:       # an owner that gives nothing
         return None
     if content is None:

@@ -20,6 +20,14 @@ from whisperwriter.clipboard_types import LOST, MAX_BYTES, TEXT, worth_keeping
 # Why read() last said LOST, for the log line of a paste.
 lost_because = ''
 
+# A refusal may mean "not yet": Remmina's RDP plugin refuses every other request at once while it fetches the
+# content for one (for up to 6 s), and so does xfreerdp (measured: asked again after that, the text comes).
+# So an owner that refuses everything is asked again after these pauses. An owner that refuses for good costs
+# a paste their sum, 0.5 s.
+ASK_AGAIN_AFTER_S = (0.05, 0.1, 0.15, 0.2)
+# What the last read() had to do to get its answer, for the log: '' when the first asking was enough.
+asked_again = ''
+
 
 class Late(Exception):
     """The owner did not answer in time."""
@@ -105,6 +113,8 @@ def read(seconds, selection='CLIPBOARD'):
     owner does not list its types, or the X server cannot be asked. An empty dict: there is an owner, it
     lists types and refuses each of them, so nobody could paste anything from it and there is nothing to
     keep or to lose."""
+    global asked_again
+    asked_again = ''
     return _with_reader(seconds, _everything, selection)
 
 
@@ -148,20 +158,53 @@ def _names(reader):
 
 
 def _everything(reader):
+    """What read() says. An owner that refuses everything is asked again after each of ASK_AGAIN_AFTER_S,
+    while the reading has time for it; only one that has refused all along gives nothing."""
+    global asked_again
+    started = time.monotonic()
     names = _names(reader)
     if names is None:
         return None
-    if all(name in TEXT for name in names):
+    content, askings = _content(reader, names), 1
+    for pause in ASK_AGAIN_AFTER_S:
+        if content != {} or reader.end - time.monotonic() < 2 * pause:     # (time for the answer too)
+            break
+        time.sleep(pause)
+        names = _names(reader)          # somebody else may have copied meanwhile
+        if names is None:
+            return None
+        content, askings = _content(reader, names), askings + 1
+    waited = time.monotonic() - started
+    if content == {}:
+        asked_again = f'its owner refused for {waited:.1f} s in {askings} askings, taken for empty'
+    elif askings > 1 and content is not None and content is not LOST:
+        asked_again = f'its content came at asking {askings}, after {waited:.1f} s'
+        # The owner may have become free in the middle of that asking: what it still refused then is
+        # asked for once more.
+        if isinstance(content, dict):
+            content = _content(reader, names, content)
+        else:
+            better = _text(reader, names)
+            content = better if isinstance(better, str) and better is not LOST else content
+    return content
+
+
+def _content(reader, names, have=None):
+    """One asking for what `names` lists, but for what `have` holds already."""
+    if not have and all(name in TEXT for name in names):
         return _text(reader, names)
-    content, left = {}, MAX_BYTES
+    content = dict(have or {})
+    left = MAX_BYTES - sum(len(found[2]) for found in content.values())
     for name in names:
+        if name in content:
+            continue
         found = reader.ask(name, left)
         if found is LOST:
             return _lost('it was too large')
         if found is not None:
             content[name] = (reader.display.get_atom_name(found[0]), *found[1:])
             left -= len(found[2])
-    return content      # empty: every one was refused
+    return {name: content[name] for name in names if name in content}    # empty: every one was refused
 
 
 def _lost(reason):

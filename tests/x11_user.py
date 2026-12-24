@@ -31,9 +31,12 @@ def owner_of(selection='CLIPBOARD'):
 
 
 # An owner that lists types and gives only some of them, as a remote desktop client can for what is on the
-# other computer: `OWNER LISTED RETAKE LATE TYPE=HEX...`. LISTED: the types, comma separated ('' for none,
-# '-' to refuse the list itself). A type that has no TYPE=HEX is refused. RETAKE > 0: it takes the clipboard
-# again so often. LATE: it answers for a content only so many seconds after it was asked.
+# other computer: `OWNER LISTED RETAKE LATE BUSY AWAY SELECTION TYPE=HEX...`. AWAY: it refuses every content
+# for so many seconds after the first one was asked for. LISTED: the types, comma separated ('' for
+# none, '-' to refuse the list itself). A type that has no TYPE=HEX is refused. RETAKE > 0: it takes the
+# clipboard again so often. LATE: it answers for a content only so many seconds after it was asked. BUSY:
+# it refuses the first so many requests for a content, also for a type it has (as while it still fetches
+# it).
 OWNER = r'''
 import select, sys, time
 from Xlib import X, Xatom, display
@@ -42,7 +45,10 @@ d = display.Display()
 w = d.screen().root.create_window(-10, -10, 1, 1, 0, X.CopyFromParent)
 clipboard = d.intern_atom('CLIPBOARD')
 listed, retake, late = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
-given = dict((d.intern_atom(n), (n, bytes.fromhex(h))) for n, h in (a.split('=') for a in sys.argv[4:]))
+busy, away = int(sys.argv[4]), float(sys.argv[5])
+clipboard = d.intern_atom(sys.argv[6])
+first = None        # when the first content was asked for
+given = dict((d.intern_atom(n), (n, bytes.fromhex(h))) for n, h in (a.split('=') for a in sys.argv[7:]))
 w.set_selection_owner(clipboard, X.CurrentTime)
 d.sync()
 print('window', w.id, flush=True)
@@ -63,6 +69,9 @@ while True:
         if request.target == d.intern_atom('TARGETS') and listed != '-':
             names = [d.intern_atom(n) for n in listed.split(',') if n]
             request.requestor.change_property(place, Xatom.ATOM, 32, [request.target, *names])
+        elif busy > 0 or away and time.monotonic() < (first := first or time.monotonic()) + away:
+            busy -= 1
+            place = X.NONE
         elif request.target in given:
             time.sleep(late)
             request.requestor.change_property(place, request.target, 8, given[request.target][1])
@@ -74,10 +83,10 @@ while True:
 '''
 
 
-def own(test, listed, given=None, retake=0, late=0):
+def own(test, listed, given=None, retake=0, late=0, busy=0, away=0, selection='CLIPBOARD'):
     """Have OWNER on the clipboard: `listed` types, of which it gives those in `given` ({type: bytes})."""
     process = subprocess.Popen(
-        [sys.executable, '-c', OWNER, listed, str(retake), str(late),
+        [sys.executable, '-c', OWNER, listed, str(retake), str(late), str(busy), str(away), selection,
          *(f'{name}={data.hex()}' for name, data in (given or {}).items())],
         stdout=subprocess.PIPE, text=True)
 
