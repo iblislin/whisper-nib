@@ -333,9 +333,9 @@ class Builder:
         return text[-MAX_CHARS:], word
 
     def holds_judged(self, text):
-        """A judged sentence can also lie across two clips or inside a longer one."""
+        """A judged sentence can also lie across two clips or inside a longer one; so can a name, by chance."""
         plain = letters(text)
-        return any(plain.startswith(t, i) for i in range(len(plain) - JUDGED + 1) for t in self.judged_start.get(plain[i:i + JUDGED], ())) \
+        return any(letters(w) in plain for w in self.words.forbidden) or any(plain.startswith(t, i) for i in range(len(plain) - JUDGED + 1) for t in self.judged_start.get(plain[i:i + JUDGED], ())) \
             or any(plain[i:i + n] in runs for n, runs in self.judged_runs.items() for i in range(len(plain) - n + 1))
 
     def text_for(self, row, rng, seconds):
@@ -485,16 +485,21 @@ def judged_texts(paths):
     return out
 
 
+def names_kept_out(paths):
+    """The names that judge the model, those of its lists that nobody says too."""
+    out = set()
+    for path in paths:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        out |= {*data["said"], *data["decoy"]}
+    return sorted(out)
+
+
 def make_builder(a, mix):
     from transformers import WhisperTokenizerFast
     from whisperwriter import homophone_candidates
     from train_lora_r32 import load_term_vocab
-    forbidden = []
-    for path in a.forbidden:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        forbidden += [*data["said"], *data["decoy"]]
-    words = Words(a.word_counts, homophone_candidates.load_cedict(a.cedict), forbidden)
+    words = Words(a.word_counts, homophone_candidates.load_cedict(a.cedict), names_kept_out(a.forbidden))
     vocabulary = load_term_vocab(a.hotwords_file, a.terms_file)
     with open(a.hotwords_file, encoding="utf-8") as f:
         live = [t.strip() for t in f.read().replace("\n", " ").split(",") if t.strip()]
@@ -514,7 +519,7 @@ def main(argv=None):
     ap.add_argument("--table", required=True)
     ap.add_argument("--judged", required=True, nargs="+", help="manifests of the judging sets: none of their sentences may be in a text")
     ap.add_argument("--corpus", nargs="*", default=[], help=f"texts of a corpus kept for judging: no {CORPUS_RUN} letters of it in a row")
-    ap.add_argument("--forbidden", action="append", default=[], help="JSON with `said` and `decoy`: names that judge the model")
+    ap.add_argument("--forbidden", nargs="*", default=[], help="JSON with `said` and `decoy`: names that judge the model")
     ap.add_argument("--word-counts", required=True, help="TSV: word, count, commonest first or not")
     ap.add_argument("--cedict", required=True)
     ap.add_argument("--hotwords-file", required=True)

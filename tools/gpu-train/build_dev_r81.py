@@ -53,6 +53,7 @@ def main(argv=None):
     ap.add_argument("--mix", required=True)
     ap.add_argument("--lectures", required=True, help="manifest of NTUML2021's whole training split")
     ap.add_argument("--judged", required=True, nargs="+", help="manifests of the judging sets")
+    ap.add_argument("--forbidden", nargs="*", default=[], help="JSON with `said` and `decoy`: no clip with a name that judges the model")
     ap.add_argument("--by-sentence", required=True)
     ap.add_argument("--table", required=True)
     ap.add_argument("--seed", type=int, default=0)
@@ -61,7 +62,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     import numpy as np
     import soundfile as sf
-    from row_prompts import letters
+    from row_prompts import letters, names_kept_out
     rng, tables = random.Random(a.seed), lecture_case.Tables(a.by_sentence, a.table)
     mix = read_jsonl(a.mix)
     taken = {lecture_case.clip_of(r["audio"]) for r in mix if r["src"] == "ntuml"}
@@ -75,7 +76,11 @@ def main(argv=None):
     free = {}
     for lecture, n in clips:
         free.setdefault(lecture, []).append(n)
-    rows = [dict(audio=r["audio"], text=r["text"], duration=r["duration"], src="cv17", part="cv") for r in read_jsonl(a.dev)[:CV]]
+    names = [letters(w) for w in names_kept_out(a.forbidden)]
+    rows = [dict(audio=r["audio"], text=r["text"], duration=r["duration"], src="cv17", part="cv") for r in read_jsonl(a.dev)
+            if not any(w in letters(r["text"]) for w in names)][:CV]
+    clips = {c: v for c, v in clips.items() if not any(w in letters(v["text"]) for w in names)}
+    free = {lecture: [n for n in numbers if (lecture, n) in clips] for lecture, numbers in free.items()}
     os.makedirs(a.wav_dir, exist_ok=True)
     found, used, long = runs(free, {c: v["duration"] for c, v in clips.items()}), set(), []
     order = [(lecture, r) for lecture in sorted(found) for r in found[lecture]]

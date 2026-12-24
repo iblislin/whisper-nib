@@ -296,7 +296,18 @@ class Prompts(unittest.TestCase):
             f.writelines(json.dumps(dict(audio=lecture(n), text=" ".join(t), duration=2.0), ensure_ascii=False) + "\n"
                          for n, t in self.lectures["week1_1"].items())
         rows = rows or self.rows
-        return data_sense.count(rows, uses, data_sense.Truth(rows, manifest), ["第20句講的是別的事情"], self.lexicon)
+        return data_sense.count(rows, uses, data_sense.Truth(rows, manifest), ["第20句講的是別的事情"], self.lexicon, ["心流"])
+
+    def test_a_name_that_judges_is_in_no_text_not_even_across_two_words(self):
+        self.words.forbidden = ("心流",)
+        b = self.builder()
+        self.assertTrue(b.holds_judged("到市中心，流動很快"))
+        self.assertFalse(b.holds_judged("到市中心，再流動"))
+        for x, n in (({"text": "到市中心，流動很快"}, 1), ({"list": ["資料", "心流"]}, 1), ({"text": "到市中心", "list": ["流動"]}, 0)):
+            got = self.sense([{"row": 0, "use": 0, "ts": False, **x}])["counts"]
+            self.assertEqual((got["prompts with a name that judges the model"], got["labels with a name that judges the model"]), (n, 0))
+        rows = [dict(self.rows[0], text="這就是心流")]
+        self.assertEqual(self.sense([], rows)["counts"]["labels with a name that judges the model"], 1)
 
     NOT_ON_PURPOSE = "listed words with exactly the sound of something else that is said, more than one or not on purpose"
 

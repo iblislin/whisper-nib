@@ -99,8 +99,10 @@ def exact_sound(lexicon, word, text):
     return False
 
 
-def count(rows, uses, truth, judged=(), lexicon=None):
-    c, by = collections.Counter(), collections.defaultdict(collections.Counter)
+def count(rows, uses, truth, judged=(), lexicon=None, names=()):
+    c, by, names = collections.Counter(), collections.defaultdict(collections.Counter), [bare(w) for w in names]
+    c["labels with a name that judges the model"] = sum(any(w in bare(r["text"]) for w in names) for r in rows)
+    c["prompts with a name that judges the model"] = 0
     judged = [bare(t) for t in judged if len(bare(t)) >= 6]
     rare = uncommon(r["text"] for r in rows if r["src"] != "joined")
     lengths, seen = collections.defaultdict(list), collections.defaultdict(set)
@@ -114,6 +116,7 @@ def count(rows, uses, truth, judged=(), lexicon=None):
         c["none"] += not listed and not prior
         c["both"] += bool(listed and prior)
         s[("none", "list", "text", "both")[bool(listed) + 2 * bool(prior)]] += 1
+        c["prompts with a name that judges the model"] += any(w in part for part in (bare(prior), *map(bare, listed)) for w in names)
         joined = r["src"] == "joined"
         c["joined uses"] += joined
         c["joined uses with time stamps"] += joined and x["ts"]
@@ -248,6 +251,7 @@ def main(argv=None):
     ap.add_argument("--old-prompts", nargs=2, metavar=("HOTWORDS", "TERMS"))
     ap.add_argument("--lectures", required=True)
     ap.add_argument("--judged", required=True, nargs="+", help="manifests of the judging sets")
+    ap.add_argument("--names", nargs="*", default=[], help="JSON with `said` and `decoy`: the names that judge the model")
     ap.add_argument("--cedict")
     ap.add_argument("--limits", required=True)
     ap.add_argument("--out", required=True)
@@ -259,8 +263,13 @@ def main(argv=None):
     if a.cedict:
         from whisperwriter.homophone_candidates import load_cedict
         lexicon = load_cedict(a.cedict)
+    names = set()
+    for path in a.names:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        names |= {*data["said"], *data["decoy"]}
     uses = read_jsonl(a.prompts) if a.prompts else old_prompts(rows, *a.old_prompts)
-    result = count(rows, uses, Truth(rows, a.lectures), [r["text"] for path in a.judged for r in read_jsonl(path) if r.get("text")], lexicon)
+    result = count(rows, uses, Truth(rows, a.lectures), [r["text"] for path in a.judged for r in read_jsonl(path) if r.get("text")], lexicon, names)
     with open(a.limits, encoding="utf-8") as f:
         limits = json.load(f)
     verdict = judge(result, limits)

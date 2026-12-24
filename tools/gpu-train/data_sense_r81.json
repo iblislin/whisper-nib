@@ -52,6 +52,8 @@
   "ntuml: hours of 100 in rows of 15 s or more": [4, 10],
   "user: hours of 100 in rows of 15 s or more": [13, 19],
   "texts with a judged sentence": [null, 0],
+  "labels with a name that judges the model": [null, 0],
+  "prompts with a name that judges the model": [null, 0],
   "no prompt: uses of 100": [40, 55],
   "list and text together: uses of 100": [8, 20],
   "clips under 5 s: of 100 unrelated texts, 150 characters or more": [40, 75],
