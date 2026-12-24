@@ -456,6 +456,14 @@ class TheOldContent(Case):
         self.assertEqual((self.on_the_clipboard(), self.reported), ('', []))
         self.assertIn('the clipboard is empty again', self.verdicts()[0])
 
+    def test_the_word_lost_copied_as_a_text_goes_back(self):
+        # the mark for "could not be kept" was the string 'lost': a copy of that word was not put back
+        self.copy('lost')
+        self.paste(Program(self, '0'))
+        self.join()
+        self.assertEqual((self.on_the_clipboard(), self.reported), ('lost', []))
+        self.assertRegex(self.verdicts()[0], 'the old content is back')
+
     def test_a_picture_and_three_dictations(self):
         # the maintainer's: the second one took the first for the user's, and the third, slow to be read,
         # was pasted as the first
@@ -891,6 +899,17 @@ class ThroughXWayland(Case):
                 self.join()
                 self.assertEqual((program.pasted, self.on_the_clipboard(), self.on_primary()), ([NEW], OLD, OLD))
                 self.assertRegex(self.verdicts()[0], r'read \d+ ms after the key; the old content is back')
+
+    def test_the_word_lost_copied_as_a_text_goes_back_through_xwayland(self):
+        # the mark was the string 'lost' here too: _from_x11() handed the word on as the mark
+        self.copy('lost')
+        program = Program(self, '0')
+        self.paste(program)
+        self.within(lambda: program.pasted, 'the paste')
+        self.join()
+        self.assertEqual((program.pasted, self.on_the_clipboard(), self.on_primary(), self.reported),
+                         ([NEW], 'lost', OLD, []))
+        self.assertRegex(self.verdicts()[0], 'the old content is back')
 
     def test_both_old_texts_go_back_to_tools_that_stay(self):
         self.paste(Program(self, '0'))

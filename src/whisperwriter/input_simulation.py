@@ -660,7 +660,7 @@ class X11Route:
         if loan is not None:
             threading.Thread(target=self._take_back, args=(loan, self.report),
                              name='clipboard-later', daemon=True).start()
-        elif isinstance(saved, str) and saved != LOST:
+        elif isinstance(saved, str) and saved is not LOST:
             pyperclip.copy(saved)
         elif saved is not None:         # (without a clipboard of our own only a text can go back)
             self.report(ClipboardNotKept())
@@ -673,7 +673,7 @@ class X11Route:
             back = not unread and loan.give_back()
             # (not when somebody has copied something else meanwhile)
             ours = loan.ours() or not back and _x11_clipboard.echo(loan) is not None
-            loan.told = ours and not unread and loan.saved == LOST
+            loan.told = ours and not unread and loan.saved is LOST
             loan.over = True
             ConfigManager.console_print(_what_became_of(loan, verdict, back, ours))
             if unread and ours:
@@ -790,7 +790,7 @@ def _what_became_of(loan, verdict, back, ours):
             now = f'the clipboard is empty again, {passed}'
     elif not ours:
         now = f'something newer is on the clipboard, {passed}'
-    elif loan.saved == LOST:
+    elif loan.saved is LOST:
         now = f'the text stays on the clipboard, the old content was not kept: {loan.why}'
     else:
         now = f'the text stays on the clipboard, {passed}'
@@ -1281,7 +1281,7 @@ class WaylandRoute(X11Route):
             threading.Thread(target=self._take_back, args=(loans, self._xwayland, saved, self.report),
                              name='clipboard-later', daemon=True).start()
             return
-        if saved[CLIPBOARD] == LOST:            # (of a marked text nobody expects to be told)
+        if saved[CLIPBOARD] is LOST:            # (of a marked text nobody expects to be told)
             self.report(ClipboardNotKept())
         self._put_texts_back(saved)
 
@@ -1293,7 +1293,7 @@ class WaylandRoute(X11Route):
             for loan in loans:
                 loan.over = True
             back = self._give_xwayland_back(xwayland) if xwayland else self._give_back(loans[0], saved)
-            lost = saved[CLIPBOARD] == LOST and ours
+            lost = saved[CLIPBOARD] is LOST and ours
             if lost:
                 report(ClipboardNotKept())
             ConfigManager.console_print(_what_became_on_wayland(loans, saved[CLIPBOARD], back or lost))
@@ -1315,7 +1315,7 @@ class WaylandRoute(X11Route):
         back = False
         for which, loan in loans.items():
             try:
-                loan.told = loan.saved == LOST
+                loan.told = loan.saved is LOST
                 if loan.give_back():
                     back = back or which == CLIPBOARD
                     _xwayland_clipboards[which].hand_over(
@@ -1327,7 +1327,7 @@ class WaylandRoute(X11Route):
     @staticmethod
     def _put_texts_back(saved):
         texts = {which: content[data_control.TEXT_TYPES[0]] for which, content in saved.items()
-                 if content not in (None, LOST) and data_control.TEXT_TYPES[0] in content}
+                 if content is not None and content is not LOST and data_control.TEXT_TYPES[0] in content}
         _set_x11_selections({which: data.decode('utf-8', 'replace') for which, data in texts.items()})
 
     @staticmethod
@@ -1374,7 +1374,7 @@ def _what_became_on_wayland(loans, old, known):
         now = 'the next text is on the clipboard, and will put the old content back'
     elif not known:
         now = 'something newer is on the clipboard'
-    elif old == LOST:
+    elif old is LOST:
         now = 'the text stays on the clipboard, the old content was not kept'
     else:
         now = 'the clipboard is empty again' if old is None else 'the old content is back'
@@ -1399,7 +1399,7 @@ def _read_through_xwayland(which):
 
 
 def _from_x11(content):
-    if isinstance(content, str) and content != LOST:
+    if isinstance(content, str) and content is not LOST:
         return data_control.text_content(content)
     return {name: data for name, (_kind, _size, data) in content.items()} if isinstance(content, dict) else content
 

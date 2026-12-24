@@ -185,7 +185,7 @@ def _everything(reader):
             content = _content(reader, names, content)
         else:
             better = _text(reader, names)
-            content = better if isinstance(better, str) and better is not LOST else content
+            content = better if isinstance(better, str) else content     # (LOST is no str)
     return content
 
 

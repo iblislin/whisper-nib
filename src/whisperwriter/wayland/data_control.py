@@ -226,14 +226,14 @@ class DataControl:
         ours = {which: content for which, content in contents.items()
                 if which in self.sources or OURS in self._types(which)}
         for which, content in ours.items():
-            if content in (None, LOST):
+            if content is None or content is LOST:
                 self.kept[which] = None
             elif set(content) <= TEXT:
                 self._after[which] = [time.monotonic(), 0]
             if content is None:
                 self.client.send(self.device, _SET[which], uint(0))
-        self.set({which: content for which, content in ours.items() if content not in (None, LOST)})
-        return [which for which, content in ours.items() if content != LOST]
+        self.set({which: content for which, content in ours.items() if content is not None and content is not LOST})
+        return [which for which, content in ours.items() if content is not LOST]
 
     def _on_source(self, number, opcode, body):
         if opcode == _SEND:

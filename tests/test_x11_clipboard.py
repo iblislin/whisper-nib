@@ -11,6 +11,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import re
 import shutil
 import subprocess
 import threading
@@ -51,6 +52,35 @@ class WhichTypes(unittest.TestCase):
         self.assertEqual(worth_keeping(['TIMESTAMP', 'MULTIPLE', 'SAVE_TARGETS', 'text/uri-list',
                                         'application/x-openoffice-link;windows_formatname="Link"']),
                          ['text/uri-list'])
+
+
+class TheMarkIsNoText(unittest.TestCase):
+    """LOST was the string 'lost', so a clipboard that held that word was taken for "could not be kept"."""
+
+    # the shortcut portal has its own LOST, a reason in words; it is no clipboard mark
+    OWN_LOST = (os.path.join('wayland', 'shortcut.py'), os.path.join('ui', 'wayland_block.py'))
+
+    def test_the_mark_is_no_string(self):
+        self.assertNotIsInstance(LOST, str)
+        self.assertIsNot(LOST, 'lost')
+        self.assertNotEqual(LOST, 'lost')
+        self.assertEqual(repr(LOST), 'LOST')
+
+    def test_the_source_tells_it_by_identity_only(self):
+        comparison = re.compile(r'(?:==|!=)\s*LOST\b|\bLOST\s*(?:==|!=)|\bin\s*\([^()]*\bLOST\b')
+        top = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'whisperwriter')
+        found, identities = [], 0
+        for folder, _, files in os.walk(top):
+            for name in files:
+                path = os.path.join(folder, name)
+                if not name.endswith('.py') or path.endswith(self.OWN_LOST):
+                    continue
+                with open(path, encoding='utf-8') as file:
+                    text = file.read()
+                found += [f'{os.path.relpath(path, top)}: {hit.group(0)}' for hit in comparison.finditer(text)]
+                identities += len(re.findall(r'\bis (?:not )?LOST\b', text))
+        self.assertEqual(found, [], 'use `is` / `is not` with LOST, never a comparison by value')
+        self.assertGreater(identities, 0, 'the scan reads the source (the control)')
 
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'X11 only')

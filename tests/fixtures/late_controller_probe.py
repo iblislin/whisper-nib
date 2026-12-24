@@ -61,14 +61,18 @@ class Middle(unittest.TestCase):
     def test_turns_the_loop(self):
         late.extend(t for t in threading.enumerate() if isinstance(t, updater.Worker))
         launched, launch = threading.Event(), updater.launch_installer
+        # Without it the worker can end between the look at `launched` and the next turn, which then delivers here.
+        loop_stands = threading.Event()
 
         def starts(*args, **kwargs):
             launched.set()
+            loop_stands.wait(LIMIT_S)
             return launch(*args, **kwargs)
         with mock.patch.object(updater, 'launch_installer', starts):
             ends = time.monotonic() + 20
             while late and not launched.is_set() and time.monotonic() < ends:
                 QTest.qWait(1)
+            loop_stands.set()
             for worker in late:
                 worker.join(20)
 
