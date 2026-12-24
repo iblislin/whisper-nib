@@ -220,11 +220,12 @@ class TheWindowThatHearsTheEnd(unittest.TestCase):
 
     def test_it_is_neither_shown_nor_focused_nor_a_widget(self):
         from PySide6.QtCore import Qt
-        widgets = len(self.app.topLevelWidgets())
+        from whisperwriter.ui.widgets.widget_lists import top_level_widgets
+        widgets = len(top_level_widgets(self.app))
         window = self.make()
         self.assertFalse(window.isVisible())
         self.assertIsNot(self.app.focusWindow(), window)
-        self.assertEqual(len(self.app.topLevelWidgets()), widgets)
+        self.assertEqual(len(top_level_widgets(self.app)), widgets)
         for flag in (Qt.WindowType.Tool, Qt.WindowType.WindowDoesNotAcceptFocus):
             self.assertEqual(window.flags() & flag, flag)
 
