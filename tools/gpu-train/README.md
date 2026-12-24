@@ -348,7 +348,9 @@ bash r8.1/repo/tools/gpu-train/launch_r81.sh train    # detached; the same comma
 ```
 
 `r8.1/in/` must hold `cased.tsv`, `by-sentence.tsv` (how the lecture's English is written), `word-counts.tsv` (word, tab,
-count), `cedict.txt.gz` (CC-CEDICT), `leave-out.txt` (digests of the rows that hold a judged sentence) and `names-set.json` (`said`, `decoy`: the names that judge the model).
+count), `cedict.txt.gz` (CC-CEDICT; `list_words.py` takes from both the names and nouns that a person would put into a word
+list), `leave-out.txt` (digests of the rows that hold a judged sentence), `names-set.json` and `names2-set.json` (`said`, `decoy`: the names that judge the model).
+`r8.1/judging/` must hold `near-sound.jsonl` and `names.jsonl`: no text holds one of their sentences.
 
 ## Checks
 

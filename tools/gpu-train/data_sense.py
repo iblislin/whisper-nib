@@ -27,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "src")]
 import lecture_case  # noqa: E402
 from build_train_mix_r4 import read_jsonl  # noqa: E402
+from list_words import is_name, read_kinds  # noqa: E402
 
 HAN = "\u3400-\u9fff"
 MARKS = "。？！.?!，,、；;：:"
@@ -99,10 +100,12 @@ def exact_sound(lexicon, word, text):
     return False
 
 
-def count(rows, uses, truth, judged=(), lexicon=None, names=()):
+def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
+    """kinds: {word: class} of list_words.py."""
+    labels = {bare(r["text"]) for r in rows if r["src"] != "joined"} - {""}
     c, by, names = collections.Counter(), collections.defaultdict(collections.Counter), [bare(w) for w in names]
     c["labels with a name that judges the model"] = sum(any(w in bare(r["text"]) for w in names) for r in rows)
-    c["prompts with a name that judges the model"] = 0
+    c["prompts with a name that judges the model"] = c["listed words that are a whole label and no name"] = 0
     judged = [bare(t) for t in judged if len(bare(t)) >= 6]
     rare = uncommon(r["text"] for r in rows if r["src"] != "joined")
     lengths, seen = collections.defaultdict(list), collections.defaultdict(set)
@@ -132,6 +135,17 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=()):
             c["listed words"] += len(listed)
             c["listed words that are said"] += len(here)
             lengths["words of a list"].append(len(listed))
+            # an answer given away: the list holds the label itself
+            most = max((len(bare(w)) for w in here), default=0) / max(1, len(bare(text)))
+            s["lists with the whole label"] += most >= 1
+            s["lists with half of the label or more"] += most >= .5
+            for w in listed:
+                kind = "Latin" if not re.search(f"[{HAN}]", w) else \
+                    {"name": "names", "rare": "rare nouns", "short": "rare nouns", "common": "commoner nouns"}[kinds[w]] if w in kinds else \
+                    "names" if is_name(w) else "other"
+                c[f"listed words, {kind}"] += 1
+                c[f"listed words that are said, {kind}"] += w in here
+                c["listed words that are a whole label and no name"] += kind == "other" and bare(w) in labels
             if lexicon is not None and text:
                 alike = sum(exact_sound(lexicon, w, text) for w in listed if w not in here)
                 c["lists with a word that sounds exactly like something else that is said"] += alike > 0
@@ -194,6 +208,15 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=()):
             share[f"{s}: texts of 100 that really came before"] = round(100 * v["texts that really came before"] / v["texts"], 3) if v["texts"] else None
             share[f"{s}: texts of 100 that help"] = round(100 * v["texts that help"] / v["texts"], 3) if v["texts"] else None
             share[f"{s}: lists of 100 with a said word"] = round(100 * v["lists with a said word"] / v["lists"], 3) if v["lists"] else None
+            for what in ("the whole label", "half of the label or more"):
+                share[f"{s}: of 100 lists with a said word, with {what}"] = \
+                    round(100 * v[f"lists with {what}"] / v["lists with a said word"], 3) if v["lists with a said word"] else None
+    classes = ("names", "Latin", "rare nouns", "commoner nouns", "other")
+    for what in ("that are said", "that are not said"):
+        # the maintainer's own words are drawn for every list and are apart: they are no choice of the builder's
+        n = {k: c[f"listed words that are said, {k}"] if what == "that are said" else c[f"listed words, {k}"] - c[f"listed words that are said, {k}"] for k in classes}
+        for k in classes:
+            share[f"listed words {what}: of 100, {k}"] = round(100 * n[k] / sum(n.values()), 3) if sum(n.values()) else None
     said = [v for s in by if (v := share.get(f"{s}: lists of 100 with a said word")) is not None]
     share["lists of 100 with a said word: the most of a voice less the least"] = round(max(said) - min(said), 3) if said else None
     speech = [r for r in rows if r["text"].strip()]
@@ -251,7 +274,8 @@ def main(argv=None):
     ap.add_argument("--old-prompts", nargs=2, metavar=("HOTWORDS", "TERMS"))
     ap.add_argument("--lectures", required=True)
     ap.add_argument("--judged", required=True, nargs="+", help="manifests of the judging sets")
-    ap.add_argument("--names", nargs="*", default=[], help="JSON with `said` and `decoy`: the names that judge the model")
+    ap.add_argument("--list-words", help="the dictionary words that a person would list (list_words.py)")
+    ap.add_argument("--names",nargs="*", default=[], help="JSON with `said` and `decoy`: the names that judge the model")
     ap.add_argument("--cedict")
     ap.add_argument("--limits", required=True)
     ap.add_argument("--out", required=True)
@@ -263,13 +287,13 @@ def main(argv=None):
     if a.cedict:
         from whisperwriter.homophone_candidates import load_cedict
         lexicon = load_cedict(a.cedict)
-    names = set()
+    names, kinds = set(), read_kinds(a.list_words) if a.list_words else {}
     for path in a.names:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         names |= {*data["said"], *data["decoy"]}
     uses = read_jsonl(a.prompts) if a.prompts else old_prompts(rows, *a.old_prompts)
-    result = count(rows, uses, Truth(rows, a.lectures), [r["text"] for path in a.judged for r in read_jsonl(path) if r.get("text")], lexicon, names)
+    result = count(rows, uses, Truth(rows, a.lectures), [r["text"] for path in a.judged for r in read_jsonl(path) if r.get("text")], lexicon, names, kinds)
     with open(a.limits, encoding="utf-8") as f:
         limits = json.load(f)
     verdict = judge(result, limits)

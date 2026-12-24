@@ -1,5 +1,5 @@
 {
- "written": "2026-12-24. 48 limits were set after two trial builds and before a third, which missed one of them (words of exactly equal sound), and the draw was changed, not the limit. The four limits on long sound were added after that build, from its numbers. A fourth build had a said word in 28 to 48 % of the lists, by voice, so the draw was evened out; the limits by voice (30 to 36, difference 4) were set before the list that has the new draw",
+ "written": "2026-12-24. 48 limits were set after two trial builds and before a third, which missed one of them (words of exactly equal sound), and the draw was changed, not the limit. The four limits on long sound were added after that build, from its numbers. A fourth build had a said word in 28 to 48 % of the lists, by voice, so the draw was evened out; the limits by voice (30 to 36, difference 4) were set before the list that has the new draw. That fifth build held them, and its lists held whole sentences: the limits on whole labels were set before the sixth",
  "why": {
   "list: rows of 100 with a said word": "near 0 teaches to ignore the list (r8: 0.22), near 100 to write it unasked",
   "list: words of 100 that are said": "most of a user's words are not said in a clip",
@@ -13,6 +13,11 @@
   "list: rows of 100 with a said word": [30, 60],
   "list: words of 100 that are said": [1, 8],
   "list: rows of 100 with a word that sounds exactly like another that is said": [2, 7],
+  "listed words that are a whole label and no name": [null, 0],
+  "cv17: of 100 lists with a said word, with the whole label": [null, 5],
+  "cv25: of 100 lists with a said word, with the whole label": [null, 5],
+  "ntuml: of 100 lists with a said word, with the whole label": [null, 5],
+  "user: of 100 lists with a said word, with the whole label": [null, 5],
   "listed words with exactly the sound of something else that is said, more than one or not on purpose": [null, 0],
   "text: of 100 that help": [15, 60],
   "text: of 100 that really came before": [5, 40],

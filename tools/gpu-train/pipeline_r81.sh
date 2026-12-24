@@ -61,8 +61,9 @@ if [[ "$STEP" == data ]]; then
   python3 "$C/build_dev_r81.py" --dev "$OLD/dev.jsonl" --mix "$DATA/train_mix.jsonl" --lectures "$LECTURES" --judged "${JUDGED[@]}" \
     --forbidden "${NAMES[@]}" "${TABLES[@]}" --wav-dir "$DATA/dev-wav" --out "$DATA/dev.jsonl"
   echo "== prompts"
+  python3 "$C/list_words.py" --word-counts "$IN/word-counts.tsv" --cedict "$IN/cedict.txt.gz" --out "$DATA/list-words.txt"
   MORE=(--lectures "$LECTURES" --judged "${JUDGED[@]}" --corpus "$CORPUS" "${TABLES[@]}" --forbidden "${NAMES[@]}" --word-counts "$IN/word-counts.tsv"
-        --cedict "$IN/cedict.txt.gz" "${WORDS[@]}" --base-model "$BASE" --seed 0)
+        --list-words "$DATA/list-words.txt" --cedict "$IN/cedict.txt.gz" "${WORDS[@]}" --base-model "$BASE" --seed 0)
   python3 "$C/row_prompts.py" --mix "$DATA/train_mix.jsonl" --uses 2 "${MORE[@]}" --out "$DATA/prompts.jsonl"
   python3 "$C/row_prompts.py" --mix "$DATA/train_mix.jsonl" --rows "$DATA/dev.jsonl" --uses 1 "${MORE[@]}" --out "$DATA/dev-prompts.jsonl"
   echo "== gates"
@@ -80,7 +81,7 @@ with open(sys.argv[1], encoding="utf-8") as f, open(sys.argv[2], "w", encoding="
   python3 "$C/verify_items_r81.py" --mix "$DATA/train_mix.jsonl" --prompts "$DATA/prompts.jsonl" --base-model "$BASE"
   python3 "$C/verify_items_r81.py" --mix "$DATA/dev.jsonl" --prompts "$DATA/dev-prompts.jsonl" --base-model "$BASE"
   python3 "$C/data_sense.py" --mix "$DATA/train_mix.jsonl" --prompts "$DATA/prompts.jsonl" --lectures "$LECTURES" \
-    --judged "${JUDGED[@]}" --names "${NAMES[@]}" --cedict "$IN/cedict.txt.gz" --limits "$C/data_sense_r81.json" --out "$DATA/data_sense.json"
+    --judged "${JUDGED[@]}" --names "${NAMES[@]}" --list-words "$DATA/list-words.txt" --cedict "$IN/cedict.txt.gz" --limits "$C/data_sense_r81.json" --out "$DATA/data_sense.json"
   (cd "$DATA" && sha256sum train_mix.jsonl dev.jsonl prompts.jsonl dev-prompts.jsonl data_sense.json | tee GATES_OK)
   exit 0
 fi
