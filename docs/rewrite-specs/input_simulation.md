@@ -219,7 +219,8 @@ clipboard is not put back, and `PasteNotSent` is raised with the reason in `past
 ### 4.8 `run_command_or_exit_on_failure(command) -> None`
 
 Runs `command` (an argv list) with `subprocess.run(command, check=True)`. On a non-zero exit it
-prints `Error running command: <error>` to stdout and terminates the process with exit status 1
+prints `Error running command: <program> exited with status <n>` to stdout (never the
+arguments: they can be the dictated text, #310) and terminates the process with exit status 1
 (raises `SystemExit(1)`).
 
 - **[QUIRK]** Only a non-zero exit is handled; a missing program raises `FileNotFoundError` to the

@@ -22,6 +22,9 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 ### 新增
 
 - **Colab notebook 和訓練 skill 可以做 q6_k 檔**（#313）：給沒有獨立顯示卡的電腦。在 notebook 第 3 步勾 `MAKE_GGML_Q6K`。說明也改正了：ggml 檔不只 Windows 版能用，Linux AppImage 也用它。
+### 修正
+
+- **貼上指令失敗時不再把聽寫的文字寫出來**（#310）：`ydotool` 失敗時，只寫指令名稱與結束代碼。
 
 ## 0.4.0-rc.7
 

@@ -10,6 +10,9 @@ newest). Rules it keeps:
 
 - It rotates when it is opened and while it is written, only between lines. A line longer than
   the limit goes into a new file whole.
+- A file that is already over the limit when it is opened (an older version's) keeps only its
+  last `max_bytes`, from a line start, as `.1`. It is copied in pieces, after it was moved aside,
+  so a crash in the middle loses no new line: what is left aside is taken in at the next chance.
 - A line is written when it is complete (or at flush()). Each thread's unfinished line is held
   apart, so lines from several threads stay whole.
 - fileno() is ONE number for the life of the stream. faulthandler and the like keep the number,
@@ -18,6 +21,9 @@ newest). Rules it keeps:
 - A rename that fails (another process holds the file) changes nothing: the stream goes on in the
   same file, raises nothing and tries again after `retry_s`.
 - It never prints and never logs: it IS standard output.
+
+It is made for ONE writing process. On Windows, where appending is not atomic, lines of two
+processes that write one file can overwrite each other, as they do with a plain open(path, 'a').
 
 Only the standard library, and nothing that start-up does not already import.
 """
@@ -33,6 +39,7 @@ RETRY_S = 60.0
 # an unfinished line this long is written anyway, so that memory does not grow with it
 PARTIAL_LIMIT = 64 * 1024
 
+_PIECE = 64 * 1024
 _FLAGS = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, 'O_BINARY', 0)
 _AFTER_LINE_END = re.compile(rb'(?<=\n)|(?<=\r)(?!\n)')
 
@@ -55,11 +62,14 @@ class RotatingTextLog(io.TextIOBase):
         self._pending = {}                # thread ident -> its unfinished line
         self._between_lines = True
         self._retry_at = None
-        self._lost = False                # the file could not be opened again
+        self._lost = False                # the number does not mean the file at the moment
+        self._trim = False                # the file was too large already when it was opened
         self._fd = os.open(path, _FLAGS, 0o666)
         self._done = False
+        self._take_in_leftovers()
         if os.fstat(self._fd).st_size > max_bytes:
-            self._rotate()                # left over from a version without a limit
+            self._trim = True             # left over from a version without a limit
+            self._rotate()
 
     # -- what users of sys.stdout / sys.stderr call ------------------------------------------
 
@@ -144,14 +154,16 @@ class RotatingTextLog(io.TextIOBase):
             # the number stays taken, the file is let go
             null = os.open(os.devnull, os.O_WRONLY)
             try:
+                # from here on the number must be given back, whatever goes wrong
+                self._lost = True
                 os.dup2(null, self._fd, inheritable=False)
             finally:
                 os.close(null)
             self._shift()
             self._retry_at = None
+            self._trim = False
         except OSError:
             self._retry_at = self._clock() + self.retry_s
-        self._lost = True
         try:
             self._reopen()
         except OSError:
@@ -169,14 +181,70 @@ class RotatingTextLog(io.TextIOBase):
         """name -> name.1 -> name.2 ... The file in use is moved first: if that is refused,
         no old file has been touched."""
         aside = self.name + '.rotating'
+        if os.path.exists(aside):         # not to be written over: it may hold the only copy
+            self._retire(aside, trim=True)
         os.replace(self.name, aside)
         try:
+            self._retire(aside, trim=self._trim)
+        except OSError:
+            os.replace(aside, self.name)
+            raise
+
+    def _retire(self, source, trim):
+        """`source` becomes name.1, the older files move up. With `trim`, only its last
+        `max_bytes` do."""
+        tail = None
+        try:
+            if trim and os.path.getsize(source) > self.max_bytes:
+                tail = self.name + '.tail'
+                if not self._copy_tail(source, tail):
+                    os.remove(tail)       # one line longer than the limit: it stays whole
+                    tail = None
             for number in range(self.backups - 1, 0, -1):
                 try:
                     os.replace(f'{self.name}.{number}', f'{self.name}.{number + 1}')
                 except FileNotFoundError:
                     pass
-            os.replace(aside, f'{self.name}.1')
+            os.replace(tail or source, f'{self.name}.1')
         except OSError:
-            os.replace(aside, self.name)
+            if tail:
+                try:
+                    os.remove(tail)
+                except OSError:
+                    pass
             raise
+        if tail:
+            try:
+                os.remove(source)
+            except OSError:
+                pass                      # taken in again at the next chance
+
+    def _copy_tail(self, source, target):
+        """Write to `target` the lines of `source` that start within its last `max_bytes`; True
+        when there are any. Read in pieces: the file may be far too large for memory."""
+        copied = 0
+        with open(source, 'rb') as old, open(target, 'wb') as new:
+            # one byte earlier: a line that starts exactly at the limit is kept
+            old.seek(max(0, os.fstat(old.fileno()).st_size - self.max_bytes - 1))
+            looking = True
+            while piece := old.read(_PIECE):
+                if looking:
+                    end = piece.find(b'\n')
+                    if end < 0:
+                        continue
+                    piece, looking = piece[end + 1:], False
+                copied += new.write(piece)
+        return copied > 0
+
+    def _take_in_leftovers(self):
+        """What a crash in the middle of a rotation left behind."""
+        try:
+            os.remove(self.name + '.tail')       # only ever a copy of part of .rotating
+        except OSError:
+            pass
+        aside = self.name + '.rotating'
+        try:
+            if os.path.exists(aside):
+                self._retire(aside, trim=True)
+        except OSError:
+            pass                                 # tried again at the next rotation
