@@ -672,7 +672,9 @@ jobs:
             -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-next -o $msi
           # #211: an installation that stays under way, so that the update test meets a real 1618
           wix build packaging/windows/busy-installation.wxs -arch x64 -intermediatefolder build/wixobj-busy -o build/update-test/busy-installation.msi
-          Remove-Item -Recurse -Force build/stage-next, build/wixobj-next, build/wixobj-busy
+          Remove-Item -Recurse -Force build/stage-next, build/wixobj-next
+          # wix makes this folder only when it has something to put there
+          if (Test-Path build/wixobj-busy) { Remove-Item -Recurse -Force build/wixobj-busy }
           "version=$next" >> $env:GITHUB_OUTPUT
           "msi=$msi" >> $env:GITHUB_OUTPUT
 
