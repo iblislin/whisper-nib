@@ -227,9 +227,14 @@ construction.
 Sets `target_window_id` to `active_window_id()`. Called by `main.py` when the activation hotkey
 starts a recording, *before* the status window can take focus, so that the paste later goes to the
 window the user was in rather than to whatever holds focus when the text is ready. The value
-persists until the next call (it is not cleared after a paste).
+persists until the next call (it is not cleared after a paste). Nothing else sets it: it is the window of the
+newest recording, which may have begun while the text before is still on its way. So `main.py` sends the
+window along with each text.
 
-### 5.3 `typewrite(text, replace=None) -> PasteResult`
+### 5.3 `typewrite(text, replace=None, target=REMEMBERED) -> PasteResult`
+
+`target` is the window this text is for (the clipboard method, §6 step 3): that of its own recording, or the
+correction's; `None` is the window in front. Without it, `target_window_id`.
 
 The single entry point for inserting text. Callers: `main.py` (`on_transcription_complete`, return
 value ignored) and `correction_paste.py` (uses the result and passes `ReplaceRequest`).
@@ -268,15 +273,15 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
 
 Inserts a whole continuous session's text into `target`, the window `remember_target_window()` saw
 when the session started (`main.py` keeps it in the session's `SessionBuffer`, so a later
-`remember_target_window()` or a correction paste, which sets `target_window_id`, cannot change it).
+`remember_target_window()` cannot change it).
 Holds the same lock as `typewrite`. In order:
 
 1. `target` truthy and (`simulate.take('target-gone')` or not `window_exists(target)`): put `text` on
    the clipboard (`pyperclip.copy`), send no keystroke, raise `TargetWindowGone(target)` (its
    `target_gone` attribute is true; `error_log.classify` calls it `('paste', 'target-gone')`). The
    dev switch `--simulate-error target-gone` spends its kind here.
-2. Otherwise `target_window_id = target` and `_typewrite(text, None)`: everything of §5.3 and §6
-   applies, with the target being `target`. A `target` of `None` (the platform would not name the
+2. Otherwise `_typewrite(text, None, target)`: everything of §5.3 and §6
+   applies, with the target being `target`; `target_window_id` stays as it is. A `target` of `None` (the platform would not name the
    window) is not checked: the paste goes to whatever has the focus, as `typewrite` does.
 
 The paste arms `last_paste` with the WHOLE session text, but the correction popup's newest entry is
@@ -308,7 +313,8 @@ The observable sequence, in order:
 1. `wait_for_modifiers_released()`. If it returns `False`, print `A modifier key is still held after
    1.5 s; pasting anyway.` via `console_print` and continue.
 2. `previous = read_clipboard_for_restore()`.
-3. `target = target_window_id`, or, if that is falsy, `active_window_id()`.
+3. `target` = the argument `target` when one was given, else `target_window_id`; or, if that is falsy,
+   `active_window_id()`.
 4. If `target` is truthy: `activate_window(target)` then sleep 0.05 s.
 5. Decide the replace (only if `replace` was given), first match wins:
    - no target → note `'no target window is known'`;

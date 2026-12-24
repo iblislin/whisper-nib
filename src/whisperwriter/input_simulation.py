@@ -1313,6 +1313,20 @@ def route_for_session():
     return WaylandRoute() if wayland_session.is_wayland() else X11Route()
 
 
+# typewrite()'s `target` when it is the window that remember_target_window() saw
+REMEMBERED = object()
+
+
+class TakeText(str):
+    """The text of one take on its way from the recorder to the paste, with the window that was in front when
+    that take began (`target`; None: the desktop did not name one)."""
+
+    def __new__(cls, text, target):
+        made = super().__new__(cls, text)
+        made.target = target
+        return made
+
+
 class InputSimulator:
     """Inserts transcribed text using the configured `post_processing.input_method`."""
 
@@ -1328,7 +1342,7 @@ class InputSimulator:
     def __init__(self):
         self._route = route_for_session()
         self.input_method = ConfigManager.get_config_value('post_processing', 'input_method')
-        # Window focused when the current recording began; see remember_target_window().
+        # Window focused when the newest recording began; see remember_target_window(), which alone sets it.
         self.target_window_id = None
         # Tracks the most recent paste so it can be replaced; main.py wires it up further.
         self.last_paste = LastPaste()
@@ -1368,10 +1382,13 @@ class InputSimulator:
             if take == self.takes:
                 self.route.paste_over()
 
-    def typewrite(self, text, replace=None):
+    def typewrite(self, text, replace=None, target=REMEMBERED):
         """Insert `text`; with a ReplaceRequest, first erase the previous paste if allowed.
 
         Returns a PasteResult. Only the clipboard method can honour `replace` (X11 and Windows).
+
+        `target`: the window `text` is for (None: the one in front). Without it, the one that
+        remember_target_window() saw last, which may be that of a newer recording by now.
 
         Callable from any thread (rc.6 item 17: dictation results are typed by a worker, a
         correction paste comes from the GUI thread). One insertion at a time, so the
@@ -1381,7 +1398,9 @@ class InputSimulator:
         """
         with _TYPING_LOCK:
             try:
-                return self._typewrite(text, replace)
+                if target is REMEMBERED:
+                    return self._typewrite(text, replace)
+                return self._typewrite(text, replace, target)
             finally:
                 self.route.paste_over()
 
@@ -1401,12 +1420,11 @@ class InputSimulator:
                 if target and (simulate.take('target-gone') or not window_exists(target)):
                     self.route.set_selections(text)
                     raise TargetWindowGone(target)
-                self.target_window_id = target
-                return self._typewrite(text, None)
+                return self._typewrite(text, None, target)
             finally:
                 self.route.paste_over()
 
-    def _typewrite(self, text, replace):
+    def _typewrite(self, text, replace, target=REMEMBERED):
         if not text or not text.strip():
             ConfigManager.console_print('Nothing to insert; skipping.')
             return PasteResult(False, 0, None)
@@ -1416,7 +1434,7 @@ class InputSimulator:
         delay = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')
         method = self.input_method
         if method == 'clipboard':
-            return self._typewrite_clipboard(text, replace)
+            return self._typewrite_clipboard(text, replace, target)
         if method == 'pynput':
             self._type_with_pynput(text, delay)
         elif method == 'ydotool':
@@ -1448,7 +1466,7 @@ class InputSimulator:
         pipe.write(f'type {text}\n')
         pipe.flush()
 
-    def _typewrite_clipboard(self, text, replace=None):
+    def _typewrite_clipboard(self, text, replace=None, target=REMEMBERED):
         """Paste `text` through the clipboard into the target window, then restore it."""
         if not wait_for_modifiers_released():
             ConfigManager.console_print(
@@ -1457,7 +1475,7 @@ class InputSimulator:
         route.prepare()
         saved = route.read_selections()
 
-        target = self.target_window_id or route.target()
+        target = (self.target_window_id if target is REMEMBERED else target) or route.target()
         if target:
             route.activate(target)
 

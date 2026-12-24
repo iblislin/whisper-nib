@@ -856,6 +856,16 @@ class ClipboardX11Spec(Base):
 
     # -- replace -----------------------------------------------------------------------------
 
+    def test_a_target_of_its_own_and_the_remembered_one_stays(self):
+        sim = self.make(target='222')               # of a newer recording
+        for target, window in (('111', '111'), (None, '333')):
+            with self.subTest(target=target):
+                self.events.clear()
+                self.desktop.active = '333'
+                sim.typewrite('x', target=target)
+                self.assertIn(['xdotool', 'windowactivate', '--sync', window], self.runs())
+                self.assertEqual(sim.target_window_id, '222')
+
     def test_replace_sends_backspaces_inside_the_guarded_bracket_then_pastes(self):
         sim = self.make(target='111')
         guard = mock.Mock(return_value=None)
