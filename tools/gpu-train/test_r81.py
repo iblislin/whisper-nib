@@ -163,7 +163,7 @@ class Prompts(unittest.TestCase):
                     n = int(row["text"][1:3])
                     before = "".join(self.lectures["week1_1"][k] for k in range(1, n))
                     self.assertTrue(before.endswith(x["text"]))
-                if x.get("text_kind") == "other" and len(row["text"]) >= 3:
+                if x.get("text_kind") in ("other", "shared") and len(row["text"]) >= 3:
                     self.assertNotIn(rp.letters(row["text"]), rp.letters(x["text"]))
                 self.assertLessEqual(len(x.get("ids", ())), 223)
         for want in ("none", "list", "text", "both"):
