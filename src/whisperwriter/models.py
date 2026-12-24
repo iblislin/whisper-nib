@@ -108,10 +108,20 @@ MODEL_ASSETS = (
 # It is downloaded, verified and listed as a model is (#235), so it has the fields of a ModelAsset
 # that code reads (key, file, recommended, round, variant). `tag`: its own GitHub release. `size`: the
 # bytes of the published file (a release's file never changes), to say before the release was asked.
-AdapterAsset = collections.namedtuple('AdapterAsset', 'key file recommended round variant tag size')
+#
+# `older` (#308): earlier files of the same adapter that still work, each with the precisions it
+# lists. A release's file never changes, so an adapter that fits one more model file is a new file
+# in a new release, and the old one keeps its pinned SHA-256 here: it is verified without asking
+# any release, never downloaded again, and deleted with the row.
+OlderAdapter = collections.namedtuple('OlderAdapter', 'file sha256 variants')
+AdapterAsset = collections.namedtuple('AdapterAsset', 'key file recommended round variant tag size older',
+                                      defaults=((),))
 ADAPTER_ASSETS = (
-    AdapterAsset('r7.1-preview', 'whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf', False, 'r7.1',
-                 'preview', 'models-whisper-turbo-zhtw-r7.1-blockcausal1', 47217376),
+    AdapterAsset('r7.1-preview', 'whisper-turbo-zhtw-r7.1-blockcausal1-adapter-v2.gguf', False, 'r7.1',
+                 'preview', 'models-whisper-turbo-zhtw-r7.1-blockcausal1-v2', 47217472, (
+                     OlderAdapter('whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf',
+                                  '4c9115cfe37f00c6f2d01d93689496b2a8bb708f8c9d8a0a6d916c3bbec81678',
+                                  ('f16', 'q8_0')),)),
     AdapterAsset('r6-preview', 'whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf', False, 'r6',
                  'preview', 'models-whisper-turbo-zhtw-r6-blockcausal1', 47217376),
 )
@@ -119,6 +129,13 @@ ADAPTER_ASSETS = (
 
 def is_adapter(spec):
     return isinstance(spec, AdapterAsset)
+
+
+def is_older_adapter(path):
+    """Whether the file at `path` carries the name of an `older` preview adapter: nothing is ever
+    downloaded into that name, its bytes are those of an earlier release (#308)."""
+    name = os.path.basename(path or '')
+    return any(older.file == name for adapter in ADAPTER_ASSETS for older in adapter.older)
 
 
 def asset_by_key(key):
@@ -205,8 +222,11 @@ LEGACY_FILES = {
 
 
 def asset_names(spec):
-    """Every file name the model of `spec` (a ModelAsset) has had: the current one first. Only
-    the round of LEGACY_ROUND had an earlier name (#42): a later round never did."""
+    """Every file name the file of `spec` has had: the current one first. A preview adapter has
+    those of its `older` files (#308); of the models only those of LEGACY_ROUND had an earlier name
+    (#42): a later round never did."""
+    if is_adapter(spec):
+        return (spec.file, *(older.file for older in spec.older))
     if spec.round != LEGACY_ROUND:
         return (spec.file,)
     return (spec.file,) + LEGACY_FILES.get(spec.variant, ())
@@ -351,13 +371,17 @@ def find_model(spec, near=None, environ=None):
     return _first_file(folders, asset_names(spec))
 
 
-def find_adapter(adapter, environ=None, frozen=None, executable=None):
+def find_adapter(adapter, environ=None, frozen=None, executable=None, variant=None):
     """The file of an AdapterAsset in the models directories, or None; then in the package's own
     models\\ folder, where the full portable zip keeps it beside its model (#208; a full MSI puts
-    it in the models directory)."""
+    it in the models directory). The current file in any of them goes before an older one, and an
+    older one counts only for a `variant` it lists (#308; None: any)."""
     from whisperwriter import app_paths
     packaged = os.path.join(app_paths.install_dir(frozen, executable), 'models')
-    return _first_file(model_dirs(environ) + [packaged], (adapter.file,))
+    folders = model_dirs(environ) + [packaged]
+    names = [adapter.file] + [older.file for older in adapter.older
+                              if variant is None or variant in older.variants]
+    return next((path for path in (_first_file(folders, (name,)) for name in names) if path), None)
 
 
 def _round_rank(path):
@@ -1011,19 +1035,30 @@ def verdict(remote, expected, digests):
     paths = [p for p, _d in digests]
     if not paths:
         return LocalCheck('absent', None)
-    expected = expected or {}
-    # the release's digest under the current name, else under a legacy one (the same bytes)
-    want = next((expected[n] for n in asset_names(remote.spec) if expected.get(n)), None)
-    if not want:
+    if not any(_wanted_digest(remote.spec, path, expected) for path in paths):
         return LocalCheck('unverified', paths[0])
     hashed = False
     for path, digest in digests:
         if digest is None:
             continue
         hashed = True
-        if digest == want.lower():
+        want = _wanted_digest(remote.spec, path, expected)
+        if want and digest == want.lower():
             return LocalCheck('verified', path)
     return LocalCheck('mismatch', paths[0]) if hashed else LocalCheck('absent', None)
+
+
+def _wanted_digest(spec, path, expected):
+    """The SHA-256 the file at `path` has to have to be the file of `spec`, or None when nothing
+    says. An older preview adapter (#308) has its own, pinned in the catalogue; every other file
+    the release's digest under the current name, else under a legacy one (the same bytes)."""
+    if is_adapter(spec):
+        name = os.path.basename(path)
+        pinned = next((older.sha256 for older in spec.older if older.file == name), None)
+        if pinned:
+            return pinned
+    expected = expected or {}
+    return next((expected[n] for n in asset_names(spec) if expected.get(n)), None)
 
 
 def check_local(remote, expected, cache=None, environ=None, frozen=None, executable=None,
@@ -1035,8 +1070,7 @@ def check_local(remote, expected, cache=None, environ=None, frozen=None, executa
     paths = local_candidates(remote, environ, frozen, executable)
     if not paths:
         return LocalCheck('absent', None)
-    expected = expected or {}
-    if not next((expected[n] for n in asset_names(remote.spec) if expected.get(n)), None):
+    if not any(_wanted_digest(remote.spec, path, expected) for path in paths):
         return LocalCheck('unverified', paths[0])
     digests = []
     for path in paths:
@@ -1150,8 +1184,8 @@ def _bundled_variant(frozen=None, executable=None):
     # #208: the full portable zip says 'portable' (ci.py, so the MSI updater stays off) and carries
     # the q8_0 model with its preview adapter; the adapter beside it tells it from the program-only
     # zip, into which a user may have put any model under that name
-    if value == 'portable' and any(os.path.isfile(os.path.join(folder, a.file))
-                                   for a in ADAPTER_ASSETS):
+    if value == 'portable' and any(os.path.isfile(os.path.join(folder, name))
+                                   for a in ADAPTER_ASSETS for name in asset_names(a)):
         return 'q8_0'
     return value if value in {a.variant for a in MODEL_ASSETS} else None
 

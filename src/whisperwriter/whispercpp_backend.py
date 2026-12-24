@@ -54,7 +54,7 @@ has no CPU fallback of its own after device init.
 The live preview (#208, whispercpp_preview): with opts['stream_adapter'] our fork's server is started
 with --stream-adapter and makes the preview's stream before it opens its port. It may report a
 failure (and serve dictation all the same) or die. Each configuration is started once, in the order
-f16 with the adapter, q8_0 with the adapter, no adapter; the first that holds is kept (`_settled`), so
+f16 or q6_k with the adapter, q8_0 with the adapter, no adapter; the first that holds is kept (`_settled`), so
 there is no crash loop, and `preview` has the reason. The old process has always ended before the next
 one starts: two loaded models at once do not fit on a small card. A server that dies later, in use, is
 restarted on the GPU without the adapter first and on the CPU only when it dies again.
@@ -1406,6 +1406,10 @@ class WhisperCppBackend:
             self.restarts += 1
             self._event(f'restarting whisper-server with {os.path.basename(model)}'
                         f'{"" if adapter else ", without the live preview"}')
+        if state is not None and state.ready and state.earlier is None:
+            earlier = self.opts.get('stream_earlier')   # q8_0 stands in, as planned (#308)
+            if earlier is not None:
+                state = state._replace(earlier=earlier)
         self._settled = (self._stream_key(), model, adapter, state)
         self.running_model, self.preview = model, state
         if state is None and self.vendor != 'cpu':

@@ -37,7 +37,7 @@ import test_models  # noqa: E402
 import test_whispercpp_backend as twb  # noqa: E402
 import test_whispercpp_preview as twp  # noqa: E402
 from test_whispercpp_preview import (  # noqa: E402
-    ADAPTER, F16, Q8, R4_Q8, R6_ADAPTER, R6_Q8, VULKAN)
+    ADAPTER, F16, OLD_ADAPTER, Q6, Q8, R4_Q8, R6_ADAPTER, R6_Q8, VULKAN)
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import (  # noqa: E402
     main, models, result_thread, streaming_partials, transcription, updater, whisper_stream)
@@ -339,6 +339,13 @@ class ADownloadBringsThePreview(twp.Files):
         self.cm.config['misc']['whisper_stream_preview'] = False
         self.arrives(host, ADAPTER)
         self.assertEqual(self.started(), [(Q8, None)])
+
+    def test_the_new_adapter_moves_a_q6_k_from_q8_0_to_itself(self):
+        # #308: with the old adapter q8_0 stands in; the download of the new one ends that
+        host = self.host(Q6, Q8, OLD_ADAPTER, selected=Q6, precision='q8_0')
+        self.arrives(host, ADAPTER)
+        self.assertEqual(self.started(), [(Q8, OLD_ADAPTER), (Q6, ADAPTER)])
+        self.assertEqual(host.local_model.preview, wp.State(True, precision='q6_k'))
 
     def test_a_damaged_file_that_is_replaced_is_tried_again(self):
         host = self.host(Q8, ADAPTER)
@@ -663,6 +670,60 @@ class TheListsRow(MessageCase):
         panel = self.list_of(Q8, R6_Q8, R6_ADAPTER)
         self.assertIn('r6-preview', panel.fold_keys)
         self.assertEqual(panel.summary_text(), '6 個模型，1 個已下載')
+
+
+class TheListsRowWithAnOlderFile(MessageCase):
+    """#308: r7.1's preview row when only the adapter from before q6_k is here."""
+
+    def setUp(self):
+        super().setUp()
+        r71, r6 = models.ADAPTER_ASSETS
+        # the old file of these tests is the ten bytes that open() writes
+        older = r71.older[0]._replace(sha256=hashlib.sha256(b'x' * 10).hexdigest())
+        patch = mock.patch.object(models, 'ADAPTER_ASSETS', (r71._replace(older=(older,)), r6))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def list_of(self, selected, *files):
+        self.open(*files, selected=selected)
+        return self.window.settings[PATH].panel
+
+    def verified(self, panel):
+        self.ctl.ensure_listing()
+        assert_within(self, lambda: getattr(self.ctl.check('r7.1-preview'), 'state', None) == 'verified',
+                      'the verdict')
+        panel.refresh()
+
+    def test_who_runs_q8_0_has_nothing_to_download(self):
+        panel = self.list_of(Q8, Q8, OLD_ADAPTER)
+        self.verified(panel)
+        self.assertEqual(panel.row_state('r7.1-preview'), 'downloaded')
+        self.assertTrue(panel.button('r7.1-preview').isHidden())
+
+    def test_who_runs_q6_k_is_offered_the_new_file_and_keeps_the_old_one(self):
+        panel = self.list_of(Q6, Q6, Q8, OLD_ADAPTER)
+        self.verified(panel)
+        self.assertEqual((panel.row_state('r7.1-preview'), panel.status_text('r7.1-preview')),
+                         ('outdated', '舊版檔案'))
+        self.assertIn('q6_k', panel.status_label('r7.1-preview').toolTip())
+        self.assertFalse(panel.button('r7.1-preview').isHidden())
+        panel.act('r7.1-preview')
+        assert_within(self, lambda: panel.row_state('r7.1-preview') == 'downloaded', 'the file')
+        self.assertIn(ADAPTER, self.files())
+        with open(os.path.join(self.dir, OLD_ADAPTER), 'rb') as f:
+            self.assertEqual(f.read(), b'x' * 10, 'the old file is as it was')
+
+    def test_a_damaged_old_file_is_not_written_over(self):
+        panel = self.list_of(Q8, Q8, OLD_ADAPTER)
+        with open(os.path.join(self.dir, OLD_ADAPTER), 'wb') as f:
+            f.write(b'broken')
+        self.ctl.ensure_listing()
+        assert_within(self, lambda: panel.row_state('r7.1-preview') == 'mismatch', 'the verdict')
+        panel.act('r7.1-preview')
+        assert_within(self, lambda: panel.row_state('r7.1-preview') == 'downloaded', 'the file')
+        self.assertIn(ADAPTER, self.files())
+        with open(os.path.join(self.dir, OLD_ADAPTER), 'rb') as f:
+            self.assertEqual(f.read(), b'broken')
 
 
 class TheStatusPage(twp.Files):

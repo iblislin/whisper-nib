@@ -299,7 +299,9 @@ def engine_key():
 # What the live preview (#208) adds to the options: the model file the user selected, where
 # model_path is that model in the preview's precision, the files the server is started with, and the
 # language of the stream when the user set one (None: the server's own default, zh).
-STREAM_OPTIONS = ('selected_model', 'stream_adapter', 'stream_fallback', 'stream_language')
+# stream_earlier, only when q8_0 stands in for what was asked (#308): the State that says why.
+STREAM_OPTIONS = ('selected_model', 'stream_adapter', 'stream_fallback', 'stream_language',
+                  'stream_earlier')
 
 
 def whispercpp_options(model_options=None, running_path=None, running=None):
@@ -346,6 +348,8 @@ def whispercpp_options(model_options=None, running_path=None, running=None):
             opts.update(model_path=plan.model, selected_model=path, stream_adapter=plan.adapter,
                         stream_fallback=plan.fallback,
                         stream_language=whispercpp_preview.fixed_language(opts['language']))
+            if plan.earlier:
+                opts['stream_earlier'] = plan.earlier
     return opts
 
 

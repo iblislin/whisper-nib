@@ -1333,18 +1333,27 @@ class WhisperCpp(Section):
             'audio and choose the words.\n'
             '• Device CPU: they run the whole model.\n\n'
             'The voice activity detector always uses 4 threads of its own.'))
-    # #208: q8_0 for everyone, f16 by hand (maintainer, 2026-12-20; no VRAM detection). It chooses
-    # the file of the selected model's round while the preview is on; whispercpp_preview.plan.
+    # #208: the small file for everyone, f16 by hand (maintainer, 2026-12-20; no VRAM detection).
+    # #308: the stored 'q8_0' means "the small file", q6_k when that one is selected. It chooses the
+    # file of the selected model's round while the preview is on; whispercpp_preview.wanted_precision.
     stream_precision: Literal['q8_0', 'f16'] = Field(
         'q8_0', title='Model precision with the live preview',
         json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_RUN,
-                             applies_when=[PREVIEW_ON]),
+                             applies_when=[PREVIEW_ON],
+                             option_labels={
+                                 'q8_0': QT_TRANSLATE_NOOP(
+                                     'config:model_options.whispercpp.stream_precision',
+                                     'Small file (q8_0 or q6_k)'),
+                                 'f16': QT_TRANSLATE_NOOP(
+                                     'config:model_options.whispercpp.stream_precision', 'f16')}),
         description=(
             'Which file of the selected model runs while the live preview is on. It also writes the '
             'final text.\n'
-            '• q8_0: smaller, uses less GPU memory.\n'
-            '• f16: needs about 0.7 GB more GPU memory. When it does not fit, the program goes on '
-            'with q8_0 and says so on the Status page.\n\n'
+            '• Small file: q6_k when you selected the q6_k file, else the 8-bit one. Uses less GPU '
+            'memory.\n'
+            '• f16: needs about 0.7 GB more GPU memory.\n\n'
+            'When f16 or q6_k cannot start, the program uses another small file that is here and '
+            'says so on the Status page.\n\n'
             'Applying the settings restarts the server, which applies it.'))
     suppress_nst: bool = Field(
         True, title='Suppress NST',
