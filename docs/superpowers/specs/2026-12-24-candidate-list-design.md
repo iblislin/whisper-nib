@@ -360,6 +360,12 @@ file is not used here); point 2 is built and **switched off**, because its rule 
    The share itself decides; its 95 % interval, drawn by speaker, stands beside it. *Met:* point 2 may be switched on together with the
    dictionary file that ships with frequencies. *Not met:* point 2 stays off, and there is no third try on these data. The lectures of
    NTUML2021 come after it and are reported, not judged.
+
+   **Result: not met.** 9 of the 145 entries of the 11 speakers are among the 5,000 most frequent words: 6.2 % [2.5, 14.5]. (The 21
+   speakers: 4.3 %.) So point 2 stays off (`text_words.UNUSUAL = None`), also when the dictionary file ships, and *R* is not tried again on
+   these data. The interval is wide: 11 speakers with a median of 6 entries cannot tell 5 % from 6 %, and neither result would have been
+   sure. The lectures, reported only: 66 entries from 4 weeks, 4.5 % among the 5,000, 68 % said again in the other 4 weeks. Another try
+   needs other data, for example the maintainer's answer to question 3.
 4. **The list reads the dictionary** through `terms.TermSource` (next step): its terms are candidates when their sound is near, with the
    term's weight in nats; `blocked()` words are never offered. A name that the pronunciation dictionary does not have gets its readings from
    its characters. A Latin term needs a reading, which only the user can give today.
