@@ -186,10 +186,10 @@ def wanted(rule, message, names):
     if rule == 'reportAttributeAccessIssue':
         if re.match(r'"\w+" is unknown import symbol', message):
             return True
-        # `C*` is the type of `self` in C
+        # `self` in C is `C` or `C*`, by the other settings of pyright
         if m := re.match(r'Cannot access attribute "(\w+)" for class "(?:type\[)?(\w+)\*?\]?"', message):
             return m[2] in names.classes and m[1] not in names.defined and m[1] not in names.qt
-        m = re.match(r'Cannot assign to attribute "(\w+)" for class "(\w+)\*"', message)
+        m = re.match(r'Cannot assign to attribute "(\w+)" for class "(\w+)\*?"', message)
         return bool(m) and m[2] in names.classes and m[1] in names.qt
     if rule == 'reportIncompatibleMethodOverride':
         m = re.match(r'Method "\w+" overrides class "(\w+)"', message)

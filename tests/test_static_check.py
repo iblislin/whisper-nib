@@ -141,10 +141,10 @@ class WhatCounts(Files):
         self.assertFalse(self.attribute('Panel*', 'viewport'), 'a mixin of a widget')
 
     def test_a_value_over_a_name_of_qt(self):
-        self.assertTrue(self.attribute('Panel*', 'pressed', 'assign to'))
-        self.assertFalse(self.attribute('Panel*', 'edit', 'assign to'), 'no name of Qt')
-        self.assertFalse(self.attribute('Panel', 'pressed', 'assign to'), 'not on self')
-        self.assertFalse(self.attribute('Other*', 'pressed', 'assign to'))
+        for cls in ('Panel', 'Panel*'):
+            self.assertTrue(self.attribute(cls, 'pressed', 'assign to'), cls)
+            self.assertFalse(self.attribute(cls, 'edit', 'assign to'), 'no name of Qt')
+        self.assertFalse(self.attribute('Other', 'pressed', 'assign to'))
 
     def test_a_name_a_module_does_not_have(self):
         self.assertTrue(self.wanted('reportAttributeAccessIssue', '"RECORDINGS_DIR" is unknown import symbol'))
