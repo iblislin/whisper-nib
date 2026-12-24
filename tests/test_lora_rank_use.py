@@ -4,16 +4,18 @@
 
 Run:  python -m unittest tests.test_lora_rank_use
 """
-import contextlib
-import io
-import json
 import os
-import struct
 import sys
-import tempfile
-import unittest
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import contextlib  # noqa: E402
+import io  # noqa: E402
+import json  # noqa: E402
+import struct  # noqa: E402
+import tempfile  # noqa: E402
+import unittest  # noqa: E402
 
-import numpy as np
+import numpy as np  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'gpu-train'))
