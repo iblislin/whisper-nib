@@ -2062,10 +2062,13 @@ class MsiexecRefuses(unittest.TestCase):
     def test_the_figures_of_a_refusal(self):
         def wrong(code=1618, took=0.2, seen=1618, asked=0.2, text=self.HEAD):
             return ci.refusal_problems(code, 1618, took, seen, asked, text)
+        from whisperwriter import updater
+        limit = updater.SEQUENCE_WAIT_S
         self.assertEqual(wrong(), [])
-        self.assertEqual(wrong(took=5, seen=None, asked=2.01), [], 'it left at its limit')
-        self.assertEqual(wrong(code=None, took=60, seen=None, asked=2.01), [])
-        for change in ({'code': 1603, 'seen': 1603}, {'seen': None}, {'asked': 2.6, 'took': 5},
+        self.assertEqual(wrong(took=3.07, asked=3.07), [], 'a real 1618: it waited for it')
+        self.assertEqual(wrong(took=limit + 3, seen=None, asked=limit + 0.01), [], 'it left at its limit')
+        self.assertEqual(wrong(code=None, took=60, seen=None, asked=limit + 0.01), [])
+        for change in ({'code': 1603, 'seen': 1603}, {'seen': None}, {'asked': limit + 0.6, 'took': limit + 3},
                        {'text': self.BUSY_LOG}):
             self.assertEqual(len(wrong(**change)), 1, change)
 

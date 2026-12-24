@@ -1655,7 +1655,8 @@ class WhoStartsItAgain(unittest.TestCase):
             self.assertGreaterEqual(took, 0.2)
             self.assertLess(took, 4)                # 0.2 s and a machine that stalls
         self.assertEqual((self.starts, self.exits), ([], [0, 0]))
-        self.assertLessEqual(updater.SEQUENCE_WAIT_S, 2.0)
+        self.assertGreater(updater.SEQUENCE_WAIT_S, 3.5, "a real 1618 took 3.07 s")
+        self.assertLessEqual(updater.SEQUENCE_WAIT_S, 5.0)
 
     def test_an_old_log_is_not_read_as_the_new_one(self):
         def write_old():

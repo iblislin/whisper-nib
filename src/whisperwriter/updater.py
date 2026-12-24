@@ -173,9 +173,11 @@ CLI_INSTALL_FLAG = '--update-from-file'
 # starts WhisperNib again, whatever happens. English in every language of Windows.
 SEQUENCE_BEGINS = 'Doing action: INSTALL'
 # How long this process stays after the start of msiexec, at the very most, to see whether that line
-# comes (#211). InstallValidate, where nothing of ours may hold a file, came 0.95 to 1.16 s after
+# comes (#211). It leaves as soon as the line is there; the limit is for a msiexec that takes its time to
+# refuse: with another installation under way 1618 came after 3.07 s on a real Windows (run 51518131392).
+# InstallValidate, where nothing of ours may hold a file, came 0.95 to 1.16 s after
 # the line in four real updates; packaging/windows/ci.py measures it in every build.
-SEQUENCE_WAIT_S = 2.0
+SEQUENCE_WAIT_S = 5.0
 SEQUENCE_LOOK_S = 0.02
 
 
