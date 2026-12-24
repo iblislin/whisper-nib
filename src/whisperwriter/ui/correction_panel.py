@@ -39,6 +39,7 @@ import os
 import time
 from collections import namedtuple
 from datetime import datetime, timezone
+from difflib import SequenceMatcher
 
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QRectF, QSignalBlocker, Qt, QTimer, Signal
@@ -406,22 +407,24 @@ def _last_rows(wavs=None):
     return rows
 
 
-def label_statuses(wavs=None):
+def label_statuses(wavs=None, rows=None):
     """wav -> action. Read fresh on every call, so a new label shows. For the list, `wavs` is the
     listed wavs; None reads every labelled clip (#105: the statistics count all of them).
     A record excluded from training (#186) reads 'exclude' whatever its label, so nothing that
-    counts labels counts it."""
-    statuses = {wav: row['action'] for wav, row in _last_rows(wavs).items()}
+    counts labels counts it. `rows`: _last_rows(wavs), where the caller has read them already."""
+    rows = _last_rows(wavs) if rows is None else rows
+    statuses = {wav: row['action'] for wav, row in rows.items()}
     for wav in training_exclusion.excluded_wavs(recordings_dir()):
         if wavs is None or wav in wavs:
             statuses[wav] = EXCLUDE_ACTION
     return statuses
 
 
-def committed_texts(wavs):
+def committed_texts(wavs, rows=None):
     """wav -> the text last submitted for it (an exclude has none). Shown read-only so the
-    user can look back at what was actually sent (user, 2026-10-23)."""
-    return {wav: row.get('corrected') for wav, row in _last_rows(wavs).items()
+    user can look back at what was actually sent (user, 2026-10-23). `rows` as label_statuses'."""
+    rows = _last_rows(wavs) if rows is None else rows
+    return {wav: row.get('corrected') for wav, row in rows.items()
             if row['action'] != 'exclude' and row.get('corrected')}
 
 
@@ -998,8 +1001,9 @@ class CorrectionState(CorrectionSource):
         """Re-read the recent dictations and their labels from the recordings folder."""
         self.entries = read_recent()
         wavs = [wav for wav, _ in self.entries]
-        self.statuses = label_statuses(wavs)
-        self.committed = committed_texts(wavs)
+        rows = _last_rows(wavs)     # the label files read once for both (#320)
+        self.statuses = label_statuses(wavs, rows)
+        self.committed = committed_texts(wavs, rows)
         self.sessions = read_sessions(wavs)
         self.excluded = training_exclusion.excluded_wavs(recordings_dir()) & set(wavs)
         self.historyChanged.emit()
@@ -1214,6 +1218,11 @@ class CorrectionPanel(QWidget):
         # row is not an entry index (see _entry_at / _row_of_entry).
         self._layout_rows = []
         self._entry_rows = {}       # entry index -> list row
+        # What each list row shows now (_row_spec), so a reload only touches the rows that
+        # changed (#320), and what the icons in them were drawn for.
+        self._row_specs = []
+        self._icons = {}            # (action, size, pixel ratio) -> QIcon, for this filling
+        self._icons_for = None
         # Color the content like the popup always did, and the same wherever it sits.
         self.setStyleSheet(
             f'QLabel, QListWidget, QPlainTextEdit {{ color: {theme.TEXT};'
@@ -1439,6 +1448,7 @@ class CorrectionPanel(QWidget):
         """Fill the list from the state. The selected entry stays selected (it may shift down a
         row) and its text box is left exactly as it is, so an edit in progress is never
         overwritten; only if nothing was selected, or `select_newest`, is the newest selected."""
+        self._stale = False     # so that showEvent does not fill the list a second time
         entries = self.state.entries
         row = self.list.currentRow()
         selected = self._shown_wav if 0 <= row else None
@@ -1448,21 +1458,16 @@ class CorrectionPanel(QWidget):
         for widget in self._content_widgets():
             widget.setVisible(not self._empty)
         self.list.blockSignals(True)     # do not let a row change reset the text box
-        self.list.clear()
         self._layout_rows = self.state.layout()
-        self._entry_rows = {}
-        for row, (kind, value, extra) in enumerate(self._layout_rows):
-            if kind == 'header':
-                self._add_header(session_header(value, extra))
-            else:
-                self._entry_rows[value] = row
-                wav, text = entries[value]
-                self._add_row(wav, self.state.display_text(wav, text), self.state.statuses.get(wav),
-                              grouped=extra)
+        self._entry_rows = {value: row for row, (kind, value, _extra)
+                            in enumerate(self._layout_rows) if kind == 'entry'}
+        self._fill_list([self._row_spec(*row) for row in self._layout_rows])
         wavs = [wav for wav, _ in entries]
         keep = selected in wavs and not select_newest and not was_empty
         if keep:
-            self.list.setCurrentRow(self._row_of_entry(wavs.index(selected)))
+            current = self._row_of_entry(wavs.index(selected))
+            self.list.setCurrentRow(current)
+            self.list.scrollToItem(self.list.item(current))     # kept rows do not scroll by themselves
         self.list.blockSignals(False)
         if not entries:
             return
@@ -1470,6 +1475,7 @@ class CorrectionPanel(QWidget):
             newest = self._row_of_entry(0)      # the top row, below its session's header if any
             self.list.setCurrentRow(-1)
             self.list.setCurrentRow(newest)  # fires _on_row_changed to fill the box
+            self.list.scrollToTop()             # with its session's header in sight
             # the signal fires only on a change: fill by hand when that row was already current
             if self._shown_wav != wavs[0] or select_newest:
                 self._on_row_changed(newest)
@@ -1487,7 +1493,9 @@ class CorrectionPanel(QWidget):
         for row in range(self.list.count()):
             item = self.list.item(row)
             if self._entries_wav(row) == wav:
-                self._set_status(item, self.state.statuses.get(wav))
+                action = self.state.statuses.get(wav)
+                self._set_status(item, action)
+                self._row_specs[row] = self._row_specs[row][:3] + (action,) + self._row_specs[row][4:]
         # the top box is the recognition, which a label does not change (#106)
 
     def _entries_wav(self, row):
@@ -1897,25 +1905,60 @@ class CorrectionPanel(QWidget):
                     keys.append(key)
         return keys
 
-    def _add_row(self, wav, text, action, grouped=False):
-        item = QListWidgetItem(self.state.row_label(wav, text))
-        item.setSizeHint(QSize(0, self._row_px))
-        item.setData(GROUP_ROLE, bool(grouped))
-        self._set_status(item, action)
-        self.list.addItem(item)
+    def _row_spec(self, kind, value, extra):
+        """Everything that the list row of one layout() row shows: ('header', text) or
+        ('entry', key, label, status, grouped)."""
+        if kind == 'header':
+            return ('header', session_header(value, extra))
+        key, text = self.state.entries[value]
+        label = self.state.row_label(key, self.state.display_text(key, text))
+        return ('entry', key, label, self.state.statuses.get(key), bool(extra))
 
-    def _add_header(self, text):
-        """A session's header: a row of the same height that cannot be selected."""
-        item = QListWidgetItem(text)
+    def _fill_list(self, specs):
+        """Make the list show `specs`. Rows that are there already stay (#320: thousands of
+        rows made again after each dictation held the window for a quarter of a second); only
+        new, gone and changed ones are touched. A source with a range selection gets all of
+        them new, which drops its selection, as it expects."""
+        drawn_for = (self._icon_px, self.devicePixelRatioF() if self.isVisible() else 1.0)
+        if (self.state.multi_select or drawn_for != self._icons_for
+                or self.list.count() != len(self._row_specs)):
+            self.list.clear()
+            self._row_specs = []
+        self._icons_for = drawn_for
+        self._icons = {}
+        matcher = SequenceMatcher(None, self._row_specs, specs, autojunk=False)
+        # from the end, so the row numbers of the changes before stay true
+        for tag, start, stop, new_start, new_stop in reversed(matcher.get_opcodes()):
+            if tag == 'equal':
+                continue
+            for _ in range(start, stop):
+                self.list.takeItem(start)
+            for offset, spec in enumerate(specs[new_start:new_stop]):
+                self.list.insertItem(start + offset, self._make_item(spec))
+        self._row_specs = specs
+
+    def _make_item(self, spec):
+        """A list row of the one height. A session's header cannot be selected."""
+        if spec[0] == 'header':
+            item = QListWidgetItem(spec[1])
+            item.setFlags(Qt.NoItemFlags)
+            item.setData(HEADER_ROLE, True)
+        else:
+            _kind, _key, label, action, grouped = spec
+            item = QListWidgetItem(label)
+            item.setData(GROUP_ROLE, grouped)
+            self._set_status(item, action)
         item.setSizeHint(QSize(0, self._row_px))
-        item.setFlags(Qt.NoItemFlags)
-        item.setData(HEADER_ROLE, True)
-        self.list.addItem(item)
+        return item
 
     def _set_status(self, item, action):
         # The action is also kept as item data, so it can be read back without pixels.
         ratio = self.devicePixelRatioF() if self.isVisible() else 1.0
-        item.setIcon(status_icon(action, self._icon_px, ratio))
+        key = (action, self._icon_px, ratio)
+        icon = self._icons.get(key)
+        if icon is None:        # drawing the SVG once per row was half of the filling (#320)
+            icon = self._icons[key] = status_icon(action, self._icon_px, ratio)
+        item.setIcon(icon)
         item.setData(Qt.UserRole, action)
 
     # -- #242: pick a candidate instead of typing (dev mode only) -------------------------------

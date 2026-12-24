@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 rc.5 item 25: how many recent dictations the correction list shows is a setting
-(`correction_popup.history_length`, default 100, 10-1000, step 10, live), and `read_recent`
+(`correction_popup.history_length`, default 100, 10-10000 since #320, step 10, live), and `read_recent`
 reads index.tsv BACKWARDS from its end until it has that many parsed entries -- no fixed byte
 window any more.
 
@@ -79,15 +79,15 @@ class TheSetting(unittest.TestCase):
         self.assertEqual(info.default, 100)
         self.assertEqual(config_models.Config().correction_popup.history_length, 100)
         constraints = {type(m).__name__: m for m in info.metadata}
-        self.assertEqual((constraints['Ge'].ge, constraints['Le'].le), (10, 1000))
+        self.assertEqual((constraints['Ge'].ge, constraints['Le'].le), (10, 10000))
         self.assertEqual(self.meta().get('step'), 10)
         self.assertEqual(self.meta().get('apply'), 'live')
 
     def test_values_outside_the_range_are_rejected(self):
         self.assertIsNone(config_models.field_error(PATH, 10))
-        self.assertIsNone(config_models.field_error(PATH, 1000))
+        self.assertIsNone(config_models.field_error(PATH, 10000))
         self.assertTrue(config_models.field_error(PATH, 9))
-        self.assertTrue(config_models.field_error(PATH, 1001))
+        self.assertTrue(config_models.field_error(PATH, 10001))
 
     def test_the_tooltip_says_this_is_separate_from_the_saved_recordings(self):
         text = config_models.CorrectionPopup.model_fields['history_length'].description
@@ -188,6 +188,159 @@ class LimitFromTheSetting(Env):
         self.write_index(50)
         self.configure(10)
         self.assertEqual(len(cpn.read_recent(limit=25)), 25)
+
+
+class Shown(Env):
+    """A shown CorrectionPanel over a synthetic history (#320)."""
+
+    def append(self, i, text):
+        with open(os.path.join(self.tmp, 'index.tsv'), 'a', encoding='utf-8', newline='\n') as f:
+            f.write(f'{wav_name(i)}\t1.00\t{text}\n')
+
+    def write_sessions(self, groups):
+        """`groups`: lists of entry numbers, each one continuous session."""
+        with open(os.path.join(self.tmp, 'sessions.tsv'), 'w', encoding='utf-8') as f:
+            for group in groups:
+                for n, i in enumerate(group, 1):
+                    f.write(f'{wav_name(i)}\t{wav_name(group[0])[:-4]}\t{n}\t\n')
+
+    def panel(self, length):
+        self.configure(length)
+        panel = cpn.CorrectionPanel(candidates=False)
+        self.addCleanup(panel.deleteLater)
+        self.addCleanup(panel.close)
+        panel.state.reload()
+        panel.resize(600, 700)
+        panel.show()
+        panel.show_history(select_newest=True)
+        return panel
+
+    @staticmethod
+    def rows(panel):
+        """What every list row shows."""
+        return [(item.text(), item.data(cpn.Qt.UserRole), item.data(cpn.HEADER_ROLE),
+                 item.data(cpn.GROUP_ROLE), item.flags())
+                for item in (panel.list.item(n) for n in range(panel.list.count()))]
+
+    def made_new(self, panel, call):
+        """How many list rows `call` builds."""
+        with mock.patch.object(panel, '_make_item', wraps=panel._make_item) as make:
+            call()
+        return make.call_count
+
+
+class ALongList(Shown):
+    COUNT = 5000
+
+    def test_the_first_a_middle_and_the_last_row_are_right_and_the_oldest_can_be_labelled(self):
+        self.write_index(self.COUNT)
+        panel = self.panel(self.COUNT)
+        self.assertEqual(panel.list.count(), self.COUNT)
+        for row, i in ((0, self.COUNT - 1), (2500, self.COUNT - 2501), (self.COUNT - 1, 0)):
+            self.assertEqual(panel.list.item(row).text(), cpn.row_label(wav_name(i), f'句子{i}'))
+        panel.list.scrollToBottom()
+        last = panel.list.item(self.COUNT - 1)
+        self.assertTrue(panel.list.viewport().rect().contains(
+            panel.list.visualItemRect(last).center()))
+        panel.list.setCurrentRow(self.COUNT - 1)
+        self.assertEqual(panel.edit.toPlainText(), '句子0')
+        panel.label_only()
+        self.assertEqual(last.data(cpn.Qt.UserRole), 'accept')
+        self.assertEqual(cpn.label_statuses([wav_name(0)]), {wav_name(0): 'accept'})
+
+    def test_a_dictation_builds_one_row_and_keeps_the_selection_and_what_is_typed(self):
+        self.write_index(self.COUNT)
+        panel = self.panel(self.COUNT)
+        panel.list.setCurrentRow(3000)
+        chosen = panel._shown_wav
+        panel.edit.setPlainText('改到一半')
+        self.append(self.COUNT, '新的一句')
+        self.assertEqual(self.made_new(panel, panel.state.reload), 1)
+        self.assertEqual(panel.list.count(), self.COUNT)    # the oldest one made room
+        self.assertEqual(panel.list.item(0).text(), cpn.row_label(wav_name(self.COUNT), '新的一句'))
+        self.assertEqual(panel.list.currentRow(), 3001)
+        self.assertEqual(panel._shown_wav, chosen)
+        self.assertTrue(panel.list.currentItem().isSelected())
+        self.assertEqual([i.text() for i in panel.list.selectedItems()],
+                         [panel.list.currentItem().text()])
+        self.assertEqual(panel.edit.toPlainText(), '改到一半')
+        self.assertTrue(panel.list.viewport().rect().contains(
+            panel.list.visualItemRect(panel.list.currentItem()).center()))
+
+    def test_one_file_read_of_the_labels_serves_both_columns(self):
+        self.write_index(20)
+        state = cpn.CorrectionState()
+        with mock.patch.object(cpn, '_last_rows', wraps=cpn._last_rows) as read:
+            state.reload()
+        self.assertEqual(read.call_count, 1)
+
+
+class RowsKeptAcrossAReload(Shown):
+    """Whatever changes, the list shows what a list built from nothing would."""
+
+    def check_against_a_new_one(self, panel, length):
+        panel.state.reload()
+        self.assertEqual(self.rows(panel), self.rows(self.panel(length)))
+
+    def test_new_rows_labels_sessions_a_delete_and_a_shorter_list(self):
+        self.write_index(30)
+        self.write_sessions([[5, 6, 7], [20, 21], [29]])
+        panel = self.panel(30)
+        self.append(30, '新的')
+        self.write_sessions([[5, 6, 7], [20, 21], [29, 30]])    # the newest session grew
+        self.check_against_a_new_one(panel, 30)
+        self.assertEqual(sum(1 for row in self.rows(panel) if row[2]), 3)     # its three headers
+        cpn.record_silence(wav_name(12), '句子12')
+        self.check_against_a_new_one(panel, 30)
+        panel.state.delete(wav_name(6))
+        self.check_against_a_new_one(panel, 30)
+        ConfigManager._instance.config['correction_popup']['history_length'] = 10
+        self.check_against_a_new_one(panel, 10)
+
+    def test_a_label_taken_back_shows_on_a_row_that_was_changed_in_place(self):
+        self.write_index(12)
+        panel = self.panel(12)
+        panel.state.set_label(wav_name(3), 'edit', 'x')     # shown at once, nothing in the files
+        panel.state.reload()
+        self.assertIsNone(panel.list.item(8).data(cpn.Qt.UserRole))
+
+    def test_opening_again_goes_back_to_the_newest_with_its_header_in_sight(self):
+        self.write_index(100)
+        self.write_sessions([[98, 99]])
+        panel = self.panel(100)
+        panel.list.scrollToBottom()
+        panel.show_history(select_newest=True)
+        self.assertEqual(panel.list.currentRow(), 1)
+        self.assertEqual(panel.list.verticalScrollBar().value(), 0)
+
+    def test_a_hidden_list_is_filled_once_when_it_is_opened(self):
+        self.write_index(40)
+        panel = self.panel(40)
+        panel.hide()
+        self.append(40, '新的')
+        panel.state.reload()
+
+        def reopen():
+            panel.show_history(select_newest=True)
+            panel.show()
+        with mock.patch.object(panel, '_rebuild', wraps=panel._rebuild) as fill:
+            reopen()
+        self.assertEqual(fill.call_count, 1)
+
+
+class TypingALongLength(unittest.TestCase):
+    def test_5000_can_be_typed_and_is_whole_in_the_field(self):
+        from PySide6.QtTest import QTest
+        from test_settings_widgets import window
+        w = window(self)
+        number = w.settings['correction_popup.history_length'].widget
+        number.lineEdit().selectAll()
+        QTest.keyClicks(number.lineEdit(), '5000')
+        number.field.interpretText()
+        self.assertEqual(number.value(), 5000)
+        line = number.lineEdit()
+        w.show()
+        self.assertGreater(line.width(), line.fontMetrics().horizontalAdvance('10000'))
 
 
 if __name__ == '__main__':

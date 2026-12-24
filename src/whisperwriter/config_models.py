@@ -1983,7 +1983,7 @@ class CorrectionPopup(Section):
             'says why.'))
     # rc.5 item 25: was the constant MAX_ENTRIES (100) in ui/correction_panel.py.
     history_length: int = Field(
-        100, ge=10, le=1000, title='Entries in the list',
+        100, ge=10, le=10000, title='Entries in the list',
         json_schema_extra=ui(apply='live', portability=PORTABLE, step=10),
         description=(
             'How many of the most recent dictations the correction list shows. This is '
