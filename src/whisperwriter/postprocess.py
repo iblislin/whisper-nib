@@ -4,8 +4,9 @@
 The content steps of the post-processing pipeline, as pure functions of (text, options).
 
 Content steps are the ones that depend on the language and not on how the text is inserted:
-drop U+FFFD and strip, OpenCC conversion with a keep list, numerals to digits (its rules live
-in whisperwriter.numerals, as pure as this module), replacements, exclamation-to-period,
+drop U+FFFD and strip, OpenCC conversion with a keep list (into the characters of Taiwan by
+whisperwriter.taiwan_script), numerals to digits (its rules live in whisperwriter.numerals; both
+are as pure as this module), replacements, exclamation-to-period,
 punctuation collapse, CJK-Latin spacing. The typing steps (remove the trailing period, add a
 trailing space, lower case) depend on the insertion target and stay in
 whisperwriter.transcription.
@@ -34,6 +35,7 @@ import sys
 import threading
 
 from whisperwriter import numerals
+from whisperwriter import taiwan_script
 
 REPLACEMENT_MALFORMED = 'malformed'
 REPLACEMENT_LOOSE_NON_ASCII = 'loose_non_ascii'
@@ -337,6 +339,25 @@ def _load_builtin_keep(path):
 OPENCC_BUILTIN_KEEP = _load_builtin_keep(OPENCC_BUILTIN_KEEP_FILE)
 
 
+_PLACEHOLDER = re.compile('[\ue000-\uf8ff]')
+
+
+def _form_length(shield):
+    return len(shield[0])
+
+
+def _shields(words, base):
+    """([(placeholder, word)], [(form, placeholder)]) for (word, Simplified spelling) pairs. The
+    forms are the longest first; of two equal ones the first word's comes first and takes all."""
+    entries = [(chr(base + i), word) for i, (word, _) in enumerate(words)]
+    shields = [(form, chr(base + i)) for i, forms in enumerate(words) for form in forms]
+    return entries, sorted(shields, key=_form_length, reverse=True)
+
+
+_BUILTIN_ENTRIES, _BUILTIN_SHIELDS = _shields(OPENCC_BUILTIN_KEEP, _BUILTIN_PLACEHOLDER_BASE)
+_A_BUILTIN_FORM = re.compile('|'.join(re.escape(form) for form, _ in _BUILTIN_SHIELDS))
+
+
 def _converts_to_traditional(opencc_config):
     """True for the OpenCC configs that write Traditional characters (s2t, s2tw, s2twp, s2hk)."""
     return (opencc_config or '').startswith('s2')
@@ -353,25 +374,29 @@ def convert_keeping(text, opencc_config, keep_spec):
     The built-in list (OPENCC_BUILTIN_KEEP) is shielded the same way, in addition to keep_spec,
     whenever the conversion writes Traditional characters; its words are listed after the
     user's, so a form both lists contain belongs to the user's word.
+    s2tw and s2twp convert from Simplified only what is Simplified (#303, taiwan_script.py).
     (spec quirk, kept) Private-use characters already present in the text are taken for
     placeholders and come back as kept words.
     """
     # At most 4096 user words: their placeholders must stay below the built-in ones (U+F000).
     users = [(word, _simplified_form(word))
              for word in _list_items(keep_spec)[:_BUILTIN_PLACEHOLDER_BASE - _PLACEHOLDER_BASE]]
-    builtin = OPENCC_BUILTIN_KEEP if _converts_to_traditional(opencc_config) else ()
-    entries = [(_PLACEHOLDER_BASE + i, word, simplified) for i, (word, simplified) in enumerate(users)]
-    entries += [(_BUILTIN_PLACEHOLDER_BASE + i, word, simplified)
-                for i, (word, simplified) in enumerate(builtin)]
-    owner = {}
-    for number, word, simplified in entries:
-        for form in (word, simplified):
-            owner.setdefault(form, number)
-    for form in sorted(owner, key=len, reverse=True):
-        text = text.replace(form, chr(owner[form]))
-    text = convert_with_opencc(text, opencc_config)
-    for number, word, _ in entries:
-        text = text.replace(chr(number), word)
+    entries, shields = _shields(users, _PLACEHOLDER_BASE)
+    if _converts_to_traditional(opencc_config):
+        entries = entries + _BUILTIN_ENTRIES
+        if _A_BUILTIN_FORM.search(text):    # for speed: most texts have none of them
+            shields = sorted(shields + _BUILTIN_SHIELDS, key=_form_length, reverse=True)
+    as_written = text
+    for form, placeholder in shields:
+        text = text.replace(form, placeholder)
+    if opencc_config in taiwan_script.CONFIGS:
+        text = taiwan_script.to_taiwan(text, opencc_config, taiwan_script.has_simplified(as_written),
+                                       convert_with_opencc)
+    else:
+        text = convert_with_opencc(text, opencc_config)
+    if _PLACEHOLDER.search(text):
+        for placeholder, word in entries:
+            text = text.replace(placeholder, word)
     return text
 
 

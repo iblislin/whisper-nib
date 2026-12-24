@@ -342,15 +342,15 @@ class TheConsumers(Case):
 
     def test_the_opencc_keep_list_shields_each_item(self):
         # convert_keeping lives in postprocess (re-exported by transcription), so the converter
-        # it calls is looked up there
+        # it calls is looked up there; the text is Simplified, or OpenCC would not be asked (#303)
         postprocess = transcription.postprocess
         with mock.patch.object(postprocess, 'convert_with_opencc', side_effect=lambda t, c: t):
-            self.assertEqual(transcription.convert_keeping('文件 參數', 's2twp', ['文件']), '文件 參數')
+            self.assertEqual(transcription.convert_keeping('文件 参数', 's2twp', ['文件']), '文件 参数')
         with mock.patch.object(postprocess, 'convert_with_opencc',
-                               side_effect=lambda t, c: t.replace('文件', '檔案').replace('參數', '引數')):
-            self.assertEqual(transcription.convert_keeping('文件 參數', 's2twp', ['文件']),
+                               side_effect=lambda t, c: t.replace('文件', '檔案').replace('参数', '引數')):
+            self.assertEqual(transcription.convert_keeping('文件 参数', 's2twp', ['文件']),
                              '文件 引數')
-            self.assertEqual(transcription.convert_keeping('文件 參數', 's2twp', '文件'),
+            self.assertEqual(transcription.convert_keeping('文件 参数', 's2twp', '文件'),
                              '文件 引數')
 
 

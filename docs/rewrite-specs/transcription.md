@@ -140,11 +140,39 @@ OpenCC with a list of words that must come out exactly as written.
 - Shielding: every occurrence of each form is replaced by the private-use character U+E000 + *i*,
   longest forms first (so a longer kept word containing a shorter one is shielded whole). If two
   words share a form, the first word in the list owns it.
-- Then the shielded text is converted with `convert_with_opencc(text, opencc_config)`, and each
-  placeholder is replaced by the kept word **as written** (so a Simplified occurrence comes back in
-  the Traditional spelling the user listed).
+- Then the shielded text is converted, and each placeholder is replaced by the kept word **as
+  written** (so a Simplified occurrence comes back in the Traditional spelling the user listed).
+  `s2tw` and `s2twp` convert as in 5.3.1; every other configuration is
+  `convert_with_opencc(text, opencc_config)`.
 - **[QUIRK]** private-use characters U+E000.. that were already in the text are indistinguishable
   from placeholders and are replaced by kept words.
+
+#### 5.3.1 Into the characters of Taiwan (2026-12-24, #303, `src/whisperwriter/taiwan_script.py`)
+
+OpenCC takes its input for Simplified, and to it some Traditional characters are the Simplified form
+of another one: `里長`, `岳飛`, `游先生`, `丑時` became `裡長`, `嶽飛`, `遊先生`, `醜時`. So the step from
+Simplified runs only where the text is Simplified. OpenCC's own tables (`opencc_tables.json`, made by
+`tools/opencc_tables.py`) say which characters exist in Simplified only (`们`, `发`) and in
+Traditional only (`們`, `發`). The characters of both (`里 后 干 只 台 岳 游 丑 余 范 于`) never
+start the conversion.
+
+| the text has | what happens |
+|---|---|
+| Simplified only, nothing of Traditional only | `convert_with_opencc(text, opencc_config)`, the whole text, as before |
+| nothing of Simplified only | OpenCC's last step alone: the characters of Taiwan (`裏` → `裡`) and for `s2twp` its words (`軟件` → `軟體`). OpenCC itself does not run |
+| both | the Simplified parts are converted first, then as in the line above |
+
+- **The unit in a mixed text is the character, decided by its neighbours.** A character of Simplified
+  only is always converted. A character of both is converted if the nearest character that shows a
+  script shows Simplified: the nearest in its clause, or else in the text. So a Simplified sentence is
+  converted whole, and one Simplified word leaves the names around it alone.
+- `庄 肴 霉 虱 苧 熏 棱` are Simplified to OpenCC, but Taiwan writes them too (`南庄`, `虱目魚`): they
+  count only in a text without any character of Traditional only.
+- **`台` becomes `臺`**, as OpenCC does it, except where `台` is right by itself (`兄台`, `台端`, `台啟`,
+  `天台山`, `控制台`, `台州`, `仙台`, `台積電`, `郭台銘`, `龍應台`). `taiwan_script.TAI_IN_FULL = False`
+  leaves every `台` as the model wrote it. `老么` stays too.
+- Known price: Simplified text without any character of Simplified only (`在哪里`, `三天后`) stays as
+  it is. Such a sentence is converted when another sentence of the same text shows the script.
 
 ### 5.4 Replacements DSL: `parse_replacement_rules(spec)` and `apply_replacements(text, spec)`
 
@@ -304,7 +332,7 @@ and the rest in grey. A character shown as settled stays, always.
 | step | committed part | provisional part | what waits in grey |
 |---|---|---|---|
 | drop U+FFFD, strip | yes | yes | spaces at the end |
-| OpenCC with the keep lists | yes | yes | the last 4 Han characters since the last mark (a phrase may go on: 头 / 头发); an unfinished kept word |
+| OpenCC with the keep lists | yes | yes | the last 4 Han characters since the last mark (a phrase may go on: 头 / 头发); an unfinished kept word; 后, 里 and the like until a character says which script it is (#303) |
 | numerals to digits | yes | yes | a numeral until 8 characters or a clause mark follow it (三天 / 三天到五天) |
 | replacements | yes | yes | an end that is the beginning of a rule's left side, wherever the engine's border cuts it |
 | full-width comma, exclamation to period, collapse | yes | yes | marks at the end |

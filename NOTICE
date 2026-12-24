@@ -42,6 +42,10 @@ upstream notices are kept in the font's name table, and assets/fonts/OFL.txt (th
 and copyright notices, plus one line for the renaming) travels with it, also in the Windows
 installer's THIRD_PARTY_NOTICES.txt. tools/subset_label_font.py makes it from the Light font.
 
+OpenCC tables. src/whisperwriter/opencc_tables.json is made by tools/opencc_tables.py from the
+dictionaries of OpenCC (Apache-2.0, https://github.com/BYVoid/OpenCC): two sets of characters and
+the entries that write for Taiwan, in another file format.
+
 Project-drawn icons. assets/icons/ holds the Santa-hat icon (santa-hat.svg, santa-hat-thin.svg),
 drawn by this project (Apache-2.0, Copyright 2026 Iblis Lin; licence text in assets/icons/LICENSE).
 It is not a Phosphor icon: it follows Phosphor's grid and stroke widths only, and sits beside
