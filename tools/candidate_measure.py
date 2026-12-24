@@ -53,7 +53,8 @@ hands, not a measurement of people.
     measure  CASES.jsonl --part dev --cedict FILE [--lm MODEL.klm] [--json OUT]
 
 IN: JSON lines with `id`, `read`, `written`, `group`, `part` (dev or test) and `cond`; the name of the
-file is the source. The files hold texts, so public recordings only. `measure` prints numbers only.
+file is the source. `earlier`, when it is there, is the recognised text of the segments before the clip, one
+on a line, for a ranker that uses it. The files hold texts, so public recordings only. `measure` prints numbers only.
 """
 import argparse
 import collections
@@ -169,7 +170,7 @@ def rows_of(source, lines, convert=me.to_traditional):
         read, written = convert(line['read']).strip(), convert(line['written']).strip()
         yield {'source': source, 'id': line['id'], 'group': line['group'], 'part': line['part'],
                'cond': line['cond'], 'written': written, 'units': len(units(read)),
-               'runs': runs_of(read, written)}
+               'earlier': convert(line.get('earlier', '')), 'runs': runs_of(read, written)}
 
 
 def check_parts(rows):
@@ -213,9 +214,11 @@ def is_hit(text, runs, run, suggestion):
                for n in range(len(others) + 1) for more in itertools.combinations(others, n))
 
 
-def ask(engine, text, runs, run, start, end):
+def ask(engine, row, run, start, end):
     """(rank of the first suggestion that is a hit or None, characters the list replaces, ms)."""
-    found, ms = hc.timed_suggest(engine, text, start, end, limit=10_000)
+    text, runs = row['written'], row['runs']
+    found, ms = hc.timed_suggest(engine, text, start, end, limit=10_000,
+                                 earlier=row.get('earlier', ''))
     rank = next((s.rank for s in found if is_hit(text, runs, run, s)), None)
     if found:
         length = found[0].end - found[0].start
@@ -250,7 +253,7 @@ def measure_rows(engine, rows, select=True):
             if select:
                 questions['select'] = [(run['start'], run['end'])]
             for name, spans in questions.items():
-                asked = [ask(engine, text, runs, run, a, b) for a, b in spans]
+                asked = [ask(engine, row, run, a, b) for a, b in spans]
                 ranks = [rank for rank, _, _ in asked]
                 case[name] = {
                     **{f'top{k}': statistics.mean(r is not None and r <= k for r in ranks)
@@ -273,7 +276,7 @@ def too_wide(engine, rows, clicks=RIGHT_CLICKS, seed=275):
     n = wide = 0
     for row, at in places:
         text = row['written']
-        start, end = engine.word_at(text, at)
+        start, end = engine.word_at(text, at, earlier=row.get('earlier', ''))
         if any(r['start'] < end and start < r['end'] or start < r['start'] == r['end'] < end
                for r in row['runs']):
             continue

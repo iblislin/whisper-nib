@@ -258,7 +258,10 @@ The 4-gram stays possible: the reader takes any order.
 
     score = context (n-gram) + today's prior of the sound + the user's own words and corrections
 
-- `Ranker` stays the contract. `rank` and the choice of the span (`word_at`) do not change with step 5.
+- `Ranker` stays the contract, and only the ranker has to be exchanged for another model. `rank(left, right, candidates, earlier)` also gets
+  the text before the sentence: the earlier segments, one on a line, and what stands before in this one, at most 500 characters. Today's
+  rankers ignore it. `suggest(..., earlier=)` takes it from the caller, and `candidate_measure.py` from a field `earlier` of its rows. The
+  correction window does not pass the segments before yet.
 - **Without the n-gram file** `word_frequency.FrequencyRanker` orders the list (built, step 5a). A candidate is worth the most probable way
   to cut it into dictionary words, together with three characters on either side; a word's probability is its share of the counted text. So
   事 comes before 是 after 故. This counts 0.4 against the priors of the sound. All was chosen on `dev`:
@@ -462,6 +465,16 @@ development figure.** The new list is judged on the reserved part, **once**, whe
   measuring.
 - **The order:** freeze the list, write the conditions, decode, judge once, all arms in the same run: the list by frequency, the trigram,
   the 4-gram, **and each of them with the near sounds below the first three rows** (part (c)). Nobody decodes a reserved clip before that.
+- **The one number that decides** (fixed on 2026-12-24, before any reserved clip was decoded). All homophones of the reserved part in one
+  pool; every place counts the same, whatever its source or noise; Common Voice in quiet, 5 dB and 0 dB, FormosaSpeech as it is. The limit
+  of 50 % in the first three is for the share itself; the interval stands beside it, and so do the two sources and the quiet clips alone.
+  By the counts of `test` about 780 of these places will come from Common Voice and 570 from FormosaSpeech [E].
+  - **Which source is nearer to a dictation:** Common Voice, by the kind of text: single sentences of today's Chinese. FormosaSpeech has
+    long passages, many of them from novels a hundred and more years old. But neither is a dictation: both are read from a page, and
+    nobody chose the words while speaking.
+  - **Why this gives no weight:** the difference in the texts is a reason for *some* weight, but not for any one value, and the results by
+    source were known before the question was asked. Every weight for Common Voice would raise the figure. So the pool stays as it was
+    written first. What a dictation really gives is judged on the maintainer's own corrections (question 3), not by a weight here.
 - **The near sounds are an arm of every measurement from now on**, on `dev` too: 47 % of the places have another sound, so they may be worth
   more than a larger model.
 

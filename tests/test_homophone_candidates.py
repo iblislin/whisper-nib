@@ -264,14 +264,28 @@ class Engine(unittest.TestCase):
         seen = []
 
         class Spy(hc.Ranker):
-            def rank(self, left, right, candidates):
-                seen.append((left, right, candidates))
+            def rank(self, left, right, candidates, earlier=''):
+                seen.append((left, right, candidates, earlier))
                 return [0.0] * len(candidates)
         self.engine(Spy()).suggest('好。我覺得問提不好！是', 5, 7)
-        ((left, right, candidates),) = seen
-        self.assertEqual((left, right), ('我覺得', '不好'))
+        ((left, right, candidates, earlier),) = seen
+        self.assertEqual((left, right, earlier), ('我覺得', '不好', '好。'))
         self.assertEqual(candidates[0], '問提')
         self.assertIn('問題', candidates[1:])
+        # the segments before this one, in a click too, and never more than was promised
+        for start, end in ((5, 7), (5, 5)):
+            seen.clear()
+            self.engine(Spy()).suggest('好。我覺得問提不好！是', start, end, earlier='一\n二')
+            self.assertEqual({call[3] for call in seen}, {'一\n二\n好。'})
+        seen.clear()
+        self.engine(Spy()).suggest('問提', 0, 2, earlier='一' * 5000 + '二')
+        self.assertEqual(seen[0][3], '一' * (hc.EARLIER_REACH - 2) + '二\n')
+
+    def test_a_ranker_that_does_not_use_the_earlier_text_gives_the_same_list(self):
+        for ranker in (FakeRanker(liked=('問題',)), hc.PriorRanker()):
+            alone = self.engine(ranker).suggest('我覺得問提不好', 3, 5)
+            self.assertTrue(alone)
+            self.assertEqual(self.engine(ranker).suggest('我覺得問提不好', 3, 5, earlier='文體'), alone)
 
     def test_a_ranker_gets_at_most_the_promised_number_of_candidates(self):
         ranker = FakeRanker()

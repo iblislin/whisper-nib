@@ -136,12 +136,21 @@ class AHit(unittest.TestCase):
 
 class TheMeasurement(unittest.TestCase):
     def test_a_case_counts_the_mean_of_its_clicks(self):
-        def suggest(text, start, end, limit=9, now=None):
+        def suggest(text, start, end, limit=9, now=None, earlier=''):
             return [suggestion(2, 4, '問題')] if start == 2 else [suggestion(3, 4, '題')]
         case, = cm.measure_rows(engine_of(suggest), [row('我有問題', '我有文體')])
         self.assertEqual(case['click']['top1'], 0.5)
         self.assertEqual(case['select']['top1'], 1)
         self.assertEqual(len(case['click']['ms']), 2)
+
+    def test_the_text_before_the_clip_reaches_the_engine(self):
+        seen = []
+
+        def suggest(text, start, end, limit=9, now=None, earlier=''):
+            seen.append(earlier)
+            return []
+        cm.measure_rows(engine_of(suggest), [row('我有問題', '我有文體', earlier='天有題')])
+        self.assertEqual(seen, ['天有題'] * 3)       # two clicks and the selection
 
     def test_the_real_engine_finds_a_homophone(self):
         case, = cm.measure_rows(engine_of(), [row('我有問題', '我有文體')])
@@ -160,12 +169,12 @@ class TheMeasurement(unittest.TestCase):
         rows = [row('我有問題', '我有問題')]
         engine = engine_of()
         self.assertEqual(cm.too_wide(engine, rows), (4, 0))
-        engine.word_at = lambda text, at, now=None: (0, 4)
+        engine.word_at = lambda text, at, now=None, earlier='': (0, 4)
         self.assertEqual(cm.too_wide(engine, rows), (4, 4))
 
     def test_a_wide_selection_that_holds_an_error_is_no_harm(self):
         engine = engine_of()
-        engine.word_at = lambda text, at, now=None: (0, 4)
+        engine.word_at = lambda text, at, now=None, earlier='': (0, 4)
         self.assertEqual(cm.too_wide(engine, [row('我有問題', '我有文體')]), (0, 0))
 
 

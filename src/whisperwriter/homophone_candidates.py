@@ -163,6 +163,7 @@ def prior(lexicon, candidate, span_readings):
 
 
 # A ranker sees CONTEXT_REACH characters on either side of the span
+EARLIER_REACH = 500     # and at most this many of what came before that
 MAX_CANDIDATES = 400    # replacements in one call of a ranker (and the text as it is)
 LIST_BUDGET_MS = 100    # everything between the selection and its list, on an old 4-core CPU
 
@@ -170,7 +171,7 @@ LIST_BUDGET_MS = 100    # everything between the selection and its list, on an o
 class Ranker:
     """Orders the candidates of one list. This is the whole contract for a new model (#229).
 
-    `rank(left, right, candidates)` gets
+    `rank(left, right, candidates, earlier)` gets
 
     - `left`, `right`: the sentence before and after the replaced span, at most CONTEXT_REACH
       characters each, as written (punctuation, Latin words, digits), never past a sentence end or
@@ -178,6 +179,9 @@ class Ranker:
     - `candidates`: strings that could stand between them. The first is the text as it stands now;
       at most MAX_CANDIDATES replacements follow. They may differ in length by one character, or
       by more for a replacement the user made before (which may be Latin).
+    - `earlier`: the text before `left`, its last EARLIER_REACH characters: the earlier segments, one
+      on a line, and then what stands before `left` in this one. '' when there is none, or when the
+      caller does not know it. It is as recognised and may hold errors. A ranker may ignore it.
 
     and returns one float per candidate, in the same order: the natural logarithm of how likely
     left + candidate + right is; higher is better. Any one constant may be added to all scores of a
@@ -202,7 +206,7 @@ class Ranker:
     uses_context = True     # False: every candidate scores the same and the engine's priors decide
     widens = True           # False: a double click never replaces more than its word (`word_at`)
 
-    def rank(self, left, right, candidates):
+    def rank(self, left, right, candidates, earlier=''):
         return self.score([left + c + right for c in candidates])
 
     def score(self, texts):
@@ -251,7 +255,7 @@ class _UnitRanker(Ranker):
             total += score
         return total, state
 
-    def rank(self, left, right, candidates):
+    def rank(self, left, right, candidates, earlier=''):
         reach = self.order - 1
         before, after = ngram_tokens(left), ngram_tokens(right)
         state = self._start(len(before) < reach)
@@ -406,15 +410,17 @@ class CandidateEngine:
                                       True)
         return list(out.values())
 
-    def _gains(self, text, start, end, options):
+    def _gains(self, text, start, end, options, earlier=''):
         """[(nats over the text as it is, Option)]: each Option's text put in place of
         text[start:end]."""
         a, b = sentence_window(text, start, end)
         if len(options) > MAX_CANDIDATES:
             # by the text too: the options come out of sets, whose order differs from run to run
             options = sorted(options, key=lambda o: (-o.nats, o.text))[:MAX_CANDIDATES]
+        before = (earlier + '\n' if earlier else '') + text[:a]
         as_it_is, *scores = self.ranker.rank(text[a:start], text[end:b],
-                                             [text[start:end]] + [o.text for o in options])
+                                             [text[start:end]] + [o.text for o in options],
+                                             before[-EARLIER_REACH:])
         out = []
         for option, score in zip(options, scores):
             gain = score - as_it_is
@@ -427,7 +433,7 @@ class CandidateEngine:
             out.append((gain + option.nats, option))
         return out
 
-    def word_at(self, text, position, now=None):
+    def word_at(self, text, position, now=None, earlier=''):
         """The span a double click at `position` means: the `dictionary_word` there, never less.
         It becomes longer when a span around the character that reaches past the word has the better
         replacement by a clear margin (SURE_NATS, EXTEND_NATS): then an error has cut the word in
@@ -445,7 +451,7 @@ class CandidateEngine:
         for start, end in windows_around(text, *unit):
             options = self._options(text, start, end, False, learned, now)
             if options:
-                gain = max(g for g, _ in self._gains(text, start, end, options))
+                gain = max(g for g, _ in self._gains(text, start, end, options, earlier))
                 if word[0] <= start and end <= word[1]:
                     inside = max(inside, gain)
                 else:
@@ -457,15 +463,16 @@ class CandidateEngine:
             return min(start, word[0]), max(end, word[1])
         return word
 
-    def suggest(self, text, start, end, limit=9, now=None):
+    def suggest(self, text, start, end, limit=9, now=None, earlier=''):
         """At most `limit` Suggestions, best first, for the selection [start, end) of `text`, or
         for the word at `start` when start == end (`word_at`). All of them replace ONE span: that
         word, or the selection without the marks at its ends. A replacement of a part of the span
         is offered as the whole span with that part changed, so a selection that took in a correct
         character never costs the user that character. [] when there is nothing to offer. `now`
-        (seconds since the epoch) is for replays."""
+        (seconds since the epoch) is for replays. `earlier`: the text of the segments before this one,
+        one on a line; only the ranker sees it (`Ranker`)."""
         chosen = start != end
-        span = snap_span(text, start, end) if chosen else self.word_at(text, start, now)
+        span = snap_span(text, start, end) if chosen else self.word_at(text, start, now, earlier)
         if span is None:
             return []
         self.ready()
@@ -482,7 +489,7 @@ class CandidateEngine:
         options.pop(text[start:end], None)
         if not options:
             return []
-        ranked = sorted(self._gains(text, start, end, list(options.values())),
+        ranked = sorted(self._gains(text, start, end, list(options.values()), earlier),
                         key=lambda x: (-x[0], -self.lexicon.lines(x[1].candidate.text),
                                        x[1].text))
         return [Suggestion(start, end, o.text, rank, o.candidate.sound, o.candidate.kind,
@@ -490,10 +497,10 @@ class CandidateEngine:
                 for rank, (gain, o) in enumerate(ranked[:limit], 1)]
 
 
-def timed_suggest(engine, text, start, end, limit=9, now=None):
+def timed_suggest(engine, text, start, end, limit=9, now=None, earlier=''):
     """(suggestions, milliseconds) of one `suggest` (the measurement of #242)."""
     t0 = time.perf_counter()
-    out = engine.suggest(text, start, end, limit, now)
+    out = engine.suggest(text, start, end, limit, now, earlier)
     return out, (time.perf_counter() - t0) * 1000.0
 
 

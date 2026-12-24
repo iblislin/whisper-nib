@@ -64,7 +64,7 @@ class FrequencyRanker(Ranker):
             best.append(max(ways))
         return best[-1]
 
-    def rank(self, left, right, candidates):
+    def rank(self, left, right, candidates, earlier=''):
         self._known.clear()         # of one list only: a word is asked for again and again within it
         near = max(0, len(left) - self.reach)
         return [self.weight * self._best(left[near:] + c + right[:self.reach]) for c in candidates]
