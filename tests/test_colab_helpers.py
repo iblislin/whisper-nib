@@ -716,7 +716,19 @@ class AfterTraining(unittest.TestCase):
 
     def test_output_names(self):
         self.assertEqual(ch.output_names('R32 v3'), {'ct2': 'r32-v3-ct2', 'ggml_f16': 'ggml-r32-v3-f16.bin',
-                                                    'ggml_q8': 'ggml-r32-v3-q8_0.bin'})
+                                                    'ggml_q8': 'ggml-r32-v3-q8_0.bin',
+                                                    'ggml_q6k': 'ggml-r32-v3-q6_k.bin'})
+
+    def test_install_text_says_for_whom_each_ggml_file_is(self):
+        p = ch.plan_paths('colab', 'r1')
+        files = ['/d/ggml-r1-q8_0.bin', '/d/ggml-r1-q6_k.bin', '/d/ggml-r1-f16.bin']
+        lines = ch.install_text(p, 'b', '/x', files).splitlines()
+        for path, words in zip(files, ('有獨立顯示卡的電腦用', '沒有獨立顯示卡的電腦用', '比較大')):
+            at = lines.index('        ' + path)
+            self.assertTrue(lines[at + 1].strip().startswith(words), lines[at + 1])
+        text = '\n'.join(lines)
+        self.assertIn('~/.config/WhisperNib-AppImage/models/', text)
+        self.assertIn('模型路徑', text)
 
     def test_install_text_covers_both_platforms_and_both_languages(self):
         p = ch.plan_paths('colab', 'My Run'.replace(' ', '-'))
@@ -1189,6 +1201,19 @@ class RuntimeRestart(unittest.TestCase):
         self.assertEqual(ch.load_settings('local', self.home), {})
         write(ch.settings_file('local', self.home), json.dumps({'RUN_NAME': 'x', 'sneaky': 1}))
         self.assertEqual(ch.load_settings('local', self.home), {'RUN_NAME': 'x'})            # unknown names are dropped
+
+    def test_a_settings_file_of_an_earlier_notebook_still_loads(self):
+        old = self.settings(DOWNLOAD_Q8_IN_BROWSER=True, MAKE_GGML_F16=False)
+        write(ch.settings_file('local', self.home), json.dumps(old))
+        loaded = ch.load_settings('local', self.home)
+        self.assertIs(loaded['DOWNLOAD_GGML_IN_BROWSER'], True)
+        self.assertNotIn('DOWNLOAD_Q8_IN_BROWSER', loaded)
+        ns = {'PLATFORM': 'local'}
+        self.session(ns)
+        self.assertIs(ns['DOWNLOAD_GGML_IN_BROWSER'], True)
+        self.assertIs(ns['MAKE_GGML_Q6K'], False)          # the old form had no such box
+        ch.save_settings(ns, home=self.home, log=self.logs.append)
+        self.assertNotIn('DOWNLOAD_Q8', read(ch.settings_file('local', self.home)))
 
     def test_an_unwritable_settings_file_is_a_warning(self):
         blocker = os.path.join(self.home, 'file')

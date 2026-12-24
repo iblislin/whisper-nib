@@ -266,7 +266,8 @@ Follow `references/training-run.md`. In short:
    fetched folder, with no noise options. A run can be stopped and continued: the same command
    again resumes it (`--resume auto`).
 5. Merge and convert: `tools/gpu-train/merge_and_convert.sh` (CTranslate2) and, for the Windows
-   app and the AppImage, ggml (`q8_0`) with whisper.cpp v1.9.6's converter.
+   app and the AppImage, ggml with whisper.cpp v1.9.6's converter: `q8_0` for a computer with a
+   graphics card, `q6_k` for one without.
 
 Report progress as step counts and losses only.
 
@@ -300,7 +301,7 @@ of no loss.
 ## 7. Install it as a choice, not switched on
 
 `references/install.md`. The new model goes into a folder of its own, **outside** the app's
-`models` folder (on Windows the app automatically uses the newest `ggml-*.bin` in
+`models` folder (the app automatically uses the newest `ggml-*.bin` in it, on Windows
 `%LOCALAPPDATA%\WhisperNib\models\`, which would switch it on). The user switches to it in
 **Settings > Model > Model path** (browse to the file or folder); write down the current model path
 first, so switching back is choosing that path again (or 「清除」 for the default). A Linux source
