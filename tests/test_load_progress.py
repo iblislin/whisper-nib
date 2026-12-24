@@ -242,7 +242,7 @@ class BackendStagesSpec(twb.FakeServerCase):
     def test_a_local_prompt_count_has_no_warmup_stage(self):
         # #49: with a readable model file the probe request, which was this stage, never runs
         model = os.path.join(self.tmp.name, 'ggml-tiny.bin')
-        twb.write_ggml(model, twb.small_vocabulary_tokens(b' Kafka', b',', b' Docker'))
+        twb.write_ggml(model, twb.LocalPromptCount.TOKENS)
         seen = []
         reporter = lp.LoadProgress(lambda stage, percent: seen.append(stage))
         with lp.reporting(reporter):

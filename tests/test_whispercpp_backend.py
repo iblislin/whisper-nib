@@ -525,7 +525,9 @@ class LocalPromptCount(FakeServerCase):
 
     # 'Kafka, Docker' (no leading space, as whisper.cpp tokenizes it) is K a f k a | , | ' Docker'
     # = 5 + 1 + 1 = 7 tokens here; ' Kafka' would be one, which the prompt does not use.
-    TOKENS = small_vocabulary_tokens(b' Kafka', b',', b' Docker')
+    # A byte pair vocabulary holds the steps that build a token (' D', ' Do', ...): without them the
+    # fork's cutting (#294) could not make ' Docker', and the two counts would not agree.
+    TOKENS = small_vocabulary_tokens(b' Kafka', b',', b' D', b' Do', b' Doc', b' Dock', b' Docke', b' Docker')
 
     def model(self, tokens=None):
         path = os.path.join(self.tmp.name, 'ggml-tiny.bin')
