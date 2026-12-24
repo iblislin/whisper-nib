@@ -57,6 +57,15 @@ def spoken(word, text):
     return re.search(r"(?<![A-Za-z0-9])" + re.escape(word.lower()) + r"(?![A-Za-z0-9])", text.lower()) is not None
 
 
+def in_both(label, prior, word=""):
+    """Do label and text have six characters or Latin words in a row in common, others than in the shared word?"""
+    runs = []
+    for text in (label, prior, word):
+        u = re.findall(rf"[a-z0-9](?:[a-z0-9'\-])*|[{HAN}]", text.lower())
+        runs.append({" ".join(u[i:i + 6]) for i in range(len(u) - 5)})
+    return bool((runs[0] & runs[1]) - runs[2])
+
+
 def old_prompts(rows, hotwords, terms, seed=0, share=0.5):
     """The uses of a list up to r8, with the trainer's own functions."""
     import train_lora_r32 as t
@@ -136,7 +145,8 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}, size=N
     c["prompts with a name that judges the model"] = c["listed words that are a whole label and no name"] = 0
     judged = [bare(t) for t in judged if len(bare(t)) >= 6]
     lengths, seen, forms = collections.defaultdict(list), collections.defaultdict(set), collections.defaultdict(collections.Counter)
-    before, items = {}, collections.Counter()
+    before, items, near = {}, collections.Counter(), collections.Counter()
+    c["made texts with six in a row of the label"] = 0
     c["listed words that are said in another spelling"] = c["texts called shared that share no name, term or rare noun"] = 0
     for x in uses:
         r = rows[x["row"]]
@@ -174,6 +184,7 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}, size=N
             c["listed words that are said in another spelling"] += sum(
                 w not in here and re.search(f"[{HAN}]", w) is not None and one_script(w) in one_script(text) for w in listed)
             items.update(set(listed))
+            near.update(x.get("near", ()))
             form = "mostly Latin" if 2 * sum(not re.search(f"[{HAN}]", w) for w in listed) > len(listed) else "mostly Chinese"
             s[f"lists, {form}"] += 1
             s[f"lists with a said word, {form}"] += bool(here)
@@ -214,6 +225,14 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}, size=N
             s["texts that help"] += bool(real or shared)
             c["texts that help"] += bool(real or shared)
             c["texts with a judged sentence"] += any(j in bare(prior) for j in judged) if judged else 0
+            # six characters or Latin words in a row in both, but for the shared word: there the model could copy instead of listening
+            word = x.get("shared") or ""
+            run = in_both(text, prior, word if word and spoken(word, text) and spoken(word, prior) and len(word) <= 20 else "")
+            made = "real" if x.get("text_kind") == "real" else "made"
+            c[f"{made} texts"] += 1
+            c[f"{made} texts with six in a row of the label"] += run
+            s[f"{made} texts"] += 1
+            s[f"{made} texts with six in a row of the label"] += run
             c["texts that hold the whole label"] += len(bare(text)) >= 3 and bare(text) in bare(prior)
             lengths["characters of a text"].append(len(prior))
             if r["duration"] < 5:
@@ -285,6 +304,10 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}, size=N
             n = forms[form, here]
             share[f"lists {form}: words of 100 that are Latin, {what}"] = round(100 * n["Latin"] / sum(n.values()), 3) if n else None
     share["the commonest listed word: lists of 100 that have it"] = round(100 * max(items.values()) / c["lists"], 3) if items else None
+    share["the commonest word that sounds alike: of 100 of them"] = round(100 * max(near.values()) / sum(near.values()), 3) if near else None
+    for who, v in (("", c), *((f"{s}: ", v) for s, v in by.items())):
+        n = v["real texts"]
+        share[f"{who}real texts of 100 with six in a row of the label"] = round(100 * v["real texts with six in a row of the label"] / n, 3) if n else None
     if size:
         for what in ("a list without a said word", "a text that does not help"):
             share[f"loss tokens under {what}: of 100"] = round(100 * c[f"loss tokens under {what}"] / c["loss tokens"], 3)

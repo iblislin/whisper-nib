@@ -22,6 +22,8 @@
   "ntuml: of 100 said words, the whole label": [null, 5],
   "user: of 100 said words, the whole label": [null, 5],
   "texts called shared that share no name, term or rare noun": [null, 0],
+  "made texts with six in a row of the label": [null, 0],
+  "the commonest word that sounds alike: of 100 of them": [null, 3],
   "texts with a judged sentence": [null, 0],
   "labels with a name that judges the model": [null, 0],
   "prompts with a name that judges the model": [null, 0],

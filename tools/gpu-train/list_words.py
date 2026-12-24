@@ -77,7 +77,7 @@ ORDINARY = set("""abuse action actor add address amazing based best big billion 
     pair penny performance position positional power prediction prime profile pseudo query random range real really reference rescale resource
     reward rotation route scale scaling scenarios scheduling selective self sense sentence sequence sheldon show shuffle skip solution somehow somewhat
     sparse spring strime supervised switch t-shirt tips title trajectories unlabeled unpaired unsupervised variable variarional video visualize word words
-    zoo""".split())
+    zoo agan scaler regularization-based""".split())
 # Terms of more than one word that people use as they stand, read out of the lectures' phrases. A run of Latin words that is none of them
 # is "relu sigmoid" or "supervised learning train": only a term inside it counts.
 FIXED = {" ".join(t.split()) for t in """receptive field, learning rate, error surface, saddle point, gradient descent, gradient ascent, local minima, local minimum,
@@ -108,12 +108,17 @@ CODE = re.compile(r"[a-z]{1,5}\d+(?:x\d+)?|\w+--\w+|wx\d|xx\w+", re.I)      # e1
 def is_name(text, kinds={}):
     """A label that is a name and nothing else, by its end: 「國立臺北教育大學」. With `kinds` also what begins with a name of the
     dictionary: 「前鎮交流道」."""
-    return bool(re.fullmatch(f"[{HAN}]{{3,10}}", text) and NAME_END.search(text) and (
+    return bool(text not in NOT_LISTED and re.fullmatch(f"[{HAN}]{{3,10}}", text) and NAME_END.search(text) and (
         not NO_NAME.search(text) or any(kinds.get(text[:k]) == "name" for k in range(2, len(text)))))
 
 
 def is_term(word):
     return word.lower() not in ORDINARY and not (CODE.fullmatch(word) and word.lower() == word)
+
+
+# read in the samples: pieces of 「大英博物館」, 「哈利波特」 and 「新細明體」, an ordinary noun, three names read out in a row, and two names that Taiwan
+# writes otherwise (普丁, 北韓)
+NOT_LISTED = {"大英", "哈利", "細明體", "自行車道", "彩虹龍門關渡大橋", "普京", "北朝鮮"}
 
 
 def terms_in(run):
@@ -131,7 +136,7 @@ def terms_in(run):
 
 def kind_of(word, senses, rank):
     """'name', 'rare', 'plain', 'common' or None. `senses`: [(pinyin, meaning)] of CC-CEDICT; `rank`: 0 is the commonest word."""
-    if not senses or NO_NOUN_HAN.search(word):
+    if not senses or word in NOT_LISTED or NO_NOUN_HAN.search(word):
         return None
     if all(p[:1].isupper() for p, _ in senses):
         return "name" if rank >= NAMES_FROM and not any(NO_NAME_SENSE.search(m) for _, m in senses) else None

@@ -75,7 +75,7 @@ SAID_NEVER_OVER = 0.33           # with fewer lists a larger share of them helps
 LISTED = ("name", "rare")      # classes of list_words.py that may stand on a list
 _TAIL = "(?:[東西南北中新]?[一二三四五六七八九十]?(?:路|街|大道)|大橋|橋|車站|站|支線|線|港|山|寺|國小|國中|大學|交流道|隧道|工業區|公園)*"
 NAME_TAIL, NAME_TAIL_UNIT = re.compile(_TAIL), re.compile("(?:[區里村鄉鎮市縣](?![區里村鄉鎮市縣立民]))?" + _TAIL)
-GOES_ON = re.compile("人|語|文|數字|式|裔|族|法|化|學|院|區|市|縣|鄉|鎮|館|瓦|省|道|線|站|號")      # 「阿拉伯」 of 「阿拉伯數字」, 「人民團體」 of 「人民團體法」
+GOES_ON = re.compile("人|語|文|數字|式|裔|族|法|化|學|院|區|市|縣|鄉|鎮|館|瓦|省|道|線|站|號|美術|博物")      # 「阿拉伯」 of 「阿拉伯數字」, 「人民團體」 of 「人民團體法」
 PART_BEFORE = re.compile("(?:臺灣|台灣|國立|市立|縣立|公園)$")               # 「師範大學」 of 「國立臺灣師範大學」
 BEFORE_NAME = set("在去到從往於是和與的了回過經向離為給讓被把對跟及或將由至住來自像叫名")
 # Two forms of list. "terms" is the maintainer's real one: nearly all Latin, about 50 items. "names" is Chinese with a few Latin words.
@@ -83,6 +83,8 @@ TERMS = {"cv": 0.5, "nonspeech": 0.5, "ntuml": 0.6, "user": 0.6}      # of the l
 LATIN_SHARE = {"terms": 0.95, "names": 0.08}
 SIZES = {"terms": (30, 60), "names": (5, 60)}
 SAME_WORD = 5                    # a word is a decoy from so many labels at most
+NEAR_OVER_MEAN = 1.5             # and one that sounds nearly like something said comes at most so much more often than the mean of them
+COPY = 6                         # characters or Latin words in a row that a made text may not have in common with the label, but for the shared word
 # Rows with a said Latin term that stand in the list once more (more_rows.py), each time with a list. Not all of these lists help:
 # a row that always finds its word would teach to write the list.
 AGAIN_HELPS = 0.33
@@ -96,6 +98,17 @@ HAN = "\u3400-\u9fff"
 
 def letters(text):
     return re.sub(r"[\W_]", "", unicodedata.normalize("NFKC", text)).lower()
+
+
+def in_a_row(text, n=COPY):
+    """Every n characters or Latin words of a text that stand in a row, marks left out."""
+    u = re.findall(f"[A-Za-z0-9][A-Za-z0-9'\\-]*|[{HAN}]", text.lower())
+    return {tuple(u[i:i + n]) for i in range(len(u) - n + 1)}
+
+
+def copies(label, text, word=""):
+    """Could the text be copied instead of listening? The shared word itself, 「烏日文心北屯線」, may stand in both."""
+    return bool((in_a_row(label) & in_a_row(text)) - in_a_row(word))
 
 
 def bare_label(text):
@@ -198,6 +211,18 @@ class Words:
                 self.equal[tuple(reading.syllables), tuple(reading.tones)].add(w)
                 for key in self._keys(reading.syllables):
                     self.alike[key].append(w)
+        # how often each would be drawn; one that sounds like many words of ours (「中東」) is passed over in a part of its draws
+        often = collections.Counter()
+        for w, n in collections.Counter(w for t in texts for w, _ in self.of(t)).items():
+            found = self._alike(w)
+            for other in found:
+                often[other] += n / len(found)
+        most = NEAR_OVER_MEAN * sum(often.values()) / max(1, len(often))
+        self.near_taken = {w: min(1, most / n) for w, n in often.items()}
+
+    def _alike(self, word):
+        found = {w for r in self.lexicon.readings.get(word, ()) for key in self._keys(r.syllables) for w in self.alike.get(key, ())}
+        return sorted(w for w in found if w != word and len(w) == len(word))
 
     def allowed(self, word):
         return not any(f in word or word in f for f in self.forbidden)
@@ -292,10 +317,9 @@ class Words:
 
     def near(self, word, text, rng):
         """A word that sounds nearly like `word` (of `text`), or None."""
-        found = {w for r in self.lexicon.readings.get(word, ()) for key in self._keys(r.syllables) for w in self.alike.get(key, ())}
-        found = sorted(w for w in found if w != word and len(w) == len(word) and not said_somehow(w, text))
+        found = [w for w in self._alike(word) if not said_somehow(w, text)]
         rng.shuffle(found)
-        return next((w for w in found[:20] if not self.sounds_said(w, text)), None)
+        return next((w for w in found[:20] if rng.random() < self.near_taken.get(w, 1) and not self.sounds_said(w, text)), None)
 
 
 # -- the draws ------------------------------------------------------------------------------------
@@ -466,7 +490,7 @@ class Builder:
         if not words:
             return "", None
         word = rng.choice(words)
-        others = [t for t in self.holders[word] if letters(t) != keep_out and keep_out not in letters(t) and self.words.allowed(t)]
+        others = [t for t in self.holders[word] if letters(t) != keep_out and keep_out not in letters(t) and self.words.allowed(t) and not copies(row["text"], t, word)]
         if not others:
             return "", None
         holder = rng.choice(others)
@@ -494,11 +518,11 @@ class Builder:
             return text, "real", None
         if self.group(row) == "cv" and rng.random() < SHARED:
             text, word = self.shared_text(row, chars, rng)
-            if word and not self.holds_judged(text):
+            if word and not self.holds_judged(text) and not copies(row["text"], text, word):
                 return text, "shared", word
         for _ in range(20):
             text = self.other_text(row, chars, rng)
-            if not self.holds_judged(text):
+            if not self.holds_judged(text) and not copies(row["text"], text):
                 return text, "other", None
         return "", "other", None
 
@@ -602,13 +626,19 @@ class Builder:
         if not text:
             out.pop("text_kind", None)
         elif out["text_kind"] == "shared" and not said(word, text):
-            out["text_kind"] = "other"                          # the list took the room, and the word went with the old end
+            out["text_kind"], whole = "other", text             # the list took the room, and the word went with the old end
+            while copies(row["text"], text):                    # half of a long word may still stand there
+                text = text[1:]
+            if text != whole:
+                ids, text = self.tokens.fit(", ".join(listed), text, style)
         assert out.get("text_kind") != "shared" or said(word, text) and said(word, row["text"])
         out["kind"] = "both" if listed and text else "list" if listed else "text" if text else "none"
         if listed:
             out.update(list=listed, said=[w for w in listed if said(w, row["text"])])
         if text:
             out["text"] = text
+            if out["text_kind"] == "shared":
+                out["shared"] = word
         if ids:
             out.update(style=style, ids=ids)
         return out

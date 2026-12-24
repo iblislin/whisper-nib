@@ -364,7 +364,8 @@ class Prompts(unittest.TestCase):
     def test_a_prompt_has_the_characters_that_the_program_writes(self):
         for text, want in (("台東路", "臺東路"), ("文件", "文件"), ("甲后線", "甲后線"), ("兄台在天台山的舞台", "兄台在天台山的舞臺"), ("郭台銘講台語", "郭台銘講臺語"),
                            ("爲了裏面的祕密", "為了裡面的秘密"), ("一起參選裡長", "一起參選里長"), ("在這裡長大", "在這裡長大"), ("晴空萬裡", "晴空萬里"), ("千萬裡面", "千萬裡面"),
-                           ("一鍋濃鬱的粥", "一鍋濃郁的粥"), ("鬱金香", "鬱金香"), ("里長、萬里、岳飛、游錫堃", "里長、萬里、岳飛、游錫堃")):
+                           ("一鍋濃鬱的粥", "一鍋濃郁的粥"), ("鬱金香", "鬱金香"), ("政冶革命興社會革命", "政治革命與社會革命"), ("政冶地位", "政治地位"), ("臺中捷運綠綫", "臺中捷運綠線"),
+                           ("如何控制内容", "如何控制內容"), ("老樹企鵝烏鴉", "老樹企鵝烏鴉"),("里長、萬里、岳飛、游錫堃", "里長、萬里、岳飛、游錫堃")):
             self.assertEqual(one_form.one_form(text), want)
         self.rows += [dict(audio=f"/cv/w{i}.wav", text=t, duration=3.0, src="cv17") for i, t in enumerate(["台東路", "我到台東路去", "這裡沒有"] * 20)]
         b, seen = self.builder(), collections.Counter()
@@ -460,6 +461,32 @@ class Prompts(unittest.TestCase):
                     self.assertEqual(x["text_kind"], "shared" if there else "other")
                     kept, lost = kept + there, lost + (not there)
         self.assertGreater(min(kept, lost), 5, (kept, lost))
+
+    def test_no_made_text_can_be_copied_instead_of_listening(self):
+        for label, text, word, want in (("臺中捷運烏日文心北屯線", "萬事如意烏日文心北屯線", "", True), ("臺中捷運烏日文心北屯線", "萬事如意烏日文心北屯線", "烏日文心北屯線", False),
+                                        ("柏林運輸公司發言人回應", "柏林運輸公司。發言人則回應", "柏林", True), ("我在臺北市買書", "他在臺北市買車", "臺北市", False),
+                                        ("用 gradient descent 來做", "講 gradient descent 的事", "", False), ("a b c d e f", "x a B c, d e f", "", True)):
+            self.assertEqual(rp.copies(label, text, word), want, (label, text))
+            self.assertEqual(data_sense.in_both(label, text, word), want, (label, text))
+        self.rows = [dict(audio=f"/cv/{i}.wav", text=t, duration=3.0, src="cv17") for i, t in enumerate(["公式就在這個大房間裡", "公式就在這個大箱子裡", "他說公式很難", *["天氣很好"] * 40] * 5)]
+        b, seen = self.builder(), collections.Counter()
+        with unittest.mock.patch.object(rp, "SHARED", 1):
+            for u in range(200):
+                x = b.use(0, self.rows[0], u)
+                seen[x.get("text_kind")] += 1
+                self.assertNotIn("大箱子", x.get("text", ""))
+                self.assertEqual("shared" in x, x.get("text_kind") == "shared")
+        self.assertGreater(seen["shared"], 5)
+        uses = [{"row": 0, "use": 0, "ts": False, "text_kind": k, "text": "公式就在這個大箱子裡"} for k in ("shared", "other", "real")]
+        got = self.sense(uses)
+        self.assertEqual(got["counts"]["made texts with six in a row of the label"], 2)
+        self.assertEqual(got["shares"]["real texts of 100 with six in a row of the label"], 100)
+
+    def test_no_word_that_sounds_alike_comes_much_more_often_than_the_others(self):
+        self.assertTrue(self.words.near_taken)
+        self.words.near_taken = {"公史": .25}
+        got = sum(self.words.near("公式", "這個公式很長", random.Random(i)) == "公史" for i in range(400))
+        self.assertAlmostEqual(got / 400, .25, delta=.07)
 
     def test_the_two_forms_of_a_list(self):
         """One as the maintainer's, nearly all Latin; a said word is of the script of its form; the maintainer's words only where they may stand."""

@@ -28,11 +28,19 @@ KEEP = ("兄台", "台端", "台啟", "台鑒", "台甫", "台照", "台駕", "�
 DAMAGED = {"參選裡長": "參選里長", "晴空萬裡": "晴空萬里", "裡奧納托": "里奧納托", "公路水裡玉山": "公路水里玉山", "而不是隻靠": "而不是只靠", "還是隻讓": "還是只讓",
            "有隻發錯": "有只發錯", "濃鬱": "濃郁", "範律師": "范律師", "範老師": "范老師", "準許": "准許", "甲後線": "甲后線", "後豐大橋": "后豐大橋",
            "後豐交流道": "后豐交流道"}
-_KEEP = re.compile("|".join((*KEEP, *DAMAGED)) + "|[" + "".join(PAIRS) + "]")
+# Labels written wrong by the people who wrote the sentences, and a few Simplified or old characters. Found in two ways: pairs that no word covers and
+# that make a common word with another character of the same sound (the first 330 were read), and rare characters that no word covers (all 843 read).
+# Only what is certain: 「老樹企鵝烏鴉」 and 「training data e」 (e is the error of a formula) are said so.
+MISWRITTEN = {"非州": "非洲", "統冶": "統治", "民冶": "民治", "政冶革命興社會革命": "政治革命與社會革命", "政冶": "政治", "不平的精砷": "不平的精神", "新彊": "新疆", "化過裎中": "化過程中",
+              "所幫肋": "所幫助", "極權玫治": "極權政治", "一昧地": "一味地", "一昧的": "一味的", "仿間還": "坊間還", "栩詡如生": "栩栩如生", "瓦愣紙": "瓦楞紙", "醃制": "醃製",
+              "燒不到癢處": "搔不到癢處", "成果丶議題": "成果、議題", "身份証": "身份證", "活力和靭性": "活力和韌性", "什麽": "什麼", "先説": "先說", "値得": "值得", "羡慕": "羨慕",
+              "白居易诗集": "白居易詩集", "内": "內", "綫": "線"}
+REPAIRS = {**DAMAGED, **MISWRITTEN}
+_KEEP = re.compile("|".join(sorted((*KEEP, *REPAIRS), key=len, reverse=True)) + "|[" + "".join(PAIRS) + "]")
 
 
 def one_form(text):
-    return _KEEP.sub(lambda m: DAMAGED.get(m[0]) or PAIRS.get(m[0], m[0]), text)
+    return _KEEP.sub(lambda m: REPAIRS.get(m[0]) or PAIRS.get(m[0], m[0]), text)
 
 
 def main(argv=None):
