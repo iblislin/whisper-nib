@@ -267,7 +267,10 @@ Steps, in this order (the test records the order):
    `False`) is kept as `self.guest` (§10); the
    application object is `QApplication.instance()` when one exists (Qt allows only one per
    process; `single_instance.claim()` shuts down the `QCoreApplication` it makes while it waits
-   for the lock, #57). Otherwise create `QApplication(sys.argv)`. Keep it as `app`.
+   for the lock, #57). Otherwise create `QApplication(sys.argv)`. Keep it as `app`. Its `aboutToQuit`
+   is connected to `_about_to_quit` (§16, #281), and `_end_window` is
+   `_window_that_hears_the_end()` (#248; `None` except on Windows): a `QWindow` that is created and
+   never shown.
 2. `apply_theme(app)` — before any window exists, so widgets are created with the theme font.
 3. `keep_running_without_windows(app)` (module function: `app.setQuitOnLastWindowClosed(False)`;
    closing a window never ends the program, only the tray's Exit does).
@@ -825,7 +828,9 @@ offered to the status page as the fact `last_api_timing`.
 - `begin_cleanup()` first, under `_engine_lock` (a fresh lock when missing), sets `_shutting_down =
   True` and takes `_arriving_engine` (default none), setting it to `None`; the returned function
   closes that engine if it has a callable `close` — one the worker handed over but the GUI
-  thread has not adopted; one still being built is closed by its worker (§9.1). The two release, in this order, each only if present and truthy: `ipc_server.close()`;
+  thread has not adopted; one still being built is closed by its worker (§9.1). Then
+  `_save_open_text(self)` (#281): `transcripts_view.flush_drafts()`, then `transcripts_store.flush()`,
+  each if present, a failure logged and not raised; it writes nothing the second time. The two release, in this order, each only if present and truthy: `ipc_server.close()`;
   `win_hotkey.unregister()` (released before a restarted process registers it again);
   `key_listener.stop()`; `resource_sampler.close()`; `typist.close()`; `input_simulator.cleanup()`;
   `download_queue.close()` (#246); the engine's `close()` if it has a callable one (the whisper.cpp backend owns a server child
@@ -846,9 +851,24 @@ offered to the status page as the fact `last_api_timing`.
   On Linux a frozen program that runs from an AppImage (#33, `appimage.current_file()`, which follows a file renamed meanwhile) starts the
   `.AppImage` file instead, in the home folder: `sys.executable` is on a mount that ends with the
   process.
-- `run()`: `signal_wakeup.install(app)` (#180: a signal's Python handler, the evdev backend's
-  SIGTERM, runs at once instead of when the loop next runs Python, 24 s later in tools/gnome-test),
-  then `sys.exit(app.exec())`.
+- `run()`: `signal_wakeup.install(app, on_signal=sigterm.limit)` (#180: a signal's Python handler, the evdev
+  backend's SIGTERM, runs at once instead of when the loop next runs Python, 24 s later in
+  tools/gnome-test; #282 below), then `sys.exit` with the code of `app.exec()`. After a SIGTERM
+  (`sigterm.received()`) `stop_result_thread()` comes in between, a failure logged: Qt aborts the
+  process when it destroys a thread that still runs.
+- SIGTERM on Linux (#282, `sigterm.py`): the program's entry calls `sigterm.install()` before it makes
+  `WhisperWriterApp`, so before the key listener exists. In the event loop SIGTERM ends it with
+  `QCoreApplication.exit(0)` from a zero timer: `aboutToQuit` saves the text, no window is asked, a
+  recording is still written. At most `LIMIT_S` (5 s) after the signal `alarm()` ends the process; a thread
+  of `signal_wakeup` sets it, because no handler runs while the main thread stands in C code. A second
+  SIGTERM, and one before the loop runs, end the process at once.
+- `_about_to_quit()`, the slot of `aboutToQuit` (#281): `_save_open_text(self)`, then a line in the log when
+  `_shutting_down` is not set. It is what is left when nobody called `cleanup()`: an installer closes
+  the program, or the Windows session ends (`WM_ENDSESSION`, which `_end_window` hears). Windows may
+  stop the process as soon as the message is answered, so the slot does nothing slow, asks nothing
+  and runs no event loop. After `cleanup()` it finds nothing to write.
+  Before the event loop runs (`QThread.loopLevel()` is 0), where Qt's `quit()` does nothing, it also
+  starts a zero timer on `app.quit`: the start goes on, and the program ends at the loop's first turn (#248).
 
 ## 17. Activation key handling
 

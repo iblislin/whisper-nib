@@ -2716,7 +2716,8 @@ class ExitAndRestartSpec(Base):
                 host.run()
         self.assertEqual(caught.exception.code, 5)
         app.exec.assert_called_once_with()
-        install.assert_called_once_with(app)        # #180: signals wake the loop
+        # #180: signals wake the loop; #282: the end that SIGTERM asks for has a limit
+        install.assert_called_once_with(app, on_signal=main.sigterm.limit)
 
     def test_run_makes_signals_wake_the_loop_before_entering_it(self):
         order = []
@@ -2724,7 +2725,7 @@ class ExitAndRestartSpec(Base):
         app.exec.side_effect = lambda: order.append('exec') or 0
         host = self.host(app=app)
         with mock.patch.object(main.signal_wakeup, 'install',
-                               lambda parent: order.append(('wakeup', parent))):
+                               lambda parent, on_signal: order.append(('wakeup', parent))):
             with self.assertRaises(SystemExit):
                 host.run()
         self.assertEqual(order, [('wakeup', app), 'exec'])
@@ -2737,7 +2738,7 @@ class ExitAndRestartSpec(Base):
         app.exec.side_effect = lambda: order.append('exec') or 0
         host = self.host(app=app)
         with mock.patch.object(main, 'QTimer') as timer, \
-                mock.patch.object(main.signal_wakeup, 'install', lambda parent: None):
+                mock.patch.object(main.signal_wakeup, 'install', lambda parent, on_signal: None):
             timer.singleShot.side_effect = lambda ms, fn: order.append(('timer', ms, fn))
             with self.assertRaises(SystemExit):
                 host.run()

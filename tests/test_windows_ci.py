@@ -19,6 +19,8 @@ import os
 import re
 import sys
 import tempfile
+import threading
+import types
 import unittest
 from unittest import mock
 
@@ -1528,6 +1530,143 @@ def ev(new, parent, pid, creator, when='2026-12-08T14:30:18.000Z'):
 
 EXE = r'C:\Users\runneradmin\AppData\Local\Programs\WhisperNib\WhisperNib.exe'
 MSIEXEC = r'C:\Windows\System32\msiexec.exe'
+
+
+class ClosedWhileStarting(unittest.TestCase):
+    """#248, ci.py close-while-starting: the judgement, and the walk with a stand-in for Windows."""
+
+    OBSERVERS = ['Qt6121ThemeChangeObserverWindow', 'Qt6121ScreenChangeObserverWindow', 'IME']
+    OURS, TRAY = 'Qt6121QWindowToolSaveBits', 'Qt6121TrayIconMessageWindowClass'
+    NO_WINDOW = ci.Closed('at once', 0, 351, 0.0, None, None, 'none', [], 0, False)
+    TOO_EARLY = ci.Closed('at the first window', 2, 351, 5.0, None, None, 'app start', OBSERVERS, 0, False)
+    HELD = ci.Closed('held', 2, 0, 3.0, 3.4, 0, 'app start', [OURS, *OBSERVERS], 0, True)
+    UP = ci.Closed('when it was up', 2, 0, 0.5, 0.8, 0, 'engine ready', [TRAY, OURS, *OBSERVERS], 0, True)
+    CANCELLED = UP._replace(when=f'3 s, by a {ci.CANCELLED}', ended_s=None, code=None, told=False)
+    ROWS = len(ci.CLOSE_HELD_S) + 2 + len(ci.CLOSE_AFTER_S)
+
+    def test_a_cancelled_log_off_must_not_end_it(self):
+        self.assertEqual(ci.judge_closed([self.HELD, self.CANCELLED, self.UP]), [])
+        for bad in ({'ended_s': 0.3, 'code': 0, 'told': True}, {'told': True}):
+            with self.subTest(bad):
+                (wrong,) = ci.judge_closed([self.HELD, self.CANCELLED._replace(**bad), self.UP])
+                self.assertIn('it ended or was about to', wrong)
+
+    def test_a_program_with_a_window_that_hears_it_must_end(self):
+        self.assertEqual(ci.judge_closed([self.TOO_EARLY, self.HELD, self.NO_WINDOW, self.UP]), [])
+        for windows in ([self.OURS], [self.TRAY]):
+            with self.subTest(windows):
+                stays = self.HELD._replace(when='then', windows=windows + self.OBSERVERS, ended_s=None, code=None)
+                (wrong,) = ci.judge_closed([self.HELD, stays, self.NO_WINDOW, self.UP])
+                self.assertIn('asked then', wrong)
+
+    def test_the_rows_of_main_without_the_window_fail(self):
+        # run 51426460762: nobody to hear it, so no row by itself is a fault, but the step must not pass
+        held = self.TOO_EARLY._replace(phase='Qt ready')
+        up = self.UP._replace(windows=[self.TRAY, *self.OBSERVERS])
+        (wrong,) = ci.judge_closed([self.TOO_EARLY, held, self.NO_WINDOW, up])
+        self.assertIn('nothing here is about #248', wrong)
+
+    def test_it_must_end_well(self):
+        for bad, said in (({'code': 1}, 'ended with 1'), ({'servers': 1}, 'left whisper-server'),
+                          ({'told': False}, 'open text is lost')):
+            with self.subTest(said):
+                (wrong,) = ci.judge_closed([self.HELD, self.UP._replace(**bad)])
+                self.assertIn(said, wrong)
+
+    def test_nothing_measured_is_no_success(self):
+        for rows in ([], [self.NO_WINDOW], [self.HELD, self.NO_WINDOW]):
+            with self.subTest(rows=len(rows)):
+                self.assertTrue(any('prove nothing' in wrong for wrong in ci.judge_closed(rows)))
+
+    def test_only_rows_of_a_running_loop_say_nothing_about_the_start(self):
+        # run 51419952504: every row with a window ended, and every one of them in the event loop
+        (wrong,) = ci.judge_closed([self.NO_WINDOW, self.UP, self.UP])
+        self.assertIn('nothing here is about #248', wrong)
+
+    def test_the_phases_are_those_the_program_prints_before_its_loop(self):
+        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as f:
+            source = f.read()
+        for phase in ci.BEFORE_THE_LOOP:
+            self.assertEqual(source.count(f"log_startup_phase('{phase}')"), 1, phase)
+        self.assertEqual(source.count(f"print('{ci.ENDED_LINE}"), 1)
+
+    STAYS = len(ci.CLOSE_HELD_S)        # the row of the cancelled log-off
+
+    def walk(self, ends=lambda row: row != ClosedWhileStarting.STAYS, phase='app start'):
+        """Run the step; `ends(row)`: whether the program ends; `phase`: what its log says last.
+        Returns (status, the text, what was done to each program)."""
+        done = []
+
+        class App:
+            pid = 7
+
+            def __init__(self, _cmd):
+                self.returncode, self.row, self.asked = None, len(done), threading.Event()
+                self.log = f'Startup: {phase} at +0.49 s\nrow {self.row}\n'
+                done.append([])
+                state.app = self
+
+            def poll(self):
+                return None
+
+            def wait(self, _timeout):
+                if self.asked.is_set() and not ends(self.row):
+                    self.asked.clear()          # the wait of the clean-up, after taskkill, succeeds
+                    raise ci.subprocess.TimeoutExpired('x', 0)
+                self.returncode = 0
+                self.log += ci.ENDED_LINE
+        state = types.SimpleNamespace(app=None)
+
+        def sleep(seconds):
+            if seconds == ci.HELD_FOR_S:        # as on Windows: the question comes while it is held
+                self.assertTrue(state.app.asked.wait(10))
+            elif seconds != 1 or not state.app.asked.is_set():
+                done[-1].append(seconds)
+
+        def ask(app, how='asked'):
+            done[-1].append(how)
+            app.asked.set()
+            return 2, 0, 0.5
+        out = io.StringIO()
+        with mock.patch.object(ci.subprocess, 'Popen', App), mock.patch.object(ci.subprocess, 'run') as run, \
+                mock.patch.object(ci.time, 'sleep', sleep), mock.patch.object(ci, 'ask_to_close', ask), \
+                mock.patch.object(ci, 'say_log_off', lambda app: ask(app, 'log-off')), \
+                mock.patch.object(ci, 'say_cancelled', lambda app: ask(app, 'cancelled')), \
+                mock.patch.object(ci, 'windows_of', lambda pid: [self.OURS]), \
+                mock.patch.object(ci, 'set_suspended', lambda app, on: done[-1].append('stop' if on else 'go')), \
+                mock.patch.object(ci, 'servers_running', lambda: 0), \
+                mock.patch.object(ci, 'app_log_since', lambda _: (state.app.log if state.app else '', 0)), \
+                mock.patch.object(ci, 'app_log_tail'), contextlib.redirect_stdout(out):
+            try:
+                ci.main(['close-while-starting', '--exe', 'x.exe'])
+                status = 0
+            except SystemExit as stop:
+                status = stop.code
+        self.assertEqual(run.call_count, len(done), 'every program is ended, also the one that stayed')
+        return status, out.getvalue(), done
+
+    def test_it_is_held_while_it_is_asked_before_the_loop(self):
+        status, text, done = self.walk()
+        self.assertEqual(status, 0, text)
+        self.assertEqual(done, [[held, 'stop', 'asked', 'go'] for held in ci.CLOSE_HELD_S]
+                         + [[3, 'cancelled'], [3, 'log-off']] + [[after, 'asked'] for after in ci.CLOSE_AFTER_S])
+        self.assertEqual(text.count(f'STILL RUNS after {ci.STAYS_S} s'), 1)
+        self.assertEqual(text.count('phase "app start"'), self.ROWS)
+
+    def test_every_moment_is_tried_and_printed_also_after_a_wrong_one(self):
+        status, text, done = self.walk(ends=lambda row: row not in (1, self.STAYS))
+        self.assertNotEqual(status, 0)
+        self.assertEqual((len(done), text.count('the answer 0'), text.count('STILL RUNS')),
+                         (self.ROWS, self.ROWS, 2))
+
+    def test_it_fails_when_it_always_came_too_late(self):
+        status, text, _done = self.walk(phase='tray shown')
+        self.assertNotEqual(status, 0)
+        self.assertEqual(text.count('STILL RUNS'), 1, 'the cancelled log-off only')
+
+    def test_the_workflow_runs_it_as_a_step_of_its_own(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            self.assertEqual(f.read().count('run: python packaging/windows/ci.py close-while-starting '), 1)
 
 
 class UpdateArm(unittest.TestCase):

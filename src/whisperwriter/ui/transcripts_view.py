@@ -476,6 +476,10 @@ class TranscriptsView(QWidget):
         """Another page, or the window closed: the queue goes on (spec 5.5) and a draft in
         progress is saved."""
         super().hideEvent(event)
+        self.flush_drafts()
+
+    def flush_drafts(self):
+        """Give the store the text that was typed a moment ago (main.py at the end, too)."""
         if self.source is not None:
             self.source.flush_drafts()
 
