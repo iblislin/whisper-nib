@@ -316,7 +316,8 @@ def _qt_owned_primary_text():
 
 def read_clipboard_for_restore():
     """What to put back after a paste: a text (str), everything a richer copy offers (#257, a dict of
-    x11_clipboard.py), LOST when that cannot be kept, or None when there is nothing. (X11; Windows has
+    x11_clipboard.py), LOST when that cannot be kept, or None when there is nothing. An empty dict: the
+    owner lists types and refuses each, and xclip is not asked again. (X11; Windows has
     win_clipboard.py.)
 
     Bounded in time: each external read is cut off after CLIPBOARD_READ_TIMEOUT_S.
@@ -325,9 +326,17 @@ def read_clipboard_for_restore():
     if owned is not None:
         return owned
     content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S)
+    _say_how_it_was_asked()
     if content is not None:
         return content
     return _read_x11_selection('clipboard')
+
+
+def _say_how_it_was_asked():
+    """A line of its own when x11_clipboard.read() had to ask again: an owner that is still fetching may be
+    taken for empty, and that must be found in the log later."""
+    if x11_clipboard.asked_again:
+        ConfigManager.console_print(f'Clipboard read: {x11_clipboard.asked_again}.')
 
 
 class ClipboardBusy(pyperclip.PyperclipException):
@@ -343,6 +352,8 @@ _xwayland_clipboards = {CLIPBOARD: x11_loan.Clipboard(anybody=True),
                         PRIMARY: x11_loan.Clipboard(selection='PRIMARY', anybody=True)}
 # Why _read_x11_selection() last had nothing to give (for the log line of a paste).
 _not_read_because = ''
+# Why there is nothing to put back although the clipboard had an owner (for the same line).
+_OWNER_GAVE_NOTHING = 'its owner gave nothing'
 
 
 def let_the_paste_arrive():
@@ -604,7 +615,9 @@ class X11Route:
                 self._saved = None
             return self._saved
         self._saved, self._why = read_clipboard_for_restore(), x11_clipboard.lost_because
-        if self._saved is None and not _x11_clipboard.is_empty():
+        if self._saved == {}:       # an owner that gives nothing: there is nothing to put back
+            self._saved, self._why = None, _OWNER_GAVE_NOTHING
+        elif self._saved is None and not _x11_clipboard.is_empty():
             self._saved, self._why = LOST, _not_read_because
         return self._saved
 
@@ -769,7 +782,12 @@ def _what_became_of(loan, verdict, back, ours):
     else:
         read = 'nobody read it'
     if back:
-        now = f'the {"old content is back" if loan.saved is not None else "clipboard is empty again"}, {passed}'
+        if loan.saved is not None:
+            now = f'the old content is back, {passed}'
+        elif loan.why == _OWNER_GAVE_NOTHING:
+            now = f'the clipboard is empty, the owner before gave nothing, {passed}'
+        else:
+            now = f'the clipboard is empty again, {passed}'
     elif not ours:
         now = f'something newer is on the clipboard, {passed}'
     elif loan.saved == LOST:
@@ -1370,6 +1388,9 @@ def _read_through_xwayland(which):
     if last is not None and (last.ours() or clipboard.echo(last) is not None):
         return None if last.told else _from_x11(last.saved)
     content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S, which.upper())
+    _say_how_it_was_asked()
+    if content == {}:       # an owner that gives nothing
+        return None
     if content is None:
         content = _read_x11_selection(which)
         if content is None and not clipboard.is_empty():
@@ -1410,6 +1431,16 @@ def route_for_session():
 REMEMBERED = object()
 
 
+class TakeText(str):
+    """The text of one take on its way from the recorder to the paste, with the window that was in front when
+    that take began (`target`; None: the desktop did not name one)."""
+
+    def __new__(cls, text, target):
+        made = super().__new__(cls, text)
+        made.target = target
+        return made
+
+
 class InputSimulator:
     """Inserts transcribed text using the configured `post_processing.input_method`."""
 
@@ -1425,7 +1456,7 @@ class InputSimulator:
     def __init__(self):
         self._route = route_for_session()
         self.input_method = ConfigManager.get_config_value('post_processing', 'input_method')
-        # Window focused when the current recording began; see remember_target_window().
+        # Window focused when the newest recording began; see remember_target_window(), which alone sets it.
         self.target_window_id = None
         # Tracks the most recent paste so it can be replaced; main.py wires it up further.
         self.last_paste = LastPaste()
@@ -1472,8 +1503,8 @@ class InputSimulator:
 
         Returns a PasteResult. Only the clipboard method can honour `replace` (X11 and Windows).
 
-        `target`: another window than the one remember_target_window() saw (None: the one in front). It
-        changes nothing for a dictation that is being spoken meanwhile.
+        `target`: the window `text` is for (None: the one in front). Without it, the one that
+        remember_target_window() saw last, which may be that of a newer recording by now.
 
         Callable from any thread (rc.6 item 17: dictation results are typed by a worker; so is a
         correction where waits_for_the_clipboard(), else it comes from the GUI thread). One insertion at a
@@ -1505,8 +1536,7 @@ class InputSimulator:
                 if target and (simulate.take('target-gone') or not window_exists(target)):
                     self.route.set_selections(text)
                     raise TargetWindowGone(target)
-                self.target_window_id = target
-                return self._typewrite(text, None)
+                return self._typewrite(text, None, target)
             finally:
                 self.route.paste_over()
 

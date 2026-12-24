@@ -1,7 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-`ui action file input` (Fomantic 2.9.4): a file or folder path is chosen, never typed.
+`ui action file input` (Fomantic 2.9.4; the box and the attached buttons are fomantic-qt's
+`Input`): a file or folder path is chosen, never typed.
 
 A read-only display shows the chosen path, or 「預設（目前：<resolved default>）」 when the
 value is null; 「瀏覽」 opens the platform's NATIVE file / folder picker; 「清除」 goes back to
@@ -15,14 +16,12 @@ is kept -- a hand-edited config value is shown with its problem, not silently re
 import os
 
 from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, Qt, Signal
-from PySide6.QtWidgets import (
-    QFileDialog, QHBoxLayout, QLineEdit, QSizePolicy, QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
 
-from whisperwriter.ui.widgets.form_state import FocusFade, PromptLabel, set_error_state
+from whisperwriter.ui.widgets.form_state import PromptLabel, set_error_state
 from whisperwriter.ui import tokens
 from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.stylesheet import ROLE
+from whisperwriter.ui.widgets.inputs import TextInput
 
 DIRECTORY = 'directory'
 FILE = 'file'
@@ -34,6 +33,22 @@ def native_picker(parent, mode, caption, start, file_filter):
         return QFileDialog.getExistingDirectory(parent, caption, start or '')
     path, _selected = QFileDialog.getOpenFileName(parent, caption, start or '', file_filter)
     return path
+
+
+# The display can get as narrow as this beside its buttons (rem); a longer path scrolls in it.
+MIN_DISPLAY_REM = 8
+
+
+class PathDisplay(TextInput):
+    """The `Input` of a path field. It can get narrower than fomantic-qt's `Input`, which asks for
+    the width of 20 characters as an <input> does: with the two buttons that is wider than the
+    settings window at its narrowest."""
+
+    def minimumSizeHint(self):  # noqa: N802
+        hint = self.sizeHint()
+        hint.setWidth(round(self.action_width())
+                      + tokens.px(MIN_DISPLAY_REM, max(1, self.fontInfo().pixelSize())))
+        return hint
 
 
 class PathField(QWidget):
@@ -73,31 +88,17 @@ class PathField(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(tokens.px(tokens.FIELD_LABEL_GAP_REM, max(1, self.fontInfo().pixelSize())))
-        self.row = QHBoxLayout()
-        self.row.setContentsMargins(0, 0, 0, 0)
-        self.row.setSpacing(0)
-        self.display = QLineEdit()
+        # `ui action input`: the display and its two buttons are one bar, fomantic-qt places them
+        self.display = PathDisplay()
         self.display.setReadOnly(True)
-        self.display.setAcceptDrops(False)
-        self.display.setProperty(ROLE, 'action-input-control')
-        self.display.setContextMenuPolicy(Qt.NoContextMenu)    # no Paste / Delete entries
-        # as tall as the attached buttons
-        self.display.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        FocusFade.install(self.display)
+        self.display.field.setAcceptDrops(False)
+        self.display.field.setContextMenuPolicy(Qt.NoContextMenu)    # no Paste / Delete entries
         self.browse_button = Button(browse_text)
-        self.browse_button.set_corners((False, False, False, False))
         self.browse_button.clicked.connect(self.browse)
         self.clear_button = Button(clear_text)
-        self.clear_button.set_corners((False, True, True, False))
         self.clear_button.clicked.connect(lambda: self.set_value(None, user=True))
-        # a button is a little shorter than the input beside it (Fomantic's own boxes): the buttons
-        # take the row's height, so the input and its action buttons are one bar (`ui action input`)
-        for button in (self.browse_button, self.clear_button):
-            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
-        self.row.addWidget(self.display, 1)
-        self.row.addWidget(self.browse_button, 0)
-        self.row.addWidget(self.clear_button, 0)
-        outer.addLayout(self.row)
+        self.display.set_action([self.browse_button, self.clear_button])
+        outer.addWidget(self.display)
         self.prompt = PromptLabel()
         self.prompt.hide()
         outer.addWidget(self.prompt)
@@ -175,8 +176,8 @@ class PathField(QWidget):
         else:
             text = self._value
         self.display.setText(text)
-        self.display.setCursorPosition(0)
-        self.display.setToolTip(text)
+        self.display.field.setCursorPosition(0)
+        self.display.field.setToolTip(text)         # not the buttons'
         self.clear_button.setEnabled(self._value is not None)
         self._problem = (self._validate(self._value) or '') if (self._validate and self._value) else ''
         set_error_state(self.display, bool(self._problem))

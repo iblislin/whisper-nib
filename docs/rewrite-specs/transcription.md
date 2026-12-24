@@ -378,6 +378,21 @@ last updates of the longest take need 11 ms.
   otherwise it is the very same array. Everything below receives that audio. `transcribe_api`
   does the same before it writes the WAV (§5.8). The recording saved by `save_recording` is never
   normalised (`transcribe` saves before any engine function runs).
+- **The text before (`context`, continuous mode and transcripts; #283,
+  tests/test_prompt_context_budget.py).** It is joined to the configured prompt with one space.
+  Only its end goes along: at most `CONTEXT_MAX_CHARS` (200) characters, as
+  `context_to_send(prompt, context, count, limit)` returns it. With `count`, the joined string
+  has at most `limit` tokens, the configured part is never cut, and a configured part that
+  takes `limit` tokens or more by itself gets no context. Per engine:
+  - whisper.cpp: the prompt is `hotwords`, the limit 223, counted by `whispercpp_tokens` with
+    the vocabulary of the model file, the string as sent; without a readable vocabulary, the
+    UTF-8 length in bytes (never lower than the token count). No request is made to count.
+  - faster-whisper: the prompt is `initial_prompt`, the limit 223 minus the hotwords' tokens,
+    counted with the model's `hf_tokenizer` as `' ' + text.strip()`. Without an initial prompt,
+    or without such a tokenizer, only the 200-character limit applies.
+  - API: the prompt is `initial_prompt`, the limit 223, counted with the bundled
+    `assets/whisper-tokenizer.json` (bytes when it cannot be loaded). Without an initial prompt
+    only the 200-character limit applies.
 - If no model is given, one is created with `create_local_model()` (each call — the caller is
   expected to pass the resident model).
 - whisper.cpp: compute `parse_options(model_options)`; if it differs (`!=`) from the model's
@@ -544,8 +559,9 @@ missing; the directory is not.
 `session` is a `SessionSegment(session_id, number)` given only by the continuous recorder; when a
 recording was saved, `log_session_segment(name, session_id, number, context)` first appends
 `<name>\t<session id>\t<number>\t<context>\n` to `<recordings_dir>/sessions.tsv` (same flattening
-as index.tsv; `context` is the end, `CONTEXT_MAX_CHARS` characters, of the text sent to the
-model, `''` when none), then the index line is written as above, unchanged. An `OSError` there is
+as index.tsv; `context` is the end of the text before that was really sent to the model
+(`context_to_send`, #283; the engine's note carries it as `_context_sent`, which is not written
+to decode.jsonl), `''` when none), then the index line is written as above, unchanged. An `OSError` there is
 logged as `could not update recordings/sessions.tsv (<error>).` and ignored. A WAV absent from
 sessions.tsv is a single take.
 
@@ -562,7 +578,7 @@ sessions.tsv is a single take.
   may carry next to the hotwords, 223 minus the hotwords' tokens and never below 0; 0 while
   `condition_on_previous_text` is off; null when the model's tokenizer cannot say),
   `vad`, `previous_context` / `previous_context_chars` (the previous segment's text really passed
-  in continuous mode, as the end of it that fits `CONTEXT_MAX_CHARS`; the text itself is in
+  in continuous mode, as the end of it that `context_to_send` left (#283); the text itself is in
   sessions.tsv), `initial_prompt_sha`, `hotwords_sha` (null when the engine was given none;
   whisper.cpp has only the hotwords string as its prompt, OpenAI gets no hotwords), `profile`
   (`ConfigManager.active_profile`, null for none) and `app_version`. The shas are of the

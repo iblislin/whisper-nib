@@ -29,10 +29,12 @@ model_options:
     vad_model_path: /home/USER/.local/share/whisper-dictate-ios/models/ggml-silero-v6.2.0.bin
     device: gpu                 # cpu = 傳 -ng，用 CPU（rc.6 前是 use_gpu: true/false，載入時自動轉換）
     flash_attn: auto            # auto | on | off；auto = Intel 顯示晶片關掉，其他照 server 預設（開）。見「Intel 內建顯示晶片」
-    threads: 4
+    threads: null               # 自動（見下）；填數字就用那個數字
     suppress_nst: true          # whisper-cli 的 -sns
     extra_args: null            # 額外的 server 啟動旗標，例如 "-nfa" 或 "-dev 1"
 ```
+
+`threads`（`-t`）留空是自動（`src/whisperwriter/cpu_threads.py`，#272）：取快的實體核心數，最多 8；有快慢兩種核心的處理器再少 2；不少於 4，也不超過本程式可用的處理器數（affinity、cgroup v2 `cpu.max`）。讀不到時是 4。不論 `device` 是什麼都會傳給 server（沒有顯示卡的電腦 `device` 仍是 `gpu`）。填了數字就用那個數字；`extra_args` 裡的 `-t`／`--threads` 在指令列較後面，以它為準。VAD 固定用 4 個執行緒，不受這個設定影響（whisper.cpp v1.9.6）。「診斷」頁寫出目前的數字與來源。
 
 `server_path` 或 `vad_model_path` 指向不存在的檔案、而安裝版附有該檔案時（例如安裝資料夾改過名稱），這次執行改用內附的檔案。只有指向本程式安裝資料夾（`WhisperNib`、`WhisperWriter`、`WhisperWriter zh-TW`、`WhisperWriter-zhTW` 或目前的安裝位置）裡內附檔案的路徑，啟動時才把預設值寫回設定檔一次；網路路徑（UNC）與不存在的磁碟機一律不寫回。存在的路徑不會更動。兩者都沒有時通知一次，「診斷」頁寫出原因，並提供改用內附檔案的按鈕（#252）。
 
@@ -67,11 +69,25 @@ model_options:
 - **不能用 `max_context=1` 探測**：v1.9.6 在 `n_max_text_ctx = 1` 時 `n_take1` 變成 −1，server 回 500（`vector::_M_range_insert`，實測）。`max_context=0` 則會連 prompt 一起丟掉（STEP1-EVAL 已記錄）。
 - server 與 CLI 的預設 `no_context` 都是 true，每次請求不會帶到上一次聽寫的內容。
 
+### 前一段的文字（連續模式、轉錄，#283）
+
+連續模式和轉錄會把前一段寫出的文字接在 hotwords 後面，一起當作 `prompt` 送出。整串超過 223 個 token 時，whisper.cpp 只留最後的 223 個，被丟掉的是開頭，也就是詞彙。以前程式固定接上最後 200 個字元，200 個中文字大約是 205 個 token，詞彙幾乎全部不見。
+
+現在的規則（`transcription.context_to_send`）：
+
+- 詞彙整份保留。前文只用剩下的 token，從舊的那頭截掉，最多仍是 200 個字元。
+- 算的是接好的整串，和送出的內容相同，用的是上面的 `whispercpp_tokens`，不送請求給 server。
+- 詞彙自己就佔 223 個 token 以上時，不接前文。
+- 模型檔的詞彙表讀不出來時沒辦法算。這時改用位元組數當上限（一個 token 至少一個位元組），所以詞彙不會被截，只是前文比較短，長的詞彙清單則完全不接前文。轉錄在這種情況本來就不接前文。
+- `decode.jsonl` 和 `sessions.tsv` 記的是實際送出的前文。
+
+faster-whisper 和 server 模式裡，`initial_prompt` 和前文是同一串，也用同樣的規則保留 `initial_prompt`。
+
 ### 參考前文（`condition_on_previous_text`，0.3.0）
 
 與 faster-whisper 共用同一個設定 `model_options.local.condition_on_previous_text`，預設開。它只決定 `max_context`：**開 = 224，關 = N + 1**（N 是 hotwords 的 token 數，上限 223；沒有 hotwords 時 0）。`carry_initial_prompt` 照舊有 hotwords 就是 true。
 
-開之前先確認了前文**永遠擠不掉 hotwords**。依據是 v1.9.6（`96ec4d9`）`src/whisper.cpp` 的 `whisper_full_with_state`：
+開之前先確認了同一個請求裡**上一個窗格的前文擠不掉 hotwords**。依據是 v1.9.6（`96ec4d9`）`src/whisper.cpp` 的 `whisper_full_with_state`：
 
 | 行 | 行為 |
 |---|---|

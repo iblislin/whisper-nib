@@ -2489,7 +2489,7 @@ class CorrectionHelpersSpec(Base):
         with mock.patch.object(main, 'paste_correction') as paste:
             host.paste_correction('fixed text', 'TARGET')
         paste.assert_called_once_with(sim, 'fixed text', 'TARGET', 'SUB', False,
-                                      host.announce_paste, mock.ANY, in_turn=False)
+                                      host.announce_paste, mock.ANY)
         # #84: a refused replace goes to error_log as a paste-stage event
         error = ValueError('why')
         with mock.patch.object(main.error_log, 'report') as report:
@@ -2505,7 +2505,7 @@ class CorrectionHelpersSpec(Base):
             paste.assert_not_called()
             work, *arguments = typist.submit.call_args.args
             work(*arguments)
-        paste.assert_called_once_with(sim, 'fixed text', 'TARGET', 'SUB', True, mock.ANY, mock.ANY, in_turn=True)
+        paste.assert_called_once_with(sim, 'fixed text', 'TARGET', 'SUB', True, mock.ANY, mock.ANY)
 
     def announce(self, kind, indicator=True):
         host = self.host(tray_icon=mock.Mock(), rec_indicator=mock.Mock() if indicator else None)
@@ -3201,6 +3201,13 @@ class TranscriptionCompleteSpec(Base):
         host.on_transcription_complete('hello')
         host.typist.submit.assert_called_once_with(host.input_simulator.typewrite, 'hello')
         host.input_simulator.typewrite.assert_not_called()
+
+    def test_the_window_of_the_recording_goes_with_its_text(self):
+        host = self.make()
+        host.input_simulator.target_window_id = 'THE NEXT ONE'
+        host.on_transcription_complete(main.TakeText('hello', 'ITS OWN'))
+        host.typist.submit.assert_called_once_with(host.input_simulator.typewrite, 'hello', target='ITS OWN')
+        self.assertIs(type(host.typist.submit.call_args.args[1]), str)
 
     def test_the_real_worker_types_results_in_arrival_order(self):
         from whisperwriter.typing_worker import OrderedWorker

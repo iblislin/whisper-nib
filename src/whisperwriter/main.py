@@ -103,7 +103,7 @@ from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
-from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TargetWindowGone  # noqa: E402
+from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TakeText, TargetWindowGone  # noqa: E402
 from whisperwriter.key_listener import InputEvent, KeyCode, KeyListener, parse_key_names  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
@@ -2056,16 +2056,15 @@ class WhisperWriterApp(QObject):
             # stand still. The typing worker has the time, and the order stays.
             self.typist.submit(
                 self._paste_correction, text, target, submission, trailing_space,
-                lambda kind, message: self._on_gui(lambda: self.announce_paste(kind, message)), True)
+                lambda kind, message: self._on_gui(lambda: self.announce_paste(kind, message)))
         else:
             self._paste_correction(text, target, submission, trailing_space, self.announce_paste)
 
-    def _paste_correction(self, text, target, submission, trailing_space, announce, in_turn=False):
-        """On the typing worker when `in_turn`: nothing of Qt is touched here."""
+    def _paste_correction(self, text, target, submission, trailing_space, announce):
+        """On the typing worker on Windows: nothing of Qt is touched here."""
         try:
             paste_correction(self.input_simulator, text, target, submission, trailing_space,
-                             announce, lambda error: error_log.report(error, stage='replace'),
-                             in_turn=in_turn)
+                             announce, lambda error: error_log.report(error, stage='replace'))
         # #141, #142: told like a dictation that was not pasted
         except (PasteNotSent, TargetWindowGone) as error:
             error_log.report(error, stage='paste')
@@ -2645,6 +2644,10 @@ class WhisperWriterApp(QObject):
         # by remember_target_window() (None without a simulator)
         take, self._take = getattr(self, '_take', None), None
         if take is not None:
+            if self._session is None:
+                # The window that was in front NOW travels with the text (a session's is in its buffer):
+                # when the text arrives, the next recording may have begun in another window.
+                thread.mark = functools.partial(TakeText, target=self.input_simulator.target_window_id)
             thread.finished.connect(functools.partial(self.end_take, take))
         thread.start()
 
@@ -2694,7 +2697,11 @@ class WhisperWriterApp(QObject):
             if indicator:
                 indicator.set_session_text(session.text())
         else:
-            self.typist.submit(self.input_simulator.typewrite, result)
+            if isinstance(result, TakeText):
+                target, result = result.target, str(result)
+                self.typist.submit(self.input_simulator.typewrite, result, target=target)
+            else:                   # the '' after an error; a recording nobody started with the hotkey (--replay)
+                self.typist.submit(self.input_simulator.typewrite, result)
             indicator = getattr(self, 'rec_indicator', None)
             if indicator:
                 # #234 round 3: the take's preview, held in the box, becomes this text

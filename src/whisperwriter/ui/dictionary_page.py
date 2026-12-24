@@ -320,6 +320,7 @@ class DictionaryPage(QWidget):
         self._order = []            # the words' keys in the order shown, kept while one changes
         self._rows = []             # the Entries in the table
         self._cells_shown = None
+        self._laid = None           # (columns, the origins as they are shown) of the table now
         self.switches = []          # the Toggle of each row
         self._showing = False       # a switch is being set, not switched by the user
         self._widths = (0.0, 0.0)   # what the table needs on one line: whole, without the last column
@@ -398,15 +399,10 @@ class DictionaryPage(QWidget):
         self.add_button = Button(tr(ADD), 'primary', icon='plus')
         self.add_button.setObjectName('dictionary_add_button')
         self.add_button.clicked.connect(self.add)
-        adding = QWidget()
-        row = QHBoxLayout(adding)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(self._gap)
-        row.addWidget(self.new_word, 1)
-        row.addWidget(self.add_button)
+        self.new_word.set_action(self.add_button)     # `ui action input`: one bar, no gap (#276)
         inputs = FieldRow(self._gap)        # one row, or two in a narrow window
         inputs.add_field(self.search)
-        inputs.add_field(adding)
+        inputs.add_field(self.new_word)
         layout.addWidget(inputs)
 
         self.view = ButtonGroup([(name, tr(text).format(count=0)) for name, text in (
@@ -780,8 +776,10 @@ class DictionaryPage(QWidget):
         cells = [self._cells(e) for e in self._rows]
         if cells != self._cells_shown:      # a visit that brings nothing new lays out nothing
             self._cells_shown = cells
-            self.switches = [self._switch(e) for e in self._rows]
-            self._lay_rows(cells, len(HEADERS))
+            # a word that stays keeps its switch, and with it the keyboard focus
+            kept = {switch.property('word'): switch for switch in self.switches}
+            self.switches = [kept.get(e.text) or self._switch(e) for e in self._rows]
+            self._lay_rows(cells, len(HEADERS), [origins for _word, origins, *_rest in cells])
             whole = self.table.natural_width()
             self._widths = whole, whole - self.table.column_max_content(len(HEADERS) - 1)
             self._fit_table()
@@ -790,24 +788,21 @@ class DictionaryPage(QWidget):
 
     def _fit_table(self):
         """Every row on one line (maintainer, 2026-12-23): in a narrow page the last column goes
-        first, then the origins are cut, whole in the tooltip."""
+        first, then the origins are cut, whole in the tooltip. One layout for all of it."""
         if not self._cells_shown:
             return
         room = self._room()
         whole, less = self._widths
         columns = len(HEADERS) if whole <= room else len(HEADERS) - 1
-        if columns != self.table.column_count():
-            self._lay_rows(self._cells_shown, columns)
-            self._mark_chosen()
         metrics = self.table.fontMetrics()
         widest = max(metrics.horizontalAdvance(cells[1]) for cells in self._cells_shown)
         over = less - room if columns < len(HEADERS) else 0
-        for row, cells in enumerate(self._cells_shown):
-            text = cells[1]
-            if over > 0:                    # 2 px: the table measures a text a little wider
-                text = metrics.elidedText(text, Qt.ElideRight, int(widest - over) - 2)
-            self.table.set_text(row, 2, text)
-            self.table.set_tooltip(row, 2, cells[1] if text != cells[1] else '')
+        origins = [cells[1] for cells in self._cells_shown]
+        if over > 0:                        # 2 px: the table measures a text a little wider
+            origins = [metrics.elidedText(text, Qt.ElideRight, int(widest - over) - 2) for text in origins]
+        if (columns, origins) != self._laid:
+            self._lay_rows(self._cells_shown, columns, origins)
+            self._mark_chosen()
 
     def _set_switch(self, switch, on):
         """Show `on` without storing anything. Never with the signals blocked: the knob moves on
@@ -842,16 +837,19 @@ class DictionaryPage(QWidget):
         margins = self.area.widget().layout().contentsMargins()
         return self.area.width() - bar - margins.left() - margins.right()
 
-    def _lay_rows(self, cells, columns):
-        """The rows with the first `columns` columns, in one layout. Another width keeps the switches,
-        and the keyboard focus on one of them."""
+    def _lay_rows(self, cells, columns, origins):
+        """The rows with the first `columns` columns and `origins`, which can be cut, in one layout.
+        Another width keeps the switches, and the keyboard focus on one of them."""
+        self._laid = columns, origins
         self.table.set_headers([tr(h) for h in HEADERS[:columns]],
                                [c for c in COLLAPSING if c < columns],
-                               rows=[(switch, *row[:columns - 1])
-                                     for switch, row in zip(self.switches, cells)])
+                               rows=[(switch, word, shown, *rest)[:columns] for switch, (word, _whole, *rest), shown
+                                     in zip(self.switches, cells, origins)])
         for row, entry in enumerate(self._rows):
             if entry.text != cells[row][0]:
                 self.table.set_tooltip(row, 1, entry.text)
+            if origins[row] != cells[row][1]:
+                self.table.set_tooltip(row, 2, cells[row][1])
 
     def _choose(self, row):
         self._key = pd.key_of(self._rows[row].text)

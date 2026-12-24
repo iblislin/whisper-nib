@@ -25,7 +25,7 @@ class ReplaceRefused(Exception):
 
 
 def paste_correction(simulator, text, target, submission, add_trailing_space, announce,
-                     report=None, in_turn=False):
+                     report=None):
     """
     Insert corrected `text` into window `target`.
 
@@ -34,10 +34,10 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
         the one path that tries to replace, so Enter stays quiet as it always was.
     report(error): called with a ReplaceRefused whenever Shift+Enter fell back to a plain
         paste; main.py hands it to error_log.
-    in_turn: this is the typing worker, behind the dictations before it. A dictation may have begun since
-        the user pressed Enter, so the window that one is for (`target_window_id`) is left alone. Whether the
-        last paste can be replaced is judged here, when the pastes before it are done: a correction of a
-        dictation that was still being pasted finds it.
+
+    On Windows this runs on the typing worker, behind the dictations before it. Whether the last paste can be
+    replaced is judged here, when the pastes before it are done: a correction of a dictation that was still
+    being pasted finds it.
 
     Plain Enter never replaces. Shift+Enter replaces only if every guard in
     LastPaste.replace_blocker passes, and the same guard runs again right before the first
@@ -50,11 +50,8 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     """
     if add_trailing_space:
         text += ' '
-    typewrite = simulator.typewrite
-    if in_turn:
-        typewrite = functools.partial(typewrite, target=target)
-    else:
-        simulator.target_window_id = target
+    # (not through target_window_id: that is the window of a dictation that may be under way)
+    typewrite = functools.partial(simulator.typewrite, target=target)
 
     last = simulator.last_paste
 

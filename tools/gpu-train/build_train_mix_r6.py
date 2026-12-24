@@ -41,6 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_train_mix_r4 import read_jsonl, read_user_rows, write_jsonl  # noqa: E402
 from clean_labels import clean_cjk_spacing  # noqa: E402
 from label_norm_r31 import count_defects, gate_ok, normalise_label  # noqa: E402
+from pcm16 import read_pcm16  # noqa: E402
 
 MAX_SECONDS = 30.0
 EFFECTIVE_BATCH = 32
@@ -66,9 +67,8 @@ def audio_digest(path):
     read. A clip at another rate (a recording kept in its original quality, #247) counts as the 16 kHz
     mono sound the app gives a model, so it equals its own 16 kHz copy; that needs the checkout's
     src/whisperwriter/audio_clip.py, and without it such a clip stops the build."""
-    import soundfile as sf
     try:
-        data, rate = sf.read(path, dtype="int16", always_2d=True)
+        data, rate = read_pcm16(path, always_2d=True)
     except (RuntimeError, OSError):
         return None
     if rate != 16000:

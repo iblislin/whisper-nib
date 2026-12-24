@@ -31,6 +31,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
+from fomantic_qt import table as fomantic_table  # noqa: E402
+from shiboken6 import isValid  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -231,6 +233,80 @@ class TheTable(Case):
             self.assertEqual(table.cell_rect(row, 2).height(), height, room)
             self.assertEqual(table.active_row(), row)
             self.assertLessEqual(table.natural_width(), page.area.viewport().width())
+
+    def test_one_layout_for_all_the_rows_that_a_width_cuts(self):
+        self.corrections(*((f'用瑞迪斯{n}寫', f'用Redis{n:02d}寫') for n in range(12)), times=3)
+        for n in range(12):
+            self.dictionary.hands.change(f'Redis{n:02d}', 'added')
+        page = self.page()
+        table, count = page.table, len(self.words(page))
+        whole = [table.cell(row, 2) for row in range(count)]
+        self.assertGreater(sum('、' in text for text in whole), 10)
+        beside, (wide, less) = page.width() - page._room(), page._widths
+        cells = page._cells
+
+        def layouts(work):
+            APP.processEvents()
+            with mock.patch.object(fomantic_table, 'layout', wraps=fomantic_table.layout) as made, \
+                    mock.patch.object(table, 'set_headers', wraps=table.set_headers) as filled:
+                work()
+                APP.processEvents()
+            self.assertLessEqual(made.call_count, filled.call_count + 2)    # and those of the resize
+            return filled.call_count
+
+        def to(room):
+            return layouts(lambda: page.resize(math.ceil(room + beside), 700))
+
+        def shown():
+            texts = [table.cell(row, 2) for row in range(count)]
+            self.assertEqual([table.tooltip(row, 2) for row in range(count)], whole)
+            return texts
+        self.assertEqual((to(wide + 5), shown()), (0, whole))
+        self.assertEqual((to(less + 5), table.column_count(), shown()), (1, 4, whole))
+        self.assertEqual(to(less - 10), 1)
+        cut = shown()
+        self.assertGreater(sum(text.endswith('…') for text in cut), 10)
+        self.assertEqual((to(less - 30), shown() != cut), (1, True))        # narrower
+        self.assertEqual((to(less + 5), shown()), (1, whole))               # wider: whole again
+        to(less - 10)
+
+        def one_row(entry):
+            word, origins, uses, when = cells(entry)
+            return word, origins, '99' if entry.text == 'Redis03' else uses, when
+        with mock.patch.object(page, '_cells', one_row):
+            self.assertEqual(layouts(page._show_table), 2)      # all the columns to measure, then the fit
+        self.assertEqual(table.cell(self.words(page).index('Redis03'), 3), '99')
+        self.assertEqual(shown(), cut)
+
+    def test_a_word_that_stays_keeps_its_switch_and_the_focus(self):
+        self.dictionary.hands.change('Grafana', 'added')
+        page = self.page()
+        page.activateWindow()
+        kafka, grafana = self.switch(page, 'Kafka'), self.switch(page, 'Grafana')
+        kafka.setFocus()
+        self.assertTrue(kafka.hasFocus())
+        with mock.patch.object(page, '_switch', wraps=page._switch) as made:
+            page.new_word.setText('Aaa')
+            self.click(page, page.add_button)
+            self.assertWords(page, 'Aaa', 'Grafana', 'Kafka')
+            self.assertEqual([call.args[0].text for call in made.call_args_list], ['Aaa'])
+            self.assertIs(self.switch(page, 'Kafka'), kafka)
+            self.assertIs(self.switch(page, 'Grafana'), grafana)
+            self.assertEqual([page.table.cell(row, 0) for row in range(3)], page.switches)
+            self.assertSwitches(page, *self.told())
+            self.assertIn('Kafka', self.told())
+            page.search.setText('Kaf')
+            self.assertWords(page, 'Kafka')
+            APP.sendPostedEvents(None, QEvent.DeferredDelete)
+            self.assertFalse(isValid(grafana))
+            self.assertIs(self.switch(page, 'Kafka'), kafka)
+            made.reset_mock()
+            page.search.setText('')
+            self.assertEqual(sorted(call.args[0].text for call in made.call_args_list), ['Aaa', 'Grafana'])
+        kafka.click()                               # it still says its own word
+        self.answered(page)
+        self.assertNotIn('Kafka', self.told())
+        self.assertSwitches(page, *self.told())
 
     def test_another_width_keeps_the_switches_and_the_focus(self):
         page = self.page()
@@ -499,6 +575,22 @@ class TheBar(Case):
 
 
 class ChangesOfTheDictionary(Case):
+    def test_add_is_attached_to_the_field(self):
+        """`ui action input` (#276): one bar, no gap, the same height; Tab goes text, then button."""
+        page = self.page()
+        field, button = page.new_word, page.add_button
+        self.assertIs(field.action(), button)
+        self.assertEqual(field.action_side(), 'right')
+        self.assertEqual(button.x(), round(field.field_rect().right()))
+        self.assertEqual(button.geometry().right() + 1, field.width())
+        self.assertEqual((button.y(), button.height()), (0, field.height()))
+        self.assertEqual(button.corners, (False, True, True, False))
+        self.assertEqual(button.accessibleName() or button.text(), '加入')
+        page.activateWindow()
+        field.field.setFocus()
+        QTest.keyClick(field.field, Qt.Key_Tab)
+        self.assertIs(APP.focusWidget(), button)
+
     def test_add(self):
         page = self.page()
         page.new_word.setText('  Nginx   Plus ')

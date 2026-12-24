@@ -798,7 +798,7 @@ offered to the status page as the fact `last_api_timing`.
   of it goes to `error_log.report(error, stage='paste')`, like a dictation's (#141, #142), and so does a
   `TargetWindowGone`.
   Where `input_simulator.waits_for_the_clipboard()` (Windows with `input_method: clipboard`) it is not called
-  here but submitted to the typing worker, with `in_turn=True`: text, target, submission and the trailing
+  here but submitted to the typing worker: text, target, submission and the trailing
   space are read before; whether the last paste can be replaced is judged when its turn comes, behind the
   dictations before it; `announce_paste` is called through `_on_gui`; any other exception is reported by the
   worker's `on_error`. So the GUI thread waits neither for the paste before nor for the clipboard's owner.
@@ -916,7 +916,9 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   remembered) and the label's session text is cleared (`rec_indicator.set_session_text('')`); every
   other mode sets `_session = None`; `timingSignal` → `note_transcription_timing` (#26, both
   recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for
-  during the recording happens when it is over); then (#180) when `_take` is not None, `finished` →
+  during the recording happens when it is over); then, when `_take` is not None and no session is made, the
+  recorder's `mark` becomes `partial(TakeText, target=input_simulator.target_window_id)`, so that the window this
+  recording began in arrives with its text (§17.5); then (#180) when `_take` is not None, `finished` →
   `functools.partial(end_take, take)` and `_take` is set back to None. The tray connection is
   unconditional: with the label off the tray icon is the only status feedback.
 - `end_take(take)` (#180): `typist.submit(input_simulator.take_over, take)` when both exist, so the
@@ -940,7 +942,10 @@ In this order:
    `result_thread.audio_seconds` here, which is none for the continuous recorder — the default
    mode — and for a newer take started before this queued result was handled; the status page
    then fell back to bare absolute seconds.)
-2. `typist.submit(input_simulator.typewrite, result)` — typing happens on the worker, in arrival
+2. `typist.submit(input_simulator.typewrite, result, target=result.target)` for a `TakeText` (the text of a
+   recording that `on_activation` began), else `typist.submit(input_simulator.typewrite, result)`. The window
+   comes with the text and is not read here: this slot is queued, and the next recording may have begun, in
+   another window, since the recorder emitted. Typing happens on the worker, in arrival
    order, never on the GUI thread (a long text takes about a second per 200 characters).
    **[QUIRK]** an empty string is submitted too (the thread emits `''` after an error), and the
    completion chime below also plays then. **While a continuous session runs (`_session` is a

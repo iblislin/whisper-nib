@@ -650,6 +650,134 @@ class TheOldContent(Case):
         self.assertEqual(self.on_the_clipboard(), OLD)
 
 
+class AnOwnerThatGivesNothing(Case):
+    """An owner that lists types and refuses each of them (a remote desktop client for a picture on the other
+    computer): nobody could have pasted anything from it, so nothing is lost by the paste."""
+
+    TEXT_TYPES = 'UTF8_STRING,STRING'
+
+    def paste_and_look(self, text=NEW):
+        program = Program(self, '0')
+        with mock.patch.object(sim_mod, '_read_x11_selection', wraps=sim_mod._read_x11_selection) as second:
+            self.paste(program, text)
+            self.join()
+        self.within(lambda: program.pasted, 'the paste')
+        self.assertEqual(program.pasted, [text])
+        return second
+
+    def assert_nothing_lost(self):
+        self.assertEqual((self.reported, x11_user.owner_of()), ([], None))
+        for line in self.verdicts():
+            self.assertNotIn('not kept', line)
+
+    def test_text_types_that_are_all_refused(self):
+        x11_user.own(self, self.TEXT_TYPES)
+        second = self.paste_and_look()
+        self.assert_nothing_lost()
+        self.assertIn('the clipboard is empty, the owner before gave nothing', self.verdicts()[0])
+        second.assert_not_called()      # xclip is not asked: it would cost up to a second more
+
+    def test_a_picture_and_text_that_are_all_refused(self):
+        x11_user.own(self, 'image/png,text/html,UTF8_STRING')
+        second = self.paste_and_look()
+        self.assert_nothing_lost()
+        second.assert_not_called()
+
+    def test_refused_text_with_a_picture_that_comes(self):
+        picture = b'\x89PNG\r\n\xff' * 100
+        x11_user.own(self, 'image/png,UTF8_STRING', {'image/png': picture})
+        self.paste_and_look()
+        found = subprocess.run(['xclip', '-selection', 'clipboard', '-o', '-t', 'image/png'],
+                               capture_output=True, timeout=LONG_S).stdout
+        self.assertEqual((found, self.reported), (picture, []))
+
+    def test_one_text_type_refused_and_the_other_given(self):
+        x11_user.own(self, self.TEXT_TYPES, {'STRING': b'other'})
+        self.paste_and_look()
+        self.assertEqual((self.on_the_clipboard(), self.reported), ('other', []))
+
+    def test_refused_once_and_then_given_it_comes_back(self):
+        x11_user.own(self, self.TEXT_TYPES, {'UTF8_STRING': '對方的字'.encode()}, busy=2)
+        self.paste_and_look()
+        self.assertEqual((self.on_the_clipboard(), self.reported), ('對方的字', []))
+        self.assertIn('the old content is back', self.verdicts()[0])
+
+    def test_an_answer_that_comes_late_is_a_loss(self):
+        x11_user.own(self, self.TEXT_TYPES, {'UTF8_STRING': b'x'}, late=1.5)
+        self.paste(Program(self, '0'))
+        self.join()
+        self.assertEqual([type(error) for error in self.reported], [ClipboardNotKept])
+        self.assertIn('not kept: its owner gave no answer within 1 s', self.verdicts()[0])
+
+    def test_bytes_that_are_no_text_are_a_loss_beside_a_refused_type(self):
+        x11_user.own(self, self.TEXT_TYPES, {'UTF8_STRING': b'\xff\xfe'})
+        self.paste(Program(self, '0'))
+        self.join()
+        self.assertEqual([type(error) for error in self.reported], [ClipboardNotKept])
+        self.assertIn('not kept: it was no readable text', self.verdicts()[0])
+
+    def test_an_owner_that_lists_nothing_is_as_before(self):
+        for listed in ('', '-'):        # an empty list; the list itself refused
+            with self.subTest(listed=listed):
+                self.reported.clear()
+                x11_user.own(self, listed)
+                self.paste(Program(self, '0'))
+                self.join()
+                self.assertEqual([type(error) for error in self.reported], [ClipboardNotKept])
+
+    def test_it_takes_the_clipboard_again_and_again_during_the_paste(self):
+        owner = x11_user.own(self, self.TEXT_TYPES, retake=0.2)
+        program = Program(self, '0.5')
+        self.paste(program)
+        self.join()
+        self.within(lambda: program.pasted, 'the paste')
+        self.assertNotIn(ClipboardNotKept, [type(error) for error in self.reported])
+        self.assertNotIn('not kept', ''.join(self.verdicts()))
+        self.assertEqual(x11_user.owner_of(), owner.pid, 'what it took again stays')
+
+    def test_two_dictations_in_a_row(self):
+        x11_user.own(self, self.TEXT_TYPES)
+        self.paste_and_look()
+        self.paste_and_look(NEXT)
+        self.assert_nothing_lost()
+        x11_user.own(self, self.TEXT_TYPES)     # it took the clipboard again in between
+        self.paste_and_look()
+        self.assert_nothing_lost()
+
+    def waits(self):
+        return [line for line in self.lines if line.startswith('Clipboard read:')]
+
+    def test_only_the_first_paste_after_it_took_the_clipboard_waits(self):
+        for delay in ('0', 'never'):        # read, and not read: our text stays then
+            with self.subTest(delay=delay), mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', 0.3):
+                self.lines.clear()
+                x11_user.own(self, self.TEXT_TYPES)
+                program = Program(self, delay)
+                for text in ('A', 'B', 'C'):
+                    self.paste(program, text)
+                    self.join()
+                self.assertEqual(len(self.waits()), 1, self.lines)
+                self.assertRegex(self.waits()[0], r'refused for 0\.\d s in 5 askings, taken for empty')
+                x11_user.own(self, self.TEXT_TYPES)     # it takes the clipboard again
+                self.paste(program)
+                self.join()
+                self.assertEqual(len(self.waits()), 2, self.lines)
+
+    def test_a_correction_asks_once(self):
+        x11_user.own(self, self.TEXT_TYPES)
+        route = sim_mod.X11Route()
+        route.set_selections('A')       # no paste: the text is there for the user
+        route.set_selections('B')
+        self.assertEqual(len(self.waits()), 1, self.lines)
+
+    def test_it_is_not_our_echo(self):
+        loan = sim_mod._x11_clipboard.lend(NEW, OLD)
+        loan.key_is_next(None)
+        x11_user.own(self, self.TEXT_TYPES)
+        self.assertIsNone(sim_mod._x11_clipboard.echo(loan))
+        self.assertFalse(loan.give_back())
+
+
 class AnEcho(Case):
     """A remote desktop client takes the clipboard to offer the text that is there."""
 
@@ -812,6 +940,25 @@ class ThroughXWayland(Case):
         self.join()
         self.assertEqual(self.on_the_clipboard(), 'newer')
         self.assertIn('something newer', self.verdicts()[0])
+
+    def test_an_owner_that_gives_nothing_is_no_loss(self):
+        x11_user.own(self, 'image/png,UTF8_STRING')
+        program = Program(self, '0')
+        self.paste(program)
+        self.within(lambda: program.pasted, 'the paste')
+        self.join()
+        self.assertEqual((program.pasted, self.reported, x11_user.owner_of(), self.on_primary()),
+                         ([NEW], [], None, OLD))
+
+    def test_each_of_the_two_selections_is_waited_for_once(self):
+        x11_user.own(self, 'UTF8_STRING')
+        x11_user.own(self, 'UTF8_STRING', selection='PRIMARY')
+        program = Program(self, '0')
+        for text in ('A', 'B', 'C'):
+            self.paste(program, text)
+            self.join()
+        self.assertEqual(len([line for line in self.lines if line.startswith('Clipboard read:')]), 2, self.lines)
+        self.assertEqual(self.reported, [])
 
 
 class WithoutOwnership(Case):
