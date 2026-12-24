@@ -95,6 +95,7 @@ from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
 from whisperwriter import shipped_files  # noqa: E402
 from whisperwriter import signal_wakeup  # noqa: E402
+from whisperwriter import sigterm  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import win_cursor  # noqa: E402
 from whisperwriter import win_tray_select  # noqa: E402
@@ -2497,8 +2498,13 @@ class WhisperWriterApp(QObject):
         QTimer.singleShot(0, single_instance.mark_ready)
         # #180: a signal's Python handler (the evdev backend's SIGTERM) runs at once, not when the
         # loop next happens to run Python
-        signal_wakeup.install(self.app)
-        sys.exit(self.app.exec())
+        signal_wakeup.install(self.app, on_signal=sigterm.limit)
+        code = self.app.exec()
+        if sigterm.received() and getattr(self, 'result_thread', None) is not None:
+            # A dictation that still runs: Qt aborts the process when it destroys a running thread,
+            # which systemd takes for a failure. Here, after the text is saved, and within the limit.
+            _run_logged('the end of the dictation', self.stop_result_thread)
+        sys.exit(code)
 
     # ----------------------------------------------------------------------------------
     # recording
@@ -2886,6 +2892,7 @@ if __name__ == '__main__':
         # #88: the app's own INFO records (page-switch timing, ...) go to stdout, the application
         # log; after install_log_stamps() so they carry its stamps, before the window is built.
         app_logging.configure()
+        sigterm.install()       # #282; before the key listener, whose evdev backend hands on to it
         application = WhisperWriterApp(
             config_seeded=bool(frozen_paths and frozen_paths.get('seeded')), guest=guest)
         debug_trace.attach(application)

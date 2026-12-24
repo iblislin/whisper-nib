@@ -16,6 +16,9 @@ real program object, in a process of its own; the engine, the hotkeys and the de
 
     early      as `installer`, before the event loop runs (#248)
 
+And on Linux (#282): term, SIGTERM, what a restart of the service sends; term-evdev, the same with the
+evdev backend's own handler in front of ours. The rest about SIGTERM is in tests/test_sigterm.py.
+
 The windows that Qt makes for itself, the tray's too, ignore WM_ENDSESSION; the program's own window
 that is never shown hears it (main._window_that_hears_the_end). That Windows sends it there is measured
 in CI (packaging/windows/ci.py close-while-starting), not here.
@@ -43,7 +46,7 @@ PROGRAM = textwrap.dedent('''
     import os, signal, sys, threading, time
     from unittest import mock
     from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, Qt, QTimer
-    from whisperwriter import main, transcription
+    from whisperwriter import key_listener, main, sigterm, transcription
     from whisperwriter.transcripts import store as transcript_store
     from whisperwriter.ui import transcript_source
     way, root = sys.argv[1:]
@@ -54,12 +57,23 @@ PROGRAM = textwrap.dedent('''
     transcript_store.SAVE_INTERVAL_S = transcript_store.RECORDING_SAVE_INTERVAL_S = 600
     transcript_source.DRAFT_DEBOUNCE_MS = 600000
 
+    class Recording(main.ResultThread):         # a dictation, without a microphone
+        def _record_take(self):
+            while self.is_running:
+                time.sleep(0.02)
+
     class App(main.WhisperWriterApp):
         def initialize_components(self):
             self.input_simulator, self.local_model = None, mock.Mock(close=lambda: said('engine closed'))
             self.key_listener = mock.Mock(stop=lambda: said('hotkeys stopped'))
             if way == 'early':
                 from_outside()
+            if way == 'term-evdev':
+                self.backend = key_listener.EvdevBackend()
+                self.backend.start()
+            if way == 'term-recording':
+                self.result_thread = Recording()
+                self.result_thread.start()
             said('goes on starting')
         def notify(self, *_args, **_kwargs): pass
         def show_window(self): pass
@@ -77,6 +91,7 @@ PROGRAM = textwrap.dedent('''
     # as on Windows: with the window that hears the end (#248)
     hidden = main._window_that_hears_the_end
     main._window_that_hears_the_end = lambda: hidden('win32')
+    sigterm.install()           # as main.py's entry does, before the key listener
     app = App()
     assert app._end_window is not None and not app._end_window.isVisible()
     if way == 'early':
@@ -113,6 +128,9 @@ PROGRAM = textwrap.dedent('''
             return
         if way == 'tray':
             QCoreApplication.sendEvent(app.app, QEvent(QEvent.Type.Quit))
+            return
+        if way.startswith('term'):      # while the loop waits, with no Python to run
+            threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM)).start()
             return
         from_outside()
         if way == 'session':
@@ -177,6 +195,14 @@ class EndedFromOutside(unittest.TestCase):
                 status, cleaned, found, sound = self.end(way)
                 self.check_text(found)
                 # nobody calls cleanup() here, and the sound is whole all the same
+                self.assertEqual((status, cleaned, sound), (0, [], 5))
+
+    def test_sigterm(self):
+        # term-recording: Qt would abort the process (-6) with the thread of a dictation still running
+        for way in ('term', 'term-evdev', 'term-recording'):
+            with self.subTest(way):
+                status, cleaned, found, sound = self.end(way)
+                self.check_text(found)
                 self.assertEqual((status, cleaned, sound), (0, [], 5))
 
     def test_the_session_ends_and_windows_stops_it_at_once(self):
