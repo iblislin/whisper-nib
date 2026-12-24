@@ -15,6 +15,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import importlib.util  # noqa: E402
+import json  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
 import unittest  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -69,6 +72,26 @@ class Distance(unittest.TestCase):
 
     def test_key(self):
         self.assertEqual(cc.score_key('Hello, 世界！ ＧＰＵ'), 'hello世界gpu')
+
+    @unittest.skipUnless(importlib.util.find_spec('opencc'), 'opencc is not installed')
+    def test_s2twp_scores_a_spaced_reference_like_the_same_words_unspaced(self):
+        """The whole script: NTUML2021's references have a space between the characters, and OpenCC finds no
+        word in them, so the CER and the MER counted a right word of the output as wrong."""
+        def run(*pairs):
+            with tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, 'run.jsonl')
+                with open(path, 'w', encoding='utf-8') as f:
+                    for n, (ref, hyp) in enumerate(pairs):
+                        f.write(json.dumps(dict(clip=str(n), k=1, last=True, t_audio=1.0, final=hyp, prov='', sec=0.1,
+                                                parts={}, ref=ref, spans=[[0.0, 1.0, ref]])) + '\n')
+                script = os.path.join(REPO, 'tools', 'streaming-d', 'score_ctc.py')
+                done = subprocess.run([sys.executable, script, '--s2twp', '--mer', path], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr[-800:])
+            return json.loads(done.stdout)
+        right = run(('這 個 model 的 參 數', '這個 model 的參數'))
+        self.assertEqual((right['final_cer'], right['mer']['rate'], right['cer_by_script']['zh']['errors']), (0, 0, 0))
+        wrong = run(('這 個 參 數', '這個參考'))          # the control: a wrong word still counts
+        self.assertGreater(min(wrong['final_cer'], wrong['mer']['rate'], wrong['cer_by_script']['zh']['errors']), 0)
 
     def test_frames(self):
         self.assertEqual(cc.frames_of(1.0), 75)

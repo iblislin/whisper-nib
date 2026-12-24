@@ -397,18 +397,18 @@ class Builder:
         """The listable words of a label for one use. A word that is the WHOLE label comes seldom, for the row itself and as a
         decoy alike: were only the first seldom, the road names on a list would be said six times less often than other words."""
         whole, may = rng.random() < WHOLE, {k: rng.random() < p for k, p in SELDOM.items()}
-        return [(w, 1 if k in SELDOM else 3) for w, k in self.words.listable(text)
-                if (whole or w != bare_label(text)) and may.get(k, True)]
+        words, bare = self.words.listable(text), bare_label(text)
+        part = [(w, k) for w, k in words if w != bare]          # a label with another word never gives itself away
+        return [(w, 1 if k in SELDOM else 3) for w, k in (part or (words if whole else ())) if may.get(k, True)]
 
     def chance(self, text):
         """The chance that words_of_use finds one."""
         words = self.words.listable(text)
         part = {k for w, k in words if w != bare_label(text)}
         none = 1.0
-        for k in part:
+        for k in part or {k for w, k in words}:
             none *= 1 - SELDOM.get(k, 1)
-        alone = {k for w, k in words} - part
-        return 1 - none * (1 - WHOLE * SELDOM.get(next(iter(alone)), 1) if alone else 1)
+        return (1 - none) * (1 if part else WHOLE)
 
     # lists ----------------------------------------------------------------------------------------
     def list_for(self, row, rng, own, helps):

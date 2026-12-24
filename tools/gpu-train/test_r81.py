@@ -10,12 +10,16 @@ Run (needs torch, transformers and the turbo tokenizer in the Hugging Face cache
 import collections
 import contextlib
 import gzip
+import hashlib
 import io
 import json
 import os
 import random
+import shutil
+import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 import unittest.mock
@@ -66,6 +70,69 @@ class Case(unittest.TestCase):
     def test_a_table_that_changes_letters_is_refused(self):
         with self.assertRaises(SystemExit):
             self.tables(table="gan\tGANs\tacronym\tsure\n")
+
+
+class StartGate(unittest.TestCase):
+    """`launch_r81.sh train` against the file of the start gate. `docker` and `nohup` are stand-ins that leave a mark."""
+    FILES = ("train_mix.jsonl", "dev.jsonl", "prompts.jsonl", "dev-prompts.jsonl")
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root, self.mark = d.name, os.path.join(d.name, "launched")
+        self.data, code, stand_in = (os.path.join(d.name, *p) for p in (("r8.1", "data"), ("r8.1", "repo"), ("bin",)))
+        for folder in (self.data, code, stand_in):
+            os.makedirs(folder)
+        for name in ("launch_r81.sh", "start_ok.sh"):
+            shutil.copy(os.path.join(HERE, name), code)
+        for name in ("docker", "nohup"):
+            with open(os.path.join(stand_in, name), "w") as f:
+                f.write(f"#!/bin/sh\ntouch '{self.mark}'\n")
+            os.chmod(os.path.join(stand_in, name), 0o755)
+        self.launch = os.path.join(code, "launch_r81.sh")
+        self.env = {**os.environ, "GPU_TRAIN_DIR": d.name, "PATH": f"{stand_in}:{os.environ['PATH']}"}
+        for name in self.FILES:
+            with open(os.path.join(self.data, name), "w") as f:
+                f.write(name)
+        self.lines = [f"{hashlib.sha256(n.encode()).hexdigest()}  {n}\n" for n in self.FILES]
+        self.put("GATES_OK", self.lines, 1000)
+
+    def put(self, name, lines, at):
+        path = os.path.join(self.data, name)
+        with open(path, "w") as f:
+            f.writelines(lines)
+        os.utime(path, (at, at))
+
+    def train(self, *more):
+        done = subprocess.run(["bash", self.launch, "train", *more], env=self.env, capture_output=True, text=True, timeout=30)
+        for _ in range(100 if done.returncode == 0 else 1):              # the launch goes on behind the command
+            if os.path.exists(self.mark):
+                break
+            time.sleep(0.05)
+        return done.returncode, os.path.exists(self.mark), done.stderr
+
+    def test_the_right_file_starts_it(self):
+        self.put("START_OK", self.lines, 2000)
+        self.assertEqual(self.train()[:2], (0, True))
+
+    def test_anything_else_is_refused_and_nothing_is_launched(self):
+        other = [self.lines[0].replace(self.lines[0][:8], "0" * 8), *self.lines[1:]]
+        for what, lines, at in (("no file", None, 0), ("older than the gates", self.lines, 500), ("other digests", other, 2000), ("a line missing", self.lines[:3], 2000),
+                                ("one line only", self.lines[:1], 2000), ("another order", self.lines[::-1], 2000), ("empty", [], 2000),
+                                ("a line more", [*self.lines, self.lines[0]], 2000)):
+            with self.subTest(what):
+                if lines is not None:
+                    self.put("START_OK", lines, at)
+                for more in ((), ("--smoke", "2")):
+                    status, launched, said = self.train(*more)
+                    self.assertEqual((status, launched), (2, False))
+                    self.assertIn("the start gate has not passed for these files", said)
+
+    def test_the_pipeline_asks_too(self):
+        with open(os.path.join(HERE, "pipeline_r81.sh"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertLess(text.index('bash "$C/start_ok.sh" "$DATA" || exit 2'), text.index("train_lora_r32.py"))
+        self.assertIn('rm -f "$DATA/GATES_OK" "$DATA/START_OK"', text)
 
 
 class Seams(unittest.TestCase):

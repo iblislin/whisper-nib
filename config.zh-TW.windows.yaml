@@ -219,9 +219,9 @@ post_processing:
   # 許可權 unconditionally, even when it arrived already correct in Traditional.
   # Unlike the other three it happened to be repairable after conversion (許可權 is
   # not a word the user says), but one mechanism per class of damage keeps the next
-  # addition from having to choose. Dropping to s2tw would avoid all of these but
-  # also lose 軟件→軟體 and 內存→記憶體, which is the reason s2twp is configured at
-  # all. A 2026-09-14 sweep of 50 common zh-TW technical terms found 權限 as the
+  # addition from having to choose. The list dates from the time when s2twp was
+  # configured here (until 2026-10-05); s2tw, configured now, swaps none of these
+  # words, and also leaves 軟件 and 內存 as they are. A 2026-09-14 sweep of 50 common zh-TW technical terms found 權限 as the
   # only casualty — and missed 文件 / 參數 / 函數 entirely, because a term list
   # only tests the words someone thought to list. The dictation log is the better
   # corpus for finding the next one.

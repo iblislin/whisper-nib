@@ -41,7 +41,7 @@ mkdir -p "${HOME:?}"
 if [[ "$STEP" == data ]]; then
   [[ ! -e $R/models/r8.1 ]] || { echo "r8.1 has trained on this data; it stays" >&2; exit 3; }
   mkdir -p "$DATA"
-  rm -f "$DATA/GATES_OK"
+  rm -f "$DATA/GATES_OK" "$DATA/START_OK"
   (cd "$OLD" && sha256sum --status -c GATES_OK) || { echo "r7.1's mix is not the one that passed its gates" >&2; exit 1; }
   echo "== labels"
   python3 "$C/leave_out.py" --mix "$OLD/train_mix.jsonl" --checks "$IN/leave-out.txt" --out "$DATA/kept.jsonl"
@@ -87,6 +87,7 @@ with open(sys.argv[1], encoding="utf-8") as f, open(sys.argv[2], "w", encoding="
 fi
 
 [[ "$STEP" == train ]] || { echo "pipeline_r81.sh: unknown step $STEP" >&2; exit 2; }
+bash "$C/start_ok.sh" "$DATA" || exit 2
 (cd "$DATA" && sha256sum --status -c GATES_OK) || { echo "the data are not what passed the gates" >&2; exit 1; }
 # 1.5 passes, as every round since r6, so a single clip is used as often as in r8
 MAX_STEPS="$(python3 -c 'import sys; print(round(1.5 * sum(1 for _ in open(sys.argv[1], encoding="utf-8")) / 32))' "$DATA/train_mix.jsonl")"

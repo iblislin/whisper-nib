@@ -7,6 +7,8 @@
 #   launch_r81.sh train           detached, waits for gpu1.lock; the SAME command resumes it after a stop
 #   launch_r81.sh train --smoke N   N steps under another name, in the foreground
 #
+# `train`, --smoke too, is refused unless the start gate has passed for exactly these files (start_ok.sh).
+#
 # Run it from a copy of the repository's tools/gpu-train and src below $GPU_TRAIN_DIR/r8.1; everything it
 # writes goes to $GPU_TRAIN_DIR/r8.1/{data,models,logs}, the tables are read from r8.1/in. GPU 1 only.
 set -euo pipefail
@@ -23,7 +25,7 @@ chmod 700 "$D"
 if [[ "$STEP" == data ]]; then
   MORE=(-v "$W":/w:ro); RUN=(taskset -c "${CPUS:-24-31}" nice -n 19)
 else
-  [[ -s "$D/data/GATES_OK" ]] || { echo "launch_r81.sh: the data have not passed their gates" >&2; exit 2; }
+  bash "$SELF/start_ok.sh" "$D/data" || exit 2
   MORE=(--gpus device=1 --device-cgroup-rule="c 195:* rmw" --device-cgroup-rule="c 505:* rmw"); RUN=()
 fi
 # r7's mounts (the list names files by those paths), read-only except this round's folder

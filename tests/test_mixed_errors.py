@@ -108,6 +108,45 @@ class Tokenise(unittest.TestCase):
         self.assertNotEqual(me.mer_tokens('软件'), me.mer_tokens('軟體'))
 
 
+class SpacesBeforeTheConversion(unittest.TestCase):
+    """A reference written with a space between the characters (NTUML2021) must be converted as the
+    unspaced output is: OpenCC finds no word in spaced characters."""
+
+    def test_only_space_between_two_han_characters_goes(self):
+        # MUTATION: join any two characters -> 'git hub' and '用 GPU' lose their spaces
+        for text, joined in (('這 個 參 數', '這個參數'), ('參  數', '參數'),
+                             ('參\u3000數', '參數'), ('參\t數', '參數'), ('參\r\n數', '參數'),
+                             ('參\u00a0數', '參數'), ('\U00020000 數', '\U00020000數'),
+                             ('用 GPU 跑', '用 GPU 跑'), ('git hub', 'git hub'), ('第 3 輪', '第 3 輪'),
+                             ('好 ， 對', '好 ， 對'), (' 參 數 ', ' 參數 '), ('', ''), (None, '')):
+            with self.subTest(text=text):
+                self.assertEqual(me.join_han(text), joined)
+
+    def test_the_conversion_gets_the_joined_text(self):
+        # MUTATION: convert(text) without join_han in mer_tokens
+        seen = []
+        me.mer_tokens('這 個 model 的 參 數', lambda t: seen.append(t) or t)
+        self.assertEqual(seen, ['這個 model 的參數'])
+
+    def test_without_a_conversion_the_units_do_not_change(self):
+        for text in ('這 個 model 的 參 數 3.5 倍', '用 git hub', '好 ， 對'):
+            self.assertEqual(me.mer_tokens(text), me.mer_tokens(text, lambda t: t))
+
+    @unittest.skipUnless(HAVE_OPENCC, 'opencc is not installed')
+    def test_a_spaced_reference_and_the_same_words_unspaced_give_no_error(self):
+        for ref, hyp in (('這 個 model 的 參 數', '這個model的參數'), ('發 布 的 類 型', '發布的類型')):
+            self.assertEqual(me.score_pair(ref, hyp, convert=me.to_traditional)['mer']['errors'], 0, ref)
+            self.assertEqual(me.to_traditional(ref).replace(' ', ''), me.to_traditional(hyp).replace(' ', ''))
+        # the control: the instrument still sees a wrong word
+        self.assertEqual(me.score_pair('參 數', '參考', convert=me.to_traditional)['mer']['errors'], 2)
+
+    @unittest.skipUnless(HAVE_OPENCC, 'opencc is not installed')
+    def test_a_term_is_found_in_a_spaced_reference(self):
+        patterns = me.term_patterns(['參數'], me.to_traditional)
+        terms = me.score_pair('調 參 數', '調參數', patterns, me.to_traditional)['terms']['terms']
+        self.assertEqual([(t['ref'], t['hit']) for t in terms.values()], [(1, 1)])
+
+
 class Alignment(unittest.TestCase):
     def test_total_errors_are_the_edit_distance(self):
         # MUTATION: count a substitution twice in breakdown() ('sub' += 2)
@@ -536,6 +575,10 @@ class MutationsAreCaught(unittest.TestCase):
          "or False"),
         ('Tokenise.test_a_stray_combining_mark_is_not_a_unit',
          "(cat[0] == 'M' and in_word)", "(cat[0] == 'M')"),
+        ('SpacesBeforeTheConversion.test_only_space_between_two_han_characters_goes',
+         "rf'(?<={_HAN})\\s+(?={_HAN})'", "r'(?<=\\S)\\s+(?=\\S)'"),
+        ('SpacesBeforeTheConversion.test_the_conversion_gets_the_joined_text',
+         "text = convert(join_han(text))", "text = convert(text or '')"),
         ('Alignment.test_total_errors_are_the_edit_distance',
          "s['sub'] += 1\n", "s['sub'] += 2\n"),
         ('Alignment.test_insertion_belongs_to_the_inserted_unit_not_the_neighbour',

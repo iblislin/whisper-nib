@@ -37,6 +37,9 @@ repository.
 | `test_r81.py` | CPU tests of the two lines above, with a dry run of the trainer on a tiny model |
 | `merge_adapter.py` | the merge step of `merge_and_convert.sh`: LoRA into the base model, saved as plain Hugging Face weights, never with a CTC head; `--best-dev` merges the best-dev adapter |
 | `lora_rank_use.py` | run by `merge_and_convert.sh` after every merge (#293): how many of the LoRA's directions hold 90 % of the change, and a WARNING at 80 % of the rank or more in any part of the model; never stops a merge; `--json` for the record of the round |
+| `score_round.py`, `to_ggml.sh` | every number of a round from finished texts, in one JSON file (see "Scoring a round"); merged weights to a ggml file with the two programs that made r7.1's and r8's. Tests: `tests/test_score_round.py` |
+| `decode_round.py`, `launch_decode.sh` | the texts that `score_round.py` reads: every set and every model from one job file, under `gpu1.lock` (see "Decoding a round"). Tests: `tests/test_decode_round.py` |
+| `private_file.py` | both write texts through it: mode 600 also when the file was there before, and a symbolic link is never followed. Tests: `tests/test_private_file.py` |
 | `test_resumable_train.py`, `test_train_main_cpu.py` | CPU tests of the above, including the "resumed run equals uninterrupted run" proof (see "Checks") |
 | `test_ctc_aux.py`, `test_ctc_export.py` | CPU tests of the CTC loss (against stock `ctc_loss` and brute-force path enumeration), the gradients, and the export |
 | `test_best_dev.py`, `test_spec_augment.py`, `test_merge_best_dev.py` | CPU tests of the best-dev keeper, SpecAugment, and merging from best-dev (including `merge_and_convert.sh` with stubbed tools) |
@@ -351,6 +354,46 @@ bash r8.1/repo/tools/gpu-train/launch_r81.sh train    # detached; the same comma
 count), `cedict.txt.gz` (CC-CEDICT; `list_words.py` takes from both the names and nouns that a person would put into a word
 list), `leave-out.txt` (digests of the rows that hold a judged sentence), `names-set.json` and `names2-set.json` (`said`, `decoy`: the names that judge the model).
 `r8.1/judging/` must hold `near-sound.jsonl` and `names.jsonl`: no text holds one of their sentences.
+
+`train` starts only when `START_OK` lies beside `GATES_OK` and fits the four files (`start_ok.sh`): the gate that writes it asks for
+the agreed rule, the start, the limits, and that nothing judged is in the list.
+
+## Decoding a round
+
+```
+export GPU_TRAIN_DIR=... SERVER_IMAGE=whisper-nib-suite:TAG SERVER_LIBS=<folder with the CUDA libraries of whisper-server>
+bash <copy of the repository below $GPU_TRAIN_DIR>/tools/gpu-train/launch_decode.sh JOB.json [--limit 12]
+```
+
+One command for both engines and all models of the job, each model in a process of its own, under one hold of `gpu1.lock`. The same
+command goes on after a stop. JOB.json is the file that `score_round.py` reads; its field `decode` says which model files there are and what
+each output asks for (`decode_round.py --help` lists it): a word list, a text before (from the row, or what the model wrote
+itself), a shorter encoder window, the times of the segments. `sets.NAME` also takes `sound_field` (the field with the path, default `audio`) and `root`.
+
+The engine `server` is the program itself: its default settings, its request, the lift to -1 dBFS, a real `whisper-server`. Texts of
+`wcpp_window_decode` were made without that lift, so do not compare the two. Beside each file lies `FILE.meta.json` with
+the settings and the SHA-256 of the model; `score_round.py --weights merge.json` refuses texts of other weights.
+
+## Scoring a round
+
+`score_round.py JOB.json --out evaluate.json` decodes nothing. The job says which texts belong to which measure; paths are
+relative to its folder.
+
+| Field | Meaning |
+|---|---|
+| `run`, `base`, `models` | the new model, the one it is compared with, and all that are measured |
+| `texts` | where a model's file lies, with `{model}` and `{file}` |
+| `equal_forms` | a file of lines `cycle gan = CycleGAN`: every error rate comes a second time, `/equal-forms`, with both ways counted as one. Without it no number changes |
+| `capitals` | the tables `phrase, form, kind, verdict`; only `sure` counts |
+| `sets.NAME` | `refs` (JSON lines), `id` (the fields that name a clip), `field` (the reference text, default `text`), `file` |
+| `measures[]` | `key`, `kind`, `set`, and what differs from the set: `file`, `where` (`{"arm": "Z"}`), `output_field` (the field with the output, default `text`), `minus` (the file or arm to subtract, inside each model), `at_least` (`["duration", 20]`), `only` (`{"kind": "near"}`: the clips whose reference row says so), `group`, `listed`; `context`, `prompt`, `engine` are only passed on |
+
+The reference row needs `name` for `found`, a list of words for `unsaid`, and `clips` (`start`, `onset`, `end`) for `pauses`.
+A clip without a text is an error, never a zero. The output holds numbers only, with the SHA-256 of the two scoring programs.
+
+It gives the published numbers from the stored texts (2026-12-24, greedy, repaired scorer): r7.1 5.08 / 6.95 / 7.34 and r8 4.75 / 5.53 /
+7.23 on Common Voice 300, the 43 long inputs and NTUML2021 300; and the four texts that end early in the first short-window probe,
+the one written twice in the second.
 
 ## Checks
 
