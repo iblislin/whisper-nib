@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import shutil
 import stat
+import subprocess
 import tempfile
 import threading
 import tracemalloc
@@ -321,6 +322,54 @@ class WhatGoesWrong(Case):
             for number in range(5):
                 log.write(f'line {number}\n')
         self.assertEqual(self.read().count(b'\n'), 6)
+
+
+# a daemon thread that never comes back out of write(), as the interpreter leaves one it stops
+# there, and the main thread ends the program
+HELD_AT_THE_END = '''
+import os, sys, threading, time
+sys.path.insert(0, sys.argv[1])
+from whisperwriter.rotating_log import RotatingTextLog
+log = RotatingTextLog(sys.argv[2])
+sys.stdout = sys.stderr = log
+print('before the end')
+inside, real = threading.Event(), os.write
+
+def write(fd, data):
+    if threading.current_thread() is not threading.main_thread():
+        inside.set()
+        time.sleep(1000)
+    return real(fd, data)
+os.write = write
+threading.Thread(target=print, args=('never written',), daemon=True).start()
+if not inside.wait(20):
+    os._exit(3)
+sys.exit(0)
+'''
+
+
+class TheEndOfTheProgram(Case):
+    def test_a_thread_stopped_while_it_writes_does_not_hold_up_the_end(self):
+        done = subprocess.run(
+            [sys.executable, '-c', HELD_AT_THE_END, os.path.join(REPO, 'src'), self.path],
+            capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.read(), b'before the end\n')
+
+    def test_before_the_end_a_busy_stream_is_waited_for_however_long(self):
+        log = self.open()
+        taken = threading.Event()
+
+        def hold():
+            with log._lock:
+                taken.set()
+                threading.Event().wait(rotating_log.END_WAIT_S * 2)      # longer than the limit
+        holder = threading.Thread(target=hold)
+        holder.start()
+        self.assertTrue(taken.wait(10))
+        log.write('waited\n')
+        holder.join(10)
+        self.assertEqual(self.read(), b'waited\n')
 
 
 class ARenameThatIsRefused(Case):

@@ -22,6 +22,11 @@ newest). Rules it keeps:
   same file, raises nothing and tries again after `retry_s`.
 - It never prints and never logs: it IS standard output.
 
+- It never holds up the end of the program. The interpreter stops daemon threads where they are,
+  one of them may hold the lock then, and the interpreter's own flush of sys.stdout would wait for
+  it for ever (a hung program blocks an update on Windows). Once the interpreter is ending, the
+  lock is waited for only `END_WAIT_S`, and what cannot be written is given up.
+
 It is made for ONE writing process. On Windows, where appending is not atomic, lines of two
 processes that write one file can overwrite each other, as they do with a plain open(path, 'a').
 
@@ -30,12 +35,14 @@ Only the standard library, and nothing that start-up does not already import.
 import io
 import os
 import re
+import sys
 import threading
 import time
 
 MAX_BYTES = 2 * 1024 * 1024
 BACKUPS = 2
 RETRY_S = 60.0
+END_WAIT_S = 0.5
 # an unfinished line this long is written anyway, so that memory does not grow with it
 PARTIAL_LIMIT = 64 * 1024
 
@@ -60,6 +67,7 @@ class RotatingTextLog(io.TextIOBase):
         self._clock = clock
         self._lock = threading.RLock()    # reentrant: a signal handler may print
         self._pending = {}                # thread ident -> its unfinished line
+        self._given_up = False            # the lock stayed taken while the interpreter ended
         self._between_lines = True
         self._retry_at = None
         self._lost = False                # the number does not mean the file at the moment
@@ -91,8 +99,12 @@ class RotatingTextLog(io.TextIOBase):
     def write(self, text):
         if not isinstance(text, str):
             raise TypeError(f'write() argument must be str, not {type(text).__name__}')
-        with self._lock:
+        if not self._acquire():
+            return len(text)
+        try:
             if self._done:
+                if sys.is_finalizing():
+                    return len(text)
                 raise ValueError('I/O operation on closed file')
             ident = threading.get_ident()
             data = self._pending.pop(ident, '') + text
@@ -103,18 +115,26 @@ class RotatingTextLog(io.TextIOBase):
                 self._emit(data[:end])
             if data[end:]:
                 self._pending[ident] = data[end:]
+        finally:
+            self._lock.release()
         return len(text)
 
     def flush(self):
         """Write the calling thread's unfinished line. The others' stay: flushing them would cut
         them."""
-        with self._lock:
+        if not self._acquire():
+            return
+        try:
             data = self._pending.pop(threading.get_ident(), '')
             if data and not self._done:
                 self._emit(data)
+        finally:
+            self._lock.release()
 
     def close(self):
-        with self._lock:
+        if not self._acquire():
+            return                        # the process is ending and closes the file itself
+        try:
             if self._done:
                 return
             for data in self._pending.values():
@@ -122,6 +142,17 @@ class RotatingTextLog(io.TextIOBase):
             self._pending.clear()
             self._done = True
             os.close(self._fd)
+        finally:
+            self._lock.release()
+
+    def _acquire(self):
+        """Take the lock; False when it will never be free again (see the module's docstring)."""
+        if not sys.is_finalizing():
+            return self._lock.acquire()
+        if self._lock.acquire(timeout=0 if self._given_up else END_WAIT_S):
+            return True
+        self._given_up = True
+        return False
 
     # -- the file ------------------------------------------------------------------------------
 
