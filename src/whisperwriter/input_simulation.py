@@ -552,7 +552,8 @@ def run_command_or_exit_on_failure(command):
     try:
         subprocess.run(command, check=True)
     except subprocess.CalledProcessError as err:
-        print(f'Error running command: {err}')
+        # the name only: the arguments of a typing command are the dictated text (#310)
+        print(f'Error running command: {command[0]} exited with status {err.returncode}')
         sys.exit(1)
 
 

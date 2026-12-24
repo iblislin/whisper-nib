@@ -20,6 +20,7 @@ import shutil
 import stat
 import tempfile
 import threading
+import tracemalloc
 import unittest
 from unittest import mock
 
@@ -87,12 +88,82 @@ class Limits(Case):
         self.assertEqual(self.names(), ['app.log', 'app.log.1'])
         self.assertEqual(self.read().decode(), line)
 
-    def test_a_file_from_an_older_version_is_rotated_at_the_first_start(self):
-        with open(self.path, 'wb') as f:
-            f.write(b'old\n' * 100)
+    def old_file(self, lines, name=None):
+        data = b''.join(b'old %04d\n' % n for n in range(lines))      # 9 bytes a line
+        with open(name or self.path, 'wb') as f:
+            f.write(data)
+        return data
+
+    def test_a_large_file_of_an_older_version_keeps_its_last_lines_only(self):
+        data = self.old_file(100)
         self.open(max_bytes=100)
         self.assertEqual(self.read(), b'')
-        self.assertEqual(self.read(self.path + '.1'), b'old\n' * 100)
+        self.assertEqual(self.raw(self.path + '.1'), data[-99:])
+        self.assertEqual(self.names(), ['app.log', 'app.log.1'])
+
+    def test_a_line_that_starts_exactly_at_the_limit_is_kept(self):
+        data = self.old_file(100)
+        self.open(max_bytes=90)
+        self.assertEqual(self.raw(self.path + '.1'), data[-90:])
+
+    def test_one_line_longer_than_the_limit_is_not_thrown_away(self):
+        with open(self.path, 'wb') as f:
+            f.write(b'z' * 300 + b'\n')
+        self.open(max_bytes=100)
+        self.assertEqual(self.raw(self.path + '.1'), b'z' * 300 + b'\n')
+
+    def test_a_large_file_is_not_read_into_memory_whole(self):
+        with open(self.path, 'wb') as f:
+            for _ in range(320):
+                f.write((b'y' * 99 + b'\n') * 655)           # about 20 MB
+        tracemalloc.start()
+        try:
+            self.open(max_bytes=1024 * 1024)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 1024 * 1024)
+        self.assertLessEqual(os.path.getsize(self.path + '.1'), 1024 * 1024)
+
+    def test_a_crash_in_the_middle_loses_no_new_line(self):
+        class Crash(BaseException):
+            pass
+
+        def crash(*args):
+            raise Crash
+
+        def crash_at_the_last_move(source, target):
+            if source.endswith('.tail'):
+                raise Crash
+            real_replace(source, target)
+        for where, patch in (('copy', mock.patch.object(RotatingTextLog, '_copy_tail', crash)),
+                             ('move', mock.patch.object(rotating_log.os, 'replace',
+                                                        crash_at_the_last_move)),
+                             ('remove', mock.patch.object(rotating_log.os, 'remove', crash))):
+            with self.subTest(where):
+                for name in self.names():
+                    os.remove(os.path.join(self.tmp, name))
+                self.old_file(100)
+                # the removal of a left-over .tail at the start must not be the crash
+                with patch, self.assertRaises(Crash):
+                    with mock.patch.object(RotatingTextLog, '_take_in_leftovers', lambda s: None):
+                        RotatingTextLog(self.path, max_bytes=100)
+                self.open(max_bytes=100)
+                kept = b''.join(self.raw(os.path.join(self.tmp, n)) for n in self.names())
+                self.assertIn(b'old 0099\n', kept)
+                self.assertNotIn('app.log.rotating', self.names())
+                self.assertNotIn('app.log.tail', self.names())
+                for name in self.names():
+                    self.assertLessEqual(os.path.getsize(os.path.join(self.tmp, name)), 100, name)
+
+    def test_a_file_left_aside_is_not_written_over(self):
+        log = self.open(max_bytes=20)
+        with open(self.path + '.rotating', 'wb') as f:
+            f.write(b'left aside\n')
+        log.write('0123456789012345\n')
+        log.write('second\n')
+        self.assertEqual(self.read(self.path + '.2'), b'left aside\n')
+        self.assertEqual(self.read(self.path + '.1'), b'0123456789012345\n')
 
     def test_a_file_within_the_limit_is_appended_to(self):
         with open(self.path, 'wb') as f:
@@ -158,6 +229,98 @@ class Lines(Case):
         lines = self.read().decode().splitlines()
         self.assertEqual(len(lines), 1600)
         self.assertEqual(set(lines), {c * 20 for c in 'abcdefgh'})
+
+
+class WhatGoesWrong(Case):
+    def only(self, log, replacement):
+        """os.write replaced for this log's file number only."""
+        real = os.write
+
+        def write(fd, data):
+            return replacement(real, fd, data) if fd == log.fileno() else real(fd, data)
+        return mock.patch.object(rotating_log.os, 'write', write)
+
+    def test_a_short_write_is_finished(self):
+        log = self.open()
+        with self.only(log, lambda real, fd, data: real(fd, data[:1])):
+            log.write('all of it\n')
+        self.assertEqual(self.read(), b'all of it\n')
+
+    def test_a_full_disk_raises_nothing(self):
+        log = self.open()
+
+        def full(real, fd, data):
+            raise OSError(28, 'No space left on device')
+        with self.only(log, full):
+            log.write('lost\n')
+            log.flush()
+        log.write('after\n')
+        self.assertEqual(self.read(), b'after\n')
+
+    def test_an_endless_line_does_not_stay_in_memory(self):
+        log = self.open()
+        log.write('p' * rotating_log.PARTIAL_LIMIT)
+        self.assertEqual(os.path.getsize(self.path), rotating_log.PARTIAL_LIMIT)
+
+    def test_a_print_from_inside_a_write_does_not_deadlock(self):
+        log = self.open()
+        inside = []
+
+        def signal_handler_prints(real, fd, data):
+            if not inside:
+                inside.append(True)
+                log.write('from the handler\n')
+            return real(fd, data)
+        with self.only(log, signal_handler_prints):
+            worker = threading.Thread(target=log.write, args=('line\n',), daemon=True)
+            worker.start()
+            worker.join(10)
+        stuck = worker.is_alive()
+        if stuck:
+            log._lock = threading.RLock()                    # or close() waits for ever
+        self.assertFalse(stuck, 'write() did not come back')
+        self.assertIn(b'from the handler\n', self.read())
+
+    def test_a_second_thread_waits_until_the_first_has_written(self):
+        log = self.open()
+        entered, release, second_in = threading.Event(), threading.Event(), threading.Event()
+
+        def slow(real, fd, data):
+            if entered.is_set():
+                second_in.set()
+            else:
+                entered.set()
+                release.wait(10)
+            return real(fd, data)
+        with self.only(log, slow):
+            first = threading.Thread(target=log.write, args=('first\n',))
+            first.start()
+            self.assertTrue(entered.wait(10))
+            second = threading.Thread(target=log.write, args=('second\n',))
+            second.start()
+            self.assertFalse(second_in.wait(0.3), 'two threads were writing at once')
+            release.set()
+            first.join(10)
+            second.join(10)
+        self.assertTrue(second_in.is_set())                  # the control: the event does happen
+        self.assertEqual(self.read(), b'first\nsecond\n')
+
+    def test_an_error_that_is_no_OSError_during_a_rotation_does_not_mute_the_log(self):
+        log = self.open(max_bytes=20)
+        log.write('0123456789012345\n')
+        with mock.patch.object(RotatingTextLog, '_shift', side_effect=MemoryError), \
+                self.assertRaises(MemoryError):
+            log.write('during\n')
+        log.write('later\n')
+        self.assertIn(b'later\n', self.everything())
+
+    def test_no_free_file_number_at_a_rotation_loses_no_line(self):
+        log = self.open(max_bytes=20)
+        log.write('0123456789012345\n')
+        with mock.patch.object(rotating_log.os, 'open', side_effect=OSError(24, 'too many')):
+            for number in range(5):
+                log.write(f'line {number}\n')
+        self.assertEqual(self.read().count(b'\n'), 6)
 
 
 class ARenameThatIsRefused(Case):

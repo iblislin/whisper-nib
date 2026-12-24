@@ -13,6 +13,7 @@ import contextlib
 import io
 import logging
 import os
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -28,6 +29,7 @@ sys.path.insert(0, os.path.join(REPO, 'tools'))
 
 import make_linux_default_config  # noqa: E402
 import make_windows_default_config  # noqa: E402
+from whisperwriter import input_simulation  # noqa: E402
 from whisperwriter import result_thread as rt  # noqa: E402
 from whisperwriter import transcription  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -92,6 +94,37 @@ class DictatedTextInTheOutput(unittest.TestCase):
             with self.subTest(mode=mode):
                 _, written = self.dictate(mode)
                 self.assertIn(SENTENCE, written)
+
+
+class AFailedPasteCommand(unittest.TestCase):
+    """ydotool gets the text as an argument, so the error of subprocess holds it."""
+
+    def test_the_failure_line_names_the_command_and_not_the_text(self):
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()        # print to terminal is off
+        cm.config['post_processing']['input_method'] = 'ydotool'
+        commands = []
+
+        def fail(command, **kwargs):
+            commands.append(command)
+            raise subprocess.CalledProcessError(2, command)
+        out = io.StringIO()
+        with mock.patch.object(ConfigManager, '_instance', cm), \
+                mock.patch.object(input_simulation.subprocess, 'run', fail), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            with self.assertRaises(SystemExit):
+                input_simulation.run_command_or_exit_on_failure(
+                    ['ydotool', 'type', '--', SENTENCE])
+            simulator = input_simulation.InputSimulator.__new__(input_simulation.InputSimulator)
+            simulator.input_method = 'ydotool'
+            simulator._route = mock.Mock()
+            with self.assertRaises(SystemExit), \
+                    mock.patch.object(input_simulation, '_stop_if_blocked'):
+                simulator._typewrite(SENTENCE, None)
+        self.assertIn(SENTENCE, commands[-1])          # the control: the command did hold it
+        self.assertIn('Error running command: ydotool exited with status 2', out.getvalue())
+        self.assertNotIn('walrus', out.getvalue())
 
 
 class NewInstallations(unittest.TestCase):
