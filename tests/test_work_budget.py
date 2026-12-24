@@ -7,7 +7,7 @@ A repaint or layout storm looks right and passes every other test; until now a p
 - BUDGETS: what each interaction of fixtures/work_budget_probe.py did when it was written, the most of five
   runs with few and five with many rows, ten at the same time. A kind that is not named has the budget 0.
 - A count may be above its budget by a tenth, or by SLACK where a tenth is less: about one more repaint
-  of the window. Another Chinese font changed no count by more.
+  of the window. Another font changed no count by more, but for resize_model_page (see there).
 - With many rows an interaction costs what it costs with few, or it is in GROWS.
 - FINDINGS: a budget that is a known fault, at today's count. When the fault is gone the test fails
   too: write the lower count into BUDGETS and take the entry out.
@@ -66,9 +66,10 @@ BUDGETS = {
     # 1800 levels, 3600 frames of the label
     'record_a_minute': {'painted_px': 41140800, 'paints': 3600},
     'typing_preview_runs': {},
-    # five sizes
-    'resize_model_page': {'blurred_px': 1799160, 'field_heights': 75, 'painted_px': 61495163,
-                          'paints': 422, 'resizes': 775, 'table_layouts': 5},
+    # five sizes. With some fonts a line of the model page unwraps at one of them, and the page is laid out
+    # once more: 14 layouts and 99 heights in the suite's container, none and 75 on a workstation.
+    'resize_model_page': {'blurred_px': 1799160, 'field_heights': 99, 'layouts': 14,
+                          'painted_px': 61495163, 'paints': 422, 'resizes': 775, 'table_layouts': 5},
     'resize_history': {'painted_px': 45263040, 'paints': 300, 'resizes': 170},
     'resize_transcripts': {'painted_px': 57672806, 'paints': 387, 'resizes': 285, 'table_layouts': 5},
 }
