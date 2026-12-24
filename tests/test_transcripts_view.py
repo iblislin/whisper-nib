@@ -1345,13 +1345,48 @@ class Review(Case):
         window.panel.list.setCurrentRow(1)
         self.assertEqual(window.panel.edit.toPlainText(), '還沒送出的')
 
-    def test_a_row_whose_file_went_bad_opens_nothing(self):
-        record = self.transcript().id
+    def test_a_transcript_whose_lines_are_damaged_says_so_and_can_be_deleted(self):
+        good, bad = (self.transcript(name=name).id for name in ('good.mp4', 'bad.mp4'))
+        path = os.path.join(self.store.folder(bad), 'transcript.json')
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        middle, end = text.index('第1句'), text.index('\n ]')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text[:middle] + text[end:])         # the lines stop in the middle of one
+        with open(path, 'rb') as f:
+            damaged = f.read()
+        self.store = TranscriptStore(root=self.store.root)      # the next start
         window = self.window(None)
-        with open(os.path.join(self.store.folder(record), 'transcript.json'), 'w') as f:
-            f.write('{')
-        self.assertFalse(window.open_transcript(record))
-        self.assertIsNone(window.source)
+        window._open_folder = opened = mock.Mock()
+        message, row = window.unreadable_message, window._past_ids.index(bad)
+        self.assertFalse(message.isVisible())
+        window.open_transcript(good)
+        window._past_row_activated(row)
+        self.assertTrue(message.isVisible())
+        self.assertEqual(message.header_text(), '無法讀取這份逐字稿')
+        self.assertIn('沒有更動', message.text())
+        self.assertIn(path, message.text().replace('\u200b', ''))
+        self.assertEqual(message.toolTip(), path)
+        self.assertIsNone(window.source, 'the one shown before is not taken for it')
+        self.assertFalse(window.toolbox.isVisible() or window.review_hint.isVisible())
+        self.assertEqual(window.past_table.active_row(), row)
+        window.unreadable_button.click()
+        opened.assert_called_once_with(path)
+        window.open_transcript(good)
+        self.assertFalse(message.isVisible())
+        window.open_transcript(bad)
+        window.hide()                                   # drafts are saved here
+        window.show()
+        self.store.flush()
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), damaged, 'the file is not touched')
+        window.set_checked(bad)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True):
+            self.assertTrue(window.delete_selected())
+        self.assertFalse(os.path.exists(self.store.folder(bad)))
+        self.assertEqual(window._past_ids, [good])
+        self.assertFalse(message.isVisible())
+        self.assertTrue(window.review_hint.isVisible())
 
     def test_range_selection_survives_a_live_append(self):
         record = self.transcript(n=6, status=tstore.RUNNING)

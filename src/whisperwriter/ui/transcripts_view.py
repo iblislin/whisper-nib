@@ -64,7 +64,7 @@ from whisperwriter.ui import audio_export_job, drop_zone, motion, theme
 from whisperwriter.ui.audio_export_job import AudioExportJob
 from whisperwriter.ui.correction_panel import CorrectionPanel
 from whisperwriter.ui.drop_zone import DropZone
-from whisperwriter.ui.export_toolbox import ExportToolbox
+from whisperwriter.ui.export_toolbox import ExportToolbox, open_in_file_manager
 from whisperwriter.ui.failure_words import (
     DETAIL_HINT, FAILED_DETAIL_HINT, detail, failure_text, no_ffmpeg_text,
 )
@@ -167,6 +167,11 @@ RELOCATE_REFUSED = QT_TRANSLATE_NOOP('transcripts', 'This is not the same record
 RELOCATE_REFUSED_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'Its size or length differs from the file that was transcribed.')
 RELOCATE_UNREADABLE = QT_TRANSLATE_NOOP('transcripts', 'Cannot read this file')
+UNREADABLE_HEADER = QT_TRANSLATE_NOOP('transcripts', 'This transcript cannot be read')
+UNREADABLE_TEXT = QT_TRANSLATE_NOOP(
+    'transcripts', 'Its file is damaged or cannot be opened. WhisperNib has not changed the file. '
+                   'It is here:')
+OPEN_FOLDER = QT_TRANSLATE_NOOP('transcripts', 'Open folder')
 EXPORT_AUDIO_MISSING = QT_TRANSLATE_NOOP(
     'transcripts', 'The audio is cut from the recording, and the recording was not found. Choose '
                    'the file again, then export.')
@@ -290,8 +295,8 @@ class TranscriptsView(QWidget):
     'no_model' or 'cpu' (see the module docstring). `on_switch_to_local()` and
     `on_download_model()` are the actions of the two messages. `ffmpeg` (keyword) returns the
     FFmpeg path or None, `player_factory` (keyword) the AudioPlayer of a review panel,
-    `open_folder` (keyword) what the export's folder button calls with the last file written (the
-    file manager by default)."""
+    `open_folder` (keyword) what the export's folder button calls with the last file written, and the
+    message about a damaged transcript with its file (the file manager by default)."""
 
     def __init__(self, queue, store, engine_status, on_switch_to_local, on_download_model,
                  parent=None, *, ffmpeg=None, player_factory=None, open_folder=None):
@@ -305,6 +310,8 @@ class TranscriptsView(QWidget):
         self._player_factory = player_factory
         self.source = None          # the TranscriptSource of the transcript being reviewed
         self.panel = None           # and its CorrectionPanel
+        self._unreadable = None     # the id of the one asked for whose lines cannot be read
+        self._open_folder = open_folder or open_in_file_manager
         self._notice = ''           # the queue's last engine notice code
         self._exports = {}          # transcript id -> the files exported for it, oldest first
         self._audio_job = None      # the AudioExportJob running (#123), one at a time
@@ -409,6 +416,13 @@ class TranscriptsView(QWidget):
         self.relocate_button.clicked.connect(self.relocate)
         self.missing_message.add_action(self.relocate_button)
         right_layout.addWidget(self.missing_message)
+        # in place of the review: a transcript that is in the list, but its lines cannot be read (#324)
+        self.unreadable_message = Message(translate(CONTEXT, UNREADABLE_HEADER), variant='warning')
+        self.unreadable_message.setObjectName('transcripts_unreadable')
+        self.unreadable_button = Button(translate(CONTEXT, OPEN_FOLDER), 'basic')
+        self.unreadable_button.clicked.connect(self._open_unreadable_folder)
+        self.unreadable_message.add_action(self.unreadable_button)
+        right_layout.addWidget(self.unreadable_message)
         # the sentences (#122): they take all the height the column has, and the export toolbox
         # is the last thing under them
         self.review_box = QWidget()
@@ -571,9 +585,10 @@ class TranscriptsView(QWidget):
 
     def _list_changed(self):
         self.refresh_lists()
-        if self.source is not None:
+        shown = self.source.tid if self.source is not None else self._unreadable
+        if shown is not None:
             try:
-                self.store.load(self.source.tid)
+                self.store.head(shown)
             except (KeyError, OSError, ValueError):
                 self._show_review(None)
 
@@ -739,8 +754,9 @@ class TranscriptsView(QWidget):
 
     def _sync_open_row(self):
         """The row of the open transcript is the highlighted one; none when it is not in the list
-        (a file still in the queue, nothing open)."""
-        tid = self.source.tid if self.source is not None else None
+        (a file still in the queue, nothing open). Also of one that cannot be read: Up and Down go on
+        from it."""
+        tid = self.source.tid if self.source is not None else self._unreadable
         row = self._past_ids.index(tid) if tid in self._past_ids else None
         self.past_table.set_active_row(row)
 
@@ -858,13 +874,24 @@ class TranscriptsView(QWidget):
         """Show a transcript (finished, interrupted or still running) in the review area."""
         try:
             transcript = self.store.load(tid)       # held here: the page must not read it twice
-        except (KeyError, OSError, ValueError) as e:
+        except KeyError:
+            return False            # deleted
+        except (OSError, ValueError) as e:
             print(f'transcripts: cannot open {tid!r}: {type(e).__name__}')
-            return False
-        self._show_review(transcript.id)
+            transcript = None
+        self._show_review(tid if transcript is not None else None,
+                          unreadable=tid if transcript is None else None)
         if not self.two_columns():
             QTimer.singleShot(0, self._reveal_detail)
-        return True
+        return transcript is not None
+
+    def _open_unreadable_folder(self):
+        """The folder of the transcript that cannot be read, as the export's folder button does it."""
+        if self._unreadable is not None:
+            self._open_folder(self._unreadable_path())
+
+    def _unreadable_path(self):
+        return os.path.join(self.store.folder(self._unreadable), transcript_store.FILE_NAME)
 
     def _reveal_detail(self):
         """In one column the detail sits under the queue and the list, below what the page
@@ -891,8 +918,10 @@ class TranscriptsView(QWidget):
         self.panel = self.source = None
         self._scroll = None
 
-    def _show_review(self, tid):
+    def _show_review(self, tid, unreadable=None):
+        """The transcript `tid`, or none; `unreadable`: the one that was asked for and is damaged."""
         self._close_review()
+        self._unreadable = unreadable
         if tid is not None:
             self.source = TranscriptSource(self.store, tid, ffmpeg=self.ffmpeg, parent=self)
             player = self._player_factory() if self._player_factory is not None else None
@@ -967,7 +996,15 @@ class TranscriptsView(QWidget):
         """The title, the notices and the export button for the transcript shown."""
         has = self.source is not None
         self.toolbox.setVisible(has)
-        self.review_hint.setVisible(not has)
+        damaged = self._unreadable is not None
+        if damaged:
+            path = self._unreadable_path()
+            # Qt breaks a line after `/`, not after `\`: a zero-width space, or the end is cut off
+            self.unreadable_message.setText(translate(CONTEXT, UNREADABLE_TEXT) + '\n'
+                                            + path.replace('\\', '\\\u200b'))
+            self.unreadable_message.setToolTip(path)
+        self.unreadable_message.setVisible(damaged)
+        self.review_hint.setVisible(not has and not damaged)
         # the sentences take the height of the column; with none open the hint is all there is
         self._detail_layout.setStretchFactor(self.review_box, 1 if has else 0)
         self._detail_layout.setStretch(self._detail_spacer, 0 if has else 1)
