@@ -24,6 +24,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -114,6 +115,47 @@ class Crisp(unittest.TestCase):
             with self.subTest(height=height):
                 image = make(height=height, radius=2)
                 self.assertEqual(image.height(), height + groove.depth_for(height))
+
+
+
+class Ring(unittest.TestCase):
+    """#297: the same engraving along a circle, lit from straight above."""
+
+    SIZE, RADIUS, WIDTH = 101, 40, 8            # the ring reaches from 36 to 44 px from the middle
+
+    def ring(self, wall=WALL):
+        return groove.ring_groove_image(self.SIZE, self.RADIUS, self.WIDTH, FLOOR, wall, RIM)
+
+    def across(self, image, side):
+        """The layers met on the way out from the middle, at the top, the bottom, the left or right."""
+        names = {QColor(c).name(): n for c, n in ((FLOOR, 'floor'), (WALL, 'wall'), (RIM, 'rim'))}
+        dx, dy = {'top': (0, -1), 'bottom': (0, 1), 'left': (-1, 0), 'right': (1, 0)}[side]
+        seen = []
+        for r in range(28, 50):
+            c = image.pixelColor(50 + dx * r, 50 + dy * r)
+            name = names.get(c.name()) if c.alpha() == 255 else None
+            if name and (not seen or seen[-1] != name):
+                seen.append(name)
+        return seen
+
+    def test_the_shade_and_the_rim_are_where_the_light_from_above_puts_them(self):
+        image = self.ring()
+        self.assertEqual(self.across(image, 'top'), ['rim', 'floor', 'wall'])
+        self.assertEqual(self.across(image, 'bottom'), ['wall', 'floor', 'rim'])
+        for side in ('left', 'right'):
+            self.assertEqual(self.across(image, side), ['floor'], side)
+
+    def test_a_track_has_a_rim_and_no_wall(self):
+        image = self.ring(wall=None)
+        self.assertEqual(self.across(image, 'top'), ['rim', 'floor'])
+        self.assertEqual(self.across(image, 'bottom'), ['floor', 'rim'])
+
+    def test_both_halves_mirror_each_other_and_the_middle_is_clear(self):
+        image = self.ring()
+        turned = image.flipped(Qt.Horizontal)       # (held: constBits does not keep it)
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(bytes(image.constBits()), bytes(turned.constBits()))),
+                             16)                    # (four pixels, where the wall runs out)
+        self.assertEqual(image.pixelColor(50, 50).alpha(), 0)
 
 
 if __name__ == '__main__':

@@ -190,10 +190,9 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
     return pm
 
 
-FLAT_LOGO_STROKE = 11           # on logo.svg's 256 grid; the artwork's own Thin stroke is 8
 # The round label's carved logos (#255, maintainer 2026-12-23): engraved while transcribing, raised
 # while recording. One line for both:
-ROUND_LOGO_STROKE = 6               # finer than the artwork's 8: the line the maintainer chose by eye
+ROUND_LOGO_STROKE = 6               # on logo.svg's 256 grid; finer than the artwork's 8: the line the maintainer chose by eye
 ROUND_ENGRAVED_SHADOW_SHARE = 0.4   # of the line's width, from its upper edge, inside the line
 ROUND_ENGRAVED_SHADOW_ALPHA = 0.75  # black over the disc's colour: #3A3A3A on LABEL_BACKGROUND
 ROUND_ENGRAVED_RIM = 2.6 / 170      # the white rim below the line, a share of the disc's diameter
@@ -205,40 +204,6 @@ ROUND_RAISED_SHADOW = '#3B0001'     # the dark red of the shadow the line casts 
 ROUND_RAISED_DROP = 5.5 / 170       # how far below the line it reaches, a share of the diameter
 ROUND_RAISED_BLUR = 0.8 / 170       # its blur, a share of the diameter
 ROUND_RAISED_STRENGTH = 1.9         # how dark it is right under the line, before it is cut at 1
-
-
-def flat_logo_pixmap(height_px, dpr, color):
-    """The logo glyph in one flat colour, for the middle of the round status label (#255): white on
-    red has no engraving to show its shape, so the strokes are a little heavier than the artwork's.
-    height_px is the glyph's height with its own strokes; the heavier ones reach a little further."""
-    from PySide6.QtCore import QByteArray, QRectF, Qt
-    from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
-    try:
-        from PySide6.QtSvg import QSvgRenderer
-    except ImportError:
-        _warn_no_qtsvg()
-        return QPixmap()
-    source = _logo_glyph_svg()
-    own = QSvgRenderer(QByteArray(source)).boundsOnElement('glyph')
-    heavy = source.replace(b'stroke-width="8"', b'stroke-width="%d"' % FLAT_LOGO_STROKE)
-    renderer = QSvgRenderer(QByteArray(heavy))
-    bounds = renderer.boundsOnElement('glyph')
-    renderer.setViewBox(bounds)
-    per_unit = height_px * dpr / own.height()
-    width, height = (max(1, round(side * per_unit)) for side in (bounds.width(), bounds.height()))
-    image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
-    image.fill(Qt.transparent)
-    painter = QPainter(image)
-    try:
-        renderer.render(painter, QRectF(0, 0, width, height))
-        painter.resetTransform()
-        painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
-        painter.fillRect(image.rect(), QColor(color))
-    finally:
-        painter.end()
-    pixmap = QPixmap.fromImage(image)
-    pixmap.setDevicePixelRatio(dpr)
-    return pixmap
 
 
 def round_engraved_tones(disc):
@@ -256,6 +221,15 @@ def round_engraved_tones(disc):
                          (colour.blue(), under.blue()))))
 
     return over(ink, ink.alphaF()), over(QColor(0, 0, 0), ROUND_ENGRAVED_SHADOW_ALPHA)
+
+
+def round_accent_tones(accent):
+    """(floor, shadow) of what is engraved in a colour, an error's or a notice's (#297): the shadow is
+    as much darker than the floor as LOGO_SHADOW is than LOGO_FLOOR."""
+    from PySide6.QtGui import QColor
+    floor = QColor(accent)
+    share = QColor(LOGO_SHADOW).valueF() / QColor(LOGO_FLOOR).valueF()
+    return floor, QColor(*(round(c * share) for c in (floor.red(), floor.green(), floor.blue())))
 
 
 # The carved logos are masks (only their alpha counts) drawn LOGO_SUPERSAMPLE times the device size,
@@ -303,8 +277,7 @@ def _outside(mask, dy, colour):
 def _round_line(height_px, dpr, reach_x, reach_y):
     """(mask, px per grid unit) of the glyph with a line of ROUND_LOGO_STROKE, supersampled, with at
     least reach_x / reach_y (supersampled px) of room on either side, so that the glyph is in the
-    middle; None without QtSvg. height_px is the glyph's height with its own strokes, as for
-    flat_logo_pixmap."""
+    middle; None without QtSvg. height_px is the glyph's height with its own strokes."""
     from PySide6.QtCore import QByteArray, QRectF, QSize
     from PySide6.QtGui import QPainter
     try:
@@ -341,18 +314,19 @@ def _reduced(image, dpr):
     return pixmap
 
 
-def round_engraved_logo_pixmap(height_px, dpr, disc, rim_px):
+def round_engraved_logo_pixmap(height_px, dpr, tones, rim_px):
     """The logo glyph engraved into the round label's disc (#255), lit from straight above: a
     floor line of ROUND_LOGO_STROKE, its upper ROUND_ENGRAVED_SHADOW_SHARE in shadow (inside the
     line, which gets no wider) and a white rim `rim_px` (logical) below it. The pixmap has room for
-    the rim above and below alike, so centring it centres the glyph."""
+    the rim above and below alike, so centring it centres the glyph. `tones`: (floor, shadow), from
+    round_engraved_tones or round_accent_tones."""
     from PySide6.QtGui import QPainter, QPixmap
     rim = round(rim_px * dpr * LOGO_SUPERSAMPLE)
     made = _round_line(height_px, dpr, 0, rim)
     if made is None:
         return QPixmap()
     line, unit = made
-    floor, shadow = round_engraved_tones(disc)
+    floor, shadow = tones
     depth = max(1, round(ROUND_LOGO_STROKE * unit * ROUND_ENGRAVED_SHADOW_SHARE))
     atop = QPainter.CompositionMode_SourceAtop      # keeps the line's own alpha: it gets no wider
     carved = _moved(_tinted(line, floor), _outside(line, depth, shadow), mode=atop)

@@ -501,7 +501,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - **The one exception to "progress uses the `ui progress` look" is the floating label's progress
   bar** (#60, user 2026-12-10): it is carved into the label like the logo (`ui/widgets/groove.py`),
   in the LOGO's colours (`PROGRESS_GROOVE_*`, imported from `icons.LOGO_*`, never copied) with the
-  label's engraved grey for the unfilled track, composited in device pixels. Windows keep Fomantic's
+  label's engraved grey for the unfilled track, composited in device pixels. The round label's ring, and
+  the ring of its errors and notices in their colour, are the same groove (#297, maintainer 2026-12-24). Windows keep Fomantic's
   `ui progress`; do not give a window a groove or the label a blue bar.
 - **Every modal is `ui/widgets/modal.Modal`** (#16 F6, #203), a subclass of fomantic-qt's `Modal`
   (`ui modal`: header, content, actions with the primary action as the primary button) instead of a

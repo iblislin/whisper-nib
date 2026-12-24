@@ -37,7 +37,7 @@ label has no border (a solid Fomantic label draws none), so there is no border c
 A round label (#255) shows the progress as a ring around its logo, which stands out of the disc
 while recording and is engraved while transcribing (icons.round_raised_logo_pixmaps,
 icons.round_engraved_logo_pixmap); between the two it goes with the disc's colour, on the same
-progress, or changes at once with less motion asked for. With no progress value while
+progress, as the voice fades out and the ring in, or all changes at once with less motion asked for. With no progress value while
 transcribing it shows a turning arc (one turn in LOGO_SPIN_MS, repainted from the repaint timer,
 only the ring's band); a take that has shown a value and ends successfully fills the ring to 100 %
 (DURATION_FAST_MS) and keeps the full ring for CLOSE_DWELL_MS (the transcript box's dwell) before
@@ -494,6 +494,7 @@ class RecIndicator(QWidget):
         self._progress_started = None                # clock seconds the running fill transition began ...
         self._progress_ms = PROGRESS_GLIDE_MS        # ... and how long it takes
         self._still = False                          # less motion asked for, as the label was shown
+        self._leaving = ((), ())                     # (bar heights, bands) that fade while a round label morphs
         self._morph_started = 0.0                    # clock seconds a round label's morph began
         self._frame_ms = frame_ms(None)              # one frame of what moves, on the label's screen
         self._transcribing_since = 0.0               # clock seconds: a round label's arc turns from here
@@ -1566,24 +1567,22 @@ class RecIndicator(QWidget):
         self._sync_box()
 
     def _carved(self):
-        """How far the logo has gone into the disc (0..1): with the disc's colour while it morphs. None
-        in the other states: it stands out of the disc (recording) or is flat (an error, a notice)."""
-        if self._status != 'transcribing' and not self._closing:
-            return None
+        """How far a round label has gone from recording (0.0) to what follows (1.0): with the disc's
+        colour while it morphs."""
+        if self._wave:
+            return 0.0
         return 1.0 if self.morph.state() == QAbstractAnimation.Stopped else self._morph_progress
 
     def _paint_round(self, painter):
         radius, centre = self._disc_radius(), self._disc_centre()
         if self._accent is None:
-            mark = _over(self.text_color(), self.background_color())
             progress = None if self._progress is None else self._progress_shown
-            self._face.paint(painter, centre, radius, self._label_fill(), mark,
-                             shown=self._shown if self._wave else (), progress=progress,
-                             bands=self._bands, turn=self._arc_turn(),
-                             carved=self._carved(), settled=_rgba(self._background))
+            shown, bands = (self._shown, self._bands) if self._wave else self._leaving
+            self._face.paint(painter, centre, radius, self._label_fill(), _rgba(self._background),
+                             self._carved(), shown, bands, progress, self._arc_turn())
             return
         accent = _rgba(self._accent)
-        self._face.paint(painter, centre, radius, self._label_fill(), accent, ring=accent)
+        self._face.paint(painter, centre, radius, self._label_fill(), accent=accent)
         text = QRectF(self._notice_rect())
         em = self._em()
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
@@ -1677,6 +1676,7 @@ class RecIndicator(QWidget):
         self._progress = None   # and without the last transcription's bar
         self._progress_started = None
         self._transcribed = self._closing = False
+        self._face.ripples = []
         self._screen = None     # the next dictation picks its screen again (#72)
         super().hideEvent(event)
 
@@ -1687,6 +1687,8 @@ class RecIndicator(QWidget):
         if self._style.round:       # the same disc: only its colour changes
             if progress == 0.0:
                 self._place_round()
+            elif progress >= 1.0:
+                self._face.ripples = []
             self.update()
             return
         start_width = self._morph_from[0]
@@ -1793,13 +1795,16 @@ class RecIndicator(QWidget):
         # so a screen that changed its resolution or was removed meanwhile gives a matching pair
         self._set_scale(self._size_on(chosen))
         self._frame_ms = frame_ms(chosen.refreshRate())
+        # what a round label showed of the voice, which fades while it morphs
+        self._leaving = ((tuple(self._shown), tuple(self._bands)) if morph and style == self._style
+                         else ((), ()))
         self._style = style
         self._accent = None
         if style.round:
             if self._status not in ('recording', 'transcribing'):   # an error or a notice (#255):
                 self._accent = background           # a grey disc, a ring in its colour, and its
                 background = LABEL_BACKGROUND       # text in a box beside it
-            self._face.configure(style, still=still, compositor=not self.masked)
+            self._face.configure(style, still, not self.masked, going=morph)
             if wave:
                 self._face.start_take()
         self.setAccessibleName(text if style.round else '')     # (the bar shows its text)

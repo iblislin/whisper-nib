@@ -3,7 +3,7 @@
 """
 A groove carved into a surface and lit from above: the logo's engraving (assets/logo/README.md,
 "The engraving"; make_logo.py, icons._logo_image) drawn for a bar, at device-pixel resolution
-(0.3.0 #60, the floating label's progress bar).
+(0.3.0 #60, the floating label's progress bar), or for a ring (#297, the round label's).
 
 With M the groove's mask (a rounded bar) and S the same mask shifted DOWN by d = a quarter of the
 groove's height (DEPTH_FRACTION, rounded up), the engraving is three layers over the surface:
@@ -25,8 +25,8 @@ antialiased. Pinned by tests/test_groove.py.
 import math
 from fractions import Fraction
 
-from PySide6.QtCore import QRect, QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
 
 # The groove's depth as a share of its height, rounded up to whole device pixels (#225). It was
 # one half (0.3.0 #60); a Fraction keeps the rounding exact.
@@ -45,24 +45,41 @@ def _blank(width, height):
     return image
 
 
-def _mask(width, height, total, radius, dy):
-    """The groove's alpha mask (a rounded bar `height` tall, `dy` pixels down) in a picture
-    `total` tall."""
-    image = _blank(width, total)
-    painter = QPainter(image)
-    painter.setRenderHint(QPainter.Antialiasing, True)
-    painter.setPen(Qt.NoPen)
-    painter.setBrush(Qt.black)
-    painter.drawRoundedRect(QRectF(0, dy, width, height), radius, radius)
-    painter.end()
-    return image
-
-
 def _tint(mask, colour):
     out = QImage(mask)
     painter = QPainter(out)
     painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
     painter.fillRect(out.rect(), QColor(colour))
+    painter.end()
+    return out
+
+
+def _masks(width, height, depth, draw):
+    """(M, S): the shape that `draw(painter)` draws in black, and the same moved down by `depth`."""
+    pair = []
+    for dy in (0, depth):
+        image = _blank(width, height)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.translate(0, dy)
+        draw(painter)
+        painter.end()
+        pair.append(image)
+    return pair
+
+
+def _engraving(mask, shifted, floor, wall, rim):
+    """The three layers over each other; `wall` None for a part without one."""
+    out = _tint(shifted, rim)
+    painter = QPainter(out)
+    painter.drawImage(0, 0, _tint(mask, floor))
+    if wall is not None:
+        shade = _tint(mask, wall)
+        cut = QPainter(shade)
+        cut.setCompositionMode(QPainter.CompositionMode_DestinationOut)
+        cut.drawImage(0, 0, shifted)            # what is left of M is M and not S
+        cut.end()
+        painter.drawImage(0, 0, shade)
     painter.end()
     return out
 
@@ -78,22 +95,31 @@ def groove_image(width, height, radius, fill, floor, wall, rim, track_ink, depth
     total = height + depth
     radius = min(radius, height / 2)
     fill = max(0, min(width, int(fill)))
-    mask = _mask(width, height, total, radius, 0)
-    shifted = _mask(width, height, total, radius, depth)
-    wall_layer = _tint(mask, wall)
-    painter = QPainter(wall_layer)
-    painter.setCompositionMode(QPainter.CompositionMode_DestinationOut)
-    painter.drawImage(0, 0, shifted)            # what is left of M is M and not S
-    painter.end()
+
+    def bar(painter):
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(Qt.black)
+        painter.drawRoundedRect(QRectF(0, 0, width, height), radius, radius)
+
+    masks = _masks(width, total, depth, bar)
     out = _blank(width, total)
     painter = QPainter(out)
-    painter.drawImage(0, 0, _tint(shifted, rim))
-    if fill < width:
-        painter.setClipRect(QRect(fill, 0, width - fill, total))
-        painter.drawImage(0, 0, _tint(mask, track_ink))
-    if fill > 0:
-        painter.setClipRect(QRect(0, 0, fill, total))
-        painter.drawImage(0, 0, _tint(mask, floor))
-        painter.drawImage(0, 0, wall_layer)
+    for left, wide, colour, shade in ((fill, width - fill, track_ink, None), (0, fill, floor, wall)):
+        if wide > 0:
+            painter.setClipRect(QRect(left, 0, wide, total))
+            painter.drawImage(0, 0, _engraving(*masks, colour, shade, rim))
     painter.end()
     return out
+
+
+def ring_groove_image(size, radius, width, floor, wall, rim):
+    """An engraved ring as a QImage of `size` x `size` device pixels, the ring in the middle: a line
+    `width` wide along a circle of `radius`. The same light: the wall in shade is the outer edge of
+    the upper half and the inner edge of the lower one, and the rim lies across from it. `wall` None:
+    a track."""
+    def ring(painter):
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(Qt.black, width))
+        painter.drawEllipse(QPointF(size / 2, size / 2), radius, radius)
+
+    return _engraving(*_masks(size, size, depth_for(width), ring), floor, wall, rim)
