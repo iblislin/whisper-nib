@@ -53,6 +53,7 @@ small window/clipboard helpers that other modules use directly.
 | `WINDOWS_VIEWER_SETTLE_S` | `0.25` | Windows, remote viewers (#256): how long the text is on the clipboard before Ctrl goes down. |
 | `WINDOWS_VIEWER_DELAY_S` | `5.0` | Windows, remote viewers (#256): how long after V the old content goes back. |
 | `WINDOWS_OWN_COPY_WAITS_S` | `0.5` | Windows (#278): how long after V a copy in our own window waits for the program in front to read the text first (`let_the_paste_arrive()`). |
+| `WINDOWS_LOOK_AGAIN_S` | `0.3` | Windows: a wait for the clipboard longer than this makes the paste look at the window in front again (§7). |
 | `DEFAULT_PASTE_KEY` | `'ctrl+v'` | xdotool key name of the usual paste shortcut. |
 | `PASTE_KEY_BY_WINDOW_CLASS` | `{'urxvt': 'ctrl+Meta_L+v'}` | Per-window-class override of the paste shortcut, keyed by lower-case class name. The `Meta_L` (not `alt`) is deliberate: on the user's keyd setup `alt` maps to a keycode outside the Mod1 modifier, so urxvt never sees the chord. |
 
@@ -100,6 +101,32 @@ that matters (`clipboard_types.worth_keeping`: one picture type, no live links) 
 Not all read within `CLIPBOARD_READ_TIMEOUT_S`, or more than 200 MB: `LOST`, nothing is put back, and
 `ClipboardNotKept` is reported. Step 2 is for an owner that does not list its types, and for a session
 where the X server cannot be asked. Wayland (`data_control.py`) follows the same rules.
+
+A refusal (SelectionNotify without a property) may mean "not yet": a remote desktop client refuses
+other requests while it fetches the content for one. So when every type is refused, `read()` asks
+again after each pause of `ASK_AGAIN_AFTER_S` (0.05, 0.1, 0.15, 0.2 s), as long as
+`CLIPBOARD_READ_TIMEOUT_S` leaves twice the pause; what comes then is kept, and what was still refused
+in that asking is asked for once more. Each asking takes the types the owner lists at that moment, so
+another owner is read as itself; one that does not list any more is handled as such an owner below.
+The paste logs `Clipboard read: its content came at asking N, after T s.` or `Clipboard read: its
+owner refused for T s in N askings, taken for empty.` `read_text()` asks once: it runs while a paste
+watches for an echo, and must not hold that up. Only the first paste after an owner took the selection
+waits: the paste takes the selection from it. In a Wayland session through XWayland each of the two
+selections can cost the pauses once.
+
+**A known loss that no notice reports:** an owner that is still fetching from a slow far computer for
+another asker, for longer than the pauses, is taken for empty, and its content does not come back.
+The log line above is how to find such a case.
+
+An owner that lists types that matter and **has refused every one of them all along** gives nothing
+anybody could paste, so nothing is lost (a paste is 0.5 s later for it): `x11_clipboard.read()` returns `{}`, step 2 is not run, and
+the paste goes as with an empty clipboard (afterwards empty, unless somebody has taken it
+meanwhile), with no `ClipboardNotKept`; the log line says that the owner before gave nothing. If some
+types come and others are refused, what came is kept. `LOST` stays for no answer in time, too
+large, bytes that are no text, and a failed reading. An owner that refuses `TARGETS` or lists no
+type is not known to give nothing: step 2 runs as before. `read_text()` (the echo check) returns
+`None` for an owner that refuses, so it is never taken for our own text. In a Wayland session with
+data-control a source cannot refuse: it closes the pipe with no bytes, which is an empty content.
 
 1. If a Qt application instance exists **and Qt owns the clipboard**, return Qt's clipboard text and
    do not run any external program (asking an external tool would deadlock: the external tool waits
@@ -227,9 +254,14 @@ construction.
 Sets `target_window_id` to `active_window_id()`. Called by `main.py` when the activation hotkey
 starts a recording, *before* the status window can take focus, so that the paste later goes to the
 window the user was in rather than to whatever holds focus when the text is ready. The value
-persists until the next call (it is not cleared after a paste).
+persists until the next call (it is not cleared after a paste). Nothing else sets it: it is the window of the
+newest recording, which may have begun while the text before is still on its way. So `main.py` sends the
+window along with each text.
 
-### 5.3 `typewrite(text, replace=None) -> PasteResult`
+### 5.3 `typewrite(text, replace=None, target=REMEMBERED) -> PasteResult`
+
+`target` is the window this text is for (the clipboard method, §6 step 3): that of its own recording, or the
+correction's; `None` is the window in front. Without it, `target_window_id`.
 
 The single entry point for inserting text. Callers: `main.py` (`on_transcription_complete`, return
 value ignored) and `correction_paste.py` (uses the result and passes `ReplaceRequest`).
@@ -268,15 +300,15 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
 
 Inserts a whole continuous session's text into `target`, the window `remember_target_window()` saw
 when the session started (`main.py` keeps it in the session's `SessionBuffer`, so a later
-`remember_target_window()` or a correction paste, which sets `target_window_id`, cannot change it).
+`remember_target_window()` cannot change it).
 Holds the same lock as `typewrite`. In order:
 
 1. `target` truthy and (`simulate.take('target-gone')` or not `window_exists(target)`): put `text` on
    the clipboard (`pyperclip.copy`), send no keystroke, raise `TargetWindowGone(target)` (its
    `target_gone` attribute is true; `error_log.classify` calls it `('paste', 'target-gone')`). The
    dev switch `--simulate-error target-gone` spends its kind here.
-2. Otherwise `target_window_id = target` and `_typewrite(text, None)`: everything of §5.3 and §6
-   applies, with the target being `target`. A `target` of `None` (the platform would not name the
+2. Otherwise `_typewrite(text, None, target)`: everything of §5.3 and §6
+   applies, with the target being `target`; `target_window_id` stays as it is. A `target` of `None` (the platform would not name the
    window) is not checked: the paste goes to whatever has the focus, as `typewrite` does.
 
 The paste arms `last_paste` with the WHOLE session text, but the correction popup's newest entry is
@@ -308,7 +340,8 @@ The observable sequence, in order:
 1. `wait_for_modifiers_released()`. If it returns `False`, print `A modifier key is still held after
    1.5 s; pasting anyway.` via `console_print` and continue.
 2. `previous = read_clipboard_for_restore()`.
-3. `target = target_window_id`, or, if that is falsy, `active_window_id()`.
+3. `target` = the argument `target` when one was given, else `target_window_id`; or, if that is falsy,
+   `active_window_id()`.
 4. If `target` is truthy: `activate_window(target)` then sleep 0.05 s.
 5. Decide the replace (only if `replace` was given), first match wins:
    - no target → note `'no target window is known'`;
@@ -497,6 +530,15 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   - Ctrl is down and *h* is over, V is next: nobody may have opened the clipboard meanwhile (wait up
     to `WINDOWS_FREE_AT_KEY_S`, then Ctrl up, no V, `ClipboardBusy`); and it must still be ours: what
     the user copied in that moment is kept, and the text lent again.
+  - **A paste that had to wait looks at the window again.** Taking the clipboard asks its owner, and a busy one
+    lets us wait. When a `lend` took more than `WINDOWS_LOOK_AGAIN_S` and `active_window_id()` is not
+    the target: activate the target as in step 4, and look once more. Before the BackSpaces; and after the
+    second `lend`, with Ctrl down, V does not go out, Ctrl comes up first, and then the same, once. Still
+    another window (or none): no key, the text is `put` on the clipboard for good, `last_paste` is disarmed,
+    `PasteNotSent` with the reason `'another-window'`; a target that is closed: `TargetWindowGone`. No known
+    target: nothing is looked at. A `lend` that was quick: no extra call. A window of our own is not activated
+    from the worker (that needs the GUI thread, which may wait for this paste), so there no key goes out either;
+    a paste on the GUI thread activates it.
   - Whoever asks before the key gets nothing (but see the remote viewers below). After the key everybody gets the text who is not
     `rdpclip.exe` or `svchost.exe` (the remote desktop's clipboard and Windows' clipboard history read
     every change and paste nothing). The proof that it was read is a request of the target only: a

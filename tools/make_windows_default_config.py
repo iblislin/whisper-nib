@@ -52,7 +52,7 @@ OVERRIDES = {
             'vad_model_path': VAD_MODEL_FILE,
             'device': 'gpu',          # Vulkan; whisper.cpp runs on the CPU without a device
             'flash_attn': 'auto',     # off on Intel iGPUs (docs/whispercpp-backend.md)
-            'threads': 4,
+            'threads': None,          # automatic (cpu_threads)
             'suppress_nst': True,     # -sns, with VAD-C: the phase-1 evaluated setting
             'extra_args': None,
         },

@@ -13,7 +13,7 @@ the input has the keyboard focus (fomantic-qt's editor does it); otherwise the p
 The box fills the width its layout gives, like every input of a form (`fluid`).
 """
 from fomantic_qt.number_input import NumberInput as _FomanticNumberInput
-from PySide6.QtCore import QEvent, QObject
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QSizePolicy
 
 
@@ -34,6 +34,31 @@ class _AnnounceRewrite(QObject):
         if after != before:
             line_edit.textChanged.emit(after)
         return True
+
+
+class _EmptyIsAutomatic(QObject):
+    """A number whose minimum stands for "automatic" and reads as a text (the special value
+    text). Emptying the input chooses it too (a spin box would put the old number back), and a
+    click on the text selects all of it, so that the first digit typed replaces it."""
+
+    def __init__(self, number):
+        super().__init__(number)
+        self.number = number
+        number.field.installEventFilter(self)
+        number.lineEdit().installEventFilter(self)
+
+    def eventFilter(self, obj, event):  # noqa: N802
+        kind = event.type()
+        number = self.number
+        if kind == QEvent.Type.FocusOut or (
+                kind == QEvent.Type.KeyPress
+                and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)):
+            if not number.lineEdit().text():
+                number.field.setValue(number.field.minimum())
+        elif kind == QEvent.Type.MouseButtonRelease and obj is number.lineEdit():
+            if obj.text() == number.field.specialValueText() and not obj.hasSelectedText():
+                obj.selectAll()
+        return False
 
 
 class _SpinInput(_FomanticNumberInput):
@@ -93,6 +118,16 @@ class NumberInput(_SpinInput):
     def __init__(self, minimum=0, maximum=100, step=1, value=None, suffix='', parent=None,
                  unit=None):
         super().__init__(minimum, maximum, step, value, 0, suffix, unit, parent)
+
+    def set_automatic_text(self, text):
+        """Make the minimum mean "automatic", shown as `text` (see is_automatic)."""
+        self.setSpecialValueText(text)
+        self._automatic = _EmptyIsAutomatic(self)
+
+    def is_automatic(self):
+        return not self.lineEdit().text() or (self.value() == self.minimum()
+                                              and self.lineEdit().text()
+                                              == self.specialValueText())
 
 
 class DecimalInput(_SpinInput):

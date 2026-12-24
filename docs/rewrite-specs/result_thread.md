@@ -47,7 +47,7 @@ Signals (class attributes):
 | signal | payload | emitted values |
 |---|---|---|
 | `statusSignal` | one `str` | `'recording'`, `'transcribing'`, `'idle'`, `'error'` |
-| `resultSignal` | one `str` | the transcription (possibly empty), or `''` after an error |
+| `resultSignal` | one `str` (declared as `object`) | `mark(<the transcription>)` (possibly empty), or `''` after an error. `mark` is an attribute main.py may set before the start (default: the text as it is); it makes a `str` that also names the take's window |
 | `timingSignal` | one `dict` | #26: `{'seconds', 'audio_s', 'tokens'}` of a successful transcription (step 10); never after a discarded take or an error |
 
 `ContinuousRecorder` has these four and one more (0.3.0, #75): `sessionEndedSignal(bool)`, emitted
