@@ -1,6 +1,6 @@
 {
  "written": "2026-12-24, evening, for the word lists of candidate a, which the maintainer chose, in half the number (a/2, the lead session's choice). The limits on lists and on texts are set around the counts of a simulated build of all rows, so they hold the list to what was seen and are no independent test",
- "recipe": {"fewer_lists": 2, "joined": 0, "short_windows": 0, "one_form": true},
+ "recipe": {"fewer_lists": 2, "joined": 0, "short_windows": 0, "one_form": true, "lists": "mixed", "texts": "mixed"},
  "why": {
   "recipe": "the choices in one place. The limits of a choice stand under its name; a choice without limits stops the build. No joined rows and no short windows: the maintainer, 2026-12-24. The other pair, 0.04 and 0.5, is not used any more",
   "list: rows of 100 with a said word": "near 0 teaches to ignore the list (r8: 0.22), near 100 to write it unasked. Low here, for only names and terms are listed and few rows have one",

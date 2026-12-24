@@ -899,6 +899,33 @@ class Prompts(unittest.TestCase):
         self.assertLess(max(seen.values()), 1.2 * mean * 1.06, seen)            # 6 % for the draw itself
         self.assertEqual(taken["e"], 1)
 
+    def test_useless_prompts_can_be_taken_out_and_nothing_else_changes(self):
+        make = lambda **more: rp.Builder(self.rows, self.words, self.tokens, self.lectures, [], [], **more)  # noqa: E731
+        mixed, helping, none, only_texts = make(), make(lists="helping", texts="helping"), make(lists="none", texts="none"), make(lists="none")
+        seen = collections.Counter()
+        for i, row in enumerate(self.rows):
+            for u in range(8):
+                a, b, c, d = (x.use(i, row, u) for x in (mixed, helping, none, only_texts))
+                self.assertEqual({x["ts"] for x in (a, b, c, d)}, {a["ts"]})
+                self.assertEqual((c["kind"], "ids" in c, "list" in d), ("none", False, False))
+                seen["mixed", bool(a.get("list")) and not a["said"]] += 1
+                if b.get("list"):
+                    self.assertTrue(b["said"])
+                    self.assertEqual(b["list"], a["list"])
+                else:
+                    self.assertFalse(a.get("said"))
+                    self.assertFalse({"list_kind", "list_form", "near", "said"} & set(b))
+                self.assertIn(b.get("text_kind"), (None, "real", "shared"))
+                seen["kept", b.get("text_kind")] += 1
+                if a.get("text_kind") == "real" and not a.get("list"):
+                    self.assertEqual((b["text"], b["ids"]), (a["text"], a["ids"]))
+        self.assertGreater(min(seen["mixed", True], seen["kept", "real"]), 20, seen)
+        with open(os.path.join(HERE, "data_sense_r81.json"), encoding="utf-8") as f:
+            whole = json.load(f)
+        for change in ({"lists": "none"}, {"texts": "helping"}):
+            with self.assertRaisesRegex(SystemExit, "no limits for lists"):
+                data_sense.limits_of({**whole, "recipe": {**whole["recipe"], **change}})
+
     def test_the_two_forms_of_a_list(self):
         """One as the maintainer's, nearly all Latin; a said word is of the script of its form; the maintainer's words only where they may stand."""
         self.lectures = {"week1_1": {n: f"第{n}句用 Term{n}x 講別的事情" for n in range(1, 200)}}

@@ -371,6 +371,9 @@ def limits_of(limits):
     if "joined" in recipe and "short_windows" in recipe and bool(recipe["joined"]) != bool(recipe["short_windows"]):
         # short windows alone leave out passages of long sound, and joined rows alone have nothing to repair (#145)
         raise SystemExit("joined rows and short windows go or stay together")
+    if {recipe.get("lists", "mixed"), recipe.get("texts", "mixed")} != {"mixed"}:
+        # most limits are about what a mixed list holds: another variant needs a set of its own, written before it is counted
+        raise SystemExit(f"no limits for lists {recipe.get('lists')} and texts {recipe.get('texts')}")
     for name, choice in recipe.items():
         if name in limits:
             if not limits[name].get(str(choice)):

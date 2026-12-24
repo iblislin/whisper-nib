@@ -55,7 +55,10 @@ MAX_CHARS = 200                   # of the text before (transcription.CONTEXT_MA
 LIST_TOKENS = 200                 # a longer list leaves the text no room worth having
 #                none, list, text, both
 KINDS = {"public": (0.50, 0.22, 0.16, 0.12), "near": (0.25, 0.15, 0.30, 0.30)}    # near: rows that can have a real text
-SAID_LISTS = 0.16            # of the lists of a voice hold a said word, at most: a voice whose rows seldom have a listable word has fewer
+# "mixed": some help and most do not. "helping": only a list with a said word, only a text that came before or shares one. "none": no such prompt.
+# Useless prompts in half of the rows took the use of a list from r3.2: r3.1, the same training without any prompt, kept it (#292, 2026-12-24).
+KEEP_PROMPTS = ("mixed", "helping", "none")
+SAID_LISTS = 0.16           # of the lists of a voice hold a said word, at most: a voice whose rows seldom have a listable word has fewer
 LISTS = (("none", 0.42), ("near", 0.36), ("same", 0.22))     # the others; same: fewer than half find a word
 JUDGED, JUDGED_RUN = 6, 20        # letters: a whole judged sentence of at least so many, or a run of one, is in no text
 CORPUS_RUN = 12                   # letters in a row of a corpus that is kept for judging
@@ -348,7 +351,8 @@ def draw(rng, choices):
 
 
 class Builder:
-    def __init__(self, pool_rows, words, tokens, lectures, vocabulary, live, seed=0, judged=(), corpus=(), had_terms=lambda row: True, fewer=1, form=one_form):
+    def __init__(self, pool_rows, words, tokens, lectures, vocabulary, live, seed=0, judged=(), corpus=(), had_terms=lambda row: True, fewer=1, form=one_form,
+                 lists="mixed", texts="mixed"):
         """pool_rows: the training mix. lectures: {lecture: {number: label text}} of the whole public split.
         fewer: 1, or by what factor there are fewer lists in every source, and fewer texts where no real one exists.
         had_terms(row): may the user's own words (vocabulary, live) stand on a list of this row, as they did in r8?
@@ -372,7 +376,8 @@ class Builder:
         for text in set(self.pool["public"]):
             for w, _ in self.words.listable(text):
                 self.holders[w].add(text)
-        self.had_terms, self.fewer = had_terms, fewer
+        self.had_terms, self.fewer, self.lists, self.texts = had_terms, fewer, lists, texts
+        assert {lists, texts} <= set(KEEP_PROMPTS), (lists, texts)
         # the user's words that our public labels write in another way: on the lists of the user's own rows only
         spelled = collections.defaultdict(set)
         for u in (u for t in self.pool["public"] for u in LATIN.findall(t)):
@@ -650,6 +655,13 @@ class Builder:
             text, out["text_kind"], word = self.text_for(row, rng, float(row["duration"]))
             shown = self.form(text)                            # as the program would send it
             text = shown if word is None or said(word, shown) else text
+        # the same draw as for a mixed list, and only what it leaves is taken out: so two variants differ in that alone
+        if self.lists == "none" or self.lists == "helping" and not any(said(w, row["text"]) for w in listed):
+            listed = []
+            for name in ("list_kind", "list_form", "near"):
+                out.pop(name, None)
+        if self.texts == "none" or self.texts == "helping" and out.get("text_kind") == "other":
+            text = ""
         style = rng.choice(("whisper.cpp", "faster-whisper"))
         ids, text = self.tokens.fit(", ".join(listed), text, style) if listed or text else ([], "")
         if not text:
@@ -757,7 +769,7 @@ def make_builder(a, mix):
                    read_lectures(a.lectures, tables), [w for w in vocabulary if words.allowed(w)], live, a.seed,
                    judged_texts(a.judged), judged_texts(a.corpus),
                    # r8's own rule for its lists: the user's words stand in no row where they did not stand before
-                   lambda row: prompt_kind(row.get("first_audio", row["audio"]), 0.5, 0) == "terms", a.fewer_lists, form)
+                   lambda row: prompt_kind(row.get("first_audio", row["audio"]), 0.5, 0) == "terms", a.fewer_lists, form, a.lists, a.texts)
 
 
 def main(argv=None):
@@ -780,6 +792,8 @@ def main(argv=None):
     ap.add_argument("--base-model", default="openai/whisper-large-v3-turbo")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--fewer-lists", type=float, default=1, help="by what factor; 1: the shares of KINDS")
+    ap.add_argument("--lists", choices=KEEP_PROMPTS, default="mixed", help="which of the lists drawn stay")
+    ap.add_argument("--texts", choices=KEEP_PROMPTS, default="mixed", help="which of the texts before stay")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     if a.labels_as_they_are == bool(a.by_sentence or a.table) or bool(a.by_sentence) != bool(a.table):

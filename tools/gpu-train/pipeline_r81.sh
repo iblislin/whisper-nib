@@ -69,15 +69,19 @@ if [[ "$STEP" == data ]]; then
   fi
   echo "== more rows with a said term"
   python3 "$C/list_words.py" --word-counts "$IN/word-counts.tsv" --cedict "$IN/cedict.txt.gz" --out "$DATA/list-words.txt"
+  LISTS="$(recipe lists "$C/data_sense_r81.json")" TEXTS="$(recipe texts "$C/data_sense_r81.json")"
+  if [[ "$LISTS" == none ]]; then cp "$DATA/joined-mix.jsonl" "$DATA/train_mix.jsonl"; else        # these rows are there for their lists
   python3 "$C/more_rows.py" --mix "$DATA/joined-mix.jsonl" --word-counts "$IN/word-counts.tsv" --cedict "$IN/cedict.txt.gz" \
     --list-words "$DATA/list-words.txt" --forbidden "${NAMES[@]}" --out "$DATA/train_mix.jsonl"
+  fi
   echo "== dev set"
   python3 "$C/build_dev_r81.py" --dev "$OLD/dev.jsonl" --mix "$DATA/train_mix.jsonl" --lectures "$LECTURES" --judged "${JUDGED[@]}" \
     --forbidden "${NAMES[@]}" "${TABLES[@]}" --wav-dir "$DATA/dev-wav" --out "$DATA/dev.jsonl"
   echo "== prompts"
   MORE=(--lectures "$LECTURES" --judged "${JUDGED[@]}" --corpus "$CORPUS" "${TABLES[@]}" --forbidden "${NAMES[@]}" --word-counts "$IN/word-counts.tsv"
         --list-words "$DATA/list-words.txt" --cedict "$IN/cedict.txt.gz" "${WORDS[@]}" --base-model "$BASE" --seed 0 --fewer-lists "$FEWER")
-  python3 "$C/row_prompts.py" --mix "$DATA/train_mix.jsonl" --uses 2 "${MORE[@]}" --judged "${JUDGED[@]}" "$DATA/dev.jsonl" --out "$DATA/prompts.jsonl"   # argparse takes the last of the two
+  # the dev set keeps mixed prompts whatever the recipe says: it asks whether the model can use one, and whether it can leave one alone
+  python3 "$C/row_prompts.py" --mix "$DATA/train_mix.jsonl" --uses 2 "${MORE[@]}" --lists "$LISTS" --texts "$TEXTS" --judged "${JUDGED[@]}" "$DATA/dev.jsonl" --out "$DATA/prompts.jsonl"   # argparse takes the last of the two
   python3 "$C/row_prompts.py" --mix "$DATA/train_mix.jsonl" --rows "$DATA/dev.jsonl" --uses 1 "${MORE[@]}" --out "$DATA/dev-prompts.jsonl"
   echo "== gates"
   for list in train_mix dev; do
