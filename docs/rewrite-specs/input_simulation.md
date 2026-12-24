@@ -53,6 +53,7 @@ small window/clipboard helpers that other modules use directly.
 | `WINDOWS_VIEWER_SETTLE_S` | `0.25` | Windows, remote viewers (#256): how long the text is on the clipboard before Ctrl goes down. |
 | `WINDOWS_VIEWER_DELAY_S` | `5.0` | Windows, remote viewers (#256): how long after V the old content goes back. |
 | `WINDOWS_OWN_COPY_WAITS_S` | `0.5` | Windows (#278): how long after V a copy in our own window waits for the program in front to read the text first (`let_the_paste_arrive()`). |
+| `WINDOWS_LOOK_AGAIN_S` | `0.3` | Windows: a wait for the clipboard longer than this makes the paste look at the window in front again (§7). |
 | `DEFAULT_PASTE_KEY` | `'ctrl+v'` | xdotool key name of the usual paste shortcut. |
 | `PASTE_KEY_BY_WINDOW_CLASS` | `{'urxvt': 'ctrl+Meta_L+v'}` | Per-window-class override of the paste shortcut, keyed by lower-case class name. The `Meta_L` (not `alt`) is deliberate: on the user's keyd setup `alt` maps to a keycode outside the Mod1 modifier, so urxvt never sees the chord. |
 
@@ -503,6 +504,15 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   - Ctrl is down and *h* is over, V is next: nobody may have opened the clipboard meanwhile (wait up
     to `WINDOWS_FREE_AT_KEY_S`, then Ctrl up, no V, `ClipboardBusy`); and it must still be ours: what
     the user copied in that moment is kept, and the text lent again.
+  - **A paste that had to wait looks at the window again.** Taking the clipboard asks its owner, and a busy one
+    lets us wait. When a `lend` took more than `WINDOWS_LOOK_AGAIN_S` and `active_window_id()` is not
+    the target: activate the target as in step 4, and look once more. Before the BackSpaces; and after the
+    second `lend`, with Ctrl down, V does not go out, Ctrl comes up first, and then the same, once. Still
+    another window (or none): no key, the text is `put` on the clipboard for good, `last_paste` is disarmed,
+    `PasteNotSent` with the reason `'another-window'`; a target that is closed: `TargetWindowGone`. No known
+    target: nothing is looked at. A `lend` that was quick: no extra call. A window of our own is not activated
+    from the worker (that needs the GUI thread, which may wait for this paste), so there no key goes out either;
+    a paste on the GUI thread activates it.
   - Whoever asks before the key gets nothing (but see the remote viewers below). After the key everybody gets the text who is not
     `rdpclip.exe` or `svchost.exe` (the remote desktop's clipboard and Windows' clipboard history read
     every change and paste nothing). The proof that it was read is a request of the target only: a

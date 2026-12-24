@@ -108,7 +108,7 @@ python3 "$C/train_lora_r32.py" \
   --batch-size 16 --grad-accum 2 --lr 1e-4 \
   --warmup-steps 200 --lr-decay cosine \
   --dev-loss-every "$DEV_EVERY" --checkpoint-every "$DEV_EVERY" \
-  --checkpoint-dir "$CKPT_DIR" --resume auto --keep-checkpoints 2--keep-best-dev \
+  --checkpoint-dir "$CKPT_DIR" --resume auto --keep-checkpoints 2 --keep-best-dev \
   --max-steps "$MAX_STEPS" ${EXTRA[@]+"${EXTRA[@]}"} \
   --lora-r 32 --lora-alpha 64 --lora-dropout 0.1 --weight-decay 0.05 \
   --ctc-weight 0.1 --ctc-targets chars --ctc-norm frames --ctc-warmup-steps 300 \

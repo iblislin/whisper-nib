@@ -1448,12 +1448,22 @@ Applying the settings restarts the server, which applies it.</source>
         <translation>執行緒數</translation>
     </message>
     <message>
-        <source>How many processor threads whisper-server uses (-t).
-• Device GPU: the model itself runs on the graphics card, and these threads do the work that stays on the processor: the voice activity detector (always on the processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram).
-• Device CPU: they run the whole model.</source>
-        <translation>whisper-server 使用的處理器執行緒數（-t）。
-• 「運算裝置」選 GPU：模型本身在顯示卡上執行，這些執行緒負責留在處理器上的工作：語音活動偵測（whisper.cpp v1.9.6 一律在處理器上）和音訊前處理（mel 頻譜）。
-• 「運算裝置」選 CPU：整個模型都由它們執行。</translation>
+        <source>How many processor threads whisper-server uses (-t). Leave the field empty for automatic: it follows this computer's processor cores, at most 8.
+
+• Device GPU: the model runs on the graphics card, and these threads prepare the audio and choose the words.
+• Device CPU: they run the whole model.
+
+The voice activity detector always uses 4 threads of its own.</source>
+        <translation>whisper-server 使用的處理器執行緒數（-t）。欄位留空是自動：依這台電腦的處理器核心數決定，最多 8。
+
+• 「運算裝置」選 GPU：模型在顯示卡上執行，這些執行緒負責音訊前處理和選字。
+• 「運算裝置」選 CPU：整個模型由它們執行。
+
+語音活動偵測固定使用自己的 4 個執行緒。</translation>
+    </message>
+    <message>
+        <source>Automatic ({value})</source>
+        <translation>自動（{value}）</translation>
     </message>
 </context>
 <context>
@@ -2471,6 +2481,14 @@ This cannot be undone.</source>
         <translation>whisper.cpp GPU 編號</translation>
     </message>
     <message>
+        <source>whisper.cpp threads</source>
+        <translation>whisper.cpp 執行緒數</translation>
+    </message>
+    <message>
+        <source>automatic</source>
+        <translation>自動</translation>
+    </message>
+    <message>
         <source>whisper-server</source>
         <translation>whisper-server</translation>
     </message>
@@ -3190,6 +3208,14 @@ This cannot be undone.</source>
     <message>
         <source>Pasting is not set up</source>
         <translation>還沒設定貼上</translation>
+    </message>
+    <message>
+        <source>Another window was in front</source>
+        <translation>最前面是另一個視窗</translation>
+    </message>
+    <message>
+        <source>Another program was slow to release the clipboard, and then another window was in front, so the text was not pasted</source>
+        <translation>另一個程式很慢才交出剪貼簿，之後最前面是另一個視窗，所以沒有貼上文字</translation>
     </message>
     <message>
         <source>The clipboard was not restored</source>

@@ -447,7 +447,8 @@ class WhisperCppRequest(Configured):
         for path, value in (('server_path', 'other-server'), ('model_path', 'other.bin'),
                             ('vad_model_path', os.path.join(self.vad_dir.name, 'other-vad.bin')),
                             ('device', 'cpu'),
-                            ('flash_attn', 'on'), ('threads', 8), ('extra_args', '-dev 1')):
+                            ('flash_attn', 'on'), ('threads', 32),     # over what automatic gives
+                            ('extra_args', '-dev 1')):
             with self.subTest(path):
                 self.setUp()
                 self.change(f'model_options.whispercpp.{path}', value)
