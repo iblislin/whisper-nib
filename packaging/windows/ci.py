@@ -72,7 +72,9 @@ Subcommands:
     restage-version                  copy a staged package with another build-info.json version
     update-test                      the in-app update end to end, no network (#77): the
                                      installed app's --update-from-file starts msiexec and ends;
-                                     first with a failure in its second half: the older version
+                                     first a file that is no package (1620), then while another
+                                     installation runs (1618: the program starts itself again),
+                                     then with a failure in its second half: the older version
                                      is back, started again and says so (#211); then for good:
                                      ordering before InstallValidate, no file in use, the MSI
                                      relaunches the program, the outcome is reported, no
@@ -94,6 +96,7 @@ Every check prints what it measured and exits non-zero on failure.
 """
 import argparse
 import collections
+import contextlib
 import hashlib
 import json
 import os
@@ -2952,6 +2955,8 @@ def cmd_next_version(args):
 # A file only the update test's newer package has: where it belongs, the test puts a folder, so that
 # the installation fails after the older version was removed (#211).
 UPDATE_ONLY_FILE = os.path.join('_internal', 'update-test-only.txt')
+# packaging/windows/busy-installation.wxs, built beside the update test's newer package (#211)
+BUSY_MSI = 'busy-installation.msi'
 
 
 def restage_version(stage, version, out):
@@ -3000,22 +3005,41 @@ def clock_of(dt):
     return dt.hour * 3600 + dt.minute * 60 + dt.second + dt.microsecond / 1e6
 
 
+# The app stays until msiexec's log says that our sequence began (#211), so it ends this much closer to
+# InstallValidate than before. Below this it is a matter of luck on a slower computer.
+LEAST_MARGIN_S = 0.3
+
+
+def update_margin(text, app_exit_clock):
+    """The seconds from the end of the app to InstallValidate, printed with the time of our
+    sequence's first line; fails below LEAST_MARGIN_S."""
+    validate, begun = action_clock(text, 'InstallValidate'), action_clock(text, 'INSTALL')
+    if validate is None:
+        fail('the msiexec log has no InstallValidate action')
+
+    def until_validate(clock):
+        seconds = validate - clock
+        return seconds + 24 * 3600 if seconds < -12 * 3600 else seconds      # the run crossed midnight
+    margin = until_validate(app_exit_clock)
+    sequence = 'no INSTALL line' if begun is None else f'INSTALL {until_validate(begun):.3f} s before it'
+    print(f'margin: the app ended {margin:.3f} s before InstallValidate ({sequence}; at least '
+          f'{LEAST_MARGIN_S} s wanted)', flush=True)
+    if margin <= 0:
+        fail(f'InstallValidate began {-margin:.3f} s BEFORE the app had ended')
+    if margin < LEAST_MARGIN_S:
+        fail(f'the app ended only {margin:.3f} s before InstallValidate, less than {LEAST_MARGIN_S} s')
+    return margin
+
+
 def check_update_log(text, app_exit_clock):
     """
     The msiexec log of the in-app update (#77): InstallValidate -- where Windows Installer
     looks for files in use, right before MajorUpgrade removes the older product -- began
     AFTER the app process had ended; no file was in use; the final status is 0 (not 3010, a
-    file replaced at the next reboot). Returns the margin in seconds.
+    file replaced at the next reboot). Returns the margin in seconds (update_margin).
     """
     from whisperwriter import updater
-    validate = action_clock(text, 'InstallValidate')
-    if validate is None:
-        fail('the msiexec log has no InstallValidate action')
-    margin = validate - app_exit_clock
-    if margin < -12 * 3600:        # the run crossed midnight
-        margin += 24 * 3600
-    if margin <= 0:
-        fail(f'InstallValidate began {-margin:.3f} s BEFORE the app had ended')
+    margin = update_margin(text, app_exit_clock)
     hits = [line.strip() for line in text.splitlines()
             if any(marker in line for marker in FILES_IN_USE_MARKERS)]
     if hits:
@@ -3260,13 +3284,14 @@ def check_failed_update(args, exe, msi, sums, app_log):
     with open(inside, 'w', encoding='utf-8') as f:      # closed again before the update
         f.write('ci.py update-test\n')
     since = utc_now()
-    app, _, argv = run_install_step(exe, msi, sums, args.new_version, os.path.join(
+    app, exited, argv = run_install_step(exe, msi, sums, args.new_version, os.path.join(
         os.path.abspath(args.log_dir), 'update-fails.json'))
     msi_log = argv[argv.index('/l*v') + 1]
     text = wait_for('the final status in the msiexec log', lambda: finished_log(msi_log), UPDATE_TIMEOUT_S)
     shutil.copyfile(msi_log, os.path.join(args.log_dir, 'update-1-fails-msiexec.log'))
     print_relaunch_lines(msi_log)
     check_failed_after_removal(text)
+    update_margin(text, clock_of(exited))
     if not os.path.isfile(inside):
         fail(f'the folder in the place of {UPDATE_ONLY_FILE} did not survive the update')
     shutil.rmtree(obstacle)
@@ -3297,6 +3322,218 @@ def check_failed_update(args, exe, msi, sums, app_log):
     ok(f'msiexec started {version} again, and it said once that the update failed')
 
 
+# --- msiexec ends before our package runs (#211) ---------------------------------------------
+
+# How long a refused msiexec is waited for: it may go on trying, or show a window (nobody clicks here).
+REFUSED_WAIT_S = 60
+# What the program itself waits is counted from its own start of msiexec; a refusal that takes nearly
+# as long may or may not be seen by it.
+SEEN_SLACK_S = 0.5
+
+
+def starts_of(events, exe, app_pid):
+    """[pid], [pid] of the 4688 events: the installed program started by somebody else than msiexec,
+    and by msiexec. Without the run that is being tested (`app_pid`) and what a started program
+    starts of itself."""
+    mine = [e for e in events if os.path.normcase(e.new) == os.path.normcase(exe) and e.pid != app_pid]
+    pids = {e.pid for e in mine}
+    first = [e for e in mine if e.creator not in pids]
+    package = [e.pid for e in first if _base(e.parent) == 'msiexec.exe']
+    return [e.pid for e in first if e.pid not in package], package
+
+
+def refused_by_msiexec(msi, log, expected):
+    """
+    The real msiexec with the program's own command line on `msi`, which it must refuse with the code
+    `expected` without running a package; the program's own question (updater.install_never_began) is
+    asked about it at the same time. Returns the seconds msiexec took, None when it did not end (it is
+    stopped then). WWRELAUNCH is left out.
+    """
+    from whisperwriter import updater
+    argv = updater.install_command(msi, os.path.abspath(log))[:-1]
+    print('$', ' '.join(argv), flush=True)
+    begin = time.monotonic()
+    process = subprocess.Popen(argv)
+    seen = updater.install_never_began(process, os.path.abspath(log))
+    asked = time.monotonic() - begin
+    try:
+        code = process.wait(timeout=REFUSED_WAIT_S)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        code = None
+    took = time.monotonic() - begin
+    text = ''
+    if os.path.exists(log):
+        with open(log, 'rb') as f:
+            text = decode_msi_log(f.read())
+    print(f'msiexec exit {code} after {took:.3f} s; install_never_began said {seen!r} after {asked:.3f} s; '
+          f'the last lines of its log ({len(text)} characters):\n  '
+          + '\n  '.join(line[:300] for line in text.splitlines()[-12:]), flush=True)
+    problems = refusal_problems(code, expected, took, seen, asked, text)
+    if problems:
+        fail('; '.join(problems))
+    return None if code is None else took
+
+
+def refusal_problems(code, expected, took, seen, asked, text):
+    """What is wrong with refused_by_msiexec's figures: a list of sentences. `code` None: it did not end,
+    which is Windows' affair; the program must have left it all the same."""
+    from whisperwriter import updater
+    wrong = []
+    if code not in (None, expected):
+        wrong.append(f'msiexec ended with {code}, not {expected}')
+    if updater.SEQUENCE_BEGINS in text:
+        wrong.append(f'the log of a refused installation has "{updater.SEQUENCE_BEGINS}": the line does '
+                     'not tell who starts the program again')
+    if asked > updater.SEQUENCE_WAIT_S + SEEN_SLACK_S:
+        wrong.append(f'install_never_began took {asked:.3f} s, its limit is {updater.SEQUENCE_WAIT_S} s')
+    if took < updater.SEQUENCE_WAIT_S - SEEN_SLACK_S and seen != code:
+        wrong.append(f'msiexec ended after {took:.3f} s, but install_never_began said {seen!r}')
+    return wrong
+
+
+def check_refused_report(text, version, code):
+    """What the program, started again, wrote into its log: why the update did not happen, once."""
+    lines = [line for line in text.splitlines() if 'updater: previous update result' in line]
+    if len(lines) != 1 or f"result {code} for '{version}'" not in lines[0]:
+        fail(f'expected one report of {code} for the update to {version}, found {lines}')
+
+
+@contextlib.contextmanager
+def another_installation(msi, log):
+    """busy-installation.msi is under way; afterwards it is ended (it fails and leaves nothing)."""
+    from whisperwriter import msi_ready
+    cmd = ['msiexec', '/i', os.path.abspath(msi), '/qn', '/norestart', '/l*v', os.path.abspath(log)]
+    print('$', ' '.join(cmd), flush=True)
+
+    def begun():
+        if not os.path.exists(log):
+            return False
+        with open(log, 'rb') as f:
+            return 'Doing action: INSTALL' in decode_msi_log(f.read())
+
+    def waits():
+        r = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq waitfor.exe', '/NH'], capture_output=True, text=True)
+        return 'waitfor.exe' in r.stdout.lower()
+    process = subprocess.Popen(cmd)
+    try:
+        wait_for('the other installation to begin', lambda: begun() and waits(), 60)
+        yield process
+        if process.poll() is not None:
+            fail(f'the other installation ended ({process.returncode}) before the test did: void')
+    finally:
+        subprocess.run(['taskkill', '/F', '/IM', 'waitfor.exe'])
+        try:
+            print(f'the other installation ended with {process.wait(timeout=60)} (1603: it was stopped)')
+        except subprocess.TimeoutExpired:
+            process.kill()
+            fail('the other installation did not end')
+    wait_for('the installer to be free again', lambda: not msi_ready.installer_busy(), 60)
+
+
+def print_busy(when):
+    """Windows' own answer about the mutex, and the program's reading of it."""
+    from whisperwriter import msi_ready
+    raw, busy = msi_ready._Win32().open_mutex(msi_ready.MUTEX), msi_ready.installer_busy()
+    print(f'{when}: OpenMutex gave {raw} (0 it exists, 5 no access, 2 there is none); busy: {busy}', flush=True)
+    return busy
+
+
+def check_update_while_busy(args, exe, msi, sums, app_log):
+    """
+    #211: the same update while another installation runs (1618). The tray would wait (msi_ready); this
+    is the program that went on, so its install step is run in the middle of it. Asserted: the mutex
+    is seen exactly then; the real msiexec refuses, without our sequence in its log; the program
+    then starts itself again, once, and says 1618 once; nothing was installed. When Windows Installer
+    needs longer to refuse than the program waits, that is printed and the program is not run: such an
+    update is not covered, and its msiexec could still install once the other one is over.
+    """
+    from whisperwriter import updater
+    log_dir, version, products = os.path.abspath(args.log_dir), bundle_version(install_dir()), installed_products()
+    busy_msi = os.path.join(os.path.dirname(os.path.abspath(args.new_msi)), BUSY_MSI)
+    pending = updater.pending_path(updater.updates_dir())
+    if print_busy('before the other installation'):
+        fail('the installer is busy although nothing is being installed')
+    ours, package = [], []
+    with another_installation(busy_msi, os.path.join(log_dir, 'busy-installation.log')):
+        if not print_busy('during the other installation'):
+            fail('the other installation is not seen: an update would not wait for it')
+        took = refused_by_msiexec(msi, os.path.join(log_dir, 'update-1618-bare.log'), 1618)
+        if took is None or took >= updater.SEQUENCE_WAIT_S - SEEN_SLACK_S:
+            print(f'NOT COVERED: msiexec refuses after {took} s (None: not within {REFUSED_WAIT_S} s), the program '
+                  f'waits {updater.SEQUENCE_WAIT_S} s: after such a 1618 nobody starts it again', flush=True)
+            return
+        log_start = os.path.getsize(app_log) if os.path.exists(app_log) else 0
+        since = utc_now()
+        app, _, argv = run_install_step(exe, msi, sums, args.new_version, os.path.join(log_dir, 'update-1618.json'))
+        try:
+            wait_for('the program to start again',
+                     lambda: any(starts_of(process_creations(since), exe, app.pid)), 60)
+            wait_for('its report', lambda: not os.path.exists(pending), 120, step=2)
+            time.sleep(5)                       # a second start, or a second report, would be here by now
+            events = process_creations(since)
+            ours, package = starts_of(events, exe, app.pid)
+            print_events(f'update while busy, since {since}', events)
+        finally:
+            for pid in {*ours, *package}:
+                subprocess.run(['taskkill', '/T', '/F', '/PID', str(pid)])
+            app_log_tail(40)
+        shutil.copyfile(argv[argv.index('/l*v') + 1], os.path.join(log_dir, 'update-1618-msiexec.log'))
+    if (installed_products(), bundle_version(install_dir())) != (products, version):
+        fail(f'{version} is not the installed version any more: {installed_products()}')
+    if (len(ours), len(package)) != (1, 0):
+        fail(f'after 1618 the program was started {len(ours)} times by itself and {len(package)} times by msiexec')
+    with open(app_log, encoding='utf-8', errors='replace') as f:
+        f.seek(log_start)
+        check_refused_report(f.read(), args.new_version, 1618)
+    ok(f'1618 after {took:.3f} s: the program started itself again, once, and said why once; {version} is untouched')
+
+
+def check_update_no_package(args, exe, msi):
+    """
+    #211: a file that is no installation package (1620). Asserted: Windows says so before anything is
+    released, so the program refuses and starts nothing; the good package passes; the real msiexec
+    refuses the file too, without our sequence in its log.
+    """
+    from whisperwriter import msi_ready, updater
+    log_dir = os.path.abspath(args.log_dir)
+    broken = os.path.join(updater.updates_dir(), 'WhisperNib-broken-app.msi')
+    with open(broken, 'w', encoding='utf-8') as f:
+        f.write('This is no installation package.\n' * 200)
+    codes = msi_ready.package_error(msi), msi_ready.package_error(broken)
+    print(f'MsiVerifyPackage: {codes[0]} for the package, {codes[1]} for a text file', flush=True)
+    if codes != (0, 1620):
+        fail(f'expected 0 and 1620, not {codes}')
+    sums, report = os.path.join(log_dir, 'update-broken-SHA256SUMS.txt'), os.path.join(log_dir, 'update-1620.json')
+    with open(sums, 'w', encoding='utf-8') as f:
+        f.write(f'{sha256(broken)}  {os.path.basename(broken)}\n')
+    since = utc_now()
+    app = subprocess.Popen([exe, updater.CLI_INSTALL_FLAG, broken, '--sums', sums, '--version', args.new_version,
+                            '--report', report])
+    try:
+        code = app.wait(timeout=120)
+    except subprocess.TimeoutExpired:
+        app.kill()
+        fail('the install step of a file that is no package did not end')
+    said = read_report(report)
+    print(f'app pid {app.pid} exit {code}; report {said}')
+    if code != 2 or said.get('result') != 'error' or '1620' not in str(said.get('error')):
+        fail(f'the program did not refuse the file with 1620: exit {code}, {said}')
+    events = process_creations(since)
+    print_events(f'a file that is no package, since {since}', events)
+    if not any(e.pid == app.pid for e in events):
+        fail('the audit did not see the app itself: it proves nothing about msiexec')
+    started = [e.pid for e in events if _base(e.new) == 'msiexec.exe' and e.creator == app.pid]
+    if started or any(starts_of(events, exe, app.pid)):
+        fail('something was started for a file that is no package')
+    if os.path.exists(updater.pending_path(updater.updates_dir())):
+        fail('the refused update left its record')
+    took = refused_by_msiexec(broken, os.path.join(log_dir, 'update-1620-bare.log'), 1620)
+    os.remove(broken)
+    ok(f'a file that is no package: refused before anything was released; msiexec gives 1620 after {took} s '
+       f'(None: not within {REFUSED_WAIT_S} s)')
+
+
 def cmd_update_test(args):
     """
     #77, the in-app update end to end, with no network: this build's app-only MSI is installed
@@ -3305,8 +3542,10 @@ def cmd_update_test(args):
     app-only MSI of the same build from the updates folder. Asserted: the app process ended;
     it ended before msiexec's InstallValidate; no file was in use; msiexec installed the newer
     version (status 0); msiexec started the installed program again; that program reported the
-    outcome (its log, and the pending file gone); no PowerShell was started. Before that, the same
-    update once with a failure in its second half (check_failed_update, #211).
+    outcome (its log, and the pending file gone); no PowerShell was started. Before that, three
+    updates that must fail (#211): a file that is no package (check_update_no_package), another
+    installation under way (check_update_while_busy), and a failure in the second half
+    (check_failed_update).
     """
     from whisperwriter import updater
 
@@ -3338,6 +3577,8 @@ def cmd_update_test(args):
         f.write(f'{sha256(msi)}  {os.path.basename(msi)}\n')
     report = os.path.join(os.path.abspath(args.log_dir), 'update-from-file.json')
     app_log = os.path.join(app_paths.user_data_dir(), app_paths.LOG_FILE)
+    check_update_no_package(args, exe, msi)
+    check_update_while_busy(args, exe, msi, sums, app_log)
     check_failed_update(args, exe, msi, sums, app_log)
     log_start = os.path.getsize(app_log) if os.path.exists(app_log) else 0
     # 2b. what a NORMAL start of the installed program looks like to Qt's font loader: the

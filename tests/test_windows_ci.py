@@ -17,9 +17,11 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1271,7 +1273,7 @@ class RenameShimSource(unittest.TestCase):
                       self.workflow)
         self.assertIn('ci.py check-shim build/shim/WhisperWriter.exe', self.workflow)
         # q8_0, app, f16, and the update test's newer app MSI (#77)
-        self.assertEqual(self.workflow.count('wix build '), 4)
+        self.assertEqual(self.workflow.count('wix build packaging/windows/WhisperWriter.wxs '), 4)
         self.assertEqual(self.workflow.count('-d "ShimPath=$shim"'), 4)
         self.assertEqual(self.workflow.count('$shim = (Resolve-Path build/shim/WhisperWriter.exe).Path'), 4)
 
@@ -1573,10 +1575,18 @@ class UpdateArm(unittest.TestCase):
         in_use = self.LOG + ('MSI (s) (A0:B0) [12:00:05:260]: RESTART MANAGER: Detected that application '
                              'with id 4242, friendly name \'WhisperNib\', holds file[s] in use.\n')
         reboot = self.LOG.replace('status: 0.', 'status: 3010.')
-        for text, clock in ((self.LOG, later), (in_use, 12 * 3600), (reboot, 12 * 3600),
+        close = 12 * 3600 + 5.25 - 0.29  # it ended before, but not long enough before (#211)
+        for text, clock in ((self.LOG, later), (self.LOG, close), (in_use, 12 * 3600), (reboot, 12 * 3600),
                             ('no actions\n', 12 * 3600)):
             with self.subTest(text=text[-60:], clock=clock), self.assertRaises(SystemExit):
                 self.quiet(lambda: ci.check_update_log(text, clock))
+        self.assertAlmostEqual(self.quiet(lambda: ci.check_update_log(self.LOG, close - 0.02)), 0.31, places=3)
+
+    def test_the_margin_is_printed_with_our_sequences_first_line(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci.update_margin('MSI (s) (A0:B0) [12:00:04:150]: Doing action: INSTALL\n' + self.LOG, 12 * 3600 + 4.25)
+        self.assertIn('ended 1.000 s before InstallValidate (INSTALL 1.100 s before it', out.getvalue())
 
     def test_a_utf16_log_is_decoded(self):
         raw = self.LOG.encode('utf-16')
@@ -1742,7 +1752,7 @@ class AnUpdateThatFails(unittest.TestCase):
         source = inspect.getsource(ci.check_failed_update)
         written, started = source.index("f.write('ci.py update-test"), source.index('run_install_step(')
         self.assertLess(written, started)
-        self.assertIn('\n    app, _, argv = run_install_step(', source, 'inside a `with`, the file is still open')
+        self.assertIn('\n    app, exited, argv = run_install_step(', source, 'inside a `with`, the file is still open')
 
     def test_the_older_version_must_be_back_file_by_file(self):
         before = {'a': '1', 'b': '2'}
@@ -1774,6 +1784,160 @@ class AnUpdateThatFails(unittest.TestCase):
     def test_the_log_lines_of_both_relaunch_actions_are_shown(self):
         text = 'a\nDoing action: RelaunchAfterFailure\nSkipping action: RelaunchApp\nb'
         self.assertEqual(len(ci.relaunch_lines(text)), 2)
+
+
+class MsiexecRefuses(unittest.TestCase):
+    """#211, ci.py update-test: msiexec ends before our package runs. The whole of both checks runs here,
+    with a stand-in for everything of Windows."""
+    HEAD = 'MSI (c) (C4:78) [12:00:00:000]: Resetting cached policy values\r\n'
+    BUSY_LOG = 'MSI (s) (84:4C) [12:00:00:100]: Doing action: INSTALL\r\n'
+    APP, AGAIN = 100, 400
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.updates, self.logs = os.path.join(self.tmp, 'updates'), os.path.join(self.tmp, 'logs')
+        os.makedirs(self.updates)
+        os.makedirs(self.logs)
+        self.app_log = os.path.join(self.tmp, 'app.log')
+        self.msi = os.path.join(self.updates, 'new.msi')
+        write(self.msi, b'msi')
+        self.args = SimpleNamespace(log_dir=self.logs, new_version='1.0.1', new_msi=os.path.join(self.tmp, 'new.msi'))
+        # what the stand-ins do, for a test to change
+        self.busy, self.took, self.code = False, 0.1, 1618
+        self.starts = [ev(EXE, EXE, self.AGAIN, self.APP)]
+        self.said = "updater: previous update result 1618 for '1.0.1'\n"
+        self.error, self.ran = 'cannot open the file (error 1620)', []
+        from whisperwriter import msi_ready, updater
+        real_wait = ci.wait_for
+        for owner, name, stand_in in (
+                (ci.subprocess, 'Popen', self.popen), (ci.subprocess, 'run', self.run_tool),
+                (ci, 'run_install_step', self.install_step), (ci, 'process_creations', lambda _since: self.events),
+                (ci, 'installed_products', lambda: [('{1}', 'WhisperNib')]), (ci, 'install_dir', lambda: self.tmp),
+                (ci, 'bundle_version', lambda _dir: '1.0.0'), (ci, 'app_log_tail', lambda _n: None),
+                (ci, 'print_busy', lambda _when: self.busy), (ci.time, 'sleep', lambda _s: None),
+                (ci, 'wait_for', lambda what, ready, _s, step=0: real_wait(what, ready, 0.2, 0)),
+                (msi_ready, 'installer_busy', lambda: self.busy),
+                (msi_ready, 'package_error', lambda path: 1620 if 'broken' in path else 0),
+                (updater, 'updates_dir', lambda: self.updates),
+                (updater, 'install_never_began', lambda process, _log: process.seen)):
+            patch = mock.patch.object(owner, name, stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def popen(self, cmd):
+        self.ran.append(cmd)
+        self.events = [ev(EXE, r'C:\python.exe', self.APP, 7)]
+        if cmd[0] == EXE:                       # the install step of a broken file
+            write(cmd[cmd.index('--report') + 1],
+                  json.dumps({'result': 'error', 'error': self.error}).encode())
+            return SimpleNamespace(pid=self.APP, wait=lambda timeout: 2, kill=lambda: None)
+        log = cmd[cmd.index('/l*v') + 1]
+        if ci.BUSY_MSI in cmd[2]:
+            self.busy = True
+            write(log, self.BUSY_LOG.encode())
+            return SimpleNamespace(poll=lambda: None, wait=lambda timeout: 1603, returncode=None)
+        code = 1620 if 'broken' in cmd[2] else self.code
+        write(log, (self.HEAD + f'MainEngineThread is returning {code}\r\n').encode())
+
+        def wait(timeout):
+            if self.took is None:
+                raise subprocess.TimeoutExpired('msiexec', timeout)
+            return code
+        return SimpleNamespace(seen=None if self.took is None else code, wait=wait, kill=lambda: self.ran.append('killed'))
+
+    def run_tool(self, cmd, **_kw):
+        if 'waitfor.exe' in cmd and cmd[0] == 'taskkill':
+            self.busy = False
+        self.ran.append(cmd)
+        return SimpleNamespace(stdout='waitfor.exe  12 Console', returncode=0)
+
+    def install_step(self, exe, msi, _sums, _version, _report):
+        self.ran.append('the program')
+        self.events = [ev(EXE, r'C:\python.exe', self.APP, 7), ev(MSIEXEC, EXE, 200, self.APP), *self.starts]
+        write(self.app_log, self.said.encode())
+        log = os.path.join(self.tmp, 'msiexec-update.log')
+        write(log, b'x')
+        return SimpleNamespace(pid=self.APP), None, ['msiexec.exe', '/i', msi, '/l*v', log, 'WWRELAUNCH=1']
+
+    def check(self, while_busy=True):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                if while_busy:
+                    ci.check_update_while_busy(self.args, EXE, self.msi, 'sums', self.app_log)
+                else:
+                    ci.check_update_no_package(self.args, EXE, self.msi)
+            except SystemExit as error:
+                return f'FAILED {out.getvalue()} {error}'
+        return out.getvalue()
+
+    def test_a_1618_that_the_program_answers(self):
+        said = self.check()
+        self.assertNotIn('FAILED', said)
+        self.assertIn('started itself again, once, and said why once', said)
+        self.assertFalse(self.busy, 'the other installation was ended')
+        self.assertIn(['taskkill', '/T', '/F', '/PID', str(self.AGAIN)], self.ran)
+
+    def test_two_starts_or_msiexecs_or_none_fail(self):
+        for starts in ([], self.starts + [ev(EXE, MSIEXEC, 500, 300)], [ev(EXE, MSIEXEC, 500, 300)],
+                       self.starts + [ev(EXE, EXE, 500, self.APP)]):
+            self.starts = starts
+            self.assertIn('FAILED', self.check(), starts)
+            self.assertFalse(self.busy, 'ended after a failure too')
+
+    def test_a_wrong_or_a_second_report_fails(self):
+        for said in ('', self.said * 2, self.said.replace('1618', '1603'), self.said.replace('1.0.1', '1.0.2')):
+            self.said = said
+            self.assertIn('FAILED', self.check(), said)
+
+    def test_a_refusal_that_takes_too_long_is_printed_and_the_program_is_not_run(self):
+        self.took = None
+        said = self.check()
+        self.assertIn('NOT COVERED', said)
+        self.assertNotIn('FAILED', said)
+        self.assertIn('killed', self.ran)
+        self.assertNotIn('the program', self.ran)
+        self.assertFalse(self.busy)
+
+    def test_another_code_than_1618_fails(self):
+        self.code = 1603
+        self.assertIn('msiexec ended with 1603, not 1618', self.check())
+
+    def test_a_file_that_is_no_package(self):
+        said = self.check(while_busy=False)
+        self.assertNotIn('FAILED', said)
+        self.assertIn('refused before anything was released', said)
+        self.assertEqual(os.listdir(self.updates), ['new.msi'], 'the broken file is gone')
+        self.error = 'something else'
+        self.assertIn('did not refuse the file with 1620', self.check(while_busy=False))
+
+    def test_the_figures_of_a_refusal(self):
+        def wrong(code=1618, took=0.2, seen=1618, asked=0.2, text=self.HEAD):
+            return ci.refusal_problems(code, 1618, took, seen, asked, text)
+        self.assertEqual(wrong(), [])
+        self.assertEqual(wrong(took=5, seen=None, asked=2.01), [], 'it left at its limit')
+        self.assertEqual(wrong(code=None, took=60, seen=None, asked=2.01), [])
+        for change in ({'code': 1603, 'seen': 1603}, {'seen': None}, {'asked': 2.6, 'took': 5},
+                       {'text': self.BUSY_LOG}):
+            self.assertEqual(len(wrong(**change)), 1, change)
+
+    def test_who_started_it(self):
+        events = [ev(EXE, r'C:\python.exe', 100, 7), ev(EXE, EXE, 400, 100), ev(EXE, EXE, 401, 400),
+                  ev(EXE, MSIEXEC, 500, 300), ev(MSIEXEC, EXE, 200, 100)]
+        self.assertEqual(ci.starts_of(events, EXE, 100), ([400], [500]))
+
+    def test_the_workflow_builds_the_other_installation_and_hands_it_on(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn(f'-o build/update-test/{ci.BUSY_MSI}', text)
+        self.assertIn(f"$env:NEXT_MSI, 'build/update-test/{ci.BUSY_MSI}'", text, 'handoff-check refuses a stranger')
+        import inspect
+        source = inspect.getsource(ci.cmd_update_test)
+        order = [source.index(f'    {name}(args') for name in (
+            'check_update_no_package', 'check_update_while_busy', 'check_failed_update')]
+        self.assertEqual(order, sorted(order))
 
 
 def fake_pe_imports(imports=(), delay_imports=()):
