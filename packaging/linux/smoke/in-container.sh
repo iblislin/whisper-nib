@@ -34,8 +34,11 @@ app=/tmp/squashfs-root/usr/lib/whispernib
 xdotool="$app/tools/xdotool"
 
 mkdir -p "$config/models"
-# the shipped default, with the language of the recording
-sed -e 's/language: zh/language: en/' "$app/_internal/default-config.yaml" > "$config/config.yaml"
+# the shipped default, with the language of the recording, and with the steps of a dictation in the
+# log: wait_for reads them below, and a new installation does not write them (#310)
+sed -e 's/language: zh/language: en/' -e 's/print_to_terminal: false/print_to_terminal: true/' \
+    "$app/_internal/default-config.yaml" > "$config/config.yaml"
+grep -q 'print_to_terminal: true' "$config/config.yaml"
 if [ "$mode" = api ]; then
     sed -i -e 's/use_api: false/use_api: true/' -e "s@base_url: null@base_url: $SMOKE_SERVER@" \
         "$config/config.yaml"
