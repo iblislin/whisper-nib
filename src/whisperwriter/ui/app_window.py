@@ -5,7 +5,7 @@ The one WhisperWriter window (rc.4 wave E): the settings window with
 
 - a column of tabs at the left (rc.5 items 16 and 21): the pages that are not settings first,
   with no header over them -- 「狀態」 (the listening key, backend and model, GPU or CPU, live
-  memory, the last transcription), 「修正」, 「逐字稿」, 「詞庫」 (#224), 「診斷」 (where settings got their values, the
+  memory, the last transcription), 「修正」, 「詞庫」 (#224), 「逐字稿」, 「診斷」 (where settings got their values, the
   allow-listed environment, paths, runtime) and 「關於」 (version facts, update check, licence;
   last, rc.8 item 9) -- then a 「設定」 header over the settings tabs, and nothing after them.
   The key listener runs from launch: there is no Start and no pause.
@@ -663,20 +663,20 @@ class AppWindow(SettingsWindow):
         self.correction_page.openPopupRequested.connect(self.correctionPopupRequested)
         self.correction_index = self.tabs.insertTab(
             1, _scrolling(self.correction_page), tr(CORRECTION_TAB), tab_icon('pencil-simple', base))
-        # 「逐字稿」 (#14, #80): the queue and the detail of a transcript, after 「修正」 in the first
-        # group; its content is handed in on the first visit (set_transcripts_view)
-        self.transcripts_page = TranscriptsPage()
-        self.transcripts_index = self.tabs.insertTab(
-            2, _scrolling(self.transcripts_page), tr(TRANSCRIPTS_TAB), tab_icon('subtitles', base))
-        # 「詞庫」 (#224): its words come from 「修正」 and 「逐字稿」, so it follows them; read on a
-        # worker thread when the page is shown. The buttons of the hotwords and the replacements on
+        # 「詞庫」 (#224): next to 「修正」, where most of its words come from (maintainer, 2026-12-24); read
+        # on a worker thread when the page is shown. The buttons of the hotwords and the replacements on
         # the settings pages open its tabs.
         self.dictionary_page = DictionaryPage(personal_dictionary.default_dictionary,
                                               self.hotwords_context)
         self.dictionary_page.listsChanged.connect(self.lists_changed)
         self.page_requested.connect(self.show_dictionary)
         self.dictionary_index = self.tabs.insertTab(
-            3, _scrolling(self.dictionary_page), tr(DICTIONARY_TAB), tab_icon('book-open-text', base))
+            2, _scrolling(self.dictionary_page), tr(DICTIONARY_TAB), tab_icon('book-open-text', base))
+        # 「逐字稿」 (#14, #80): the queue and the detail of a transcript, in the first group; its
+        # content is handed in on the first visit (set_transcripts_view)
+        self.transcripts_page = TranscriptsPage()
+        self.transcripts_index = self.tabs.insertTab(
+            3, _scrolling(self.transcripts_page), tr(TRANSCRIPTS_TAB), tab_icon('subtitles', base))
         # 「診斷」 and 「關於」 are not settings (rc.8 item 9): they close the first group, About last
         # as most programs have it, and the 「設定」 header comes after them.
         facts = app_info.current_facts(ConfigManager.get_config_section())

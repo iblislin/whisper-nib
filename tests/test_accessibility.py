@@ -36,6 +36,7 @@ from whisperwriter.accessibility.rules import ACTIONS, Refused  # noqa: E402
 PASTED, FIXED = 'pasted words', 'the corrected words'
 SECRET = 'SECRET-typed-by-the-user'
 WINDOW, OTHER_WINDOW = 100, 200
+REAL_SELECT_S = uia.SELECT_S            # the tests make it short
 
 
 class ComError(Exception):
@@ -369,6 +370,64 @@ class Replacing(Quick):
                         self.assertEqual(backend.arrived(FIXED), want)
                     self.assertEqual(field.shown(), f'before {FIXED}|{typed}')
                     backend.select(FIXED, WINDOW)       # it is the last paste all the same
+
+    def caret_goes_back(self, takes, untouched=lambda: True, again=(0, 0), limit=30):
+        """The replacement of a text the user typed on behind, in a program that obeys the n-th Select() after
+        the paste when takes(n, field); (its answer, the field, how often the caret was asked for)."""
+        field, _system, backend = self.pasted()
+        field.put(' and on')
+        backend.select(PASTED, WINDOW)
+        field.put(FIXED)
+        real, asked = Range.Select, []
+
+        def select(place):
+            asked.append(tuple(place.ends))
+            if takes(len(asked), field):
+                real(place)
+
+        with mock.patch.object(uia, 'SELECT_S', limit), mock.patch.object(uia, 'AGAIN_S', again), \
+                mock.patch.object(Range, 'Select', select):
+            answer = backend.arrived(FIXED, untouched)
+        self.assertEqual(field.text, f'before {FIXED} and on')
+        self.assertEqual(len(set(asked)), 1, 'always the same place')
+        return answer, field.shown(), len(asked)
+
+    def test_a_caret_that_goes_back_at_once_is_asked_for_once(self):
+        self.assertEqual(self.caret_goes_back(lambda n, field: True), (True, f'before {FIXED} and on|', 1))
+
+    def test_a_request_without_effect_is_made_again(self):              # #280
+        for works in (2, 3):
+            with self.subTest(works=works):
+                self.assertEqual(self.caret_goes_back(lambda n, field: n == works),
+                                 (True, f'before {FIXED} and on|', works))
+
+    def test_a_program_that_never_obeys_is_asked_three_times_and_it_is_said(self):
+        self.assertEqual(self.caret_goes_back(lambda n, field: False, limit=0.2),
+                         (rules.CARET_BEHIND, f'before {FIXED}| and on', 3))
+
+    def test_it_is_not_asked_again_before_its_time_nor_after_the_limit(self):
+        # the control for "again" is the test above
+        self.assertEqual(self.caret_goes_back(lambda n, field: False, again=(60, 90), limit=0.05),
+                         (rules.CARET_BEHIND, f'before {FIXED}| and on', 1))
+        self.assertLess(max(uia.AGAIN_S), REAL_SELECT_S)
+
+    def test_a_user_who_moved_the_caret_keeps_it(self):
+        def moves_it(n, field):
+            field.caret(3)
+            return False
+        self.assertEqual(self.caret_goes_back(moves_it), (True, f'bef|ore {FIXED} and on', 1))
+
+    def test_after_a_key_or_a_click_it_is_not_asked_again(self):
+        # also when the caret stands behind the new text, for example after a click just there
+        self.assertEqual(self.caret_goes_back(lambda n, field: False, untouched=lambda: False, limit=0.2),
+                         (rules.CARET_BEHIND, f'before {FIXED}| and on', 1))
+
+    def test_an_error_at_the_first_request_does_not_keep_the_second_away(self):
+        def error_first(n, field):
+            if n == 1:
+                raise ComError(SECRET)
+            return True
+        self.assertEqual(self.caret_goes_back(error_first), (True, f'before {FIXED} and on|', 2))
 
     def test_a_caret_that_shows_late_is_waited_for(self):
         field, _system, backend = self.pasted()

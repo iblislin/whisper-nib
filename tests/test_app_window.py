@@ -105,11 +105,11 @@ class StatusGroup(unittest.TestCase):
         self.assertLess(header.geometry().bottom(), model.geometry().top())
 
     def test_about_and_diagnostics_close_the_first_group_before_the_settings_tabs(self):
-        # rc.8 item 9, #14 and #224: 狀態, 修正, 逐字稿, 詞庫, 診斷, 關於, then 「設定」 and its tabs
+        # rc.8 item 9, #14 and #224: 狀態, 修正, 詞庫, 逐字稿, 診斷, 關於, then 「設定」 and its tabs
         self.assertEqual(tab_titles(self.w)[:6],
-                         ['狀態', '修正', '逐字稿', '詞庫', '診斷', '關於'])
-        self.assertEqual((self.w.status_index, self.w.correction_index, self.w.transcripts_index,
-                          self.w.dictionary_index, self.w.diagnostics_index, self.w.about_index),
+                         ['狀態', '修正', '詞庫', '逐字稿', '診斷', '關於'])
+        self.assertEqual((self.w.status_index, self.w.correction_index, self.w.dictionary_index,
+                          self.w.transcripts_index, self.w.diagnostics_index, self.w.about_index),
                          (0, 1, 2, 3, 4, 5))
         self.assertEqual(self.w.tabs.indexOf(self.w.tab_pages['model_options']), 6)
         self.assertEqual(tab_titles(self.w)[6:], [
@@ -212,11 +212,11 @@ class TranscriptsPage(unittest.TestCase):
     def setUp(self):
         self.w = build(self)
 
-    def test_it_is_the_third_page_with_a_subtitles_icon_in_the_first_group(self):
-        self.assertEqual(tab_titles(self.w)[2], '逐字稿')
-        self.assertEqual(self.w.transcripts_index, 2)
+    def test_it_is_the_fourth_page_with_a_subtitles_icon_in_the_first_group(self):
+        self.assertEqual(tab_titles(self.w)[3], '逐字稿')
+        self.assertEqual(self.w.transcripts_index, 3)
         self.assertLess(self.w.transcripts_index, self.w.tabs.indexOf(self.w.tab_pages['model_options']))
-        self.assertFalse(self.w.tabs.tab_button(2).icon().isNull())
+        self.assertFalse(self.w.tabs.tab_button(3).icon().isNull())
 
     def test_there_is_no_button_that_opens_another_window(self):
         self.assertIsNone(self.w.findChild(Button, 'transcripts_open_window_button'))
