@@ -214,14 +214,26 @@ class Words:
                 self.equal[tuple(reading.syllables), tuple(reading.tones)].add(w)
                 for key in self._keys(reading.syllables):
                     self.alike[key].append(w)
-        # how often each would be drawn; one that sounds like many words of ours (「中東」) is passed over in a part of its draws
-        often = collections.Counter()
-        for t in texts:
-            for w, _ in self.of(t):
-                found = self._fit(w, t)
-                often.update(dict.fromkeys(found, 1 / max(1, len(found))))
-        most = NEAR_OVER_MEAN * sum(often.values()) / max(1, len(often))
-        self.near_taken = {w: min(1, most / n) for w, n in often.items()}
+        self.near_taken = self._even(collections.Counter(f for t in texts for w, _ in self.of(t) if (f := tuple(self._fit(w, t)))))
+
+    @staticmethod
+    def _even(groups):
+        """{word: the chance that it is taken when its turn comes}, so that none is drawn much more often than the mean of them: 「中東」 sounds like
+        many words of ours. groups: {the words that fit in one place: how many such places}. In a place the words come in random order and the
+        first that is taken is the one: word i with the chance of the integral over s from 0 to 1 of p_i times the product of (1 - p_j s) of the others."""
+        taken = {w: 1.0 for g in groups for w in g}
+        for _ in range(40):
+            often = collections.Counter()
+            for g, n in groups.items():
+                for s, weight in ((.0694, .1739), (.33, .3261), (.67, .3261), (.9306, .1739)):         # Gauss, four points
+                    rest = 1.0
+                    for w in g:
+                        rest *= 1 - taken[w] * s
+                    for w in g:
+                        often[w] += n * weight * taken[w] * rest / (1 - taken[w] * s)
+            most = NEAR_OVER_MEAN * sum(often.values()) / max(1, len(often))
+            taken = {w: min(1.0, p * most / often[w]) for w, p in taken.items()}
+        return taken
 
     def _alike(self, word):
         found = {w for r in self.lexicon.readings.get(word, ()) for key in self._keys(r.syllables) for w in self.alike.get(key, ())}
@@ -361,6 +373,12 @@ class Builder:
             for w, _ in self.words.listable(text):
                 self.holders[w].add(text)
         self.had_terms, self.fewer = had_terms, fewer
+        # the user's words that our public labels write in another way: on the lists of the user's own rows only
+        spelled = collections.defaultdict(set)
+        for u in (u for t in self.pool["public"] for u in LATIN.findall(t)):
+            spelled[u.lower()].add(u)
+        fits = lambda w: all(u in spelled.get(u.lower(), (u,)) for u in LATIN.findall(w))  # noqa: E731
+        self.shared_vocabulary, self.shared_live = [w for w in vocabulary if fits(w)], [w for w in live if fits(w)]
         # what a decoy is drawn from: the words of a label, a label at a time; Latin ones also from the lectures' other clips
         sources = {"public": self.pool["public"] + [t for clips in lectures.values() for t in clips.values()],
                    "user": [t for _, t in self.own]}
@@ -552,7 +570,7 @@ class Builder:
         """A word for a list of this form, drawn like a spoken word is: a label, then a word of it."""
         latin = rng.random() < LATIN_SHARE[form]
         if latin and own_terms and rng.random() < 0.5:
-            return rng.choice(self.vocabulary)
+            return rng.choice(self.vocabulary if group == "user" else self.shared_vocabulary)
         who = "user" if group == "user" and self.decoys["user", latin] and rng.random() < 0.5 else "public"
         labels = self.decoys[who, latin]
         if not latin and rng.random() < WHOLE * len(self.alone) / max(1, WHOLE * len(self.alone) + len(self.decoys["public", False])):
@@ -562,12 +580,14 @@ class Builder:
     def list_for(self, row, rng, own, helps):
         """([words], kind, [the ones that sound alike], form). own: [(listable word of the row, class)]; helps: the share of lists
         with one. The said words of a list are of the kind that its form has: Latin in "terms", Chinese in "names"."""
-        text, group, own_terms = row["text"], self.group(row), bool(self.vocabulary) and self.had_terms(row)
+        text, group = row["text"], self.group(row)
+        live = self.live if group == "user" else self.shared_live
+        own_terms = bool(self.vocabulary if group == "user" else self.shared_vocabulary) and self.had_terms(row)
         kind = "spoken" if own and rng.random() < helps else draw(rng, LISTS)
         picked, form = [], "terms" if rng.random() < TERMS["cv" if group == "cv" else "nonspeech" if not text.strip() else group] else "names"
-        if kind == "none" and form == "terms" and own_terms and self.live and rng.random() < (0.4 if group == "user" else 0.1) \
-                and not any(said(w, text) and w not in text for w in self.live):      # a label that writes it otherwise
-            return list(self.live), "live", [], form
+        if kind == "none" and form == "terms" and own_terms and live and rng.random() < (0.4 if group == "user" else 0.1) \
+                and not any(said(w, text) and w not in text for w in live):      # a label that writes it otherwise
+            return list(live), "live", [], form
         if kind == "spoken":
             first = rng.choice(own)
             form = "terms" if first[1] == "Latin" else "names"

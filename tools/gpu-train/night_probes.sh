@@ -85,6 +85,12 @@ done
 sleep "${PAUSE:-300}"
 say "judging"
 m="$P/models"
-bash "$JUDGE" "$m/probe-H/merged-hf" "$m/probe-H/probe-H-q8_0.bin" "$m/probe-N/merged-hf" "$m/probe-N/probe-N-q8_0.bin" > "$P/logs/judging.log" 2>&1 8>&- \
-  || end "STOPPED: both arms are DONE, the judging ended with $?; see logs/judging.log"
+code=0                                     # about 1.5 hours; one that hangs is ended too, with all that it has started
+timeout -k 60 "${JUDGE_SECONDS:-14400}" bash "$JUDGE" "$m/probe-H/merged-hf" "$m/probe-H/probe-H-q8_0.bin" "$m/probe-N/merged-hf" "$m/probe-N/probe-N-q8_0.bin" \
+  > "$P/logs/judging.log" 2>&1 8>&- || code=$?
+if [[ "$code" != 0 ]]; then
+  sleep "${LET_GO:-30}"
+  flock -n "$W/gpu1.lock" true && lock="the lock is free" || lock="THE LOCK IS STILL HELD"
+  end "STOPPED: both arms are DONE, the judging ended with $code, $lock; see logs/judging.log, it is run by hand"
+fi
 end "DONE: both arms and the judging"

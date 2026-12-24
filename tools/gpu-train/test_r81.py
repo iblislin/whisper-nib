@@ -288,7 +288,7 @@ arm="$2"; L="$P/logs/probe-$arm"; mkdir -p "$L"; echo "run $arm" >> "$P/course";
 
     WELL = 'touch "$L/DONE"'
 
-    def whole_night(self, logs, run=WELL, ready="HN", **env):
+    def whole_night(self, logs, run=WELL, ready="HN", judge="", **env):
         """night_probes.sh from the first to the last line; returns (its last word, what the launcher was asked, the whole course, judged?)."""
         for name in ("night_probes.sh",):
             shutil.copy(os.path.join(HERE, name), os.path.join(self.p, "starter"))
@@ -296,7 +296,7 @@ arm="$2"; L="$P/logs/probe-$arm"; mkdir -p "$L"; echo "run $arm" >> "$P/course";
             for name in (f"YES-{arm}", f"KEPT_OUT-{arm}", f"record/{arm}-before.json", f"data/GATES_OK-{arm}"):
                 self.write(os.path.join(self.p, name), "x")
         self.write(os.path.join(self.bin, "by_hand.sh"), f'echo x > "{self.p}/record/$2-$1.json"\n')
-        self.write(os.path.join(self.bin, "judge.sh"), f'echo "$#" > "{self.p}/judged"\n')
+        self.write(os.path.join(self.bin, "judge.sh"), f'echo "$#" > "{self.p}/judged"\n{judge}\n')
         mark = os.path.join(self.p, "other.log")
         self.write(mark, "DONE judge\nCARD FREE nib3-script 23:59 well\n")
         self.launcher(logs, run)
@@ -314,6 +314,19 @@ arm="$2"; L="$P/logs/probe-$arm"; mkdir -p "$L"; echo "run $arm" >> "$P/course";
     def test_the_night_when_all_is_well(self):
         end, course, said, judged = self.whole_night(self.ALIKE)
         self.assertEqual((end, course, judged), ("DONE: both arms and the judging", ["smoke control", "smoke N", "smoke H", "run H", "run N"], "4"), said)
+
+    def test_the_night_when_the_judging_dies_or_hangs(self):
+        lock = os.path.join(self.env["GPU_TRAIN_DIR"], "gpu1.lock")
+        for judge, words in (("exit 7", "ended with 7, the lock is free"), (f"flock '{lock}' sleep 60", "ended with 124, the lock is free")):
+            with self.subTest(words):
+                self.setUp()
+                judge = judge.replace(lock, os.path.join(self.env["GPU_TRAIN_DIR"], "gpu1.lock"))
+                began = time.time()
+                end, course, said, judged = self.whole_night(self.ALIKE, judge=judge, JUDGE_SECONDS="2", LET_GO="0.5")
+                self.assertIn(words, end, said)
+                self.assertTrue(end.startswith("STOPPED: both arms are DONE"))
+                self.assertEqual((course[-2:], judged), (["run H", "run N"], "4"))
+                self.assertLess(time.time() - began, 40)
 
     def test_the_night_when_the_control_differs(self):
         end, course, said, judged = self.whole_night({**self.ALIKE, "control": self.log(.02)})
@@ -733,13 +746,22 @@ class Prompts(unittest.TestCase):
             for u in range(200):
                 kinds[text, b.use(user, dict(self.rows[user], text=text), u).get("list_kind")] += 1
         self.assertEqual((kinds["講 Kafka 的事", "live"], kinds["講別的事", "live"] > 0), (0, True))
+        # a word of the user's list that our public labels write otherwise, also one that no list would take from them
+        self.rows += [dict(audio=lecture(310), text="一個 problem", duration=2.0, src="ntuml")]
+        b, where = rp.Builder(self.rows, self.words, self.tokens, self.lectures, ["Problem", "Docker"], ["Problem", "Redis"]), collections.Counter()
+        for u in range(400):
+            for i in (0, user):
+                x = b.use(i, self.rows[i], u)
+                where.update((i, x["list_kind"] == "live", w) for w in x.get("list", ()) if w in ("Problem", "Redis"))
+        self.assertEqual({k for k in where if k[0] == 0}, {(0, True, "Redis")})
+        self.assertTrue({(user, True, "Problem"), (user, False, "Problem")} <= set(where))
         # the other clips of the lectures, whose words are decoys and whose texts stand before
         manifest = os.path.join(self.d, "all.jsonl")
         joined.write_jsonl(manifest, [dict(audio=lecture(1), text="用 bert 跟 gan", duration=2.0)])
         self.assertEqual(rp.read_lectures(manifest, rp.AsTheyAre), {"week1_1": {1: "用 bert 跟 gan"}})
         plain_tables = types.SimpleNamespace(write=lambda text, clip, letters=True: text)
         self.assertEqual(rp.read_lectures(manifest, plain_tables), {"week1_1": {1: "用 BERT 跟 GAN"}})
-        got = self.sense([{"row": len(self.rows) - 1, "use": 0, "ts": False, "list": ["PyTorch", "公式"]}, {"row": 0, "use": 0, "ts": False, "list": ["PYTORCH"]}])["counts"]
+        got = self.sense([{"row": len(self.rows) - 2, "use": 0, "ts": False, "list": ["PyTorch", "公式"]}, {"row": 0, "use": 0, "ts": False, "list": ["PYTORCH"]}])["counts"]
         self.assertEqual((got["listed Latin words that the label writes otherwise"], got["listed Latin words that other public labels write otherwise"]), (1, 1))
 
     def test_the_labels_get_one_form_and_keep_the_old_one_beside_it(self):
@@ -867,6 +889,15 @@ class Prompts(unittest.TestCase):
         self.words.near_taken = {"公史": .25}
         got = sum(self.words.near("公式", "這個公式很長", random.Random(i)) == "公史" for i in range(400))
         self.assertAlmostEqual(got / 400, .25, delta=.07)
+        groups = {("a",): 900, ("a", "b"): 300, ("b", "c"): 60, ("c", "d", "a"): 90, ("e",): 50, ("d",): 40}
+        taken, seen, rng = rp.Words._even(groups), collections.Counter(), random.Random(0)
+        for g, n in groups.items():
+            for _ in range(10 * n):
+                seen[next((w for w in rng.sample(g, len(g)) if rng.random() < taken[w]), None)] += 1
+        del seen[None]
+        mean = sum(seen.values()) / 5
+        self.assertLess(max(seen.values()), 1.2 * mean * 1.06, seen)            # 6 % for the draw itself
+        self.assertEqual(taken["e"], 1)
 
     def test_the_two_forms_of_a_list(self):
         """One as the maintainer's, nearly all Latin; a said word is of the script of its form; the maintainer's words only where they may stand."""
