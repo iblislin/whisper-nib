@@ -1569,6 +1569,7 @@ class WhisperWriterApp(QObject):
             self.apply_status_indicator()
         if changed & UPDATE_SETTINGS:
             _run_logged('the update settings', self.apply_update_settings)
+            self.settings_window.show_update_channel()
         if level == 'reload_backend' or (
                 level == 'live' and _may_change_the_preview(changed)
                 and _preview_changes_engine(self)):       # #208

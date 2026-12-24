@@ -141,6 +141,8 @@ class Dispatch(Base):
         self.cm.config['updates']['channel'] = 'beta'
         self.host.on_settings_applied('live', ['updates.channel'])
         self.host.update_controller.apply_settings.assert_called_once_with(False, 'beta')
+        # #314: and the page shows it
+        self.host.settings_window.show_update_channel.assert_called_once_with()
 
     def test_other_settings_leave_the_update_controller_alone(self):
         self.host.on_settings_applied('live', ['misc.print_to_terminal'])

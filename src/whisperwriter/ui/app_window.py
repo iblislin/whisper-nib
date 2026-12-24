@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from whisperwriter import app_info
+from whisperwriter import app_paths
 from whisperwriter import diagnostics
 from whisperwriter import icons
 from whisperwriter import personal_dictionary
@@ -708,6 +709,17 @@ class AppWindow(SettingsWindow):
         """The 「狀態」 page shows the activation keys now in force (an Apply changed them live)."""
         self.status_page.set_listening_keys(
             ConfigManager.get_config_value('recording_options', 'activation_key'))
+
+    def show_update_channel(self):
+        """#314: the tables of 「更新」 and 「關於」 show the channel now in force (an Apply changed it
+        live). Run from source the row says that instead of a channel, and stays."""
+        if not app_paths.is_frozen():
+            return
+        channel = ConfigManager.get_config_value('updates', 'channel') or 'stable'
+        row = app_info.CHANNEL_ROW
+        self.about_page.facts[row] = (self.about_page.facts[row][0], channel)   # 「複製」 too
+        for table in (self.updates_block.table, self.about_page.table):
+            table.set_text(row, 1, channel)
 
     def set_model_review(self, model, count):
         """The 「狀態」 page's notice of `count` recommended settings for `model` (#13)."""
