@@ -92,7 +92,7 @@ def read_texts(path, spec, what):
     if rows and 'k' in rows[0]:
         rows = [{**r, 'said': r['final'] + r['prov']} for r in rows]
     else:
-        rows = [{**r, 'said': r[spec.get('text', 'text')]} for r in rows]
+        rows = [{**r, 'said': r[spec.get('output_field', 'text')]} for r in rows]
     return by_id(rows, spec['id'], what)
 
 
@@ -219,8 +219,19 @@ def summary(terms, times, scale):
     return {'value': round(float(value), 2) + 0.0, 'range': [round(float(x), 2) + 0.0 for x in np.nanpercentile(spread, [2.5, 97.5])]}
 
 
-def score(job, folder='.'):
-    """(results, differences) of a job; paths are relative to `folder`."""
+def of_these_weights(path, weights, what):
+    """The texts of the new model must come from the weights that are judged: decode_round.py writes down whose they are."""
+    try:
+        with open(path + '.meta.json', encoding='utf-8') as f:
+            made_by = json.load(f).get('model_sha256')
+    except FileNotFoundError:
+        made_by = None
+    if made_by is None or made_by not in weights.values():
+        raise Wrong(f'{what}: the texts are not from the weights of the round')
+
+
+def score(job, folder='.', weights=None):
+    """(results, differences) of a job; paths are relative to `folder`. With `weights` the texts of `run` must be theirs."""
     at = lambda p: os.path.join(folder, p)      # noqa: E731
     run, base, models = job['run'], job['base'], job['models']
     if run not in models or base not in models or len(set(models)) != len(models):
@@ -243,6 +254,8 @@ def score(job, folder='.'):
                     continue
                 what = f'{m["key"]}, {model}'
                 path = part['files'][model] if 'files' in part else job['texts'].format(model=model, file=part['file'])
+                if weights is not None and model == run:
+                    of_these_weights(at(path), weights, what)
                 rows = read_texts(at(path), part, what)
                 missing = len(wanted.keys() - rows.keys())
                 if missing:
@@ -286,20 +299,20 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('job')
     ap.add_argument('--out', required=True)
-    ap.add_argument('--weights', help='merge.json of the round: its digests go into the output')
+    ap.add_argument('--weights', help='merge.json of the round: its digests go into the output, and the texts of `run` must be from them')
     args = ap.parse_args(argv)
     with open(args.job, encoding='utf-8') as f:
         job = json.load(f)
-    try:
-        results, differences = score(job, os.path.dirname(os.path.abspath(args.job)))
-    except (Wrong, OSError, KeyError) as error:
-        print(f'score_round: {type(error).__name__}: {error}', file=sys.stderr)
-        return 1
-    weights = {}
+    weights = None
     if args.weights:
         with open(args.weights, encoding='utf-8') as f:
             weights = {k: v for k, v in json.load(f).items() if k.endswith('_sha256')}
-    out ={'format': 1, 'stage': 'evaluate', 'round': job['round'], 'weights': weights,
+    try:
+        results, differences = score(job, os.path.dirname(os.path.abspath(args.job)), weights)
+    except (Wrong, OSError, KeyError) as error:
+        print(f'score_round: {type(error).__name__}: {error}', file=sys.stderr)
+        return 1
+    out = {'format': 1, 'stage': 'evaluate', 'round': job['round'], 'weights': weights or {},
            'scorer': {'score_round_sha256': sha256(os.path.abspath(__file__)), 'mixed_errors_sha256': sha256(me.__file__),
                       'opencc': opencc_version(), 'draws': BOOT, 'seed': SEED},
            'results': results, 'differences': differences, 'warnings': []}

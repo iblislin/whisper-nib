@@ -99,6 +99,8 @@ class Counting(Folder):
         self.assertEqual(self.one('segments', refs, rows)['segments/new']['value'], 1.5)
 
     def test_marks(self):
+        rows = [{'text': '好', 'raw': '好，'}]
+        self.assertEqual(self.one('marks', [{}], rows, output_field='raw')['marks/new']['counts'], [[1, 1]])
         self.assertEqual(self.one('marks', [{}], ['好，ab 1。'])['marks/new']['counts'], [[2, 4]])
 
     def test_capitals_by_the_table(self):
@@ -159,8 +161,12 @@ class Refusing(Folder):
     def test_the_file_holds_numbers_and_the_weights_but_no_text(self):
         self.put('job.json', json.dumps(self.job([{'text': '祕密的話'}], {'new-a': ['祕密的畫'], 'old-a': ['祕密的話']}, [{'kind': 'mer', 'prompt': 'none'}])))
         self.put('merge.json', json.dumps({'merged_sha256': 'm', 'base_model': 'x'}))
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(score_round.main([os.path.join(self.at, 'job.json'), '--out', os.path.join(self.at, 'out.json'), '--weights', os.path.join(self.at, 'merge.json')]), 0)
+        command = [os.path.join(self.at, 'job.json'), '--out', os.path.join(self.at, 'out.json'), '--weights', os.path.join(self.at, 'merge.json')]
+        for meta, code in ((None, 1), ({'model_sha256': 'x'}, 1), ({'model_sha256': 'm'}, 0)):       # whose texts are they?
+            if meta:
+                self.put('new-a.jsonl.meta.json', json.dumps(meta))
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(score_round.main(command), code, meta)
         with open(os.path.join(self.at, 'out.json'), encoding='utf-8') as f:
             text = f.read()
         data = json.loads(text)
