@@ -241,7 +241,7 @@ does not do this copy.
 ## One constant for CI and the app
 
 `models.ROUNDS` (one release, model card and `ModelRound` per round of the model, newest first),
-`models.MODEL_ASSETS` (every round's files; only the newest round's q8_0 is recommended),
+`models.MODEL_ASSETS` (every round's files; `models.recommended_asset` picks the recommended one),
 `models.MODELS_TAG` (the newest round's release, `models-whisper-turbo-zhtw-r7.1`),
 `models.VAD_FILE`, `models.SUMS_FILE` and `models.BUNDLED_FILE` are the only place the models
 releases and their files are named. The workflow runs `ci.py fetch-models` and `ci.py model-file`
@@ -258,8 +258,10 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
   predates the scheme and keeps its bare keys `q8_0` / `f16`, which never change). A round has q8_0 and
   f16; r7.1 also has q6_k (`r7.1-q6_k`, smaller, for computers without a graphics card, #272). A file
   that a round's release does not carry has no row unless a copy is on this computer. The list puts the
-  newest round under 「最新」 and the others under 「舊版」; only the newest round's q8_0 is
-  recommended (the primary download button).
+  newest round under 「最新」 and the others under 「舊版」; the newest round's q8_0 is
+  recommended (the primary download button), except where there is no discrete graphics card (the device
+  setting is `cpu`, or the running server's log shows no GPU or an integrated one, `uma: 1`): then its
+  q6_k (`models.recommended_asset`; nothing is probed, and nothing is switched by the program).
 - `models.fetch_listing` reads every round's release. A round whose release cannot be read is left
   out (printed), the list fails only when none can be; each `RemoteModel` carries the
   `SHA256SUMS.txt` of ITS release (`download_model` verifies against that one, `fetch_expected`

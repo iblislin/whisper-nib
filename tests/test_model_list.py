@@ -591,6 +591,15 @@ class States(ListCase):
                    if self.list.button(k).kind == theme.PRIMARY_VARIANT}
         self.assertEqual(primary, {'r7.1-q8_0'})
 
+    def test_without_a_discrete_card_q6_k_gets_the_primary_button(self):
+        # #272
+        from whisperwriter.ui import theme
+        self.addCleanup(models.note_server_device, False)
+        models.note_server_device(True)
+        self.list.refresh()
+        self.assertEqual({k for k in self.list.keys()
+                          if self.list.button(k).kind == theme.PRIMARY_VARIANT}, {'r7.1-q6_k'})
+
     def test_a_downloaded_model_not_in_use_offers_use(self):
         self.put(Q8, self.gh.model)
         self.put(F16, b'f' * 10)

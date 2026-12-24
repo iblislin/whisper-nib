@@ -355,6 +355,29 @@ class Listing(unittest.TestCase):
         self.assertEqual(models.short_name(q6.spec), 'r7.1 q6_k')
         self.assertEqual(models.catalogue_key('/m/' + R71_Q6), 'r7.1-q6_k')
 
+    def test_q6_k_is_recommended_only_where_there_is_no_discrete_card(self):
+        # #272
+        self.addCleanup(models.note_server_device, False)
+        cpu, gpu = {'whispercpp': {'device': 'cpu'}}, {'whispercpp': {'device': 'gpu'}}
+        for options in (None, {}, gpu):
+            self.assertEqual(models.recommended_asset(options).key, 'r7.1-q8_0', options)
+        self.assertEqual(models.recommended_asset(cpu).key, 'r7.1-q6_k')
+        models.note_server_device(True)
+        self.assertEqual(models.recommended_asset(gpu).key, 'r7.1-q6_k')
+        models.note_server_device(False)
+        # a release that does not carry it: q8_0 stays
+        rel = self.release(self.asset(1, R71_Q8, 874), self.asset(4, 'SHA256SUMS.txt', 300),
+                           tag=R71_TAG)
+        self.assertEqual(models.recommended_asset(cpu, models.list_models(rel)).key, 'r7.1-q8_0')
+
+    def test_the_word_recommended_follows_the_device(self):
+        rel = self.release(self.asset(1, R71_Q8, 874), self.asset(3, R71_Q6, 680),
+                           self.asset(4, 'SHA256SUMS.txt', 300), tag=R71_TAG)
+        q8, q6 = models.list_models(rel).models
+        cpu = {'whispercpp': {'device': 'cpu'}}
+        self.assertEqual(['建議' in m.describe() for m in (q8, q6)], [True, False])
+        self.assertEqual(['建議' in m.describe(cpu) for m in (q8, q6)], [False, True])
+
     def test_a_release_without_q6_k_still_lists_the_others(self):
         # #272: r7.1 before the file is uploaded
         rel = self.release(self.asset(1, R71_Q8, 874), self.asset(2, R71_F16, 1624),

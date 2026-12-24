@@ -467,6 +467,40 @@ class FakeServerCase(unittest.TestCase):
         return [e for e in self.events() if 'fields' in e and not e['probe']]
 
 
+class WithoutADiscreteCard(FakeServerCase):
+    """#272: what the running server's start-up log says decides the recommended model file."""
+
+    def test_no_gpu_or_an_integrated_one_is_without_a_card_and_anything_unknown_is_not(self):
+        def said(*lines):
+            log = wcpp.DeviceLog()
+            for line in lines:
+                log.feed(line)
+            return log.without_discrete_card()
+
+        integrated = 'ggml_vulkan: 0 = Some Chip (driver) | uma: 1 | fp16: 1'
+        card = 'ggml_vulkan: 1 = Some Card (driver) | uma: 0 | fp16: 1'
+
+        def using(name):
+            return f'whisper_backend_init_gpu: using {name} backend'
+
+        self.assertTrue(said('whisper_backend_init_gpu: no GPU found'))
+        self.assertTrue(said(integrated, card, using('Vulkan0')))
+        self.assertFalse(said(integrated, card, using('Vulkan1')))
+        for unknown in ((), (integrated,), (using('CUDA0'),), (using('Metal0'),),
+                        (using('Vulkan0'),)):
+            self.assertFalse(said(*unknown), unknown)
+
+    def test_a_started_server_says_it_and_a_closed_one_takes_it_back(self):
+        from whisperwriter import models
+        self.addCleanup(models.note_server_device, False)
+        backend = self.backend(device_lines=[
+            'ggml_vulkan: 0 = Some Chip (driver) | uma: 1 | fp16: 1',
+            'whisper_backend_init_gpu: using Vulkan0 backend'])
+        self.assertEqual(models.recommended_asset().key, 'r7.1-q6_k')
+        backend.close()
+        self.assertEqual(models.recommended_asset().key, 'r7.1-q8_0')
+
+
 class Lifecycle(FakeServerCase):
     def test_start_transcribe_close(self):
         b = self.backend(prompt_tokens=7, loading_s=0.3)

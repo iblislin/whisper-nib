@@ -86,6 +86,7 @@ from whisperwriter import error_log
 from whisperwriter import model_delete
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.utils import ConfigManager
 from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whisperwriter.ui.widgets.toggle import InkRoom, Toggle
@@ -794,10 +795,23 @@ class ModelList(QWidget):
         found = self.local_files(spec)
         return found[0] if found else None
 
+    def is_recommended(self, spec):
+        """Whether the row's 「下載」 is the primary button."""
+        return spec.key == self._recommended
+
+    def _recommended_key(self):
+        """The key of the recommended file on this computer (models.recommended_asset, #272)."""
+        try:
+            options = ConfigManager.get_config_section('model_options')
+        except RuntimeError:                # no configuration (a list built on its own)
+            options = None
+        return models.recommended_asset(options, getattr(self.controller, 'listing', None)).key
+
     # -- showing -----------------------------------------------------------------------------
     def refresh(self):
         controller = self.controller
         in_use = self.in_use_key()
+        self._recommended = self._recommended_key()
         # the reason first: a disabled download button carries it as its tooltip (#154)
         reason = None
         if controller is None:
@@ -908,7 +922,7 @@ class ModelList(QWidget):
             button.setEnabled(can_download)
             button.setToolTip((tr(DOWNLOAD) if self.compact else '') if can_download
                               else self.message.text())
-            self._style(button, primary=spec.recommended and state == 'absent')
+            self._style(button, primary=self.is_recommended(spec) and state == 'absent')
 
     @staticmethod
     def _style(button, primary):
@@ -983,6 +997,9 @@ class Ct2ModelList(ModelList):
 
     def catalogue(self):
         return ct2_models.catalogue()
+
+    def is_recommended(self, spec):
+        return spec.recommended
 
     def groups(self):
         """Our recommended (newest) round, our older rounds (#154; only when there are any), then

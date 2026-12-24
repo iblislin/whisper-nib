@@ -610,7 +610,8 @@ def _offer_new_model(host):
     if callable(show):
         show()
     controller = getattr(host, 'model_controller', None)
-    if controller is None or not controller.download(model_notice.recommended_asset().key):
+    offered = model_notice.recommended_asset(_model_options(), getattr(controller, 'listing', None))
+    if controller is None or not controller.download(offered.key):
         host.notify(TRAY_HINT_TITLE, tr(NEW_MODEL_NOT_STARTED))
 
 

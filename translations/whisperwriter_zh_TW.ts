@@ -4084,8 +4084,16 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>舊版；較新的是 {newest}</translation>
     </message>
     <message>
+        <source>Smaller and faster than f16, accurate enough for everyday dictation</source>
+        <translation>比 f16 小、比較快，日常聽寫夠用</translation>
+    </message>
+    <message>
         <source>Recommended: smaller and faster, accurate enough for everyday dictation</source>
         <translation>建議使用：檔案較小、速度較快，日常聽寫夠用</translation>
+    </message>
+    <message>
+        <source>Recommended: this computer has no graphics card; faster on the processor, and just as accurate as far as we could measure</source>
+        <translation>建議使用：這台電腦沒有獨立顯示卡；用處理器時比較快，準確度目前量不出差別</translation>
     </message>
     <message>
         <source>For computers without a graphics card: faster on the processor, and just as accurate as far as we could measure</source>

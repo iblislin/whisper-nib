@@ -93,6 +93,7 @@ from whisperwriter import config_models
 from whisperwriter import cpu_threads
 from whisperwriter import load_progress
 from whisperwriter import local_http
+from whisperwriter import models
 from whisperwriter import pdeathsig
 from whisperwriter import pe_resources
 from whisperwriter import shipped_files
@@ -229,6 +230,7 @@ class DeviceLog:
     Attributes:
         vulkan (dict[int, tuple[str, str]]): Vulkan device number -> (name, driver).
         cuda (dict[int, str]): CUDA/ROCm device number -> name.
+        uma (dict[int, int]): Vulkan device number -> 1 for a GPU that shares the main memory.
         used (tuple[str, int] | str | None): ('Vulkan', 0) from "using Vulkan0 backend",
             'none' from "no GPU found", None before either line.
         flash_attn (int | None): the server's own "flash attn = N".
@@ -239,6 +241,7 @@ class DeviceLog:
     def __init__(self):
         self.vulkan = {}
         self.cuda = {}
+        self.uma = {}
         self.used = None
         self.flash_attn = None
         self.ftype = None
@@ -251,6 +254,7 @@ class DeviceLog:
         m = _VK_DEVICE.match(line)
         if m:
             self.vulkan[int(m.group(1))] = (m.group(2).strip(), m.group(3).strip())
+            self.uma[int(m.group(1))] = int(m.group(4))
             return
         m = _CUDA_DEVICE.match(line)
         if m:
@@ -270,6 +274,14 @@ class DeviceLog:
         m = _FTYPE_LINE.search(line)
         if m:
             self.ftype = int(m.group(1))
+
+    def without_discrete_card(self):
+        """Whether the server computes without a discrete graphics card (#272): on the processor,
+        or on an integrated GPU (Vulkan `uma: 1`). A CUDA, Metal or unknown log counts as a card."""
+        if self.used == 'none':
+            return True
+        return (isinstance(self.used, tuple) and self.used[0].lower() == 'vulkan'
+                and self.uma.get(self.used[1]) == 1)
 
     def predicted_vendor(self, gpu_device):
         """
@@ -1457,6 +1469,7 @@ class WhisperCppBackend:
             name, vendor = server.device_log.resolve(use_gpu)
         if vendor != 'cpu':
             self.gpu_vendor = vendor
+        models.note_server_device(server.device_log.without_discrete_card())
         self.device_name, self.vendor, self.flash_attn = name, vendor, flash
         self._event(f'device {name or "unknown"} (vendor {vendor}), flash attn '
                     f'{server.device_log.flash_attn if server.device_log.flash_attn is not None else "?"}, '
@@ -1688,4 +1701,5 @@ class WhisperCppBackend:
     def close(self):
         if self.server is not None:
             self.server.stop()
+            models.note_server_device(False)
         self.server_log.close()

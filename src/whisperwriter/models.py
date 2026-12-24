@@ -136,6 +136,35 @@ def downloadable_assets():
     return specs
 
 
+# -- which file is recommended on this computer (#272) -------------------------------------------
+
+NO_CARD_VARIANT = 'q6_k'        # recommended where there is no discrete graphics card
+_server_without_card = False    # what the running whisper-server's start-up log said
+
+
+def note_server_device(without_card):
+    """The whisper.cpp backend says what the server it just started computes on: True for the
+    processor or an integrated GPU. False again when that server is closed."""
+    global _server_without_card
+    _server_without_card = bool(without_card)
+
+
+def recommended_asset(model_options=None, listing=None):
+    """THE recommended model file: the newest round's `recommended` one (q8_0); its q6_k one where
+    there is no discrete graphics card, which is so when the device setting of `model_options` is
+    'cpu' or the running server said so. Nothing is probed: with nothing known it is q8_0. Also
+    q8_0 when a `listing` is given that does not carry the q6_k file."""
+    newest = assets_of(NEWEST.key)
+    usual = next(a for a in newest if a.recommended)
+    section = (model_options or {}).get('whispercpp') or {}
+    if not (_server_without_card or section.get('device') == 'cpu'):
+        return usual
+    small = next((a for a in newest if a.variant == NO_CARD_VARIANT), usual)
+    if listing is not None and all(m.key != small.key for m in listing.models):
+        return usual
+    return small
+
+
 def adapter_asset(round_key):
     """The AdapterAsset of a round, or None."""
     return next((a for a in ADAPTER_ASSETS if a.round == round_key), None)
@@ -444,14 +473,27 @@ class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size sums pa
 
     @property
     def description(self):
+        return self.describe()
+
+    def describe(self, model_options=None):
+        """The sentence about this file; `model_options` as for `recommended_asset`, which decides
+        whether it starts with "Recommended"."""
         from whisperwriter.i18n import translate
         if not is_newest(self.spec):
             return translate('models', 'An older round; {newest} is the newer one').format(
                 newest=NEWEST.key)
+        recommended = recommended_asset(model_options).key == self.spec.key
         if self.spec.variant == 'q8_0':
+            if not recommended:
+                return translate('models', 'Smaller and faster than f16, accurate enough for '
+                                           'everyday dictation')
             return translate('models', 'Recommended: smaller and faster, accurate enough for '
                                        'everyday dictation')
         if self.spec.variant == 'q6_k':
+            if recommended:
+                return translate('models', 'Recommended: this computer has no graphics card; '
+                                           'faster on the processor, and just as accurate as far '
+                                           'as we could measure')
             return translate('models', 'For computers without a graphics card: faster on the '
                                        'processor, and just as accurate as far as we could measure')
         if self.spec.variant == 'f16':
