@@ -98,9 +98,10 @@ to restore. Must never block indefinitely.
 
 Since #257, between step 1 and step 2, `x11_clipboard.read()`: a plain text as it is (#263), or every type
 that matters (`clipboard_types.worth_keeping`: one picture type, no live links) when the owner offers more.
-Not all read within `CLIPBOARD_READ_TIMEOUT_S`, or more than 200 MB: `LOST`, nothing is put back, and
-`ClipboardNotKept` is reported. Step 2 is for an owner that does not list its types, and for a session
-where the X server cannot be asked. Wayland (`data_control.py`) follows the same rules.
+Not all read within `CLIPBOARD_READ_TIMEOUT_S`, or more than 200 MB: `LOST` (an object, no string: a copy of
+the word `lost` is a text), nothing is put back, and `ClipboardNotKept` is reported. Step 2 is for an owner
+that does not list its types, and for a session where the X server cannot be asked. Wayland (`data_control.py`)
+follows the same rules.
 
 A refusal (SelectionNotify without a property) may mean "not yet": a remote desktop client refuses
 other requests while it fetches the content for one. So when every type is refused, `read()` asks

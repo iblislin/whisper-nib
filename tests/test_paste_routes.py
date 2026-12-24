@@ -509,5 +509,18 @@ class TheWindowInFrontOnWayland(WaylandCase):
         self.assertEqual(raised, ['8'])
 
 
+class TheWordLostIsAText(unittest.TestCase):
+    """The mark was the string 'lost': a copy of that word was not put back with pyperclip, and the user was
+    told that it was not kept."""
+
+    def test_pyperclip_puts_the_word_back_and_nothing_is_reported(self):
+        route = sim_mod.X11Route.__new__(sim_mod.X11Route)
+        route.report = mock.Mock()
+        with mock.patch.object(sim_mod.pyperclip, 'copy') as copy:
+            route.restore('lost')
+        copy.assert_called_once_with('lost')
+        route.report.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()
