@@ -192,7 +192,8 @@ class KeepLists(Case):
         self.assertEqual(self.convert('权限在这里', 's2twp', ['權限']), '權限在這裡')
 
     def test_a_kept_simplified_word_still_says_what_the_text_is(self):
-        self.assertEqual(self.convert('三天后权限', 's2tw', ['權限']), '三天後權限')
+        # 晚餐后 is no word of the table, so only 权 can say it
+        self.assertEqual(self.convert('晚餐后权限', 's2tw', ['權限']), '晚餐後權限')
 
     def test_the_builtin_words_in_both_scripts(self):
         self.assertConverts([('是只有三個', '是只有三個'), ('说明了三天后', '說明了三天後'), ('聲明了', '聲明了')])
