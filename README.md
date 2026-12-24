@@ -12,7 +12,7 @@
 [![HF: ggml](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ggml-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ggml)
 [![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
 
-WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**，支援 Windows 與 Linux：按下快捷鍵、對著麥克風說話，辨識好的文字（可以中英夾雜）就會貼進你正在使用的視窗。辨識預設在你自己的電腦上執行（Whisper，透過 whisper.cpp 或 faster-whisper／CTranslate2，後者將在 0.5.0 移除；Windows 安裝版用 whisper.cpp，有顯示卡就走 Vulkan，沒有就用處理器），模型是以 Whisper large-v3-turbo 針對台灣華語微調的 whisper-turbo-zhtw，已經包在安裝檔裡，不需要網路，錄音也不會離開這台電腦。你也可以改接 OpenAI 或相容的轉寫 API。
+WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**，支援 Windows 與 Linux：按下快捷鍵、對著麥克風說話，辨識好的文字（可以中英夾雜）就會貼進你正在使用的視窗。辨識預設在你自己的電腦上執行（Whisper，透過 whisper.cpp 或 faster-whisper／CTranslate2，後者將在 0.5.0 移除；Windows 安裝版用 whisper.cpp，有顯示卡就走 Vulkan，沒有就用處理器），模型是以 Whisper large-v3-turbo 針對台灣華語微調的 whisper-turbo-zhtw，[直接寫出繁體字，幾乎沒有簡體](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文)，已經包在安裝檔裡，不需要網路，錄音也不會離開這台電腦。你也可以改接 OpenAI 或相容的轉寫 API。
 
 本專案原名 WhisperWriter zh-TW，從舊版升級不需要做任何事，詳見[改名說明](#改名說明)。
 

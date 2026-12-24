@@ -12,6 +12,7 @@ tags:
 - lora
 - zh-TW
 - taiwan-mandarin
+- traditional-chinese
 - code-switching
 - dictation
 - noise-robust
@@ -65,6 +66,17 @@ r7.1 是 **台灣華語（zh-TW）的口述聽寫模型**，用途是 WhisperNib
 它**不是** MediaTek 的 Breeze-ASR-25，也不是從它衍生的；Breeze-ASR-25 在這份文件裡沒有用到。
 
 與之前每一輪一樣，r7.1 是從基底模型重新訓練的一個新 LoRA，不是接續 r6 的權重。
+
+## 直接輸出繁體中文
+
+不用轉換，模型自己寫的就是繁體字，幾乎沒有簡體。
+
+| | 每 1 萬個漢字裡的簡體字 | 出現過簡體字的輸出 |
+|---|---|---|
+| OpenAI large-v3-turbo | 2,436 | 75 % |
+| **whisper-turbo-zhtw r7.1** | **4.6** | **2.0 %** |
+
+FormosaSpeech 朗讀錄音，約 11 萬個漢字，沒有給提示，沒有用 OpenCC 轉換。不是完全沒有：要保證一個簡體字都沒有，請再接 OpenCC。
 
 ## 與 r6 相比改了什麼
 
@@ -282,6 +294,15 @@ Common Voice 25 與 NTUML2021 兩項有沒能確認的地方；維護者在 2026
 **whisper-turbo-zhtw r7.1** is a Taiwan-Mandarin (zh-TW) dictation model with English words mixed in:
 `openai/whisper-large-v3-turbo` fine-tuned with LoRA (rank 32, alpha 64), merged back, converted to CTranslate2 float16
 and to whisper.cpp ggml (f16, q8_0). It is not MediaTek's Breeze-ASR-25 and not derived from it.
+
+**It writes Traditional Chinese by itself.** No conversion needed: what the model writes is Traditional Chinese, with next to no Simplified characters.
+
+| | Simplified-only characters per 10,000 Han characters | outputs with at least one |
+|---|---|---|
+| OpenAI large-v3-turbo | 2,436 | 75 % |
+| **whisper-turbo-zhtw r7.1** | **4.6** | **2.0 %** |
+
+Read speech (FormosaSpeech), about 110,000 Han characters, no prompt, no OpenCC. It is not zero: if not a single Simplified character may appear, run OpenCC on the output.
 
 **What changed against r6.** The same real-speech data and recipe (76,047 rows: r6's minus 18 NTUML2021 rows whose text
 overlaps the NTUML evaluation set; no synthetic speech), plus **background-noise augmentation** (each speech row gets a
