@@ -268,7 +268,7 @@ arm="$2"; L="$P/logs/probe-$arm"; mkdir -p "$L"; echo "run $arm" >> "$P/course";
     def test_an_arm_starts_only_when_all_is_there(self):
         self.launcher({"control": self.log(), "N": self.log(.05), "H": self.log(.05)}, 'touch "$L/DONE"')
         self.assertEqual(self.night("try", "N", "H")[0], 0)
-        need = ["YES-N", "record/N-before.json", "data/GATES_OK-N"]
+        need = ["YES-N", "KEPT_OUT-N", "record/N-before.json", "data/GATES_OK-N"]
         for i, name in enumerate(need):
             status, said, course = self.night("go", "N")
             self.assertEqual((status, "run N" in course), (2, False))
@@ -283,8 +283,70 @@ arm="$2"; L="$P/logs/probe-$arm"; mkdir -p "$L"; echo "run $arm" >> "$P/course";
 
     def ready(self):
         for arm in "HN":
-            for name in ("TRIED-control", f"TRIED-{arm}", f"YES-{arm}", f"record/{arm}-before.json", f"data/GATES_OK-{arm}"):
+            for name in ("TRIED-control", f"TRIED-{arm}", f"YES-{arm}", f"KEPT_OUT-{arm}", f"record/{arm}-before.json", f"data/GATES_OK-{arm}"):
                 self.write(os.path.join(self.p, name), "x")
+
+    WELL = 'touch "$L/DONE"'
+
+    def whole_night(self, logs, run=WELL, ready="HN", **env):
+        """night_probes.sh from the first to the last line; returns (its last word, what the launcher was asked, the whole course, judged?)."""
+        for name in ("night_probes.sh",):
+            shutil.copy(os.path.join(HERE, name), os.path.join(self.p, "starter"))
+        for arm in ready:
+            for name in (f"YES-{arm}", f"KEPT_OUT-{arm}", f"record/{arm}-before.json", f"data/GATES_OK-{arm}"):
+                self.write(os.path.join(self.p, name), "x")
+        self.write(os.path.join(self.bin, "by_hand.sh"), f'echo x > "{self.p}/record/$2-$1.json"\n')
+        self.write(os.path.join(self.bin, "judge.sh"), f'echo "$#" > "{self.p}/judged"\n')
+        mark = os.path.join(self.p, "other.log")
+        self.write(mark, "DONE judge\nCARD FREE nib3-script 23:59 well\n")
+        self.launcher(logs, run)
+        done = subprocess.run(["bash", os.path.join(self.p, "starter", "night_probes.sh")], capture_output=True, text=True, timeout=90, env={
+            **self.env, "NIGHT": "1", "MARK_LOG": mark, "JUDGE": os.path.join(self.bin, "judge.sh"), "AGAIN": "0", **env})
+
+        def read(name):
+            with contextlib.suppress(FileNotFoundError), open(os.path.join(self.p, name)) as f:
+                return f.read().strip()
+            return ""
+        return read("NIGHT"), read("course").split("\n"), done.stdout + done.stderr, read("judged")
+
+    ALIKE = property(lambda self: {"control": self.log(.0009), "N": self.log(.05), "H": self.log(.05)})
+
+    def test_the_night_when_all_is_well(self):
+        end, course, said, judged = self.whole_night(self.ALIKE)
+        self.assertEqual((end, course, judged), ("DONE: both arms and the judging", ["smoke control", "smoke N", "smoke H", "run H", "run N"], "4"), said)
+
+    def test_the_night_when_the_control_differs(self):
+        end, course, said, judged = self.whole_night({**self.ALIKE, "control": self.log(.02)})
+        self.assertTrue(end.startswith("STOPPED: the 20 steps of the control"), said)
+        self.assertEqual((course, judged), (["smoke control"], ""))
+
+    def test_the_night_when_h_is_not_ready_or_only_later(self):
+        end, course, said, judged = self.whole_night(self.ALIKE, ready="N")
+        self.assertEqual((end, course, judged), ("STOPPED: H is not DONE; no judging", ["smoke control", "smoke N", "run N"], ""), said)
+        self.assertIn("H is not ready: YES-H is missing", said)
+
+    def test_the_night_when_h_gets_ready_while_n_runs(self):
+        later = " ".join(f'echo x > "$P/{n}";' for n in ("YES-H", "KEPT_OUT-H", "record/H-before.json", "data/GATES_OK-H"))
+        end, course, said, judged = self.whole_night(self.ALIKE, f'[[ "$arm" == N ]] && {{ {later} }}; {self.WELL}', ready="N")
+        self.assertEqual((end, course, judged), ("DONE: both arms and the judging", ["smoke control", "smoke N", "run N", "smoke H", "run H"], "4"), said)
+
+    def test_the_night_when_a_run_dies(self):
+        end, course, said, judged = self.whole_night(self.ALIKE, f'[[ "$arm" == H ]] && {{ echo dead > "$L/FAILED"; exit 1; }}; {self.WELL}')
+        self.assertEqual((end, course[-2:], judged), ("STOPPED: H is not DONE; no judging", ["run H", "run N"], ""), said)
+        self.assertIn("N: DONE", said)
+
+    def test_the_night_without_the_line_of_the_job_before(self):
+        clock = (time.time() + 86400 - 3600)                                  # an hour ago: only tomorrow
+        env = {"MARK": "NEVER", "UNTIL": time.strftime("%H:%M", time.localtime(clock))}
+        with self.assertRaises(subprocess.TimeoutExpired), unittest.mock.patch.object(subprocess, "run", lambda *a, timeout=None, _run=subprocess.run, **k: _run(*a, timeout=2, **k)):
+            self.whole_night(self.ALIKE, **env)
+        self.assertFalse(os.path.exists(os.path.join(self.p, "course")))
+        with contextlib.suppress(FileNotFoundError):                          # the wait above was cut off, that is no end of a night
+            os.remove(os.path.join(self.p, "NIGHT"))
+        soon = time.localtime(time.time() + 1.5)
+        end, course, said, _ = self.whole_night(self.ALIKE, MARK="NEVER", UNTIL=time.strftime("%H:%M:%S", soon))
+        self.assertTrue(end.startswith("DONE"), said)
+        self.assertIn("has come without the line", said)
 
     def test_a_sick_run_is_stopped_and_the_next_one_starts(self):
         self.ready()

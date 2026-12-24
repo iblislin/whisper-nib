@@ -7,7 +7,7 @@
 #   run_probes.sh go H N        detached: each arm in this order
 #
 # An arm of `go` starts only when `try` has shown the control's steps (TRIED) and has run the arm, when the record from before its first step is
-# there (by_hand.sh before ARM), and when YES-ARM is there: the agreement to its rows. While it runs, probe_watch.py looks once a minute: a loss
+# there (by_hand.sh before ARM), when keep_out.py has been read (KEPT_OUT-ARM), and when YES-ARM is there: the agreement to its rows. While it runs, probe_watch.py looks once a minute: a loss
 # that is no number, more than twice the control's seconds a step, or 15 minutes without a line stop the arm, and the next one starts.
 # After an arm that is DONE, by_hand.sh after ARM. The course is in $PROBES/logs/night.log.
 #
@@ -35,14 +35,14 @@ smoke() {              # 20 steps from the beginning, never a run that goes on f
 if [[ "$WHAT" == try ]]; then
   if [[ ! -e "$P/TRIED-control" ]]; then
     say "20 steps with the control's own prompts"
-    smoke control || { say "STOP: the control's 20 steps did not end"; exit 1; }
+    smoke control || { say "the control's 20 steps did not end"; exit 3; }         # 3: may be tried again; 1: must not
     said="$(watch same "$P/logs/smoke-control/smoke-control.log" "$RECORD")" || { say "STOP: not the control's steps: $said"; exit 1; }
     say "the control's steps: $said"
     echo "$said" > "$P/TRIED-control"
   fi
   for arm in "$@"; do
     rm -f "$P/TRIED-$arm"
-    smoke "$arm" || { say "STOP: the 20 steps of $arm did not end"; exit 1; }
+    smoke "$arm" || { say "the 20 steps of $arm did not end"; exit 3; }
     ! said="$(watch same "$P/logs/smoke-$arm/smoke-$arm.log" "$RECORD")" || { say "STOP: $arm has other prompts and the same steps: $said"; exit 1; }
     well="$(watch well "$P/logs/smoke-$arm")" || { say "STOP: $arm is not well: $well"; exit 1; }
     say "$arm, 20 steps: $well; not the control's steps, as it must be: $said"
@@ -54,7 +54,7 @@ fi
 [[ "$WHAT" == go ]] || { echo "run_probes.sh: unknown step $WHAT" >&2; exit 2; }
 ready() {
   local need
-  for need in TRIED-control "TRIED-$1" "YES-$1" "record/$1-before.json" "data/GATES_OK-$1"; do
+  for need in TRIED-control "TRIED-$1" "YES-$1" "KEPT_OUT-$1" "record/$1-before.json" "data/GATES_OK-$1"; do
     [[ -s "$P/$need" ]] || { echo "$need is missing"; return 1; }
   done
 }

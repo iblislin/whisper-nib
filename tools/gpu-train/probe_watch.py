@@ -70,7 +70,8 @@ def well(logs, slow, now=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = ap.add_subparsers(dest="what", required=True)
+    sub = ap.add_subparsers(dest="what")
+    sub.required = True                    # not as an argument: the host's own Python is 3.6
     p = sub.add_parser("same")
     p.add_argument("log")
     p.add_argument("record")
