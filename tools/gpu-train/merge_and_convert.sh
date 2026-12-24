@@ -31,6 +31,11 @@ echo "== merging adapter $ADAPTER_DIR${BEST_DEV:+/best-dev} onto $BASE_MODEL -> 
 # architecture (no CTC auxiliary head, #91). With --best-dev, ADAPTER_DIR is the training run's
 # --checkpoint-dir and the adapter merged is its best-dev/ (--keep-best-dev), not a final adapter.
 python3 "$(dirname "$(readlink -f "$0")")/merge_adapter.py" ${BEST_DEV[@]+"${BEST_DEV[@]}"} "$ADAPTER_DIR" "$MERGED_DIR" "$BASE_MODEL"
+# Whether the training has used up its LoRA rank (#293): a warning in the log, never a reason to stop.
+RANK_USE="$(dirname "$(readlink -f "$0")")/lora_rank_use.py"
+if [ -f "$RANK_USE" ]; then
+    python3 "$RANK_USE" "$ADAPTER_DIR" || true
+fi
 echo "== converting $MERGED_DIR -> CT2 fp16 $CT2_DIR =="
 ct2-transformers-converter \
     --model "$MERGED_DIR" \
