@@ -115,7 +115,7 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'post_processing.exact_replace': False,            # #85, 2026-12-23
                    'misc.streaming_partials': False,                  # #66 M0, 2026-12-11
                    'misc.whisper_stream_preview': True,               # #71; on by default: #235
-                   'model_options.whispercpp.stream_precision': 'q8_0',   # #208, 2026-12-22
+                   'model_options.whispercpp.stream_precision': 'auto',   # #208, auto: #308
                    'misc.transcript_font': 'label',                   # #89
                    'misc.transcript_typing_ms': 20,                   # 2026-12-14
                    'misc.status_style': 'bar',                        # #255, 2026-12-23
@@ -378,7 +378,7 @@ class A3MissingSections(FacadeCase):
                          {'hotkey': 'win+q', 'history_length': 100})
         self.assertEqual(cm.get_config_section('model_options', 'whispercpp'), {
             'server_path': None, 'model_path': None, 'vad_model_path': None, 'device': 'gpu',
-            'flash_attn': 'auto', 'threads': None, 'stream_precision': 'q8_0',
+            'flash_attn': 'auto', 'threads': None, 'stream_precision': 'auto',
             'suppress_nst': True, 'extra_args': None})
         self.assertEqual(cm.get_config_value('misc', 'save_recordings'), 5)
         self.assertIs(cm.get_config_value('misc', 'print_to_terminal'), True)

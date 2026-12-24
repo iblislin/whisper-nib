@@ -403,7 +403,7 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, f
               MODEL_CARD_LICENCE, openai_mit, MODEL_CARD_URL),
         # #208: the full packages also carry the live preview's adapter of the bundled round, a LoRA
         # on the encoder (ADAPTER_CARD_PATH: Apache-2.0, the base model's MIT notice kept).
-        Entry('Model: whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf (bundled live preview '
+        Entry('Model: whisper-turbo-zhtw-r7.1-blockcausal1-adapter-v2.gguf (bundled live preview '
               'adapter; LoRA on the encoder of whisper-turbo-zhtw r7.1, trained on recorded human '
               'speech only, without the maintainer\'s recordings)', 'r7.1',
               ADAPTER_CARD_LICENCE, openai_mit, ADAPTER_CARD_URL),

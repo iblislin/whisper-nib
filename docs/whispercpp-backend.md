@@ -194,8 +194,15 @@ faster-whisper 和 server 模式裡，`initial_prompt` 和前文是同一串，�
 
 | 檔案 | 從哪裡取得 |
 |---|---|
-| 模型 `ggml-whisper-turbo-zhtw-<r7.1 或 r6>-q8_0.bin`（選 f16 時另外要 f16 檔） | 「設定 › 模型」清單下載 |
-| adapter `whisper-turbo-zhtw-<r7.1 或 r6>-blockcausal1-adapter.gguf`（47.2 MB） | 開關下方訊息的「下載預覽檔」，或「設定 › 模型」清單的「r7.1 即時預覽」「r6 即時預覽」；來源是 release [`models-whisper-turbo-zhtw-r7.1-blockcausal1`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r7.1-blockcausal1) 或 [`…-r6-blockcausal1`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r6-blockcausal1) |
+| 模型 `ggml-whisper-turbo-zhtw-<r7.1 或 r6>-q8_0.bin`。選 f16 時要 f16 檔。r7.1 選了 q6_k 時要 q6_k 檔 | 「設定 › 模型」清單下載 |
+| adapter（47.2 MB）：r7.1 是 `…-r7.1-blockcausal1-adapter-v2.gguf`，r6 是 `…-r6-blockcausal1-adapter.gguf` | 開關下方訊息的「下載預覽檔」，或「設定 › 模型」清單的「r7.1 即時預覽」「r6 即時預覽」 |
+
+adapter 的來源：release [`…-r7.1-blockcausal1-v2`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r7.1-blockcausal1-v2) 與 [`…-r6-blockcausal1`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r6-blockcausal1)。
+
+r7.1 的舊預覽檔（`…-adapter.gguf`，沒有 `-v2`）：
+
+- 仍可用於 q8_0 與 f16。不必重新下載。
+- 不能用於 q6_k。要跑 q6_k，請下載新檔。
 
 - adapter 要和選用模型同一輪。載入到別的模型會被拒絕。
 - Windows 的 `q8_0` 完整版安裝檔與 `-q8_0-portable.zip` 已經內附 r7.1 的 adapter（以及模型），r7.1 不必另外下載。
@@ -204,12 +211,19 @@ faster-whisper 和 server 模式裡，`initial_prompt` 和前文是同一串，�
 - 引擎必須是 whisper.cpp（`model_options.local.backend: whispercpp`；Windows 與 AppImage 本來就是，從原始碼執行的預設是 `ctranslate2`）、運算裝置是 GPU、語言是中文或自動偵測。
 - 原版 `whisper-server` 沒有預覽。要用本文下一節的 fork。
 
-### 精度：預設 q8_0
+### 精度：預設「自動」
 
-「設定 › 模型 › 即時預覽時的模型精度」（`model_options.whispercpp.stream_precision`，只有預覽開著時出現）。開著預覽時，用的是選用模型那一輪的 q8_0 檔，**不論你在清單上選的是哪個精度**（包括只有 r7.1 有的 q6_k）；這個檔案也負責最後的轉寫。
+設定在「設定 › 模型 › 即時預覽時的模型精度」（`model_options.whispercpp.stream_precision`）。預覽開著時才出現。這個檔案也負責最後的轉寫。
 
-- 預設 **q8_0**，所有人都一樣。2026-12-20 維護者決定，取代先前的「f16，4 GB 以下用 q8_0」（見 [`research/streaming-whispercpp-189.md`](research/streaming-whispercpp-189.md) §5）。
-- **f16** 要手動選，多用約 0.7 GB 顯示記憶體。f16 配置不起來時，程式自己改用 q8_0，原因寫在「狀態」頁。你存的 f16 選擇不變。q8_0 也失敗時，沒有預覽，聽寫照常。
+| 選項 | 用哪個檔案 |
+|---|---|
+| 自動（`auto`，預設） | 你選了 q6_k 就用 q6_k。否則用 q8_0 |
+| `q8_0` | 固定用 q8_0 |
+| `f16` | 固定用 f16。比 q8_0 多用約 0.7 GB 顯示記憶體 |
+
+- f16 或 q6_k 啟動不了時，有 q8_0 檔就改用它。原因寫在「狀態」頁，你的設定不變。q8_0 也失敗時沒有預覽，聽寫照常。
+- 只有舊預覽檔又選了 q6_k 時：有 q8_0 檔就用 q8_0，沒有就沒有預覽。兩種情況都可以下載新的預覽檔。
+- 舊設定檔存的 `q8_0` 是以前的預設值。升級到設定檔版本 8 時改成「自動」一次。之後自己選的 `q8_0` 會保留。
 - **q8_0 檔本身損壞、載入不了時**，程式改用你在清單上選的檔案（例如 f16），不帶預覽，聽寫照常。這個結果會保留到引擎重新載入，不會每次重試。程式接著檢查載入失敗的那個檔案；檢查碼不符時，通知和「狀態」頁會寫出檔名，按「重新下載這個模型」換掉它之後，預覽自動恢復。選用的檔案也載入不了，或選的就是損壞的那個檔案時，沒有別的檔案可用，引擎會啟動失敗並說明原因。
 
 ### 你會看到什麼

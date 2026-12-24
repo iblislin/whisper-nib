@@ -53,7 +53,7 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'post_processing.exact_replace': False,       # #85, 2026-12-23
                                'misc.streaming_partials': False,   # #66 M0, 2026-12-11
                                'misc.whisper_stream_preview': True,    # #71; on by default: #235
-                               'model_options.whispercpp.stream_precision': 'q8_0',   # #208
+                               'model_options.whispercpp.stream_precision': 'auto',   # #208, #308
                                'misc.transcript_font': 'label',    # #89
                                'misc.transcript_typing_ms': 20,    # 2026-12-14
                                'misc.status_style': 'bar',         # #255, and its parts

@@ -51,11 +51,11 @@ class TheRegistry(unittest.TestCase):
         for index, step in enumerate(config_upgrade.STEPS, start=1):
             self.assertEqual(step.__name__, f'upgrade_{index}_to_{index + 1}')
 
-    def test_today_six_steps_carry_the_migrations_in_historical_order(self):
+    def test_today_seven_steps_carry_the_migrations_in_historical_order(self):
         self.assertEqual([s.__name__ for s in config_upgrade.STEPS],
                          ['upgrade_1_to_2', 'upgrade_2_to_3', 'upgrade_3_to_4', 'upgrade_4_to_5',
-                          'upgrade_5_to_6', 'upgrade_6_to_7'])
-        self.assertEqual(config_models.SCHEMA_VERSION, 7)
+                          'upgrade_5_to_6', 'upgrade_6_to_7', 'upgrade_7_to_8'])
+        self.assertEqual(config_models.SCHEMA_VERSION, 8)
 
     def test_no_released_step_asks_anything(self):
         for step in config_upgrade.STEPS:
@@ -152,7 +152,7 @@ class TheChain(unittest.TestCase):
     def test_a_version_one_file_runs_every_step_in_order(self):
         config = copy.deepcopy(self.OLD)
         outcome = config_upgrade.upgrade(config)
-        self.assertEqual((outcome.from_version, outcome.to_version), (1, 7))
+        self.assertEqual((outcome.from_version, outcome.to_version), (1, 8))
         self.assertEqual(config, {'misc': {'status_indicator': False},
                                   'model_options': {'whispercpp': {'device': 'gpu'}}})
 
@@ -299,6 +299,34 @@ class TheSixToSevenStep(unittest.TestCase):
     def test_a_missing_or_broken_section_is_left_alone(self):
         for options in ({}, {'whispercpp': None}, {'whispercpp': 'broken'}, None):
             config = {'schema_version': 6, 'model_options': options}
+            config_upgrade.upgrade(config)
+            self.assertEqual(config, {'model_options': options})
+
+
+class TheSevenToEightStep(unittest.TestCase):
+    """#308: the preview's precision is automatic by default, and a stored q8_0 is dropped once."""
+
+    def upgraded(self, version, whispercpp):
+        config = {'schema_version': version, 'model_options': {'whispercpp': dict(whispercpp)}}
+        config_upgrade.upgrade(config)
+        return config['model_options']['whispercpp']
+
+    def test_a_stored_q8_0_of_an_older_file_goes(self):
+        for version in (1, 7):
+            self.assertEqual(self.upgraded(version, {'stream_precision': 'q8_0', 'extra_args': '-nfa'}),
+                             {'extra_args': '-nfa'})
+        self.assertEqual(config_models.Config().model_options.whispercpp.stream_precision, 'auto')
+
+    def test_any_other_value_stays(self):
+        for stored in ({'stream_precision': 'f16'}, {'stream_precision': 'auto'}, {}):
+            self.assertEqual(self.upgraded(7, stored), stored)
+
+    def test_a_q8_0_in_a_version_eight_file_is_the_users_word(self):
+        self.assertEqual(self.upgraded(8, {'stream_precision': 'q8_0'}), {'stream_precision': 'q8_0'})
+
+    def test_a_missing_or_broken_section_is_left_alone(self):
+        for options in ({}, {'whispercpp': None}, {'whispercpp': 'broken'}, None):
+            config = {'schema_version': 7, 'model_options': options}
             config_upgrade.upgrade(config)
             self.assertEqual(config, {'model_options': options})
 

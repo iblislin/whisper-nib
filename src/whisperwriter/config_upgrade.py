@@ -171,9 +171,22 @@ def upgrade_6_to_7(config, ask):
         del section['threads']
 
 
+def upgrade_7_to_8(config, ask):
+    """#308: model_options.whispercpp.stream_precision is 'auto' by default, and a stored 'q8_0',
+    the default until then, is dropped once.
+
+    The program saves every setting, so a stored q8_0 is almost never a choice; 'f16' is one and
+    stays, and so is a q8_0 that the user sets afterwards. A profile overlay that means its q8_0
+    says `schema_version: 8`."""
+    options = config.get('model_options')
+    section = options.get('whispercpp') if isinstance(options, dict) else None
+    if isinstance(section, dict) and section.get('stream_precision') == 'q8_0':
+        del section['stream_precision']
+
+
 # STEPS[i] takes a file from version i + 1 to i + 2. Append only; never edit a released step.
 STEPS = (upgrade_1_to_2, upgrade_2_to_3, upgrade_3_to_4, upgrade_4_to_5, upgrade_5_to_6,
-         upgrade_6_to_7)
+         upgrade_6_to_7, upgrade_7_to_8)
 
 
 # -- running the chain -----------------------------------------------------------------------
