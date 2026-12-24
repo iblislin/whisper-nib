@@ -7,9 +7,10 @@
     python tools/build_char_ngram.py check lm.arpa model.ngram --text corpus.txt [--units 1000000]
 
 `build` makes the file from the ARPA file of `lmplz` (the recipe of the text:
-tools/build_candidate_lm.py). It reads the ARPA file line by line and keeps numbers only: about 45
-bytes of memory per group of the largest level. The 65,535 most frequent units are kept, the others
-are `<unk>`, and groups that hold one of them are left out. The same input gives the same bytes.
+tools/build_candidate_lm.py). It reads the ARPA file line by line and keeps numbers only: about 60
+bytes of memory per group of the largest level (measured: 1.9 GB for a 4-gram with 32 million groups
+of four). The 65,535 most frequent units are kept, the others are `<unk>`, and groups that hold one
+of them are left out. The same input gives the same bytes.
 `--bits 32` writes the values as they are, for the check of the arithmetic.
 
 `check` compares the reader with KenLM (the `kenlm` module, LGPL: the reference on a developer's
