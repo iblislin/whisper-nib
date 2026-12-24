@@ -421,7 +421,8 @@ def prepare_frozen_environment():
     Set up a frozen run before anything reads config or assets; a no-op in development.
 
     - stdout/stderr go to %APPDATA%\\WhisperWriter\\whisperwriter.log when the windowed
-      executable has none (print() would otherwise vanish, and a traceback with it);
+      executable has none (print() would otherwise vanish, and a traceback with it); the file is
+      rotated at 2 MB with two old ones (rotating_log);
     - the working directory becomes the bundle dir, so the relative 'assets/...' paths
       used throughout the UI resolve;
     - recordings go to %APPDATA%\\WhisperWriter\\recordings by default (recordings_dir());
@@ -435,7 +436,9 @@ def prepare_frozen_environment():
     data = user_data_dir()
     os.makedirs(data, exist_ok=True)
     if sys.stdout is None or sys.stderr is None:
-        log = open(os.path.join(data, LOG_FILE), 'a', encoding='utf-8', buffering=1)
+        # one stream for both, kept small (#310); imported here: only a windowed build needs it
+        from whisperwriter.rotating_log import RotatingTextLog
+        log = RotatingTextLog(os.path.join(data, LOG_FILE))
         if sys.stdout is None:
             sys.stdout = log
         if sys.stderr is None:

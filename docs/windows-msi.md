@@ -26,8 +26,8 @@
 | `…\models\ggml-breeze-turbo-r32.bin` | **rc.5 的完整版**才把模型放在安裝資料夾（rc.6 起的 MSI 不再有這個檔案，但程式仍會讀到它，直到那個安裝被取代）。CI 的 staged 資料夾用不分變體的 `models\ggml-whisper-turbo-zhtw.bin`（#42 以前是上面的舊名），MSI 從那裡取檔、換成上面的名稱裝進模型資料夾。檔名不帶 q8_0／f16，換版本時設定檔不用改 |
 | `…\models\ggml-silero-v6.2.0.bin`、`variant.txt` | VAD 模型（兩種 MSI 都有）；`variant.txt` 寫 `q8_0`、`f16`（低於 0.2.1 的版本才有 f16 MSI）或 `app`；免安裝版 zip 裡寫 `portable`（見「免安裝版 zip」） |
 | `%APPDATA%\WhisperNib\config.yaml` | 使用者設定；第一次啟動時從 `default-config.yaml` 複製，之後不再覆蓋 |
-| `%APPDATA%\WhisperNib\whisperwriter.log` | stdout／stderr（視窗程式沒有主控台）。「輸出到終端機」開著時含轉寫文字；新安裝預設關閉 |
-| `%APPDATA%\WhisperNib\logs\whisper-server.log`（＋`.1`、`.2`） | 0.1.2 起：whisper-server 的輸出與 backend 事件（裝置、flash attention、重啟、每次聽寫的字數），**不含轉寫文字**；約 2 MB 換檔。系統匣「開啟記錄資料夾」開這裡。見 `docs/whispercpp-backend.md`「記錄檔」 |
+| `%APPDATA%\WhisperNib\whisperwriter.log`（＋`.1`、`.2`） | stdout／stderr（視窗程式沒有主控台）。約 2 MB 換檔。「輸出到終端機」開著時含轉寫文字；新安裝預設關閉 |
+| `%APPDATA%\WhisperNib\logs\whisper-server.log`（＋`.1` 到 `.5`） | 0.1.2 起：whisper-server 的輸出與 backend 事件（裝置、flash attention、重啟、每次聽寫的字數），**不含轉寫文字**；約 2 MB 換檔。系統匣「開啟記錄資料夾」開這裡。見 `docs/whispercpp-backend.md`「記錄檔」 |
 | `%APPDATA%\WhisperNib\recordings\` | 最近 500 段錄音與 `index.tsv`（修正視窗要用） |
 | `%APPDATA%\WhisperNib\profiles\` | #43：個人 profile 資料夾（不會自動建立；`WHISPERWRITER_PROFILES_DIR` 可改位置）。Windows 沒有 `whisper-profile`，用環境變數 `WHISPERWRITER_PROFILE=<名稱>` 選 profile |
 | `…\_internal\build-info.json` | 0.1.3 起：`{"version", "commit"}`，CI 由 tag／dispatch 的版本號產生；更新程式拿它比對 |

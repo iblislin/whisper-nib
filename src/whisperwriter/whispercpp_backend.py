@@ -138,10 +138,12 @@ FLASH_ATTN_SETTINGS = ('auto', 'on', 'off')
 VENDORS = ('intel', 'amd', 'nvidia', 'other', 'cpu')
 GGML_FTYPE_Q8_0 = 7            # ggml.h GGML_FTYPE_MOSTLY_Q8_0 (whisper_model_load: ftype = 7)
 
-# whisper-server.log: about 2 MB per file, the current one plus two rotated ones.
+# whisper-server.log: about 2 MB per file, the current one plus five rotated ones (#310). A
+# computer in daily use adds about 1 MB a day, so two old files reached back only 4 to 7 days;
+# five reach about 10 to 14.
 SERVER_LOG_FILE = 'whisper-server.log'
 LOG_MAX_BYTES = 2 * 1024 * 1024
-LOG_BACKUPS = 2
+LOG_BACKUPS = 5
 
 # Start-up log lines of whisper.cpp v1.9.6 (~/src/whisper.cpp at 96ec4d9):
 #   ggml-vulkan.cpp ggml_vk_print_gpu_info:

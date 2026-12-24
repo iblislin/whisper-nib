@@ -41,6 +41,7 @@ import traceback
 import types
 
 from whisperwriter import app_paths
+from whisperwriter.rotating_log import RotatingTextLog
 
 TRACE_FLAG = '--debug-trace'
 ENV_VAR = 'WHISPERWRITER_DEBUG_TRACE'
@@ -540,7 +541,7 @@ class StallDetector:
         `_beat` and `check` with times of their own, to drive the detector without a timer
         or a watchdog thread."""
         os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
-        self._file = open(self.path, 'a', encoding='utf-8', buffering=1)
+        self._file = RotatingTextLog(self.path)      # 2 MB and two old ones (#310)
         self._write(f'stall detector started: heartbeat {self.heartbeat_ms} ms, gaps over '
                     f'{self.gap_ms} ms recorded, stacks dumped after {self.threshold_s * 1000:.0f} ms '
                     f'(pid {os.getpid()})')

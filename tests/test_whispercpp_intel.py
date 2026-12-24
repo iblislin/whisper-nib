@@ -345,7 +345,7 @@ class ServerLogFile(FakeServerCase):
             self.assertIn('line 0199', f.read(), 'the newest line is in the current file')
 
     def test_default_sizes(self):
-        self.assertEqual((wcpp.LOG_MAX_BYTES, wcpp.LOG_BACKUPS), (2 * 1024 * 1024, 2))
+        self.assertEqual((wcpp.LOG_MAX_BYTES, wcpp.LOG_BACKUPS), (2 * 1024 * 1024, 5))
 
     def test_unwritable_dir_does_not_stop_the_backend(self):
         blocker = os.path.join(self.tmp.name, 'file')

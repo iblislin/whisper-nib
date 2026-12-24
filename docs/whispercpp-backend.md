@@ -370,7 +370,7 @@ ggml-vulkan 沒有 CPU fallback，device lost 會讓 whisper-server 整個結束
 
 ### 記錄檔
 
-- `app_paths.log_dir()`：Windows 是 `%APPDATA%\WhisperNib\logs`；Linux 是 `~/.config/WhisperNib/logs`（Linux 版原本沒有記錄檔目錄，console 輸出進 systemd journal）。檔名 `whisper-server.log`，約 2 MB 換一個檔，保留兩個舊檔（`.1`、`.2`）。
+- `app_paths.log_dir()`：Windows 是 `%APPDATA%\WhisperNib\logs`；Linux 是 `~/.config/WhisperNib/logs`（Linux 版原本沒有記錄檔目錄，console 輸出進 systemd journal）。檔名 `whisper-server.log`，約 2 MB 換一個檔，保留五個舊檔（`.1` 到 `.5`），合計最多約 12 MB。
 - 內容：server 的每一行輸出（`server | …`），以及 backend 的事件（`app    | …`：啟動旗標、裝置與廠牌、flash attention、ftype、載入時間、每次請求的音訊秒數、**字數**、耗時、重啟與 fallback 的原因）。**不寫聽寫文字**：測試用含特殊字串的回覆＋ segment 格式的 stdout 驗證過檔案與 console 都沒有它；實際的 v1.9.6 server 轉寫 jfk.wav 後，記錄檔裡也找不到 "country"（同一個檔裡有 `Running whisper.cpp inference` 這種 stdout 行，代表 stdout 確實有被記錄）。
 - 系統匣選單「**開啟記錄資料夾**」開啟這個資料夾（不存在就先建立）。
 - 注意 `%APPDATA%\WhisperNib\whisperwriter.log`（app 的 stdout）可能**含轉寫文字**（「輸出到終端機」開著時；新安裝預設關閉）。要請同事回傳的是 `logs` 資料夾。

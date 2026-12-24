@@ -1,0 +1,182 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+A text stream that appends to a log file and keeps it small (#310).
+
+The installed program has no terminal: `whisperwriter.log` is its sys.stdout and sys.stderr
+(app_paths.prepare_frozen_environment). `RotatingTextLog` is that stream, and the stall log of
+debug_trace. The file in use stays within `max_bytes`, beside `backups` old ones (`.1` is the
+newest). Rules it keeps:
+
+- It rotates when it is opened and while it is written, only between lines. A line longer than
+  the limit goes into a new file whole.
+- A line is written when it is complete (or at flush()). Each thread's unfinished line is held
+  apart, so lines from several threads stay whole.
+- fileno() is ONE number for the life of the stream. faulthandler and the like keep the number,
+  so it must never come to mean another file: while the file is renamed, the number points at the
+  null device (Windows cannot rename an open file).
+- A rename that fails (another process holds the file) changes nothing: the stream goes on in the
+  same file, raises nothing and tries again after `retry_s`.
+- It never prints and never logs: it IS standard output.
+
+Only the standard library, and nothing that start-up does not already import.
+"""
+import io
+import os
+import re
+import threading
+import time
+
+MAX_BYTES = 2 * 1024 * 1024
+BACKUPS = 2
+RETRY_S = 60.0
+# an unfinished line this long is written anyway, so that memory does not grow with it
+PARTIAL_LIMIT = 64 * 1024
+
+_FLAGS = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, 'O_BINARY', 0)
+_AFTER_LINE_END = re.compile(rb'(?<=\n)|(?<=\r)(?!\n)')
+
+
+class RotatingTextLog(io.TextIOBase):
+    encoding = 'utf-8'
+    errors = 'backslashreplace'
+    line_buffering = True
+    mode = 'a'
+
+    def __init__(self, path, max_bytes=MAX_BYTES, backups=BACKUPS, retry_s=RETRY_S,
+                 clock=time.monotonic):
+        self._done = True                 # for close() by the finaliser if open() fails
+        self.name = path
+        self.max_bytes = max_bytes
+        self.backups = max(1, backups)
+        self.retry_s = retry_s
+        self._clock = clock
+        self._lock = threading.RLock()    # reentrant: a signal handler may print
+        self._pending = {}                # thread ident -> its unfinished line
+        self._between_lines = True
+        self._retry_at = None
+        self._lost = False                # the file could not be opened again
+        self._fd = os.open(path, _FLAGS, 0o666)
+        self._done = False
+        if os.fstat(self._fd).st_size > max_bytes:
+            self._rotate()                # left over from a version without a limit
+
+    # -- what users of sys.stdout / sys.stderr call ------------------------------------------
+
+    @property
+    def closed(self):
+        return self._done
+
+    def writable(self):
+        return True
+
+    def isatty(self):
+        return False
+
+    def fileno(self):
+        if self._done:
+            raise ValueError('I/O operation on closed file')
+        return self._fd
+
+    def write(self, text):
+        if not isinstance(text, str):
+            raise TypeError(f'write() argument must be str, not {type(text).__name__}')
+        with self._lock:
+            if self._done:
+                raise ValueError('I/O operation on closed file')
+            ident = threading.get_ident()
+            data = self._pending.pop(ident, '') + text
+            end = max(data.rfind('\n'), data.rfind('\r')) + 1
+            if len(data) >= PARTIAL_LIMIT:
+                end = len(data)
+            if end:
+                self._emit(data[:end])
+            if data[end:]:
+                self._pending[ident] = data[end:]
+        return len(text)
+
+    def flush(self):
+        """Write the calling thread's unfinished line. The others' stay: flushing them would cut
+        them."""
+        with self._lock:
+            data = self._pending.pop(threading.get_ident(), '')
+            if data and not self._done:
+                self._emit(data)
+
+    def close(self):
+        with self._lock:
+            if self._done:
+                return
+            for data in self._pending.values():
+                self._emit(data)
+            self._pending.clear()
+            self._done = True
+            os.close(self._fd)
+
+    # -- the file ------------------------------------------------------------------------------
+
+    def _emit(self, text):
+        if os.linesep != '\n':
+            text = text.replace('\n', os.linesep)
+        for line in _AFTER_LINE_END.split(text.encode(self.encoding, self.errors)):
+            if line:
+                self._put(line)
+
+    def _put(self, line):
+        """Append one line (or the unfinished end of one). A disk that refuses is not a reason to
+        stop the program that prints."""
+        try:
+            if self._lost:
+                self._reopen()
+            size = os.fstat(self._fd).st_size      # another process may append too
+            if size and size + len(line) > self.max_bytes and self._between_lines \
+                    and (self._retry_at is None or self._clock() >= self._retry_at):
+                self._rotate()
+            view = memoryview(line)
+            while view:
+                view = view[os.write(self._fd, view):]
+            self._between_lines = line.endswith((b'\n', b'\r'))
+        except OSError:
+            pass
+
+    def _rotate(self):
+        try:
+            # the number stays taken, the file is let go
+            null = os.open(os.devnull, os.O_WRONLY)
+            try:
+                os.dup2(null, self._fd, inheritable=False)
+            finally:
+                os.close(null)
+            self._shift()
+            self._retry_at = None
+        except OSError:
+            self._retry_at = self._clock() + self.retry_s
+        self._lost = True
+        try:
+            self._reopen()
+        except OSError:
+            pass                           # tried again at the next line
+
+    def _reopen(self):
+        fd = os.open(self.name, _FLAGS, 0o666)
+        try:
+            os.dup2(fd, self._fd, inheritable=False)
+        finally:
+            os.close(fd)
+        self._lost = False
+
+    def _shift(self):
+        """name -> name.1 -> name.2 ... The file in use is moved first: if that is refused,
+        no old file has been touched."""
+        aside = self.name + '.rotating'
+        os.replace(self.name, aside)
+        try:
+            for number in range(self.backups - 1, 0, -1):
+                try:
+                    os.replace(f'{self.name}.{number}', f'{self.name}.{number + 1}')
+                except FileNotFoundError:
+                    pass
+            os.replace(aside, f'{self.name}.1')
+        except OSError:
+            os.replace(aside, self.name)
+            raise
