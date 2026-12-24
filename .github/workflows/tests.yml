@@ -106,7 +106,31 @@ jobs:
             test-run.txt
           retention-days: 14
 
-  # Passes only when every job above passed and together they ran the whole module list once.
+  # ruff and pyright over src/, tools/ and server/ (#269), with a baseline: only what is new fails. A job of
+  # its own that nothing waits for, so it lengthens no other. tools/static_check.py says which rules and
+  # why; the same command runs on a workstation (docs/dev-setup.md). The two tools are in a venv of
+  # their own, pinned with hashes; what the program imports comes from the test jobs' .venv.
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the job
+        uses: ./.github/actions/test-env
+
+      - name: Install ruff and pyright
+        run: |
+          python -m venv "$RUNNER_TEMP/static"
+          "$RUNNER_TEMP/static/bin/python" -m pip install --require-hashes --no-deps -r tools/static-check/requirements.txt
+
+      - name: Look for new findings
+        run: '"$RUNNER_TEMP/static/bin/python" tools/static_check.py --python .venv/bin/python'
+
+  # Passes only when every test job passed and together they ran the whole module list once.
   verify:
     needs: [shard, timing]
     if: always()

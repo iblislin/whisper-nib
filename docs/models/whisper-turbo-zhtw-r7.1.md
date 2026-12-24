@@ -109,6 +109,10 @@ MER %，r7.1 的括號是 95 % 信賴區間；差的括號是配對區間。
 十個區間全部含 0：**在乾淨語音上，r7.1 與 r6、與 r7 都沒有可分辨的差別。** 以這些集合的大小，只能排除大約 1 pp 以上的退步。
 維護者的兩組錄音（50 段聽寫、413 段 held-out）是私人資料，只記錄錯誤率。
 
+> **註（2026-12-24，MER）：** Common Voice 300 段裡有 5 段、NTUML2021 300 段裡有 8 段的句子出現在 r6 到 r8 的訓練文字裡。拿掉後 r7.1 是 5.15 與 7.34（原本 5.08 與 7.34），r6 是 5.40 與 7.23（原本 5.33 與 7.23）；兩者的比較都不變，包括 0 dB 與 5 dB 的雜訊。這裡的 NTUML2021 用的是修正空格問題之後的計分，所以原本的值不是上表的 7.62 與 7.52。
+>
+> **Note (2026-12-24, MER):** the sentences of 5 of the 300 Common Voice clips and 8 of the 300 NTUML2021 clips stand in the training texts of r6 to r8. Without them r7.1 has 5.15 and 7.34 (before: 5.08 and 7.34) and r6 has 5.40 and 7.23 (before: 5.33 and 7.23). No comparison between the two changes, the 0 dB and 5 dB noise sets included.
+
 ### 吵雜語音：0 dB 與 5 dB 比 r6 好
 
 同樣的 300 段 Common Voice，每段混進一段**不在任何訓練噪音池裡**的真實錄音（打字、風扇、街道、音樂等），固定種子，三個模型用同一批混音。

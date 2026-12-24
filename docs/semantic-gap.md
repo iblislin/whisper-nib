@@ -118,7 +118,7 @@ Notes per element:
 - **Scroll bar**: the thumb fades 0.2 s on hover (ScrollbarFade)
 - **Plain text**: text colour is the palette's WindowText
 - **Waveform seek bar**: ui/widgets/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); the pointing cursor is the hover cue (Fomantic's hover is the thumb's background, and there is no thumb)
-- **Slider**: #16 F9: `ui/widgets/slider.py` `Slider(FomanticSlider)`, width=None so it follows its layout; the thumb lights (#F2F2F2, 0.3 s `ease`) under the pointer and while the slider has focus; disabled paints the whole slider at 0.5 opacity as one group (slider.css `.ui.disabled.slider`). The read-out beside it is a plain label inside `ui/widgets/slider.py` `LabeledSlider`
+- **Slider**: #16 F9: `ui/widgets/slider.py` `Slider(FomanticSlider)`, width=None so it follows its layout; the thumb lights (#F2F2F2, 0.3 s) under the pointer and while the slider has focus; disabled paints the whole slider at 0.5 opacity as one group (slider.css `.ui.disabled.slider`). The read-out beside it is a plain label inside `ui/widgets/slider.py` `LabeledSlider`
 - **Recording badge**: drawn by ui/rec_indicator.py, pulses while recording (no Fomantic pulse)
 - **Label style cards**: ui/style_cards.py (#255): one choice, a card per style with a moving picture painted by the real label; the chosen card has a PRIMARY border, darker with the keyboard focus
 - **Page logo**: ui/app_window.py (rc.6 item 4): the engraved logo at the top of the 狀態 and 診斷 pages, rendered by icons.logo_pixmap; a picture has no states

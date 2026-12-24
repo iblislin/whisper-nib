@@ -54,9 +54,4 @@ def limit(signum):
         signal.alarm(LIMIT_S)           # SIGALRM's default action ends the process
 
 
-def received():
-    """Whether the program is ending because of a SIGTERM."""
-    return _limited
-
-
 _limited = False

@@ -18,7 +18,7 @@ import os
 from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, Qt, Signal
 from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
 
-from whisperwriter.ui.widgets.form_state import PromptLabel, set_error_state
+from whisperwriter.ui.widgets.form_state import PromptLabel, has_error_state, set_error_state
 from whisperwriter.ui import tokens
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.inputs import TextInput
@@ -164,6 +164,14 @@ class PathField(QWidget):
     def problem(self):
         return self._problem
 
+    def apply_error_state(self, _error):
+        """`set_error_state` on the whole field: the form's own error (`form.Field.set_error`). It has
+        no say about the path's problem, which stays red when the form has nothing against it (#286)."""
+        self._show_error()
+
+    def _show_error(self):
+        set_error_state(self.display, bool(self._problem) or has_error_state(self))
+
     def refresh_default(self):
         """Re-read what the default resolves to (e.g. after a related setting changed)."""
         self._refresh()
@@ -180,6 +188,6 @@ class PathField(QWidget):
         self.display.field.setToolTip(text)         # not the buttons'
         self.clear_button.setEnabled(self._value is not None)
         self._problem = (self._validate(self._value) or '') if (self._validate and self._value) else ''
-        set_error_state(self.display, bool(self._problem))
+        self._show_error()
         self.prompt.setText(self._problem)
         self.prompt.setVisible(bool(self._problem))

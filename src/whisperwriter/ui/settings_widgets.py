@@ -174,7 +174,7 @@ def make_list_editor(kind, fill=False):
 
 class _Relay(QObject):
     """Carries key events from the listener's thread to the GUI thread (queued signal)."""
-    event = Signal(object, bool)
+    keyEvent = Signal(object, bool)     # (`event` is the method through which Qt delivers to this object)
 
 
 class KeyCaptureButton(Button):
@@ -200,7 +200,7 @@ class KeyCaptureButton(Button):
         self.recorder = None
         self._source = None
         self._relay = _Relay()
-        self._relay.event.connect(self.feed, Qt.QueuedConnection)
+        self._relay.keyEvent.connect(self.feed, Qt.QueuedConnection)
         self.clicked.connect(self.toggle_recording)
 
     def is_recording(self):
@@ -219,7 +219,7 @@ class KeyCaptureButton(Button):
         self._source = self.source_provider()
         if self._source is not None:
             relay = self._relay         # the listener's thread holds this, not the button (#134)
-            self._source.begin(lambda key, pressed: relay.event.emit(key, pressed))
+            self._source.begin(lambda key, pressed: relay.keyEvent.emit(key, pressed))
         else:
             self.grabKeyboard()
 

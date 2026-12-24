@@ -249,7 +249,8 @@ min_control_height=theme.row_min_height(), stretch_control=...)`):
   (`field.set_badge(translate('settings_window', 'Restart required'))`). No other setting carries a
   badge. (This looks at the metadata only, so it also works for entries the models do not know.)
 - **Error targets** (the widget that turns red when the field is in error): by default the control
-  itself; for `line_edit` the line edit; for `path` and `hotkey` the read-only `display` box; for
+  itself; for `line_edit` the line edit; for `hotkey` the read-only `display` box; for `path` the
+  `PathField`, whose display is red for the form's error or for the path's own problem (#286); for
   `list` and `hotkey_list` the editor's own list view or chip area (a pair table's `view`, else
   the chip editor's `area`), found inside the widget.
 - **Option help**: when the entry has `option_help`, every change signal of the setting (§4.5)

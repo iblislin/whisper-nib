@@ -7,8 +7,9 @@ computed from the ggml model file instead of by a whisper-server request.
 Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_whispercpp_tokens
 
 The golden counts in tests/fixtures/whispercpp_token_counts.json were produced by calling
-whisper_tokenize() of a real whisper.cpp v1.9.6 build on the multilingual vocabulary. The
-vocabulary used here is the bundled assets/whisper-tokenizer.json, whose entries were checked
+whisper_tokenize() of an unpatched whisper.cpp v1.9.6 build on the multilingual vocabulary. The
+ids in tests/fixtures/whispercpp_token_ids.json are the model's own tokenizer's, which the fork
+(patch 0016, #294) matches. The vocabulary used here is the bundled assets/whisper-tokenizer.json, whose entries were checked
 to be identical (50257 strings, same ids) to the `vocab` block of ggml-breeze-turbo-r32-q8_0.bin,
 so a repository checkout needs no model file.
 """
@@ -29,6 +30,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 from whisperwriter import whispercpp_tokens as wt  # noqa: E402
 
 FIXTURE = os.path.join(REPO, 'tests', 'fixtures', 'whispercpp_token_counts.json')
+IDS = os.path.join(REPO, 'tests', 'fixtures', 'whispercpp_token_ids.json')
 BUNDLED = os.path.join(REPO, 'assets', 'whisper-tokenizer.json')
 
 
@@ -66,7 +68,7 @@ def bundled_vocabulary():
 
 
 class GoldenCounts(unittest.TestCase):
-    """The port equals whisper.cpp's own tokenizer on every recorded prompt."""
+    """count_stock() equals the tokenizer of an unpatched whisper.cpp on every recorded prompt."""
 
     @classmethod
     def setUpClass(cls):
@@ -79,8 +81,8 @@ class GoldenCounts(unittest.TestCase):
         self.assertGreater(sum(1 for _, n in self.cases if n > 50), 50)
 
     def test_every_recorded_prompt_has_the_servers_count(self):
-        wrong = [(prompt, n, wt.count_tokens(self.vocabulary, prompt)) for prompt, n in self.cases
-                 if wt.count_tokens(self.vocabulary, prompt) != n]
+        wrong = [(prompt, n, wt.count_stock(self.vocabulary, prompt)) for prompt, n in self.cases
+                 if wt.count_stock(self.vocabulary, prompt) != n]
         self.assertEqual(wrong, [])
 
     def test_it_is_not_byte_pair_merging(self):
@@ -97,13 +99,67 @@ class GoldenCounts(unittest.TestCase):
         self.assertGreater(len(differing), 0)
 
 
-class Tokenizer(unittest.TestCase):
+class TheModelsCutting(unittest.TestCase):
+    """#294: tokenize() is the cutting of the fork's whisper.cpp (patch 0016), which is the model's own. The
+    expected ids were made with the `tokenizers` package from the model's tokenizer.json; patch 0016's
+    whisper_tokenize() gave the same ids for them."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.vocabulary = bundled_vocabulary()
+        with open(IDS, encoding='utf-8') as f:
+            cls.cases = json.load(f)['cases']
+
+    def test_every_case_has_the_tokenizers_ids(self):
+        self.assertGreater(len(self.cases), 30)
+        self.assertGreaterEqual(max(len(text) for text, _ in self.cases), 2000)
+        wrong = [(text[:60], ids[:20], wt.tokenize(self.vocabulary, text)[:20]) for text, ids in self.cases
+                 if wt.tokenize(self.vocabulary, text) != ids]
+        self.assertEqual(wrong, [])
+
+    def test_the_programs_count_is_the_engines(self):
+        differ = 0
+        for text, ids in self.cases:
+            self.assertEqual(wt.count_tokens(self.vocabulary, text), len(ids), text[:60])
+            stock = wt.count_stock(self.vocabulary, text)
+            self.assertEqual(wt.count_tokens(self.vocabulary, text, bpe=False), stock, text[:60])
+            differ += stock != len(ids)
+        self.assertGreater(differ, 0)       # control: the two cuttings are not the same thing
+
+    def test_the_settings_counter_counts_as_the_engine(self):
+        try:
+            from tokenizers import Tokenizer
+        except ImportError:
+            self.skipTest('tokenizers is not installed')
+        from whisperwriter import prompt_budget
+        hf = Tokenizer.from_file(BUNDLED)
+        self.assertFalse(prompt_budget.leading_space(False, 'whispercpp'))
+        self.assertTrue(prompt_budget.leading_space(False, 'faster_whisper'))
+        self.assertTrue(prompt_budget.leading_space(True, 'whispercpp'))
+        # a setting's text has no spaces at its ends (the counter cuts them off)
+        cases = [(text, ids) for text, ids in self.cases if text == text.strip()]
+        self.assertGreater(len(cases), 25)
+        for text, ids in cases:
+            self.assertEqual(prompt_budget.count_tokens(text, hf, leading_space=False), len(ids), text[:60])
+        # control: with faster-whisper's space the first word of a list is another one
+        self.assertNotEqual(prompt_budget.count_tokens('Kubernetes', hf),
+                            prompt_budget.count_tokens('Kubernetes', hf, leading_space=False))
+
+    def test_bytes_that_are_no_utf_8_are_kept_one_by_one(self):
+        vocabulary = wt.Vocabulary({bytes([b]): b for b in range(256)})
+        data = b'a\xff\xe5\x8f b'
+        self.assertEqual(wt.tokenize(vocabulary, data), list(data))
+
+
+class StockTokenizer(unittest.TestCase):
+    """count_stock(): the longest-prefix cutting of an unpatched whisper.cpp."""
+
     def setUp(self):
         self.vocabulary = wt.Vocabulary({t: i for i, t in enumerate(
             small_vocabulary_tokens(b' Kafka', b',', b' Docker', b'Ka', b'\xe5\x8f\xb0'))})
 
     def count(self, text):
-        return wt.count_tokens(self.vocabulary, text)
+        return wt.count_stock(self.vocabulary, text)
 
     def test_empty_text_is_zero(self):
         self.assertEqual(self.count(''), 0)
@@ -121,11 +177,12 @@ class Tokenizer(unittest.TestCase):
         self.assertEqual(self.count('灣'), 3)                 # three UTF-8 bytes
 
     def test_bytes_are_accepted_as_sent(self):
-        self.assertEqual(wt.count_tokens(self.vocabulary, ' Kafka'.encode()), 1)
+        self.assertEqual(wt.count_stock(self.vocabulary, ' Kafka'.encode()), 1)
 
     def test_a_byte_missing_from_the_vocabulary_is_skipped(self):
         vocabulary = wt.Vocabulary({b'a': 0})
-        self.assertEqual(wt.count_tokens(vocabulary, 'abca'), 2)
+        self.assertEqual(wt.count_stock(vocabulary, 'abca'), 2)
+        self.assertEqual(wt.tokenize(vocabulary, 'abca'), [0, 0])
 
 
 class ReadVocabulary(unittest.TestCase):

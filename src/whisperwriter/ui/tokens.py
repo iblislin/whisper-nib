@@ -330,11 +330,12 @@ DIFF_DEBOUNCE_MS = DURATION_FAST_MS
 # curve runs from (0, 0) to (1, 1)); motion.cubic_bezier_curve() turns one into a QEasingCurve.
 # Qt's built-in polynomial in-out types are NOT these curves (they differ by up to ~0.1 of the
 # range), and a source scan (tests/test_easing.py) forbids them as literals.
-#   EASE_IN_OUT  the CSS `ease-in-out` keyword. The default for an animation WhisperNib defines
-#                itself (the label morph, the logo spin), unless one is specified otherwise.
-#   EASE         the CSS `ease` keyword, which every Fomantic transition without an explicit
-#                timing function uses (toggle, scrollbar, form focus, progress sheen): copied
-#                exactly, never approximated.
+#   EASE_IN_OUT  the CSS `ease-in-out` keyword. The curve of every animation, WhisperNib's own (the
+#                label morph, the logo spin) and since 2026-12-24 Fomantic's too (toggle, popup,
+#                modal, scrollbar, form focus: `theme.configure_fomantic`), unless one is specified
+#                otherwise.
+#   EASE         the CSS `ease` keyword, Fomantic's own. Only for a bar that follows real progress
+#                (`progress.width`, `rec_indicator.PROGRESS_EASING`).
 #   EASE_OUT     `cubic-bezier(0, 0, 0.58, 1)`, the CSS `ease-out` shape: the live waveform's fall.
 EASE_IN_OUT = (0.42, 0.0, 0.58, 1.0)
 EASE = (0.25, 0.1, 0.25, 1.0)

@@ -346,7 +346,7 @@ ELEMENTS = [
     element('Slider', ['fomantic_qt.slider.Slider'],
             'modules/slider: ui slider', HARNESS, 'slider', S(Y, NA, Y, Y, NA), 'painted',
             notes='#16 F9: `ui/widgets/slider.py` `Slider(FomanticSlider)`, width=None so it follows its layout; '
-                  'the thumb lights (#F2F2F2, 0.3 s `ease`) under the pointer and while the '
+                  'the thumb lights (#F2F2F2, 0.3 s) under the pointer and while the '
                   'slider has focus; disabled paints the whole slider at 0.5 opacity as one '
                   'group (slider.css `.ui.disabled.slider`). The read-out beside it is a plain '
                   'label inside `ui/widgets/slider.py` `LabeledSlider`'),

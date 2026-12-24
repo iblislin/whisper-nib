@@ -128,6 +128,31 @@ sudo apt install ffmpeg        # Debian / Ubuntu
 - **產生 fixtures 要完整版。** `tools/make_transcript_fixtures.py` 需要有編碼器（AAC、H.264、Opus 或 Vorbis、FLAC，MP3 可有可無）的完整 FFmpeg；一般發行版的套件就夠。fixtures 已經 commit，平常用不到這支工具。
 - **Windows MSI 不用這個。** MSI 帶的是 CI 另外建的 decode-only LGPL 版（放在安裝資料夾的 `ffmpeg\`），不使用 `PATH` 上的那個。
 
+## 靜態檢查（ruff 與 pyright，#269）
+
+每次 push，`tests.yml` 的 `static` job 用 ruff 與 pyright 檢查 `src/`、`tools/`、`server/`，**只有新的問題才會失敗**，不檢查排版。在自己的電腦上跑同一個檢查（約 1 到 2 分鐘）：
+
+```sh
+~/venv/whisper-nib-static/bin/python tools/static_check.py
+```
+
+第一次要先建這個 venv（只放這兩個工具，版本與雜湊釘在 `tools/static-check/requirements.txt`；pyright 需要 `PATH` 上有 Node.js）：
+
+```sh
+python3.14 -m venv ~/venv/whisper-nib-static
+~/venv/whisper-nib-static/bin/pip install --require-hashes --no-deps -r tools/static-check/requirements.txt
+```
+
+- **檢查什麼**：只有少數幾條規則，每一條都在這裡找到過錯誤或陷阱，或是防止發生過的錯誤。選這些規則的理由寫在 `tools/static_check.py` 開頭。
+  - 用了不存在的名稱：函式、方法或屬性改名或移除之後，還有地方在用。
+  - 蓋住 Qt 的名稱：在 Qt 的類別裡，把 `self.pressed`、`self.actions`、`style()` 這類 Qt 自己的方法或 signal 換成別的意思。換一個名稱就好。
+  - `open()` 沒有寫 `encoding`（只看 `src/` 與 `server/`）：中文版 Windows 的預設編碼是 cp950。
+- **`NEW`：新的問題。** 修正它。確定是誤報時，在程式碼裡講清楚（例如在類別裡宣告那個屬性，ruff 的規則可以用 `# noqa: 規則`），或更新 baseline，並在 commit 裡寫理由。
+- **`GONE`：baseline 裡的問題不見了**（修好了，或搬到別的函式）。只是警告，不算失敗，所以修好東西不會讓 main 變紅。每次發版前更新一次 baseline，清單就會變短。
+- **更新 baseline**：`~/venv/whisper-nib-static/bin/python tools/static_check.py --write`，再 commit `tools/static-check/baseline.json`。合併時這個檔案有衝突，也用這個指令重新產生。baseline 不記行號，同一個函式裡的程式碼往上或往下移，不算新的問題。
+- **結束碼 2：檢查本身沒有正常執行**，不代表程式沒有問題。最常見的原因是程式的 venv 比 `poetry.lock` 舊；先更新它，或用 `--python` 指定另一個。每次執行也會檢查 `tests/fixtures/static_check_planted.py` 裡故意寫錯的地方，漏掉任何一個就以 2 結束。
+- **換工具的版本**：改 `tools/static-check/requirements.in`，照檔案開頭的指令重新產生 `requirements.txt`，再更新 baseline。
+
 ## 跑測試
 
 完整測試（`tests/` 與 `tests/rewrite_specs/`）可以平行跑（#66），預設分成 12 份：

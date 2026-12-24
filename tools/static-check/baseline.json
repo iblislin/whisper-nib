@@ -1,0 +1,18 @@
+{
+"reportAttributeAccessIssue | src/whisperwriter/accessibility/uia_com.py | _declare | from ctypes import HRESULT, POINTER, c_int, c_ulong | \"HRESULT\" is unknown import symbol": 1,
+"reportAttributeAccessIssue | src/whisperwriter/resources.py | NvmlGpuMemory._start | nvml.nvmlInit() | Cannot access attribute \"nvmlInit\" for class \"_Missing\"": 1,
+"reportAttributeAccessIssue | src/whisperwriter/resources.py | NvmlGpuMemory.close | self._nvml.nvmlShutdown() | Cannot access attribute \"nvmlShutdown\" for class \"_Missing\"": 1,
+"reportAttributeAccessIssue | src/whisperwriter/resources.py | NvmlGpuMemory.collect | devices = nvml.nvmlDeviceGetCount() | Cannot access attribute \"nvmlDeviceGetCount\" for class \"_Missing\"": 1,
+"reportAttributeAccessIssue | src/whisperwriter/resources.py | NvmlGpuMemory.collect | for lister in (nvml.nvmlDeviceGetComputeRunningProcesses, | Cannot access attribute \"nvmlDeviceGetComputeRunningProcesses\" for class \"_Missing\"": 1,
+"reportAttributeAccessIssue | src/whisperwriter/resources.py | NvmlGpuMemory.collect | handle = nvml.nvmlDeviceGetHandleByIndex(index) | Cannot access attribute \"nvmlDeviceGetHandleByIndex\" for class \"_Missing\"": 1,
+"reportAttributeAccessIssue | src/whisperwriter/resources.py | NvmlGpuMemory.collect | nvml.nvmlDeviceGetGraphicsRunningProcesses): | Cannot access attribute \"nvmlDeviceGetGraphicsRunningProcesses\" for class \"_Missing\"": 1,
+"reportAttributeAccessIssue | src/whisperwriter/ui/app_window.py | CorrectionPage.__init__ | self.actions = TrainingSkillRow(self.popup_button) | Cannot assign to attribute \"actions\" for class \"CorrectionPage\"": 1,
+"reportAttributeAccessIssue | src/whisperwriter/ui/widgets/message.py | Message.__init__ | self.actions_widget, self.actions, self._variant = row, actions, variant | Cannot assign to attribute \"actions\" for class \"Message\"": 1,
+"reportAttributeAccessIssue | tools/preview_replay.py | Replay.frame | settled = [i < box._final_len for i in range(len(text))] | Cannot access attribute \"_final_len\" for class \"TranscriptBox\"": 1,
+"reportAttributeAccessIssue | tools/readme_screenshots.py | Shooter.transcripts_page | queue.current = running.id | Cannot assign to attribute \"current\" for class \"Queue\"": 1,
+"reportIncompatibleMethodOverride | src/whisperwriter/ui/export_toolbox.py | ExportToolbox.style | def style(self): | Method \"style\" overrides class \"QWidget\" in an incompatible manner": 1,
+"reportIncompatibleMethodOverride | src/whisperwriter/ui/export_toolbox.py | StylePreview.style | def style(self): | Method \"style\" overrides class \"QWidget\" in an incompatible manner": 1,
+"reportIncompatibleMethodOverride | src/whisperwriter/ui/rec_indicator.py | RecIndicator.style | def style(self): | Method \"style\" overrides class \"QWidget\" in an incompatible manner": 1,
+"reportIncompatibleMethodOverride | src/whisperwriter/ui/widgets/modal.py | Modal.actions | def actions(self): | Method \"actions\" overrides class \"QWidget\" in an incompatible manner": 1,
+"reportIncompatibleMethodOverride | src/whisperwriter/ui/widgets/table.py | Table.active_row | def active_row(self): | Method \"active_row\" overrides class \"Table\" in an incompatible manner": 1
+}

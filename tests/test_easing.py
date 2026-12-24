@@ -3,10 +3,12 @@
 """
 #1: animations use the CSS timing functions, not Qt's look-alikes.
 
-- the tokens: EASE_IN_OUT (our own animations' default), EASE (what Fomantic's transitions use),
-  EASE_OUT (the waveform's fall) as exact cubic-bezier control points;
-- each Fomantic animation (toggle, scrollbar fade, form focus fade, progress sheen) runs the exact
-  `ease`, and the floating label's morph the default `ease-in-out`;
+- the tokens: EASE_IN_OUT (every animation), EASE (a bar that follows real progress), EASE_OUT (the
+  waveform's fall) as exact cubic-bezier control points;
+- fomantic-qt's animations (toggle, input, popup, progress sheen) run the exact `ease-in-out` that
+  `theme.configure_fomantic` gives them, and so do our own (scrollbar fade, form focus fade, ratio
+  bar, the floating label's morph and breath); a progress bar's width keeps `ease`, and a loading
+  ring stays linear;
 - the live waveform: a louder level is drawn on the frame it arrives, a quieter one falls by an
   ease-out curve over DURATION_FAST_MS, and none of it adds a timer or an animation;
 - a source scan keeps `QEasingCurve.InOutQuad` / `InOutCubic` literals out of src/, with a
@@ -32,11 +34,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEasingCurve, QTimer, QVariantAnimation  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLineEdit, QScrollBar  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QScrollBar, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from easing_support import curve_error, reference_bezier  # noqa: E402
+from theme_support import configure_fomantic_fresh, reset_for_theme  # noqa: E402
 from whisperwriter.ui import motion, tokens  # noqa: E402
 from whisperwriter.ui.widgets.form_state import FocusFade  # noqa: E402
 from whisperwriter.ui.widgets.labelled_progress import LabelledProgress  # noqa: E402
@@ -75,15 +78,23 @@ class Tokens(unittest.TestCase):
             self.assertGreater(curve_error(QEasingCurve(builtin), tokens.EASE_IN_OUT), 0.01, builtin)
 
 
-class FomanticAnimationsUseEase(unittest.TestCase):
-    def assert_is_ease(self, animation):
+class CurveCase(unittest.TestCase):
+    def assert_curve(self, animation, points=tokens.EASE_IN_OUT):
         curve = animation.easingCurve()
         self.assertEqual(curve.type(), QEasingCurve.BezierSpline)
-        self.assertLess(curve_error(curve, tokens.EASE), TOLERANCE)
+        self.assertLess(curve_error(curve, points), TOLERANCE)
+
+
+class FomanticAnimationsUseEaseInOut(CurveCase):
+    """What `theme.configure_fomantic` gives fomantic-qt, read back from the real widgets."""
+
+    def setUp(self):
+        configure_fomantic_fresh(APP)
+        self.addCleanup(reset_for_theme)
 
     def test_toggle_slide(self):
-        # #198: the toggle is fomantic-qt's, whose declared transitions are the CSS ones; the
-        # knob's `left` is the slide (300 ms) and `ease` is the module's `defaultEasing`
+        # #198: the toggle is fomantic-qt's; the knob's `left` is the slide, and its 300 ms are
+        # Fomantic's
         from fomantic_qt.checkbox import declared_transitions
         toggle = Toggle('x')
         self.addCleanup(toggle.deleteLater)
@@ -92,21 +103,42 @@ class FomanticAnimationsUseEase(unittest.TestCase):
         self.assertEqual(len(slide), 1, 'control: the knob slide is declared once')
         self.assertEqual(slide[0]['duration_ms'], 300.0)
         self.assertEqual(slide[0]['easing_type'], 'BezierSpline')
-        for got, want in zip(slide[0]['bezier'], tokens.EASE):
+        for got, want in zip(slide[0]['bezier'], tokens.EASE_IN_OUT):
             self.assertAlmostEqual(got, want, delta=TOLERANCE)
         # and the animation that moves the knob is the declared one
         track = next(t for t in toggle.tracks() if t.spec['property'] == 'left')
-        self.assert_is_ease(track.anim)
+        self.assert_curve(track.anim)
 
-    def test_scrollbar_fade(self):
-        bar = QScrollBar()
-        self.addCleanup(bar.deleteLater)
-        self.assert_is_ease(ScrollbarFade.install(bar).animation)
+    def test_the_border_of_a_form_field(self):
+        from whisperwriter.ui.widgets.inputs import TextInput
+        box = TextInput('x')
+        self.addCleanup(box.deleteLater)
+        track = next(t for t in box.tracks() if t.prop == 'border-color')
+        self.assert_curve(track.anim)
+        self.assertEqual(track.anim.duration(), 100)
 
-    def test_form_focus_fade(self):
-        edit = QLineEdit()
-        self.addCleanup(edit.deleteLater)
-        self.assert_is_ease(FocusFade.install(edit).animation)
+    def test_a_popup(self):
+        from fomantic_qt.popup import Popup
+        host = QWidget()
+        self.addCleanup(host.deleteLater)
+        popup = Popup(host, 'Tip')
+        self.assertTrue(popup.animations(), 'control: it has one')
+        for animation in popup.animations():
+            self.assert_curve(animation)
+
+    def test_a_bar_follows_real_progress_with_ease(self):
+        progress = LabelledProgress()
+        self.addCleanup(progress.deleteLater)
+        self.assert_curve(progress.track('width').anim, tokens.EASE)
+        self.assert_curve(progress.track('background-color').anim)      # control: only the width
+
+    def test_a_loading_ring_stays_linear(self):
+        from whisperwriter.ui.widgets.loader import Loader
+        host = QWidget()
+        self.addCleanup(host.deleteLater)
+        ring = Loader(host, 'x').animations()[0]
+        for at in (0.1, 0.25, 0.5, 0.9):
+            self.assertAlmostEqual(ring.easingCurve().valueForProgress(at), at, delta=TOLERANCE)
 
     def test_progress_sheen(self):
         progress = LabelledProgress()
@@ -114,17 +146,39 @@ class FomanticAnimationsUseEase(unittest.TestCase):
         progress.show()
         progress.set_percent(20)
         self.assertEqual(progress.sheen_animation().state(), QVariantAnimation.Running)
-        self.assert_is_ease(progress.sheen_animation())
+        self.assert_curve(progress.sheen_animation())
 
 
-class OurOwnAnimationsUseEaseInOut(unittest.TestCase):
-    def test_the_label_morph(self):
+class OurOwnAnimationsUseEaseInOut(CurveCase):
+    def test_scrollbar_fade(self):
+        bar = QScrollBar()
+        self.addCleanup(bar.deleteLater)
+        self.assert_curve(ScrollbarFade.install(bar).animation)
+
+    def test_form_focus_fade(self):
+        edit = QLineEdit()
+        self.addCleanup(edit.deleteLater)
+        self.assert_curve(FocusFade.install(edit).animation)
+
+    def test_ratio_bar(self):
+        from whisperwriter.ui.ratio_bar import RatioBar
+        bar = RatioBar((tokens.BLUE, tokens.GREEN))
+        self.addCleanup(bar.deleteLater)
+        (animation,) = animations_of(bar)
+        self.assert_curve(animation)
+
+    def test_the_label_morph_and_breath(self):
         badge = RecIndicator(playful_source=lambda: False)
         self.addCleanup(badge.deleteLater)
-        curve = badge.morph.easingCurve()
-        self.assertEqual(curve.type(), QEasingCurve.BezierSpline)
-        self.assertLess(curve_error(curve, tokens.EASE_IN_OUT), TOLERANCE)
+        self.assert_curve(badge.morph)
         self.assertEqual(badge.morph.duration(), tokens.DURATION_FAST_MS)
+        self.assert_curve(badge.pulse)
+        curve = badge.pulse.easingCurve()       # it rises as it fell
+        for at in (0.1, 0.25, 0.4):
+            self.assertAlmostEqual(curve.valueForProgress(at), 1 - curve.valueForProgress(1 - at), 9)
+
+    def test_the_label_progress_follows_with_ease(self):
+        self.assertLess(curve_error(rec_indicator.PROGRESS_EASING, tokens.EASE), TOLERANCE)
 
 
 # -- the live waveform ----------------------------------------------------------------------

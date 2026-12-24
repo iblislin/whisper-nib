@@ -736,7 +736,9 @@ class AppWindow(SettingsWindow):
             name = settings['model']
             folder = prompt_budget.ctranslate2_model_dir(settings['model_path'])
         return {'sent': prompt_budget.hotwords_sent(bool(settings['use_api']), settings['base_url']),
-                'model_dir': folder, 'model_name': name}
+                'model_dir': folder, 'model_name': name,
+                'leading_space': prompt_budget.leading_space(bool(settings['use_api']),
+                                                             settings['backend'])}
 
     def set_transcripts_view(self, view):
         """The 「逐字稿」 page's content (#80): main.py builds it on the first visit."""

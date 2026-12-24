@@ -213,9 +213,11 @@ def tr(text):
     return translate(C, text)
 
 
-Answer = namedtuple('Answer', 'number entries problem tokenizer uncounted done failed')
+Answer = namedtuple('Answer', 'number entries problem tokenizer uncounted done failed leading_space',
+                    defaults=(True,))
 # One pass of the worker. tokenizer: what counts the hotwords, or None with `uncounted`, the source
 # text of the reason. done: the Change it made, with the earlier Hand; failed: (the Change, why).
+# leading_space: how the engine counts (prompt_budget.count_tokens).
 
 Change = namedtuple('Change', 'what word before taken')
 # what: 'add', 'keep' (add without a word about it), 'respell' (add, after the hotword got the new
@@ -601,7 +603,7 @@ class DictionaryPage(QWidget):
             except prompt_budget.TokenizerUnavailable as problem:
                 uncounted = problem.reason
             relay.deliver(Answer(number, entries, dictionary.problem, tokenizer, uncounted, done,
-                                 failed))
+                                 failed, context.get('leading_space', True)))
         except Exception as error:
             # The type only: the text of an error could hold a word of the user
             log.error('the dictionary could not be read: %s', type(error).__name__)
@@ -690,7 +692,9 @@ class DictionaryPage(QWidget):
         """The tokens of the words joined as the engines get them; 0 when they cannot be counted (then
         no limit is known either)."""
         tokenizer = self.answer.tokenizer if self.answer is not None else None
-        return prompt_budget.count_tokens(text, tokenizer) if tokenizer is not None else 0
+        if tokenizer is None:
+            return 0
+        return prompt_budget.count_tokens(text, tokenizer, self.answer.leading_space)
 
     def _show_usage(self):
         if self.answer is None:

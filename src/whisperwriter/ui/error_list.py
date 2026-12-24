@@ -277,7 +277,7 @@ class ErrorDelegate(QStyledItemDelegate):
         painter.setFont(self._button_font())
         for name, box in self.button_rects(rect, main).items():
             state = (row, name)
-            if view.pressed == state:
+            if view.pressed_button == state:
                 background, text = theme.BUTTON_ACTIVE, theme.BUTTON_TEXT_ACTIVE
             elif view.hover_button == state:
                 background, text = theme.BUTTON_HOVER, theme.BUTTON_TEXT_HOVER
@@ -307,7 +307,7 @@ class ErrorListView(QListView):
         self.setProperty(ROLE, LIST_ROLE)
         self.hover_row = -1
         self.hover_button = None        # (row, name) of the button under the pointer
-        self.pressed = None             # (row, name) of the button the mouse is down on
+        self.pressed_button = None      # the same of the one the mouse is down on (`pressed` is Qt's signal)
         self._delegate = ErrorDelegate(self)
         self.setItemDelegate(self._delegate)
         self.setSelectionMode(QListView.NoSelection)
@@ -359,7 +359,7 @@ class ErrorListView(QListView):
 
     def _reset(self):
         self._delegate.forget()
-        self.hover_row, self.hover_button, self.pressed = -1, None, None
+        self.hover_row, self.hover_button, self.pressed_button = -1, None, None
         self._relayout()
 
     def _relayout(self, *_args):
@@ -425,12 +425,12 @@ class ErrorListView(QListView):
         if button is None:
             super().mousePressEvent(event)
             return
-        self.pressed = button
+        self.pressed_button = button
         self._repaint_row(button[0])
         event.accept()
 
     def mouseReleaseEvent(self, event):
-        pressed, self.pressed = self.pressed, None
+        pressed, self.pressed_button = self.pressed_button, None
         if pressed is None:
             super().mouseReleaseEvent(event)
             return
