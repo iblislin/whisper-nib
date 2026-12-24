@@ -349,7 +349,7 @@ the side file. When a number is outside `data_sense_r81.json`, change the list, 
 
 ```
 bash r8.1/repo/tools/gpu-train/launch_r81.sh data     # below $GPU_TRAIN_DIR; CPU only, about 10 minutes
-DATA_DIR=data-B PROMPTS=helping bash r8.1/repo/tools/gpu-train/launch_r81.sh data     # another recipe beside it: mixed, helping or none
+DATA_DIR=data-B PROMPTS=helping bash r8.1/repo/tools/gpu-train/launch_r81.sh data     # another recipe beside it: mixed, helping, idle or none
 bash r8.1/repo/tools/gpu-train/launch_r81.sh train    # detached; the same command resumes it
 ```
 

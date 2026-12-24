@@ -47,12 +47,13 @@ if [[ "$STEP" == data ]]; then
   [[ ! -e $R/models/r8.1 ]] || { echo "r8.1 has trained on this data; it stays" >&2; exit 3; }
   mkdir -p "$DATA"
   rm -f "$DATA/GATES_OK" "$DATA/START_OK"
-  # the recipe and its limits as this list is built and counted with them, beside it; PROMPTS (mixed, helping, none) takes another pair of lists and texts
+  # the recipe and its limits as this list is built and counted with them, beside it; PROMPTS (mixed, helping, none) takes another pair of lists and
+  # texts, idle: helping texts, and helping lists with a few useless ones
   LIMITS="$DATA/limits.json"
   python3 -c '
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as f: limits = json.load(f)
-if sys.argv[2]: limits["recipe"].update(lists=sys.argv[2], texts=sys.argv[2])
+if sys.argv[2]: limits["recipe"].update(lists=sys.argv[2], texts="helping" if sys.argv[2] == "idle" else sys.argv[2])
 with open(sys.argv[3], "w", encoding="utf-8") as f: json.dump(limits, f, ensure_ascii=False, indent=1)
 sys.path.insert(0, sys.argv[4]); import data_sense; print(limits["recipe"], len(data_sense.limits_of(limits)), "limits")' "$C/data_sense_r81.json" "${PROMPTS:-}" "$LIMITS" "$C"
   (cd "$OLD" && sha256sum --status -c GATES_OK) || { echo "r7.1's mix is not the one that passed its gates" >&2; exit 1; }

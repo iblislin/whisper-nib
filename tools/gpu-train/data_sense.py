@@ -373,7 +373,7 @@ def limits_of(limits):
         raise SystemExit("joined rows and short windows go or stay together")
     if "lists" in limits and "lists" not in recipe:
         raise SystemExit("the recipe does not say which lists: most limits belong to that choice")
-    if recipe.get("lists") != recipe.get("texts"):
+    if recipe.get("lists") != recipe.get("texts") and (recipe.get("lists"), recipe.get("texts")) != ("idle", "helping"):
         # the shares of uses are those of both together: one kind of list with another kind of text needs a set of its own, written before it is counted
         raise SystemExit(f"no limits for lists {recipe.get('lists')} with texts {recipe.get('texts')}")
     for name, choice in recipe.items():

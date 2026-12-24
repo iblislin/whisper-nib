@@ -1079,6 +1079,29 @@ class Prompts(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "no limits for lists"):
                 data_sense.limits_of({**whole, "recipe": {**whole["recipe"], **change}})
         self.assertEqual({k: len(data_sense.limits_of({**whole, "recipe": {**whole["recipe"], "lists": k, "texts": k}})) for k in rp.KEEP_PROMPTS}, {"mixed": 62, "helping": 43, "none": 17})
+        self.assertEqual(len(data_sense.limits_of({**whole, "recipe": {**whole["recipe"], "lists": "idle", "texts": "helping"}})), 48)
+
+    def test_idle_keeps_the_helping_lists_and_half_as_many_useless_ones(self):
+        """In every voice alike; the lists are those of the mixed recipe, and what has no useless list is as in the helping one."""
+        self.rows = [dict(audio=f"/{src}/{i}.wav", text="" if src == "nonspeech" else "公式呢" if i % every == 0 else "你好嗎", duration=3.0, src=src)
+                     for src, every in (("cv17", 1), ("cv25", 6), ("nonspeech", 1)) for i in range(120)]
+        mixed, helping, idle = self.builder(), self.builder(lists="helping", texts="helping"), self.builder(lists="idle", texts="helping")
+        seen = collections.Counter()
+        for i, row in enumerate(self.rows):
+            for u in range(60):
+                a, b, c = (x.use(i, row, u) for x in (mixed, helping, idle))
+                if c.get("list") and not c["said"]:
+                    self.assertEqual((c["list"], c["list_kind"], b.get("list")), (a["list"], a["list_kind"], None))
+                    self.assertNotEqual(c.get("text_kind"), "other")
+                else:
+                    self.assertEqual(c, b)
+                for name, x in (("mixed", a), ("idle", c)):
+                    if x.get("list"):
+                        seen[name, row["src"], bool(x["said"])] += 1
+        for voice in ("cv17", "cv25"):
+            self.assertGreater(seen["idle", voice, True], 100)
+            self.assertAlmostEqual(seen["idle", voice, False] / seen["idle", voice, True], rp.IDLE, delta=0.15, msg=str(seen))
+        self.assertAlmostEqual(seen["idle", "nonspeech", False] / seen["mixed", "nonspeech", False], rp.IDLE_SILENT, delta=0.03)
 
     def test_the_two_forms_of_a_list(self):
         """One as the maintainer's, nearly all Latin; a said word is of the script of its form; the maintainer's words only where they may stand."""
@@ -1170,6 +1193,17 @@ class Prompts(unittest.TestCase):
         self.assertIn('--lists "$LISTS" --texts "$TEXTS"', rows)        # the recipe is for the training rows, the dev set keeps mixed prompts
         self.assertNotIn("$LISTS", dev)
         self.assertIn('--limits "$LIMITS"', count)
+        # PROMPTS=... writes the recipe and its limits beside the list, and each choice has limits
+        code = text[text.index("python3 -c '\nimport json, sys") + len("python3 -c '"):]
+        code = code[:code.index("'")]
+        for prompts, want in (("", ("mixed", "mixed")), ("helping", ("helping", "helping")), ("idle", ("idle", "helping")), ("none", ("none", "none"))):
+            with tempfile.TemporaryDirectory() as d:
+                out = os.path.join(d, "limits.json")
+                done = subprocess.run([sys.executable, "-c", code, os.path.join(HERE, "data_sense_r81.json"), prompts, out, HERE], capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                with open(out, encoding="utf-8") as f:
+                    got = json.load(f)["recipe"]
+            self.assertEqual((got["lists"], got["texts"]), want)
 
     def test_a_long_piece_of_what_is_judged_is_seen_a_short_one_not(self):
         text = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯"

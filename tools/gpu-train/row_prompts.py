@@ -58,6 +58,10 @@ KINDS = {"public": (0.50, 0.22, 0.16, 0.12), "near": (0.25, 0.15, 0.30, 0.30)}  
 # "mixed": some help and most do not. "helping": only a list with a said word, only a text that came before or shares one. "none": no such prompt.
 # Useless prompts in half of the rows took the use of a list from r3.2: r3.1, the same training without any prompt, kept it (#292, 2026-12-24).
 KEEP_PROMPTS = ("mixed", "helping", "none")
+# "idle", for lists only: the helping ones and, by lot, IDLE of them more that hold no said word, in every voice alike: two of three lists help. Else a
+# list always says "a word of me is spoken" (reader 5, #292). Few, for useless lists take the use of a list away. Where nobody speaks: IDLE_SILENT of them.
+KEEP_LISTS = (*KEEP_PROMPTS, "idle")
+IDLE, IDLE_SILENT = 0.5, 0.1
 SAID_LISTS = 0.16           # of the lists of a voice hold a said word, at most: a voice whose rows seldom have a listable word has fewer
 LISTS = (("none", 0.42), ("near", 0.36), ("same", 0.22))     # the others; same: fewer than half find a word
 JUDGED, JUDGED_RUN = 6, 20        # letters: a whole judged sentence of at least so many, or a run of one, is in no text
@@ -377,7 +381,7 @@ class Builder:
             for w, _ in self.words.listable(text):
                 self.holders[w].add(text)
         self.had_terms, self.fewer, self.lists, self.texts = had_terms, fewer, lists, texts
-        assert {lists, texts} <= set(KEEP_PROMPTS), (lists, texts)
+        assert lists in KEEP_LISTS and texts in KEEP_PROMPTS, (lists, texts)
         # the user's words that our public labels write in another way: on the lists of the user's own rows only
         spelled = collections.defaultdict(set)
         for u in (u for t in self.pool["public"] for u in LATIN.findall(t)):
@@ -409,6 +413,18 @@ class Builder:
             if found:
                 out.append(found)
         return out
+
+    def keeps_idle(self, row, key):
+        """By lot, and by a lot of its own so that nothing else is drawn otherwise: does a list without a said word stay? Of a voice in whose
+        lists the share h holds a said word, IDLE * h / (1 - h) of the others stay: IDLE of them for each one that helps."""
+        if not row["text"].strip():
+            stays = IDLE_SILENT
+        else:
+            near = self.group(row) in ("ntuml", "user")
+            lists = sum(KINDS["near" if near else "public"][i] for i in (1, 3)) / self.fewer
+            h = min(SAID_LISTS * self.fewer, SAID_NEVER_OVER, self.listable.get(self.voice(row), 1) * LISTS_MOST * HELP_MOST / lists)
+            stays = IDLE * h / (1 - h)
+        return random.Random(int(hashlib.md5(f"idle|{key}".encode("utf-8")).hexdigest()[:16], 16)).random() < stays
 
     def shares(self, row, own):
         """(shares of none, list, text, both; the share of its lists that hold a said word) for a row whose listable words are `own`.
@@ -656,7 +672,8 @@ class Builder:
             shown = self.form(text)                            # as the program would send it
             text = shown if word is None or said(word, shown) else text
         # the same draw as for a mixed list, and only what it leaves is taken out: so two variants differ in that alone
-        if self.lists == "none" or self.lists == "helping" and not any(said(w, row["text"]) for w in listed):
+        useless = not any(said(w, row["text"]) for w in listed)
+        if self.lists == "none" or useless and (self.lists == "helping" or self.lists == "idle" and not (listed and self.keeps_idle(row, key))):
             listed = []
             for name in ("list_kind", "list_form", "near"):
                 out.pop(name, None)
@@ -795,7 +812,7 @@ def main(argv=None):
     ap.add_argument("--base-model", default="openai/whisper-large-v3-turbo")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--fewer-lists", type=float, default=1, help="by what factor; 1: the shares of KINDS")
-    ap.add_argument("--lists", choices=KEEP_PROMPTS, default="mixed", help="which of the lists drawn stay")
+    ap.add_argument("--lists", choices=KEEP_LISTS, default="mixed", help="which of the lists drawn stay")
     ap.add_argument("--texts", choices=KEEP_PROMPTS, default="mixed", help="which of the texts before stay")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
