@@ -355,7 +355,7 @@ relative to its folder.
 | `equal_forms` | a file of lines `cycle gan = CycleGAN`: every error rate comes a second time, `/equal-forms`, with both ways counted as one. Without it no number changes |
 | `capitals` | the tables `phrase, form, kind, verdict`; only `sure` counts |
 | `sets.NAME` | `refs` (JSON lines), `id` (the fields that name a clip), `field` (the reference text, default `text`), `file` |
-| `measures[]` | `key`, `kind`, `set`, and what differs from the set: `file`, `where` (`{"arm": "Z"}`), `output_field` (the field with the output, default `text`), `minus` (the file or arm to subtract, inside each model), `at_least` (`["duration", 20]`), `group`, `listed`; `context`, `prompt`, `engine` are only passed on |
+| `measures[]` | `key`, `kind`, `set`, and what differs from the set: `file`, `where` (`{"arm": "Z"}`), `output_field` (the field with the output, default `text`), `minus` (the file or arm to subtract, inside each model), `at_least` (`["duration", 20]`), `only` (`{"kind": "near"}`: the clips whose reference row says so), `group`, `listed`; `context`, `prompt`, `engine` are only passed on |
 
 The reference row needs `name` for `found`, a list of words for `unsaid`, and `clips` (`start`, `onset`, `end`) for `pauses`.
 A clip without a text is an error, never a zero. The output holds numbers only, with the SHA-256 of the two scoring programs.

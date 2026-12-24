@@ -135,6 +135,12 @@ class Counting(Folder):
         with self.assertRaisesRegex(score_round.Wrong, 'does not say'):
             self.one('mer', [{'text': '好', 'seen': True}, {'text': '好'}], ['好', '好'], without='seen')
 
+    def test_only_the_clips_of_one_sort(self):
+        refs = [{'text': '好', 'sort': s} for s in 'aba']
+        self.assertEqual(self.one('mer', refs, ['好', '壞', '壞'], only={'sort': 'a'})['mer/new']['counts'], [[1, 2]])
+        with self.assertRaisesRegex(score_round.Wrong, 'no reference row'):
+            self.one('mer', refs, ['好', '壞', '壞'], only={'sort': 'c'})
+
     def test_a_second_model_to_compare_with(self):
         job = self.job([{'text': '好'}] * 2, {'new-a': ['好', '好'], 'old-a': ['壞', '好'], 'older-a': ['壞', '壞']}, [{'kind': 'mer'}],
                        models=['new', 'old', 'older'], also_against=['older'], combined=[{'key': 'm', 'kind': 'mean', 'of': ['mer']}])

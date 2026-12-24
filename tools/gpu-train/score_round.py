@@ -27,7 +27,7 @@ clips) the number is a gain inside each model, and the difference is that of the
   capitals     words with a sure capital that are written so, of those found (percent); small: the same for ordinary words
 
 "without": F in a measure leaves out the clips whose reference row has a true field F, for example those whose sentence stands
-in a training list. "also_against": more models that `run` is compared with, in the same way.
+in a training list. "only": {F: value} counts the clips alone whose reference row has that value. "also_against": more models that `run` is compared with, in the same way.
 
 "combined": [{"key", "kind", "of": [keys]}] puts measures together: "mean" is the mean of their differences with one range (parts
 with the same clips are drawn together, parts with other clips apart), "count" the clips that all of them count.
@@ -269,6 +269,10 @@ def score(job, folder='.', weights=None, answers=None):
             if any(spec['without'] not in r for r in wanted.values()):
                 raise Wrong(f'{m["key"]}: a reference row does not say whether it is `{spec["without"]}`')
             wanted = {k: r for k, r in wanted.items() if not r[spec['without']]}
+        if 'only' in spec:
+            wanted = {k: r for k, r in wanted.items() if all(r.get(f) == v for f, v in spec['only'].items())}
+            if not wanted:
+                raise Wrong(f'{m["key"]}: no reference row is as `only` says')
         times = None if kind in COUNTS else draws([r[spec['group']] if spec.get('group') else k for k, r in wanted.items()])
 
         def arrays(model, equal, spec=spec, wanted=wanted, field=field, kind=kind, m=m):
