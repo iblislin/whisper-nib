@@ -52,6 +52,9 @@ MAX_REPLACE_CHARS = 1000
 # The start of replace_blocker()'s answer when the input method can never replace a paste;
 # correction_paste.py turns it into the one plain sentence the user is shown.
 NOT_SUPPORTED = 'not-supported'
+# The same for a whole session (#321) that is not, or not completely, what was pasted last.
+SESSION_MISMATCH = 'session-mismatch'
+TEXT_MISMATCH = 'text-mismatch'
 
 MODIFIER_KEYS = frozenset({
     KeyCode.CTRL_LEFT, KeyCode.CTRL_RIGHT, KeyCode.SHIFT_LEFT, KeyCode.SHIFT_RIGHT,
@@ -101,6 +104,8 @@ class LastPaste:
         self.unsupported = None
         # How many dictations the last paste held: more than one is a continuous session's.
         self.session_segments = 1
+        # That session's id as sessions.tsv has it (#321), None for a dictation or when nobody said.
+        self.session_id = None
         self._depth = 0
         self._quiet_until = 0.0
         self._meta_down = {}
@@ -115,7 +120,7 @@ class LastPaste:
             self.text, self.target, self.armed, self.disarm_reason = text, target, True, None
             # A fresh paste is a correction of nothing until mark_correction_of() says so.
             self.correction_of = None
-            self.session_segments = 1
+            self.session_segments, self.session_id = 1, None
 
     def replaced_in_place(self, text, target):
         """`text` was put in the place of the last paste (#85), wherever that is: it is the last paste
@@ -131,19 +136,20 @@ class LastPaste:
             self.unsupported = reason
             self._disarm_locked(reason)
 
-    def note_session_paste(self, segments):
+    def note_session_paste(self, segments, session_id=None):
         """The paste just made was a whole continuous session of `segments` dictations.
 
-        The popup's newest entry is only the LAST segment, so the pasted text is never what
-        Shift+Enter would delete; a session of one segment is an ordinary dictation.
+        One dictation is never what Shift+Enter would delete then: only a correction of the
+        whole session `session_id` may replace it (#321). A session of one segment is an
+        ordinary dictation.
         """
         if segments > 1:
             with self._lock:
-                self.session_segments = segments
-                self._disarm_locked('the last paste was a whole session')
+                self.session_segments, self.session_id = segments, session_id
 
-    def mark_correction_of(self, original):
-        """Record that the text just pasted was a correction of the dictation `original`.
+    def mark_correction_of(self, original, session_id=None, segments=1):
+        """Record that the text just pasted was a correction of the dictation `original`, or of
+        the whole session `session_id` of `segments` dictations whose text was `original` (#321).
 
         Without it, correcting the same entry a second time compared the ORIGINAL dictation
         against the previous correction now on screen, failed text-mismatch, and pasted a
@@ -151,6 +157,7 @@ class LastPaste:
         """
         with self._lock:
             self.correction_of = original
+            self.session_segments, self.session_id = segments, session_id
 
     def expected_for(self, original, plain_expected):
         """The text Shift+Enter would delete for the newest entry `original`: the previous
@@ -243,7 +250,18 @@ class LastPaste:
 
     # -- the decision ----------------------------------------------------------
 
-    def exact_blocker(self, expected_text, target, row):
+    def _session_blocker(self, session_id):
+        """None if the last paste is of the kind the correction is: one dictation (`session_id`
+        None), or that very session as a whole (#321)."""
+        if session_id is None:
+            if self.session_segments > 1:
+                return (f'session-paste (the last paste was a whole session of '
+                        f'{self.session_segments} dictations, not one)')
+        elif session_id != self.session_id:
+            return f'{SESSION_MISMATCH} (the last paste is not this continuous recording)'
+        return None
+
+    def exact_blocker(self, expected_text, target, row, session_id=None):
         """The same for the exact replacement (#85): None, or the name of the failed guard. That one finds
         the text again and looks at it, so the caret may have moved and the text may be of any kind. What
         stays: it must be the last paste, in the same window, and somebody must report the user's keys
@@ -255,19 +273,21 @@ class LastPaste:
                 return 'not-newest-row'
             if not self.monitor_ok():
                 return 'no-activity-monitor'
-            if self.text is None or self.session_segments > 1 or expected_text != self.text:
+            if (self.text is None or self._session_blocker(session_id) is not None
+                    or expected_text != self.text):
                 return 'text-mismatch'
             if not target or target != self.target:
                 return 'target-mismatch'
             return None
 
-    def replace_blocker(self, expected_text, target, row):
+    def replace_blocker(self, expected_text, target, row, session_id=None):
         """
         None if the last paste may be replaced; otherwise the name of the failed guard.
 
         expected_text: what the popup's newest entry would have been pasted as (trailing
         space included). row: the popup row the correction came from. target: the window
-        the corrected text will go to.
+        the corrected text will go to. session_id: the continuous session whose whole text
+        `expected_text` is, None for one dictation; row is then the row of its newest segment.
         """
         with self._lock:
             if self.unsupported:
@@ -279,14 +299,13 @@ class LastPaste:
                 return 'nothing-pasted (no dictation has been pasted since start)'
             if not self.monitor_ok():
                 return 'no-activity-monitor (the key backend cannot see keystrokes)'
-            if self.session_segments > 1:
-                return (f'session-paste (the last paste was a whole session of '
-                        f'{self.session_segments} dictations, not one; only a single dictation '
-                        f'can be replaced)')
+            wrong_kind = self._session_blocker(session_id)
+            if wrong_kind is not None:
+                return wrong_kind
             if not self.armed:
                 return f'disarmed ({self.disarm_reason})'
             if expected_text != self.text:
-                return 'text-mismatch (the newest entry is not what was last pasted)'
+                return f'{TEXT_MISMATCH} (the newest entry is not what was last pasted)'
             if not target or target != self.target:
                 return 'target-mismatch (a different window than the last paste)'
             unsafe = backspace_unsafe(self.text)

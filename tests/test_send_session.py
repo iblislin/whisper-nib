@@ -1,0 +1,457 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#321: in the correction window, Enter and Shift+Enter on a segment of a continuous recording send the
+whole recording, because it was pasted in one piece; 「只貼這一段」 in the menu sends the one segment.
+
+The popup, its history files and correction_paste.py are the real ones; the keys go to the Rig of
+tests/test_replace_paste.py, which records them, so nothing reaches the desktop. All texts are made up.
+
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_send_session
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+from test_correction_popup import FakeStream, read_jsonl  # noqa: E402
+from test_replace_paste import FakeClock, Rig  # noqa: E402
+from wait_support import assert_within  # noqa: E402
+from widget_support import close_and_delete  # noqa: E402
+from whisperwriter import error_log, input_simulation, main  # noqa: E402
+from whisperwriter.audio_player import AudioPlayer  # noqa: E402
+from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
+from whisperwriter.correction_paste import paste_correction  # noqa: E402
+from whisperwriter.last_paste import LastPaste  # noqa: E402
+from whisperwriter.ui import correction_panel as cpn  # noqa: E402
+from whisperwriter.ui import correction_popup as cp  # noqa: E402
+
+SID = '20261225-090000-000'
+WINDOW = '111'
+# Chinese, English and mixed ends, with the space of `add_trailing_space` and without
+MIXES = (['今天開會。', '我們看 issue', '下週見'], ['Hello there. ', 'How are you. ', 'Fine. '],
+         ['Hello', 'world', '你好 '], ['他說「你好', '世界」 ', 'OK，再見。 '])
+
+
+def wav(number, minute=0):
+    return f'20261225-09{minute:02d}{number:02d}-000.wav'
+
+
+def backspaces(text):
+    return ('run', ['xdotool', 'key', '--clearmodifiers', '--repeat', str(len(text)), '--delay', '8',
+                    'BackSpace'])
+
+
+PASTE = ('run', ['xdotool', 'key', '--clearmodifiers', 'ctrl+v'])
+
+
+class Case(unittest.TestCase):
+    TEXTS = ('第一段話 ', '第二段話 ', '第三段話 ')
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.rig = Rig(self, FakeClock())
+        self.limit, self.running, self.reported = 100, None, []
+        for patch in (
+                mock.patch.dict(os.environ, {cpn.RECORDINGS_DIR_ENV: self.tmp,
+                                             'APPDATA': os.path.join(self.tmp, 'appdata')}),
+                mock.patch.object(cp, 'active_window_id', lambda: WINDOW),
+                mock.patch.object(cpn, 'history_length', lambda: self.limit),
+                mock.patch.object(input_simulation, 'window_exists', lambda window: True),
+                mock.patch.object(error_log, 'report',
+                                  lambda error, stage=None: self.reported.append((error, stage)))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        def player():
+            return AudioPlayer(stream_factory=lambda *a, **k: FakeStream(16000, 1, None))
+        self.state = cpn.CorrectionState()
+        self.popup = cp.CorrectionPopup(player=player(), state=self.state)
+        self.page = cpn.CorrectionPanel(state=self.state, pastes=False, player=player())
+        self.addCleanup(close_and_delete, self.popup)
+        self.addCleanup(close_and_delete, self.page)
+        self.sent = []
+        self.popup.paste_requested.connect(self.paste)
+
+    def paste(self, text, target):
+        """main.py's part: the real paste_correction()s, without the typing worker."""
+        def corrected(text, target, submission, space, announce):
+            self.sent.append((text, submission))
+            paste_correction(self.rig.sim, text, target, submission, space, announce,
+                             self.rig.refusals.append)
+        host = SimpleNamespace(
+            correction_popup=self.popup, input_simulator=self.rig.sim, _session=self.running,
+            announce_paste=self.rig.announce, _paste_correction=corrected)
+        real = main.ConfigManager.get_config_value
+        with mock.patch.object(self.rig.sim, 'waits_for_the_clipboard', lambda: False), \
+                mock.patch.object(main.ConfigManager, 'get_config_value',
+                                  lambda *keys: keys[-1] == 'add_trailing_space' or real(*keys)):
+            main.WhisperWriterApp.paste_correction(host, text, target)
+
+    def record(self, texts, sid=SID, minute=0, numbers=None):
+        """The rows the recorder writes for one session, in the order given."""
+        with open(os.path.join(self.tmp, 'index.tsv'), 'a', encoding='utf-8') as index, \
+                open(os.path.join(self.tmp, 'sessions.tsv'), 'a', encoding='utf-8') as sessions:
+            for number, text in zip(numbers or range(1, len(texts) + 1), texts):
+                index.write(f'{wav(number, minute)}\t1.50\t{text}\n')
+                if sid:
+                    sessions.write(f'{wav(number, minute)}\t{sid}\t{number}\t\n')
+
+    def deliver(self, texts, sid=SID):
+        """The paste of a session as main.py makes it. Returns the text."""
+        buffer = SessionBuffer(WINDOW)
+        buffer.set_session_id(sid)
+        for text in texts:
+            buffer.add(text)
+        host = SimpleNamespace(input_simulator=self.rig.sim, rec_indicator=None, _session=None,
+                               guiJob=SimpleNamespace(emit=lambda job: job()))
+        main.WhisperWriterApp._deliver_session(host, buffer.target, buffer.text(),
+                                               buffer.segment_count, buffer.session_id)
+        self.rig.clock.advance(1.0)
+        self.rig.events.clear()
+        return buffer.text()
+
+    def open(self, texts=None):
+        """A session that was recorded and pasted, and the popup over it."""
+        texts = self.TEXTS if texts is None else texts
+        self.record(texts)
+        whole = self.deliver(texts)
+        self.popup.open_popup()
+        APP.processEvents()
+        return whole
+
+    def select(self, number, text=None, minute=0):
+        panel = self.popup.panel
+        entry = [name for name, _text in self.state.entries].index(wav(number, minute))
+        panel.list.setCurrentRow(panel._row_of_entry(entry))
+        if text is not None:
+            panel.edit.setPlainText(text)
+
+    def send(self, verified=False, only_this=False):
+        """Enter or Shift+Enter; the keys that went out."""
+        before = len(self.sent)
+        for told in (self.rig.events, self.rig.messages, self.rig.refusals):
+            told.clear()
+        self.popup._last_submit = 0.0
+        if only_this:
+            self.popup.panel.submit(verified, only_this=True)
+        else:
+            QTest.keyClick(self.popup.edit, Qt.Key_Return,
+                           Qt.ShiftModifier if verified else Qt.NoModifier)
+        assert_within(self, lambda: len(self.sent) > before, 'the paste')
+        self.rig.clock.advance(1.0)
+        return self.rig.sends()
+
+    def rows(self, name='corrections.jsonl'):
+        return read_jsonl(os.path.join(self.tmp, name))
+
+    def labels(self):
+        return {(row['wav'], row['action'], row['corrected'])
+                for row in self.rows() + self.rows('corrections-weak.jsonl')}
+
+
+class WhatIsSent(Case):
+    def test_an_unchanged_session_gives_exactly_the_text_that_was_pasted(self):
+        for minute, texts in enumerate(MIXES):
+            with self.subTest(texts):
+                sid = f'20261225-09{minute:02d}00-000'
+                self.record(texts, sid, minute)
+                whole = self.deliver(texts, sid)
+                self.popup.close()
+                self.popup.open_popup()
+                self.select(2, minute=minute)
+                keys = self.send(verified=True)
+                self.assertEqual(self.sent[-1][0], whole)
+                self.assertEqual(keys[1:3], [backspaces(whole), PASTE])
+                self.assertIn('[replaced]', self.rig.messages[0])
+
+    def test_shift_enter_replaces_the_whole_with_every_changed_segment(self):
+        whole = self.open()
+        self.select(1, '第一段化')
+        self.select(3, '第三段畫')
+        self.select(2)
+        self.assertEqual(self.send(verified=True),
+                         [('copy', '第一段化 第二段話 第三段畫 '), backspaces(whole), PASTE,
+                          ('copy', 'OLD')])
+        self.assertEqual(self.rig.refusals, [])
+
+    def test_enter_and_a_double_click_paste_the_whole_and_delete_nothing(self):
+        whole = self.open()
+        self.select(2)
+        self.assertEqual(self.send(), [('copy', whole), PASTE, ('copy', 'OLD')])
+        self.popup._last_submit = 0.0
+        self.rig.events.clear()
+        self.popup.list.itemActivated.emit(self.popup.list.currentItem())
+        assert_within(self, lambda: len(self.sent) == 2, 'the paste of the double click')
+        self.assertEqual(self.rig.sends(), [('copy', whole), PASTE, ('copy', 'OLD')])
+        self.assertEqual(self.rig.messages, [])
+
+    def test_the_menu_pastes_one_segment(self):
+        self.open()
+        self.select(2, '改過的第二段')
+        panel = self.popup.panel
+        panel._prepare_record_menu(wav(2))
+        self.assertEqual(panel.only_this_action.text(), '只貼這一段')
+        self.assertTrue(panel.only_this_action.isVisible())
+        self.assertFalse(panel.only_this_action.icon().isNull())
+        panel.only_this_action.trigger()
+        assert_within(self, lambda: self.sent, 'the paste')
+        self.assertEqual(self.rig.sends(), [('copy', '改過的第二段 '), PASTE, ('copy', 'OLD')])
+        self.assertEqual(self.labels(), {(wav(2), 'edit', '改過的第二段')})
+
+    def test_a_second_shift_enter_replaces_the_corrected_whole(self):
+        self.open()
+        self.select(1, '第一段化一')
+        self.send(verified=True)
+        first = self.sent[-1][0]
+        self.select(3, '第三段畫')
+        self.assertEqual(self.send(verified=True)[:3],
+                         [('copy', '第一段化一 第二段話 第三段畫 '), backspaces(first), PASTE])
+
+    def test_the_segments_are_joined_in_the_order_they_were_spoken(self):
+        # two workers: the third was recognised before the second
+        self.record(('甲 ', '丙 ', '乙 '), numbers=(1, 3, 2))
+        whole = self.deliver(('甲 ', '乙 ', '丙 '))
+        self.popup.open_popup()
+        self.assertEqual(self.send(verified=True)[:2], [('copy', '甲 乙 丙 '), backspaces(whole)])
+
+    def test_drafts_are_kept_while_the_window_is_closed(self):
+        self.open()
+        self.select(1, '第一段化')
+        self.popup.close()
+        self.popup.open_popup()
+        self.send(verified=True)
+        self.assertEqual(self.sent[-1][0], '第一段化 第二段話 第三段話 ')
+
+
+class NothingIsDeleted(Case):
+    def refused(self, keys, sent):
+        self.assertEqual(keys, [('copy', sent), PASTE, ('copy', 'OLD')])
+        self.assertEqual(len(self.rig.refusals), 1)
+        self.assertEqual(len(self.rig.messages), 1)
+
+    def test_when_a_segment_was_deleted(self):
+        self.open()
+        self.state.delete(wav(1))
+        self.refused(self.send(verified=True), '第二段話 第三段話 ')
+        self.assertIn('請手動刪除原本的文字', self.rig.messages[0])
+        self.send()
+        self.assertIn('少了幾段', self.rig.messages[0])
+
+    def test_when_a_middle_one_is_not_in_the_history(self):
+        self.record(('甲 ', '丙 '), numbers=(1, 3))
+        self.deliver(('甲 ', '乙 ', '丙 '))
+        self.popup.open_popup()
+        self.refused(self.send(verified=True), '甲 丙 ')
+
+    def test_but_a_segment_that_failed_was_not_pasted_either(self):
+        self.record(('甲 ', '丙 '), numbers=(1, 3))
+        whole = self.deliver(('甲 ', '丙 '))
+        self.popup.open_popup()
+        self.assertIn(backspaces(whole), self.send(verified=True))
+
+    def test_when_the_user_typed_after_the_paste(self):
+        whole = self.open()
+        self.rig.key()
+        self.refused(self.send(verified=True), whole)
+
+    def test_when_the_last_paste_was_another_session_with_the_same_text(self):
+        whole = self.open()
+        self.deliver(self.TEXTS, '20261225-080000-000')
+        self.refused(self.send(verified=True), whole)
+
+    def test_when_nobody_said_which_session_was_pasted(self):
+        whole = self.open()
+        self.deliver(self.TEXTS, None)
+        self.refused(self.send(verified=True), whole)
+
+    def test_when_a_newer_dictation_is_in_the_list(self):
+        whole = self.open()
+        self.record(('新的 ',), sid=None, minute=9)
+        self.state.reload()
+        self.select(3)
+        self.refused(self.send(verified=True), whole)
+
+    def test_for_one_segment_of_a_pasted_whole(self):
+        self.open()
+        self.refused(self.send(verified=True, only_this=True), '第三段話 ')
+
+    def test_when_it_is_too_long(self):
+        whole = self.open(('長' * 600 + ' ', '話' * 600 + ' '))
+        self.refused(self.send(verified=True), whole)
+
+    def test_while_the_session_is_still_going_on(self):
+        self.record(self.TEXTS[:2])
+        self.running = SessionBuffer(WINDOW)
+        self.running.set_session_id(SID)
+        self.deliver(('以前的話 ',), None)
+        self.popup.open_popup()
+        self.refused(self.send(verified=True), '第一段話 第二段話 ')
+        self.assertEqual(self.send()[1:], [PASTE, ('copy', 'OLD')])
+        self.assertIn('少了幾段', self.rig.messages[0])
+
+
+class TheExactReplacement(unittest.TestCase):
+    """#85: the guard of its own knows sessions too."""
+
+    def setUp(self):
+        self.last = LastPaste(monitor_ok=lambda: True)
+        self.last.arm('甲 乙 ', WINDOW)
+        self.last.note_session_paste(2, SID)
+
+    def test_only_the_very_session_with_the_very_text(self):
+        ask = self.last.exact_blocker
+        self.assertIsNone(ask('甲 乙 ', WINDOW, 0, SID))
+        self.assertEqual(ask('甲 乙 ', WINDOW, 0), 'text-mismatch')
+        self.assertEqual(ask('甲 乙 ', WINDOW, 0, 'another'), 'text-mismatch')
+        self.assertEqual(ask('甲 丙 ', WINDOW, 0, SID), 'text-mismatch')
+
+    def test_after_it_was_replaced_in_place(self):
+        self.last.replaced_in_place('甲 丁 ', WINDOW)
+        self.last.mark_correction_of('甲 乙 ', SID, 2)
+        self.assertEqual(self.last.expected_for('甲 乙 ', '甲 乙 '), '甲 丁 ')
+        self.assertIsNone(self.last.exact_blocker('甲 丁 ', WINDOW, 0, SID))
+        self.assertIn('disarmed', self.last.replace_blocker('甲 丁 ', WINDOW, 0, SID))
+
+
+class Labels(Case):
+    def test_shift_enter_confirms_only_the_selected_segment(self):
+        self.open()
+        self.select(1, '第一段化')
+        self.select(2)
+        self.send(verified=True)
+        self.assertEqual(self.labels(), {(wav(1), 'edit', '第一段化'), (wav(2), 'accept', '第二段話'),
+                                         (wav(3), 'weak', '第三段話')})
+        self.assertEqual(self.state.drafts, {})
+        self.assertEqual(self.state.statuses, {wav(1): 'edit', wav(2): 'accept', wav(3): 'weak'})
+
+    def test_enter_confirms_none(self):
+        self.open()
+        self.send()
+        self.assertEqual(self.labels(), {(wav(n), 'weak', text.strip())
+                                         for n, text in enumerate(self.TEXTS, 1)})
+
+    def test_a_segment_that_has_a_label_and_was_not_touched_gets_no_other(self):
+        self.open()
+        self.select(1, '第一段化')
+        self.select(2)
+        self.send()
+        self.select(3, '第三段畫')
+        self.send()
+        self.assertEqual([row['wav'] for row in self.rows()], [wav(1), wav(3)])
+        self.assertEqual({row['wav'] for row in self.rows('corrections-weak.jsonl')}, {wav(2), wav(3)})
+        self.assertEqual(self.sent[-1][0], '第一段化 第二段話 第三段畫 ')
+
+    def test_an_excluded_segment_gets_no_label_and_its_text_is_sent(self):
+        self.open()
+        self.state.set_excluded(wav(1), True)
+        self.select(1, '第一段化')
+        self.select(2)
+        for _twice in range(2):
+            self.send(verified=True)
+            self.assertEqual(self.sent[-1][0], '第一段化 第二段話 第三段話 ')
+        self.assertNotIn(wav(1), {name for name, *_rest in self.labels()})
+
+    def test_labels_that_cannot_be_written_are_told_and_the_drafts_stay(self):
+        self.open()
+        self.select(1, '第一段化')
+        self.select(2)
+        with mock.patch.object(cpn, 'append_rows', side_effect=OSError('disk full')):
+            self.send(verified=True)
+        self.assertEqual(self.labels(), set())
+        self.assertEqual([stage for _error, stage in self.reported], [error_log.LABEL])
+        self.assertEqual(error_log.classify(*self.reported[0]), ('export', 'labels-not-saved'))
+        self.assertEqual(self.state.drafts, {wav(1): '第一段化'})
+        self.assertEqual(self.sent[-1][0], '第一段化 第二段話 第三段話 ')
+
+    def test_one_that_fails_in_the_middle_leaves_no_label_at_all(self):
+        self.open()
+        self.select(1, '第一段化')
+        self.select(3, '第三段畫')
+
+        def protect(name):
+            if name == wav(3):
+                raise OSError('no link')
+        with mock.patch.object(cpn, 'protect_labeled_wav', protect):
+            self.send(verified=True)
+        self.assertEqual(self.labels(), set())
+        self.assertEqual(len(self.reported), 1)
+
+
+class BeyondTheList(Case):
+    def test_a_segment_past_the_limit_is_sent_as_it_was_recognised(self):
+        self.limit = 1
+        whole = self.open()
+        self.assertEqual(len(self.state.entries), 1)
+        self.assertEqual(self.popup.shortcuts.rows()[0][1], '貼上整段連續錄音')
+        self.select(3, '第三段畫')
+        self.assertEqual(self.send(verified=True)[:2],
+                         [('copy', '第一段話 第二段話 第三段畫 '), backspaces(whole)])
+
+    def test_or_with_the_correction_it_got_before(self):
+        self.record(self.TEXTS)
+        cpn.record_edit(wav(1), '第一段話', '第一段化')
+        self.limit = 1
+        self.deliver(self.TEXTS)
+        self.popup.open_popup()
+        self.send()
+        self.assertEqual(self.sent[-1][0], '第一段化 第二段話 第三段話 ')
+        self.assertEqual(len(self.rows()), 1)
+
+
+class SingleDictationsAndThePage(Case):
+    def key_table(self):
+        return [text for _keys, text in self.popup.shortcuts.rows()[:2]]
+
+    def test_a_session_of_one_segment_is_a_single_dictation(self):
+        whole = self.open(('只有一段 ',))
+        self.assertEqual(self.key_table(), ['貼上修正後的文字', '確認，並取代上次貼上的內容'])
+        self.popup.panel._prepare_record_menu(wav(1))
+        self.assertFalse(self.popup.panel.only_this_action.isVisible())
+        self.assertEqual(self.send(verified=True)[1:3], [backspaces(whole), PASTE])
+        self.assertIsNone(self.sent[-1][1].session_id)
+
+    def test_the_key_table_and_the_button_follow_the_selected_row(self):
+        self.open()
+        self.record(('單句 ',), sid=None, minute=1)
+        self.state.reload()
+        self.select(2)
+        self.assertEqual(self.key_table(), ['貼上整段連續錄音', '取代整段連續錄音'])
+        self.assertEqual(self.popup.verify_button.toolTip(), '只標註這一段，不貼上、不關閉')
+        self.select(1, minute=1)
+        self.assertEqual(self.key_table(), ['貼上修正後的文字', '確認，並取代上次貼上的內容'])
+        self.assertEqual(self.popup.verify_button.toolTip(), '只標註，不貼上、不關閉')
+
+    def test_the_page_labels_one_segment_as_before(self):
+        self.record(self.TEXTS)
+        self.page.show()
+        self.state.reload()
+        self.page._prepare_record_menu(wav(3))
+        self.assertFalse(self.page.only_this_action.isVisible())
+        self.assertEqual(self.page.verify_button.toolTip(), '只標註，不貼上、不關閉')
+        self.page.edit.setPlainText('第三段畫')
+        self.page.submit()
+        self.assertEqual(self.labels(), {(wav(3), 'edit', '第三段畫')})
+
+
+if __name__ == '__main__':
+    unittest.main()
