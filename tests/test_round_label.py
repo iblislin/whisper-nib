@@ -621,7 +621,7 @@ class Ring(Case):
 class Pace(Case):
     """#297: what moves on the label is stepped at its screen's pace, evenly; nothing else is."""
 
-    SLOW = (Qt.CoarseTimer, round(1000 / rec_indicator.WAVE_FPS))
+    SLOW = (Qt.PreciseTimer, round(1000 / rec_indicator.WAVE_FPS))
 
     def pace(self, badge):
         self.assertEqual(badge._level_timer.isActive(), badge.isVisible())

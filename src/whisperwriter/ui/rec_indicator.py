@@ -526,6 +526,7 @@ class RecIndicator(QWidget):
         self._bands = [0.0] * BANDS                  # the spectrum's bars (#255), as drawn
         self._levels_dirty = False
         self._level_timer = QTimer(self)             # the one repaint a tick, however many levels
+        self._level_timer.setTimerType(Qt.PreciseTimer)     # evenly: a coarse one is not, on Windows (#297)
         self._level_timer.setInterval(round(1000 / WAVE_FPS))
         self._level_timer.timeout.connect(self._repaint_levels)
         self._water = WaterEdge()                    # the drifting join edge (#192): caches only
@@ -946,16 +947,11 @@ class RecIndicator(QWidget):
                 or self._style.round and self.morph.state() == QAbstractAnimation.Paused)
 
     def _set_pace(self):
-        """The repaint timer runs evenly at the screen's pace (frame_rate) while something _moves, and
-        at WAVE_FPS otherwise: levels come no faster, and the pointer's check needs no more."""
-        if self._moves():
-            kind, ms = Qt.PreciseTimer, self._frame_ms
-        else:
-            kind, ms = Qt.CoarseTimer, round(1000 / WAVE_FPS)
-        timer = self._level_timer
-        if (timer.timerType(), timer.interval()) != (kind, ms):
-            timer.setTimerType(kind)
-            timer.setInterval(ms)       # (a running timer starts again with both)
+        """The repaint timer runs at the screen's pace (frame_rate) while something _moves, and at WAVE_FPS
+        otherwise: levels come no faster, and the pointer's check needs no more."""
+        ms = self._frame_ms if self._moves() else round(1000 / WAVE_FPS)
+        if self._level_timer.interval() != ms:
+            self._level_timer.setInterval(ms)       # (a running timer starts again with it)
 
     def _tick_morph(self):
         """A round label's change of colour, moved on by the clock: its animation is held (_present),
