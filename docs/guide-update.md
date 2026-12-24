@@ -39,8 +39,6 @@ Windows 的免安裝版和從原始碼執行的版本不行。請自己下載新
 
 改了管道之後，按「套用」就生效。
 
-AppImage 的畫面沒有「更新管道」和「自動檢查更新」。請改[設定檔](guide-files.md#資料夾裡有什麼)的 `updates`，它底下有 `channel` 和 `auto_check`。
-
 ## Windows 和 AppImage 的差別
 
 - **Windows**：下載不含模型的安裝檔。模型留在原來的地方，不必重新下載。
