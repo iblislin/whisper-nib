@@ -9,7 +9,7 @@
             true time stamps of every clip
 
 Every clip stands twice: `prompt` none, and `prompt` some (row_prompts.py draws one). The parts are whole
-batches of 16, so the trainer can print each part's loss. No text of the judging set NTUML300 is taken. A
+batches of 16, so the trainer can print each part's loss. No text of a judging set is taken. A
 clip's text may stand in the prompt of a training row (it is the text before its neighbour), never as a label.
 Prints counts only.
 """
@@ -52,7 +52,7 @@ def main(argv=None):
     ap.add_argument("--dev", required=True, help="the 300 Common Voice dev rows")
     ap.add_argument("--mix", required=True)
     ap.add_argument("--lectures", required=True, help="manifest of NTUML2021's whole training split")
-    ap.add_argument("--judged", required=True, help="manifest of NTUML300")
+    ap.add_argument("--judged", required=True, nargs="+", help="manifests of the judging sets")
     ap.add_argument("--by-sentence", required=True)
     ap.add_argument("--table", required=True)
     ap.add_argument("--seed", type=int, default=0)
@@ -65,7 +65,7 @@ def main(argv=None):
     rng, tables = random.Random(a.seed), lecture_case.Tables(a.by_sentence, a.table)
     mix = read_jsonl(a.mix)
     taken = {lecture_case.clip_of(r["audio"]) for r in mix if r["src"] == "ntuml"}
-    texts = {letters(r["text"]) for r in mix} | {letters(r["text"]) for r in read_jsonl(a.judged)}
+    texts = {letters(r["text"]) for r in mix} | {letters(r["text"]) for path in a.judged for r in read_jsonl(path) if r.get("text")}
     root, clips = os.path.dirname(os.path.abspath(a.lectures)), {}
     for r in read_jsonl(a.lectures):
         clip = lecture_case.clip_of(r["audio"])

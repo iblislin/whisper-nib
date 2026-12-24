@@ -8,6 +8,7 @@
 #   pipeline_r81.sh train [--smoke N]  GPU: the training, then merge and convert; the same command resumes it
 #
 # What differs from r8 (pipeline_r8.sh full), each behind a value of its own:
+#   leave_out.py                      no row that holds a judged sentence
 #   lecture_case.py [--letters]       the English of the lecture labels with its true capitals
 #   build_joined_rows.py --seams      time stamps and spaces at the seams; 4 % of the rows and not 10 %
 #   row_prompts.py -> --row-prompts   what stands in the prompt, a new draw for every use
@@ -26,7 +27,11 @@ C="$(dirname "$(readlink -f "$0")")"
 R=/work/r81
 IN=$R/in DATA=$R/data BASE=openai/whisper-large-v3-turbo
 OLD=/work/train/r7data/r71                 # r7.1's checked mix: r8's 78,347 single rows
-LECTURES=/work/data/ntuml2021/train/manifest.jsonl JUDGED=/work/eval/ntuml2021/manifest.jsonl
+LECTURES=/work/data/ntuml2021/train/manifest.jsonl
+X=/w/c71/r6bc/data                         # /w: the whole training directory, read-only, for what is judged on
+JUDGED=(/work/eval/ntuml2021/manifest.jsonl /w/r8-shortwin/ctx/L.jsonl "$X/cv300/manifest.jsonl" "$X/longref/manifest.jsonl"
+        /work/eval/v3t87/own/records.jsonl /w/private-r7eval/heldout413/manifest.jsonl)
+CORPUS=/w/r81-decode/keep-out/fs-text.jsonl  # FormosaSpeech, kept for judging
 WORDS=(--hotwords-file /work/train/r32_live_hotwords.txt --terms-file /work/train/r32_terms.txt)
 TABLES=(--by-sentence "$IN/by-sentence.tsv" --table "$IN/cased.tsv")
 mkdir -p "${HOME:?}"
@@ -37,24 +42,24 @@ if [[ "$STEP" == data ]]; then
   rm -f "$DATA/GATES_OK"
   (cd "$OLD" && sha256sum --status -c GATES_OK) || { echo "r7.1's mix is not the one that passed its gates" >&2; exit 1; }
   echo "== labels"
-  python3 "$C/lecture_case.py" --mix "$OLD/train_mix.jsonl" "${TABLES[@]}" --letters --out "$DATA/single.jsonl" \
+  python3 "$C/leave_out.py" --mix "$OLD/train_mix.jsonl" --checks "$IN/leave-out.txt" --out "$DATA/kept.jsonl"
+  python3 "$C/lecture_case.py" --mix "$DATA/kept.jsonl" "${TABLES[@]}" --letters --out "$DATA/single.jsonl" \
     --summary "$DATA/case.json"
   (cd "$DATA" && sha256sum single.jsonl > SINGLE_OK)
   echo "== joined rows"
-  X=/w/c71/r6bc/data                       # /w: the whole training directory, read-only, for the held-out sets
   python3 "$C/build_joined_rows.py" --seams --share 0.04 --mix "$DATA/single.jsonl" --gates "$DATA/SINGLE_OK" \
     --cv-tsv-dir /work/data/cv25-zhtw/source --workers 8 \
     --heldout "cv300=$X/cv300/manifest.jsonl:$X/cv300" --heldout "long43=$X/longref/manifest.jsonl:$X/longref" \
-    --heldout "ntuml300=$JUDGED:/work/eval/ntuml2021" \
+    --heldout "ntuml300=${JUDGED[0]}:/work/eval/ntuml2021" \
     --heldout "own50=/work/eval/v3t87/own/records.jsonl:/work/eval/v3t87/own/wav" \
     --heldout "held413=/w/private-r7eval/heldout413/manifest.jsonl:/w/private-r7eval/heldout413" \
     --heldout "dev=$OLD/dev.jsonl:/" \
     --wav-dir "$DATA/wav" --out-mix "$DATA/train_mix.jsonl" --out-summary "$DATA/joined.json" > "$DATA/joined.log" 2>&1
   echo "== dev set"
-  python3 "$C/build_dev_r81.py" --dev "$OLD/dev.jsonl" --mix "$DATA/train_mix.jsonl" --lectures "$LECTURES" --judged "$JUDGED" \
+  python3 "$C/build_dev_r81.py" --dev "$OLD/dev.jsonl" --mix "$DATA/train_mix.jsonl" --lectures "$LECTURES" --judged "${JUDGED[@]}" \
     "${TABLES[@]}" --wav-dir "$DATA/dev-wav" --out "$DATA/dev.jsonl"
   echo "== prompts"
-  MORE=(--lectures "$LECTURES" --judged "$JUDGED" "${TABLES[@]}" --forbidden "$IN/names-set.json" --word-counts "$IN/word-counts.tsv"
+  MORE=(--lectures "$LECTURES" --judged "${JUDGED[@]}" --corpus "$CORPUS" "${TABLES[@]}" --forbidden "$IN/names-set.json" --word-counts "$IN/word-counts.tsv"
         --cedict "$IN/cedict.txt.gz" "${WORDS[@]}" --base-model "$BASE" --seed 0)
   python3 "$C/row_prompts.py" --mix "$DATA/train_mix.jsonl" --uses 2 "${MORE[@]}" --out "$DATA/prompts.jsonl"
   python3 "$C/row_prompts.py" --mix "$DATA/train_mix.jsonl" --rows "$DATA/dev.jsonl" --uses 1 "${MORE[@]}" --out "$DATA/dev-prompts.jsonl"
@@ -69,11 +74,11 @@ with open(sys.argv[1], encoding="utf-8") as f, open(sys.argv[2], "w", encoding="
     python3 "$C/label_norm_r31.py" --check-jsonl "$DATA/speech.jsonl" --label "$list" | tee -a "$DATA/$list-gates.log" \
       | grep -q '"gate_ok": true' || { echo "gate: label normalisation in $list" >&2; exit 1; }
   done
-  rm -f "$DATA/speech.jsonl"
+  rm -f "$DATA/speech.jsonl" "$DATA/kept.jsonl"
   python3 "$C/verify_items_r81.py" --mix "$DATA/train_mix.jsonl" --prompts "$DATA/prompts.jsonl" --base-model "$BASE"
   python3 "$C/verify_items_r81.py" --mix "$DATA/dev.jsonl" --prompts "$DATA/dev-prompts.jsonl" --base-model "$BASE"
   python3 "$C/data_sense.py" --mix "$DATA/train_mix.jsonl" --prompts "$DATA/prompts.jsonl" --lectures "$LECTURES" \
-    --judged "$JUDGED" --cedict "$IN/cedict.txt.gz" --limits "$C/data_sense_r81.json" --out "$DATA/data_sense.json"
+    --judged "${JUDGED[@]}" --cedict "$IN/cedict.txt.gz" --limits "$C/data_sense_r81.json" --out "$DATA/data_sense.json"
   (cd "$DATA" && sha256sum train_mix.jsonl dev.jsonl prompts.jsonl dev-prompts.jsonl data_sense.json | tee GATES_OK)
   exit 0
 fi

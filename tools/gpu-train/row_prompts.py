@@ -9,19 +9,22 @@ words 48 were spoken, so both taught the model not to look. Here a prompt can he
   list   spoken   one to three of the words are in the row's own text (rare words first), among decoys
          none     nothing on the list is said (some of these are the user's real list)
          near     nothing is said, but one to three words sound NEARLY like something said (another tone, or one
-                  other syllable). A word that sounds exactly like something said and is written otherwise is
-                  left out of every list: for the user who lists such a name, the list is the only thing that decides
+                  other syllable)
+         same     nothing is said, but one word sounds EXACTLY like a commoner word that is, and the label keeps the
+                  common word. A small share: for the user who lists a name, the list is the only thing that can
+                  decide between equal sounds. No other list holds a word with the very sound of something else said
   text   real     the lecture's clips before this one, or the user's recording before it (begun at most 2 minutes earlier)
          shared   other sentences, one of which has a rare word that this row says too
          other    sentences that have nothing to do with the row
   both   list, then text, as the program sends them; the text is cut at its old end to what the list leaves
 
 All words come from one pool and the length of a text does not depend on its kind, so neither tells the kind. Every
-use (row, pass) has its own draw, so the copies of one clip differ, and so does its time-stamp mode. Half of the
-prompts have whisper.cpp's own tokens (greedy longest match, no byte pairs, no space first), half faster-whisper's.
+use (row, pass) has its own draw, so the copies of one clip differ, and so does its time-stamp mode. All tokens are
+the tokenizer's own, as our engine's are since #294. Half of the prompts begin as whisper.cpp's do, without a space,
+half as faster-whisper's. No text holds a judged sentence.
 
-A line of the side file: {"row", "use", "check", "ts", "kind", "list", "list_kind", "said", "text", "text_kind",
-"style", "ids"}. It holds the user's words: mode 600. `RowPrompts` reads it for the trainer. Prints counts only.
+A line of the side file: {"row", "use", "check", "ts", "kind", "list", "list_kind", "near", "said", "text",
+"text_kind", "style", "ids"}. It holds the user's words: mode 600. `RowPrompts` reads it for the trainer. Prints counts only.
 """
 import argparse
 import bisect
@@ -46,7 +49,9 @@ MAX_CHARS = 200                   # of the text before (transcription.CONTEXT_MA
 LIST_TOKENS = 200                 # a longer list leaves the text no room worth having
 #                none, list, text, both
 KINDS = {"public": (0.50, 0.22, 0.16, 0.12), "near": (0.25, 0.15, 0.30, 0.30)}    # near: rows that can have a real text
-LISTS = (("spoken", 0.45), ("none", 0.35), ("near", 0.20))
+LISTS = (("spoken", 0.45), ("none", 0.23), ("near", 0.20), ("same", 0.12))     # same: fewer than half find a word, 4 to 5 % stay
+JUDGED, JUDGED_RUN = 6, 20        # letters: a whole judged sentence of at least so many, or a run of one, is in no text
+CORPUS_RUN = 12                   # letters in a row of a corpus that is kept for judging
 REAL = 0.65                       # of the texts of a row that has a real one
 SHARED = 0.40                     # of the texts of a row that has a less common word in common with another sentence
 LONG = 0.70                       # of the texts of a clip under SHORT_S are drawn at LONG_CHARS; a list may cut them
@@ -77,33 +82,14 @@ def said(word, text):
 # -- tokens ---------------------------------------------------------------------------------------
 
 class Tokens:
-    """Prompt tokens as each engine makes them. whisper.cpp's vocabulary is the tokenizer's own, as bytes."""
+    """Prompt tokens, begun as each engine begins a prompt."""
 
     def __init__(self, tokenizer):
-        from transformers.models.gpt2.tokenization_gpt2 import bytes_to_unicode
-        from whisperwriter import whispercpp_tokens
-        self.split = whispercpp_tokens._SPLIT
         self.encode = lambda t: tokenizer.encode(t, add_special_tokens=False)
-        byte = {c: b for b, c in bytes_to_unicode().items()}
-        self.ids = {bytes(byte[c] for c in t): i for t, i in tokenizer.get_vocab().items()
-                    if i < tokenizer.eos_token_id and all(c in byte for c in t)}
-        self.longest = max(map(len, self.ids))
-
-    def cpp(self, text):
-        out = []
-        for word in self.split.findall(text.encode("utf-8")):
-            i = 0
-            while i < len(word):
-                j = min(len(word), i + self.longest)
-                while word[i:j] not in self.ids:       # every single byte is a token
-                    j -= 1
-                out.append(self.ids[word[i:j]])
-                i = j
-        return out
 
     def prompt(self, listed, text, style):
         if style == "whisper.cpp":
-            return self.cpp(f"{listed} {text}" if listed and text else listed or text)
+            return self.encode(f"{listed} {text}" if listed and text else listed or text)
         return [i for part in (listed, text) if part for i in self.encode(" " + part.strip())]
 
     def fit(self, listed, text, style):
@@ -137,10 +123,11 @@ class Words:
                 if line[0] != "#" and len(part) >= 2 and re.fullmatch(f"[{HAN}]{{2,8}}", part[0]):
                     count[part[0]] = int(part[1])
         self.rank = {w: i for i, w in enumerate(sorted(count, key=lambda w: (-count[w], w)))}
-        self.alike = collections.defaultdict(list)
+        self.alike, self.equal = collections.defaultdict(list), collections.defaultdict(set)
         for w, rank in self.rank.items():
             if rank >= COMMON and 2 <= len(w) <= 4 and self.allowed(w):
                 for reading in lexicon.readings.get(w, ()):
+                    self.equal[tuple(reading.syllables), tuple(reading.tones)].add(w)
                     for key in self._keys(reading.syllables):
                         self.alike[key].append(w)
         self.cache, self.everyday = {}, set()
@@ -164,21 +151,30 @@ class Words:
                 if part[1]:
                     yield key[:i] + (part,) + key[i + 1:]
 
+    def cut(self, text):
+        """The dictionary's words of a text, the longest first at each place."""
+        i = 0
+        while i < len(text):
+            k = next((k for k in range(min(8, len(text) - i), 1, -1) if text[i:i + k] in self.rank), 0)
+            if k:
+                yield text[i:i + k]
+            i += k or 1
+
+    def same(self, text, rng):
+        """A listable word with the very sound, tones too, of a commoner word of `text`, or None."""
+        found = sorted({(w, other) for w in set(self.cut(text)) for r in self.lexicon.readings.get(w, ())
+                        for other in self.equal.get((tuple(r.syllables), tuple(r.tones)), ())
+                        if self.rank[other] > self.rank[w] and other not in self.everyday and not said(other, text)})
+        found = [other for _, other in found if self.sounds_said(other, text)]      # by its characters too, as everywhere else
+        return rng.choice(found) if found else None
+
     def of(self, text):
         """[(word, weight)] of a label: Latin words, the dictionary's less common words, a short text that is a name alone."""
         if text not in self.cache:
             out = {w: 2 for w in LATIN.findall(text) if w.lower() not in STOP}
-            i = 0
-            while i < len(text):
-                for k in range(min(8, len(text) - i), 1, -1):
-                    rank = self.rank.get(text[i:i + k])
-                    if rank is not None:
-                        if rank >= COMMON:
-                            out[text[i:i + k]] = 1 + (rank >= RARE) + (rank >= 2 * RARE)
-                        i += k
-                        break
-                else:
-                    i += 1
+            for w in self.cut(text):
+                if self.rank[w] >= COMMON:
+                    out[w] = 1 + (self.rank[w] >= RARE) + (self.rank[w] >= 2 * RARE)
             alone = text.strip("。，、？！ ")
             if re.fullmatch(f"[{HAN}]{{3,8}}", alone) and not set(alone) & FUNCTION and alone not in self.rank:
                 out[alone] = 3
@@ -216,11 +212,16 @@ def draw(rng, choices):
 
 
 class Builder:
-    def __init__(self, pool_rows, words, tokens, lectures, vocabulary, live, seed=0, judged=()):
+    def __init__(self, pool_rows, words, tokens, lectures, vocabulary, live, seed=0, judged=(), corpus=()):
         """pool_rows: the training mix. lectures: {lecture: {number: label text}} of the whole public split.
-        judged: texts of the judging set of the lectures, which no prompt may hold."""
+        judged: texts of the judging sets, which no prompt may hold. corpus: texts kept for judging, not even in parts."""
         self.words, self.tokens, self.lectures, self.vocabulary, self.live = words, tokens, lectures, vocabulary, live
-        self.seed, self.judged = seed, {letters(t) for t in judged if len(letters(t)) >= 6}
+        self.seed, self.judged = seed, {letters(t) for t in judged if len(letters(t)) >= JUDGED}
+        self.judged_start = collections.defaultdict(list)
+        for t in sorted(self.judged):
+            self.judged_start[t[:JUDGED]].append(t)
+        self.judged_runs = {n: {t[i:i + n] for t in map(letters, texts) for i in range(len(t) - n + 1)}
+                            for n, texts in ((JUDGED_RUN, judged), (CORPUS_RUN, corpus)) if texts}
         single = [r for r in pool_rows if r["src"] in ("cv17", "cv25", "ntuml", "user") and r["text"].strip()]
         self.pool = {"cv": [r["text"] for r in single if r["src"] in ("cv17", "cv25")],
                      "ntuml": [r["text"] for r in single if r["src"] == "ntuml"]}
@@ -320,9 +321,10 @@ class Builder:
         return text[-MAX_CHARS:], word
 
     def holds_judged(self, text):
-        """A sentence of the judging set can also lie across two clips or inside a longer one."""
+        """A judged sentence can also lie across two clips or inside a longer one."""
         plain = letters(text)
-        return any(j in plain for j in self.judged)
+        return any(plain.startswith(t, i) for i in range(len(plain) - JUDGED + 1) for t in self.judged_start.get(plain[i:i + JUDGED], ())) \
+            or any(plain[i:i + n] in runs for n, runs in self.judged_runs.items() for i in range(len(plain) - n + 1))
 
     def text_for(self, row, rng, seconds):
         chars = rng.randint(*LONG_CHARS) if seconds < SHORT_S and rng.random() < LONG else \
@@ -344,7 +346,7 @@ class Builder:
 
     # lists ----------------------------------------------------------------------------------------
     def list_for(self, row, rng):
-        """([words], kind, [the nearly alike ones]). Every decoy is drawn like a spoken word is: a row, then a word of it."""
+        """([words], kind, [the ones that sound alike]). Every decoy is drawn like a spoken word is: a row, then a word of it."""
         text, group = row["text"], self.group(row)
         kind, own = draw(rng, LISTS), dict(self.words.of(text))
         if kind == "none" and rng.random() < (0.25 if group == "user" else 0.05):
@@ -361,9 +363,11 @@ class Builder:
                     picked.append(other)
                 if len(picked) == 3:
                     break
+        elif kind == "same":
+            picked = [w for w in [self.words.same(text, rng)] if w]
         if not picked:
             kind = "none"
-        near = picked[:] if kind == "near" else []
+        near = picked[:] if kind in ("near", "same") else []
         size, seen = rng.randint(5, 60), {w.lower() for w in picked}
         same = self.pool.get(group, self.pool["public"])
         for _ in range(20 * size):
@@ -456,6 +460,17 @@ def read_lectures(manifest, tables, letters_too=True):
     return dict(out)
 
 
+def judged_texts(paths):
+    """The texts of the judging sets; a list without any is a mistake, not a clean one."""
+    out = []
+    for path in paths:
+        found = [r["text"] for r in read_jsonl(path) if r.get("text")]
+        if not found:
+            raise SystemExit(f"{path}: no texts")
+        out += found
+    return out
+
+
 def make_builder(a, mix):
     from transformers import WhisperTokenizerFast
     from whisperwriter import homophone_candidates
@@ -472,7 +487,7 @@ def make_builder(a, mix):
     tables = lecture_case.Tables(a.by_sentence, a.table)
     return Builder(mix, words, Tokens(WhisperTokenizerFast.from_pretrained(a.base_model)),
                    read_lectures(a.lectures, tables), [w for w in vocabulary if words.allowed(w)], live, a.seed,
-                   [r["text"] for r in read_jsonl(a.judged)])
+                   judged_texts(a.judged), judged_texts(a.corpus))
 
 
 def main(argv=None):
@@ -483,7 +498,8 @@ def main(argv=None):
     ap.add_argument("--lectures", required=True, help="manifest of NTUML2021's whole training split")
     ap.add_argument("--by-sentence", required=True)
     ap.add_argument("--table", required=True)
-    ap.add_argument("--judged", required=True, help="manifest of NTUML300: none of its sentences may be in a text")
+    ap.add_argument("--judged", required=True, nargs="+", help="manifests of the judging sets: none of their sentences may be in a text")
+    ap.add_argument("--corpus", nargs="*", default=[], help=f"texts of a corpus kept for judging: no {CORPUS_RUN} letters of it in a row")
     ap.add_argument("--forbidden", action="append", default=[], help="JSON with `said` and `decoy`: names that judge the model")
     ap.add_argument("--word-counts", required=True, help="TSV: word, count, commonest first or not")
     ap.add_argument("--cedict", required=True)

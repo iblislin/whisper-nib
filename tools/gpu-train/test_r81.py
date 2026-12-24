@@ -23,6 +23,7 @@ sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "src")]
 
 import build_joined_rows as joined
 import data_sense
+import leave_out
 import lecture_case
 import row_prompts as rp
 import test_train_main_cpu as smoke
@@ -85,7 +86,9 @@ DICT = "\n".join(f"{w} {w} [{p}] /x/" for w, p in (
     ("公", "gong1"), ("式", "shi4"), ("攻", "gong1"), ("勢", "shi4"), ("史", "shi3"), ("公式", "gong1 shi4"), ("攻勢", "gong1 shi4"),
     ("公史", "gong1 shi3"), ("天", "tian1"), ("氣", "qi4"), ("天氣", "tian1 qi4"), ("模型", "mo2 xing2"), ("模", "mo2"), ("型", "xing2"),
     ("測試", "ce4 shi4"), ("測", "ce4"), ("試", "shi4"), ("資料", "zi1 liao4"), ("資", "zi1"), ("料", "liao4"), ("檔案", "dang4 an4"),
-    ("檔", "dang4"), ("案", "an4"), ("機器", "ji1 qi4"), ("機", "ji1"), ("器", "qi4"), ("學習", "xue2 xi2"), ("學", "xue2"), ("習", "xi2")))
+    ("檔", "dang4"), ("案", "an4"), ("機器", "ji1 qi4"), ("機", "ji1"), ("器", "qi4"), ("學習", "xue2 xi2"), ("學", "xue2"), ("習", "xi2"),
+    # the word has a light tone that its last character does not have by itself
+    ("東", "dong1"), ("西", "xi1"), ("咚", "dong1"), ("東西", "dong1 xi5"), ("咚西", "dong1 xi5")))
 SENTENCES = ["這個公式很長", "天氣很好", "模型在測試", "資料放在檔案", "機器在學習", "學習這個模型", "檔案打不開", "測試資料很多", "公式寫錯了", "機器壞了"]
 
 
@@ -99,9 +102,10 @@ class Prompts(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.d = d.name
-        old = rp.COMMON
-        rp.COMMON = 0
-        self.addCleanup(setattr, rp, "COMMON", old)
+        # every word may be listed, and the rare kind of list comes often enough to be seen
+        for name, value in (("COMMON", 0), ("LISTS", (("spoken", .4), ("none", .1), ("near", .1), ("same", .4)))):
+            self.addCleanup(setattr, rp, name, getattr(rp, name))
+            setattr(rp, name, value)
         lexicon = hc.Lexicon(hc.parse_cedict(DICT.splitlines()))
         with open(os.path.join(self.d, "counts"), "w", encoding="utf-8") as f:
             f.writelines(f"{w}\t{100 - i}\n" for i, w in enumerate(w for w in lexicon.readings if len(w) == 2))
@@ -117,16 +121,10 @@ class Prompts(unittest.TestCase):
         return rp.Builder(self.rows, self.words, self.tokens, self.lectures, ["Kafka", "Docker"], ["Kafka", "Redis"],
                           judged=["第20句講的是別的事情"], **more)
 
-    def test_both_engines_tokens(self):
-        from whisperwriter import whispercpp_tokens
-        vocabulary = whispercpp_tokens.Vocabulary(self.tokens.ids)
-        for text in ("Kubernetes, 公式, GitLab 今天天氣很好", "a1 b2,，。"):
-            ids = self.tokens.cpp(text)
-            self.assertEqual(len(ids), whispercpp_tokens.count_tokens(vocabulary, text))
-            self.assertEqual(self.processor.tokenizer.decode(ids, clean_up_tokenization_spaces=False), text)
+    def test_both_engines_begin_a_prompt_their_way(self):
         encode = self.tokens.encode
         self.assertEqual(self.tokens.prompt("甲, 乙", "前文", "faster-whisper"), encode(" 甲, 乙") + encode(" 前文"))
-        self.assertEqual(self.tokens.prompt("甲, 乙", "前文", "whisper.cpp"), self.tokens.cpp("甲, 乙 前文"))
+        self.assertEqual(self.tokens.prompt("甲, 乙", "前文", "whisper.cpp"), encode("甲, 乙 前文"))
 
     def test_the_list_stays_whole_and_the_text_loses_its_old_end(self):
         words, text = ", ".join(["Kubernetes"] * 30), "".join(f"第{i}句" for i in range(60))
@@ -152,11 +150,14 @@ class Prompts(unittest.TestCase):
                 for w in x.get("list", ()):
                     self.assertEqual(w in x["said"], rp.said(w, row["text"]), (w, row["text"]))
                     self.assertNotIn("檔案", w)                        # a name that judges the model
-                    self.assertFalse(self.words.sounds_said(w, row["text"]))
+                    self.assertEqual(self.words.sounds_said(w, row["text"]), x["list_kind"] == "same" and w in x["near"], w)
                 if x.get("list_kind") == "spoken":
                     self.assertTrue(x["said"])
-                elif x.get("list_kind") in ("none", "near"):
+                elif x.get("list_kind") in ("none", "near", "same"):
                     self.assertEqual(x["said"], [])
+                if x.get("list_kind") == "same":
+                    self.assertEqual(len(x["near"]), 1)
+                self.assertNotIn("檔案", x.get("text", ""))
                 self.assertNotIn("第20句", x.get("text", ""))           # a sentence of the judging set
                 if x.get("text_kind") == "real" and row["src"] == "ntuml":
                     n = int(row["text"][1:3])
@@ -168,19 +169,47 @@ class Prompts(unittest.TestCase):
         for want in ("none", "list", "text", "both"):
             self.assertGreater(kinds[want], 20)
         self.assertTrue({"real", "shared", "other"} <= {k[1] for k in kinds if isinstance(k, tuple)})
-        self.assertTrue({"spoken", "near", "none", "live"} <= {k[0] for k in kinds if isinstance(k, tuple)})
+        self.assertTrue({"spoken", "near", "same", "none", "live"} <= {k[0] for k in kinds if isinstance(k, tuple)})
 
     def test_an_everyday_word_is_no_list_word(self):
         self.words.learn_everyday(f"天氣{c}公式" if i < 3 else f"天氣{c}" for i, c in enumerate("甲乙丙丁戊己庚辛壬癸子"))
         self.assertEqual([w for w, _ in self.words.of("天氣跟公式都好")], ["公式"])
 
     def test_a_judged_sentence_that_lies_across_two_clips_is_seen(self):
-        b = self.builder()
-        b.judged = {"別的事情第31句講的"}
+        b = rp.Builder(self.rows, self.words, self.tokens, self.lectures, [], ["Kafka"], judged=["別的事情第31句講的"])
+        self.assertTrue(b.holds_judged("是別的事情。第31句講的是"))
+        self.assertFalse(b.holds_judged("是別的事情。第32句講的是"))
         row = next(r for r in self.rows if r["text"].startswith("第33句"))
         for i in range(200):
             text, _ = b.text_for(row, random.Random(i), 2.0)
             self.assertNotIn("別的事情第31句講的", rp.letters(text))
+
+    def test_a_long_piece_of_what_is_judged_is_seen_a_short_one_not(self):
+        text = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯"
+        b = rp.Builder(self.rows, self.words, self.tokens, self.lectures, [], ["Kafka"], judged=[text])
+        self.assertEqual([b.holds_judged("前" + text[2:2 + n]) for n in (19, 20)], [False, True])
+        b = rp.Builder(self.rows, self.words, self.tokens, self.lectures, [], ["Kafka"], corpus=[text])
+        self.assertEqual([b.holds_judged("前" + text[2:2 + n]) for n in (11, 12)], [False, True])
+
+    def test_no_other_list_has_the_sound_of_what_is_said(self):
+        self.rows += [dict(audio=f"/cv/x{i}.wav", text="攻勢開始", duration=3.0, src="cv17") for i in range(40)]
+        b, row, kinds = self.builder(), self.rows[0], collections.Counter()
+        for u in range(300):
+            x = b.use(0, row, u)
+            kinds[x.get("list_kind"), "攻勢" in x.get("list", ())] += 1
+        self.assertEqual({k for k, there in kinds if there}, {"same"})
+        self.assertGreater(kinds["spoken", False], 20)
+
+    def test_the_word_of_equal_sound_is_the_rarer_one(self):
+        for text, want in (("這個公式很長", "攻勢"), ("這個攻勢很強", None), ("公式不是攻勢", None), ("天氣很好", None), ("買東西", None)):
+            self.assertEqual({self.words.same(text, random.Random(i)) for i in range(5)}, {want}, text)
+
+    def test_a_judged_row_goes_with_all_its_copies_and_a_strange_digest_is_refused(self):
+        rows, check = [self.rows[0], self.rows[1], self.rows[0]], rp.check_of(self.rows[0])
+        self.assertEqual(leave_out.leave_out(rows, {check}), [self.rows[1]])
+        for wrong_rows, checks in ((rows, {check, "0" * 12}), (rows, set()), ([*rows, dict(self.rows[0], text="別的")], {check})):
+            with self.assertRaises(SystemExit):
+                leave_out.leave_out(wrong_rows, checks)
 
     def test_the_gate_sees_a_seam_that_glues_and_not_a_label_that_is_so(self):
         row = dict(audio="/j/1.flac", src="joined", joined_from="cv17", pieces=2, duration=15.0, text="宅D很好GPU")
@@ -224,6 +253,7 @@ class Prompts(unittest.TestCase):
                 pairs[verify.check_use(self.processor.tokenizer, r, *data.decoder_example(i, r["duration"]), ts, list(ids))] += 1
         self.assertEqual(set(pairs), {0, 1, 3})
         self.assertEqual(prompts.get(2, 9), prompts.get(2, 1))
+        self.assertGreater(len({prompts.get(2, e) for e in range(8)}), 3)
         ids = trainer.build_label_ids(self.processor.tokenizer, rows[4]["text"], 15.0, True, segments=rows[4]["segments"])
         self.assertEqual(self.processor.tokenizer.decode(ids[2:-1], decode_with_timestamps=True),
                          "<|0.00|>天氣很好<|4.00|><|4.00|>用 GPU 跑<|9.50|><|9.90|>機器壞了<|15.00|>")
@@ -253,20 +283,26 @@ class Prompts(unittest.TestCase):
         rows = rows or self.rows
         return data_sense.count(rows, uses, data_sense.Truth(rows, manifest), ["第20句講的是別的事情"], self.lexicon)
 
+    NOT_ON_PURPOSE = "listed words with exactly the sound of something else that is said, more than one or not on purpose"
+
     def test_the_gate_finds_help_and_its_absence(self):
         b = self.builder()
         good = self.sense([b.use(i, r, u) for u in range(6) for i, r in enumerate(self.rows)])
         self.assertGreater(good["shares"]["list: rows of 100 with a said word"], 20)
         self.assertGreater(good["shares"]["ntuml: texts of 100 that help"], 30)
         self.assertEqual(good["counts"]["texts with a judged sentence"], 0)
-        self.assertEqual(good["counts"]["listed words with exactly the sound of something else that is said"], 0)
+        self.assertEqual(good["counts"][self.NOT_ON_PURPOSE], 0)
+        self.assertGreater(good["counts"]["lists with a word that sounds exactly like something else that is said"], 0)
+        for kind, share in (("none", 25), ("both", 30)):
+            self.assertAlmostEqual(good["shares"][f"ntuml: uses of 100, {kind}"], share, delta=12)
         # planted: r8's fault, a judged sentence, and a decoy with the sound of what is said
         i = next(i for i, r in enumerate(self.rows) if r["text"] == "這個公式很長")
         bad = self.sense([{"row": i, "use": 0, "ts": False, "list": ["攻勢", "天氣"], "text": "第20句講的是別的事情"}])
         self.assertEqual(bad["shares"]["list: rows of 100 with a said word"], 0)
         self.assertEqual(bad["shares"]["text: of 100 that help"], 0)
         self.assertEqual(bad["counts"]["texts with a judged sentence"], 1)
-        self.assertEqual(bad["counts"]["listed words with exactly the sound of something else that is said"], 1)
+        self.assertEqual(bad["counts"][self.NOT_ON_PURPOSE], 1)
+        self.assertEqual(bad["shares"]["cv17: uses of 100, both"], 100)
 
     def test_a_real_text_is_known_by_its_place_not_by_its_label(self):
         i = next(i for i, r in enumerate(self.rows) if r["text"] == "第33句講的是別的事情")

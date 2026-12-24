@@ -11,7 +11,7 @@ built. The status is 0 only when every number is inside its limits.
 It does not trust the builder: whether a word is said, whether a text is the real one and whether a decoy sounds like
 something said are found again here, from the strings, the lectures' own order and the recording times.
 
-  data_sense.py --mix M --prompts P --lectures MANIFEST --judged NTUML300 --cedict F --limits L.json --out counts.json
+  data_sense.py --mix M --prompts P --lectures MANIFEST --judged SETS --cedict F --limits L.json --out counts.json
   data_sense.py --mix M --old-prompts HOTWORDS TERMS ...    a list up to r8: the prompts as the trainer draws them
 
 Prints counts only.
@@ -113,6 +113,7 @@ def count(rows, uses, truth, judged=(), lexicon=None):
         s["uses"] += 1
         c["none"] += not listed and not prior
         c["both"] += bool(listed and prior)
+        s[("none", "list", "text", "both")[bool(listed) + 2 * bool(prior)]] += 1
         joined = r["src"] == "joined"
         c["joined uses"] += joined
         c["joined uses with time stamps"] += joined and x["ts"]
@@ -129,8 +130,10 @@ def count(rows, uses, truth, judged=(), lexicon=None):
             c["listed words that are said"] += len(here)
             lengths["words of a list"].append(len(listed))
             if lexicon is not None and text:
-                c["listed words with exactly the sound of something else that is said"] += sum(
-                    exact_sound(lexicon, w, text) for w in listed if w not in here)
+                alike = sum(exact_sound(lexicon, w, text) for w in listed if w not in here)
+                c["lists with a word that sounds exactly like something else that is said"] += alike > 0
+                c["listed words with exactly the sound of something else that is said, more than one or not on purpose"] += (
+                    alike - (alike > 0 and x.get("list_kind") == "same"))
         if prior:
             c["texts"] += 1
             s["texts"] += 1
@@ -157,7 +160,7 @@ def count(rows, uses, truth, judged=(), lexicon=None):
         if "ids" in x:
             lengths["tokens of a prompt"].append(len(x["ids"]))
             c["prompts over 223 tokens"] += len(x["ids"]) > 223
-            c["prompts with whisper.cpp's tokens"] += x.get("style") == "whisper.cpp"
+            c["prompts that begin as whisper.cpp's do"] += x.get("style") == "whisper.cpp"
             c["prompts"] += 1
     out = {"counts": dict(c), "by source": {k: dict(v) for k, v in by.items()}}
     part = {"list: rows of 100 with a said word": ("lists with a said word", "lists"),
@@ -169,10 +172,23 @@ def count(rows, uses, truth, judged=(), lexicon=None):
             "joined with time stamps: of 100 with one at every seam": ("joined uses with a time stamp at every seam", "joined uses with time stamps"),
             "clips under 5 s: of 100 unrelated texts, 150 characters or more": (
                 "unrelated texts of 150 characters or more on clips under 5 s", "unrelated texts on clips under 5 s"),
-            "whisper.cpp's tokens: prompts of 100": ("prompts with whisper.cpp's tokens", "prompts")}
+            "list: rows of 100 with a word that sounds exactly like another that is said": (
+                "lists with a word that sounds exactly like something else that is said", "lists"),
+            "begun as whisper.cpp's: prompts of 100": ("prompts that begin as whisper.cpp's do", "prompts")}
     share = {k: round(100 * c[a] / c[b], 3) if c[b] else None for k, (a, b) in part.items()}
+    long = collections.Counter()
+    for r in rows:
+        if r["duration"] >= 15:
+            long[r.get("joined_from") or r["src"]] += r["duration"]
+            long["joined"] += r["duration"] * (r["src"] == "joined")
+            long["all"] += r["duration"]
+    share["rows of 15 s or more: hours of 100 that are joined"] = round(100 * long["joined"] / long["all"], 3) if long["all"] else None
     for s, v in sorted(by.items()):
+        for kind in ("none", "list", "text", "both"):
+            share[f"{s}: uses of 100, {kind}"] = round(100 * v[kind] / v["uses"], 3)
+        share[f"{s}: hours of 100 in rows of 15 s or more"] = round(100 * long[s] / long["all"], 3) if long["all"] else None
         if s != "nonspeech":
+            share[f"{s}: texts of 100 that really came before"] = round(100 * v["texts that really came before"] / v["texts"], 3) if v["texts"] else None
             share[f"{s}: texts of 100 that help"] = round(100 * v["texts that help"] / v["texts"], 3) if v["texts"] else None
             share[f"{s}: lists of 100 with a said word"] = round(100 * v["lists with a said word"] / v["lists"], 3) if v["lists"] else None
     speech = [r for r in rows if r["text"].strip()]
@@ -229,7 +245,7 @@ def main(argv=None):
     ap.add_argument("--prompts", help="the side file of row_prompts.py")
     ap.add_argument("--old-prompts", nargs=2, metavar=("HOTWORDS", "TERMS"))
     ap.add_argument("--lectures", required=True)
-    ap.add_argument("--judged", required=True)
+    ap.add_argument("--judged", required=True, nargs="+", help="manifests of the judging sets")
     ap.add_argument("--cedict")
     ap.add_argument("--limits", required=True)
     ap.add_argument("--out", required=True)
@@ -242,7 +258,7 @@ def main(argv=None):
         from whisperwriter.homophone_candidates import load_cedict
         lexicon = load_cedict(a.cedict)
     uses = read_jsonl(a.prompts) if a.prompts else old_prompts(rows, *a.old_prompts)
-    result = count(rows, uses, Truth(rows, a.lectures), [r["text"] for r in read_jsonl(a.judged)], lexicon)
+    result = count(rows, uses, Truth(rows, a.lectures), [r["text"] for path in a.judged for r in read_jsonl(path) if r.get("text")], lexicon)
     with open(a.limits, encoding="utf-8") as f:
         limits = json.load(f)
     verdict = judge(result, limits)

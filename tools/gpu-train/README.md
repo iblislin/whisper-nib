@@ -332,8 +332,8 @@ bash r8-shortwin/repo/tools/gpu-train/launch_r8.sh probe             # detached;
 Up to r8 the trainer drew the prompt from the row's path: the text before was always another row's, and 48 of
 789,791 listed words were spoken. Both taught the model not to look. With `--row-prompts FILE` the trainer draws
 nothing: `row_prompts.py` has written, once, what stands in the prompt of every use (row and pass) and whether
-that use has time stamps. The file holds the exact token ids, half of them cut as whisper.cpp cuts a prompt, which
-is not how the tokenizer does it. `--dev-row-prompts` is the same for the dev set, whose rows may name a `part`:
+that use has time stamps. The file holds the exact token ids; half of the prompts begin with a space, as
+faster-whisper's do, half without, as whisper.cpp's. `--dev-row-prompts` is the same for the dev set, whose rows may name a `part`:
 the log then shows `dev_ce_<part>`. A row with `segments` (`build_joined_rows.py --seams`) gets a pair of time
 stamps for each clip. Without `--row-prompts` all of this is off and r8's list gives r8's tokens
 (`verify_items_r81.py --same-as OLD_TRAINER`).
@@ -348,7 +348,7 @@ bash r8.1/repo/tools/gpu-train/launch_r81.sh train    # detached; the same comma
 ```
 
 `r8.1/in/` must hold `cased.tsv`, `by-sentence.tsv` (how the lecture's English is written), `word-counts.tsv` (word, tab,
-count), `cedict.txt.gz` (CC-CEDICT) and `names-set.json` (`said`, `decoy`: the names that judge the model).
+count), `cedict.txt.gz` (CC-CEDICT), `leave-out.txt` (digests of the rows that hold a judged sentence) and `names-set.json` (`said`, `decoy`: the names that judge the model).
 
 ## Checks
 
