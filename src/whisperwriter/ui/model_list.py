@@ -144,8 +144,9 @@ PREVIEW_TIP = QT_TRANSLATE_NOOP(
                   'is not a model: it works only together with {round} (q8_0 or f16).')
 # #272: under the table where q6_k is the recommended file and another one is in use
 NO_CARD_HINT = QT_TRANSLATE_NOOP(
-    'model_list', 'This computer has no discrete graphics card, so {name} is recommended: it is '
-                  'faster on the processor, and as far as we could measure just as accurate.')
+    'model_list', 'This computer transcribes on the processor or an integrated graphics chip, so '
+                  '{name} is recommended. It is faster, and as far as we could measure just as '
+                  'accurate.')
 # #232: deleting
 DELETE = QT_TRANSLATE_NOOP('model_list', 'Delete')
 DELETE_NAME = QT_TRANSLATE_NOOP('model_list', 'Delete {name}')

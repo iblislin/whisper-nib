@@ -491,9 +491,10 @@ class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size sums pa
                                        'everyday dictation')
         if self.spec.variant == 'q6_k':
             if recommended:
-                return translate('models', 'Recommended: this computer has no graphics card; '
-                                           'faster on the processor, and just as accurate as far '
-                                           'as we could measure')
+                return translate('models', 'Recommended: this computer transcribes on the '
+                                           'processor or an integrated graphics chip. This file '
+                                           'is faster, and as far as we could measure just as '
+                                           'accurate')
             return translate('models', 'For computers without a graphics card: faster on the '
                                        'processor, and just as accurate as far as we could measure')
         if self.spec.variant == 'f16':

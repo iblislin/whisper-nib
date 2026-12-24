@@ -625,7 +625,10 @@ class States(ListCase):
         models.note_server_device(True)
         self.list.refresh()
         self.assertFalse(hint.isHidden())
-        self.assertIn('r7.1 q6_k', self.list.hint_text(self.list.in_use_key()))
+        said = self.list.hint_text(self.list.in_use_key())
+        self.assertIn('r7.1 q6_k', said)
+        self.assertIn('處理器或內建顯示晶片轉寫', said)
+        self.assertNotIn('獨立顯示卡', said)       # a computer with a card set to CPU has one
         with mock.patch.object(hint, 'setText') as set_text:
             self.list.refresh()
         set_text.assert_not_called()

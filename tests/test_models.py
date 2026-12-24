@@ -377,6 +377,10 @@ class Listing(unittest.TestCase):
         cpu = {'whispercpp': {'device': 'cpu'}}
         self.assertEqual(['建議' in m.describe() for m in (q8, q6)], [True, False])
         self.assertEqual(['建議' in m.describe(cpu) for m in (q8, q6)], [False, True])
+        # what the program knows, no claim about the hardware: a card may be set aside
+        said = q6.describe(cpu)
+        self.assertIn('處理器或內建顯示晶片轉寫', said)
+        self.assertNotIn('沒有', said)
 
     def test_a_release_without_q6_k_still_lists_the_others(self):
         # #272: r7.1 before the file is uploaded
