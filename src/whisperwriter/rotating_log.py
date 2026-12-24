@@ -22,6 +22,9 @@ newest). Rules it keeps:
   same file, raises nothing and tries again after `retry_s`.
 - It never prints and never logs: it IS standard output.
 
+It is made for ONE writing process. On Windows, where appending is not atomic, lines of two
+processes that write one file can overwrite each other, as they do with a plain open(path, 'a').
+
 Only the standard library, and nothing that start-up does not already import.
 """
 import io
