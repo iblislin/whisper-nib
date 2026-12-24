@@ -27,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "src")]
 import lecture_case  # noqa: E402
 from build_train_mix_r4 import read_jsonl  # noqa: E402
-from list_words import is_name, read_kinds  # noqa: E402
+from list_words import is_name, is_term, read_kinds  # noqa: E402
 
 HAN = "\u3400-\u9fff"
 MARKS = "。？！.?!，,、；;：:"
@@ -108,7 +108,7 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
     c["prompts with a name that judges the model"] = c["listed words that are a whole label and no name"] = 0
     judged = [bare(t) for t in judged if len(bare(t)) >= 6]
     rare = uncommon(r["text"] for r in rows if r["src"] != "joined")
-    lengths, seen = collections.defaultdict(list), collections.defaultdict(set)
+    lengths, seen, forms = collections.defaultdict(list), collections.defaultdict(set), collections.defaultdict(collections.Counter)
     before = {}
     for x in uses:
         r = rows[x["row"]]
@@ -139,10 +139,17 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
             most = max((len(bare(w)) for w in here), default=0) / max(1, len(bare(text)))
             s["lists with the whole label"] += most >= 1
             s["lists with half of the label or more"] += most >= .5
+            form = "mostly Latin" if 2 * sum(not re.search(f"[{HAN}]", w) for w in listed) > len(listed) else "mostly Chinese"
+            s[f"lists, {form}"] += 1
+            s[f"lists with a said word, {form}"] += bool(here)
             for w in listed:
+                script = "Chinese" if re.search(f"[{HAN}]", w) else "Latin"
+                s[f"listed words, {script}"] += 1
+                s[f"listed words that are said, {script}"] += w in here
+                forms[form, w in here][script] += 1
                 kind = "Latin" if not re.search(f"[{HAN}]", w) else \
                     {"name": "names", "rare": "rare nouns", "short": "rare nouns", "common": "commoner nouns"}[kinds[w]] if w in kinds else \
-                    "names" if is_name(w) else "other"
+                    "names" if is_name(w, kinds) else "other"
                 c[f"listed words, {kind}"] += 1
                 c[f"listed words that are said, {kind}"] += w in here
                 c["listed words that are a whole label and no name"] += kind == "other" and bare(w) in labels
@@ -157,7 +164,9 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
             if x["row"] not in before:
                 before[x["row"]] = truth.before(r)
             real = len(bare(prior)) >= 4 and bare(prior) in before[x["row"]]
-            common_piece = not real and any(p in rare and spoken(p, prior) for p in pieces(text))
+            # a name, a term or a rare noun: 「花錢」 in both does not help
+            common_piece = not real and any(spoken(p, prior) and (kinds.get(p) in ("name", "rare") or is_name(p, kinds) or not re.search(f"[{HAN}]", p) and is_term(p))
+                                            for p in pieces(text) if p in rare)
             shared = common_piece and x.get("text_kind") == "shared"
             c["unrelated texts that share a word by chance"] += common_piece and not shared
             c["texts that really came before"] += real
@@ -211,7 +220,18 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
             for what in ("the whole label", "half of the label or more"):
                 share[f"{s}: of 100 lists with a said word, with {what}"] = \
                     round(100 * v[f"lists with {what}"] / v["lists with a said word"], 3) if v["lists with a said word"] else None
-    classes = ("names", "Latin", "rare nouns", "commoner nouns", "other")
+        for form in ("mostly Latin", "mostly Chinese"):
+            share[f"{s}: lists of 100, {form}"] = round(100 * v[f"lists, {form}"] / v["lists"], 3) if v["lists"] else None
+            share[f"{s}: lists of 100 with a said word, {form}"] = \
+                round(100 * v[f"lists with a said word, {form}"] / v[f"lists, {form}"], 3) if v[f"lists, {form}"] else None
+        for script in ("Latin", "Chinese"):
+            share[f"{s}: listed words of 100 that are said, {script}"] = \
+                round(100 * v[f"listed words that are said, {script}"] / v[f"listed words, {script}"], 3) if v[f"listed words, {script}"] else None
+    for form in ("mostly Latin", "mostly Chinese"):
+        for here, what in ((True, "said"), (False, "not said")):
+            n = forms[form, here]
+            share[f"lists {form}: words of 100 that are Latin, {what}"] = round(100 * n["Latin"] / sum(n.values()), 3) if n else None
+    classes = ("names","Latin", "rare nouns", "commoner nouns", "other")
     for what in ("that are said", "that are not said"):
         # the maintainer's own words are drawn for every list and are apart: they are no choice of the builder's
         n = {k: c[f"listed words that are said, {k}"] if what == "that are said" else c[f"listed words, {k}"] - c[f"listed words that are said, {k}"] for k in classes}

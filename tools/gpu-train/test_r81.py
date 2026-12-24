@@ -159,7 +159,8 @@ DICT = "\n".join(f"{w} {w} [{p}] /x/" for w, p in (
     ("檔", "dang4"), ("案", "an4"), ("機器", "ji1 qi4"), ("機", "ji1"), ("器", "qi4"), ("學習", "xue2 xi2"), ("學", "xue2"), ("習", "xi2"),
     # the word has a light tone that its last character does not have by itself
     ("東", "dong1"), ("西", "xi1"), ("咚", "dong1"), ("東西", "dong1 xi5"), ("咚西", "dong1 xi5")))
-SENTENCES = ["這個公式很長", "天氣很好", "模型在測試", "資料放在檔案", "機器在學習", "學習這個模型", "檔案打不開", "測試資料很多", "公式寫錯了", "機器壞了"]
+SENTENCES = ["這個公式很長", "天氣很好", "模型在測試", "資料放在檔案", "機器在學習", "學習這個模型", "檔案打不開", "測試資料很多", "公式寫錯了", "機器壞了", "攻勢開始",
+             "公史記下", "咚西是什麼"]
 
 
 class Prompts(unittest.TestCase):
@@ -173,13 +174,14 @@ class Prompts(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.d = d.name
         # every word may be listed, and the rare kind of list comes often enough to be seen
-        for name, value in (("COMMON", 0), ("LISTS", (("none", .2), ("near", .2), ("same", .6)))):
+        for name, value in (("COMMON", 0), ("OFTEN", 99), ("LISTS", (("none", .2), ("near", .2), ("same", .6)))):
             self.addCleanup(setattr, rp, name, getattr(rp, name))
             setattr(rp, name, value)
         lexicon = hc.Lexicon(hc.parse_cedict(DICT.splitlines()))
         with open(os.path.join(self.d, "counts"), "w", encoding="utf-8") as f:
             f.writelines(f"{w}\t{100 - i}\n" for i, w in enumerate(w for w in lexicon.readings if len(w) == 2))
         self.words = rp.Words(os.path.join(self.d, "counts"), lexicon, ["檔案"])
+        self.words.learn(SENTENCES)
         self.lexicon = lexicon
         self.lectures = {"week1_1": {n: f"第{n}句講的是別的事情" for n in range(1, 60)}}
         self.rows = [dict(audio=f"/cv/{i}.wav", text=t, duration=3.0, src="cv17") for i, t in enumerate(SENTENCES * 4)]
@@ -274,21 +276,57 @@ class Prompts(unittest.TestCase):
         self.assertEqual(list_words.read_kinds(os.path.join(self.d, "w")), {"網頁": "common", "檔案": "short", "宜蘭": "name"})
 
     def test_only_what_a_person_would_list_stands_on_a_list(self):
-        words = rp.Words(os.path.join(self.d, "counts"), self.lexicon, ["檔案"], kinds={"公式": "common", "公史": "short", "檔案": "name"})
-        words.learn(["成功路", "學習這個模型", "我們到成功路"])
-        self.assertEqual(dict(words.listable("公式跟模型在成功路用 best BERT 開檔案")), {"公式": "common", "BERT": "Latin", "成功路": "name"})
-        self.assertIn("模型", dict(words.of("公式跟模型")))              # still a less common word that two texts can share
+        words = rp.Words(os.path.join(self.d, "counts"), self.lexicon, ["檔案"], kinds={
+            "公式": "common", "公史": "short", "檔案": "name", "模型": "rare", "資料": "rare"})
+        words.learn(["成功路", "學習這個模型", "我們到成功路", *(f"{c}有資料" for c in "甲乙丙丁")])
+        self.assertEqual(dict(words.listable("公式跟模型在成功路用 best BERT 開檔案")), {"模型": "rare", "BERT": "Latin", "成功路": "name"})
         self.assertIsNone(words.same("這個公式很長", random.Random(0)))    # 攻勢 is no list word here
+        self.assertIsNone(words.near("公式", "這個公式很長", random.Random(0)))    # nor 公史: it stands in none of the labels
+        with unittest.mock.patch.object(rp, "OFTEN", 3):                # rare in the encyclopaedia, but we say it often
+            words.learn([*(f"{c}有資料" for c in "甲乙丙丁"), *(f"{c}有模型" for c in "甲乙丙")])
+            self.assertEqual(dict(words.listable("資料跟模型")), {"模型": "rare"})
 
-    def test_a_commoner_word_is_listed_seldom_and_the_chance_is_known(self):
-        kinds = {"公式": "common", "模型": "short", "資料": "rare"}
-        self.words = rp.Words(os.path.join(self.d, "counts"), self.lexicon, ["檔案"], kinds=kinds)
+    def test_a_name_is_whole_and_a_piece_of_something_else_is_none(self):
+        path = os.path.join(self.d, "places")
+        words = ("新北", "北投", "長安", "和政", "政府", "克萊", "花蓮", "桃園", "桃園市", "市民", "人民")
+        with open(path, "w", encoding="utf-8") as f:
+            f.writelines(f"{w}\t{100 - i}\n" for i, w in enumerate(words))
+        words = rp.Words(path, self.lexicon, kinds=dict.fromkeys(("新北", "長安", "和政", "克萊", "花蓮", "桃園", "桃園市"), "name"))
+        words.learn(["第一句"])
+        for text, want in (("去新北投", []), ("去新北找", ["新北"]), ("台北市長安西路二段", ["長安西路"]), ("人民和政府", []), ("柏克萊的事", []), ("叫克萊的人", ["克萊"]),
+                           ("去花蓮玩", ["花蓮"]), ("花蓮港線", ["花蓮港線"]), ("跟桃園市民說", []), ("住桃園市的人", ["桃園市"]), ("到長安", ["長安"])):
+            self.assertEqual([w for w, _ in words.listable(text)], want, text)
+
+    def test_a_label_gives_itself_away_seldom_and_never_when_it_has_another_word(self):
+        self.words = rp.Words(os.path.join(self.d, "counts"), self.lexicon, ["檔案"], kinds={"公式": "rare", "資料": "rare"})
         b, rng = self.builder(), random.Random(5)
-        c, s = rp.SELDOM["common"], rp.SELDOM["short"]
-        for text, want in (("公式呢", c), ("模型呢", s), ("資料呢", 1), ("公式模型", 1 - (1 - c) * (1 - s)), ("公式資料", 1),
-                           ("資料", rp.WHOLE), ("公式", rp.WHOLE * c), ("你好", 0)):
-            self.assertAlmostEqual(b.chance(text), want, msg=text)
+        for text, want in (("資料呢", 1), ("公式資料", 1), ("資料", rp.WHOLE), ("你好", 0)):
+            self.assertEqual(b.chance(text), want, msg=text)
             self.assertAlmostEqual(sum(bool(b.words_of_use(text, rng)) for _ in range(4000)) / 4000, want, delta=0.03, msg=text)
+
+    def test_the_two_forms_of_a_list(self):
+        """One as the maintainer's, nearly all Latin; a said word is of the script of its form; the maintainer's words only where they may stand."""
+        self.lectures = {"week1_1": {n: f"第{n}句用 Term{n}x 講別的事情" for n in range(1, 200)}}
+        self.rows += [dict(audio=lecture(300), text="這裡有 Gradient 跟公式", duration=2.0, src="ntuml")]
+        b, seen = self.builder(had_terms=lambda row: row["src"] == "user"), collections.Counter()
+        for i in (0, len(self.rows) - 1, 60 if self.rows[60]["src"] == "ntuml" else 55, len(self.rows) - 2):
+            row = self.rows[i]
+            for u in range(150):
+                x = b.use(i, row, u)
+                listed = x.get("list") or []
+                if not listed or x["list_kind"] == "live":
+                    continue
+                latin = [w for w in listed if w.isascii()]
+                if x["list_form"] == "terms":                               # the few Chinese words of this fixture do not fill a list of the other form
+                    self.assertGreater(len(latin), 0.8 * len(listed))
+                seen[row["src"], x["list_form"], bool(x["said"])] += 1
+                self.assertTrue(all(w.isascii() == (x["list_form"] == "terms") for w in x["said"]))
+                if row["src"] != "user":
+                    self.assertNotIn("Kafka", listed)
+                seen["Kafka"] += "Kafka" in listed
+        self.assertFalse(seen["cv17", "terms", True])
+        for want in (("cv17", "terms", False), ("cv17", "names", True), ("ntuml", "terms", True), ("ntuml", "names", True), "Kafka"):
+            self.assertGreater(seen[want], 0, want)
 
     def test_a_list_seldom_holds_the_whole_label(self):
         self.rows = [dict(audio=f"/cv/{i}.wav", text="成功路" if i % 2 else f"{c}到成功路", duration=3.0, src="cv17")
@@ -307,11 +345,17 @@ class Prompts(unittest.TestCase):
         self.assertAlmostEqual((kinds[True] + kinds[False]) / sum(kinds.values()), 0.34, delta=0.03)
         self.assertAlmostEqual(kinds[True] / (kinds[True] + kinds[False]), rp.SAID_LISTS, delta=0.04)
 
-    def test_too_few_rows_with_a_word_to_list_stop_the_builder(self):
-        b = self.builder()
-        b.listable["cv17", False] = 0.05
-        with self.assertRaises(SystemExit):
-            b.use(0, self.rows[0], 0)
+    def test_a_voice_with_few_words_to_list_has_fewer_lists_that_help(self):
+        b, row = self.builder(), self.rows[0]
+        for has in (0.05, 0.2, 0.9):
+            b.listable["cv17", False] = has
+            (own, helps), (rest, none) = b.shares(row, [("公式", "rare")]), b.shares(row, [])
+            self.assertEqual(none, 0)
+            for i, share in enumerate(rp.KINDS["public"]):                 # over the voice nothing changes
+                self.assertAlmostEqual(has * own[i] + (1 - has) * rest[i], share)
+            self.assertLessEqual(own[1] + own[3], rp.LISTS_MOST + 1e-9)
+            self.assertLessEqual(helps, rp.HELP_MOST)
+            self.assertAlmostEqual(has * (own[1] + own[3]) * helps / 0.34, min(rp.SAID_LISTS, has * 0.45 / 0.34))
 
     def test_the_gate_counts_answers_given_away_and_sentences_on_a_list(self):
         rows = [dict(self.rows[0], text=t) for t in ("成功路", "我到成功路去玩", "相信開放政府")]

@@ -42,7 +42,7 @@ NO_NOUN_HAN = re.compile(
     "[什有沒不很太個這那某每幾剛啊嗎呢吧嘛囉你我罷]|^[一兩二三]|的$|^(?:週|星期|禮拜)|^(?:大橋|市中|西方|老是|日本人|中國人|美國人|外國人)$|^[泰義日美中]式$|^[多違感英內在的攸全依缺無好難隨]|[性點處步時]$|^(.)\\1$|^(?:昨|今|明|前|後)[天晚年日]$")
 NO_NAME_SENSE = re.compile(r"^(?:January|February|March|April|May|June|July|August|September|October|November|December)\b|\b\w+day\b|month|day of|week|language|surname|dynasty|used in|abbr\. for|variant", re.I)
 NAME_END = re.compile(
-    "(?:路|街|巷|橋|站|線|區|里|村|鄉|鎮|縣|市|寺|廟|宮|溪|湖|島|港|院|館|廳|局|署|園|交流道|隧道|公路|大道|道路|機場|大學|國小|國中|高中"
+    "(?:路|街|巷|橋|站|線|區|里|村|鄉|鎮|縣|市|寺|廟|宮|山|溪|湖|島|港|院|館|廳|局|署|園|交流道|隧道|公路|大道|道路|機場|大學|國小|國中|高中"
     "|中心|市場|廣場|大樓|公所|教會|車隊|公司|協會|基金會|步道|鐵道|古道|車道|水庫|瀑布|溫泉|夜市|商圈)$")
 # characters and words of a sentence, not of a name
 NO_NAME = re.compile(
@@ -60,9 +60,11 @@ ORDINARY = set("""abuse action add address amazing based best big bird broke cal
 CODE = re.compile(r"[a-z]{1,5}\d+(?:x\d+)?|\w+--\w+|wx\d|xx\w+", re.I)      # e128, w31, x64x3, nn--kh: read out from a formula
 
 
-def is_name(text):
-    """A label that is a name and nothing else, by its end: 「國立臺北教育大學」."""
-    return bool(re.fullmatch(f"[{HAN}]{{3,10}}", text) and NAME_END.search(text) and not NO_NAME.search(text))
+def is_name(text, kinds={}):
+    """A label that is a name and nothing else, by its end: 「國立臺北教育大學」. With `kinds` also what begins with a name of the
+    dictionary: 「前鎮交流道」."""
+    return bool(re.fullmatch(f"[{HAN}]{{3,10}}", text) and NAME_END.search(text) and (
+        not NO_NAME.search(text) or any(kinds.get(text[:k]) == "name" for k in range(2, len(text)))))
 
 
 def is_term(word):
