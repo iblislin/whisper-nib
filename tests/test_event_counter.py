@@ -18,6 +18,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import unittest
+import weakref
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -180,6 +181,57 @@ class Counts(Base):
         self.counter._timer.timeout.connect(lambda: beats.append(beat))
         self.block.start_button.click()
         assert_within(self, lambda: len(beats) > 2, 'the heartbeat')
+
+
+class OurBox(QWidget):
+    pass
+
+
+class WhereAWidgetIs(Base):
+    def test_a_widget_without_a_name_says_what_it_is_in(self):
+        named = QWidget(self.window)
+        named.setObjectName('model_list')
+        box = OurBox(named)
+        inner = QWidget(box)
+        inner.setObjectName('qt_scrollarea_viewport')       # Qt's name, not ours
+        self.assertEqual(event_counter.place(named), 'QWidget#model_list')
+        self.assertEqual(event_counter.place(QLabel(inner)), 'QLabel in QWidget#model_list')
+        self.assertEqual(event_counter.place(inner),
+                         'QWidget#qt_scrollarea_viewport in QWidget#model_list')
+
+    def test_without_any_name_the_nearest_class_of_ours(self):
+        outer = OurBox()
+        self.addCleanup(outer.deleteLater)
+        between = QWidget(outer)
+        self.assertEqual(event_counter.place(QLabel(between)), 'QLabel in OurBox')
+        self.assertEqual(event_counter.place(outer), 'OurBox')
+
+    def test_two_widgets_in_the_same_place_are_one_row(self):
+        labels = [QLabel('a', self.window), QLabel('b', self.window)]
+        labels[1].move(0, 200)          # apart: a widget over another one has both painted
+        for label in labels:
+            label.show()
+        self.settle()
+        self.block.start_button.click()
+        for label in labels:
+            label.repaint()
+        self.block.stop_button.click()
+        self.assertEqual(self.row('QLabel in QWidget#main')[PAINT], 2)
+
+    def test_a_deleted_widget_does_not_stay_alive(self):
+        self.block.start_button.click()
+        label = QLabel('a', self.window)
+        label.show()
+        label.repaint()
+        self.assertIn(label, self.counter._places)          # the control
+        gone = weakref.ref(label)
+        label.deleteLater()
+        del label
+        APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertIsNone(gone())
+        self.block.stop_button.click()
+        self.assertEqual(len(self.counter._places), 0)
+        self.assertGreaterEqual(self.row('QLabel in QWidget#main')[PAINT], 1)
 
 
 class Shown(Base):

@@ -16,11 +16,13 @@ What a kind means:
   `StyleChange` (a new style sheet); moves: `Move`. tests/work_counter.py uses the same names.
 - Only widgets count, not the windows and layouts behind them.
 
-A widget is known only by its class and the name the program gave it (`cursor_trace.describe`). No
-text, title, path or content is ever read. The counter does not count its own controls, nor what
+A widget is known only by its class and the name the program gave it (`cursor_trace.describe`); one
+without a name of ours also by what it is in (`place`): `QWidget in ModelList#model_list`. No text,
+title, path or content is ever read. The counter does not count its own controls, nor what
 drawing them makes the page behind them draw.
 """
 import time
+import weakref
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication
@@ -38,6 +40,28 @@ KINDS = {
     QEvent.Type.StyleChange: POLISHES,
     QEvent.Type.Move: MOVES,
 }
+
+
+def _has_our_name(widget):
+    name = widget.objectName()
+    return bool(name) and not name.startswith('qt_')        # Qt's own: qt_scrollarea_viewport
+
+
+def place(widget):
+    """`Class#name`, or for a widget without a name of ours `Class in <ancestor>`: the nearest one with a
+    name of ours, else the nearest one of a class that is not Qt's."""
+    if _has_our_name(widget):
+        return describe(widget)
+    ours = None
+    around = widget.parentWidget()
+    while around is not None:
+        if _has_our_name(around):
+            ours = around
+            break
+        if ours is None and not type(around).__module__.startswith('PySide6'):
+            ours = around
+        around = around.parentWidget()
+    return describe(widget) if ours is None else f'{describe(widget)} in {describe(ours)}'
 
 
 class Result:
@@ -64,6 +88,7 @@ class EventCounter(QObject):
         self.result = None
         self._clock = clock
         self._counts = {}
+        self._places = weakref.WeakKeyDictionary()      # widget -> place(widget), while it counts
         self._window = None
         self._started = self._last = 0.0
         self._longest = 0.0
@@ -95,6 +120,7 @@ class EventCounter(QObject):
         self._timer.stop()
         self._beat()                # a pause that has not ended yet counts
         self._window = None
+        self._places.clear()
         self.result = Result(self._last - self._started, self._longest * 1000.0, self._counts)
         self.stopped.emit()
 
@@ -120,7 +146,11 @@ class EventCounter(QObject):
     def _count(self, widget, event, kind):
         if self._is_own(widget, event, kind):
             return
-        name = describe(widget)
+        name = self._places.get(widget)
+        if name is None:
+            name = place(widget)
+            if widget.isVisible():      # else it may still be on its way to its parent
+                self._places[widget] = name
         numbers = self._counts.get(name)
         if numbers is None:
             numbers = self._counts[name] = [0, 0, 0, 0, 0]
