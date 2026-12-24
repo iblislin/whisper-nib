@@ -499,6 +499,35 @@ development figure.** The new list is judged on the reserved part, **once**, whe
 - **The near sounds are an arm of every measurement from now on**, on `dev` too: 47 % of the places have another sound, so they may be worth
   more than a larger model.
 
+### If the maintainer's own corrections are to judge condition 1 (question 3)
+
+**Said openly.** This would replace a condition *after* its figures were seen. Condition 1 was written on 2026-12-24 before the first
+result, and every order then missed it on the public data (the best one: −0.34 s per place). The proposal is easier to meet, and something
+about its answer is known: with the 4-gram, 87.1 % of the maintainer's 93 homophone errors had the right word in the first five (#229). Not
+known are all Han places together, and any figure for the order that everybody gets. The rule below was written on 2026-12-24, before an
+answer and before anything was counted for it. **Until the maintainer agrees nothing is counted, not even how many corrections there are.**
+After that the rule is not changed.
+
+| | Fixed on 2026-12-24 |
+|---|---|
+| From, to | from the first correction to the last full day (Taiwan time) before the day on which the list is frozen for the reserved clips. The corrections from 2026-12-24 on are also shown apart: no program of ours has replayed those |
+| Which records | `corrections.jsonl`, the last strong label of each record, action `edit`. Corrections that were picked from a candidate list count like typed ones and are also shown apart |
+| Left out | weak labels, cleared texts and records excluded from training: the user did not confirm them. Edited transcript lines: other speakers, no dictation. A second record with the same recognised and corrected text. An edit that changes more than 30 % of the units (Han characters, Latin words): that is a new text, not a correction. How many are left out for each reason is reported |
+| A place | as in `tools/candidate_measure.py`: the runs of the Levenshtein alignment of the recognised with the corrected text; Han on both sides, one to four characters each, lengths within one; two forms of one character are equal. The texts are taken as they are, without OpenCC. Other runs (left out, added, Latin or digits, longer) are counted and shown, and do not judge |
+| Known fault | a user also changes words that were heard correctly. That cannot be told from an error, so it counts, against the list |
+| Counting | one count per place, not per text: a user meets places. A place counts the mean over a double click on each of its wrong characters |
+| Personal learning | none: no earlier corrections and no personal dictionary. The first day of a new user |
+| What is judged | the list as frozen, with the order that everybody gets without a download: the frequency, from the dictionary file that ships. The trigram, and both with learning in the order of time, stand beside it and do not judge |
+| Limit | the right word in the first five at **50 %** or more of all these Han places. The share itself decides; its interval stands beside it: 95 %, 10,000 draws of whole days |
+| Smallest number | 100 places from 20 days (at 50 % that is about ± 10 points). With fewer there is **no answer**, neither yes nor no: the period goes on until the number is reached. Only the number of places may be looked at before that, no hit |
+| Once | one run, on the maintainer's computer only, by a program that was tested on invented records before. It prints counts and shares, never a text, a word or a file name. No record leaves the computer |
+| If it reaches 50 % | the list may ship, when conditions 2 to 4 and the check in part (f) hold too |
+| If it misses | the list stays in developer mode for everybody in 0.5.0, and the figures go to the maintainer. No other limit, order or period is tried on the same corrections. A changed list is judged on corrections made after that day, again at least 100 places from 20 days |
+
+Two weak points stay. The older corrections helped to shape the list of 0.4.0 (what a double click selects was checked on them), so the part
+from 2026-12-24 on is the cleaner one, but it will be small. And it is one person: it says what the list is worth to that person, not to
+everybody.
+
 ## Open questions for the maintainer
 
 1. **Where does the compact dictionary come from?** (A) Shipped in the program: 2.3 MB, works without a network, one version for everybody;
@@ -509,8 +538,9 @@ development figure.** The new list is judged on the reserved part, **once**, whe
 2. **What does a user without the n-gram file get?** Answered on 2026-12-24: the list ordered by how common the words are, with an offer to
    download. Our check of it is in part (f).
 3. **Condition 1 counts all wrong places, and on public data it will probably stay unmet**, with the costs of #229 too. (A) The list ships
-   when conditions 2 to 4 hold and the maintainer's own corrections, all Han places counted, reach 50 % in the first five. (B) It waits for
-   condition 1. *Advice: A:* the public data has far more errors of another sound than a dictation. Blocks step 8 only.
+   when conditions 2 to 4 hold and the maintainer's own corrections, all Han places counted, reach 50 % in the first five. That changes a
+   condition after public figures were seen; the fixed rule and what is already known stand above, before these questions. (B) It waits for
+   condition 1. *Advice: A:* the public data has far more errors of another sound than a dictation. Blocks step 8 only. Not answered yet.
 4. **May we write to the National Academy for Educational Research** and ask for its word list for measuring? (A) Yes. (B) No, the
    Ministry's dictionary is enough. *Advice: B now, A when the check leaves doubts.* Blocks nothing.
 5. **May the speeches of the Legislative Yuan be counted for the word frequencies?** They are the spoken Taiwan Chinese that Wikipedia
