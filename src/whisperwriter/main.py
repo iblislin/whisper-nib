@@ -2062,7 +2062,8 @@ class WhisperWriterApp(QObject):
             paste_correction(self.input_simulator, text, target, submission,
                              ConfigManager.get_config_value('post_processing', 'add_trailing_space'),
                              announce, lambda error: error_log.report(error, stage='replace'))
-        except PasteNotSent as error:       # #141, #142: told like a dictation that was not pasted
+        # #141, #142: told like a dictation that was not pasted
+        except (PasteNotSent, TargetWindowGone) as error:
             error_log.report(error, stage='paste')
 
     def announce_paste(self, kind, message):

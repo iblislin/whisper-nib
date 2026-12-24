@@ -3210,6 +3210,14 @@ This cannot be undone.</source>
         <translation>還沒設定貼上</translation>
     </message>
     <message>
+        <source>Another window was in front</source>
+        <translation>最前面是另一個視窗</translation>
+    </message>
+    <message>
+        <source>Another program was slow to release the clipboard, and then another window was in front, so the text was not pasted</source>
+        <translation>另一個程式很慢才交出剪貼簿，之後最前面是另一個視窗，所以沒有貼上文字</translation>
+    </message>
+    <message>
         <source>The clipboard was not restored</source>
         <translation>剪貼簿沒有還原</translation>
     </message>

@@ -142,8 +142,10 @@ def _authentication_error():
 
 API_TIMEOUT_SECONDS = 15.0
 API_MAX_RETRIES = 3
-# How much of the previous segment's text goes into the next prompt: Whisper reads at most
-# about 224 prompt tokens and keeps the END of a longer one, so the tail is what matters.
+# The most characters of the previous segment's text that go into the next prompt. It is an upper
+# limit only: Whisper keeps the END of a prompt longer than 223 tokens (PROMPT_TOKEN_CAP), and the
+# configured prompt stands in front of this text, so context_to_send() gives the text no more
+# tokens than that prompt leaves of the 223 (#283; 200 Chinese characters are about 205 tokens).
 CONTEXT_MAX_CHARS = 200
 
 
@@ -622,7 +624,8 @@ def create_local_model():
 def prompt_with_context(prompt, context):
     """The prompt to send: the configured one, then the end of `context` (the text before).
 
-    Without a context the configured prompt is returned untouched (None stays None).
+    Without a context the configured prompt is returned untouched (None stays None). Only the
+    CONTEXT_MAX_CHARS limit is applied here: the callers pass what context_to_send() left.
     """
     if not context:
         return prompt
@@ -630,10 +633,89 @@ def prompt_with_context(prompt, context):
     return f'{prompt} {context}' if prompt else context
 
 
-def _context_note(context):
-    """The decode-log fields for the previous-segment context an engine call really got."""
-    sent = (context or '')[-CONTEXT_MAX_CHARS:]
-    return {'previous_context': bool(sent), 'previous_context_chars': len(sent)}
+def context_to_send(prompt, context, count=None, limit=PROMPT_TOKEN_CAP):
+    """The end of `context` to put behind `prompt` (#283), '' for none.
+
+    At most CONTEXT_MAX_CHARS characters. With `count` (text -> tokens) the joined prompt, counted
+    as one string because a tokeniser may split differently at the join, is at most `limit` tokens:
+    the model drops the START of a longer prompt, which is the configured part. So `context` is
+    cut from its old end, and a `prompt` that fills the limit by itself gets no context at all.
+
+    The length is found by bisection (at most 10 counts). A longer tail does not always count
+    more tokens, so the result fits but may be a character or so short of the longest that would.
+    """
+    tail = (context or '')[-CONTEXT_MAX_CHARS:]
+    if not tail or count is None:
+        return tail
+    if count(prompt_with_context(prompt, tail)) <= limit:
+        return tail
+    if prompt and count(prompt) >= limit:
+        return ''
+    fits, too_long = 0, len(tail)
+    while too_long - fits > 1:
+        middle = (fits + too_long) // 2
+        if count(prompt_with_context(prompt, tail[-middle:])) <= limit:
+            fits = middle
+        else:
+            too_long = middle
+    return tail[len(tail) - fits:]
+
+
+def _byte_bound(text):
+    """A token count that needs no vocabulary and is never too low: every token of Whisper's
+    tokeniser covers at least one byte."""
+    return len(text.encode('utf-8', 'replace'))
+
+
+def _whispercpp_token_counter(model):
+    """text -> whisper.cpp's tokens of it, counted as the backend counts for max_context (the
+    string as sent, whispercpp_tokens); _byte_bound when the model file has no readable
+    vocabulary. No request to the server either way."""
+    from whisperwriter import whispercpp_tokens
+    vocabulary = whispercpp_tokens.vocabulary_for(model)
+    if vocabulary is None:
+        return _byte_bound
+    return lambda text: whispercpp_tokens.count_tokens(vocabulary, text.encode('utf-8', 'replace'))
+
+
+def _faster_whisper_context(engine, prompt, hotwords, context):
+    """context_to_send() for faster-whisper: the initial prompt and the text before are one run of
+    previous tokens, which gets what the hotwords (a field of their own) leave of the 223 (#51).
+    Without an initial prompt the model's own cap already drops the old end of the text."""
+    if prompt and context:
+        from whisperwriter import prompt_budget
+        tokenizer = getattr(engine, 'hf_tokenizer', None)
+        try:
+            limit = previous_text_budget(prompt_budget.count_tokens(hotwords, tokenizer))
+            return context_to_send(
+                prompt, context,
+                lambda text: prompt_budget.count_tokens(text, tokenizer), limit)
+        except (AttributeError, TypeError):     # not a `tokenizers` tokenizer: nobody can count
+            pass
+    return context_to_send(prompt, context)
+
+
+def _server_context(prompt, context):
+    """context_to_send() for a server (or OpenAI): `prompt` is the initial prompt and the text
+    before; the hotwords go in a field of their own. Counted with the tokeniser shipped with the
+    program, since the server's model is not here. Without an initial prompt nothing can be
+    pushed out but the old end of the text itself, so the request stays as it was."""
+    if not (prompt and context):
+        return context_to_send(prompt, context)
+    from whisperwriter import prompt_budget
+    try:
+        tokenizer = prompt_budget.load_tokenizer(prompt_budget.bundled_tokenizer_file())
+    except prompt_budget.TokenizerUnavailable:
+        return context_to_send(prompt, context, _byte_bound)
+    return context_to_send(prompt, context,
+                           lambda text: prompt_budget.count_tokens(text, tokenizer))
+
+
+def _context_note(sent):
+    """The decode-log fields for the previous-segment context an engine call really got: `sent`,
+    what context_to_send() returned. `_context_sent` is for sessions.tsv, not for decode.jsonl."""
+    return {'previous_context': bool(sent), 'previous_context_chars': len(sent),
+            '_context_sent': sent}
 
 
 def levelled(audio_data):
@@ -647,7 +729,8 @@ def levelled(audio_data):
 def transcribe_local(audio_data, local_model=None, context=None):
     """Raw text of int16 audio from the local engine (a new one when none is given).
 
-    `context` is the text of the segment before (continuous mode, opt-in): it is appended to
+    `context` is the text of the segment before (continuous mode, opt-in): its end, as far as the
+    configured prompt leaves room for it (context_to_send), is appended to
     the prompt of this one request. For whisper.cpp the prompt is the hotwords string, so the
     backend adopts the changed hotwords (its token count is recomputed locally) and the next call without a context
     adopts the configured ones again.
@@ -737,8 +820,9 @@ def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_c
     """Give the running whisper.cpp backend the options of this request (shared by dictation and
     transcripts).
 
-    The decode note is set from the configured options, then `context` is appended to the
-    hotwords string, the engine's only prompt. `drop_costly_context` (transcripts): leave the
+    The decode note is set from the configured options, then the end of `context` is appended to
+    the hotwords string, the engine's only prompt, in the tokens the hotwords leave of the 223
+    (#283, context_to_send). `drop_costly_context` (transcripts): leave the
     context out when the backend cannot count the prompt tokens itself, because every distinct
     prompt would then cost one extra full-window server request per sentence.
     """
@@ -754,16 +838,19 @@ def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_c
         model = loaded
     if context and drop_costly_context and _prompt_needs_the_server(local_model, opts):
         context = None
+    sent = ''
+    if context:
+        sent = context_to_send(opts['hotwords'], context, _whispercpp_token_counter(model))
     # whisper.cpp has one prompt, the hotwords string: no separate initial_prompt.
     # condition_on_previous_text chooses its max_context (whispercpp_backend.max_context_for)
     decode_log.note_decode(
         backend=BACKEND_WHISPERCPP, model=model,
         language=opts.get('language'), temperature=opts.get('temperature'),
         condition_on_previous_text=opts.get('condition_on_previous_text'),
-        vad=opts.get('vad'), **_context_note(context),
+        vad=opts.get('vad'), **_context_note(sent),
         _initial_prompt=None, _hotwords=opts.get('hotwords') or None)
-    if context:
-        opts['hotwords'] = prompt_with_context(opts['hotwords'], context)
+    if sent:
+        opts['hotwords'] = prompt_with_context(opts['hotwords'], sent)
     if opts != local_model.opts:
         local_model.update_options(opts)
 
@@ -783,6 +870,8 @@ def _faster_whisper_segments(audio_data, local_model, model_options, context, wi
     local = model_options['local']
     samples = audio_data.astype(np.float32) / 32768.0
     hotwords = config_models.items_text(common.get('hotwords')) or None
+    prompt = common.get('initial_prompt')
+    sent = _faster_whisper_context(local_model, prompt, hotwords, context)
     decode_log.note_decode(
         backend=BACKEND_CTRANSLATE2, model=local.get('model_path') or local.get('model'),
         language=common.get('language'),
@@ -791,12 +880,12 @@ def _faster_whisper_segments(audio_data, local_model, model_options, context, wi
         # #51: tokens of previous text a window may carry next to the hotwords (capped model)
         previous_text_budget_tokens=_previous_text_budget_of(
             local_model, hotwords, local.get('condition_on_previous_text')),
-        vad=bool(local.get('vad_filter')), **_context_note(context),
+        vad=bool(local.get('vad_filter')), **_context_note(sent),
         _initial_prompt=common.get('initial_prompt'), _hotwords=hotwords)
     segments, _info = local_model.transcribe(
         audio=samples,
         language=common.get('language'),
-        initial_prompt=prompt_with_context(common.get('initial_prompt'), context),
+        initial_prompt=prompt_with_context(prompt, sent),
         hotwords=hotwords,
         condition_on_previous_text=local.get('condition_on_previous_text'),
         temperature=temperature_ladder(common.get('temperature')),
@@ -820,7 +909,8 @@ def transcribe_timed(audio_data, local_model, context=None):
         audio_data (np.ndarray): int16 mono audio at SAMPLE_RATE.
         local_model: the running engine (WhisperCppBackend or a faster-whisper model); never
             created here, so a transcript cannot start a second engine beside the dictation one.
-        context (str | None): the text before, as a prompt. whisper.cpp drops it when the
+        context (str | None): the text before, as a prompt; only its end that the configured
+            prompt leaves room for is sent (context_to_send). whisper.cpp drops it when the
             backend cannot count prompt tokens itself (see _adopt_whispercpp_options).
 
     Returns:
@@ -954,7 +1044,8 @@ def transcribe_api(audio_data, context=None):
     """Text of int16 audio from an OpenAI-compatible transcription endpoint: raw, or a
     ServerProcessedText when the server ran the content steps.
 
-    `context` (the text of the segment before, opt-in) is appended to the request's prompt.
+    `context` (the text of the segment before, opt-in) is appended to the request's prompt, as
+    far as the initial prompt leaves room for it (#283, _server_context).
     The file sent is the audio after `levelled` (#83).
 
     A server that listed `post_processing` among its /health capabilities (server_version,
@@ -980,6 +1071,7 @@ def transcribe_api(audio_data, context=None):
     extension = _extension_fields(base_url, model_options)
     ask_server = (extension is not None
                   and 'post_processing' in server_version.capabilities(base_url))
+    sent = _server_context(common.get('initial_prompt'), context)
     decode_log.note_decode(
         backend='api', model=api.get('model'), language=common.get('language'),
         temperature=common.get('temperature'),
@@ -987,7 +1079,7 @@ def transcribe_api(audio_data, context=None):
         condition_on_previous_text=(extension['condition_on_previous_text'] == 'true'
                                     if extension else None),
         vad=(extension['vad_filter'] == 'true' if extension else None),
-        **_context_note(context),
+        **_context_note(sent),
         _initial_prompt=common.get('initial_prompt'),
         _hotwords=(extension or {}).get('hotwords'))
     if ask_server:
@@ -1014,7 +1106,7 @@ def transcribe_api(audio_data, context=None):
         model=api.get('model'),
         file=('audio.wav', _wav_bytes(levelled(audio_data)), 'audio/wav'),
         language=common.get('language'),
-        prompt=prompt_with_context(common.get('initial_prompt'), context),
+        prompt=prompt_with_context(common.get('initial_prompt'), sent),
         temperature=common.get('temperature'),
         extra_body=extension,
     )
@@ -1282,6 +1374,7 @@ def log_decode(name, decoded_with):
     fields = dict(decoded_with)
     initial_prompt = fields.pop('_initial_prompt', None)
     hotwords = fields.pop('_hotwords', None)
+    fields.pop('_context_sent', None)      # sessions.tsv has the text
     manager = ConfigManager._instance
     fields['profile'] = getattr(manager, 'active_profile', '') or None
     fields['app_version'] = _app_version()
@@ -1380,8 +1473,10 @@ def _write_rows(name, seconds, text, context, session, decoded_with):
     if session is not None:
         # Before the index row, so a reader that sees the row always finds the session too.
         try:
-            # the context the model was really given: prompt_with_context sends its end only
-            sent = (context or '')[-CONTEXT_MAX_CHARS:]
+            # the context the model was really given, as the engine noted it (context_to_send);
+            # an engine that notes nothing got at most the last CONTEXT_MAX_CHARS characters
+            sent = (decoded_with or {}).get('_context_sent',
+                                            (context or '')[-CONTEXT_MAX_CHARS:])
             log_session_segment(name, session.session_id, session.number, sent)
         except OSError as error:
             _say(f'could not update recordings/{SESSIONS_FILE} ({error}).')
