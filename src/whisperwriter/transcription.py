@@ -460,10 +460,23 @@ def _previous_text_budget_of(local_model, hotwords, condition_on_previous_text):
         return None
 
 
+_removal_said = False       # the line of _say_removal was written in this run
+
+
+def _say_removal():
+    """One line in the log, once in a run of the program: this engine goes in 0.5.0 (#272)."""
+    global _removal_said
+    if not _removal_said:
+        _removal_said = True
+        _say('Warning: the faster-whisper (CTranslate2) engine will be removed in 0.5.0; '
+             'whispercpp takes its place (docs/whispercpp-backend.md).')
+
+
 def _load_faster_whisper_model():
     from faster_whisper import WhisperModel
     WhisperModel = capped_prompt_model(WhisperModel)     # #51: hotwords + previous text <= 223
     local = ConfigManager.get_config_section('model_options', 'local')
+    _say_removal()
     _say('Creating local model...')
     configured_type = local.get('compute_type')
     device = local.get('device')

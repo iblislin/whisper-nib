@@ -256,7 +256,8 @@ min_control_height=theme.row_min_height(), stretch_control=...)`):
 - **Option help**: when the entry has `option_help`, every change signal of the setting (§4.5)
   re-runs `show_option_help()`, which gives the field the help sentence of the currently selected
   option as its hint (`Field.set_hint`; the hint line is hidden when empty), and it is run once at
-  the start. A selected option without a sentence clears the hint.
+  the start. A selected option without a sentence clears the hint. For a mode switch the hint line is
+  the first line of the attached segment (§6.2).
 
 ### 4.3 A stored value that is not an option
 
@@ -501,6 +502,8 @@ mode switch of the tab; of two, the one with more such conditions of its own, i.
 None for the page. The containers' contents are collected in display order and laid out at the end,
 because a mode's settings may be declared before their switch. Sections and rows work inside a
 segment as on the page. `refresh_tabs` shows a block iff its switch's field is not hidden.
+A switch with `option_help` (the backend, #272: only `ctranslate2` has a sentence) has its hint line as
+the segment's first widget, because under the buttons it would part them from the segment.
 
 ## 7. Validation
 

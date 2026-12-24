@@ -254,10 +254,10 @@ class RecordingMode(unittest.TestCase):
         with_option_help = [p for p, s in w.settings.items() if s.meta.get('option_help')]
         # control: recording_mode, (#51) compute_type, (#247) recording_quality and (#255) the status
         # window's style and its waveform declare option_help; the style's is on its cards, not in a
-        # line under them
+        # line under them; (#272) the engine has a line while ctranslate2, the default, is selected
         self.assertEqual(sorted(with_option_help),
                          ['misc.recording_quality', 'misc.status_style', 'misc.status_waveform',
-                          'model_options.local.compute_type', self.PATH])
+                          'model_options.local.backend', 'model_options.local.compute_type', self.PATH])
         self.assertEqual(sorted(with_hint + ['misc.status_style']), sorted(with_option_help))
 
     def test_a_too_long_row_falls_back_to_a_dropdown(self):

@@ -38,6 +38,7 @@ from whisperwriter.ui.widgets.tip_body import BULLET, parse_tip  # noqa: E402
 MODE = 'recording_options.recording_mode'
 COMPUTE = 'model_options.local.compute_type'
 QUALITY = 'misc.recording_quality'      # #247
+BACKEND = 'model_options.local.backend'     # #272: a line for the engine that goes, none for the other
 DEVICE = 'model_options.local.device'
 MODES = ['continuous', 'voice_activity_detection', 'press_to_toggle', 'hold_to_record']
 
@@ -167,7 +168,8 @@ class EveryOptionHelp(unittest.TestCase):
         w = env_window(self, ENVIRONMENTS['linux (nothing installed)'])
         with_help = [p for p, s in w.settings.items() if s.meta.get('option_help')]
         cards, waveform = 'misc.status_style', 'misc.status_waveform'       # #255
-        self.assertEqual(sorted(with_help), sorted([MODE, COMPUTE, QUALITY, cards, waveform]))  # control
+        self.assertEqual(sorted(with_help),                                                     # control
+                         sorted([MODE, COMPUTE, QUALITY, BACKEND, cards, waveform]))
         # the cards show every option's help all the time: a list in the tooltip would repeat it
         self.assertNotIn('• ', w.settings[cards].field.control.toolTip())
         with_help.remove(cards)

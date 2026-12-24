@@ -98,7 +98,8 @@ def ui(**meta):
                      its stored value is not a label (short enough to fit one button row);
                      English source marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...)
       option_help    {option: sentence}: one line under the setting saying what the selected
-                     option does, updated as the choice changes (same marking as option_labels)
+                     option does, updated as the choice changes (same marking as option_labels);
+                     of a `mode_switch`, the first line in the segment under its buttons
       option_when    {option: [when(...), ...]}: the option is offered only while its
                      conditions hold (#51: compute_type's options follow Device); otherwise it
                      is not offered and does not count, like another platform's option, but
@@ -1247,14 +1248,19 @@ class Local(Section):
     backend: Literal['ctranslate2', 'whispercpp'] = Field(
         'ctranslate2', title='Backend',
         description=(
-            'The engine that runs the local model.\n'
-            '• ctranslate2: faster-whisper inside this program (NVIDIA CUDA or the '
-            'processor).\n'
-            '• whispercpp: starts a whisper.cpp whisper-server that keeps the model loaded and '
-            'can use any graphics card its build supports, such as Vulkan on AMD.\n\n'
+            'The engine that runs the local model. ctranslate2 is faster-whisper inside this '
+            'program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp '
+            'whisper-server, which can use any graphics card its build supports, such as Vulkan '
+            'on AMD.\n\n'
             'The settings under the buttons are those of the backend selected.'),
         json_schema_extra=ui(apply='reload_backend', portability=MACHINE, mode_switch=True,
-                             option_requires={'ctranslate2': ['ctranslate2']}))
+                             option_requires={'ctranslate2': ['ctranslate2']},
+                             # #272: only the engine that goes has a line, so the others see none
+                             option_help={'ctranslate2': QT_TRANSLATE_NOOP(
+                                 'config:model_options.local.backend',
+                                 'Will be removed in 0.5.0; whispercpp takes its place. There is '
+                                 'no need to change now. How to change earlier: '
+                                 'docs/whispercpp-backend.md.')}))
 
 
 WHISPERCPP_NEEDS_FILE = QT_TRANSLATE_NOOP('config_models', 'Not set (whispercpp needs this file)')
