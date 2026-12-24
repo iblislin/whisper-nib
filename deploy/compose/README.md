@@ -6,6 +6,9 @@ post-processing) in front of one decoding backend, and, if you want them, a web 
 sign in and issue their own keys (the account service) and an HTTPS front (Traefik). It replaces
 `server/serve.sh`.
 
+The backend decodes with faster-whisper. **In 0.5.0 whisper.cpp takes its place. Nothing has to be done
+now**; the notes of that release will say what changes for an installed server.
+
 Read it top to bottom once; every step says whether it is optional.
 
 | File | What it is |

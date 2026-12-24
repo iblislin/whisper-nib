@@ -176,6 +176,9 @@ hand and the 「下載」 buttons are disabled.
 
 ## The CT2 (faster-whisper) list (#54)
 
+The faster-whisper engine will be removed in 0.5.0, and this list with it (#272);
+[whispercpp-backend.md](whispercpp-backend.md#從-faster-whisper-換過來) says what replaces each kind of model.
+
 The ctranslate2 segment has the same list under its 「模型路徑」 (`Ct2ModelList` in
 `ui/model_list.py`, declared by `ui(panel='ct2_model_list')`, driven by
 `ct2_controller.Ct2ModelController`, data in `ct2_models.py`). It replaces the old 「模型」 dropdown

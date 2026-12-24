@@ -7,6 +7,10 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 未發佈
 
+### 改變
+
+- **faster-whisper（ctranslate2）引擎將在 0.5.0 移除，由 whisper.cpp 取代**（#272）：現在不必做任何事，選了它的人照常使用，只會在設定「模型」頁的「後端」下面看到一行說明。Windows 版和 AppImage 本來就用 whisper.cpp，不受影響；有這個引擎的只有從原始碼安裝的 Linux 版。想先換的人，做法和各種模型的情況寫在 [`docs/whispercpp-backend.md`](docs/whispercpp-backend.md#從-faster-whisper-換過來)。轉寫伺服器的辨識引擎也會在 0.5.0 換成 whisper.cpp，現在同樣不必做任何事。
+
 ### 修正
 
 - **開著很久、常常打開選單和對話框時，記憶體不會再一直增加**（#268）：畫面元件以前會把畫過的每一張陰影圖片都留著。現在最多留 32 MB，最久沒用到的先丟掉；選單打開的速度不變。

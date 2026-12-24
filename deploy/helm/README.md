@@ -10,6 +10,9 @@ controller and an OpenTelemetry Collector. Names, defaults and refusals follow t
 ([Releases](#releases)); until then install from a checkout. It has been installed on a test
 cluster without a GPU; **it has not run on a GPU cluster**.
 
+The backend decodes with faster-whisper. In 0.5.0 whisper.cpp takes its place. Nothing has to be done
+now; the notes of that release will say what changes for an installed server.
+
 ## What you get
 
 | Object | What it is |

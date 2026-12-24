@@ -185,6 +185,8 @@ class Base(unittest.TestCase):
             mock.patch.object(ConfigManager, '_instance', cm),
             mock.patch.object(ConfigManager, 'console_print',
                               lambda m: self.console.append(m)),
+            # #272: said once in a run, so it would be in the first test's console only
+            mock.patch.object(tr, '_removal_said', True),
         ]
         for p in patches:
             p.start()

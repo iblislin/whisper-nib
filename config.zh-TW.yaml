@@ -79,6 +79,9 @@ model_options:
     api_key: null
 
   local:
+    # These settings are those of the faster-whisper engine (backend: ctranslate2). It will be
+    # removed in 0.5.0 and whispercpp takes its place; nothing has to be done now
+    # (docs/whispercpp-backend.md).
     # large-v3-turbo is large-v3's encoder with a 4-layer decoder instead of 32:
     # roughly 8x faster for a small accuracy cost, and it keeps the multilingual
     # code-switching that Chinese-only fine-tunes give up.

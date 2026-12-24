@@ -348,7 +348,9 @@ last updates of the longest take need 11 ms.
   model_options section>)`; return `whispercpp_backend.WhisperCppBackend(opts,
   log=ConfigManager.console_print)`. (Starting and supervising the server is that module's job;
   see `docs/whispercpp-backend.md`.)
-- faster-whisper: log `Creating local model...`. Device: `local.device`, passed through
+- faster-whisper: once in a run of the program, before anything else, log `Warning: the
+  faster-whisper (CTranslate2) engine will be removed in 0.5.0; whispercpp takes its place
+  (docs/whispercpp-backend.md).` (#272). Then log `Creating local model...`. Device: `local.device`, passed through
   (#51 removed the upstream rule that forced `'cpu'` for `int8`). Compute type: `local.compute_type`,
   except that on CUDA (`cuda`, or `auto` while CTranslate2 sees a CUDA device) a plain `int8` is
   passed as `int8_float16` (`config_models.CUDA_COMPUTE_TYPES`); on the CPU it is unchanged.
