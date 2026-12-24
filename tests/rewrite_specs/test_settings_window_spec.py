@@ -140,6 +140,7 @@ class Case(unittest.TestCase):
         cm = ConfigManager()
         cm.schema = copy.deepcopy(schema) if schema is not None else cm.load_config_schema()
         cm.config = cm.load_default_config()
+        set_path(cm.config, LIVE, True)     # the tests start with the LIVE toggle on (#310: default off)
         for path, value in {**(extra_config or {}), **(overrides or {})}.items():
             set_path(cm.config, path, value)
         self.cm = cm

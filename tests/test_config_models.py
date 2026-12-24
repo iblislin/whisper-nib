@@ -64,7 +64,8 @@ def as_list(text):
 # Defaults changed after rc.3: the models' value, where it is not the fixture's. #86: the API
 # base URL is empty (null) and the window shows OpenAI's address as a placeholder.
 CHANGED_SINCE_RC3 = {'model_options.api.base_url': None,
-                     'model_options.whispercpp.threads': None}      # #272: automatic
+                     'model_options.whispercpp.threads': None,      # #272: automatic
+                     'misc.print_to_terminal': False}               # #310: no dictated text in the log
 
 
 def rc3_entries():
@@ -381,7 +382,7 @@ class A3MissingSections(FacadeCase):
             'flash_attn': 'auto', 'threads': None, 'stream_precision': 'q8_0',
             'suppress_nst': True, 'extra_args': None})
         self.assertEqual(cm.get_config_value('misc', 'save_recordings'), 5)
-        self.assertIs(cm.get_config_value('misc', 'print_to_terminal'), True)
+        self.assertIs(cm.get_config_value('misc', 'print_to_terminal'), False)   # #310
 
 
 class A4UnknownKeysSurvive(FacadeCase):

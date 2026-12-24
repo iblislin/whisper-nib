@@ -24,9 +24,10 @@ A line that is not JSON is kept unless it names the record (a torn line of the r
 Then the record is marked excluded from training (training_exclusion), which stores its name
 only, so a copy that turns up again from elsewhere is still never a label.
 
-Not reachable from here, and so not removed: the application log (`whisperwriter.log`, the
-systemd journal), which carries the recognised text while misc.print_to_terminal is on; a copy
-the user made outside the recordings folder (an exported training set, another machine).
+Not reachable from here, and so not removed: the application log (`whisperwriter.log` and its
+old copies `.1` and `.2`, the systemd journal), which carries the recognised text while
+misc.print_to_terminal is on; a copy the user made outside the recordings folder (an exported
+training set, another machine).
 
 Writers inside this process take `WRITE_LOCK` around an append to index.tsv, sessions.tsv and
 the correction files, so a rewrite here never loses a line appended meanwhile. A rewrite also
