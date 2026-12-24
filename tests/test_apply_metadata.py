@@ -600,6 +600,7 @@ class Misc(Configured):
         self.assertEqual((first, second), ('Many', 'One'))
 
     def test_console_output_follows_the_setting(self):
+        self.change('misc.print_to_terminal', True)
         with mock.patch('builtins.print') as printed:
             ConfigManager.console_print('one')
             self.change('misc.print_to_terminal', False)

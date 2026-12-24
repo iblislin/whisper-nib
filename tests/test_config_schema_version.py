@@ -176,6 +176,11 @@ class NoEffectiveValueChanges(Case):
                         golden = golden[part]
                     if golden[key] == old:
                         golden[key] = new
+                # #310: a stored value is kept (the templates now state false); a file without
+                # the setting gets the new default
+                with open(source, encoding='utf-8-sig') as f:
+                    stored = (yaml.safe_load(f).get('misc') or {})
+                expected['misc']['print_to_terminal'] = stored.get('print_to_terminal', False)
                 if name in TEMPLATES:
                     with open(source, encoding='utf-8-sig') as f:
                         raw = yaml.safe_load(f)

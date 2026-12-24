@@ -429,6 +429,7 @@ under `model_overrides`, the non-empty reviews under `model_reviews`.
 A class method. If there is an instance and `config['misc']['print_to_terminal']` is truthy,
 `print(message)` (one positional argument, as given, no formatting). With no instance: nothing.
 The flag is read at every call (a live setting; tests flip it through `set_config_value`).
+The default is `False` (#310); a stored value is kept.
 **[QUIRK]** with an instance whose configuration lacks `misc` or the flag, the lookup raises
 `KeyError` (and a non-dict `misc` raises `TypeError`): the helper is not defensive. It can be
 called from the audio callback's thread; there is no locking anywhere in this module.

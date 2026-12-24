@@ -344,7 +344,7 @@ class ReaderSpec(Case):
         self.assertIsNone(ConfigManager.get_config_value('misc', 'save_recordings', 'x'))
 
     def test_a_section_call_may_return_a_scalar_and_a_stored_null_is_returned_as_null(self):
-        self.assertIs(ConfigManager.get_config_section('misc', 'print_to_terminal'), True)
+        self.assertIs(ConfigManager.get_config_section('misc', 'print_to_terminal'), False)
         self.assertIsNone(ConfigManager.get_config_section('misc', 'recordings_dir'))   # present, null
         self.assertEqual(ConfigManager.get_config_section('misc', 'nope'), {})          # absent
 
@@ -526,7 +526,7 @@ class LoadFileSpec(Case):
                            'future': {'a': {'b': [1, 2]}}})
         self.assertEqual(cm.config['misc']['save_recordings'], 4)
         self.assertEqual(cm.config['misc']['invented'], 'kept')
-        self.assertEqual(cm.config['misc']['print_to_terminal'], True)       # a sibling default stays
+        self.assertEqual(cm.config['misc']['print_to_terminal'], False)      # a sibling default stays
         self.assertEqual(cm.config['future'], {'a': {'b': [1, 2]}})
         self.assertEqual(cm.config['updates'], self.defaults()['updates'])   # an absent section too
 
@@ -1347,7 +1347,8 @@ class ConsolePrintSpec(Case):
         self.cm = self.fresh()
 
     def test_it_prints_the_message_as_one_line_while_the_setting_is_on(self):
-        self.assertIs(self.cm.config['misc']['print_to_terminal'], True)    # the default
+        self.assertIs(self.cm.config['misc']['print_to_terminal'], False)   # the default (#310)
+        self.cm.config['misc']['print_to_terminal'] = True
         _, lines = self.capture(ConfigManager.console_print, 'hello there')
         self.assertEqual(lines, ['hello there'])
 
@@ -1365,6 +1366,7 @@ class ConsolePrintSpec(Case):
         self.assertEqual(lines, ['x'])
 
     def test_the_message_is_printed_as_given_not_formatted(self):
+        self.cm.config['misc']['print_to_terminal'] = True
         _, lines = self.capture(ConfigManager.console_print, 'a {b} 100%')
         self.assertEqual(lines, ['a {b} 100%'])
 

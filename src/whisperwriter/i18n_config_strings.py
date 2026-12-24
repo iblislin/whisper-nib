@@ -117,7 +117,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:post_processing.opencc_config', 'OpenCC config'),
     QT_TRANSLATE_NOOP('config:post_processing.opencc_config', 'Convert the text between Simplified and Traditional Chinese with OpenCC.\n• s2twp: to Traditional with Taiwan wording (程序 becomes 程式).\n• s2tw: to Traditional, characters only.\n• tw2sp / tw2s: the other way round.\n• off: no conversion.'),
     QT_TRANSLATE_NOOP('config:misc.print_to_terminal', 'Print to terminal'),
-    QT_TRANSLATE_NOOP('config:misc.print_to_terminal', 'Write what the program does and every transcription to its console output.'),
+    QT_TRANSLATE_NOOP('config:misc.print_to_terminal', 'Write what the program does and every transcription to the terminal. An installed program on Windows has no terminal: it writes to whisperwriter.log instead.'),
     QT_TRANSLATE_NOOP('config:misc.status_indicator', 'Show status window'),
     QT_TRANSLATE_NOOP('config:misc.status_indicator', 'Show a small floating label on the screen:\n• Recording: while you speak.\n• Transcribing: while the text is being made.\n• Error: when it failed.\n\nMouse and keyboard pass through it, so it never takes the focus. The tray icon shows the same states either way.'),
     QT_TRANSLATE_NOOP('config:misc.status_position', 'Status window position'),

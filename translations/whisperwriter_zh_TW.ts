@@ -677,8 +677,8 @@ Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受�
         <translation>輸出到終端機</translation>
     </message>
     <message>
-        <source>Write what the program does and every transcription to its console output.</source>
-        <translation>把程式的動作和每次的轉寫結果寫到主控台輸出。</translation>
+        <source>Write what the program does and every transcription to the terminal. An installed program on Windows has no terminal: it writes to whisperwriter.log instead.</source>
+        <translation>把程式的動作和每次的轉寫結果寫到終端機。Windows 安裝版沒有終端機，改寫到 whisperwriter.log。</translation>
     </message>
 </context>
 <context>

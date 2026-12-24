@@ -52,6 +52,15 @@ CHANGED_BY_A_STEP = {
     'model_options.whispercpp.threads': 7,  # #272: 4 until then, automatic once, then the same
 }
 
+# Defaults that changed for NEW configurations only (setting -> why): a stored value is kept on
+# purpose, so they are in neither table above and no upgrade step touches them. A file that does
+# not hold the setting gets the new default.
+STORED_VALUE_KEPT = {
+    'misc.print_to_terminal': (
+        '#310: on until 0.4.0. Off keeps dictated text out of the log of a new installation; an '
+        "existing file's value is the user's setting and is respected."),
+}
+
 
 class Migration(typing.NamedTuple):
     """One value moved from an old default to the current one."""
