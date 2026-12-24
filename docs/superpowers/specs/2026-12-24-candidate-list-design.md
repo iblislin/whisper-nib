@@ -226,7 +226,8 @@ one:
 - **No numpy is needed.** `bisect.bisect_left(view, unit, low, high)` searches a `memoryview` of the memory map in C. numpy is pinned in
   both packages, Windows and Linux, but the reader does not have to load it.
 - Time inside a whole list, median: ours 6.7 ms with the trigram and 7.9 ms with the 4-gram, KenLM's own code 3.8 and 3.4 ms [M]. The limit
-  is 50 ms at 95 %; ours are at 12.5 and 14.1 ms.
+  is 50 ms at 95 %; ours are at 12.5 and 14.1 ms. Together with the compact dictionary, two such runs at once: 10.1 and 12.0 ms, at 95 %
+  23.9 and 29.5 ms.
 
 **The back-off arithmetic is exact.** For the unit *w* after the context *c*₁…*c*ₖ (*k* ≤ order − 1): take the longest end of the context
 for which the group with *w* exists; the result is its probability plus the back-off weights of all longer ends of the context that exist.

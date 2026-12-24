@@ -363,7 +363,7 @@ def main(argv=None):
     m.add_argument('--cedict', required=True,
                    help='the dictionary: a CC-CEDICT file, or a .bin of tools/build_lexicon.py')
     order = m.add_mutually_exclusive_group()
-    order.add_argument('--lm', help='a KenLM model; none: by sound')
+    order.add_argument('--lm', help='an n-gram file, ours or KenLM\'s; none: by sound')
     order.add_argument('--frequency', action='store_true',
                        help='by how common the words are (a .bin that was built with counts)')
     m.add_argument('--source', nargs='+', help='only these sources')
@@ -390,7 +390,7 @@ def main(argv=None):
         parser.error('--frequency needs a .bin of tools/build_lexicon.py')
     lexicon = (hc.CompactLexicon if compact else hc.load_cedict)(a.cedict)
     ranker = (FrequencyRanker(lexicon) if a.frequency else
-              hc.KenLMRanker(a.lm) if a.lm else hc.PriorRanker())
+              hc.load_ranker(a.lm) if a.lm else hc.PriorRanker())
     engine = hc.CandidateEngine(lambda: lexicon, lambda: ranker)
     engine.ready()
     started = time.monotonic()
