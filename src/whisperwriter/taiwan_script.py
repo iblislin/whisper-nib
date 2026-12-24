@@ -90,6 +90,15 @@ _EVIDENCE = _any_of((SIMPLIFIED | TRADITIONAL) - _ALSO_TAIWANESE)
 _CLAUSE_END = re.compile('[，。：；！？、,:;!?\n]')
 _COMPATIBILITY_FORM = re.compile('[\uf900-\ufaff]')
 
+# In a text that shows neither script, after its words: what is Simplified by its place. 后 behind two
+# characters or more at the end of a clause or before 的 (晚餐后, 重建后的), but not a queen (影后); 于 before
+# 台北 and the like; 丰 but for 丰采, 丰姿 and 張三丰.
+_LONE = re.compile(
+    '(?<=[一-鿿]{2})(?<![皇太王天影歌母武立封])后(?=的|$|[，。：；！？、,:;!?\n])'
+    '|于(?=台[北中南東东灣湾])'
+    '|(?<!三)丰(?![采姿神韻韵度])')
+_LONE_FORMS = {'后': '後', '于': '於', '丰': '豐'}
+
 
 def undecided(text):
     """Where the live preview must wait: the first character of text that the conversion may still
@@ -118,6 +127,7 @@ def to_taiwan(text, opencc_config, as_written, convert):
             text = _convert_simplified_parts(text, convert)
         elif not _A_TRADITIONAL.search(as_written):
             text = _replace(text, _simplified_words())
+            text = _LONE.sub(lambda match: _LONE_FORMS[match.group()], text)
         if TAI_IN_FULL:
             text = text.replace('台', '臺')
         if _COMPATIBILITY_FORM.search(text):    # OpenCC does this first in every conversion

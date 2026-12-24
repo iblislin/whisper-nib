@@ -178,8 +178,11 @@ start the conversion.
   longest phrase wins (`公里` keeps its `里` in `每公里面`). Left out by `tools/opencc_tables.py`: words
   that Taiwan writes that way too (`了解`, `宣布`, `占有`, `周末`), places and names (`水里`, `于美人`).
   In a text with a character of Traditional only they mean nothing: `鄰里面對` holds `里面`.
-- Known price: in a text that shows neither script a character of both outside such a word stays
-  (`晚餐后`, `桌游`), and in a Traditional text a stray word of such characters stays (`腦海里的聲音`).
+  After the words, in the same texts, three characters that their place shows: `后` behind two
+  characters or more at the end of a clause or before `的` (`晚餐后`), `于` before `台北` and the like, `丰`
+  but for `丰采`, `丰姿` and `張三丰`.
+- Known price: in a text that shows neither script any other character of both outside such a word
+  stays (`桌游`), and in a Traditional text a stray word of such characters stays (`腦海里的聲音`).
   A name in a Simplified text cannot be told from a word: `范先生的余额` becomes `範先生的餘額`.
 - The live preview keeps such a character grey until a character shows the script, for 16
   characters (`taiwan_script.WAIT`) at most.

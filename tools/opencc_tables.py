@@ -48,7 +48,7 @@ NOT_TAIWANESE = '愿荐虫挂'
 # Characters that Taiwan writes in these words too (了解, 宣布, 占有, 周末, 念書, 娘家, 吧台), and what OpenCC
 # would make of them. Such a word does not show that a text is Simplified.
 ALSO_TAIWANESE = {
-    '了': '瞭', '布': '佈', '占': '佔', '周': '週', '念': '唸', '娘': '孃', '托': '託', '伙': '夥', '回': '迴',
+    '了': '瞭', '布': '佈', '占': '佔', '周': '週', '念': '唸', '娘': '孃', '托': '託', '伙': '夥',
     '岩': '巖', '酸': '痠', '彩': '綵', '杯': '盃', '扎': '紮', '升': '昇', '欲': '慾', '凶': '兇', '巨': '鉅',
     '克': '剋', '奸': '姦', '幸': '倖', '戚': '慼', '弦': '絃', '咽': '嚥', '挨': '捱', '哄': '鬨', '暗': '闇',
     '污': '汙', '泄': '洩', '局': '侷', '恤': '卹', '昆': '崑', '愈': '癒', '拐': '柺', '雇': '僱', '背': '揹',
@@ -56,11 +56,14 @@ ALSO_TAIWANESE = {
     '修': '脩', '曲': '麴', '席': '蓆', '搜': '蒐', '向': '曏', '台': '檯臺', '出': '齣', '凌': '淩', '夫': '伕',
     '胡': '衚', '同': '衕',
 }
-# Right as they are: places (水里, 甲后路, and 后里 after a word that would take its 后), and what is a surname with the beginning of a name as often as a
-# word (余光, 于美人; OpenCC itself keeps 余光中 and many other whole names).
-NAMES = frozenset((
-    '水里', '山里', '里里', '甲后路', '去后里', '在后里', '往后里', '向后里', '于家', '于心', '于征', '于杰', '于民', '于美', '于美人', '余光', '余子', '余威',
-    '余安', '余思', '余映', '余明', '余江', '余波', '余珍', '余霞', '余音', '余香', '岳云', '范文', '范金'))
+# Right as they are: places (水里, 甲后路, and 后里 after a word that would take its 后), what is a surname
+# with the beginning of a name as often as a word (余光, 于美人; OpenCC itself keeps 余光中 and many other
+# whole names), and the words with 回 that Taiwan does not write with 迴.
+KEPT = frozenset((
+    '水里', '山里', '里里', '甲后路', '去后里', '在后里', '往后里', '向后里',
+    '于家', '于心', '于征', '于杰', '于民', '于美', '于美人', '余光', '余子', '余威', '余安', '余思', '余映',
+    '余明', '余江', '余波', '余珍', '余霞', '余音', '余香', '岳云', '范文', '范金',
+    '回音', '回流', '回天', '回心', '回文', '回向'))
 
 
 def _opencc_dict():
@@ -107,7 +110,7 @@ def _words(variants, one_script):
             if max(phrase) <= '\uffff' and one_script.isdisjoint(phrase):
                 forms = [''.join(variants.get(char, char) for char in form) for form in forms]
                 words[phrase] = phrase if phrase in forms else _changed(phrase, forms[0])
-    words.update({name: name for name in NAMES})
+    words.update({word: word for word in KEPT})
     changed = {phrase for phrase, form in words.items() if form != phrase}
     # the beginnings of a changed phrase that hold a character it changes
     begins = {phrase[:n] for phrase in changed for n in range(1, len(phrase) + 1)
@@ -159,7 +162,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--check', action='store_true', help='write nothing; exit 1 if it differs')
     args = parser.parse_args()
-    text = json.dumps(build(), ensure_ascii=False, indent=1) + '\n'
+    # one line for each table: with one for each entry the file has 7,600
+    text = '{\n' + ',\n'.join(
+        f'{json.dumps(name)}: {json.dumps(table, ensure_ascii=False, separators=(",", ":"))}'
+        for name, table in build().items()) + '\n}\n'
     if args.check:
         with open(FILE, encoding='utf-8') as f:
             same = f.read() == text

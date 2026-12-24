@@ -158,6 +158,12 @@ class TextThatShowsNoScript(Case):
             ('后天去里面看看', '後天去裡面看看'), ('在哪里', '在哪裡'), ('三天后', '三天後'), ('里面', '裡面'), ('后面有人', '後面有人'),
             ('先不要去那里', '先不要去那裡'), ('一加一等于二。', '一加一等於二。'), ('于是走了', '於是走了'), ('干杯', '乾杯')])
 
+    def test_a_character_that_only_its_place_shows(self):
+        self.assertConverts([('推理要在晚餐后', '推理要在晚餐後'), ('重建后的小林村', '重建後的小林村'),
+                             ('晚餐后，去看大海', '晚餐後，去看大海'), ('于台北高等行政法院', '於臺北高等行政法院'),
+                             ('中丰公路', '中豐公路'), ('南回公路', '南迴公路')])
+        self.assertStays(['金曲歌后', '一代影后', '北宋皇后的故事', '甲后', '丰采', '丰姿', '張三丰', '回音', '于小姐'])
+
     def test_only_their_places_are_converted(self):
         self.assertConverts([('岳小姐在里面', '岳小姐在裡面'), ('游小姐三天后去后里', '游小姐三天後去后里'),
                              ('后天去峇里', '後天去峇里')])
@@ -315,7 +321,7 @@ class Preview(Case):
         preview = PreviewText(lambda: {'opencc_config': 's2tw'})
         text = '吃完后，' + '大家一起去玩好不好' * 3
         shown = [(preview.update(text[:n], '') or (None,))[0] for n in range(3, len(text) + 1)]
-        waited = next(n for n, settled in enumerate(shown) if settled and '后' in settled)
+        waited = next(n for n, settled in enumerate(shown) if settled and '後' in settled)
         self.assertEqual(waited, taiwan_script.WAIT)
 
     def test_traditional_text_does_not_wait(self):
