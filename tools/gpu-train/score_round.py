@@ -160,28 +160,28 @@ def longest_twice(units):
 class Counter:
     """(number, of how many) for one clip, by kind."""
 
-    def __init__(self, forms=((), ()), capitals=({}, set())):
-        (self.words, self.han), self.capitals, self.cache = forms, capitals, {}
-        self.forms = bool(self.words or self.han)
+    def __init__(self, forms=None, capitals=({}, set())):
+        self.forms, self.capitals, self.cache = forms or {}, capitals, {}          # forms: {name of a table: equal_forms(its file)}
 
-    def units(self, text, equal=False):
-        if (text, equal) not in self.cache:
+    def units(self, text, table=None):
+        if (text, table) not in self.cache:
+            words, han = self.forms[table] if table else ((), ())
             changed = text
-            for pattern, new in self.words if equal else ():
+            for pattern, new in words:
                 changed = pattern.sub(lambda _: new, changed)
-            self.cache[text, equal] = me.mer_tokens(changed, self.one_spelling if equal else me.to_traditional)
-        return self.cache[text, equal]
 
-    def one_spelling(self, text):
-        text = me.to_traditional(text)
-        for old, new in self.han:
-            text = text.replace(old, new)
-        return text
+            def one_spelling(x):
+                x = me.to_traditional(x)
+                for old, new in han:
+                    x = x.replace(old, new)
+                return x
+            self.cache[text, table] = me.mer_tokens(changed, one_spelling)
+        return self.cache[text, table]
 
-    def count(self, kind, ref, row, field, equal=False, listed='listed'):
+    def count(self, kind, ref, row, field, table=None, listed='listed'):
         said = row['said']
         if kind in ('mer', 'ends_early'):
-            a, b = self.units(ref[field], equal), self.units(said, equal)
+            a, b = self.units(ref[field], table), self.units(said, table)
             ops = [op for op, *_ in me.align(a, b)]
             if kind == 'mer':
                 return sum(op != me.MATCH for op in ops), len(a)
@@ -255,28 +255,39 @@ def number_of(value, spread):
     return {'value': round(float(value), 2) + 0.0, 'range': [round(float(x), 2) + 0.0 for x in np.nanpercentile(spread, [2.5, 97.5])]}
 
 
-def of_these_weights(path, weights, what):
-    """The texts of the new model must come from the weights that are judged: decode_round.py writes down whose they are."""
+def made_by(path, what):
+    """What decode_round.py wrote down beside a file of texts: the settings, the engine and the weights."""
     try:
         with open(path + '.meta.json', encoding='utf-8') as f:
-            made_by = json.load(f).get('model_sha256')
+            return json.load(f)
     except FileNotFoundError:
-        made_by = None
-    if made_by is None or made_by not in weights.values():
+        raise Wrong(f'{what}: nobody knows whose texts these are, there is no .meta.json') from None
+
+
+def one_engine(metas, run, weights, what):
+    """The texts of `run` must come from the weights that are judged, and those of all models from one engine with one request."""
+    if metas[run].get('model_sha256') not in weights.values():
         raise Wrong(f'{what}: the texts are not from the weights of the round')
+    same = [{k: v for k, v in about.items() if k != 'model_sha256'} for about in metas.values()]
+    differ = sorted({k for about in same for k in about.keys() | same[0].keys() if about.get(k) != same[0].get(k)})
+    if differ:
+        raise Wrong(f'{what}: the models were not decoded in the same way: {", ".join(differ)}')
+    return {k: v for k, v in same[0].items() if k in ('server_sha256', 'server_libs_sha256', 'vad_sha256')}
 
 
-def score(job, folder='.', weights=None, answers=None):
-    """(results, differences) of a job; paths are relative to `folder`. With `weights` the texts of `run` must be theirs."""
+def score(job, folder='.', weights=None, answers=None, engines=None):
+    """(results, differences) of a job; paths are relative to `folder`. With `weights` the texts of `run` must be theirs and
+    all models decoded in one way; `engines` then gets {file: digests of the engine}."""
     at = lambda p: os.path.join(folder, p)      # noqa: E731
     run, base, models = job['run'], job['base'], job['models']
     bases = [base, *job.get('also_against', [])]
     if not {run, *bases} <= set(models) or len(set(models)) != len(models):
         raise Wrong('`models` must hold `run`, `base` and `also_against`, each once')
-    counter = Counter(equal_forms(at(job['equal_forms'])) if job.get('equal_forms') else ((), ()),
+    tables = job.get('equal_forms') or {}
+    counter = Counter({name: equal_forms(at(path)) for name, path in ({'equal-forms': tables} if isinstance(tables, str) else tables).items()},
                       capital_words(map(at, job['capitals'])) if job.get('capitals') else ({}, set()))
     refs = {name: by_id(last_steps(read_jsonl(at(s['refs']))), s['id'], f'references of {name}') for name, s in job['sets'].items()}
-    results, differences, keys, kept = [], [], set(), {}
+    results, differences, keys, kept, decoded = [], [], set(), {}, {} if engines is None else engines
     for m in job['measures']:
         kind, spec = m['kind'], {**job['sets'][m['set']], **m}
         wanted, field = refs[m['set']], spec.get('field', 'text')
@@ -292,30 +303,35 @@ def score(job, folder='.', weights=None, answers=None):
                 raise Wrong(f'{m["key"]}: no reference row is as `only` says')
         times = None if kind in COUNTS else draws([r[spec['group']] if spec.get('group') else k for k, r in wanted.items()])
 
-        def arrays(model, equal, spec=spec, wanted=wanted, field=field, kind=kind, m=m):
+        if weights is not None:
+            names = [m['key']] if 'files' in spec else dict.fromkeys([spec['file'], m.get('minus', {}).get('file', spec['file'])])
+            for file in names:
+                what = f'{m["key"]}, {file}'
+                metas = {n: made_by(at(spec['files'][n] if 'files' in spec else job['texts'].format(model=n, file=file)), what) for n in models}
+                decoded[file] = one_engine(metas, run, weights, what)
+
+        def arrays(model, table, spec=spec, wanted=wanted, field=field, kind=kind, m=m):
             out = []
             for sign, part in ((1, spec), (-1, {**spec, **m['minus']} if 'minus' in m else None)):
                 if part is None:
                     continue
                 what = f'{m["key"]}, {model}'
                 path = part['files'][model] if 'files' in part else job['texts'].format(model=model, file=part['file'])
-                if weights is not None and model == run:
-                    of_these_weights(at(path), weights, what)
                 rows = read_texts(at(path), part, what)
                 missing = len(wanted.keys() - rows.keys())
                 if missing:
                     raise Wrong(f'{what}: {missing} of {len(wanted)} clips have no text')
-                out.append((sign, np.array([counter.count(kind, r, rows[k], field, equal, spec.get('listed', 'listed')) for k, r in wanted.items()], float)))
+                out.append((sign, np.array([counter.count(kind, r, rows[k], field, table, spec.get('listed', 'listed')) for k, r in wanted.items()], float)))
                 if answers is not None and kind == 'unsaid' and model == run:
                     answers.extend(f'{m["key"]}\tsaid: {r[field]}\twritten: {rows[k]["said"]}' for (k, r), hit in zip(wanted.items(), out[-1][1][:, 0]) if hit)
             return out
 
-        for equal in (False, True) if kind == 'mer' and counter.forms else (False,):
-            key, scale = m['key'] + ('/equal-forms' if equal else ''), SCALE.get(kind, 100)
+        for table in (None, *counter.forms) if kind == 'mer' else (None,):
+            key, scale = m['key'] + (f'/{table}' if table else ''), SCALE.get(kind, 100)
             if key in keys:
                 raise Wrong(f'two measures have the key {key}')
             keys.add(key)
-            terms = {model: arrays(model, equal) for model in models}
+            terms = {model: arrays(model, table) for model in models}
             about = {'set': m['set'], 'kind': kind, 'judge': 'mer-s2twp@2' if kind == 'mer' else f'{kind}@1',
                      **{k: spec.get(k, 'not said') for k in ('context', 'prompt', 'engine')}, 'clips': len(wanted)}
             for model, t in terms.items():
@@ -378,8 +394,8 @@ def main(argv=None):
         with open(args.weights, encoding='utf-8') as f:
             weights = {k: v for k, v in json.load(f).items() if k.endswith('_sha256')}
     try:
-        answers = [] if args.answers else None
-        results, differences = score(job, os.path.dirname(os.path.abspath(args.job)), weights, answers)
+        answers, engines = [] if args.answers else None, {}
+        results, differences = score(job, os.path.dirname(os.path.abspath(args.job)), weights, answers, engines)
         if args.answers:
             private_file.write(args.answers, ''.join(line + '\n' for line in answers))
             print(f'{len(answers)} answers with a listed word that nobody said: {args.answers}')
@@ -389,6 +405,7 @@ def main(argv=None):
     out = {'format': 1, 'stage': 'evaluate', 'round': job['round'], 'weights': weights or {},
            'scorer': {'score_round_sha256': sha256(os.path.abspath(__file__)), 'mixed_errors_sha256': sha256(me.__file__),
                       'opencc': opencc_version(), 'draws': BOOT, 'seed': SEED},
+           'engines': engines,         # with --weights: which engine wrote each file
            'results': results, 'differences': differences, 'warnings': []}
     with open(args.out, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, indent=1)

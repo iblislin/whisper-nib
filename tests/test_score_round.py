@@ -125,6 +125,9 @@ class Counting(Folder):
         n = self.numbers(job)
         self.assertEqual([n[k]['counts'] for k in ('mer/old', 'mer/equal-forms/old')], [[[1, 7]], [[0, 7]]])
         self.assertEqual(n['mer/equal-forms/new']['counts'], [[1, 7]])           # one character of a word is no spelling by itself
+        self.put('second.txt', '畫 = 劃\n')
+        both = self.numbers({**job, 'equal_forms': {'equal-forms': 'forms.txt', 'two': 'second.txt'}})
+        self.assertEqual([both[f'mer{t}/new']['counts'][0][0] for t in ('', '/equal-forms', '/two')], [n['mer/new']['counts'][0][0], 1, 0])
         for lines, why in (('計劃 = 計畫\n計畫 = 計划', 'changed by another line'), ('週末 = 周末\n週 = 周', 'never found')):
             self.put('forms.txt', lines)
             with self.assertRaisesRegex(score_round.Wrong, why):
@@ -238,15 +241,18 @@ class Refusing(Folder):
         self.put('job.json', json.dumps(self.job([{'text': '祕密的話'}], {'new-a': ['祕密的畫'], 'old-a': ['祕密的話']}, [{'kind': 'mer', 'prompt': 'none'}])))
         self.put('merge.json', json.dumps({'merged_sha256': 'm', 'base_model': 'x'}))
         command = [os.path.join(self.at, 'job.json'), '--out', os.path.join(self.at, 'out.json'), '--weights', os.path.join(self.at, 'merge.json')]
-        for meta, code in ((None, 1), ({'model_sha256': 'x'}, 1), ({'model_sha256': 'm'}, 0)):       # whose texts are they?
-            if meta:
-                self.put('new-a.jsonl.meta.json', json.dumps(meta))
+        old = {'model_sha256': 'o', 'server_sha256': 's', 'server_libs_sha256': {'libwhisper.so': '1'}}
+        for new, code in ((None, 1), ({'model_sha256': 'x'}, 1), ({'model_sha256': 'm', 'server_libs_sha256': {'libwhisper.so': '2'}}, 1), ({'model_sha256': 'm'}, 0)):
+            for name, meta in (('new', new and {**old, **new}), ('old', old)):           # whose texts are they, and from one engine?
+                if meta:
+                    self.put(f'{name}-a.jsonl.meta.json', json.dumps(meta))
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(score_round.main(command), code, meta)
+                self.assertEqual(score_round.main(command), code, new)
         with open(os.path.join(self.at, 'out.json'), encoding='utf-8') as f:
             text = f.read()
         data = json.loads(text)
         self.assertEqual((data['weights'], data['stage'], data['results'][0]['prompt']), ({'merged_sha256': 'm'}, 'evaluate', 'none'))
+        self.assertEqual(data['engines'], {'a': {'server_sha256': 's', 'server_libs_sha256': {'libwhisper.so': '1'}}})
         self.assertNotIn('祕', text)
 
 
