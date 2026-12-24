@@ -216,7 +216,7 @@ class TranscriptsPage(unittest.TestCase):
         self.assertEqual(tab_titles(self.w)[3], '逐字稿')
         self.assertEqual(self.w.transcripts_index, 3)
         self.assertLess(self.w.transcripts_index, self.w.tabs.indexOf(self.w.tab_pages['model_options']))
-        self.assertFalse(self.w.tabs.tab_button(2).icon().isNull())
+        self.assertFalse(self.w.tabs.tab_button(3).icon().isNull())
 
     def test_there_is_no_button_that_opens_another_window(self):
         self.assertIsNone(self.w.findChild(Button, 'transcripts_open_window_button'))
