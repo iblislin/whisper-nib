@@ -125,6 +125,16 @@ MER %，r7.1 的括號是 95 % 信賴區間；差的括號是配對區間。
 >
 > **Note (2026-12-24, MER):** the sentences of 5 of the 300 Common Voice clips and 8 of the 300 NTUML2021 clips stand in the training texts of r6 to r8. Without them r7.1 has 5.15 and 7.34 (before: 5.08 and 7.34) and r6 has 5.40 and 7.23 (before: 5.33 and 7.23). No comparison between the two changes, the 0 dB and 5 dB noise sets included.
 
+### 與基底模型比：數字統一成同一種寫法
+
+朗讀的句子裡有數字時，基底模型 large-v3-turbo 多半寫成阿拉伯數字，r7.1 多半寫成中文數字，所以直接比錯誤率時，兩者的差會混入寫法不同的部分。把兩邊的數字都統一成同一種寫法之後，在 Common Voice 300 段上，r7.1 的 MER 是 5.08，基底是 8.37，
+r7.1 比基底低 3.3 個百分點（−3.29 [−4.69, −1.99]）；沒有統一時是 9.54 與 −4.46 [−6.04, −2.98]。
+r7.1 的訓練資料大部分也來自 Common Voice（不同的錄音），所以這一組對它有利；在其他來源的錄音上，差距會不同。
+
+In read sentences the base model large-v3-turbo mostly writes numbers in digits and r7.1 mostly in Chinese numerals, so a plain comparison of error rates also counts this difference in writing. With numbers in one form on both sides, r7.1 has an MER of 5.08 on the 300 Common Voice clips and the base model 8.37:
+3.3 points lower (−3.29 [−4.69, −1.99]); without that step it was 9.54 and −4.46 [−6.04, −2.98].
+Most of r7.1's training data also comes from Common Voice (other recordings), so this set favours it; on speech from other sources the difference will not be the same.
+
 ### 吵雜語音：0 dB 與 5 dB 比 r6 好
 
 同樣的 300 段 Common Voice，每段混進一段**不在任何訓練噪音池裡**的真實錄音（打字、風扇、街道、音樂等），固定種子，三個模型用同一批混音。

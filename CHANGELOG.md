@@ -5,6 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+### 修正
+
+- **更正模型說明頁的比較數字**（#292）：以前把「29」和「二十九」當成不同的答案。統一寫法之後，r6 在 Common Voice 上比原版好 3.5 個百分點（原本寫 4.8），和 Breeze-ASR-25 看不出差異。r6 比原版差的那一組（FormosaSpeech），差距從 2.8 縮小到 0.8。
+
 ## 0.4.0-rc.8
 
 第八個 0.4.0 候選版（測試版）：修正清單最多可以顯示 10,000 筆，q6_k 模型也能即時預覽，記錄檔不會再一直變大。

@@ -117,6 +117,9 @@ character error rate）在雙方都做 OpenCC `s2twp`、去掉標點與空白後
 | r3 | 25.84 % | 6.50 % |
 | 基底 large-v3-turbo | 24.56 % | — |
 
+> **註（2026-12-25，數字的寫法）：** 各模型寫數字的方式不同，會影響 CER。數字統一成同一種寫法之後，formosaspeech 是 r3.2 26.06 %、r3 24.87 %、基底 24.10 %；r3.2 比基底高 1.97 [+0.63, +3.40] 個百分點。Common Voice 上 r3.2 不變。
+> 這次重算時，統一寫法之前的 formosaspeech 數字也略低：r3.2 是 26.63（上表 26.71）、基底 24.48（24.56）、r3 25.59（25.84）。很可能是計分用的 OpenCC 版本不同，沒有證實。
+
 - `MediaTek-Research/formosaspeech` 是評估專用，從未拿來訓練。它本身沒有寫授權（資料集卡片只寫衍生自
   <https://scidm.nchc.org.tw/dataset/grandchallenge>），本專案只在評估時下載使用，不散布。
   它的上游資料集是國家實驗研究院科技政策研究與資訊中心（科政中心）在 SciDM 上發布的「科技大擂台_測試資料集
@@ -126,6 +129,7 @@ character error rate）在雙方都做 OpenCC `s2twp`、去掉標點與空白後
 - 比較基準（不同一輪量測，條件見 PLAN「Morning report」「Round 3 results」）：Breeze-ASR-25 在 formosaspeech
   22.07 %（不加提示詞）、在 Common Voice zh-TW test 7.87 %（加提示詞）。Breeze-ASR-25 的授權是 Apache-2.0
   （<https://huggingface.co/MediaTek-Research/Breeze-ASR-25>），本專案不散布它。
+  **註（2026-12-25）：** 數字統一成同一種寫法之後，Breeze-ASR-25 是 21.54 % 與 6.58 %。所以在 Common Voice 上，r3.2（6.75 %，不加提示詞）和它看不出差異：+0.17 [−1.22, +1.51]；在 formosaspeech 上 r3.2 比它高 4.52 [+3.34, +5.70]。
 - 加上 hotwords 時，formosaspeech 這種約 50 秒的長音檔 CER 會升到 42.96 %，基底 turbo 也一樣（24.56 % → 41.14 %），
   這是 hotwords 機制在長音訊上的問題，不是這次訓練造成的；短音檔（Common Voice）幾乎不受影響（6.62 %）。
 - r3.2 在 formosaspeech 上沒有贏過基底 turbo；它的價值在標點（turbo 不加提示詞幾乎不加標點）、以及消除了
@@ -135,8 +139,8 @@ character error rate）在雙方都做 OpenCC `s2twp`、去掉標點與空白後
 
 ## 已知限制
 
-- 在公開的長篇真實語音（formosaspeech）上，CER 比基底 turbo 高約 2 個百分點；Common Voice 上的優勢有一部分
-  是同來源（in-domain）的效果（PLAN「Round 3 results」）。
+- 在公開的長篇真實語音（formosaspeech）上，CER 比基底 turbo 高約 2 個百分點（數字統一寫法之後也是）；Common Voice 上對基底的優勢有一部分
+  是同來源（in-domain）的效果（PLAN「Round 3 results」），對 Breeze-ASR-25 則看不出優勢。
 - 訓練資料以合成語音與朗讀語音為主，真實的口語、口音與嘈雜環境的代表性有限。
 - 長音檔（超過 30 秒）加上很長的 hotwords 清單時，可能出現重複迴圈或寫出英文（任何 turbo 模型都會）。
 - 會加標點，標點風格學自合成文字與 Common Voice，未必符合每個人的習慣。
