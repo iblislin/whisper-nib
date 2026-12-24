@@ -3616,6 +3616,73 @@ This cannot be undone.</source>
     </message>
 </context>
 <context>
+    <name>event_counter_block</name>
+    <message>
+        <source>Count repaints (for developers)</source>
+        <translation>計算重繪次數（開發用）</translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation>開始</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>複製</translation>
+    </message>
+    <message>
+        <source>Counts how often each widget is painted, laid out, resized, polished and moved, until you press Stop or close the window. It keeps only the class and the internal name of a widget, never a text.</source>
+        <translation>計算每個元件重繪、排版、改變大小、套用樣式和移動的次數，直到你按「停止」或關閉視窗。只記元件的類別和內部名稱，不記任何文字。</translation>
+    </message>
+    <message>
+        <source>Press Start, use the program, then press Stop.</source>
+        <translation>按「開始」，用一用程式，再按「停止」。</translation>
+    </message>
+    <message>
+        <source>Counting. The program is up to 10 % slower meanwhile. Come back here and press Stop.</source>
+        <translation>正在計算，程式最多約慢 10%。用完請回到這裡按「停止」。</translation>
+    </message>
+    <message>
+        <source>Counted for {seconds} s. Longest pause: {pause} ms.</source>
+        <translation>計算了 {seconds} 秒。最長的停頓：{pause} 毫秒。</translation>
+    </message>
+    <message>
+        <source>No widget had any work.</source>
+        <translation>沒有任何元件重繪。</translation>
+    </message>
+    <message>
+        <source>Rows only in the copied text: {count}</source>
+        <translation>只在複製的文字裡的列數：{count}</translation>
+    </message>
+    <message>
+        <source>Widget</source>
+        <translation>元件</translation>
+    </message>
+    <message>
+        <source>Paints</source>
+        <translation>重繪</translation>
+    </message>
+    <message>
+        <source>Layouts</source>
+        <translation>排版</translation>
+    </message>
+    <message>
+        <source>Resizes</source>
+        <translation>改變大小</translation>
+    </message>
+    <message>
+        <source>Polishes</source>
+        <translation>套用樣式</translation>
+    </message>
+    <message>
+        <source>Moves</source>
+        <translation>移動</translation>
+    </message>
+</context>
+<context>
     <name>inputs</name>
     <message>
         <source>Add </source>

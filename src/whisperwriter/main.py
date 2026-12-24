@@ -91,6 +91,7 @@ from whisperwriter import load_times  # noqa: E402
 from whisperwriter import model_check  # noqa: E402
 from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
+from whisperwriter import pause_watch  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
 from whisperwriter import shipped_files  # noqa: E402
@@ -427,6 +428,17 @@ def _start_cursor_trace_if_asked(host, argv=None):
     except Exception as error:  # noqa: BLE001
         print(f'cursor trace: could not start ({type(error).__name__})')
         return None
+
+
+def _watch_pauses(host):
+    """#332: from now on a line in the log when the window stands still. The host keeps the watch."""
+    def page():
+        window = getattr(host, 'settings_window', None)
+        if window is None or not window.isVisible():
+            return '-'
+        return window.tabs.tabText(window.tabs.currentIndex())
+    host.pause_watch = pause_watch.PauseWatch(host.app, page)
+    return host.pause_watch
 
 
 def _tray_status_if_any(host, status):
@@ -1163,6 +1175,8 @@ class WhisperWriterApp(QObject):
             return
         self._ensure_settings_window()
         self._ensure_correction_popup()
+        # last: what the start needs is not a pause of the window
+        _run_logged('the watch for pauses', lambda: _watch_pauses(self))
 
     def _attach_built_window(self):
         """Everything the window is given once it and the components both exist: the providers

@@ -15,7 +15,7 @@ The program listens for the hotkey as soon as it starts. There is no Start or Pa
 | Correction | The recent dictations, and the place to [correct them](guide-correction.md) |
 | Dictionary | [Your words and replacements](#dictionary) |
 | Transcripts | [Subtitles](guide-transcripts.md) from video and sound files |
-| Diagnostics | Where each setting comes from, the folders, and the recent errors |
+| Diagnostics | Where each setting comes from, the folders, and the recent errors. In developer mode also a [counter of repaints](../debug-trace.md#計算重繪次數) |
 | About | The version and the licences |
 
 The settings are below the heading "Settings".
