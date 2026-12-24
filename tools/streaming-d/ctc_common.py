@@ -10,7 +10,7 @@ Shared by train_ctc.py (GPU box), eval_ctc.py (workstation) and score_ctc.py:
              preview shows letters and digits only, as the CER counts them.
   log_mel    the app's log-mel with the causal floor (whisper_stream_engine.Model.log_mel), so the
              head is trained on the features it will see.
-  encoder    the masked forward of tools/streaming-c/chunk_whisper.py (branch cp-71-live): 2 s blocks
+  encoder    the masked forward of tools/streaming-c/chunk_whisper.py: 2 s blocks
              with 2 s of look-ahead as copies, which gives every finished frame exactly what the
              app's incremental encoder gives it, and the look-ahead frames ("edge") for free.
   CTCHead    LayerNorm + Linear down + a few Transformer layers whose attention is block causal
