@@ -182,6 +182,14 @@ extend this section rather than styling a page by hand.
   A Fomantic animation still copies the CSS **duration**. Never
   `QEasingCurve.InOutQuad` / `InOutCubic`: they are not CSS curves, and `tests/test_easing.py` scans
   `src/` for them.
+- **Shadows fade** (maintainer, 2026-12-24): a shadow or a lit rim that WE draw (an engraving, a
+  groove, something raised, a cast shadow) goes over into its ground in steps, never as one hard band.
+  An engraving uses the one recipe of #273, `ui/widgets/soft_shade.py`: full strength for half the
+  depth, then a straight fade over one depth; light from straight above unless the logo's light is
+  meant. The shape's own edge stays crisp: only the shade fades. Where fewer than about 3 device
+  pixels are left for the shade (a depth below `soft_shade.SOFT_FROM`), a hard band is allowed, with the
+  reason beside it. Not meant: Fomantic's own box-shadows (copied as they are) and flat separators or
+  borders. `tests/test_groove.py` (`OneRecipe`) pins who uses the recipe; a new engraving is added there.
 
 ## Choosing the input widget (by the setting's type and options)
 

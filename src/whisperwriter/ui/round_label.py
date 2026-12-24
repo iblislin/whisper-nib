@@ -224,7 +224,7 @@ class RoundFace:
             self._paint_ripples(painter, centre, radius)
             painter.setOpacity(opacity)
         tones = self._tones_of(settled or fill, accent)
-        disc = self._disc_pixmap(radius, dpr, fill, carved, tones, accent is not None)
+        disc = self._disc_pixmap(radius, dpr, fill, carved, tones)
         half = disc.width() / dpr / 2
         painter.drawPixmap(QPointF(centre.x() - half, centre.y() - half), disc)
         if voice:
@@ -233,7 +233,7 @@ class RoundFace:
         if carved > 0.0:
             painter.setOpacity(opacity * carved)
             if carved < 1.0:            # (then it is in the disc's picture)
-                self._paint_groove(painter, centre, radius, dpr, tones, accent is not None)
+                self._paint_groove(painter, centre, radius, dpr, tones)
             if accent is None:
                 self._paint_filled(painter, centre, radius, dpr, progress, turn)
         painter.setOpacity(opacity)
@@ -243,7 +243,7 @@ class RoundFace:
         key = (disc.rgb(), accent.rgb() if accent is not None else None)
         if self._tones is None or self._tones[0] != key:
             self._tones = (key, icons.round_engraved_tones(QColor(disc.rgb())) if accent is None
-                           else icons.round_accent_tones(accent))
+                           else icons.groove_tones(accent))
         return self._tones[1]
 
     def _paint_voice(self, painter, centre, radius, shown, bands):
@@ -335,11 +335,9 @@ class RoundFace:
                                  for i in range(count)]
         return self._turn[count]
 
-    def _paint_groove(self, painter, centre, radius, dpr, tones, coloured):
-        """The carved ring: in the logo's `tones` when it is `coloured`, else the empty track, which has
-        no wall, as in the bar (groove.py)."""
-        floor, shadow = tones
-        ring = self._ring_pixmap(radius, dpr, floor, shadow if coloured else None)
+    def _paint_groove(self, painter, centre, radius, dpr, tones):
+        """The carved ring, in the logo's `tones`: the empty track, or an error's or a notice's ring."""
+        ring = self._ring_pixmap(radius, dpr, *tones)
         half = ring.width() / dpr / 2
         painter.drawPixmap(QRectF(centre.x() - half, centre.y() - half, 2 * half, 2 * half), ring,
                            QRectF(ring.rect()))
@@ -361,18 +359,18 @@ class RoundFace:
                         90 * 16 - round(360 * 16 * start), -round(360 * 16 * share))
 
     def _ring_pixmap(self, radius, dpr, floor, wall):
-        """The whole ring carved in one colour, `wall` None for a track, in device pixels. Kept, one for
-        each colour, for the size on screen."""
+        """The whole ring carved in one colour, in device pixels. Kept, one for each colour, for the size
+        on screen."""
         if self._rings_size != (radius, dpr):
             self._rings, self._rings_size = {}, (radius, dpr)
-        key = (QColor(floor).rgba(), wall is None)
+        key = QColor(floor).rgba()
         if key not in self._rings:
             self._rings[key] = QPixmap.fromImage(groove.ring_groove_image(
                 round(2 * (math.ceil(radius) + 1) * dpr), RING_RADIUS * radius * dpr,
                 RING_PEN * 2 * radius * dpr, floor, wall, PROGRESS_GROOVE_RIM))
         return self._rings[key]
 
-    def _disc_pixmap(self, radius, dpr, fill, carved, tones, coloured):
+    def _disc_pixmap(self, radius, dpr, fill, carved, tones):
         """The disc with the logo in it, and the carved ring once all is carved: the same picture in
         nearly every frame, so it is kept."""
         carving = 'raised' if carved <= 0.0 else 'engraved' if carved >= 1.0 else carved
@@ -384,7 +382,7 @@ class RoundFace:
                 pixmap = self._disc_with(self._engraved_logo(radius, dpr, tones), radius, dpr, fill)
                 middle = pixmap.width() / dpr / 2
                 painter = QPainter(pixmap)
-                self._paint_groove(painter, QPointF(middle, middle), radius, dpr, tones, coloured)
+                self._paint_groove(painter, QPointF(middle, middle), radius, dpr, tones)
                 painter.end()
             else:
                 pixmap = self._half_carved(radius, dpr, fill, carved, tones)

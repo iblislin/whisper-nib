@@ -1093,7 +1093,7 @@ class RecIndicator(QWidget):
         of the engraving (0.3.0 #60), 0.5em of a `ui tiny progress`'s 12/14 font (both of the BASE
         font times the label's scale, like the corner radius) tall, as wide as the label's inside.
         It is placed on whole DEVICE pixels, so the engraving is composited without resampling at
-        any ratio; its rim (a quarter of the groove's height, rounded up, below it) is not part of this rectangle,
+        any ratio; its rim (below it, groove.extent_for) is not part of this rectangle,
         but the groove and its rim together are centred in the bottom padding, so the label's height
         does not change."""
         if self._progress is None:
@@ -1103,9 +1103,9 @@ class RecIndicator(QWidget):
         dpr = self.devicePixelRatioF()
         pad_dev = pad_v * dpr
         height = max(1, round(px(PROGRESS_TINY_BAR_HEIGHT_EM, tiny_em) * dpr))
-        while height > 1 and height + groove.depth_for(height) > pad_dev:   # groove + rim fit
+        while height > 1 and groove.extent_for(height) > pad_dev:   # groove + rim fit
             height -= 1
-        extent = height + groove.depth_for(height)
+        extent = groove.extent_for(height)
         top = round((self.height() - pad_v) * dpr + (pad_dev - extent) / 2)
         left = round(pad_h * dpr)
         width = max(0, round((self.width() - 2 * pad_h) * dpr))
@@ -1114,7 +1114,7 @@ class RecIndicator(QWidget):
     def _paint_progress(self, painter):
         """The engraved groove (ui/widgets/groove.py): the filled part in the logo's floor and
         upper-wall colours, the unfilled track in the label's own engraved grey over the label
-        (as the Transcribing logo glyph is), a white rim under both."""
+        (as the Transcribing logo glyph is) and its shade, a white rim under both."""
         track = self.progress_rect()
         if track is None or track.width() <= 0:
             return
@@ -1123,8 +1123,8 @@ class RecIndicator(QWidget):
         radius = min(scaled(PROGRESS_RADIUS_PX, self._base_px()) * dpr, height / 2)
         ink = _over(PROGRESS_GROOVE_TRACK_INK, self.background_color())
         image = groove.groove_image(
-            width, height, radius, round(width * self._progress_shown), PROGRESS_GROOVE_FLOOR,
-            PROGRESS_GROOVE_WALL, PROGRESS_GROOVE_RIM, ink)
+            width, height, radius, round(width * self._progress_shown),
+            (PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_WALL), icons.groove_tones(ink), PROGRESS_GROOVE_RIM)
         image.setDevicePixelRatio(dpr)
         painter.drawImage(track.topLeft(), image)
 

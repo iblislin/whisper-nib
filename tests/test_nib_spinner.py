@@ -7,7 +7,7 @@
   `icons._paint_nib_turn` (SHA-256 of the rendered pixels at two sizes and seven angles, taken
   before the refactor), so the page's behaviour did not change;
 - the REC label's Transcribing logo (`icons.engraved_logo_pixmap`) is byte-identical to what it was
-  before its letterpress was shared with the spinner (SHA-256 at three sizes and scales);
+  before its letterpress was shared with the spinner (SHA-256 at two sizes and scales);
 - the status page logo (`icons._logo_image`) and the spinner (`icons.engraved_glyph_image`) turn the
   nib through that ONE function, with the angle they were given;
 - the engraved glyph: the size asked for, the microphone still while the nib turns, the nib edge-on
@@ -160,10 +160,9 @@ class C_The_engraved_glyph(unittest.TestCase):
 
 # icons.engraved_logo_pixmap(height, dpr, ENGRAVE_INK over the label, white) before the letterpress
 # was shared with the spinner: the first 16 hex digits of the SHA-256 of the pixmap's pixels, taken
-# from the code before the refactor (the REC label's Transcribing logo must not change).
-TRANSCRIBING_LOGO_GOLDEN = {
-    (20, 1.0): '5f169b971ec34aba', (33, 1.25): 'ef75533b6afc525c', (48, 2.0): 'e5e65e980557a49c',
-}
+# from the code before the refactor (the REC label's Transcribing logo must not change). From two device
+# px of highlight on it fades since #297: tests/test_icons.py.
+TRANSCRIBING_LOGO_GOLDEN = {(20, 1.0): '5f169b971ec34aba', (33, 1.25): 'ef75533b6afc525c'}
 TRANSCRIBING_INK = '#8B8B8B'          # ENGRAVE_INK (rgba(0, 0, 0, .4)) over LABEL_BACKGROUND #E8E8E8
 
 
@@ -172,7 +171,7 @@ class D_The_transcribing_logo_is_unchanged(unittest.TestCase):
 
     def test_it_renders_the_same_pixels_as_before_the_letterpress_was_shared(self):
         got = {}
-        for height, dpr in ((20, 1.0), (48, 2.0), (33, 1.25)):
+        for height, dpr in TRANSCRIBING_LOGO_GOLDEN:
             pixmap = icons.engraved_logo_pixmap(height, dpr, QColor(TRANSCRIBING_INK), QColor('#FFFFFF'))
             got[(height, dpr)] = digest(pixmap.toImage())
         self.assertEqual(got, TRANSCRIBING_LOGO_GOLDEN)

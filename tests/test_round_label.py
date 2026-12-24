@@ -394,8 +394,9 @@ class WithoutRipples(Case):
 
 
 def ring_colours(badge):
-    """The pixels on the ring's middle line, every degree clockwise from 12 o'clock."""
-    image, centre = painted(badge), badge._disc_centre()
+    """The pixels on the ring's floor, every degree clockwise from 12 o'clock: its middle line, 2 px down,
+    out of the shade that falls from above."""
+    image, centre = painted(badge), badge._disc_centre() + QPointF(0, 2)
     r = round_label.RING_RADIUS * badge._disc_radius()
     return [image.pixelColor(int(centre.x() + r * math.sin(math.radians(a))),
                              int(centre.y() - r * math.cos(math.radians(a)))) for a in range(360)]
@@ -443,16 +444,14 @@ class Ring(Case):
 
     def test_the_track_is_the_grey_the_logo_is_engraved_in(self):
         badge = self.transcribing()
-        floor = icons.round_engraved_tones(QColor(tokens.LABEL_BACKGROUND))[0]
+        floor, shadow = icons.round_engraved_tones(QColor(tokens.LABEL_BACKGROUND))
         self.assertEqual(ring_colours(badge)[200], floor)
         badge.set_progress(0.0)
         self.assertEqual({c.name() for c in ring_colours(badge)}, {floor.name()})
         edge = (round_label.RING_RADIUS + round_label.RING_PEN) * badge._disc_radius() - 2
         top = badge._disc_centre() - QPointF(0, edge)
-        self.assertEqual(painted(badge).pixelColor(top.toPoint()), floor, 'no wall, as in the bar')
-        badge.set_progress(1.0)
-        self.tick(badge, 2)
-        self.assertEqual(painted(badge).pixelColor(top.toPoint()), QColor(tokens.PROGRESS_GROOVE_WALL), 'control')
+        wall = painted(badge).pixelColor(top.toPoint())
+        self.assertLess(wall.red() - shadow.red(), floor.red() - wall.red(), 'its wall is in shade')
 
     def test_no_shading_is_worked_out_in_a_frame(self):
         with mock.patch.object(round_label.groove, 'ring_groove_image',
@@ -859,6 +858,27 @@ class Engraving(CarvedLogo):
         self.assertEqual(rows[0], bare[0] + (image.height() - self.engraved().height()) // 2)
         self.assertGreaterEqual(rows[-1] - rows[0], bare[-1] - bare[0] + 2)
 
+    def test_the_shadow_and_the_rim_fade(self):
+        image = self.engraved(height=800.0, rim=12.0)
+        floor, shadow = (c.red() for c in icons.round_engraved_tones(QColor(tokens.LABEL_BACKGROUND)))
+        width = round(icons.ROUND_LOGO_STROKE * 800 / 206)
+        pieces = []
+        for x in range(0, image.width(), 5):
+            column = [image.pixelColor(x, y) for y in range(image.height())]
+            line = [y for y, c in enumerate(column) if c.alpha() == 255 and c.red() <= floor + 2]
+            for first in line:                          # where the line lies flat: as thick as it is
+                run = [column[y].red() for y in range(first, min(first + width - 2, len(column)))]
+                if first - 1 not in line and max(run) <= floor + 2 and first + width + 2 not in line:
+                    pieces.append((run, [c.alpha() for c in column[first + width + 2:first + width + 22]]))
+        self.assertGreater(len(pieces), 5)
+        for run, rim in pieces:
+            self.assertLess(run[1], shadow + 12)
+            self.assertGreater(run[-1], floor - 12)
+        between = [sum(shadow + 12 < tone < floor - 12 for tone in run) for run, _rim in pieces]
+        self.assertGreaterEqual(sorted(between)[len(between) // 2], 4, 'rows between the shadow and the floor')
+        fades = [sum(20 < alpha < 235 for alpha in rim) for _run, rim in pieces]
+        self.assertGreaterEqual(sorted(fades)[len(fades) // 2], 4, 'rows between the rim and the disc')
+
     def test_the_shadow_comes_from_the_discs_colour(self):
         floor, shadow = icons.round_engraved_tones(QColor(tokens.LABEL_BACKGROUND))
         for channel in shadow.getRgb()[:3]:
@@ -877,7 +897,7 @@ class Engraving(CarvedLogo):
                              (lambda: badge.show_notice('請稍候', tokens.ORANGE), tokens.ORANGE)):
             show()
             disc = self.disc_of(badge)
-            floor, shadow = icons.round_accent_tones(QColor(colour))
+            floor, shadow = icons.groove_tones(QColor(colour))
             middle = disc.width() // 2
             glyph = disc.copy(middle - 40, middle - 45, 80, 90)
             for part, least in ((disc, 1000), (glyph, 40)):         # the ring and the logo
@@ -891,7 +911,7 @@ class Engraving(CarvedLogo):
         self.assertEqual(near(self.disc_of(badge), grey[0]), 0, 'no ring while recording')
 
     def test_the_shadow_of_a_colour_is_as_dark_as_the_progress_one(self):
-        floor, shadow = icons.round_accent_tones(QColor(tokens.PROGRESS_GROOVE_FLOOR))
+        floor, shadow = icons.groove_tones(QColor(tokens.PROGRESS_GROOVE_FLOOR))
         self.assertEqual(floor, QColor(tokens.PROGRESS_GROOVE_FLOOR))
         self.assertAlmostEqual(shadow.value(), QColor(tokens.PROGRESS_GROOVE_WALL).value(), delta=1)
 
