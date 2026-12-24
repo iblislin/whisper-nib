@@ -117,8 +117,8 @@ class FakeRunner:
             done(result, error)
 
 
-class FailedLoad(Scene):
-    """main.py: the engine did not load; the file is verified; the user is told, nothing else."""
+class HostScene(Scene):
+    """main.py's host with a fake worker, and a configuration of the whisper.cpp engine."""
 
     def setUp(self):
         super().setUp()
@@ -151,6 +151,10 @@ class FailedLoad(Scene):
     def configure(self, path):
         self.options['whispercpp']['model_path'] = path
         self.config_before = repr(self.cm.config)
+
+
+class FailedLoad(HostScene):
+    """main.py: the engine did not load; the file is verified; the user is told, nothing else."""
 
     def load_fails(self):
         self.host._engine_loaded(None, ERROR)
@@ -293,6 +297,61 @@ class FailedLoad(Scene):
         self.host.model_controller = mock.Mock()
         self.host.redownload_failed_model()
         self.host.model_controller.redownload.assert_not_called()
+
+
+class DamagedFileBesideAGoodOne(HostScene):
+    """#208: the live preview's q8_0 file does not load and the engine runs the selected f16: the
+    check is about the q8_0 file, and dictation goes on."""
+    F16 = Q8.replace('q8_0', 'f16')
+
+    def setUp(self):
+        super().setUp()
+        self.good = self.write(self.F16, b'good')
+        self.bad = self.write(Q8, self.gh.model[:1000])
+        self.configure(self.good)
+        self.engine = mock.Mock(spec=['opts', 'running_model', 'failed_model', 'preview'],
+                                opts={'model_path': self.bad, 'selected_model': self.good},
+                                running_model=self.good, failed_model=(self.bad, ERROR), preview=None)
+
+    def loads(self, engine):
+        self.host._engine_loaded(engine, None)
+        self.runner.run_all()
+
+    def failure(self):
+        return self.host.status_facts()['engine_failure']
+
+    def test_the_damaged_file_is_named_and_offered_again(self):
+        self.host._engine_loaded(self.engine, None)
+        self.assertEqual((self.notes, self.failure()), ([], None), 'nothing before it is checked')
+        self.runner.run_all()
+        text = f'模型檔 {Q8} 已損毀（檢查碼不符）'
+        self.assertEqual(self.notes, [text])
+        self.assertEqual(self.failure(), {'text': text, 'redownload': True})
+        self.host.model_controller = mock.Mock()
+        self.host.redownload_failed_model()
+        self.host.model_controller.redownload.assert_called_once_with('q8_0', self.bad)
+
+    def test_a_rebuild_checks_it_too_and_a_good_one_clears_it(self):
+        self.host._show_reloading = mock.Mock()
+        self.host._engine_loading = False
+        self.host._engine_rebuilt(self.engine, None)
+        self.runner.run_all()
+        self.assertTrue(self.failure()['redownload'])
+        self.engine.failed_model = None
+        self.host._engine_rebuilt(self.engine, None)
+        self.assertEqual((self.runner.jobs, self.failure()), ([], None))
+
+    def test_the_new_file_starts_the_engine_again(self):
+        self.cm.config['misc']['whisper_stream_preview'] = True
+        self.loads(self.engine)
+        self.host.reload_backend = mock.Mock()
+        self.host.on_model_installed(self.bad)
+        self.host.reload_backend.assert_called_once_with()
+
+    def test_a_file_that_vanished_says_nothing(self):
+        os.unlink(self.bad)
+        self.loads(self.engine)
+        self.assertEqual((self.notes, self.failure()), ([], None))
 
 
 class Redownload(Scene):

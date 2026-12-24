@@ -41,7 +41,7 @@ one step, and the other tests that borrow the class's methods then found the one
    would have stopped a recording.
 4. A failed rebuild leaves `local_model = None`; nothing retries.
 5. `attach_backend_notices` adds a connection of `backendNotice` to `notify` on every call, so a
-   backend notice is shown once per attach after rebuilds.
+   backend notice is shown once per attach after rebuilds. (Repaired in #269: connected once.)
 6. `runtime_facts` passes an empty model-options section to `mode_text` unwrapped.
 7. An empty result is typed (submitted) and the chime still plays.
 8. `run.py` has no main guard, ignores the child's return code and forwards no arguments.

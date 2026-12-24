@@ -67,31 +67,44 @@ def animations_of(owner):
     return [child for child in stage.children() if isinstance(child, QAbstractAnimation)]
 
 
-def while_alive(owner, function):
-    """The slot that calls `function` with the signal's arguments for as long as `owner` lives."""
-    stage, widget = _stage(owner), owner
-    while not isinstance(widget, QWidget) and widget.parent() is not None:
-        widget = widget.parent()
-    top_of = QWidget.window if isinstance(widget, QWidget) else QObject.parent
-    find_widget = weakref.ref(widget)
-    if hasattr(function, '__func__'):
-        find_self, function = weakref.ref(function.__self__), function.__func__
-    else:
-        find_self = None
+class _Slot(QObject):
+    """What `while_alive` connects: a child of the stage, so Qt ends the connection with it.
 
-    def slot(*args):
-        alive = find_widget()
+    A QObject and its method, not a closure. For each sender that dies PySide 6.12 looks through all
+    connections of the process to plain Python functions; a method of a QObject is not among them
+    (measured 2026-12-23: 20,000 animations deleted in 7.5 s with a closure each, 0.13 s with a
+    method)."""
+
+    def __init__(self, owner, function):
+        super().__init__(_stage(owner))
+        widget = owner
+        while not isinstance(widget, QWidget) and widget.parent() is not None:
+            widget = widget.parent()
+        self._top_of = QWidget.window if isinstance(widget, QWidget) else QObject.parent
+        self._widget = weakref.ref(widget)
+        self._self = None
+        if hasattr(function, '__func__'):
+            self._self, function = weakref.ref(function.__self__), function.__func__
+        self._function = function
+
+    def slot(self, *args):
+        alive = self._widget()
         try:            # no isValid() first: the collector can run between the two
-            window = None if alive is None else top_of(alive)       # noqa: F841 - held to the end
+            window = None if alive is None else self._top_of(alive)     # noqa: F841 - held to the end
         except RuntimeError:
             alive = None
         if alive is None:
-            _stop_all(stage)
-        elif find_self is None:
-            function(*args)
-        elif (this := find_self()) is not None:
-            function(this, *args)
-    return slot
+            if shiboken6.isValid(self):
+                _stop_all(self.parent())
+        elif self._self is None:
+            self._function(*args)
+        elif (this := self._self()) is not None:
+            self._function(this, *args)
+
+
+def while_alive(owner, function):
+    """The slot that calls `function` with the signal's arguments for as long as `owner` lives."""
+    return _Slot(owner, function).slot
 
 
 def _stop_all(stage):

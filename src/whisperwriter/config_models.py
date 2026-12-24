@@ -52,6 +52,10 @@ def ui(**meta):
                      starts above it
       unlimited_text what the disabled number reads while unlimited is on (English source,
                      marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...))
+      auto_text      an Optional int setting whose empty value means "automatic": what the
+                     empty number input reads, with {value} for the number automatic gives here
+                     (English source, marked like unlimited_text)
+      auto_from      the name of that number's source (ui.settings_window.AUTO_VALUES)
       path           'file' | 'directory' | 'model_dir': a path field (read-only display + native
                      picker). 'model_dir' is a folder that is only read, never created, and
                      must hold model.bin (a CTranslate2 model; app_paths.model_dir_problem)
@@ -187,7 +191,7 @@ APPLY_LEVELS = ('live', 'reload_backend', 'restart')
 # The version of the configuration file's shape (rc.7 item 1, docs/config-schema.md). 1 is what
 # 0.2.0 wrote before the key existed; every version above it is one upgrade step in
 # config_upgrade.STEPS (a test pins the two together). Raise it only together with a new step.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 # `ui(portability=...)`, on every setting (a test fails for one without it): what may travel
 # with an exported configuration.
@@ -303,11 +307,13 @@ STATUS_WINDOW_ON = when('misc.status_indicator', [True],
                         QT_TRANSLATE_NOOP('config_models',
                                           'Only has an effect while Show status window is on.'))
 # #255: the styles of the status window. The playful texts belong to the bar, the ripples to the
-# round styles; the parts are shown only while the user combines them.
+# round styles; the parts are shown only while the user combines them, the playful texts only under
+# the bar (hidden with a round style, which has no text to be playful: the maintainer, 2026-12-23).
 BAR_STYLE = when('misc.status_style', ['bar'],
                  QT_TRANSLATE_NOOP('config_models',
                                    'Only has an effect with the Bar style: the round styles show no '
-                                   'text while transcribing.'))
+                                   'text while transcribing.'),
+                 hide=True)
 ROUND_STYLE = when('misc.status_style', ['ring', 'round', 'wavy'],
                    QT_TRANSLATE_NOOP('config_models',
                                      'The bar has no ripples: choose one of the round styles first.'))
@@ -1052,6 +1058,8 @@ class Common(Section):
         description=(
             'What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). '
             'Auto-detect leaves the choice to Whisper for every recording.\n\n'
+            'Without a graphics card, choose the language you speak: Auto-detect computes the '
+            'sound a second time, so a short recording takes nearly twice as long.\n\n'
             'There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW model '
             'and the OpenCC conversion on the Post processing tab then produce Traditional '
             'characters.'))
@@ -1300,16 +1308,19 @@ class WhisperCpp(Section):
             '• on: passes -fa.\n'
             '• off: passes -nfa.\n\n'
             'Applying the settings restarts the server, which applies it.'))
-    threads: int = Field(
-        4, ge=1, le=64, title='Threads',
+    threads: Optional[int] = Field(
+        None, ge=1, le=64, title='Threads',
         json_schema_extra=ui(apply='reload_backend', portability=MACHINE, step=1,
-                             section=LOCAL_RUN),
+                             section=LOCAL_RUN, auto_from='cpu_threads',
+                             auto_text=QT_TRANSLATE_NOOP(
+                                 'config:model_options.whispercpp.threads', 'Automatic ({value})')),
         description=(
-            "How many processor threads whisper-server uses (-t).\n"
-            '• Device GPU: the model itself runs on the graphics card, and these threads do the '
-            'work that stays on the processor: the voice activity detector (always on the '
-            'processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram).\n'
-            '• Device CPU: they run the whole model.'))
+            "How many processor threads whisper-server uses (-t). Leave the field empty for "
+            "automatic: it follows this computer's processor cores, at most 8.\n\n"
+            '• Device GPU: the model runs on the graphics card, and these threads prepare the '
+            'audio and choose the words.\n'
+            '• Device CPU: they run the whole model.\n\n'
+            'The voice activity detector always uses 4 threads of its own.'))
     # #208: q8_0 for everyone, f16 by hand (maintainer, 2026-12-20; no VRAM detection). It chooses
     # the file of the selected model's round while the preview is on; whispercpp_preview.plan.
     stream_precision: Literal['q8_0', 'f16'] = Field(
@@ -1672,17 +1683,6 @@ class Misc(Section):
             '• Left and Right: vertically centred.\n\n'
             'It stays on the screen the pointer is on and never covers the taskbar. The next '
             'label shown uses the new place.'))
-    # 0.2.2 #70: a new key with a default needs no schema-version step (like status_position).
-    playful_status_text: bool = Field(
-        True, title='Playful status text',
-        json_schema_extra=ui(
-            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
-            display_after='misc.status_position', applies_when=[STATUS_WINDOW_ON, BAR_STYLE]),
-        description=(
-            'While the text is being made, the status window shows a different playful phrase '
-            'each time (inking, listening, weighing words) instead of the plain Transcribing. '
-            'Off: it always shows the plain Transcribing. The next label shown uses the new '
-            'choice.'))
     # #66 option B, milestone M0 (2026-12-11): an experiment, off by default and hidden unless
     # sherpa-onnx and a streaming model are present. A new key with a default needs no schema
     # step (like status_position).
@@ -1690,7 +1690,7 @@ class Misc(Section):
         False, title='Show text while recording',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
-            display_after='misc.playful_status_text', applies_when=[STATUS_WINDOW_ON],
+            display_after='misc.status_position', applies_when=[STATUS_WINDOW_ON],
             platforms=['linux', 'win32'], requires=['streaming_partials']),
         description=(
             'While you speak, the status window shows in grey what a small streaming model has '
@@ -1741,7 +1741,7 @@ class Misc(Section):
             style_cards=True,
             option_labels={
                 'bar': QT_TRANSLATE_NOOP('config:misc.status_style', 'Bar'),
-                'ring': QT_TRANSLATE_NOOP('config:misc.status_style', 'Ring waveform'),
+                'ring': QT_TRANSLATE_NOOP('config:misc.status_style', 'Ring spectrum'),
                 'round': QT_TRANSLATE_NOOP('config:misc.status_style', 'Round ripples'),
                 'wavy': QT_TRANSLATE_NOOP('config:misc.status_style', 'Wavy ripples')},
             option_help={
@@ -1750,7 +1750,8 @@ class Misc(Section):
                     'The word REC, and the waveform running from right to left.'),
                 'ring': QT_TRANSLATE_NOOP(
                     'config:misc.status_style',
-                    'The waveform runs around the logo, with round ripples.'),
+                    'How loud the low and the high sounds are, around the logo, with round '
+                    'ripples.'),
                 'round': QT_TRANSLATE_NOOP(
                     'config:misc.status_style',
                     'No waveform: a round ripple leaves the logo at each stressed syllable.'),
@@ -1774,6 +1775,18 @@ class Misc(Section):
         description=(
             'Start from the chosen style and change its parts. The picture of the chosen style '
             'shows the result.'))
+    # 0.2.2 #70: a new key with a default needs no schema-version step (like status_position).
+    # Declared behind status_style_custom so that it is shown right under the style.
+    playful_status_text: bool = Field(
+        True, title='Playful status text',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_style', applies_when=[STATUS_WINDOW_ON, BAR_STYLE]),
+        description=(
+            'While the text is being made, the status window shows a different playful phrase '
+            'each time (inking, listening, weighing words) instead of the plain Transcribing. '
+            'Off: it always shows the plain Transcribing. The next label shown uses the new '
+            'choice.'))
     status_waveform: Literal['none', 'time', 'spectrum'] = Field(
         'time', title='Waveform',
         json_schema_extra=ui(

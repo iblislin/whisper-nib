@@ -9,7 +9,7 @@ later (Word, up to 1.7 s) pasted the user's OLD clipboard. And a program that fi
 open in another process's hands pastes nothing at all.
 
 The clipboard belongs to a window, and Windows talks to that window's thread. So one thread of its
-own has a hidden window and makes every call:
+own has the hidden windows and makes every call:
 
 - `lend(text)` keeps what is on the clipboard and OFFERS the text without handing it over (delayed
   rendering: SetClipboardData without data). Windows asks our window for it at the moment somebody
@@ -31,6 +31,12 @@ Chromium, and rightly: it reads at the key and AGAIN when the page pastes, secon
 held up, and that second reading nobody tells us of. One read is not the end elsewhere either: Word
 reads again a moment later (QUIET_S).
 
+A REMOTE VIEWER (VIEWERS) is the exception: it reads the local clipboard when it changes and sends the text to
+the other computer, and the paste key pastes what has arrived there. An offer that is refused before the key
+sends nothing, so that computer pasted the dictation before. For such a program Loan.hand_to_viewer() really
+puts the text there before the key; nobody can tell whether it was read, and the caller chooses the time.
+The other computer may send the text back; then the viewer owns the clipboard, but the text is still ours.
+
 WHEN to press. The clipboard service of Windows (cbdhsvc, in a svchost.exe) opens the clipboard 200 ms
 after a change, whoever made it, and a program that pastes in that moment gets nothing. The key used to
 come at 203 ms. So the thread notes when each change was, also those of other programs: when dictation
@@ -45,6 +51,19 @@ An owner that does not hand over a format within READ_S costs the old content, n
 (Clipboard._interrupt). What stays impossible: an owner whose thread answers nothing at all. To take the
 clipboard over, Windows itself asks it (EmptyClipboard) and waits, so that paste fails (#197).
 
+WHOSE it is afterwards (#278): nobody's. Before anybody else gets the clipboard, Windows tells the owner's
+window (WM_DESTROYCLIPBOARD) and waits until it has answered, and our window procedures are Python: they need
+the GIL. 0.4.0-rc.1 left its window as the owner after each paste, and the next Ctrl+C in our own text box
+stood for 3 to 5 s. As we read it, the GUI thread kept the GIL inside Qt's call while Windows waited for this
+thread; the keyboard and mouse hooks are Python too, so the whole desktop stood with it. Therefore each write
+has a window of its own, which is destroyed right after it. The data are complete, and stay ("The clipboard
+can still contain data even if the clipboard is not currently owned", says GetClipboardOwner's page);
+pyperclip, which did this until 0.3.6, destroys its window too. Only the window of an OFFER lives on, until
+the offer is over; in that time our own windows use the clipboard with the GIL free, so that this thread can
+answer (ui/widgets/clipboard_calls.py).
+What is really there is ours as long as Windows' sequence number is the one noted while the clipboard still
+named our window as its owner. An offer goes by its owner: its number changes when somebody reads it.
+
 The rules of #197: every wait has a limit, a call that gets no answer raises Busy, and a call that
 answers late changes nothing any more. A caller on the GUI thread goes on answering Windows' messages
 while it waits, because the clipboard's owner may be our own Qt.
@@ -53,7 +72,9 @@ while it waits, because the clipboard's owner may be our own Qt.
 text ever gets into a message, a log line or an exception.
 """
 import ctypes
+import fnmatch
 import ntpath
+import os
 import queue
 import threading
 import time
@@ -83,6 +104,25 @@ MANAGER_S = 0.3
 # Programs that read every new clipboard and never paste it: the remote desktop's clipboard, and the
 # service behind Windows' own clipboard history and cloud clipboard.
 MANAGERS = frozenset({'rdpclip.exe', 'svchost.exe'})
+# Remote viewers and the consoles of virtual machines: program files in lower case, `*` as in a file name.
+# Not one list with x11_loan.MANAGERS: that one names Linux processes whose reading proves nothing; these
+# are Windows programs that need the text before the key. Not mstsc.exe: RDP asks for the data at the paste.
+# "source": the name is in the program's source or the maker's documentation. "not verified": from memory only.
+# None of them was tried here; a wrong name does nothing.
+VIEWERS = (
+    'vncviewer.exe',        # source: UltraVNC, TigerVNC, TightVNC 1.x (installer scripts), RealVNC (help pages)
+    'vncviewer-*.exe', 'vncviewer64-*.exe',     # source: TigerVNC's downloads that need no installation
+    'tvnviewer.exe',        # TightVNC 2.x; not verified
+    'vnc-viewer-*.exe',     # RealVNC's download that needs no installation; not verified
+    'anydesk.exe',          # source: AnyDesk's documentation
+    'teamviewer.exe',       # source: TeamViewer's documentation
+    'rustdesk.exe',         # source: RustDesk
+    'vmware.exe',           # source: VMware Workstation's documentation
+    'vmrc.exe',             # source: VMware Remote Console's release notes
+    'vmplayer.exe',         # VMware Player; not verified
+    'virtualboxvm.exe',     # source: VirtualBox (the window of a machine)
+    'vmconnect.exe',        # source: Microsoft's documentation of Hyper-V
+)
 
 # wait_read()'s answers
 READ = 'read'           # the text was pasted
@@ -123,9 +163,18 @@ class Target:
                 self._others.add(process)
         return process in self._processes
 
+    def is_viewer(self):
+        """Is it one of VIEWERS? False when its program is not known."""
+        return any(fnmatch.fnmatchcase(ntpath.basename(program).lower(), viewer)
+                   for program in self._programs for viewer in VIEWERS)
+
 
 class Loan:
     """The clipboard while our text is on it. Used by the thread that pastes, but for hand_over_to()."""
+
+    viewer = False              # the text is really there, for a remote viewer (hand_to_viewer)
+    key_at = None               # when key_is_next() was called
+    for_everybody = False       # the paste broke off: whoever asks gets the text, before a key or without one
 
     def __init__(self, clipboard, saved):
         self._clipboard, self._api = clipboard, clipboard._api
@@ -137,6 +186,8 @@ class Loan:
     def hand_over_to(self, process):
         """On the clipboard's thread: `process` (None: it gives no name) asks for the text. Does it
         get it?"""
+        if self.for_everybody:
+            return True
         if not self._key_went:
             self._early.add(process)
             return False
@@ -152,7 +203,29 @@ class Loan:
 
     def ours(self):
         """Nobody has put anything else on the clipboard."""
-        return self._clipboard.is_owner()
+        if self._clipboard.is_owner():
+            return True
+        if not self._clipboard.may_be_ours(self):
+            return False
+        try:
+            return self._clipboard._ask(self._clipboard._has_come_back, self)
+        except Busy:
+            return False
+
+    def waits_for_its_reader(self):
+        """The paste key went to another program than this one, and nobody has read the text yet."""
+        return self.key_at is not None and not self._readers and not self._target.has(os.getpid())
+
+    def goes_to_viewer(self, window):
+        """Is `window` that of a remote viewer?"""
+        return Target(self._api, window).is_viewer()
+
+    def hand_to_viewer(self):
+        """Really put the text there, before the key. False when the clipboard is not ours any more."""
+        if not self._clipboard._ask(self._clipboard._hand_to_viewer, self):
+            return False
+        self._early.clear()         # who was refused can read it now
+        return True
 
     def pause_before_key(self, hold):
         """Wait until a key that goes down `hold` seconds from now does not meet the clipboard
@@ -184,7 +257,7 @@ class Loan:
     def key_is_next(self, target=None):
         """The paste key goes out now, to the window `target`."""
         self._target = Target(self._api, target)
-        self._key_went = True
+        self._key_went, self.key_at = True, time.monotonic()
 
     def wait_read(self, seconds, sure=True):
         """Was the text read since key_is_next()? Waits at most `seconds` for the program the key went
@@ -237,7 +310,7 @@ class Loan:
 
 
 class Clipboard:
-    """The thread and its window. `api`: makes the Win32 object, on that thread."""
+    """The thread and its windows. `api`: makes the Win32 object, on that thread."""
 
     def __init__(self, api=None):
         self._make = api or Win32
@@ -246,6 +319,11 @@ class Clipboard:
         self._thread = None
         self._start, self._ready = threading.Lock(), threading.Event()
         self._loan = None           # what is on offer: (Loan, text); the clipboard's thread only
+        # Changed on the thread only (#278): the windows made for writing that still live, and the one of the
+        # opening under way (None: it only reads); the window that offers our text (None: nothing is on
+        # offer); and the sequence number of what we last really put there.
+        self._windows, self._writer = [], None
+        self._lender = self._real = None
         self._names = {}            # process id -> is it one of MANAGERS
         self.changes = ()           # when the last changes were; replaced on the clipboard's thread only
         self._ahead = None          # the Content read ahead, whole or in part; the thread only
@@ -342,8 +420,8 @@ class Clipboard:
         if self._waits:
             self._waits, self._stuck = False, True
             self._ahead.lose()      # with its sequence number, so nobody asks the owner again
-            self._api.close()
-            self._opening, job = None, self._job
+            self._close(self._opening)
+            job = self._job
         elif not self._stuck or self._inside:
             return
         self._inside = True         # (a job in here may wait too, and get this message)
@@ -363,19 +441,45 @@ class Clipboard:
 
     # -- on the thread ---------------------------------------------------------------------------
 
-    def _open(self):
+    def _open(self, write=True):
+        """`write`: with a window of its own, which becomes the owner when the clipboard is emptied."""
+        window = self._api.new_window() if write else None
+        if write:
+            self._windows.append(window)
         end = time.monotonic() + OPEN_S
-        while not self._api.open():
+        while not self._api.open(window):
             if time.monotonic() >= end:
+                self._destroy_windows()
                 raise Busy('another program keeps the clipboard open')
-            time.sleep(OPEN_POLL_S)
-        self._opening = object()
+            # It may be our own GUI thread, taking the clipboard from our offer: it waits for our answer.
+            self._api.rest(OPEN_POLL_S)
+        self._opening, self._writer = object(), window
         return self._opening
 
     def _close(self, opening):
-        if opening is self._opening:        # else _interrupt() has closed it
-            self._opening = None
-            self._api.close()
+        if opening is not self._opening:    # _interrupt() has closed it
+            return
+        self._opening = None
+        self._api.close()
+        writer, self._writer = self._writer, None
+        if writer is None:
+            return
+        number = self._api.sequence()
+        # the owner is asked after the number: if it is still our window, the number is that of our content
+        if writer != self._lender and self._api.owner() == writer:
+            self._real = number
+        self._destroy_windows()
+
+    def _destroy_windows(self):
+        """All but the one of an offer: what else we put on the clipboard has no owner from now on (#278)."""
+        for window in self._windows:
+            if window != self._lender:
+                self._api.destroy(window)
+        self._windows = [window for window in self._windows if window == self._lender]
+
+    def _empty(self):
+        self._api.empty()       # waits for the owner's thread: this is where a call can hang
+        self._lender = self._real = None
 
     def _ask_owner(self, number, most):
         opening, self._waits = self._opening, True
@@ -401,7 +505,7 @@ class Clipboard:
 
     def _read_ahead(self, _given_up):
         # what is there while a loan is out is ours, and a clipboard somebody uses is left to them
-        if self.is_owner() or not self._api.open():
+        if self._loan is not None and self.is_owner() or not self._api.open(None):
             return
         opening = self._opening = object()
         try:
@@ -417,7 +521,7 @@ class Clipboard:
     def _lend(self, given_up, text):
         opening = self._open()
         try:
-            if self._loan is not None and self.is_owner():
+            if self._loan is not None and (self.is_owner() or self._came_back()):
                 saved = self._loan[0].saved     # our last text was never taken off: not the user's
             else:
                 end = time.monotonic() + READ_S
@@ -427,13 +531,13 @@ class Clipboard:
             if given_up():
                 return None
             self._loan = self._ahead = None
-            self._api.empty()       # waits for the owner's thread: this is where a call can hang
+            self._empty()
             if given_up():
                 # (lost and emptied: the text, which was not pasted, is better than nothing)
                 self._api.write({CF_UNICODETEXT: encode(text)} if saved.lost else saved.formats)
                 return None
             loan = Loan(self, saved)
-            self._loan = loan, text
+            self._loan, self._lender = (loan, text), self._writer
             self._api.offer_text()
             self._changed()         # Windows' own word of it comes only after this
             return loan
@@ -443,17 +547,18 @@ class Clipboard:
     def _replace(self, given_up, loan, formats, text):
         """Put `formats` there for good, if `loan` is still what is on the clipboard. When Windows does
         not take them all, none stays there but `text`, and the loan's content is lost."""
-        if self._loan is None or self._loan[0] is not loan or not self.is_owner():
+        if self._loan is None or self._loan[0] is not loan or not (
+                self.is_owner() or self.may_be_ours(loan)):
             return False
         opening = self._open()
         try:
             # asked again: between the first look and the opening somebody may have copied
-            if given_up() or not self.is_owner():
+            if not (self.is_owner() or self._came_back()) or given_up():
                 return False
-            self._api.empty()
+            self._empty()
             if not self._api.write(formats):
                 loan.saved.lose()
-                self._api.empty()
+                self._empty()
                 self._api.write(text)
             return True
         finally:
@@ -471,6 +576,36 @@ class Clipboard:
             self._loan = None       # from now on the text is what the user has there
         return done
 
+    def _hand_to_viewer(self, given_up, loan):
+        loan.viewer = self._replace(given_up, loan, self._text(), self._text())
+        return loan.viewer
+
+    def _came_back(self):
+        """The clipboard is open, and is_owner() says no: is it the text of our loan all the same (see
+        may_be_ours())? Reads no format after the text."""
+        loan, text = self._loan
+        if not self.may_be_ours(loan):
+            return False
+        content, end = self._ahead, time.monotonic() + READ_S
+        read_before = content is not None and content.sequence == self._api.sequence()
+        if not read_before:
+            content = self._ahead = Content(self._api.sequence(), self._api.listed())
+        while CF_UNICODETEXT in content.todo and time.monotonic() < end:
+            content.read_next(self._ask_owner)
+        same = _same_text(content.formats.get(CF_UNICODETEXT), text)
+        if not same and not read_before:
+            self._ahead = None          # the user's; no paste has asked for it
+        return same
+
+    def _has_come_back(self, _given_up, loan):
+        if self._loan is None or self._loan[0] is not loan:
+            return False
+        opening = self._open(write=False)
+        try:
+            return self._came_back()
+        finally:
+            self._close(opening)
+
     def _text(self):
         return {CF_UNICODETEXT: encode(self._loan[1] if self._loan is not None else '')}
 
@@ -479,7 +614,7 @@ class Clipboard:
         try:
             if not given_up():
                 self._loan = None
-                self._api.empty()
+                self._empty()
                 self._api.write({CF_UNICODETEXT: encode(text)})
         finally:
             self._close(opening)
@@ -488,7 +623,29 @@ class Clipboard:
 
     def is_owner(self):
         """Is what is on the clipboard still what this object put there?"""
-        return self._api is not None and self._api.is_owner()
+        if self._api is None:
+            return False
+        lender = self._lender
+        if lender is not None:
+            return self._api.owner() == lender
+        return self._real is not None and self._api.sequence() == self._real
+
+    def may_be_ours(self, loan):
+        """is_owner() says no: is it worth reading whether the text of `loan` is there all the same? A viewer
+        may have sent it back. And a text that nobody owns may be ours: whether Windows ever gives it another
+        number of its own accord, for example when it makes ANSI text of it for a reader, is not measured."""
+        return loan.viewer or self._api.owner() is None
+
+    def let_it_be_read(self, seconds):
+        """Our own window is about to put something newer there (#278): wait until the text of a paste under
+        way has been read, at most until `seconds` after its key."""
+        never = threading.Event()
+        while True:
+            offer = self._loan              # (one look: the thread may replace it)
+            if (offer is None or not offer[0].waits_for_its_reader() or not self.is_owner()
+                    or time.monotonic() >= offer[0].key_at + seconds):
+                return
+            self._api.wait(never, OPEN_POLL_S)
 
     def is_manager(self, process):
         """Is `process` one that reads every new clipboard and never pastes it?"""
@@ -548,7 +705,7 @@ class _Answer:
 
 class Win32:
     """The calls into Windows, made on the thread that made this object; wake(), wait(),
-    open_window(), process_of(), program_of() and is_owner() from any thread.
+    open_window(), process_of(), program_of(), owner() and sequence() from any thread.
 
     asked(process): Windows wants the text that was offered; run_jobs(): wake() was called; changed():
     somebody, perhaps we, changed the clipboard; interrupted(): interrupt() was called."""
@@ -578,12 +735,10 @@ class Win32:
 
         instance = self._kernel.GetModuleHandleW(None)
         name = 'WhisperNibClipboard'
+        self._instance, self._name = instance, name
         self._user.RegisterClassW(ctypes.byref(WindowClass(procedure=self._procedure,
                                                            instance=instance, name=name)))
-        self._window = self._user.CreateWindowExW(0, name, None, 0, 0, 0, 0, 0, None, None, instance,
-                                                  None)
-        if not self._window:
-            raise ctypes.WinError(ctypes.get_last_error())
+        self._window = self.new_window()        # hears of jobs and of changes; never owns the clipboard
         self._user.AddClipboardFormatListener(self._window)
 
     @staticmethod
@@ -597,6 +752,7 @@ class Win32:
                 (user.RegisterClassW, w.ATOM, [pointer]),
                 (user.CreateWindowExW, w.HWND, [w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, number, number,
                                                 number, number, w.HWND, w.HMENU, w.HINSTANCE, pointer]),
+                (user.DestroyWindow, w.BOOL, [w.HWND]),
                 (user.PostMessageW, w.BOOL, [w.HWND, w.UINT, w.WPARAM, w.LPARAM]),
                 (user.SendNotifyMessageW, w.BOOL, [w.HWND, w.UINT, w.WPARAM, w.LPARAM]),
                 (user.GetMessageW, number, [pointer, w.HWND, w.UINT, w.UINT]),
@@ -629,7 +785,17 @@ class Win32:
             function.restype, function.argtypes = result, arguments
         return user, kernel, gdi
 
-    # -- the thread's window ---------------------------------------------------------------------
+    # -- the thread's windows --------------------------------------------------------------------
+
+    def new_window(self):
+        window = self._user.CreateWindowExW(0, self._name, None, 0, 0, 0, 0, 0, None, None, self._instance,
+                                            None)
+        if not window:
+            raise ctypes.WinError(ctypes.get_last_error())
+        return window
+
+    def destroy(self, window):
+        self._user.DestroyWindow(window)
 
     def _message(self, window, message, wparam, lparam):
         if message == self.WM_RENDERFORMAT:
@@ -674,10 +840,16 @@ class Win32:
             self._user.PeekMessageW(ctypes.byref(message), None, 0, 0, self.PEEK_SENT_ONLY)
         return True
 
+    def rest(self, seconds):
+        """time.sleep(seconds) for the clipboard's thread, which answers first what was sent to it."""
+        self._user.PeekMessageW(ctypes.byref(self._w.MSG()), None, 0, 0, self.PEEK_SENT_ONLY)
+        time.sleep(seconds)
+
     # -- the clipboard ---------------------------------------------------------------------------
 
-    def open(self):
-        return bool(self._user.OpenClipboard(self._window))
+    def open(self, window):
+        """`window`: who owns the clipboard once it is emptied; None: it will only be read."""
+        return bool(self._user.OpenClipboard(window or self._window))
 
     def close(self):
         self._user.CloseClipboard()
@@ -747,8 +919,9 @@ class Win32:
 
     # -- from any thread -------------------------------------------------------------------------
 
-    def is_owner(self):
-        return self._user.GetClipboardOwner() == self._window
+    def owner(self):
+        """The window that owns the clipboard, or None."""
+        return self._user.GetClipboardOwner()
 
     def open_window(self):
         """The window that has the clipboard open; None: nobody, or somebody who did not say."""
@@ -803,6 +976,15 @@ class Win32:
             return path.value if found else None
         finally:
             self._kernel.CloseHandle(handle)
+
+
+def _same_text(data, text):
+    """Are these bytes of CF_UNICODETEXT `text`, but for the kind of line ends and white space at the end?
+    Behind the first NUL there may be anything."""
+    if data is None:
+        return False
+    there = data.decode('utf-16-le', 'replace').split('\0')[0]
+    return there.replace('\r\n', '\n').rstrip() == text.replace('\r\n', '\n').rstrip()
 
 
 def encode(text):

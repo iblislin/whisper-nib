@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#75: clicking the 狀態 page's logo spins the pen nib one turn (an easter egg) about the VERTICAL
+#75: clicking the logo of the 狀態, 診斷 or 關於 page spins the pen nib one turn (an easter egg) about the VERTICAL
 axis through its own centre -- the microphone stands upright, its Z axis is the screen's up-down
 line -- so the nib narrows to edge-on and widens again, like a turntable, in perspective.
 
@@ -10,8 +10,8 @@ the nib is painted under a QTransform Y-axis rotation, the engraving (light from
 applied to the union. Pinned here: the SVG change draws the same, the logo at rest is untouched,
 the nib's centre comes from the artwork, 1200 ms with CSS ease-in-out, the nib's width follows
 the turn (full at 0 and 180, nothing at 90 and 270) and never leaves its own horizontal extent,
-the microphone stays, the turn ends exactly at rest, a click during a turn is ignored, only the
-狀態 page spins, and the system's reduced-motion setting wins.
+the microphone stays, the turn ends exactly at rest, a click during a turn is ignored, and the
+system's reduced-motion setting wins.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_logo_spin
 """
@@ -191,6 +191,7 @@ class Spin(unittest.TestCase):
         self.w = build(self)
         self.status = self.w.status_page.layout().itemAt(0).widget()
         self.diagnostics = self.w.diagnostics_page.layout().itemAt(0).widget()
+        self.about = self.w.about_page.layout().itemAt(0).widget()
         self.side = self.status.width()
 
     def click(self, banner, pos=None, button=Qt.LeftButton):
@@ -225,7 +226,7 @@ class Spin(unittest.TestCase):
         self.assertEqual(self.status.nib_angle(), 0.0)
         self.assertEqual(argb(self.status.grab().toImage()), rest)
         self.assertEqual(argb(self.status.logo_pixmap(1.0).toImage()),
-                         argb(icons.logo_pixmap(self.side, 1.0).toImage()))
+                         argb(icons.logo_pixmap(self.side, 1.0, 0.0, self.status.light.shown()).toImage()))
 
     def nib_extent(self, dpr, angle):
         """(left, right) pixel columns the nib occupies, measured under the stem (grid rows
@@ -278,18 +279,30 @@ class Spin(unittest.TestCase):
                 self.assertLessEqual(extent[1], right + 1, (dpr, angle))
             self.assertIsNotNone(self.nib_extent(dpr, 45.0), 'control: the nib is measured')
 
+    def test_the_lit_microphone_stays_too_but_for_the_steps_of_its_softness(self):
+        # a turning picture is on the screen for one frame: three steps, not five (icons, #273)
+        self.assertIsNotNone(self.status.light, 'control')
+        for dpr in (1.0, 2.0):
+            rest = argb(self.status.logo_pixmap(dpr, 0.0).toImage())
+            rows = int(170 * rest.width() / 256)
+            for angle in (10, 60, 90, 180, 300):
+                turned = argb(self.status.logo_pixmap(dpr, float(angle)).toImage())
+                self.assertLessEqual(max(
+                    abs(p - q) for y in range(rows) for x in range(rest.width())
+                    for p, q in zip(rest.pixelColor(x, y).getRgb(), turned.pixelColor(x, y).getRgb())), 5, (dpr, angle))
+
     def test_the_microphone_stays_while_the_nib_turns(self):
         for dpr in (1.0, 2.0):
-            rest = self.status.logo_pixmap(dpr, 0.0).toImage()
+            rest = self.diagnostics.logo_pixmap(dpr, 0.0).toImage()
             unit = rest.width() / 256
             # everything above the nib: the capsule, the whole yoke and the stem's upper end
             # (the yoke's lower edge and rim end at 170.7 on the grid, the nib starts below)
             mic_rows = (0, int(170 * unit))
             nib_rows = (int(176 * unit), rest.height())
             for angle in range(10, 360, 10):
-                turned = self.status.logo_pixmap(dpr, float(angle)).toImage()
+                turned = self.diagnostics.logo_pixmap(dpr, float(angle)).toImage()
                 self.assertFalse(rows_differ(rest, turned, *mic_rows), (dpr, angle, 'mic'))
-            quarter = self.status.logo_pixmap(dpr, 60.0).toImage()
+            quarter = self.diagnostics.logo_pixmap(dpr, 60.0).toImage()
             self.assertTrue(rows_differ(rest, quarter, *nib_rows), (dpr, 'nib'))
             self.assertFalse(rows_differ(rest, rest, *nib_rows), 'control: equal images agree')
             self.assertTrue(rows_differ(rest, quarter, 0, rest.height()))
@@ -336,19 +349,31 @@ class Spin(unittest.TestCase):
         self.assertTrue(self.status.is_spinning())
 
     def test_there_is_no_hover_cue(self):
-        self.assertEqual(self.status.cursor().shape(), Qt.ArrowCursor)
-        self.assertEqual(self.status.toolTip(), '')
-        self.assertFalse(self.status.hasMouseTracking())
-        self.assertFalse(self.status.testAttribute(Qt.WA_Hover))
+        for banner in (self.status, self.diagnostics, self.about):
+            self.assertEqual(banner.cursor().shape(), Qt.ArrowCursor)
+            self.assertEqual(banner.toolTip(), '')
+            self.assertFalse(banner.hasMouseTracking())
+            self.assertFalse(banner.testAttribute(Qt.WA_Hover))
 
-    def test_the_diagnostics_logo_does_not_spin(self):
-        self.assertIsNone(self.diagnostics._spin)
-        self.assertTrue(self.diagnostics.testAttribute(Qt.WA_TransparentForMouseEvents))
-        self.click(self.diagnostics)
-        self.assertFalse(self.diagnostics.spin())
-        self.assertFalse(self.diagnostics.is_spinning())
-        self.assertEqual(self.diagnostics.nib_angle(), 0.0)
-        self.assertIsNotNone(self.status._spin, 'control: the status logo is the one that spins')
+    def test_the_logo_of_the_diagnostics_and_about_pages_spins_by_itself(self):
+        for name, index in (('diagnostics', self.w.diagnostics_index), ('about', self.w.about_index)):
+            with self.subTest(page=name):
+                banner = getattr(self, name)
+                self.w.tabs.setCurrentIndex(index)
+                self.click(banner)
+                self.assertTrue(banner.is_spinning())
+                self.assertFalse(self.status.is_spinning(), 'only the logo that was clicked')
+                banner._spin.setCurrentTime(600)
+                self.assertAlmostEqual(banner.nib_angle(), 180.0, delta=0.5)
+                banner._spin.setCurrentTime(1200)
+                self.assertFalse(banner.is_spinning())
+                self.assertEqual(banner.nib_angle(), 0.0)
+
+    def test_a_banner_without_the_easter_egg_lets_the_click_through(self):
+        banner = aw.LogoBanner()
+        self.addCleanup(banner.deleteLater)
+        self.assertTrue(banner.testAttribute(Qt.WA_TransparentForMouseEvents))
+        self.assertFalse(banner.spin())
 
     def test_with_reduced_motion_it_does_not_turn(self):
         self.reduced.return_value = True

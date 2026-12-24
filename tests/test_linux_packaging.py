@@ -243,6 +243,12 @@ class SpecFollowsTheWindowsSpec(unittest.TestCase):
         for name in names:
             self.assertIn(f"'{name}'", self.windows)
 
+    def test_the_packed_models_need_zstd_on_both(self):            # #274
+        for name in ('whisperwriter.packed_model', 'compression.zstd', '_zstd'):
+            self.assertIn(f"'{name}'", self.windows)
+            self.assertNotIn(f"'{name}'", self.linux)              # not taken out there
+        self.assertTrue(prune.keep('lib-dynload/_zstd.cpython-314-x86_64-linux-gnu.so'))
+
 
 class Workflow(unittest.TestCase):
     """The rules of the workflow's header: it can neither block nor race the Windows release."""
@@ -532,7 +538,7 @@ class SmokeReport(unittest.TestCase):
                 'model_source': 'models_dir', 'skill_files': check_report.skill_files(),
                 'training_skill_files': check_report.skill_files(check_report.TRAINING_SKILL),
                 'training_skill_export_ok': True, 'training_skill_export_cr': 0,
-                'opencc_probe': expected['opencc_probe'],
+                'packed_model_problems': [], 'opencc_probe': expected['opencc_probe'],
                 'token_probe_count': expected['token_probe_count'],
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
                                 'icons': 40, 'noto_flags': 10},
@@ -546,7 +552,7 @@ class SmokeReport(unittest.TestCase):
         for change in ({'variant': None}, {'version': '0.3.1'}, {'opencc_probe': ''},
                        {'skill_files': 0}, {'raw_text': ''}, {'status': 2},
                        {'training_skill_files': 0}, {'training_skill_export_ok': False},
-                       {'training_skill_export_cr': 2}):
+                       {'training_skill_export_cr': 2}, {'packed_model_problems': None}):
             self.assertEqual(len(self.report(**change)), 1, change)
         self.assertEqual(self.report(error='boom'), ['boom'])
         self.assertEqual(len(self.report(fomantic_qt={'fonts': 3})), 4)

@@ -20,8 +20,9 @@ install_and_exit(): record pending-update.json -> release everything (whisper-se
 hotkeys, the single-instance lock, the tray icon) -> start
 `%WINDIR%\\System32\\msiexec.exe /i <msi> /passive /norestart /l*v <log> WWRELAUNCH=1` ->
 the process ends at once (os._exit). The MSI starts the installed WhisperNib.exe after a
-successful install when WWRELAUNCH=1 (WhisperWriter.wxs RelaunchApp), and that next start
-reports the outcome (take_outcome).
+successful install when WWRELAUNCH=1 (WhisperWriter.wxs RelaunchApp), and after a failed one the
+older version, once that is back, with --update-failed (RelaunchAfterFailure, #211). That next
+start reports the outcome (take_outcome).
 
 Issue #77: until 0.2.1 a detached helper did the waiting and the relaunch; it was a hidden,
 policy-bypassing, encoded script, which a behaviour-based antivirus flagged as a trojan
@@ -69,6 +70,7 @@ Everything but the HTTP calls and the process launch is a pure function, testabl
 Linux (tests/test_updater.py).
 """
 import collections
+import contextlib
 import hashlib
 import json
 import os
@@ -145,6 +147,8 @@ MSIEXEC_LOG_FILE = 'msiexec-update.log'
 # The public MSI property that asks the MSI to start the installed program after a successful
 # install (packaging/windows/WhisperWriter.wxs RelaunchApp); only install_and_exit() sets it.
 RELAUNCH_PROPERTY = 'WWRELAUNCH'
+# What the MSI starts the program with after an update that failed (#211, RelaunchAfterFailure).
+UPDATE_FAILED_FLAG = '--update-failed'
 # A pending update whose msiexec log has no final status yet is left alone this long (msiexec may
 # still be running when the user starts the program by hand); after that it counts as failed.
 PENDING_STALE_S = 30 * 60
@@ -174,6 +178,10 @@ class RestartBreaks(UpdateError):
             'updater', 'WhisperNib would not start after the next restart of Windows, because an '
                        'earlier update left an old file waiting. That has to be repaired first'))
         self.files, self.repairable = files, repairable
+
+
+class ConnectionFailed(UpdateError):
+    """GitHub could not be reached at all (no answer, not a status)."""
 
 
 class HttpStatusError(UpdateError):
@@ -462,7 +470,7 @@ def open_url(url, headers, opener=None, timeout=30):
                 translate('updater', 'GitHub answered {reason}').format(reason=_safe_reason(e)),
                 e.code, any(k.lower() == 'authorization' for k in headers)) from None
         except (urllib.error.URLError, OSError) as e:
-            raise UpdateError(translate('updater', 'Cannot connect to GitHub ({reason})').format(
+            raise ConnectionFailed(translate('updater', 'Cannot connect to GitHub ({reason})').format(
                 reason=_safe_reason(e))) from None
     raise UpdateError(translate('updater', 'Too many redirects from GitHub'))
 
@@ -792,6 +800,13 @@ class Updater:
         if verified is not None:
             verified(final, digest)
         return final
+
+    def fetch_resumable(self, asset, sums_asset, final, slack, **kw):
+        """`fetch_verified` for a model (#274): a connection that breaks is taken up again, and
+        what came stays beside `final` for the next time. The rules and the other arguments are
+        resumable.Download's."""
+        from whisperwriter import resumable
+        return resumable.Download(self, asset, sums_asset, final, slack, **kw).run()
 
     def download(self, update, dest_dir, progress=None, cancel=None, disk_usage=shutil.disk_usage):
         """
@@ -1160,6 +1175,13 @@ def check_nothing_queued(folder):
                        'restarts. Restart Windows first, then update'))
 
 
+def say(line, log=print):
+    """`log(line)` where a line that cannot be written may stop nothing: between the release and the
+    end of the process. The Windows program prints into a file, and its disk can be full."""
+    with contextlib.suppress(Exception):
+        log(line)
+
+
 class StepTimes:
     """
     The time each step of an update takes, in the log (#250): from the last downloaded byte to
@@ -1214,7 +1236,7 @@ def check_files_free(folder, children_too=True, timeout=FILES_FREE_WAIT_S, on_wa
                        'then update again').format(programs=', '.join(users)))
 
 
-def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status):
+def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status, failed=False):
     """
     A result like the old helper's ({'version', 'exit_code'}) for a pending update, or None
     while it cannot be decided yet (keep the file):
@@ -1222,6 +1244,8 @@ def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status)
       the running program is the version being installed  -> success (exit_code 0, or the log's
                                                              3010 / 1641: a restart is needed)
       msiexec's log has a final status                     -> that status
+      `failed`: the MSI started this program because the
+      update failed (UPDATE_FAILED_FLAG)                   -> failure, status unknown ('?')
       neither, and the update started PENDING_STALE_S ago  -> failure, status unknown ('?')
       neither, and it started less long ago                -> None (msiexec may still run)
 
@@ -1234,6 +1258,8 @@ def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status)
         return {'version': version, 'exit_code': code if code in RESTART_CODES else 0}
     if code is not None:
         return {'version': version, 'exit_code': code}
+    if failed:
+        return {'version': version, 'exit_code': '?'}
     now = time.time() if now is None else now
     try:
         started = float(pending.get('started'))
@@ -1261,9 +1287,9 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     pending file is taken back and Cancelled goes on to the caller.
 
     Raises UpdateError, with nothing released, when msiexec.exe is missing, when a policy forbids
-    the installation (check_installer_allowed, #164) or the pending file cannot be written: the
-    program keeps running. When starting msiexec fails AFTER the
-    release, the pending file is removed and `on_launch_failed(error)` decides (the program is
+    the installation (check_installer_allowed, #164) or the pending file or the log cannot be
+    written: the program keeps running. When starting msiexec fails AFTER the release, whatever was
+    raised, the pending file is removed and `on_launch_failed(error)` decides (the program is
     already half shut down; the tray quits normally). Never returns otherwise.
 
     With `install_dir`, msiexec is not started while another program, or a child of this one that
@@ -1289,7 +1315,11 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
         write_pending(dest_dir, version, installed, msi, msi_log)
     except OSError as e:
         raise UpdateError(_safe_reason(e)) from None
-    times.done('ready to install')
+    try:
+        times.done('ready to install')
+    except (OSError, ValueError) as e:      # a full disk: say no while the program still runs
+        drop_pending(dest_dir)
+        raise UpdateError(_safe_reason(e)) from None
     step(STEP_RELEASE)
     if prepare_exit is not None:
         try:
@@ -1297,27 +1327,30 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
         except Exception:
             drop_pending(dest_dir)      # nothing is being installed
             raise
-    times.done('files released')
+    # The program cannot go on from here: it ends with msiexec running, or after on_launch_failed. So
+    # every line is best effort (say), and whatever is raised is a start that failed.
+    say('files released', times.done)
     try:
         if install_dir:
             check_files_free(install_dir, on_wait=lambda programs: step(STEP_FILES, programs))
-            times.done('no other program uses a file')
+            say('no other program uses a file', times.done)
         step(STEP_START)
         if before_start is not None:
             try:
                 before_start()
             except Exception as e:      # noqa: BLE001 -- a notification must not stop an update
-                log(f'updater: before the start of msiexec: {type(e).__name__}: {e}')
+                say(f'updater: before the start of msiexec: {type(e).__name__}: {e}', log)
         proc = launch_installer(argv, popen=popen, elevate=elevate)
-    except (OSError, UpdateError) as e:
+    except Exception as e:              # noqa: BLE001 -- see above
         drop_pending(dest_dir)
-        log(f'updater: could not start msiexec: {e}')
+        say(f'updater: could not start msiexec: {e}', log)
         if on_launch_failed is not None:
             on_launch_failed(e)
         return None
-    times.done('msiexec started')
-    log(f'updater: msiexec pid {getattr(proc, "pid", "?")} installs {msi} '
-        f'({installed} -> {version}); this process ends now')
+    # msiexec replaces the files that this process holds: nothing may keep it from ending
+    say('msiexec started', times.done)
+    say(f'updater: msiexec pid {getattr(proc, "pid", "?")} installs {msi} '
+        f'({installed} -> {version}); this process ends now', log)
     exit_(0)
     return proc
 
@@ -1353,7 +1386,7 @@ def take_last_result(dest_dirs):
     return max(found, key=lambda item: item[1])[0] if found else None
 
 
-def _take_pending_file(dest_dir, installed, now, log_status):
+def _take_pending_file(dest_dir, installed, now, log_status, failed=False):
     """(result, modification time) of dest_dir's pending-update.json once it can be decided
     (the file is then removed); (None, 0) when there is none, or it must wait (kept). An
     unreadable file is removed."""
@@ -1370,13 +1403,13 @@ def _take_pending_file(dest_dir, installed, now, log_status):
     if not isinstance(pending, dict):
         _remove(path)
         return None, 0
-    result = pending_outcome(pending, installed, now=now, log_status=log_status)
+    result = pending_outcome(pending, installed, now=now, log_status=log_status, failed=failed)
     if result is not None:
         _remove(path)
     return result, mtime
 
 
-def take_outcome(dest_dirs, installed, now=None, log_status=msiexec_log_status):
+def take_outcome(dest_dirs, installed, now=None, log_status=msiexec_log_status, failed=False):
     """
     The previous update's outcome for the next start, in the old helper's shape
     ({'version', 'exit_code'}, describe_result), or None.
@@ -1390,7 +1423,7 @@ def take_outcome(dest_dirs, installed, now=None, log_status=msiexec_log_status):
         dest_dirs = [dest_dirs]
     found = []
     for folder in dest_dirs:
-        found.append(_take_pending_file(folder, installed, now, log_status))
+        found.append(_take_pending_file(folder, installed, now, log_status, failed))
         found.append(_take_result_file(folder))
     found = [item for item in found if item[0] is not None]
     return max(found, key=lambda item: item[1])[0] if found else None
@@ -1538,7 +1571,8 @@ class Worker(threading.Thread):
             self.done(None, e)
         except Exception as e:   # anything unexpected still ends in a notification
             import traceback
-            traceback.print_exc()   # code lines and the exception, no local values
+            with contextlib.suppress(Exception):    # a full disk: done() must be called all the same
+                traceback.print_exc()   # code lines and the exception, no local values
             self.done(None, UpdateError(translate('updater', 'Update error ({error})').format(
                 error=type(e).__name__)))
         else:

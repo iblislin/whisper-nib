@@ -29,10 +29,12 @@ model_options:
     vad_model_path: /home/USER/.local/share/whisper-dictate-ios/models/ggml-silero-v6.2.0.bin
     device: gpu                 # cpu = 傳 -ng，用 CPU（rc.6 前是 use_gpu: true/false，載入時自動轉換）
     flash_attn: auto            # auto | on | off；auto = Intel 顯示晶片關掉，其他照 server 預設（開）。見「Intel 內建顯示晶片」
-    threads: 4
+    threads: null               # 自動（見下）；填數字就用那個數字
     suppress_nst: true          # whisper-cli 的 -sns
     extra_args: null            # 額外的 server 啟動旗標，例如 "-nfa" 或 "-dev 1"
 ```
+
+`threads`（`-t`）留空是自動（`src/whisperwriter/cpu_threads.py`，#272）：取快的實體核心數，最多 8；有快慢兩種核心的處理器再少 2；不少於 4，也不超過本程式可用的處理器數（affinity、cgroup v2 `cpu.max`）。讀不到時是 4。不論 `device` 是什麼都會傳給 server（沒有顯示卡的電腦 `device` 仍是 `gpu`）。填了數字就用那個數字；`extra_args` 裡的 `-t`／`--threads` 在指令列較後面，以它為準。VAD 固定用 4 個執行緒，不受這個設定影響（whisper.cpp v1.9.6）。「診斷」頁寫出目前的數字與來源。
 
 `server_path` 或 `vad_model_path` 指向不存在的檔案、而安裝版附有該檔案時（例如安裝資料夾改過名稱），這次執行改用內附的檔案。只有指向本程式安裝資料夾（`WhisperNib`、`WhisperWriter`、`WhisperWriter zh-TW`、`WhisperWriter-zhTW` 或目前的安裝位置）裡內附檔案的路徑，啟動時才把預設值寫回設定檔一次；網路路徑（UNC）與不存在的磁碟機一律不寫回。存在的路徑不會更動。兩者都沒有時通知一次，「診斷」頁寫出原因，並提供改用內附檔案的按鈕（#252）。
 
@@ -44,7 +46,7 @@ model_options:
 - 每次聽寫把 16 kHz 錄音包成 WAV，POST 到 `/inference`，回應用 `response_format=text`，每行一個 segment，原樣串接（與 faster-whisper 路徑和 iOS app 相同），再交給既有的 `post_process_transcription()`。
 - server 的 stdout 與 stderr 合成一條 pipe：每一行進記憶體裡最後 200 行的 ring（prompt 探測與啟動失敗訊息用），也寫進 `whisper-server.log`（見「記錄檔」）。`print_realtime` 關著時兩者都不含聽寫文字；`extra_args` 帶 `-pr`／`--print-realtime` 會直接拒絕，segment 格式（`[00:00:00.000 --> …]`）的行也一律丟掉。
 - server 一律帶 `-pp`（`--print-progress`，0.3.0 浮動標籤的進度條）：每個請求每個解碼窗格在 stderr 印一行 `whisper_print_progress_callback: progress =  28%`，不含文字。實測（v1.9.6，77 秒錄音、`-ng`）印出 28、56、71、100 四行。這幾行只交給進度條，不進 ring、也不寫進 `whisper-server.log`；沒有任何進度條在等的時候直接丟掉。
-- server 掛掉（行程不在，或連線層錯誤）時會**重啟一次**並重送；若掛掉時是在 GPU 上，重啟改用 CPU（`-ng`），而且這次執行期間都留在 CPU（見「Intel 內建顯示晶片」）。第二次還失敗就丟出 `WhisperCppError`，訊息寫明原因，並跳系統匣通知。server 回 HTTP 錯誤（它還活著，只是這個請求失敗）不重啟，直接報錯。
+- server 掛掉（行程不在，或連線層錯誤）時會**重啟一次**並重送；若掛掉時是在 GPU 上，重啟改用 CPU（`-ng`），而且這次執行期間都留在 CPU（見「Intel 內建顯示晶片」）。第二次還失敗就丟出 `WhisperCppError`，訊息寫明原因，並跳系統匣通知。GPU 上的 server 回 **HTTP 500** 時也走同一條路（見「GPU 上的 HTTP 500」）；其他 HTTP 錯誤，以及 CPU 上的任何 HTTP 錯誤，不重啟，直接報錯。
 
 ### 解碼旗標（對應 STEP1-EVAL「建議的 iOS 解碼設定」）
 
@@ -175,6 +177,7 @@ model_options:
 
 - 預設 **q8_0**，所有人都一樣。2026-12-20 維護者決定，取代先前的「f16，4 GB 以下用 q8_0」（見 [`research/streaming-whispercpp-189.md`](research/streaming-whispercpp-189.md) §5）。
 - **f16** 要手動選，多用約 0.7 GB 顯示記憶體。f16 配置不起來時，程式自己改用 q8_0，原因寫在「狀態」頁。你存的 f16 選擇不變。q8_0 也失敗時，沒有預覽，聽寫照常。
+- **q8_0 檔本身損壞、載入不了時**，程式改用你在清單上選的檔案（例如 f16），不帶預覽，聽寫照常。這個結果會保留到引擎重新載入，不會每次重試。程式接著檢查載入失敗的那個檔案；檢查碼不符時，通知和「狀態」頁會寫出檔名，按「重新下載這個模型」換掉它之後，預覽自動恢復。選用的檔案也載入不了，或選的就是損壞的那個檔案時，沒有別的檔案可用，引擎會啟動失敗並說明原因。
 
 ### 你會看到什麼
 
@@ -211,9 +214,33 @@ tools/build-whispercpp-fork.sh [--out DIR] [--test-programs] [--cache DIR]
       server_path: /home/USER/.local/share/whispernib/whisper.cpp-fork/whisper.cpp/whisper-server
   ```
 
-- `--test-programs` 另外建 `whisper-stream-encode` 與 `whisper-stream-decode`（patch 加的測試程式，放在 `whisper.cpp/test-programs/`，帶自己的函式庫：它們不呼叫 `ggml_backend_load_all()`，所以用另一次把 backend 連結進去的建置，而不是 server 那份 `GGML_BACKEND_DL` 的建置）。發版前手動跑 `--api-test`（不在 CI 跑，因為要下載約 1 GB 的模型）：`test-programs/whisper-stream-decode -m <r6 的 ggml 模型> --adapter <adapter.gguf> --api-test`，應該是 61/61。這兩個程式不會進 MSI 或 AppImage。
+- `--test-programs` 另外建 `whisper-stream-encode` 與 `whisper-stream-decode`（patch 加的測試程式，放在 `whisper.cpp/test-programs/`，帶自己的函式庫：它們不呼叫 `ggml_backend_load_all()`，所以用另一次把 backend 連結進去的建置，而不是 server 那份 `GGML_BACKEND_DL` 的建置）。發版前用真的模型手動跑 `--api-test`（CI 只用很小的合成模型跑，見下面的「用 sanitizer 檢查 fork」；真的模型要下載約 1 GB）：`test-programs/whisper-stream-decode -m <r6 的 ggml 模型> --adapter <adapter.gguf> --api-test`，應該是 61/61。這兩個程式不會進 MSI 或 AppImage。
 - 指到舊的原版 `whisper-server`（沒有 fork）的 `server_path` 仍然照舊可用，只是沒有即時預覽。app 把它當成「沒有預覽」，開關下方的訊息會說這個 `whisper-server` 是沒有即時預覽的版本；要預覽就用這個腳本建 fork，再把 `server_path` 指過去。要在原始碼執行上用預覽，還要設 `model_options.local.backend: whispercpp`。
 - Windows：`build-whispercpp.ps1 -TestPrograms` 另外建一份 backend 連結進去的版本，把兩個測試程式與它們的 DLL 放在輸出資料夾的 `test-programs\`；`ci.py stage` 一律不把它們放進 MSI，而且 stage 會讀 `whisper.cpp-fork.txt`，與 checkout 的 patch 清單不同（例如快取了舊的原版建置）就失敗。MSVC 建置在 #168 之前從未編譯過這些 patch 的 C++。
+
+### 用 sanitizer 檢查 fork（#269）
+
+patch 加的 C++ 有多個執行緒，也自己管理記憶體。`tools/native-sanitizers.sh` 用 sanitizer 重建 fork，再跑 `/stream` 路由的測試（`tools/streaming-d/wcpp_server_test.py`）與兩個 `--api-test`。`.github/workflows/native-sanitizers.yml` 在 patch、`packaging/linux/pins.env` 的版本、這些測試或 workflow 本身有改動的 push 時跑同一個腳本（`asan` 與 `tsan` 兩個 job 同時跑），也可以手動啟動。在自己的電腦上：
+
+```bash
+tools/native-sanitizers.sh asan      # 釋放後使用、越界、記憶體洩漏、未定義行為
+tools/native-sanitizers.sh tsan      # 執行緒之間的資料競爭
+```
+
+- 需要 git、cmake、ninja、有 sanitizer 函式庫的 gcc，以及有 numpy 的 Python（不是 `python3` 時用 `--python` 指定）。只用 CPU。預設用掉所有核心，`--jobs N` 限制編譯時的數量；`--work DIR` 指定原始碼、建置結果與 `logs/` 放哪裡，不指定就用新的暫存資料夾，用完要自己刪。
+- 只下載固定版本的 whisper.cpp 原始碼（commit 與套完 patch 的 tree hash 都會檢查；`--source DIR` 改用已有的 clone）。不下載模型：`tools/streaming-d/tiny_model.py` 用 whisper.cpp 的 repository 裡的詞彙檔做一個約 10 MB 的合成模型。它聽不懂任何話，只用來執行每一條程式路徑。
+- 結束碼 0 表示沒有任何回報，而且每一項檢查都通過；有回報時內容會印出來。`tsan` 若一開始就停在 `unexpected memory mapping`，是核心的位址隨機化位元太多，先執行 `sudo sysctl vm.mmap_rnd_bits=28`（CI 也這樣做）。
+
+改了 patch、測試或腳本之後，用對照組確認 sanitizer 還抓得到錯。它把一個已知的錯放回去，**抓到了才算通過**：
+
+```bash
+tools/native-sanitizers.sh asan --control      # 拿掉 patch 0014：KV cache 的釋放後使用
+tools/native-sanitizers.sh tsan --control      # `/stream` 的 begin 不上鎖：資料競爭
+```
+
+CI 上的對照組要手動啟動，勾選 `control`。
+
+這裡沒有檢查到的：Vulkan 與 CUDA、量化模型（q8_0）、Windows，以及發佈版使用的 OpenMP（它的函式庫沒有 sanitizer 的標記，ThreadSanitizer 會把它的每個同步點誤報成競爭，所以這裡關掉，改用 ggml 自己的執行緒）。`tsan` 不測「記憶體配置失敗」的情況。合成模型也看不出辨識結果對不對，所以發版前仍要用真的模型手動測。
 
 ## Vulkan 建置
 
@@ -286,6 +313,14 @@ cd ~/git/whisper-dictate-ios && ~/venv/whisper-dictate-ios/bin/python scripts/ev
 ggml-vulkan 沒有 CPU fallback，device lost 會讓 whisper-server 整個結束。所以：server 在 GPU 上啟動完成之後，如果在某次聽寫時發現它已經不在、或請求中途連線斷掉，就**重啟一次並帶 `-ng`**，重送同一段錄音，跳通知「GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\WhisperNib\logs 傳給開發者」，之後這次執行都留在 CPU（設定改了要重啟 server 也一樣），重新開 app 才會再試 GPU。原本就在 CPU 上的 server 掛掉時，照舊用同樣旗標重啟一次，不通知。CPU 也失敗時丟出 `WhisperCppError`（`failed again after a restart on the CPU` 或 `could not be restarted`），並跳「轉寫失敗」通知；錄音在轉寫前就已依 `misc.save_recordings` 存檔，不會因此不見。
 
 **開著即時預覽時多一步**（#208）：掛掉的 server 如果載入了預覽的 adapter，原因可能就是預覽多用的顯示記憶體。所以第一次先在 GPU 上重啟、不帶 `--stream-adapter`，重送同一段錄音，這次執行不再有即時預覽，原因寫在「狀態」頁和開關下方，不跳通知；再掛一次（或這次重啟失敗）才照上面的做法改用 CPU。
+
+**GPU 上的 HTTP 500**（#208）：beam search 的 cache（turbo 約 73 MB）放不進顯示記憶體時，server 不會當掉，而是對每一次聽寫都回 500。回應的內容分不出原因：記憶體不足、運算失敗、VAD 檔損壞都是 `failed to process audio`。所以用 CPU 對**同一段錄音**的回答來判斷：
+
+1. server 帶著預覽時，先在 GPU 上重啟、不帶預覽，再送一次。預覽讓出的記憶體可能就夠了；成功的話留在 GPU，這次執行沒有即時預覽，不跳通知。
+2. 還是 500（或本來就沒有預覽），改用 CPU 再送一次。成功就表示問題在 GPU：這次執行都留在 CPU，跳和上面相同的通知，原因寫在 `whisper-server.log`。
+3. CPU 也回錯誤，表示問題在這個請求：回報錯誤、不跳通知，在 GPU 上重啟原來的 server（預覽也回來）。之後的 500 直接報錯，直到有一次轉寫成功，所以 VAD 檔損壞這類每次都會發生的錯誤，不會每次都重新載入模型。
+
+一次聽寫因此最多等三次模型載入（GPU 不帶預覽、CPU、GPU）；有文字時最多兩次。唯一的例外是第 3 步還原帶預覽的 server 時預覽又配置失敗，那時會照啟動的順序再退（最多多兩次）。啟動時就因為這塊 cache 放不下而沒有預覽的 server（`failed -4 inference`），第一次聽寫才配置它：放得下就照常用 GPU，放不下就直接到第 2 步，多載入一次。
 
 沒有做的：**模型載入期間**在 GPU 上就 crash（server 根本沒啟動成功）不會改用 CPU，app 會像以前一樣啟動失敗；這時要手動把 `device` 改成 `cpu`。
 

@@ -12,6 +12,15 @@ version is `config_models.SCHEMA_VERSION`; the steps between versions are `confi
 | 3 → 4 | `upgrade_3_to_4` | rc.8 item 3: `model_options.common.hotwords`, `recording_options.activation_key`, `post_processing.replacements` and `post_processing.opencc_keep` became YAML lists |
 | 4 → 5 | `upgrade_4_to_5` | 0.2.1 #13: the file may carry the top-level keys `model_overrides` and `model_reviews`; the step changes no content |
 | 5 → 6 | `upgrade_5_to_6` | 0.4.0 #235: a stored `misc.whisper_stream_preview: false` is dropped, so the new default (on) holds |
+| 6 → 7 | `upgrade_6_to_7` | #272: a stored `model_options.whispercpp.threads: 4` is dropped, so the new default (empty: automatic) holds |
+
+### Version 7: automatic threads
+
+Up to version 6 the default was 4 threads on every computer, and every save wrote it. The step drops
+a stored 4 once; any other number is the user's choice and stays, and so is a 4 in a version-7 file.
+A profile that means its 4 declares `schema_version: 7`. A program of an older version opens a
+version-7 file read-only; with the whisper.cpp engine, 0.4.0 also reports an empty `threads` as a
+configuration problem and uses 4.
 
 ### Version 6: the live preview is on by default
 
@@ -70,8 +79,13 @@ already valid.
   answers.
 * Loading never writes. The file is rewritten by the next save (Apply / OK in the settings
   window), and **before** that rewrite a file of an older version is copied to
-  `config.yaml.v<N>.bak` (N = the version it had). A backup that already exists is kept: it is the
-  older copy.
+  `config.yaml.v<N>.bak` (N = the version it had). A backup that already exists is never
+  overwritten: the file then goes to `config.yaml.v<N>.<YYYY-MM-DD>.bak` (local date; then `-2`,
+  `-3`, ...). No copy is made when a backup of the same version holds exactly the same bytes.
+* Going back to the older program (#235): first copy the present `config.yaml` somewhere else
+  (changes made since the upgrade are only there), then copy the **newest** `config.yaml.v<N>*.bak`
+  over `config.yaml`. Newest means the file's own modification date: a backup keeps the date of the
+  last save of the file it was made from.
 * Old defaults (0.2.1 #68, `config_defaults.py`): a stored value equal to an earlier default of
   its setting (`HISTORICAL_DEFAULTS`) and different from the current default is loaded as the
   current default, in memory only (not a schema step: the version does not change). The first

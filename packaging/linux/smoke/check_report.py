@@ -37,6 +37,7 @@ def selftest_problems(report, expected, version):
               'model_source': 'models_dir', 'skill_files': skill_files(),
               'training_skill_files': skill_files(TRAINING_SKILL),
               'training_skill_export_ok': True, 'training_skill_export_cr': 0,
+              'packed_model_problems': [],      # #274
               'opencc_probe': expected['opencc_probe'],
               'token_probe_count': expected['token_probe_count']}
     problems = [f'{key}: {report.get(key)!r}, expected {value!r}'

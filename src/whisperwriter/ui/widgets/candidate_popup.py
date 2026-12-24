@@ -27,7 +27,7 @@ to the word.
   and nine of them would be as wide as the window.
 """
 from fomantic_qt import popup as fomantic_popup
-from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QFont, QFontInfo, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QRegion, QTransform,
 )
@@ -265,18 +265,18 @@ class CandidatePopup(AnchoredPopup):
             self._list.set_active((self._list.active() + by) % self.count())
 
     # -- the place -----------------------------------------------------------------------
-    def _find_position(self):
+    def find_place(self):
         return self._place
 
     def _arrange(self):
         """Choose the side, the number of rows and the place (see the module docstring). False
         when not even MIN_ROWS fit."""
-        target, area = self.target_rect(), self._boundary()
+        target, area = self.target_rect(), self.boundary()
         self._list.set_shape(MAX_ROWS, False)
         rows = self._list.rows()
         wanted = len(rows) or 1
-        style = self._style_at('bottom left')
-        chrome = self._layout_of(style).height - wanted * self._list.row_px
+        style, _width, height = self.measure('bottom left')
+        chrome = height - wanted * self._list.row_px
         space = {'bottom': area.bottom() - target.bottom(), 'top': target.top() - area.top()}
         fits = {side: int((room - style.distance - chrome) // self._list.row_px)
                 for side, room in space.items()}
@@ -290,12 +290,12 @@ class CandidatePopup(AnchoredPopup):
         if fits[side] < least:
             return False
         self._list.set_shape(min(wanted, fits[side]), side == 'top')
-        size = self._layout_of(style)
+        _style, width, height = self.measure('bottom left')      # with the rows it shows now
         position = f'{side} left'
-        box = fomantic_popup.place(position, target, size.width, size.height, style.distance)
+        box = fomantic_popup.place(position, target, width, height, style.distance)
         if box.right() > area.right():
             position = f'{side} right'
-            box = fomantic_popup.place(position, target, size.width, size.height, style.distance)
+            box = fomantic_popup.place(position, target, width, height, style.distance)
         box.moveLeft(max(area.left(), min(box.left(), area.right() - box.width())))
         self._place = (position, box)
         return True
@@ -375,11 +375,11 @@ class CandidatePopup(AnchoredPopup):
         kind = event.type()
         if self._watched is not None:
             if kind in (QEvent.MouseButtonPress, QEvent.Wheel):
-                if not self._box_contains(event.globalPosition().toPoint()):
+                if not self.box_rect().contains(QPointF(self.mapFromGlobal(event.globalPosition().toPoint()))):
                     self.close_list()
             elif kind in (QEvent.WindowDeactivate, QEvent.Resize, QEvent.Move):
-                if watched is self._target.window():
+                if watched is self.target().window():
                     self.close_list()
-            elif kind == QEvent.Hide and watched is self._target:
+            elif kind == QEvent.Hide and watched is self.target():
                 self.close_list()
         return super().eventFilter(watched, event)

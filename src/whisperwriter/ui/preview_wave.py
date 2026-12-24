@@ -20,11 +20,21 @@ import math
 import random
 from itertools import islice
 
+from whisperwriter.ui.label_style import USUAL_BANDS      # (no Qt there)
+
 SYLLABLE_HZ = 4.5
 PHRASE_HZ = 0.5
 AMPLITUDE = 0.5         # speech peaks sit well below full scale on the microphone's 0..1 scale
 JITTER = 0.03           # half-width of the random offset; a pause stays under 0.1 with it
 DEFAULT_BLOCK_S = 0.03  # the recorder's 30 ms block (result_thread.FRAME_MS)
+
+# How InventedBands takes the shape of real speech: each height is multiplied by the band's usual
+# height against the strongest one (label_style.USUAL_BANDS), to these powers. An s gets the smaller
+# one, or it would hardly be seen.
+VOWEL_SHAPE = 1.5
+S_SHAPE = 0.45
+S_SHARE = 0.18          # how many of the sounds are an s
+FLOOR = 0.2             # every band has at least this much of its usual height
 
 
 def speech_like_stream(seed=0, block_s=DEFAULT_BLOCK_S):
@@ -63,14 +73,19 @@ def stressed_speech_stream(seed=0):
 
 class InventedBands:
     """The spectrum that goes with an invented level (#255): humps where the vowels have theirs,
-    and now and then one far to the right for an s. Every few blocks another sound begins. From the
-    maintainer's draft."""
+    and now and then one high up for an s. Every few blocks another sound begins. From the
+    maintainer's draft, weighed by the usual heights of real speech, so that the label lays these
+    bands out as it does real ones: the bar highest in the middle, the ring a little more above
+    than below."""
 
     def __init__(self, bands, seed=0):
         self._bands = bands
         self._rng = random.Random(seed)
         self._left = 0
         self._humps = []            # (middle, width, height) in bands
+        self._power = VOWEL_SHAPE   # of the usual shape, for the sound at hand
+        top = max(USUAL_BANDS)
+        self._usual = [USUAL_BANDS[band * len(USUAL_BANDS) // bands] / top for band in range(bands)]
 
     def next(self, level):
         """The heights (0..1) of the bands for a block whose peak is `level`."""
@@ -78,13 +93,17 @@ class InventedBands:
         self._left -= 1
         if self._left <= 0:
             self._left = rng.randint(5, 9)
-            if rng.random() < 0.25:
+            if rng.random() < S_SHARE:
+                self._power = S_SHAPE
                 self._humps = [(rng.uniform(19, 24), 4, 0.95), (10, 5, 0.25)]
             else:
-                self._humps = [(rng.uniform(1.5, 3.5), 1.6, 0.75), (rng.uniform(4, 8), 1.7, 1.0),
+                self._power = VOWEL_SHAPE
+                self._humps = [(rng.uniform(0.5, 2.0), 1.6, 1.0), (rng.uniform(4, 8), 1.7, 0.85),
                                (rng.uniform(11, 17), 2.2, 0.8), (rng.uniform(19, 22), 2.6, 0.45)]
-        shape = [max([0.12] + [height * math.exp(-((band - middle) / width) ** 2 / 2)
-                               for middle, width, height in self._humps]) for band in range(self._bands)]
+        shape = [max([FLOOR * usual] + [height * math.exp(-((band - middle) / width) ** 2 / 2)
+                                        * usual ** self._power
+                                        for middle, width, height in self._humps])
+                 for band, usual in enumerate(self._usual)]
         return tuple(min(1.0, 1.15 * level ** 0.5 * part * rng.uniform(0.7, 1.3)) for part in shape)
 
 

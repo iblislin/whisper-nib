@@ -40,6 +40,7 @@ from wait_support import assert_within, wait_out_timers  # noqa: E402
 from test_correction_popup import (  # noqa: E402
     WAV_NAMES, FakeStream, make_recordings, read_jsonl, write_wav,
 )
+from widget_support import close_and_delete  # noqa: E402
 
 
 def cp_wav(index):
@@ -65,8 +66,7 @@ class Case(unittest.TestCase):
         self.popup.paste_requested.connect(lambda text, target: self.pasted.append((text, target)))
 
     def tearDown(self):
-        self.popup.close()
-        self.panel.close()
+        close_and_delete(self.popup, self.panel)
         cp.active_window_id = self._orig_active
         os.environ.pop(cpn.RECORDINGS_DIR_ENV, None)
         if self._orig_appdata is None:
@@ -97,7 +97,7 @@ class Extraction(Case):
 
     def test_a_popup_without_a_given_state_makes_its_own(self):
         popup = cp.CorrectionPopup(player=AudioPlayer(stream_factory=lambda *a: FakeStream(*a)))
-        self.addCleanup(popup.close)
+        self.addCleanup(close_and_delete, popup)
         self.assertIsInstance(popup.state, cpn.CorrectionState)
         self.assertIsNot(popup.state, self.state)
 
@@ -444,7 +444,7 @@ class DataSourceInterface(unittest.TestCase):
         factory = lambda samplerate, channels, callback: FakeStream(samplerate, channels, callback)  # noqa: E731
         self.panel = cpn.CorrectionPanel(state=self.source, shortcuts=False,
                                          player=AudioPlayer(stream_factory=factory))
-        self.addCleanup(self.panel.close)
+        self.addCleanup(close_and_delete, self.panel)
 
     def show(self):
         self.panel.show()
@@ -522,7 +522,7 @@ class DataSourceInterface(unittest.TestCase):
         self.source.multi_select = True
         panel = cpn.CorrectionPanel(state=self.source, shortcuts=False,
                                     player=AudioPlayer(stream_factory=lambda *a: FakeStream(*a)))
-        self.addCleanup(panel.close)
+        self.addCleanup(close_and_delete, panel)
         self.panel = panel
         self.show()
         self.assertEqual(panel.list.selectionMode(), cpn.QAbstractItemView.ExtendedSelection)
@@ -543,7 +543,7 @@ class DataSourceInterface(unittest.TestCase):
         self.source.can_verify = False
         panel = cpn.CorrectionPanel(state=self.source, shortcuts=False,
                                     player=AudioPlayer(stream_factory=lambda *a: FakeStream(*a)))
-        self.addCleanup(panel.close)
+        self.addCleanup(close_and_delete, panel)
         panel.show()
         self.source.reload()
         APP.processEvents()
@@ -552,7 +552,7 @@ class DataSourceInterface(unittest.TestCase):
         self.assertEqual(self.source.records, [], 'no label without the capability')
         # a dictation panel keeps its button
         dictation = cpn.CorrectionPanel(state=cpn.CorrectionState(), shortcuts=False)
-        self.addCleanup(dictation.close)
+        self.addCleanup(close_and_delete, dictation)
         dictation.show()
         dictation.state.entries = [('a.wav', 'x')]
         dictation.state.historyChanged.emit()
@@ -603,7 +603,7 @@ class TextAreasShareTheHeight(Case):
         self.scroll.setWidget(self.page)
 
     def tearDown(self):
-        self.scroll.close()
+        close_and_delete(self.scroll)
         super().tearDown()
 
     def fit(self, height):
@@ -765,7 +765,7 @@ class DiffHighlight(Case):
         with open(os.path.join(self.tmp, 'corrections.jsonl'), 'w', encoding='utf-8') as f:
             f.write(json.dumps({'wav': self.wav, 'action': 'edit', 'corrected': text},
                                ensure_ascii=False) + '\n')
-        self.panel.close()
+        close_and_delete(self.panel)
         self.state = cpn.CorrectionState()
         factory = lambda samplerate, channels, callback: FakeStream(samplerate, channels, callback)  # noqa: E731
         self.panel = cpn.CorrectionPanel(state=self.state, pastes=False, shortcuts=False,
@@ -853,6 +853,7 @@ class DiffHighlight(Case):
         self.assertTrue(self.popup.panel.committed.diff_ranges())
         self.assertTrue(self.popup.panel.edit.diff_ranges())
         page = CorrectionPage(self.state)
+        self.addCleanup(close_and_delete, page)
         self.assertTrue(hasattr(page.panel.edit, 'diff_ranges'))
         self.assertTrue(hasattr(page.panel.committed, 'diff_ranges'))
 

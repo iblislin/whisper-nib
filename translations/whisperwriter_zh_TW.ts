@@ -861,8 +861,8 @@ While the irregularity follows the loudness, this is the irregularity at the lou
         <translation>長條</translation>
     </message>
     <message>
-        <source>Ring waveform</source>
-        <translation>圓環波形</translation>
+        <source>Ring spectrum</source>
+        <translation>圓環頻譜</translation>
     </message>
     <message>
         <source>Round ripples</source>
@@ -877,8 +877,8 @@ While the irregularity follows the loudness, this is the irregularity at the lou
         <translation>有 REC 字樣，波形從右往左流動。</translation>
     </message>
     <message>
-        <source>The waveform runs around the logo, with round ripples.</source>
-        <translation>波形繞著 logo 往外長，加上圓形的漣漪。</translation>
+        <source>How loud the low and the high sounds are, around the logo, with round ripples.</source>
+        <translation>低音到高音各有多大聲，圍著 logo 顯示，加上圓形的漣漪。</translation>
     </message>
     <message>
         <source>No waveform: a round ripple leaves the logo at each stressed syllable.</source>
@@ -1147,8 +1147,12 @@ The local model always uses them; in API mode they are sent to any server except
     <message>
         <source>What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). Auto-detect leaves the choice to Whisper for every recording.
 
+Without a graphics card, choose the language you speak: Auto-detect computes the sound a second time, so a short recording takes nearly twice as long.
+
 There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC conversion on the Post processing tab then produce Traditional characters.</source>
         <translation>說話的語言，用 Whisper 的語言名稱（存的是 ISO-639-1 代碼）。「自動偵測」讓 Whisper 每段錄音自己判斷。
+
+沒有顯示卡時，請選你說的語言：「自動偵測」要把聲音多算一次，短錄音會花將近兩倍的時間。
 
 沒有另外的繁體中文選項：請選 中文（zh），zh-TW 模型和「後處理」分頁的 OpenCC 轉換會產生繁體字。</translation>
     </message>
@@ -1444,12 +1448,22 @@ Applying the settings restarts the server, which applies it.</source>
         <translation>執行緒數</translation>
     </message>
     <message>
-        <source>How many processor threads whisper-server uses (-t).
-• Device GPU: the model itself runs on the graphics card, and these threads do the work that stays on the processor: the voice activity detector (always on the processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram).
-• Device CPU: they run the whole model.</source>
-        <translation>whisper-server 使用的處理器執行緒數（-t）。
-• 「運算裝置」選 GPU：模型本身在顯示卡上執行，這些執行緒負責留在處理器上的工作：語音活動偵測（whisper.cpp v1.9.6 一律在處理器上）和音訊前處理（mel 頻譜）。
-• 「運算裝置」選 CPU：整個模型都由它們執行。</translation>
+        <source>How many processor threads whisper-server uses (-t). Leave the field empty for automatic: it follows this computer's processor cores, at most 8.
+
+• Device GPU: the model runs on the graphics card, and these threads prepare the audio and choose the words.
+• Device CPU: they run the whole model.
+
+The voice activity detector always uses 4 threads of its own.</source>
+        <translation>whisper-server 使用的處理器執行緒數（-t）。欄位留空是自動：依這台電腦的處理器核心數決定，最多 8。
+
+• 「運算裝置」選 GPU：模型在顯示卡上執行，這些執行緒負責音訊前處理和選字。
+• 「運算裝置」選 CPU：整個模型由它們執行。
+
+語音活動偵測固定使用自己的 4 個執行緒。</translation>
+    </message>
+    <message>
+        <source>Automatic ({value})</source>
+        <translation>自動（{value}）</translation>
     </message>
 </context>
 <context>
@@ -2467,6 +2481,14 @@ This cannot be undone.</source>
         <translation>whisper.cpp GPU 編號</translation>
     </message>
     <message>
+        <source>whisper.cpp threads</source>
+        <translation>whisper.cpp 執行緒數</translation>
+    </message>
+    <message>
+        <source>automatic</source>
+        <translation>自動</translation>
+    </message>
+    <message>
         <source>whisper-server</source>
         <translation>whisper-server</translation>
     </message>
@@ -2783,6 +2805,10 @@ This cannot be undone.</source>
         <translation>提示模型（{count}）</translation>
     </message>
     <message>
+        <source>Excluded ({count})</source>
+        <translation>不收錄（{count}）</translation>
+    </message>
+    <message>
         <source>Model</source>
         <translation>提示模型</translation>
     </message>
@@ -2811,16 +2837,16 @@ This cannot be undone.</source>
         <translation>沒有任何詞提示模型。可以到「全部」裡打開。</translation>
     </message>
     <message>
+        <source>No word is excluded.</source>
+        <translation>沒有不收錄的詞。</translation>
+    </message>
+    <message>
         <source>Tell the model</source>
         <translation>提示模型</translation>
     </message>
     <message>
         <source>Stop telling the model</source>
         <translation>不再提示模型</translation>
-    </message>
-    <message>
-        <source>Choose a word in the table to block or remove it.</source>
-        <translation>在表格裡選一個詞，就能封鎖或移除它。</translation>
     </message>
     <message>
         <source>“{word}” is chosen</source>
@@ -2835,20 +2861,52 @@ This cannot be undone.</source>
         <translation>「{word}」已經在清單裡。</translation>
     </message>
     <message>
-        <source>“{word}” is blocked. Unblock it first.</source>
-        <translation>「{word}」已被封鎖，請先解除封鎖。</translation>
+        <source>Exclude</source>
+        <translation>不收錄</translation>
     </message>
     <message>
-        <source>“{word}” was removed, and the model is no longer told.</source>
-        <translation>已移除「{word}」，也不再提示模型。</translation>
+        <source>Take it out of the dictionary; it does not come back by itself. The model can still write this word.</source>
+        <translation>從詞庫拿掉，以後也不會自動加回來。模型仍然可能寫出這個詞。</translation>
     </message>
     <message>
-        <source>“{word}” is blocked.</source>
-        <translation>已封鎖「{word}」。</translation>
+        <source>Include again</source>
+        <translation>重新收錄</translation>
     </message>
     <message>
-        <source>“{word}” is blocked, and the model is no longer told.</source>
-        <translation>已封鎖「{word}」，也不再提示模型。</translation>
+        <source>Put it back into the dictionary.</source>
+        <translation>把它放回詞庫。</translation>
+    </message>
+    <message>
+        <source>Choose a word in the table to exclude it.</source>
+        <translation>在表格裡選一個詞，就能設為不收錄。</translation>
+    </message>
+    <message>
+        <source>Choose a word in the table to include it again.</source>
+        <translation>在表格裡選一個詞，就能重新收錄。</translation>
+    </message>
+    <message>
+        <source>“{word}” is no longer in the dictionary.</source>
+        <translation>詞庫不再收錄「{word}」。</translation>
+    </message>
+    <message>
+        <source>“{word}” is no longer in the dictionary, and the model is no longer told.</source>
+        <translation>詞庫不再收錄「{word}」，也不再提示模型。</translation>
+    </message>
+    <message>
+        <source>“{word}” is in the dictionary again.</source>
+        <translation>詞庫重新收錄「{word}」。</translation>
+    </message>
+    <message>
+        <source>The model is told “{word}” now, but the dictionary could not include it again.</source>
+        <translation>模型現在會被提示「{word}」，但詞庫沒能重新收錄它。</translation>
+    </message>
+    <message>
+        <source>The spelling is now “{word}”, also in what the model is told.</source>
+        <translation>「{word}」的寫法改好了，提示模型的詞也一起改了。</translation>
+    </message>
+    <message>
+        <source>The model is told “{word}” now, but the dictionary could not be changed to this spelling.</source>
+        <translation>模型現在用「{word}」這個寫法，但詞庫沒能改成這個寫法。</translation>
     </message>
     <message>
         <source>The model is told “{word}” now.</source>
@@ -2873,6 +2931,10 @@ This cannot be undone.</source>
     <message>
         <source>No room for “{word}”. Switch off a few other words first.</source>
         <translation>「{word}」放不下，請先關掉幾個別的詞。</translation>
+    </message>
+    <message>
+        <source>The model is no longer told “{word}”, and it is not in the dictionary. Add it again to keep it.</source>
+        <translation>模型不再被提示「{word}」，詞庫裡也沒有它。要保留的話請重新加入。</translation>
     </message>
     <message>
         <source>Each change is saved at once and can be undone.</source>
@@ -2911,6 +2973,10 @@ This cannot be undone.</source>
         <translation>無法寫入設定檔，這次沒有儲存。</translation>
     </message>
     <message>
+        <source>The words you added or excluded were saved by a newer version of WhisperNib. This version can neither read nor change them; update it to use them.</source>
+        <translation>你加入或設為不收錄的詞，是由較新版的 WhisperNib 儲存的。這一版無法讀取或修改；更新後才能使用。</translation>
+    </message>
+    <message>
         <source>Search</source>
         <translation>搜尋</translation>
     </message>
@@ -2921,34 +2987,6 @@ This cannot be undone.</source>
     <message>
         <source>Add</source>
         <translation>加入</translation>
-    </message>
-    <message>
-        <source>Blocked ({count})</source>
-        <translation>已封鎖（{count}）</translation>
-    </message>
-    <message>
-        <source>Block</source>
-        <translation>封鎖</translation>
-    </message>
-    <message>
-        <source>Never offer this word again, however often you use it.</source>
-        <translation>不再提供這個詞，不論你多常用到它。</translation>
-    </message>
-    <message>
-        <source>Unblock</source>
-        <translation>解除封鎖</translation>
-    </message>
-    <message>
-        <source>Let this word be offered again.</source>
-        <translation>讓這個詞可以再次出現在建議裡。</translation>
-    </message>
-    <message>
-        <source>Remove</source>
-        <translation>移除</translation>
-    </message>
-    <message>
-        <source>Forget this word. It comes back when you use it often again or correct something to it.</source>
-        <translation>忘掉這個詞。之後又常用到它，或又把別的字修正成它時，它會再回來。</translation>
     </message>
     <message>
         <source>Undo</source>
@@ -2995,10 +3033,6 @@ This cannot be undone.</source>
         <translation>還沒有詞。你修正口述之後，詞會出現在這裡；也可以自己加入。</translation>
     </message>
     <message>
-        <source>No word is blocked.</source>
-        <translation>沒有封鎖任何詞。</translation>
-    </message>
-    <message>
         <source>No word matches “{text}”.</source>
         <translation>沒有符合「{text}」的詞。</translation>
     </message>
@@ -3007,20 +3041,8 @@ This cannot be undone.</source>
         <translation>正在讀取詞庫…</translation>
     </message>
     <message>
-        <source>“{word}” was removed.</source>
-        <translation>已移除「{word}」。</translation>
-    </message>
-    <message>
-        <source>“{word}” is no longer blocked.</source>
-        <translation>已解除封鎖「{word}」。</translation>
-    </message>
-    <message>
         <source>Type the word to add first.</source>
         <translation>請先輸入要加入的詞。</translation>
-    </message>
-    <message>
-        <source>The words you added, removed or blocked were saved by a newer version of WhisperNib. This version can neither read nor change them; update it to use them.</source>
-        <translation>你加入、移除或封鎖的詞是由較新版的 WhisperNib 儲存的，這個版本無法讀取也無法修改。請更新程式後再使用。</translation>
     </message>
     <message>
         <source>Another WhisperNib is changing the dictionary. Nothing was saved; try again.</source>
@@ -3905,6 +3927,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>檢查中… {percent}%</translation>
     </message>
     <message>
+        <source>Connection lost, trying again…</source>
+        <translation>連線中斷，重試中…</translation>
+    </message>
+    <message>
+        <source>Packed file unusable, downloading the original…</source>
+        <translation>壓縮檔無法使用，改為下載原檔…</translation>
+    </message>
+    <message>
         <source>Check again</source>
         <translation>重新檢查</translation>
     </message>
@@ -4107,6 +4137,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Switch on &quot;Show status window&quot;; it is used once you apply the settings</source>
         <translation>開啟「顯示狀態視窗」，套用設定後就會生效</translation>
+    </message>
+    <message>
+        <source>The packed file could not be used, so the original is being downloaded.</source>
+        <translation>壓縮檔無法使用，改為下載原檔。</translation>
     </message>
     <message>
         <source>Cancel the queued download</source>
@@ -4312,6 +4346,13 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The next paste says that what you had copied could not be restored; it is restored all the same.</source>
         <translation>下一次貼上會說無法還原你複製的內容；實際上仍然會還原。</translation>
+    </message>
+</context>
+<context>
+    <name>resumable</name>
+    <message>
+        <source>{name} is already being downloaded</source>
+        <translation>{name} 已經在下載中</translation>
     </message>
 </context>
 <context>
@@ -6057,6 +6098,74 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>讀取錄音檔需要 FFmpeg，安裝程式已內附。請重新安裝程式以還原它。</translation>
     </message>
     <message>
+        <source>An unexpected error stopped the transcription.</source>
+        <translation>發生預期外的錯誤，無法繼續轉寫。</translation>
+    </message>
+    <message>
+        <source>The computer ran out of memory. Close other programs and try again.</source>
+        <translation>電腦的記憶體不足。請關閉其他程式後再試一次。</translation>
+    </message>
+    <message>
+        <source>A temporary file could not be written. Check that the disk has room.</source>
+        <translation>暫存檔無法寫入。請確認磁碟還有空間。</translation>
+    </message>
+    <message>
+        <source>{what}. {advice}.</source>
+        <translation>{what}。{advice}。</translation>
+    </message>
+    <message>
+        <source>Rest the mouse here to see the details; add them when you report a problem.</source>
+        <translation>把滑鼠停在這裡，會顯示詳細內容；回報問題時請一併附上。</translation>
+    </message>
+    <message>
+        <source>Rest the mouse here to see the details. To report a problem, copy them from the Diagnostics page, under Recent errors.</source>
+        <translation>把滑鼠停在這裡，會顯示詳細內容；回報問題時，可以到「診斷」頁的「最近的錯誤」複製。</translation>
+    </message>
+    <message>
+        <source>There is no sound in it, so there is nothing to transcribe.</source>
+        <translation>裡面沒有聲音，所以沒有內容可以轉寫。</translation>
+    </message>
+    <message>
+        <source>The sound of this file could not be read. The file may be damaged, or of a kind that is not supported. Convert it to MP3 or WAV and add it again.</source>
+        <translation>無法讀取這個檔案的聲音，檔案可能已經損壞，或是不支援的格式。請轉成 MP3 或 WAV 之後再加入一次。</translation>
+    </message>
+    <message>
+        <source>The sound file of this recording is damaged and cannot be read.</source>
+        <translation>這份錄音的聲音檔已經損壞，無法讀取。</translation>
+    </message>
+    <message>
+        <source>The sound file of this recording could not be read or written. Check that the disk is connected and has room.</source>
+        <translation>無法讀取或寫入這份錄音的聲音檔。請確認磁碟還有空間，而且沒有中斷連線。</translation>
+    </message>
+    <message>
+        <source>The disk is full, so nothing was recorded. Free some space and record again.</source>
+        <translation>磁碟空間不足，所以沒有錄到聲音。請清出一些空間，再重新錄製。</translation>
+    </message>
+    <message>
+        <source>The disk does not take a file of this size, so nothing was recorded. Use another disk.</source>
+        <translation>這個磁碟無法存放這麼大的檔案，所以沒有錄到聲音。請改用其他磁碟。</translation>
+    </message>
+    <message>
+        <source>The longest time for a recording was over before there was any sound.</source>
+        <translation>還沒有錄到聲音，就已經到了錄製時間的上限。</translation>
+    </message>
+    <message>
+        <source>The sound of the program could not be recorded. Check that it is open and plays sound, then record again.</source>
+        <translation>無法錄下這個程式的聲音。請確認它開著而且正在播放聲音，再重新錄製。</translation>
+    </message>
+    <message>
+        <source>The sound of the program has a format that cannot be recorded.</source>
+        <translation>這個程式的聲音格式無法錄製。</translation>
+    </message>
+    <message>
+        <source>The program was closed before it played any sound.</source>
+        <translation>這個程式還沒有播放聲音就關閉了。</translation>
+    </message>
+    <message>
+        <source>The sound did not come from the program that you chose, so the recording was stopped at once and nothing was kept.</source>
+        <translation>聲音不是來自你選擇的程式，所以立刻停止錄製，沒有留下任何內容。</translation>
+    </message>
+    <message>
         <source>Running on the CPU: transcribing is slow, and dictation still goes first.</source>
         <translation>正在用 CPU 轉寫，速度較慢；口述仍然優先。</translation>
     </message>
@@ -6103,6 +6212,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Transcribing failed</source>
         <translation>轉寫失敗</translation>
+    </message>
+    <message>
+        <source>The speech engine ended, and starting it again did not help. The computer may have run out of memory.</source>
+        <translation>語音引擎意外結束，重新啟動後還是一樣，可能是記憶體不足。</translation>
     </message>
     <message>
         <source>Transcribing was interrupted</source>
@@ -6296,8 +6409,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>正在更新到 {version}</translation>
     </message>
     <message>
-        <source>This takes about half a minute; then WhisperNib opens again by itself.</source>
-        <translation>大約半分鐘，完成後 WhisperNib 會自動開啟。</translation>
+        <source>This takes about half a minute; then WhisperNib opens again by itself. If it has not opened after a few minutes, start it from the Start menu, or install it again.</source>
+        <translation>大約半分鐘，完成後 WhisperNib 會自動開啟。如果過了幾分鐘還沒有開啟，請從「開始」功能表開啟，或重新安裝一次。</translation>
     </message>
     <message>
         <source>GitHub cannot be reached: the models and checksums are as last fetched.</source>
@@ -6835,8 +6948,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>選擇檔案</translation>
     </message>
     <message>
-        <source>{title}, tab {number} of {count}</source>
-        <translation>{title}，第 {number} 個分頁，共 {count} 個</translation>
+        <source>{text}, tab {number} of {count}</source>
+        <translation>{text}，第 {number} 個分頁，共 {count} 個</translation>
     </message>
 </context>
 <context>

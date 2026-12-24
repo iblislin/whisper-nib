@@ -16,12 +16,18 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
     die_times     int: the first N non-probe /inference requests (counted across restarts
                   via `state`) kill the process without answering
     state         path: counter file for die_times
-    http_500      bool: answer non-probe /inference requests with 500
+    http_500      answer non-probe /inference requests with 500: true for every server, or a list
+                  of the servers that do: 'adapter' (on a GPU with --stream-adapter), 'gpu' (on a
+                  GPU without it), 'cpu'
+    http_500_while path: http_500 only while that file exists
+    http_error    [status, body]: what those requests get instead of the 500 of v1.9.6
     reply         str: body for response_format=text (default two segment lines)
     segments      list[[start, end, text]]: the segments of a response_format=verbose_json reply,
                   in the shape of whisper-server v1.9.6 (seconds; no start/end when the request
                   says no_timestamps=true; language probabilities unless the request carries
                   no_language_probabilities=true)
+    bad_models    list[str]: file names of models that do not load, with and without the preview
+                  (exit status 3, in the words of patch 0015's server)
     device_lines  list[str]: start-up lines printed to stderr first, before anything else,
                   as ggml prints its device list (e.g. a real "ggml_vulkan: 0 = ..." line)
     using         str: backend named in "whisper_backend_init_gpu: using <X> backend"
@@ -290,6 +296,12 @@ def main():
         sys.stderr.write('whisper_init_from_file_with_params_no_state: failed to open model\n')
         sys.stderr.flush()
         sys.exit(control['exit_on_start'])
+    if os.path.basename(arg(argv, '-m')) in control.get('bad_models', []):
+        if adapter:
+            err('whispernib-stream: allocating model')
+            err('whispernib-stream: failed -2 model: the model could not be loaded')
+        err('error: failed to initialize whisper context')
+        sys.exit(3)
     info = start_stream(arg(argv, '-m'), adapter, control['stream'], err) if 'stream' in control else None
 
     stream = FakeStream(info, control.get('stream_run', {}), record) if info is not None else None
@@ -369,8 +381,12 @@ def main():
                 while os.path.exists(control['infer_while']):
                     time.sleep(0.01)
                 record({'inference_done': time.monotonic()})
-            if control.get('http_500'):
-                self._send(500, '{"error":"failed to process audio"}', 'application/json')
+            failing = control.get('http_500')
+            if isinstance(failing, list):
+                failing = ('cpu' if not use_gpu else 'adapter' if adapter else 'gpu') in failing
+            if failing and os.path.exists(control.get('http_500_while', control['record'])):
+                status, words = control.get('http_error', [500, '{"error":"failed to process audio"}'])
+                self._send(status, words, 'application/json')
                 return
             if '-pp' in argv:
                 for percent in control.get('progress', []):

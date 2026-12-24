@@ -151,10 +151,10 @@ def precedence_rows(config, environ, frozen=None):
     else:
         rows.append(('API key', tr(UNSET), NO_SOURCE))
 
-    from whisperwriter.whispercpp_backend import gpu_device_index
+    from whisperwriter.whispercpp_backend import (DEVICE_FLAGS, extra_flag_value,
+                                                  gpu_device_index, threads_in_use)
     opts = _section(config, 'model_options', 'whispercpp') or {}
-    args = list(opts.get('extra_args') or [])
-    if any(a in ('-dev', '--device') for a in args[:-1]):
+    if extra_flag_value(opts.get('extra_args'), DEVICE_FLAGS) is not None:
         gpu_source = _config_source('model_options.whispercpp.extra_args')
     elif environ.get('WHISPER_ARG_DEVICE') is not None:
         gpu_source = _env_source('WHISPER_ARG_DEVICE')
@@ -162,6 +162,11 @@ def precedence_rows(config, environ, frozen=None):
         gpu_source = default_source
     rows.append((translate('diagnostics', 'whisper.cpp GPU index'),
                  str(gpu_device_index(opts, environ)), gpu_source))
+    threads, origin = threads_in_use(opts)
+    rows.append((translate('diagnostics', 'whisper.cpp threads'), str(threads),
+                 {'extra_args': _config_source('model_options.whispercpp.extra_args'),
+                  'setting': _config_source('model_options.whispercpp.threads'),
+                  'automatic': translate('diagnostics', 'automatic')}[origin]))
     return rows
 
 
@@ -350,8 +355,9 @@ def schema_rows(schema, environ=None, frozen=None, migrations=()):
     elif file_version is None:
         state = translate('diagnostics', 'No configuration file yet (defaults in use)')
     elif file_version < schema.program_version:
-        backup = f'{os.path.basename(app_paths.user_config_path(frozen, environ))}' \
-                 f'.v{file_version}.bak'
+        from whisperwriter.utils import backup_for
+        path, _ = backup_for(app_paths.user_config_path(frozen, environ), file_version)
+        backup = os.path.basename(path)
         state = translate('diagnostics', 'Older version; saving upgrades it and keeps the old '
                                          'file as {backup}').format(backup=backup)
     else:

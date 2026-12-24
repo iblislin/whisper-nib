@@ -41,10 +41,10 @@ from collections import namedtuple
 from datetime import datetime, timezone
 
 import numpy as np
-from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QRectF, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtCore import QSize
 from PySide6.QtGui import (
-    QClipboard, QFont, QFontInfo, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor,
+    QClipboard, QContextMenuEvent, QFont, QFontInfo, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor,
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -59,6 +59,7 @@ from whisperwriter import record_delete, training_exclusion
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter import text_diff
+from whisperwriter.ui.widgets.clipboard_calls import clipboard_key
 from whisperwriter.ui.widgets.detach import detach
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.diff_highlight import DiffPlainTextEdit
@@ -772,18 +773,9 @@ class _TextEdit(DiffPlainTextEdit):
     submitted = Signal()
     verified = Signal()
     row_step = Signal(int)      # -1: the row above (newer), +1: the row below (older)
-    # #242: the keyboard's menu key or Shift+F10 asks for the candidates of the selection (a right
-    # click keeps the usual copy / paste menu)
-    candidates_requested = Signal()
-    candidates_on = False
 
-    def contextMenuEvent(self, event):
-        from PySide6.QtGui import QContextMenuEvent
-        if self.candidates_on and event.reason() == QContextMenuEvent.Keyboard:
-            self.candidates_requested.emit()
-            event.accept()
-            return
-        super().contextMenuEvent(event)
+    # No contextMenuEvent here: Qt reads the clipboard to build the menu, and an override would hold the
+    # GIL meanwhile (#278, clipboard_calls.py). The panel's eventFilter takes what is ours.
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Up, Qt.Key_Down) and event.modifiers() == Qt.AltModifier:
@@ -797,7 +789,8 @@ class _TextEdit(DiffPlainTextEdit):
             else:
                 self.submitted.emit()
             return
-        super().keyPressEvent(event)
+        if not clipboard_key(self, event):
+            super().keyPressEvent(event)
 
 
 HEADER_ROLE = Qt.UserRole + 1       # item data: True on a session header (not an entry)
@@ -1141,6 +1134,10 @@ def _candidate_pool():
 # takes some 10 ms here, a take of five minutes 140 ms, and a slow computer several times that. A WAV
 # of any length is only copied.
 LONG_CLIP_BYTES = 1_000_000
+# A source that answers later (a transcript's line, cut by FFmpeg): the row before is silent at once, but
+# its waveform stays this long, so going through the lines does not flicker. A line from an hour of
+# M4A, MP4, MP3 or FLAC took 0.10 to 0.24 s on a slow server core (2026-12-23).
+BLANK_AFTER_MS = 300
 # How long a deletion waits for a decode in progress: Windows does not delete an open file.
 CLIP_READ_WAIT_S = 2.0
 _CLIP_POOL = []
@@ -1203,8 +1200,12 @@ class CorrectionPanel(QWidget):
         # of the newest one, so that the worker leaves out the rows the user has already left.
         self._clip_wanted = [0]
         self._clip_reading = None
-        self._clip_awaited = False      # the shown row's long clip is still being read
+        self._clip_awaited = False      # the shown row's clip is not here yet
         self._play_when_read = False    # and play was pressed meanwhile
+        self._blank_timer = QTimer(self)
+        self._blank_timer.setSingleShot(True)
+        self._blank_timer.setInterval(BLANK_AFTER_MS)
+        self._blank_timer.timeout.connect(self._blank_timeline)
         self._clip_relay = WorkerRelay()
         self._clip_relay.ready.connect(self._clip_ready)
         self._loading = False       # the box is being filled by code, not typed in
@@ -1595,30 +1596,50 @@ class CorrectionPanel(QWidget):
         unreadable file, shows a message in the timeline instead.
 
         Only the latest request may answer: a source can call back after the user has moved to
-        another row (or back to this one), and that answer is dropped."""
+        another row (or back to this one), and that answer is dropped. Until it comes there is
+        nothing to play: never the row before."""
         self._audio_token += 1
         token = self._clip_wanted[0] = self._audio_token
-        self._clip_awaited = False
+        self._clip_awaited = True
         self._set_play_when_read(False)
         self.state.load_audio(
             self.state.entries[row][0],
             lambda key, data, message: self._audio_ready(token, key, data, message))
+        if self._clip_awaited:
+            self.player.stop()
+            with QSignalBlocker(self.player):       # the drawing goes a little later, see BLANK_AFTER_MS
+                self.player.clearSource()
+            if not self._blank_timer.isActive():    # rows passed quickly do not put it off for ever
+                self._blank_timer.start()
+
+    def _blank_timeline(self):
+        """The shown row's clip takes its time: do not draw the one of the row before any longer."""
+        if self._clip_awaited:
+            self.timeline.setDuration(0)
+            self.timeline.setPeaks([])
+            self.timeline.setMessage('')
+
+    def _clip_arrived(self):
+        """The shown row's answer is here. Whether play was pressed while it was awaited."""
+        play = self._play_when_read
+        self._clip_awaited = False
+        self._blank_timer.stop()
+        self._set_play_when_read(False)
+        return play
 
     def _audio_ready(self, token, key, data, message):
         """A source's answer for `key`, as load_audio describes it."""
         if token != self._audio_token or key != self._shown_wav:
             return
-        if data is None:
-            self.player.clearSource()
-        elif isinstance(data, str) and is_long_clip(data):
-            # until it is decoded there is nothing to play: never the row before
-            self.player.clearSource()
-            self.timeline.setPeaks([])
-            self.timeline.setMessage('')
-            self._clip_awaited = True
+        if isinstance(data, str) and is_long_clip(data):
+            self.player.clearSource()       # the row goes on waiting, for _clip_ready
+            self._blank_timeline()
             self._clip_reading = _clip_pool().submit(
                 CorrectionPanel._read_long_clip, data, token, self._clip_wanted, self._clip_relay)
             return
+        play = self._clip_arrived()
+        if data is None:
+            self.player.clearSource()
         elif isinstance(data, str):
             message = '' if self.player.setSource(data) else tr(UNREADABLE_AUDIO)
         else:
@@ -1628,6 +1649,8 @@ class CorrectionPanel(QWidget):
             message = message or ''
         self.timeline.setPeaks(waveform_peaks(self.player.samples()))
         self.timeline.setMessage(message)
+        if play and self.player.source() is not None:
+            self.player.play()
 
     @staticmethod
     def _read_long_clip(path, token, wanted, relay):
@@ -1647,9 +1670,7 @@ class CorrectionPanel(QWidget):
         token, path, clip = answer
         if token != self._audio_token or self._shown_wav is None:
             return              # the newest row wins, and a deleted one shows nothing
-        play = self._play_when_read
-        self._clip_awaited = False
-        self._set_play_when_read(False)
+        play = self._clip_arrived()
         if clip is None:
             self.timeline.setMessage(tr(UNREADABLE_AUDIO))
             return
@@ -1943,8 +1964,6 @@ class CorrectionPanel(QWidget):
         self.edit.installEventFilter(self)
         self.edit.viewport().installEventFilter(self)
         self.edit.selectionChanged.connect(self._selection_changed)
-        self.edit.candidates_on = True
-        self.edit.candidates_requested.connect(self.ask_candidates)
 
     def _warm_candidates(self):
         """Read the dictionary and the model when the view is first shown, so the first list does
@@ -2237,6 +2256,11 @@ class CorrectionPanel(QWidget):
             if watched is self.edit.viewport():
                 if self._candidate_mouse(event):
                     return True
+            elif (watched is self.edit and event.type() == QEvent.ContextMenu
+                    and event.reason() == QContextMenuEvent.Keyboard):
+                # the menu key or Shift+F10; a right click keeps the usual copy / paste menu
+                self.ask_candidates()
+                return True
             elif (watched is self.edit and self.candidate_popup is not None
                     and self.candidate_popup.is_open()):
                 # (an input method's composition replaces the selection: that closes the list)

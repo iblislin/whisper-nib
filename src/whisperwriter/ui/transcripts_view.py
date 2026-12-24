@@ -41,7 +41,6 @@ Starting needs the local engine and FFmpeg (spec 5.3.1). `engine_status()` says 
 zone, dropping files and 「繼續」 are disabled, with the reason and the action that fixes it.
 """
 import os
-import sys
 import time
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal, Slot
@@ -60,12 +59,15 @@ from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
 from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.transcripts import audio_export, media, store as transcript_store
+from whisperwriter.transcripts import audio_export, failure, media, store as transcript_store
 from whisperwriter.ui import audio_export_job, drop_zone, motion, theme
 from whisperwriter.ui.audio_export_job import AudioExportJob
 from whisperwriter.ui.correction_panel import CorrectionPanel
 from whisperwriter.ui.drop_zone import DropZone
 from whisperwriter.ui.export_toolbox import ExportToolbox
+from whisperwriter.ui.failure_words import (
+    DETAIL_HINT, FAILED_DETAIL_HINT, detail, failure_text, no_ffmpeg_text,
+)
 from whisperwriter.ui.transcript_source import TranscriptSource
 from whisperwriter.ui.window_base import em
 
@@ -76,7 +78,8 @@ COLUMN_EM = 30              # what a column needs: below twice this the two colu
 # mov, matroska, mp3, wav, flac, ogg, aac). AVI, WMA and MPEG need demuxers it does not have.
 MEDIA_EXTENSIONS = ('mp4', 'm4v', 'mkv', 'mov', 'webm', '3gp', 'm4a', 'aac', 'mp3', 'wav', 'flac',
                     'ogg', 'opus')
-AT_BOTTOM_PX = 2           # a list this close to its end counts as scrolled to the bottom
+RESUME_COLUMN = 5          # of the list: the cell with 「繼續」
+AT_BOTTOM_PX = 2          # a list this close to its end counts as scrolled to the bottom
 
 # engine_status() values (the caller's words, not the queue's notice codes)
 API = 'api'
@@ -121,12 +124,6 @@ NO_MODEL_TEXT = QT_TRANSLATE_NOOP(
                    'first.')
 DOWNLOAD_MODEL = QT_TRANSLATE_NOOP('transcripts', 'Download model')
 NO_FFMPEG_HEADER = QT_TRANSLATE_NOOP('transcripts', 'FFmpeg not found')
-NO_FFMPEG_LINUX = QT_TRANSLATE_NOOP(
-    'transcripts', 'Reading recordings needs FFmpeg. Install the ffmpeg package of your '
-                   'distribution, then restart the program.')
-NO_FFMPEG_WINDOWS = QT_TRANSLATE_NOOP(
-    'transcripts', 'Reading recordings needs FFmpeg, which the installer includes. Reinstall '
-                   'the program to restore it.')
 CPU_HINT = QT_TRANSLATE_NOOP(
     'transcripts', 'Running on the CPU: transcribing is slow, and dictation still goes first.')
 ETA = QT_TRANSLATE_NOOP('transcripts', 'About {time} left.')
@@ -315,6 +312,10 @@ class TranscriptsView(QWidget):
         self._audio_what = None     # (format, number of clips, target) of it, for the log line
         self._checked = set()       # ids ticked in the list, for 「刪除選取」
         self._past_ids = []         # the id of each row of the list
+        self._stale = False         # the queue or the store went on while the page was hidden
+        self._past_said = None      # what each row of the list says, to build it only for a change
+        self._past_cells = {}       # id -> (its check box, what its last cell says, that cell)
+        self._offered = {}          # id -> (what it was made of, whether 「繼續」 is offered)
         self._items = {}            # id -> the QueueItem of a queue row
         self._last_progress = {}    # id -> (processed_s, total_s) the queue last reported
         self._ready_state = None
@@ -461,11 +462,13 @@ class TranscriptsView(QWidget):
         return super().event(event)
 
     def showEvent(self, event):
-        """Only the icons are redrawn (the screen, and so its pixel ratio, is known only now):
-        the lists, the notices and the review follow the queue and the store as they change, so
-        showing the page again builds nothing (ui-design.md, 'Pages are built once')."""
+        """The icons are redrawn (the screen, and so its pixel ratio, is known only now), and the
+        lists are looked at if the queue or the store went on meanwhile. That builds only what
+        changed, so showing the page again builds nothing (ui-design.md, 'Pages are built once')."""
         super().showEvent(event)
         self.render_icons()
+        if self._stale:
+            self.refresh_lists()
         if self.panel is not None:
             QTimer.singleShot(0, self._apply_scroll)    # the list is rebuilt once it shows
 
@@ -505,9 +508,7 @@ class TranscriptsView(QWidget):
         elif blocker == NO_MODEL:
             header, text = translate(CONTEXT, NO_MODEL_HEADER), translate(CONTEXT, NO_MODEL_TEXT)
         elif blocker == 'ffmpeg':
-            header = translate(CONTEXT, NO_FFMPEG_HEADER)
-            text = translate(CONTEXT, NO_FFMPEG_WINDOWS if sys.platform == 'win32'
-                             else NO_FFMPEG_LINUX)
+            header, text = translate(CONTEXT, NO_FFMPEG_HEADER), no_ffmpeg_text()
         self.requirement.set_header(header)
         self.requirement.setText(text)
         self.requirement.setVisible(blocker is not None)
@@ -573,7 +574,11 @@ class TranscriptsView(QWidget):
                 self._show_review(None)
 
     def refresh_lists(self):
-        """Rebuild the queue's items and the list from the queue and the store."""
+        """The queue's items and the list, from the queue and the store. Once they are built, a hidden
+        page only remembers that it has to look when it is shown."""
+        self._stale = not self.isVisible() and self._past_said is not None
+        if self._stale:
+            return
         current = self.queue.current_id()
         active = ([current] if current is not None else []) + list(self.queue.queued_ids())
         rows = []
@@ -601,19 +606,34 @@ class TranscriptsView(QWidget):
 
         shown = [t for t in self.store.list() if t.id not in set(active)]
         self._checked &= {t.id for t in shown}
-        past_rows = []
-        for transcript in shown:
-            past_rows.append([self._check_box(transcript.id), self._name_text(transcript),
-                              time.strftime('%Y-%m-%d', time.localtime(transcript.created)),
-                              hms(transcript.duration_s), str(len(transcript.cues)),
-                              self._past_actions(transcript)])
-        self._past_ids = [t.id for t in shown]
-        self.past_table.set_rows(past_rows)
+        self._show_past(shown)
         self._sync_open_row()
-        self.past_table.setVisible(bool(past_rows))
+        self.past_table.setVisible(bool(shown))
         self.delete_button.setEnabled(bool(self._checked))
-        self.empty_hint.setVisible(not rows and not past_rows)
+        self.empty_hint.setVisible(not rows and not shown)
         self._update_status_line()
+
+    def _show_past(self, shown):
+        """The rows of the list. Every step of the queue comes here, and hardly any changes a row: the table
+        is built only for a change, and a transcript that stays keeps its widgets (300 rows took 0.2 s at
+        each step)."""
+        can_start = self.can_start()
+        said = []
+        for t in shown:
+            action = (translate(CONTEXT, RESUME), can_start) if self._can_continue(t) else None
+            said.append((t.id, self._name_text(t), time.strftime('%Y-%m-%d', time.localtime(t.created)),
+                         hms(t.duration_s), str(len(t.cues)), action))
+        if said != self._past_said:
+            cells = {}
+            for tid, *_texts, action in said:
+                box, was, cell = self._past_cells.get(tid) or (self._check_box(tid), None, '')
+                cells[tid] = box, action, cell if action == was else self._past_action(tid, action)
+            self._past_said, self._past_cells = said, cells
+            self._past_ids = [tid for tid, *_rest in said]
+            self.past_table.set_rows([[cells[tid][0], *texts, cells[tid][2]]
+                                      for tid, *texts, _action in said])
+        for tid, (box, _action, _cell) in self._past_cells.items():
+            box.setChecked(tid in self._checked)
 
     def _clear_queue(self):
         for item in self._items.values():
@@ -672,16 +692,41 @@ class TranscriptsView(QWidget):
             layout.addWidget(button)
         return host
 
-    def _past_actions(self, transcript):
-        """The last cell: 「繼續」 for an interrupted transcript, nothing otherwise (a click on the
-        row opens it, #122)."""
-        if transcript.status != transcript_store.INTERRUPTED:
+    def _past_action(self, tid, action):
+        """The last cell: 「繼續」 for a transcript that the queue can continue (interrupted, or failed
+        on the way, #271), nothing otherwise (a click on the row opens it, #122). `action`: (the word,
+        whether it can be pressed), or None."""
+        if action is None:
             return ''
-        tid = transcript.id
-        host = self._buttons([('play', translate(CONTEXT, RESUME),
-                               lambda _=False, t=tid: self.queue.resume(t), self.can_start())])
+        word, enabled = action
+        host = self._buttons([('play', word, lambda _=False: self._resume(tid), enabled)])
         host.setProperty('tid', tid)
         return host
+
+    def _can_continue(self, transcript, look=False):
+        """`failure.can_continue`, which looks for the source file. The list is built again at every
+        step of the queue, so the answer is kept while the transcript says the same; `look` asks the
+        disk again (the one that the user opens)."""
+        said = (transcript.status, transcript.error, transcript.source_path, transcript.processed_s,
+                transcript.duration_s, bool(transcript.pending), transcript.audio,
+                transcript.audio_removed)
+        kept = self._offered.get(transcript.id)
+        if look or kept is None or kept[0] != said:
+            kept = self._offered[transcript.id] = (said, failure.can_continue(self.store, transcript))
+        return kept[1]
+
+    def _resume(self, tid):
+        if not self.queue.resume(tid):      # something went away since the list was built
+            self._offered.pop(tid, None)
+            self.refresh_lists()
+
+    def _sync_resume(self, tid, offered):
+        """The text over the lines speaks of 「繼續」 or not: the list is built again when its row says
+        something else, for example because the source file went away since."""
+        if tid in self._past_ids:
+            cell = self.past_table.cell_widget(self._past_ids.index(tid), RESUME_COLUMN)
+            if (cell is not None) != offered:
+                self.refresh_lists()
 
     def _past_row_activated(self, row):
         """A click, Up / Down, Enter or Space on a row of the list."""
@@ -789,6 +834,11 @@ class TranscriptsView(QWidget):
         text = translate(CONTEXT, DELETE_TEXT).format(count=len(ids))
         if not Modal.confirm(self, translate(CONTEXT, DELETE_TITLE), text,
                              yes=translate(CONTEXT, DELETE), no=translate(CONTEXT, CANCEL)):
+            return False
+        # The program went on during the question: a recording can have ended and be in the queue.
+        held = {self.queue.current_id(), *self.queue.queued_ids()}
+        ids = [tid for tid in ids if tid not in held]
+        if not ids:
             return False
         if self.source is not None and self.source.tid in ids:
             self._show_review(None)     # saves its drafts BEFORE the folder goes
@@ -928,18 +978,27 @@ class TranscriptsView(QWidget):
             self.panel.setAccessibleDescription(self._name_text(transcript))
         self.toolbox.refresh()          # the lines to write, and how many rows are selected
         status = transcript.status
-        header = text = ''
+        header = text = more = ''
         variant = 'info'
         if status == transcript_store.FAILED:
-            header, text, variant = (translate(CONTEXT, FAILED_HEADER), transcript.error or '',
+            header, text, variant = (translate(CONTEXT, FAILED_HEADER), failure_text(transcript.error),
                                      'warning')
         elif status == transcript_store.INTERRUPTED:
-            header, text = (translate(CONTEXT, INTERRUPTED_HEADER),
-                            translate(CONTEXT, INTERRUPTED_TEXT))
+            header = translate(CONTEXT, INTERRUPTED_HEADER)
+            text = failure_text(transcript.error) if transcript.error else ''
         elif status == transcript_store.CANCELLED:
             header = translate(CONTEXT, CANCELLED_HEADER)
         elif status in LIVE:
             text = translate(CONTEXT, RUNNING_TEXT)
+        if status in (transcript_store.FAILED, transcript_store.INTERRUPTED):
+            offered = self._can_continue(transcript, look=True)
+            more = detail(transcript.error)
+            text = '\n'.join(filter(None, (
+                text, offered and translate(CONTEXT, INTERRUPTED_TEXT),
+                more and translate(CONTEXT, FAILED_DETAIL_HINT
+                                   if status == transcript_store.FAILED else DETAIL_HINT))))
+            self._sync_resume(transcript.id, offered)
+        self.review_status.setToolTip(more)
         self.review_status.set_variant(variant)
         self.review_status.set_header(header)
         self.review_status.setText(text)
@@ -963,7 +1022,7 @@ class TranscriptsView(QWidget):
                 raise media.MediaError('no_ffmpeg')
             duration = media.probe_duration(path, ffmpeg)
         except media.MediaError as e:
-            Modal.message(self, translate(CONTEXT, RELOCATE_UNREADABLE), e.detail or e.kind)
+            Modal.message(self, translate(CONTEXT, RELOCATE_UNREADABLE), failure_text(str(e)))
             return False
         if not self.store.relocate(transcript.id, path, duration):
             Modal.message(self, translate(CONTEXT, RELOCATE_REFUSED),
@@ -1041,9 +1100,7 @@ class TranscriptsView(QWidget):
             return None
         ffmpeg = self.ffmpeg()
         if not ffmpeg:
-            Modal.message(self, translate(CONTEXT, NO_FFMPEG_HEADER),
-                          translate(CONTEXT, NO_FFMPEG_WINDOWS if sys.platform == 'win32'
-                                    else NO_FFMPEG_LINUX))
+            Modal.message(self, translate(CONTEXT, NO_FFMPEG_HEADER), no_ffmpeg_text())
             return None
         fmt = self.toolbox.audio_format()
         target = self.toolbox.ask_audio_target(clips)

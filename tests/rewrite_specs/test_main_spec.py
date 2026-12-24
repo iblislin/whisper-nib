@@ -1990,17 +1990,21 @@ class BackendNoticeSpec(Base):
         host = self.host()           # not even a local_model attribute
         host.attach_backend_notices()
 
-    def test_attaching_twice_connects_twice(self):
-        # [QUIRK] every call adds another connection to notify, so after an engine rebuild
-        # (which attaches again) one backend notice is shown once per attach.
-        model = mock.Mock()
-        host = self.host(local_model=model)
-        notify = self.stub(host, 'notify')
-        host.attach_backend_notices()
-        host.attach_backend_notices()
-        host.backendNotice.emit('T', 'M')
+    def test_a_notice_is_shown_once_after_three_rebuilds(self):
+        # #269: every rebuild added a connection, so this notice came four times (a quirk of the
+        # original that the specification kept at first)
+        engines = [mock.Mock(name=f'engine {n}') for n in range(4)]
+        host = self.host(local_model=engines[0])
+        notify, *_ = self.stub(host, 'notify', '_show_reloading', 'reload_backend_if_pending')
+        host.attach_backend_notices()                       # the first engine, as _engine_loaded does
+        for engine in engines[1:]:
+            host._engine_rebuilt(engine, None)
+        notify.reset_mock()                                 # each rebuild says that it is done
+        # the engine in use speaks through what it was given itself
+        engines[-1].set_notifier.assert_called_once()
+        engines[-1].set_notifier.call_args.args[0]('T', 'M')
         APP.processEvents()
-        self.assertEqual(notify.call_count, 2)
+        notify.assert_called_once_with('T', 'M')
 
 
 # --------------------------------------------------------------------------------------------
@@ -3443,6 +3447,7 @@ class NotRespondingReportSpec(Base):
 
     def activations(self, platform):
         """What the real dialog of a report asks the window system for, once shown."""
+        self.REAL_MODALS = True         # it ends by itself (tests/modal_guard.py)
         asked, shown = [], []
 
         class Dialog(main.Modal):

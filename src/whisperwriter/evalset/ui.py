@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (
 from whisperwriter import audio_clip, sound_devices
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.ui.widgets.buttons import Button
+from whisperwriter.ui.widgets.clipboard_calls import clipboard_key
 from whisperwriter.evalset import metrics, store
 from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.ui.widgets.table import Table
@@ -208,7 +209,8 @@ class _RefEdit(QPlainTextEdit):
         if event.key() == Qt.Key_Escape:
             self.clearFocus()
             return
-        super().keyPressEvent(event)
+        if not clipboard_key(self, event):
+            super().keyPressEvent(event)
 
 
 def _clip_number(row):

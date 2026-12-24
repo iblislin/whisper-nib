@@ -140,10 +140,13 @@ hiddenimports = [
     # 0.2.2 #44: the GPU preferences of the old exe paths (imported in the __main__ path)
     'whisperwriter.legacy_install',
     # rc.5 item 22: the model folder, resolution and download (imported inside functions)
-    'whisperwriter.models',
+    'whisperwriter.models', 'whisperwriter.resumable',
     'whisperwriter.update_ui', 'whisperwriter.key_capture', 'whisperwriter.sound_devices',
     'whisperwriter.whisper_languages', 'whisperwriter.config_models',
     'pydantic', *_pc_hidden,
+    # #274: packed model files; zstd (standard library) and its C part are imported inside functions.
+    # The selftest packs and unpacks with them and fails without (selftest.add_packed_model).
+    'whisperwriter.packed_model', 'compression.zstd', '_zstd',
     # the 「關於」 / 「診斷」 sections of the app window (rc.4 wave E)
     'whisperwriter.app_info', 'whisperwriter.diagnostics',
     # the interface language and translators (rc.4 wave F)

@@ -86,17 +86,20 @@ The underlying facts:
    (`tests/test_transcript_box.py`, `tests/fixtures/label_box_delete_probe.py`).
    Scan: `tests/test_worker_scan.py` (#134).
 7. **Destruction order between siblings can be load-bearing.** Qt deletes children in creation
-   order: `TranscriptSource` creates its `QThreadPool` before its relay so the pool's destructor
-   waits for the clip jobs before the relay dies (#118). Comment such an order where it is
+   order. Until 2026-12-23 `TranscriptSource` depended on it: its `QThreadPool` had to be made before
+   the relay, or the relay died under a running job (#118). A relay without a parent (rule 3) removed
+   that dependency; prefer that to an order. Where an order is still needed, comment it where it is
    created and pin it with a test.
 8. **An override that Qt calls (size hints, `heightForWidth`, events) must not raise.** It is a
    segmentation fault, not a traceback: until the exception is back in Python, PySide 6.12.1 takes a
    reference too many from every other override it looks up, and frees one that its class still holds.
    Two incidents on 2026-12-23: a mixin METHOD `margins` hid a fomantic-qt TUPLE, so `heightForWidth`
-   raised (#249; 4 widgets in one layout are enough); fomantic-qt renamed `Progress._sync_sheen`, which
-   `LabelledProgress.showEvent` called (6 of 6 runs crashed). So: no private name of fomantic-qt in an
-   override, and no name in a mixin that the widget has already (`tests/test_toggle_ink.py`,
-   `NoNameHidesAnother`). `Error calling Python override of` in a log is this fault before the crash.
+   raised (#249; 4 widgets in one layout are enough); a development version of fomantic-qt renamed
+   `Progress._sync_sheen`, which `LabelledProgress.showEvent` called (6 of 6 runs crashed; the check
+   before the release of 0.15.0 found it, no released version had it). So: no private name of
+   fomantic-qt in an override, and no name in a mixin that the widget has already
+   (`tests/test_toggle_ink.py`, `NoNameHidesAnother`). `Error calling Python override of` in a log is
+   this fault before the crash.
 9. **Never make an animation a child of its widget: `live_animation(owner)`, and connect it through
    `while_alive(owner, slot)`** (`ui/widgets/live_animation.py`). Python can run the collector at the
    first instruction of a slot that Qt's animation timer called. If only a reference cycle holds the
@@ -106,6 +109,34 @@ The underlying facts:
    holds the window during the call. A `QTimer` may stay a child: Qt does not touch it after its
    signal. To find an owner's animations: `animations_of(owner)`, not `findChildren`. Scan:
    `tests/test_live_animation.py`.
+   What `while_alive` returns is a method of a QObject, not a closure, for the cost: PySide 6.12 keeps
+   each connection to another Python callable (a lambda, a closure, a method of an object that is no
+   QObject) in one table and reads all of it for each sender in it that dies (`senderDestroyed` in
+   libpyside's `dynamicslot.cpp`). 20,000 animations: 28.7 s to delete with closures, 0.8 s without. So
+   connect what exists in number, one for each row, to a method of a QObject.
+10. **A `QEventLoop` that you `exec()` has no parent.** Give it a parent and it dies with that parent
+    while it runs, for example when the window is deleted under an open question; `exec()` then
+    returns into freed memory (#268: `Modal.exec()`, 10 of 10 runs died with freed memory
+    overwritten, 0 of 10 after). Write `QEventLoop()` and hold it in a local variable. The loop still
+    has to be told to quit when the window goes: connect the window's `destroyed`. Pinned by
+    `tests/test_widgets_modal.py`, `test_the_window_does_not_own_the_loop_that_runs`.
+11. **Our windows use the clipboard only through `ui/widgets/clipboard_calls.py`**: `copy_text(text)` for a
+    "Copy" button, `clipboard_key(edit, event)` in the `keyPressEvent` of a text box before `super()`; and no
+    Python `contextMenuEvent` on a text box, because Qt reads the clipboard to build the menu. Qt waits there
+    for the window that owns the clipboard, on Windows sometimes a Python window of our own thread, and PySide
+    keeps the GIL during `setText()`, `edit.copy()` and `super().keyPressEvent(event)`: both wait for each
+    other, the keyboard hooks starve, and the whole desktop stands (#278, 0.4.0-rc.1: 3 to 5 s at the first
+    Ctrl+C after each dictation). Measured for 0.4 s inside the call: another thread got 1 turn, and about 75
+    when a signal calls Qt's own slot, which is what the helper does. Under Wine `EmptyClipboard` with the
+    GIL kept took 5000 ms, with the GIL free 0.2 ms. Pinned by `tests/test_clipboard_calls.py` (also the scan).
+    - **More general: a Qt or Windows call that waits for a window of another thread of ours must let go of the
+      GIL**, and such a window lives no longer than it is needed (`tests/test_win_clipboard.py`,
+      `NobodyHasToAskUsAfterwards`).
+    - **Never `QClipboard.setMimeData()` with a `QMimeData` made in Python**, although it frees the GIL: the
+      clipboard holds it until the program ends, and freeing it after Python has gone is a segmentation fault
+      (`Shiboken::Object::destroy` under `exit()`, 2 of 2 runs).
+    - A measurement of the GIL needs its control: the tests' modal guard turned Qt's `exec()` into a Python
+      function, which frees the GIL, and every raw call looked harmless until the control failed.
 
 ## When a test shard dies with -11
 

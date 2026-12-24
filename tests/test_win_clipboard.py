@@ -12,6 +12,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import functools
 import threading
 import time
 import unittest
@@ -221,9 +222,9 @@ class WhatComesBack(Case):
         loan = self.clipboard.lend(NEW)
         real = self.windows.open
 
-        def open_late():
+        def open_late(window):
             self.windows.copy('newer')
-            return real()
+            return real(window)
         with mock.patch.object(self.windows, 'open', open_late):
             self.assertFalse(loan.give_back())
         self.assertEqual(self.windows.text(), 'newer')
@@ -267,6 +268,153 @@ class WhatComesBack(Case):
         self.windows.paste(WORD)
         loan.give_back()
         self.assertEqual(self.windows.closed_with, [None, OLD])
+
+
+class NobodyHasToAskUsAfterwards(Case):
+    """#278: Windows asks the owner's window before anybody else gets the clipboard, and ours is Python."""
+
+    def test_no_window_of_ours_owns_what_stays_there(self):
+        def given_back():
+            self.assertTrue(self.clipboard.lend(NEW).give_back())
+
+        def kept():
+            self.assertTrue(self.clipboard.lend(NEW).keep())
+
+        def for_a_viewer():
+            self.assertTrue(self.clipboard.lend(NEW).hand_to_viewer())
+
+        def refused():          # (Windows does not take the old content back: the text stays)
+            loan = self.clipboard.lend(NEW)
+            loan.saved.formats = {99: b'', **loan.saved.formats}
+            self.windows.refused = {99}
+            self.assertFalse(loan.give_back())
+
+        for name, way, stays in (('give_back', given_back, OLD), ('keep', kept, NEW),
+                                 ('put', lambda: self.clipboard.put(NEW), NEW),
+                                 ('hand_to_viewer', for_a_viewer, NEW), ('refused', refused, NEW)):
+            with self.subTest(name):
+                self.windows.copy(OLD)
+                way()
+                self.assertEqual(self.windows.text(), stays)
+                self.assertEqual(self.windows.left_behind(), set())
+
+    def test_nor_what_a_late_lend_puts_back(self):
+        self.windows.hang, closed = threading.Event(), threading.Event()
+        self.windows.on_change = closed.set
+        with mock.patch.object(win_clipboard, 'ANSWER_S', 0.2), self.assertRaises(Busy):
+            self.clipboard.lend(NEW)
+        self.windows.hang.set()
+        self.assertTrue(closed.wait(LONG_S))
+        self.clipboard._ask(lambda given_up: None)      # (a second job: the first is over when it has run)
+        self.assertEqual((self.windows.text(), self.windows.left_behind()), (OLD, set()))
+
+    def test_only_an_offer_keeps_its_window(self):
+        self.clipboard.lend('the first')
+        self.clipboard.lend(NEW)
+        self.assertEqual(self.windows.left_behind(), {self.windows.owned_by})
+
+    def test_a_window_that_was_never_needed_goes_too(self):
+        self.windows.opened = MANAGER
+        with mock.patch.object(win_clipboard, 'OPEN_S', SHORT_S), self.assertRaises(Busy):
+            self.clipboard.lend(NEW)
+        self.assertEqual((self.windows.made, self.windows.left_behind()), (1, set()))
+
+    def test_what_stays_is_still_ours(self):
+        loan = self.clipboard.lend(NEW)
+        loan.keep()
+        self.windows.paste(WORD)            # reading a real text changes nothing
+        self.assertTrue(self.clipboard.is_owner(), 'known by its number, without a look at the text')
+        self.assertTrue(loan.ours())
+        self.assertEqual(self.clipboard.lend('next').saved.formats, {CF_UNICODETEXT: encode(OLD)})
+
+    def test_until_somebody_copies(self):
+        for newer in ('newer', NEW):        # the same text is the user's as well: its owner is another
+            with self.subTest(newer):
+                loan = self.clipboard.lend(NEW)
+                loan.keep()
+                self.windows.copy(newer)
+                self.assertFalse(loan.ours())
+                self.assertFalse(loan.give_back())
+                self.assertEqual(self.windows.text(), newer)
+
+    def test_a_number_that_changes_by_itself_costs_the_user_nothing(self):
+        # nobody has measured whether Windows does that
+        loan = self.clipboard.lend(NEW)
+        loan.keep()
+        self.windows.number += 1
+        self.assertTrue(loan.ours())
+        self.assertTrue(loan.give_back())
+        self.assertEqual(self.windows.text(), OLD)
+
+    def test_a_mere_read_that_counts_as_a_change_does_not_keep_the_old_content_away(self):
+        # Microsoft says so of an offered text, and nothing of what Windows makes itself (ANSI text)
+        real = self.windows.paste
+
+        def paste(window):
+            text = real(window)
+            self.windows.number += 1
+            return text
+        self.windows.on_change = lambda: paste(MANAGER)     # it reads the text while it is really there
+        with mock.patch.object(win_clipboard, 'MANAGER_S', SHORT_S):
+            loan = self.clipboard.lend(NEW)
+            loan.key_is_next(WORD)
+            paste(WORD)
+            self.assertTrue(loan.give_back())
+        self.assertEqual(self.windows.closed_with, [None, NEW, OLD])
+
+    def test_another_text_that_nobody_owns_is_not_ours(self):
+        loan = self.clipboard.lend(NEW)
+        loan.keep()
+        self.windows.copy('newer')
+        self.windows.owned_by = None
+        self.assertFalse(loan.ours())
+        self.assertFalse(loan.give_back())
+        self.assertEqual(self.windows.text(), 'newer')
+
+
+class OurOwnWindowTakesTheClipboard(Case):
+    """#278: during a loan."""
+
+    def test_the_thread_answers_while_it_waits_for_the_clipboard(self):
+        # the GUI thread has it open, and closes it when our thread has answered WM_DESTROYCLIPBOARD
+        loan = self.clipboard.lend(NEW)
+        self.windows.opened = 'the GUI thread'
+
+        def answered():
+            self.windows.opened = None
+            self.windows.copy('newer')
+        self.later(0.1, self.windows.send, answered)
+        with mock.patch.object(win_clipboard, 'OPEN_S', LONG_S), mock.patch.object(win_clipboard, 'ANSWER_S', LONG_S):
+            self.assertFalse(loan.give_back())
+        self.assertEqual(self.windows.text(), 'newer')
+
+    def test_a_copy_waits_for_the_program_the_text_was_pasted_into(self):
+        self.pressed()
+        thread, pasted = self.later(0.1, self.windows.paste, WORD)
+        self.clipboard.let_it_be_read(LONG_S)
+        thread.join()
+        self.assertEqual(pasted, [NEW])
+
+    def test_but_not_for_ever(self):
+        loan = self.pressed()
+        self.clipboard.let_it_be_read(0.1)
+        self.assertGreaterEqual(time.monotonic() - loan.key_at, 0.1)
+
+    def test_nor_when_there_is_nothing_to_wait_for(self):
+        def ours():
+            self.windows.programs[WORD] = 'whispernib.exe'
+            with mock.patch.object(win_clipboard.os, 'getpid', lambda: WORD * 10):
+                self.clipboard.let_it_be_read(LONG_S * 100)
+        wait = functools.partial(self.clipboard.let_it_be_read, LONG_S * 100)
+        for name, prepare, wait in (
+                ('no paste', lambda: None, wait),
+                ('before the key: it is lent again', lambda: self.clipboard.lend(NEW), wait),
+                ('read', lambda: (self.pressed(), self.windows.paste(WORD)), wait),
+                ('something newer is there', lambda: (self.pressed(), self.windows.copy('newer')), wait),
+                ('pasted into our own window', self.pressed, ours)):
+            with self.subTest(name):
+                prepare()
+                wait()                      # (a wait here would last half an hour)
 
 
 class NoCallWaitsWithoutALimit(Case):
@@ -315,6 +463,17 @@ class NoCallWaitsWithoutALimit(Case):
         with mock.patch.object(win_clipboard, 'ANSWER_S', LONG_S):
             self.clipboard.put('newer')             # behind the late one
         self.assertEqual(self.windows.text(), 'newer')
+
+    def test_a_restore_given_up_before_the_clipboard_could_be_opened_changes_nothing(self):
+        loan = self.clipboard.lend(NEW)
+        self.windows.opened = MANAGER
+        with mock.patch.object(win_clipboard, 'OPEN_S', LONG_S):
+            with self.assertRaises(Busy):
+                loan.give_back()
+            self.windows.opened = None
+            with mock.patch.object(win_clipboard, 'ANSWER_S', LONG_S):
+                self.clipboard.put('newer')         # behind the late one
+        self.assertNotIn(OLD, self.windows.closed_with)
 
 
 if __name__ == '__main__':

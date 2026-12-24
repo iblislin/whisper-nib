@@ -367,7 +367,7 @@ def full_report(**over):
            'pydantic': '2.14.4', 'pydantic_core': '2.50.5', 'variant': 'q8_0', 'chime_found': True,
            'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
            'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,
-           'accessibility': {'starts': True, 'generated': []},
+           'accessibility': {'starts': True, 'generated': []}, 'packed_model_problems': [],
            'skill_files': ci.repo_skill_files(), 'skill_export_ok': True, 'skill_export_error': None,
            'skill_export_entries': ci.repo_skill_files(), 'skill_export_cr': 0,
            'skill_export_stamped': True, 'library_held': False,
@@ -386,7 +386,7 @@ def no_model_report(**over):
            'resources': {'ram_bytes': 10 ** 8}, 'pydantic': '2', 'pydantic_core': '2', 'chime_found': True,
            'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
            'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,
-           'accessibility': {'starts': True, 'generated': []},
+           'accessibility': {'starts': True, 'generated': []}, 'packed_model_problems': [],
            'skill_files': ci.repo_skill_files(), 'skill_export_ok': True, 'skill_export_error': None,
            'skill_export_entries': ci.repo_skill_files(), 'skill_export_cr': 0,
            'skill_export_stamped': True, 'library_held': False,
@@ -715,12 +715,11 @@ class Workflow(unittest.TestCase):
 
     def test_the_yaml_parses_and_names_its_jobs(self):
         # one Windows job builds every MSI, another tests them in a matrix (#240); #14 added the Linux job that cross-builds
-        # FFmpeg for it (tests/test_windows_ci.py FFmpegWorkflow); #32 added the Linux job that
-        # mirrors a v release as win-v until 0.4.0 (tests/test_win_v_mirror.py); the first and the
-        # last job are the milestone gate and the job that closes the milestone
-        # (tests/test_release_milestone.py)
+        # FFmpeg for it (tests/test_windows_ci.py FFmpegWorkflow); the first and the last job are the
+        # milestone gate and the job that closes the milestone (tests/test_release_milestone.py).
+        # The win-v mirror of a v release (#32) ended with 0.4.0
         self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'ffmpeg', 'msi', 'install-tests',
-                                                  'install-gate', 'release', 'win-v-mirror', 'milestone-close'])
+                                                  'install-gate', 'release', 'milestone-close'])
         self.assertEqual([n for n, j in self.doc['jobs'].items() if j['runs-on'].startswith('windows')],
                          ['msi', 'install-tests'])
         # PyYAML reads the bare key `on` as True

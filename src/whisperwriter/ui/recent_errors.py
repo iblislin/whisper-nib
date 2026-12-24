@@ -24,10 +24,11 @@ without breaking the real GPU. It is not part of the page otherwise: no setting,
 from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget,
 )
 
 from whisperwriter.ui.widgets.buttons import Button
+from whisperwriter.ui.widgets.clipboard_calls import copy_text
 from whisperwriter import error_log, simulate
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import error_list, theme
@@ -136,25 +137,38 @@ def summary_line(entry):
     return summary
 
 
+def _advice_line(entry):
+    """'What to do: ...', '' when the entry has no advice of its own."""
+    advice = error_log.entry_advice(entry)
+    return tr(ADVICE).format(advice=advice) if advice else ''
+
+
+def _exception_line(entry):
+    """'ExceptionType: message'; only the message of an entry that keeps no type (a failed
+    transcript's: the text that is stored with it)."""
+    kind = entry.get('error_type')
+    return f'{kind}: {entry.get("message")}' if kind else str(entry.get('message'))
+
+
 def entry_text(entry):
     """The whole entry as plain text, for the clipboard: when, what, what to do, the exception
     and the traceback."""
     lines = [f'{shown_time(entry)} {error_log.category_name(entry["category"])}',
              error_log.entry_summary(entry),
-             tr(ADVICE).format(advice=error_log.entry_advice(entry))]
-    note = error_log.entry_fallback_note(entry)
-    if note:
-        lines.append(note)
-    lines += ['', str(entry.get('traceback') or f'{entry.get("error_type")}: {entry.get("message")}')]
-    return '\n'.join(lines)
+             _advice_line(entry),
+             error_log.entry_fallback_note(entry)]
+    body = str(entry.get('traceback') or '')
+    if not entry.get('error_type'):     # a traceback does not say the text as it is stored
+        body = '\n'.join(filter(None, (_exception_line(entry), body)))
+    return '\n'.join([line for line in lines if line] + ['', body or _exception_line(entry)])
 
 
 def detail_lines(entry):
     """What an open row shows under its line: (what to do, the note of a retry on the CPU or '',
     'ExceptionType: message', the traceback)."""
-    return (tr(ADVICE).format(advice=error_log.entry_advice(entry)),
+    return (_advice_line(entry),
             error_log.entry_fallback_note(entry) or '',
-            f'{entry.get("error_type")}: {entry.get("message")}',
+            _exception_line(entry),
             str(entry.get('traceback') or ''))
 
 
@@ -379,7 +393,7 @@ class RecentErrorsBlock(QWidget):
     def copy_entry(self, row):
         """Put the whole failure of row `row` on the clipboard as plain text."""
         if 0 <= row < self.model.rowCount():
-            QApplication.clipboard().setText(entry_text(self.model.entries()[row]))
+            copy_text(entry_text(self.model.entries()[row]))
 
     def clear(self):
         self.log().clear()

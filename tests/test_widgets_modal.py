@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSize, Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QSize, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QLineEdit, QWidget  # noqa: E402
 from shiboken6 import isValid  # noqa: E402
@@ -76,6 +76,7 @@ def label_of(modal):
 
 
 class Base(unittest.TestCase):
+    REAL_MODALS = True          # tests/modal_guard.py
     animated = False
 
     def setUp(self):
@@ -368,6 +369,20 @@ class Placement(Base):
         m.add_action('確定', ACCEPT, primary=True)
         QTimer.singleShot(100, lambda: (w.hide(), w.deleteLater()))
         self.assertEqual(m.exec(), Modal.Rejected)
+
+    def test_the_window_does_not_own_the_loop_that_runs(self):
+        # Deleted with the window, the loop would go on in freed memory (#268). That crashes only
+        # now and then without the environment of tools/run_tests_parallel.py.
+        w = self.window()
+        m = self.modal('t', 'x', w)
+        owned = []
+
+        def look():
+            owned.append(w.findChildren(QEventLoop))
+            m.reject()
+        QTimer.singleShot(0, look)
+        m.exec()
+        self.assertEqual(owned, [[]])
 
     def test_deleting_the_modal_deletes_its_own_window(self):
         m = Modal('t', 'x')

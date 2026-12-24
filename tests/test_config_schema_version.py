@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import config_upgrade  # noqa: E402
+from whisperwriter import utils  # noqa: E402
 from whisperwriter.config_upgrade import Option, Question  # noqa: E402
 from whisperwriter.utils import ConfigManager, ConfigReadOnlyError  # noqa: E402
 
@@ -77,7 +78,9 @@ TEMPLATES = ('template_zh_tw', 'template_zh_tw_windows')
 # #86: a stored old default that loads as the new default (config_defaults.HISTORICAL_DEFAULTS).
 # The golden value is the old default for the sources that stored it; there the loaded value is
 # the new one (null: OpenAI's address, the same thing). Any other stored value is compared as is.
-OLD_DEFAULT_NOW_NEW = {('model_options', 'api', 'base_url'): ('https://api.openai.com/v1', None)}
+OLD_DEFAULT_NOW_NEW = {('model_options', 'api', 'base_url'): ('https://api.openai.com/v1', None),
+                       # #272: step 6 -> 7 drops a stored 4
+                       ('model_options', 'whispercpp', 'threads'): (4, None)}
 
 
 def asking_step(config, ask):
@@ -288,6 +291,107 @@ class BackupBeforeAnUpgradeRewrites(Case):
         self.assertTrue(os.path.isfile(self.path('config.yaml.v2.bak')))
 
 
+class AnExistingBackupStaysAndThePresentFileIsKeptToo(Case):
+    """#235: a user who goes back puts the NEWEST backup of the version into place, so every
+    upgrade keeps the file as it is now, whatever backups there are already."""
+    DAY = '2030-01-02'
+
+    def setUp(self):
+        super().setUp()
+        clock = mock.Mock()
+        clock.date.today.return_value.isoformat.return_value = self.DAY
+        patcher = mock.patch.object(utils, 'datetime', clock, create=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.plain = f'config.yaml.v{config_models.SCHEMA_VERSION - 1}.bak'
+        self.dated = self.plain.replace('.bak', f'.{self.DAY}.bak')
+
+    def old_file(self, word, saved_at, name='config.yaml'):
+        """A file of the previous version, last saved at `saved_at`."""
+        path = self.write({'schema_version': config_models.SCHEMA_VERSION - 1,
+                           'model_options': {'common': {'hotwords': [word]}}}, name)
+        os.utime(path, (saved_at, saved_at))
+        return path
+
+    def upgrade(self):
+        self.load(self.path()).save_config()
+
+    def backups(self):
+        return sorted(n for n in os.listdir(self.tmp) if n.endswith('.bak'))
+
+    def newest(self):
+        return max(self.backups(), key=lambda n: os.path.getmtime(self.path(n)))
+
+    def test_a_stale_backup_stays_and_the_newest_one_is_the_present_file(self):
+        # case A: the older program's own save made the .bak, the user saved again afterwards
+        self.old_file('first', 1_000_000, self.plain)
+        present = self.read(self.old_file('later', 2_000_000))
+        self.upgrade()
+        self.assertEqual(self.backups(), [self.dated, self.plain])
+        self.assertIn(b'first', self.read(self.path(self.plain)))
+        self.assertEqual(os.path.getmtime(self.path(self.plain)), 1_000_000)
+        self.assertEqual(self.newest(), self.dated)
+        self.assertEqual(self.read(self.path(self.dated)), present)
+
+    def test_after_going_back_the_next_upgrade_keeps_what_was_added_meanwhile(self):
+        # case D: upgrade, put the .bak back (copied, so it stays), add a word, upgrade again
+        self.old_file('first', 1_000_000)
+        self.upgrade()
+        shutil.copy(self.path(self.plain), self.path())
+        present = self.read(self.old_file('added-later', 2_000_000_000))
+        self.upgrade()
+        self.assertEqual(self.newest(), self.dated)
+        self.assertEqual(self.read(self.path(self.dated)), present)
+
+    def test_a_name_taken_twice_on_one_day_is_numbered(self):
+        for number, word in enumerate(('one', 'two', 'three', 'four')):
+            self.old_file(word, 1_000_000 + number)
+            self.upgrade()
+        numbered = [self.dated.replace('.bak', f'-{n}.bak') for n in (2, 3)]
+        self.assertEqual(self.backups(), sorted([self.plain, self.dated] + numbered))
+        for name, word in zip([self.plain, self.dated] + numbered,
+                              (b'one', b'two', b'three', b'four')):
+            self.assertIn(word, self.read(self.path(name)))
+
+    def test_no_second_copy_of_bytes_any_backup_of_the_version_holds(self):
+        for name in (self.plain, self.dated, self.dated.replace('.bak', '-2.bak'),
+                     self.plain.replace('.bak', '.2001-12-31.bak')):
+            with self.subTest(name=name):
+                for old in self.backups():
+                    os.remove(self.path(old))
+                self.old_file('same', 1_000_000, name)
+                self.old_file('same', 2_000_000)
+                self.upgrade()
+                self.assertEqual(self.backups(), [name])
+
+    def test_another_versions_backup_and_other_names_do_not_count(self):
+        others = ['config.yaml.v1.bak', self.plain.replace('.bak', '.mine.bak')]
+        for name in others:
+            self.old_file('same', 1_000_000, name)
+        self.old_file('same', 1_000_000)
+        self.upgrade()
+        self.assertEqual(self.backups(), sorted(others + [self.plain]))
+
+    def test_a_copy_that_fails_half_way_leaves_nothing_and_writes_nothing(self):
+        def half(source, target):
+            with open(target, 'wb') as handle:
+                handle.write(self.read(source)[:5])
+            raise OSError('no space left')
+
+        for taken in (False, True):
+            with self.subTest(taken=taken):
+                if taken:
+                    self.old_file('first', 1_000_000, self.plain)
+                present = self.read(self.old_file('later', 2_000_000))
+                cm = self.load(self.path())
+                before = sorted(os.listdir(self.tmp))
+                with mock.patch.object(utils.shutil, 'copy2', half):
+                    with self.assertRaises(OSError):
+                        cm.save_config()
+                self.assertEqual(sorted(os.listdir(self.tmp)), before)
+                self.assertEqual(self.read(), present)
+
+
 class ThePreviewIsSwitchedOnOnce(Case):
     """#235, through files: every start upgrades an old file in memory until something is saved."""
     KEYS = ('misc', 'whisper_stream_preview')
@@ -307,6 +411,24 @@ class ThePreviewIsSwitchedOnOnce(Case):
 
     def test_a_new_configuration_has_it_on(self):
         self.assertIs(self.load(self.write('')).get_config_value(*self.KEYS), True)
+
+
+class TheStoredFourGoesOnce(Case):
+    """#272, through files."""
+    KEYS = ('model_options', 'whispercpp', 'threads')
+
+    def test_an_old_4_reads_automatic_and_a_4_set_afterwards_stays(self):
+        path = self.write({'schema_version': 6, 'model_options': {'whispercpp': {'threads': 4}}})
+        self.assertIsNone(self.load(path).get_config_value(*self.KEYS))
+        cm = self.load(path)
+        cm.set_config_value(4, *self.KEYS)              # the user types 4 and applies
+        cm.save_config()
+        self.assertTrue(os.path.isfile(self.path('config.yaml.v6.bak')))
+        for _start in range(2):
+            cm = self.load(path)
+            self.assertEqual(cm.get_config_value(*self.KEYS), 4)
+            self.assertEqual(cm.default_migrations, [])
+            cm.save_config()
 
 
 class ANewerFileIsReadOnly(Case):

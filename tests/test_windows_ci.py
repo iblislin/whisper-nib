@@ -541,6 +541,7 @@ class PydanticInTheFrozenApp(unittest.TestCase):
                 'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
                 'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,
                 'accessibility': {'starts': True, 'generated': []},                     # #85
+                'packed_model_problems': [],                                            # #274
                 'skill_files': ci.repo_skill_files(), 'skill_export_ok': True,
                 'skill_export_error': None, 'skill_export_entries': ci.repo_skill_files(),
                 'skill_export_cr': 0, 'skill_export_stamped': True, 'library_held': False,
@@ -578,6 +579,59 @@ class PydanticInTheFrozenApp(unittest.TestCase):
             spec = f.read()
         self.assertIn("'whisperwriter.config_models'", spec)
         self.assertIn("collect_all('pydantic_core')", spec)
+
+
+class PackedModelsInTheFrozenApp(unittest.TestCase):
+    """#274: a bundle without compression.zstd, _zstd or numpy fails, in the selftest and in CI."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(REPO, 'src'))
+        self.addCleanup(sys.path.remove, os.path.join(REPO, 'src'))
+        from whisperwriter import selftest
+        self.selftest = selftest
+
+    def report(self):
+        report, out = {}, io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.selftest.add_packed_model(report)
+        return report['packed_model_problems'], out.getvalue()
+
+    def exit_status(self, problems):
+        """Of a selftest whose run found `problems`."""
+        found = {'post_chars': 5, 'packed_model_problems': problems}
+        with mock.patch.object(self.selftest, 'run', lambda args: (None, found)):
+            return self.selftest.main(['--selftest', 'x.wav']), found.get('error', '')
+
+    def test_it_works_here_and_says_what_is_missing(self):
+        self.assertEqual(self.report(), ([], 'selftest: packed models: ok\n'))
+        self.assertEqual(self.exit_status([]), (0, ''))
+        for name in ('compression.zstd', 'numpy'):
+            with mock.patch.dict(sys.modules, {name: None}):
+                problems, line = self.report()
+            self.assertEqual(len(problems), 1)
+            self.assertIn('packed models cannot be read: ', line)
+            self.assertIn(name.split('.')[-1], line)
+            status, error = self.exit_status(problems)
+            self.assertEqual(status, 2)
+            self.assertIn(problems[0], error)
+
+    def test_data_that_comes_back_changed_is_a_problem(self):
+        from whisperwriter import packed_model
+        with mock.patch.object(packed_model.Reader, 'feed', lambda reader, data: [b'other']), \
+                mock.patch.object(packed_model.Reader, 'finish', lambda reader: None):
+            self.assertIn('came back as 5', self.report()[0][0])
+
+    def test_ci_fails_a_report_with_a_problem_or_without_the_field(self):
+        for found in ({'packed_model_problems': ['x']}, {'packed_model_problems': None}, {}):
+            with self.subTest(found), self.assertRaises(SystemExit), \
+                    contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                ci.check_packed_model(found)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.check_packed_model({'packed_model_problems': []})                 # control
+
+    def test_the_pruning_keeps_zstd(self):
+        import bundle_prune
+        self.assertTrue(bundle_prune.keep('_zstd.pyd'))
 
 
 class FomanticQtInTheFrozenApp(unittest.TestCase):
@@ -1052,8 +1106,9 @@ class RenameWix(unittest.TestCase):
         self.assertEqual(package.get('Scope'), 'perUser')
         self.assertEqual(package.get('Language'), '1033')
         major = package.find('{*}MajorUpgrade')
-        self.assertIn(major.get('Schedule'), (None, 'afterInstallValidate'),
-                      'the older product must be removed entirely before this one is installed')
+        self.assertEqual(major.get('Schedule'), 'afterInstallInitialize',
+                         'the older product is removed entirely before this one is installed, and '
+                         'comes back when that fails: WiX\'s default leaves no version then')
 
     # -- the names (Q1, A2, A4, A5, A6, A7) ------------------------------------------------
 
@@ -1592,6 +1647,133 @@ class UpdateArm(unittest.TestCase):
         self.assertIn('ci.py restage-version', text)
         # after the Uninstall step, so the machine is clean
         self.assertLess(names.index('Uninstall'), i)
+
+
+class VersionsThatGoBack(unittest.TestCase):
+    """An update loses a file whose version is lower than the installed one's (measured)."""
+
+    DIRECTORIES = [('TARGETDIR', '', 'SourceDir'), ('LocalAppDataFolder', 'TARGETDIR', '.:Local'),
+                   ('INSTALLFOLDER', 'LocalAppDataFolder', 'w8ig0|WhisperNib'), ('d1', 'INSTALLFOLDER', '_internal')]
+
+    def test_the_paths_come_from_the_tables(self):
+        files = [('l1.exe|WhisperNib.exe', '0.4.0.0', 'INSTALLFOLDER'), ('python314.dll', '3.14.1.0', 'd1')]
+        self.assertEqual(ci.installed_paths(self.DIRECTORIES, files),
+                         {'SourceDir/WhisperNib/WhisperNib.exe': '0.4.0.0',
+                          'SourceDir/WhisperNib/_internal/python314.dll': '3.14.1.0'})
+
+    def test_lower_and_gone_are_found_and_nothing_else(self):
+        old = {'a': '2.0.0.0', 'b': '1.9.0.0', 'c': '3.0', 'd': '1.0', 'e': '', 'f': '1.0', 'g': '1.0.0.0'}
+        new = {'a': '1.0.0.0', 'b': '1.10.0.0', 'c': '', 'd': '1.0', 'e': '1.0', 'h': '0.1', 'g': '1.0'}
+        self.assertEqual(ci.lower_versions(old, new),
+                         (5, [('a', '2.0.0.0', '1.0.0.0'), ('c', '3.0', ''), ('g', '1.0.0.0', '1.0')]))
+
+    def check(self, old, new):
+        packages = {'old.msi': old, 'new.msi': new}
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            ci.check_file_versions('old.msi', 'new.msi', read=packages.get)
+        return out.getvalue()
+
+    def test_the_step_fails_with_the_list(self):
+        old = {f'f{n}': '1.2.0.0' for n in range(ci.MIN_VERSIONED_FILES)}
+        self.assertIn('none goes back', self.check(old, dict(old, f0='1.3.0.0')))
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.check(old, dict(old, f7='1.1.0.0'))
+
+    def test_tables_that_were_not_read_do_not_pass(self):
+        for few in ({}, {'a': '1.0'}, {f'f{n}': '' for n in range(500)}):
+            with self.subTest(len(few)), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                self.check(few, few)
+
+    def test_the_upgrade_test_compares_both_packages_before_it_installs(self):
+        import inspect
+        source = inspect.getsource(ci.cmd_previous_upgrade_test)
+        self.assertLess(source.index('check_file_versions(old[FULL_VARIANT], args.full_msi)'),
+                        source.index('run_previous_upgrade('))
+        self.assertIn('check_file_versions(old[APP_VARIANT], args.app_msi)', source)
+
+
+class AnUpdateThatFails(unittest.TestCase):
+    """#211, ci.py update-test: the parts that need no Windows."""
+
+    def fails(self, check, *args):
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            check(*args)
+
+    def test_only_the_newer_package_has_the_file_that_cannot_be_written(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage, out = os.path.join(tmp, 'stage'), os.path.join(tmp, 'out')
+            os.makedirs(os.path.join(stage, '_internal'))
+            with open(os.path.join(stage, '_internal', 'build-info.json'), 'w') as f:
+                f.write('{"version": "1.0.0"}')
+            ci.restage_version(stage, '1.0.1', out)
+            self.assertEqual(ci.tree_digest(out).keys() - ci.tree_digest(stage).keys(), {ci.UPDATE_ONLY_FILE})
+
+    # The lines of a real log (docs/windows-msi.md, the test product), an update that failed late. The
+    # removal writes its own log into the middle, and skips its own RemoveExistingProducts.
+    LATE = ('MSI (s) (84:70) [22:49:51:076]: Doing action: RemoveExistingProducts\r\n'
+            'Action start 22:49:51: RemoveExistingProducts.\r\n'
+            'MSI (s) (84:AC) [22:49:51:216]: Doing action: RemoveExistingProducts\r\n'
+            'Action ended 22:49:51: RemoveExistingProducts. Return value 0.\r\n'
+            'Action ended 22:49:52: INSTALL. Return value 1.\r\n'
+            'Action ended 22:49:52: RemoveExistingProducts. Return value 1.\r\n'
+            'Action ended 22:49:52: InstallFiles. Return value 1.\r\n'
+            'MSI (s) (84:70) [22:49:53:000]: MainEngineThread is returning 1603\r\n')
+
+    def test_the_update_must_fail_and_only_after_the_removal(self):
+        def said(text):
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+                try:
+                    ci.check_failed_after_removal(text)
+                except SystemExit as error:
+                    return f'{out.getvalue()} {error}'
+            return ''
+        self.assertEqual(said(self.LATE), '')
+        self.assertIn('did NOT fail', said(self.LATE.replace('returning 1603', 'returning 0')))
+        self.assertIn('did NOT fail', said(self.LATE.replace('returning 1603', 'returning 3010')))
+        self.assertIn('not 1602', said(self.LATE.replace('returning 1603', 'returning 1602')))
+        begun = self.LATE.replace('RemoveExistingProducts. Return value 1.', 'RemoveExistingProducts. Return value 3.')
+        self.assertIn('TOO EARLY', said(begun))
+        self.assertIn('TOO EARLY', said('MainEngineThread is returning 1603\r\n'))
+
+    def test_nobody_holds_a_file_in_the_folder_that_is_in_the_way(self):
+        # the program's own check for files in use would refuse the update before msiexec starts
+        import inspect
+        source = inspect.getsource(ci.check_failed_update)
+        written, started = source.index("f.write('ci.py update-test"), source.index('run_install_step(')
+        self.assertLess(written, started)
+        self.assertIn('\n    app, _, argv = run_install_step(', source, 'inside a `with`, the file is still open')
+
+    def test_the_older_version_must_be_back_file_by_file(self):
+        before = {'a': '1', 'b': '2'}
+        ci.check_same_tree(before, dict(before))
+        for after in ({'a': '1'}, {'a': '1', 'b': 'x'}, {'a': '1', 'b': '2', 'c': '3'}, {}):
+            with self.subTest(after=after):
+                self.fails(ci.check_same_tree, before, after)
+        self.fails(ci.check_same_tree, {}, {})
+
+    def test_the_report_of_the_program_itself_is_understood(self):
+        # the line that report_last_result prints, for each kind of outcome
+        from whisperwriter import update_ui
+        import inspect
+        self.assertIn('previous update result {result.get("exit_code")!r} for {result.get("version")!r}',
+                      inspect.getsource(update_ui.UpdateController.report_last_result))
+        line = 'updater: previous update result {!r} for {!r}\n'
+        ci.check_failed_report('x\n' + line.format(1603, '1.0.1'), '1.0.1')
+        ci.check_failed_report(line.format('?', '1.0.1'), '1.0.1')
+        for text in ('', line.format(0, '1.0.1'), line.format(1603, '1.0.2'), line.format(1603, '1.0.1') * 2):
+            with self.subTest(text):
+                self.fails(ci.check_failed_report, text, '1.0.1')
+
+    def test_the_failing_update_comes_first_and_its_log_is_kept(self):
+        import inspect
+        source = inspect.getsource(ci.cmd_update_test)
+        self.assertLess(source.index('check_failed_update('), source.index('log_start = '))
+        self.assertLess(source.index('check_failed_update('), source.index('app, exited, argv = run_install_step('))
+
+    def test_the_log_lines_of_both_relaunch_actions_are_shown(self):
+        text = 'a\nDoing action: RelaunchAfterFailure\nSkipping action: RelaunchApp\nb'
+        self.assertEqual(len(ci.relaunch_lines(text)), 2)
 
 
 def fake_pe_imports(imports=(), delay_imports=()):

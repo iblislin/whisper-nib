@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -20,6 +21,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
@@ -30,6 +32,10 @@ def write(path, text=''):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w', encoding='utf-8') as handle:
         handle.write(textwrap.dedent(text))
+
+
+# What a shard sets for glibc's heap (#268); a test of it starts from an environment without them.
+HEAP_VARIABLES = ('MALLOC_PERTURB_', 'GLIBC_TUNABLES')
 
 
 class DiscoverTest(unittest.TestCase):
@@ -401,7 +407,9 @@ class ADeadShardTest(unittest.TestCase):
                 os.kill(os.getpid(), {signal})
     '''
 
-    def run_it(self, signal):
+    def run_it(self, signal, **environment):
+        env = {k: v for k, v in os.environ.items() if k not in HEAP_VARIABLES}
+        env.update(environment)
         with tempfile.TemporaryDirectory() as d:
             tests = os.path.join(d, 'tests')
             write(os.path.join(tests, 'test_dies.py'), self.DIES.replace('{signal}', signal))
@@ -415,7 +423,7 @@ class ADeadShardTest(unittest.TestCase):
                 [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
                  '--jobs', '2', '--tests-dir', tests, '--log-dir', os.path.join(d, 'logs'),
                  '--durations-file', os.path.join(d, 'durations.json')],
-                capture_output=True, text=True, timeout=60)
+                capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         self.assertEqual(done.stdout.count(' DIED, '), 1, 'the other shard lives')
         return done.stdout[done.stdout.index(' DIED, '):]
@@ -436,15 +444,73 @@ class ADeadShardTest(unittest.TestCase):
         self.assertIn('A LINE OF OUTPUT', text)
         self.assertIn('test_b_dies_here', text)
 
+    @unittest.skipIf(sys.platform == 'win32', 'no such signals')
+    def test_it_names_every_test_that_had_failed(self):
+        """Their results die with the shard, and the guilty one may be among them."""
+        dies = self.DIES.replace('def test_a_fine(self):', '''def test_a1(self):
+                self.fail('plain')
+
+            def test_a2(self):
+                print('IT PRINTED', file=sys.stderr)
+                raise ValueError
+
+            def test_a3(self):
+                """It has a docstring."""
+                self.fail('x')
+
+            def test_a4(self):
+                with self.subTest(n=4):
+                    self.fail('x')
+
+            def test_a5_fine(self):
+                for n in range(200):
+                    print('line', n, file=sys.stderr)
+
+            def test_a6_fine(self):''')
+        for signal in ('signal.SIGSEGV', 'signal.SIGKILL'):
+            with self.subTest(signal), mock.patch.object(type(self), 'DIES', dies):
+                lines = self.run_it(signal).splitlines()
+                begin = lines.index('These tests had failed:') + 1
+                self.assertEqual(lines[begin:lines.index('', begin)], [
+                    'FAIL: test_a1 (test_dies.T.test_a1)', 'ERROR: test_a2 (test_dies.T.test_a2)',
+                    'FAIL: test_a3 (test_dies.T.test_a3)', 'FAIL: test_a4 (test_dies.T.test_a4) (n=4)'])
+        self.assertNotIn('These tests had failed:', self.run_it('signal.SIGKILL'),
+                         'control: none failed')
+
+    def test_a_failure_just_before_the_end_is_named_too(self):
+        """Its verdict is among the last lines, but its name stands above them."""
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, 'log')
+            write(log, '\n'.join(['test_x (m.T.test_x) ... it printed', *['more'] * rtp.CRASH_TAIL, 'FAIL']))
+            self.assertIn('FAIL: test_x (m.T.test_x)', rtp.crash_text(log).splitlines())
+
+    def test_a_failure_of_a_module_that_was_over_is_named_once(self):
+        self.assertEqual(rtp.failed_tests(
+            ['test_x (m.T.test_x) ... FAIL', '', '=' * 70, 'FAIL: test_x (m.T.test_x)', '-' * 70,
+             'ERROR: something else', 'Ran 1 test']), ['FAIL: test_x (m.T.test_x)'])
+
+    @unittest.skipIf(sys.platform == 'win32', 'no such signals')
+    def test_the_summary_says_how_freed_memory_was_filled(self):
+        for name, environment, values in (
+                ('the default', {}, ('165', 'glibc.malloc.tcache_count=0')),
+                ("the caller's", {'MALLOC_PERTURB_': '90', 'GLIBC_TUNABLES': 'glibc.malloc.arena_max=2'},
+                 ('90', 'glibc.malloc.arena_max=2'))):
+            with self.subTest(name):
+                text = self.run_it('signal.SIGKILL', **environment)
+                said = [line for line in text.splitlines() if 'to repeat it' in line]
+                self.assertEqual(said, ['It ran with MALLOC_PERTURB_={} GLIBC_TUNABLES={} (glibc fills freed '
+                                        'memory); set the same to repeat it.'.format(*values)])
+
     def test_which_part_of_the_log(self):
         report = ['Fatal Python error: Aborted', 'Current thread:', '  File "x.py"']
         lines = [f'line {n}' for n in range(rtp.CRASH_LINES + 100)]
         with tempfile.TemporaryDirectory() as d:
             log = os.path.join(d, 'log')
             for name, content, wanted in (
-                    ('a report at the end', lines + report, lines[-5:] + report),
+                    ('a report at the end', lines + report, lines[-rtp.CRASH_BEFORE:] + report),
                     ("a child's report long before", report + lines, lines[-rtp.CRASH_TAIL:]),
-                    ('a child\'s and its own', report + lines + report, lines[-5:] + report),
+                    ('a child\'s and its own', report + lines + report,
+                     lines[-rtp.CRASH_BEFORE:] + report),
                     ('a short log', ['one'], ['one'])):
                 with self.subTest(name):
                     write(log, '\n'.join(content))
@@ -455,6 +521,111 @@ class ADeadShardTest(unittest.TestCase):
         s = rtp.summarize([{'index': 4, 'modules': ['m1'], 'seconds': 1.0, 'returncode': -11,
                             'log': os.devnull, 'report': {'modules': {'m1': entry(1)}}}])
         self.assertIn('SHARD 4 DIED, after its last test.', rtp.format_summary(s, 1.0))
+
+
+class WhyAModuleWasSlowTest(unittest.TestCase):
+    """Each module's line has the time it computed and the time it waited for a CPU (#135)."""
+
+    def test_the_text(self):
+        self.assertEqual(rtp.times_text((1.0, 2.0), (3.25, 12.0)), 'cpu 2.2 waited 10.0')
+        self.assertEqual(rtp.times_text((1.0, None), (3.0, None)), 'cpu 2.0', 'a system without it')
+
+    def test_what_the_system_says(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'schedstat')
+            write(path, '5000000000 2500000000 77\n')
+            self.assertEqual(rtp.cpu_times(path)[1], 2.5)
+            write(path, '')
+            self.assertIsNone(rtp.cpu_times(path)[1])
+            self.assertIsNone(rtp.cpu_times(os.path.join(d, 'none'))[1])
+
+    @unittest.skipUnless(os.path.exists('/proc/self/schedstat'), 'Linux')
+    def test_a_process_that_shares_its_core_waits(self):
+        """The control: two busy processes on one core, each waits about as long as it computes."""
+        code = textwrap.dedent(f'''
+            import os, sys, time
+            sys.path.insert(0, {os.path.join(REPO, 'tools')!r})
+            import run_tests_parallel as rtp
+            os.sched_setaffinity(0, {{min(os.sched_getaffinity(0))}})
+            if os.fork() == 0:
+                end = time.monotonic() + 30
+                while os.getppid() != 1 and time.monotonic() < end:
+                    pass
+                os._exit(0)
+            before = rtp.cpu_times()
+            while rtp.cpu_times()[0] - before[0] < 0.3:
+                pass
+            print(rtp.cpu_times()[1] - before[1])
+            os.kill(0, 9)
+            ''')
+        done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
+                              start_new_session=True, timeout=60, env=dict(os.environ, PYTHONUNBUFFERED='1'))
+        self.assertGreater(float(done.stdout), 0.1, done.stderr)
+
+
+class FreedMemoryTest(unittest.TestCase):
+    """#268: glibc overwrites what a shard frees, so that a use of freed memory crashes near its
+    cause instead of rarely."""
+
+    DEFAULTS = ['165', 'glibc.malloc.tcache_count=0']
+
+    def run_a_shard(self, body, **environment):
+        """The lines `SEEN <json>` that the one test `body` writes into its shard's log."""
+        env = {k: v for k, v in os.environ.items() if k not in HEAP_VARIABLES}
+        env.update(environment)
+        with tempfile.TemporaryDirectory() as d:
+            tests = os.path.join(d, 'tests')
+            write(os.path.join(tests, 'test_looks.py'), body)
+            logs = os.path.join(d, 'logs')
+            done = subprocess.run(
+                [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
+                 '--tests-dir', tests, '--log-dir', logs,
+                 '--durations-file', os.path.join(d, 'durations.json')],
+                capture_output=True, text=True, env=env, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            with open(os.path.join(logs, 'shard-01.log'), encoding='utf-8') as handle:
+                return [json.loads(found) for found in re.findall(r'SEEN (.*)', handle.read())]
+
+    def seen_by_a_shard(self, **environment):
+        """The two variables as a test sees them, and as a child process of the test does."""
+        return self.run_a_shard('''
+            import json, os, subprocess, sys, unittest
+            NAMES = ('MALLOC_PERTURB_', 'GLIBC_TUNABLES')
+            LOOK = 'import json, os; print(json.dumps([os.environ.get(n) for n in %r]))' % (NAMES,)
+            class T(unittest.TestCase):
+                def test_look(self):
+                    mine = [os.environ.get(n) for n in NAMES]
+                    child = subprocess.run([sys.executable, '-c', LOOK],
+                                           capture_output=True, text=True).stdout
+                    print('SEEN', json.dumps([mine, json.loads(child)]), file=sys.stderr)
+        ''', **environment)
+
+    def test_every_shard_and_its_children_get_it(self):
+        self.assertEqual(self.seen_by_a_shard(), [[self.DEFAULTS, self.DEFAULTS]])
+
+    def test_the_callers_own_values_win(self):
+        for values in (['90', 'glibc.malloc.arena_max=2'],      # other tunables: left alone
+                       ['0', '']):                              # both off
+            with self.subTest(values):
+                seen = self.seen_by_a_shard(MALLOC_PERTURB_=values[0], GLIBC_TUNABLES=values[1])
+                self.assertEqual(seen, [[values, values]])
+
+    @unittest.skipUnless(platform.libc_ver()[0] == 'glibc', 'a glibc setting')
+    def test_a_small_block_is_overwritten_the_first_time_it_is_freed(self):
+        # without the tunable glibc keeps it, as it was, in the thread's cache
+        self.assertEqual(self.run_a_shard('''
+            import ctypes, json, sys, unittest
+            class T(unittest.TestCase):
+                def test_free(self):
+                    libc = ctypes.CDLL(None)
+                    libc.malloc.restype = ctypes.c_void_p
+                    libc.free.argtypes = [ctypes.c_void_p]
+                    block = libc.malloc(200)
+                    ctypes.memset(block, 7, 200)
+                    libc.free(block)
+                    left = list(ctypes.string_at(block + 40, 4))    # (past the allocator's own links)
+                    print('SEEN', json.dumps(left), file=sys.stderr)
+        '''), [[165] * 4])
 
 
 class ModuleImportTest(unittest.TestCase):
@@ -576,6 +747,86 @@ class ModuleImportTest(unittest.TestCase):
                 names = list(json.load(handle)['modules'])
             self.assertLess(names.index('test_a_schedules'), names.index('test_b_checks'))
 
+    def test_it_is_deleted_before_the_next_test_of_the_module(self):
+        # #135: the 45 windows of one module, deleted together, took minutes; one by one they do not
+        try:
+            import PySide6.QtCore  # noqa: F401
+        except ImportError:
+            self.skipTest('PySide6 is not installed in this interpreter')
+        with tempfile.TemporaryDirectory() as d:
+            proc = self.run_tree(d, test_a_schedules='''
+                import sys
+                import unittest
+                from PySide6.QtCore import QObject
+                from PySide6.QtWidgets import QApplication
+
+                APP = QApplication.instance() or QApplication(sys.argv)
+                GONE = []
+                KEPT = []
+                SEEN = []
+
+                class T(unittest.TestCase):
+                    def run(self, result=None):
+                        # as tests/modal_guard.py does: the first cleanup, so the last to run
+                        self.addCleanup(lambda: SEEN.append(list(GONE)))
+                        return super().run(result)
+
+                    def test_1_schedule_a_deletion(self):
+                        for name in ('window', 'its helper'):
+                            KEPT.append(QObject())
+                            KEPT[-1].destroyed.connect(lambda *_, name=name: GONE.append(name))
+                        KEPT[0].destroyed.connect(KEPT[1].deleteLater)
+                        self.addCleanup(KEPT[0].deleteLater)
+                        self.addCleanup(lambda: self.assertEqual(GONE, []))     # control: not by itself
+
+                    def test_2_it_was_deleted(self):
+                        self.assertEqual(GONE, ['window', 'its helper'])
+                        self.assertEqual(SEEN, [GONE])
+            ''')
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn('Ran 3 tests', proc.stdout)
+
+    def test_what_a_collected_widget_schedules_is_deleted_before_the_next_module(self):
+        # an animation's helper goes with deleteLater() when its widget is destroyed (live_animation)
+        try:
+            import PySide6.QtWidgets  # noqa: F401
+        except ImportError:
+            self.skipTest('PySide6 is not installed in this interpreter')
+        with tempfile.TemporaryDirectory() as d:
+            proc = self.run_tree(
+                d,
+                test_a_leaks='''
+                    import gc
+                    import sys
+                    import unittest
+                    from PySide6.QtCore import QObject
+                    from PySide6.QtWidgets import QApplication, QWidget
+
+                    APP = QApplication.instance() or QApplication(sys.argv)
+                    GONE = []
+
+                    class T(unittest.TestCase):
+                        def test_leave_a_cycle(self):
+                            gc.disable()        # only the runner may collect it
+                            widget, helper = QWidget(), QObject(APP)
+                            widget.itself = widget
+                            helper.destroyed.connect(lambda *_: GONE.append(True))
+                            widget.destroyed.connect(helper.deleteLater)
+                            sys.modules['helper_probe'] = GONE
+                ''',
+                test_b_checks='''
+                    import sys
+                    import unittest
+
+                    class T(unittest.TestCase):
+                        def test_it_was_deleted(self):
+                            self.assertEqual(sys.modules['helper_probe'], [True])
+                ''')
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            with open(os.path.join(d, 'logs', 'shard-01.json'), encoding='utf-8') as handle:
+                names = list(json.load(handle)['modules'])
+            self.assertLess(names.index('test_a_leaks'), names.index('test_b_checks'))
+
     def test_a_widget_left_in_a_cycle_is_destroyed_before_the_next_module(self):
         # #134: otherwise the collector frees it at a moment nobody chose, in a later module
         try:
@@ -614,6 +865,28 @@ class ModuleImportTest(unittest.TestCase):
             with open(os.path.join(d, 'logs', 'shard-01.json'), encoding='utf-8') as handle:
                 names = list(json.load(handle)['modules'])
             self.assertLess(names.index('test_a_leaks'), names.index('test_b_checks'))
+
+    def test_a_module_that_leaves_very_many_widgets_is_the_one_that_fails(self):
+        try:
+            import PySide6.QtWidgets  # noqa: F401
+        except ImportError:
+            self.skipTest('PySide6 is not installed in this interpreter')
+        for count, faults in ((rtp.LEFT_WIDGETS_MAX, 0), (rtp.LEFT_WIDGETS_MAX + 1, 1)):
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as d:
+                proc = self.run_tree(d, test_a_leaves=f'''
+                    import sys
+                    import unittest
+                    from PySide6.QtWidgets import QApplication, QWidget
+
+                    APP = QApplication.instance() or QApplication(sys.argv)
+
+                    class T(unittest.TestCase):
+                        def test_leave_them(self):
+                            sys.modules['kept_probe'] = [QWidget() for _ in range({count})]
+                ''')
+                self.assertEqual(proc.returncode, faults, proc.stdout + proc.stderr)
+                self.assertIn(f'left {count} widgets', proc.stdout)
+                self.assertEqual('close_and_delete()' in proc.stdout, bool(faults))
 
     def test_a_module_that_leaves_an_application_without_widgets_is_the_one_that_fails(self):
         # test_early_notice did, and the shard aborted in whichever widget module came next

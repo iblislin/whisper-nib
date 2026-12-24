@@ -10,6 +10,7 @@ grey; Regular strokes are twice as thick. The same 16 px icon is therefore Regul
 display scaling and Thin at 150 %.
 """
 import logging
+import math
 import os
 
 from whisperwriter import app_paths
@@ -190,6 +191,20 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
 
 
 FLAT_LOGO_STROKE = 11           # on logo.svg's 256 grid; the artwork's own Thin stroke is 8
+# The round label's carved logos (#255, maintainer 2026-12-23): engraved while transcribing, raised
+# while recording. One line for both:
+ROUND_LOGO_STROKE = 6               # finer than the artwork's 8: the line the maintainer chose by eye
+ROUND_ENGRAVED_SHADOW_SHARE = 0.4   # of the line's width, from its upper edge, inside the line
+ROUND_ENGRAVED_SHADOW_ALPHA = 0.75  # black over the disc's colour: #3A3A3A on LABEL_BACKGROUND
+ROUND_ENGRAVED_RIM = 2.6 / 170      # the white rim below the line, a share of the disc's diameter
+ROUND_RAISED_FACE = '#FFE0DC'       # the raised line's face, a pale pink on the red disc ...
+ROUND_RAISED_TOP = '#FFFFFF'        # ... its upper edge catching the light ...
+ROUND_RAISED_UNDER = '#E8796E'      # ... and its lower edge turned away from it
+ROUND_RAISED_EDGE_SHARE = 0.36      # of the line's width, each edge, inside the line
+ROUND_RAISED_SHADOW = '#3B0001'     # the dark red of the shadow the line casts on the disc
+ROUND_RAISED_DROP = 5.5 / 170       # how far below the line it reaches, a share of the diameter
+ROUND_RAISED_BLUR = 0.8 / 170       # its blur, a share of the diameter
+ROUND_RAISED_STRENGTH = 1.9         # how dark it is right under the line, before it is cut at 1
 
 
 def flat_logo_pixmap(height_px, dpr, color):
@@ -224,6 +239,167 @@ def flat_logo_pixmap(height_px, dpr, color):
     pixmap = QPixmap.fromImage(image)
     pixmap.setDevicePixelRatio(dpr)
     return pixmap
+
+
+def round_engraved_tones(disc):
+    """(floor, shadow) of the round label's engraved line on a disc of the colour `disc`: the
+    floor is ENGRAVE_INK over it, as in the bar label, the shadow black at
+    ROUND_ENGRAVED_SHADOW_ALPHA over it. Both opaque."""
+    from PySide6.QtGui import QColor
+    from whisperwriter.ui import tokens
+    from whisperwriter.ui.widgets.colour import qcolor
+    under, ink = QColor(disc), qcolor(tokens.ENGRAVE_INK)
+
+    def over(colour, alpha):
+        return QColor(*(round(f * alpha + b * (1 - alpha)) for f, b in
+                        ((colour.red(), under.red()), (colour.green(), under.green()),
+                         (colour.blue(), under.blue()))))
+
+    return over(ink, ink.alphaF()), over(QColor(0, 0, 0), ROUND_ENGRAVED_SHADOW_ALPHA)
+
+
+# The carved logos are masks (only their alpha counts) drawn LOGO_SUPERSAMPLE times the device size,
+# combined with QPainter's composition modes and reduced at the end.
+
+def _blank(size):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    image = QImage(size, QImage.Format_ARGB32_Premultiplied)
+    image.fill(Qt.transparent)
+    return image
+
+
+def _moved(image, mask, dx=0, dy=0, mode=None):
+    """`image` with `mask` drawn on it (dx, dy) px away, in composition `mode`."""
+    from PySide6.QtGui import QPainter
+    painter = QPainter(image)
+    if mode is not None:
+        painter.setCompositionMode(mode)
+    painter.drawImage(dx, dy, mask)
+    painter.end()
+    return image
+
+
+def _tinted(mask, colour):
+    """A copy of `mask` in `colour` (a translucent one thins it)."""
+    from PySide6.QtGui import QColor, QPainter
+    image = mask.copy()
+    painter = QPainter(image)
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(image.rect(), QColor(colour))
+    painter.end()
+    return image
+
+
+def _outside(mask, dy, colour):
+    """`colour` everywhere `mask` moved down by dy does not reach: laid ATOP the line, its upper
+    edge of |dy| px (dy > 0) or its lower one (dy < 0), inside the line."""
+    from PySide6.QtGui import QColor, QPainter
+    image = _blank(mask.size())
+    image.fill(QColor(colour))
+    return _moved(image, mask, 0, dy, QPainter.CompositionMode_DestinationOut)
+
+
+def _round_line(height_px, dpr, reach_x, reach_y):
+    """(mask, px per grid unit) of the glyph with a line of ROUND_LOGO_STROKE, supersampled, with at
+    least reach_x / reach_y (supersampled px) of room on either side, so that the glyph is in the
+    middle; None without QtSvg. height_px is the glyph's height with its own strokes, as for
+    flat_logo_pixmap."""
+    from PySide6.QtCore import QByteArray, QRectF, QSize
+    from PySide6.QtGui import QPainter
+    try:
+        from PySide6.QtSvg import QSvgRenderer
+    except ImportError:
+        _warn_no_qtsvg()
+        return None
+    source = _logo_glyph_svg()
+    own = QSvgRenderer(QByteArray(source)).boundsOnElement('glyph')
+    renderer = QSvgRenderer(QByteArray(source.replace(
+        b'stroke-width="8"', b'stroke-width="%g"' % ROUND_LOGO_STROKE)))
+    bounds = renderer.boundsOnElement('glyph')
+    renderer.setViewBox(bounds)
+    over = LOGO_SUPERSAMPLE
+    per_unit = height_px * dpr * over / own.height()
+    width, height = bounds.width() * per_unit, bounds.height() * per_unit
+    mask = _blank(QSize(*((math.ceil(side / over) + 2 * math.ceil(reach / over)) * over
+                          for side, reach in ((width, reach_x), (height, reach_y)))))
+    painter = QPainter(mask)
+    renderer.render(painter, QRectF((mask.width() - width) / 2, (mask.height() - height) / 2,
+                                    width, height))
+    painter.end()
+    return mask, per_unit
+
+
+def _reduced(image, dpr):
+    """A supersampled image as a pixmap at its device size."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QPixmap
+    pixmap = QPixmap.fromImage(image.scaled(
+        image.width() // LOGO_SUPERSAMPLE, image.height() // LOGO_SUPERSAMPLE,
+        Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
+    pixmap.setDevicePixelRatio(dpr)
+    return pixmap
+
+
+def round_engraved_logo_pixmap(height_px, dpr, disc, rim_px):
+    """The logo glyph engraved into the round label's disc (#255), lit from straight above: a
+    floor line of ROUND_LOGO_STROKE, its upper ROUND_ENGRAVED_SHADOW_SHARE in shadow (inside the
+    line, which gets no wider) and a white rim `rim_px` (logical) below it. The pixmap has room for
+    the rim above and below alike, so centring it centres the glyph."""
+    from PySide6.QtGui import QPainter, QPixmap
+    rim = round(rim_px * dpr * LOGO_SUPERSAMPLE)
+    made = _round_line(height_px, dpr, 0, rim)
+    if made is None:
+        return QPixmap()
+    line, unit = made
+    floor, shadow = round_engraved_tones(disc)
+    depth = max(1, round(ROUND_LOGO_STROKE * unit * ROUND_ENGRAVED_SHADOW_SHARE))
+    atop = QPainter.CompositionMode_SourceAtop      # keeps the line's own alpha: it gets no wider
+    carved = _moved(_tinted(line, floor), _outside(line, depth, shadow), mode=atop)
+    swept = _blank(line.size())
+    for dy in range(1, rim + 1):
+        _moved(swept, line, 0, dy)
+    return _reduced(_moved(_tinted(swept, LOGO_HIGHLIGHT), carved), dpr)
+
+
+def round_raised_logo_pixmaps(height_px, dpr, disc_px):
+    """(shadow, line) of the logo glyph standing out of the round label's disc (#255), lit from
+    straight above; `disc_px` is the disc's diameter (logical). The line is pale pink with a white
+    upper and a darker lower edge, each inside it. The shadow falls below it, fading out, and is a
+    picture of its own, so that the caller can keep it inside the disc. Both are the same size, the
+    glyph in the middle."""
+    from PySide6.QtGui import QColor, QPainter, QPixmap
+    over = LOGO_SUPERSAMPLE
+    drop = max(1, round(ROUND_RAISED_DROP * disc_px * dpr * over))
+    blur = int(ROUND_RAISED_BLUR * disc_px * dpr * over)
+    made = _round_line(height_px, dpr, blur, drop + blur)
+    if made is None:
+        return QPixmap(), QPixmap()
+    line, unit = made
+    plus, atop = QPainter.CompositionMode_Plus, QPainter.CompositionMode_SourceAtop
+
+    def average(mask, shifts):
+        """The weighted sum of `mask` moved by each (dx, dy, weight)."""
+        total = _blank(mask.size())
+        for dx, dy, weight in shifts:
+            _moved(total, _tinted(mask, QColor(0, 0, 0, round(255 * weight))), dx, dy, plus)
+        return total
+
+    # thickest just below the line: the nearer copy weighs more; then a box blur, one way each
+    weights = [1 - i / drop for i in range(drop)]
+    cast = average(line, [(0, i + 1, w / sum(weights)) for i, w in enumerate(weights)])
+    if blur:
+        box = range(-blur, blur + 1)
+        cast = average(cast, [(j, 0, 1 / len(box)) for j in box])
+        cast = average(cast, [(0, j, 1 / len(box)) for j in box])
+    strength = ROUND_RAISED_STRENGTH - 1
+    _moved(cast, _tinted(cast, QColor(0, 0, 0, round(255 * strength))), mode=plus)
+
+    edge = max(1, round(ROUND_LOGO_STROKE * unit * ROUND_RAISED_EDGE_SHARE))
+    carved = _tinted(line, ROUND_RAISED_FACE)
+    _moved(carved, _outside(line, -edge, ROUND_RAISED_UNDER), mode=atop)
+    _moved(carved, _outside(line, edge, ROUND_RAISED_TOP), mode=atop)
+    return _reduced(_tinted(cast, ROUND_RAISED_SHADOW), dpr), _reduced(carved, dpr)
 
 
 # -- the C2-high logo (rc.6 item 4) --------------------------------------------------------------
@@ -351,10 +527,22 @@ def logo_nib_centre():
     return _logo_split()[2]
 
 
-_logo_images = {}
+LOGO_LIGHT_STEP = 3     # degrees between two kept pictures of the logo lit from a side (#273)
+_logo_images = {}       # (physical px, light) -> the resting logo
+_logo_layer_cache = []
+
+# The soft engraving of a logo lit from a given side (#273), as make_logo.soft_image draws the large
+# picture: the mean of the engraving over shifts from 0.5 to 1.5 of its depth. Five steps look like 48
+# at these sizes (tests/test_logo_light.py), and a fifth of 255 is a whole number, so the layers add up
+# to full strength in 8 bits. While the nib turns each picture is on the screen for one frame and is
+# drawn in that frame: three steps (a third of 255 is whole too), at most 5 of 255 away from five.
+LOGO_SOFT_START = 0.5
+LOGO_SOFT_LENGTH = 1.0
+LOGO_SOFT_STEPS = 5
+LOGO_SOFT_STEPS_TURNING = 3
 
 
-def _logo_image(physical, nib_angle=0.0):
+def _logo_image(physical, nib_angle=0.0, light=None):
     """The engraved logo as a physical x physical QImage, the nib turned `nib_angle` degrees
     about the vertical (screen up-down) axis through the centre of its bounding box, in
     perspective, while everything else stays. The microphone stands upright in the user's
@@ -365,11 +553,16 @@ def _logo_image(physical, nib_angle=0.0):
     rendered each time from the SVG (the nib painted under a QTransform with a Y-axis
     rotation), never kept. The light stays above the screen: the highlight shift is applied
     after the turn.
+
+    `light` (#273): None is the logo as it is, lit from straight above. A number draws the soft
+    engraving lit from that many degrees from straight above, positive from the left; each resting
+    picture is kept (at most 41 angles, ui/logo_light.py).
     """
     resting = nib_angle % 360.0 == 0.0
-    image = _logo_images.get(physical) if resting else None
+    image = _logo_images.get((physical, light)) if resting else None
     if image is not None:
         return image
+    import math
     from PySide6.QtCore import QByteArray, QRectF, Qt
     from PySide6.QtGui import QColor, QImage, QPainter
     from PySide6.QtSvg import QSvgRenderer
@@ -380,11 +573,11 @@ def _logo_image(physical, nib_angle=0.0):
         out.fill(Qt.transparent)
         return out
 
-    def render(svg, dy=0.0):
+    def render(svg, dy=0.0, dx=0.0):
         out = blank()
         painter = QPainter(out)
         painter.setRenderHint(QPainter.Antialiasing, True)
-        QSvgRenderer(QByteArray(svg)).render(painter, QRectF(0, dy, hi, hi))
+        svg.render(painter, QRectF(dx, dy, hi, hi))
         painter.end()
         return out
 
@@ -398,26 +591,47 @@ def _logo_image(physical, nib_angle=0.0):
         painter.end()
         return out
 
-    background, glyph = _logo_layers(_logo_enlarged(_logo_source()))
+    if not _logo_layer_cache:       # once: a paintEvent gets here, and it must not read a file
+        _logo_layer_cache.append(_logo_layers(_logo_enlarged(_logo_source())))
+    background, glyph = (QSvgRenderer(QByteArray(svg)) for svg in _logo_layer_cache[0])
     if resting:
-        def glyph_mask(dy=0.0):
-            return render(glyph, dy)
+        def glyph_mask(dy=0.0, dx=0.0):
+            return render(glyph, dy, dx)
     else:
         mic_svg, nib_svg, (cx, cy) = _logo_split()
-        nib_renderer = QSvgRenderer(QByteArray(nib_svg))
+        mic, nib_renderer = QSvgRenderer(QByteArray(mic_svg)), QSvgRenderer(QByteArray(nib_svg))
         scale = hi / 256.0
 
-        def glyph_mask(dy=0.0):
-            out = render(mic_svg, dy)       # the nib is painted last, as in the one-piece SVG
+        def glyph_mask(dy=0.0, dx=0.0):
+            out = render(mic, dy, dx)       # the nib is painted last, as in the one-piece SVG
             # A turn about the VERTICAL axis through the nib's centre, in perspective, then the
-            # screen-space shift dy that the engraving needs (see _paint_nib_turn).
+            # screen-space shift that the engraving needs (see _paint_nib_turn).
             painter = QPainter(out)
-            _paint_nib_turn(painter, nib_renderer, cx, cy, scale, nib_angle, (0, dy), hi)
+            _paint_nib_turn(painter, nib_renderer, cx, cy, scale, nib_angle, (dx, dy), hi)
             painter.end()
             return out
 
+    def mean_shifted():
+        """The mean of the shifted masks, away from the light."""
+        out = blank()
+        painter = QPainter(out)
+        painter.setCompositionMode(QPainter.CompositionMode_Plus)
+        right, down = math.sin(math.radians(light)), math.cos(math.radians(light))
+        steps = LOGO_SOFT_STEPS if resting else LOGO_SOFT_STEPS_TURNING
+        share = QColor(0, 0, 0, 255 // steps)       # not setOpacity: it rounds to 1/256
+        for i in range(steps):
+            way = depth * (LOGO_SOFT_START + LOGO_SOFT_LENGTH * (i + 0.5) / steps)
+            layer = glyph_mask(way * down, way * right)
+            fade = QPainter(layer)      # in place, a copy costs more; only the alpha counts below
+            fade.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+            fade.fillRect(layer.rect(), share)
+            fade.end()
+            painter.drawImage(0, 0, layer)
+        painter.end()
+        return out
+
     depth = max(1.0, LOGO_THIN_STROKE * hi / 256.0 / 2.0)    # half the stroke, at least 1 px
-    mask, shifted = glyph_mask(), glyph_mask(depth)
+    mask, shifted = glyph_mask(), glyph_mask(depth) if light is None else mean_shifted()
     wall = tint(mask, LOGO_SHADOW)
     painter = QPainter(wall)
     painter.setCompositionMode(QPainter.CompositionMode_DestinationOut)
@@ -432,17 +646,55 @@ def _logo_image(physical, nib_angle=0.0):
     painter.end()
     image = out.scaled(physical, physical, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
     if resting:
-        _logo_images[physical] = image
+        _logo_images[physical, light] = image
     return image
 
 
-def logo_pixmap(logical_px, dpr=None, nib_angle=0.0):
+def _logo_image_between(physical, light):
+    """The resting logo lit from `light` degrees. Between two steps of LOGO_LIGHT_STEP it is the
+    linear blend of the two kept pictures beside it (at most 5 of 255 away from the picture drawn at
+    that angle, tests/test_logo_light.py), so a light on its way needs no pictures of its own."""
+    import math
+    from PySide6.QtGui import QPainter
+    below = math.floor(light / LOGO_LIGHT_STEP) * LOGO_LIGHT_STEP
+    part = (light - below) / LOGO_LIGHT_STEP
+    first = _logo_image(physical, 0.0, below)
+    if part == 0.0:
+        return first
+    second = _logo_image(physical, 0.0, below + LOGO_LIGHT_STEP)
+    out = first.copy()
+    painter = QPainter(out)
+    # Source with an opacity is new * part + old * (1 - part), alpha included. Not Plus: Qt limits its
+    # sum to 255 BEFORE it applies the opacity, and the opaque middle would come out see-through.
+    painter.setCompositionMode(QPainter.CompositionMode_Source)
+    painter.setOpacity(part)
+    painter.drawImage(0, 0, second)
+    painter.end()
+    return out
+
+
+def logo_lights_missing(logical_px, dpr, lights):
+    """Those of `lights` (steps of LOGO_LIGHT_STEP) whose resting picture is not kept yet at this size,
+    in the order given; none before the first lit logo of this size was painted, so that drawing one
+    ahead (`keep_logo_light`) never is what reads the artwork."""
+    physical = max(1, round(logical_px * dpr))
+    kept = {light for size, light in _logo_images if size == physical and light is not None}
+    return [light for light in lights if light not in kept] if kept else []
+
+
+def keep_logo_light(logical_px, dpr, light):
+    """Draw the resting logo lit from `light` degrees now, so that a later paint finds it kept."""
+    _logo_image(max(1, round(logical_px * dpr)), 0.0, light)
+
+
+def logo_pixmap(logical_px, dpr=None, nib_angle=0.0, light=None):
     """The app logo, C2-high engraved, logical_px logical px square at device ratio dpr.
 
     Rendered from the SVG at round(logical_px * dpr) physical pixels for that ratio, never
     scaled from another one. Meant for 24 physical px and up, where the .ico is engraved too.
     `nib_angle` turns the pen nib that many degrees about the vertical axis through its own
-    centre (the status page easter egg); 0 is the logo at rest.
+    centre (the status page easter egg); 0 is the logo at rest. `light`: see `_logo_image`; between
+    two steps the resting logo is a blend (`_logo_image_between`), a turned one is drawn at that angle.
     """
     from PySide6.QtGui import QPixmap
     if dpr is None:
@@ -452,7 +704,12 @@ def logo_pixmap(logical_px, dpr=None, nib_angle=0.0):
     except ImportError:
         _warn_no_qtsvg()
         return QPixmap()
-    pm = QPixmap.fromImage(_logo_image(max(1, round(logical_px * dpr)), nib_angle))
+    physical = max(1, round(logical_px * dpr))
+    if light is None or nib_angle % 360.0 != 0.0:
+        image = _logo_image(physical, nib_angle, light)
+    else:
+        image = _logo_image_between(physical, light)
+    pm = QPixmap.fromImage(image)
     pm.setDevicePixelRatio(dpr)
     return pm
 

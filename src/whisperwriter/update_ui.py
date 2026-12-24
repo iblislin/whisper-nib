@@ -36,6 +36,7 @@ opens. The updater itself always fetches the app-only MSI, and copies the model 
 models folder first when it is the one the full MSI bundles (UpdateController's
 `before_install`).
 """
+import contextlib
 import functools
 import html
 import os
@@ -49,6 +50,7 @@ from whisperwriter import icons
 from whisperwriter import install_files
 from whisperwriter import model_delete
 from whisperwriter import models
+from whisperwriter import resumable
 from whisperwriter import update_toast
 from whisperwriter import updater
 from whisperwriter.download_queue import DownloadQueue
@@ -544,7 +546,8 @@ class UpdateController(QObject):
     def report_last_result(self):
         """Tell the user how the previous update ended; whether it succeeded, None without one."""
         installed = getattr(self.updater, 'installed', None) or self.installed
-        result = updater.take_outcome(self.updates_dirs, installed)
+        result = updater.take_outcome(self.updates_dirs, installed,
+                                      failed=updater.UPDATE_FAILED_FLAG in sys.argv[1:])
         if result is None:
             return None
         ok, message = updater.describe_result(result)
@@ -852,10 +855,16 @@ class UpdateController(QObject):
         else:
             self.install(self._ready)
 
-    def _installer_failed(self, error):
-        print(f'updater: could not start the installer: {error}')
+    def _installer_failed(self, error, released):
+        updater.say(f'updater: could not start the installer: {error}')
         self._fail(html.escape(translate('update_ui', 'Could not start the installer ({error})').format(
             error=error)))
+        if released:
+            # the tray icon, and its notifications, are gone by now (#130)
+            Modal.message(None, tr(DIALOG_TITLE), translate(
+                'update_ui', 'Update failed: {error}. The current version stays in '
+                             'use.').format(error=error))
+            return
         self.notify(tr(DIALOG_TITLE), translate(
             'update_ui', 'Could not start the installer ({error}); the current version '
                          'stays in use.').format(error=error))
@@ -874,12 +883,15 @@ class UpdateController(QObject):
         updates_dir, install_dir = self.updates_dir, self.install_dir
         notice = update_toast.Notice(
             translate('update_ui', 'Updating to {version}').format(version=version),
+            # msiexec shows no error (/passive), and nobody is left who could. A late failure may have
+            # taken the old version away, so the Start menu alone is not enough.
             translate('update_ui', 'This takes about half a minute; then WhisperNib opens again by '
-                                   'itself.'),
+                                   'itself. If it has not opened after a few minutes, start it from '
+                                   'the Start menu, or install it again.'),
             translate('update_ui', 'Close'), updates_dir)
 
         def end(code):
-            print('updater: msiexec started; quitting')
+            updater.say('updater: msiexec started; quitting')
             if exit_now is not None:
                 exit_now(code)              # on this thread: every ms counts (install_and_exit)
 
@@ -891,7 +903,8 @@ class UpdateController(QObject):
                 on_step=lambda step, programs=(): relay.send('_installStep', step, list(programs)),
                 before_start=notice.show, times=times)
             if failures:
-                notice.clear()
+                with contextlib.suppress(Exception):
+                    notice.clear()
                 return failures[0]
             return None
 
@@ -932,17 +945,26 @@ class UpdateController(QObject):
             self._install_when_free()
             return
         reason = error if error is not None else failure
-        if reason is not None:
-            self._installer_failed(reason)
-            if not handover.released:
-                return                      # nothing was released: the program keeps running
-            if isinstance(reason, updater.UpdateError):
-                # #130, files still in use: the tray icon, and its notifications, are gone by now
-                Modal.message(None, tr(DIALOG_TITLE), translate(
-                    'update_ui', 'Update failed: {error}. The current version stays in '
-                                 'use.').format(error=reason))
-        if reason is not None or self.exit_now is None:
+        if reason is None:
+            if self.exit_now is None:
+                self.quit_app()
+            return
+        try:
+            self._installer_failed(reason, handover.released)
+        finally:
+            if handover.released:           # else the program keeps running
+                self._quit_half_shut_down()
+
+    def _quit_half_shut_down(self):
+        """The engine and the tray icon are gone: the program must end. quit_app() does the clean-up
+        again, so what failed in the release may fail there too."""
+        try:
             self.quit_app()
+        except Exception as error:      # noqa: BLE001 -- see above
+            updater.say(f'updater: could not quit: {type(error).__name__}: {error}')
+            if self.exit_now is None:
+                raise
+            self.exit_now(1)
 
 
 # --- rc.5 item 22, 0.2.1 #65: the model download ---------------------------------------------
@@ -954,6 +976,8 @@ def tr_models(text):
 VERIFYING = 'verifying'     # check(key) while the row's local file is being hashed (or its
                             # digest waits for the release's SHA256SUMS.txt)
 QUEUED = 'queued'           # check(key) while its file waits for its turn to be hashed (#233)
+
+FELL_BACK_SHOWN_MS = 6000   # how long a download's row says that it began again (#274)
 
 # the user-visible offline note of the model list (#233)
 LISTING_OFFLINE = QT_TRANSLATE_NOOP(
@@ -1054,6 +1078,8 @@ class ModelController(QObject):
     stateChanged = Signal()
     _listFinished = Signal(object, object)          # listing, error
     _downloadProgress = Signal(str, object, object)  # key, done bytes, total bytes
+    _downloadRetrying = Signal(str)                 # key: its connection broke (#274)
+    _downloadFellBack = Signal(str)                 # key: its packed copy is of no use (#274)
     _downloadFinished = Signal(str, object, object)  # key, path, error
     _storesLoaded = Signal(object, object)          # stored sums, error
     _sumsFinished = Signal(object, object, object)  # token, {name: sha256}, error
@@ -1082,6 +1108,11 @@ class ModelController(QObject):
         self.check_cancel = None
         self._checks = {}                   # key -> models.LocalCheck, VERIFYING or QUEUED
         self._progress = {}                 # key -> (done, total) of the running download
+        self._retrying = False              # it waits for its connection to come back (#274)
+        self._fell_back = QTimer(self)      # runs while the row says that it began again (#274)
+        self._fell_back.setSingleShot(True)
+        self._fell_back.setInterval(FELL_BACK_SHOWN_MS)
+        self._fell_back.timeout.connect(self._fell_back_shown)
         self._errors = {}                   # key -> why its last download failed
         self._queued = None                 # (key, replace) waiting for the listing
         # #233: the checks
@@ -1094,6 +1125,8 @@ class ModelController(QObject):
         self._percent = {}                  # key -> percent of the file being hashed
         self._listFinished.connect(self.on_list_finished)
         self._downloadProgress.connect(self.on_download_progress)
+        self._downloadRetrying.connect(self.on_download_retrying)
+        self._downloadFellBack.connect(self.on_download_fell_back)
         self._downloadFinished.connect(self.on_download_finished)
         self._storesLoaded.connect(self._on_stores_loaded)
         self._sumsFinished.connect(self._on_sums_finished)
@@ -1123,6 +1156,15 @@ class ModelController(QObject):
     def progress(self, key):
         """(done, total) bytes while `key` downloads, else None."""
         return self._progress.get(key) if key == self.download_key else None
+
+    def retrying(self, key):
+        """Whether the connection of `key`'s download broke and no byte has come since (#274)."""
+        return self._retrying and key == self.download_key
+
+    def fell_back(self, key):
+        """Whether `key`'s download has just begun again from zero, with the original in place of
+        a packed copy that is of no use (#274): true for FELL_BACK_SHOWN_MS, time to read it."""
+        return self._fell_back.isActive() and key == self.download_key
 
     def error(self, key):
         """Why the last download of `key` failed (shown on its row), or None."""
@@ -1203,12 +1245,16 @@ class ModelController(QObject):
             key, replace = queued
             self.download_key = None
             if self.remote(key) is None:
-                self.notify(tr_models(MODEL_DIALOG_TITLE), translate(
-                    'update_ui', 'The models release does not list this model.'))
-                self._drop_queued(key)
+                self._not_listed(key)
                 return
             self._start(key, replace)
         self.start_checks()
+
+    def _not_listed(self, key):
+        """The listing that came has no `key`: say so and end its turn."""
+        self.notify(tr_models(MODEL_DIALOG_TITLE), translate(
+            'update_ui', 'The models release does not list this model.'))
+        self._drop_queued(key)
 
     def _drop_queued(self, key):
         """A download that waited for the listing ends without having started."""
@@ -1418,9 +1464,14 @@ class ModelController(QObject):
 
     def _start(self, key, replace):
         remote = self.remote(key)
+        if remote is None:      # asked for before the listing, its turn came after it
+            self._not_listed(key)
+            return
         print(f'models: downloading {remote.file}')
         self.download_key = key
-        self.cancel_event = threading.Event()
+        self.cancel_event = resumable.CancelEvent()
+        self._retrying = False
+        self._fell_back.stop()
         self._progress[key] = (0, remote.size)
         self.stateChanged.emit()
         self.rowChanged.emit(key)
@@ -1433,6 +1484,8 @@ class ModelController(QObject):
         updater.Worker(
             lambda: models.download_model(
                 client, listing, remote, folder, cancel=event, name=name, digests=digests,
+                retrying=functools.partial(relay.send, '_downloadRetrying', key),
+                fell_back=functools.partial(relay.send, '_downloadFellBack', key),
                 progress=functools.partial(relay.send, '_downloadProgress', key)),
             functools.partial(relay.send, '_downloadFinished', key)).start()
 
@@ -1468,7 +1521,22 @@ class ModelController(QObject):
     def on_download_progress(self, key, done, total):
         if key == self.download_key:
             self._progress[key] = (done, total)
+            self._retrying = False
             self.rowChanged.emit(key)
+
+    def on_download_retrying(self, key):
+        if key == self.download_key:
+            self._retrying = True
+            self.rowChanged.emit(key)
+
+    def on_download_fell_back(self, key):
+        if key == self.download_key:
+            self._fell_back.start()
+            self.rowChanged.emit(key)
+
+    def _fell_back_shown(self):
+        if self.download_key is not None:
+            self.rowChanged.emit(self.download_key)
 
     def on_download_finished(self, key, path, error):
         try:
@@ -1520,8 +1588,8 @@ class ModelController(QObject):
 
     def shutdown(self):
         """Stop the hashing, a running download and the queue (the app is quitting, a test
-        ends)."""
+        ends). What came of the download stays for the next time (#274)."""
         self._stop_checks()
         self.queue.close()
         if self.cancel_event is not None:
-            self.cancel_event.set()
+            self.cancel_event.pause()

@@ -5,7 +5,8 @@ The personal dictionary (#224; docs/personal-dictionary-design.md): the words th
 on the user's own computer from the vocabulary in the settings, the corrections and the transcript
 lines the user edited, plus the words added by hand.
 
-Only what the user decided by hand is stored (`HandFile`: added, removed, blocked). Every other
+Only what the user decided by hand is stored (`HandFile`: added, or blocked, which the page calls
+「不收錄」 / excluded; 0.4.0-rc.1 also wrote `removed`, which reads as blocked). Every other
 entry is computed by `build`, a pure function of its arguments, whenever a source changed: a
 rebuild gives the same entries, and a deleted or excluded record is forgotten with its row.
 
@@ -59,9 +60,11 @@ Text = namedtuple('Text', 'when draft text')
 
 Hand = namedtuple('Hand', 'text state readings at')
 
-Entry = namedtuple('Entry', 'text origins uses corrections last_use weight readings blocked')
+Entry = namedtuple('Entry', 'text origins uses corrections last_use weight readings blocked outlived',
+                   defaults=(False,))
 # origins: a subset of ORIGINS in that order, the strongest first; empty for a word that is only
 # blocked. uses: confirmed texts with the word. last_use: seconds since the epoch, None for never.
+# outlived: a `removed` line that the vocabulary overrides; without the word there it is excluded.
 
 
 def key_of(text):
@@ -114,11 +117,22 @@ def build(texts, vocabulary=(), hands=(), now=None):
     user's `Hand` decisions. The same arguments give the same result; `now` is for replays."""
     now = time.time() if now is None else now
     texts = sorted(texts, key=lambda t: t.when)
-    hands = {key_of(h.text): h for h in hands}
-    forgotten = {key: h.at for key, h in hands.items() if h.state == REMOVED}
-
-    def counts_for(key, when):
-        return when > forgotten.get(key, -math.inf)
+    settings = {}
+    for word in vocabulary:
+        if key_of(word):
+            settings.setdefault(key_of(word), word.strip())
+    # A `removed` line of 0.4.0-rc.1: the word stays out, unless the user put it into the vocabulary
+    # again, which is the later of the two decisions
+    decided, outlived = {}, set()
+    for hand in hands:
+        key = key_of(hand.text)
+        if hand.state != REMOVED:
+            decided[key] = hand
+        elif key in settings:
+            outlived.add(key)
+        else:
+            decided[key] = hand._replace(state=BLOCKED)
+    hands = decided
 
     used = defaultdict(list)            # key -> times of the texts with it
     fixed = defaultdict(list)           # key -> times of the corrections to it
@@ -128,22 +142,16 @@ def build(texts, vocabulary=(), hands=(), now=None):
         seen = set()
         for token in latin_terms(text):
             key = token.casefold()
-            if counts_for(key, when):
-                spelled[key][token] += 1
-                if key not in seen:
-                    seen.add(key)
-                    used[key].append(when)
+            spelled[key][token] += 1
+            if key not in seen:
+                seen.add(key)
+                used[key].append(when)
         if draft is not None:
             for word in corrected_words(draft, text):
                 key = key_of(word)
-                if counts_for(key, when):
-                    fixed[key].append(when)
-                    chosen[key][word] += 1
+                fixed[key].append(when)
+                chosen[key][word] += 1
 
-    settings = {}
-    for word in vocabulary:
-        if key_of(word):
-            settings.setdefault(key_of(word), word.strip())
     # Words that are not one Latin token are looked for in the texts themselves
     folded = None
     for key in {*settings, *fixed, *hands} - used.keys():
@@ -152,7 +160,7 @@ def build(texts, vocabulary=(), hands=(), now=None):
         if folded is None:
             folded = [(t.when, t.text.casefold()) for t in texts]
         found = _finder(key)
-        used[key] = [when for when, text in folded if counts_for(key, when) and found(text)]
+        used[key] = [when for when, text in folded if found(text)]
 
     def aged(times):
         return sum(0.5 ** (max(0.0, now - t) / DAY_S / HALF_LIFE_DAYS) for t in times)
@@ -180,7 +188,8 @@ def build(texts, vocabulary=(), hands=(), now=None):
         if added or key in settings:
             evidence += NAMED_EVIDENCE
         entry = Entry(text, origins, len(times), len(fixes), times[-1] if times else None,
-                      math.log1p(evidence), hand.readings if hand is not None else (), blocked)
+                      math.log1p(evidence), hand.readings if hand is not None else (), blocked,
+                      key in outlived)
         (named if added or blocked or key in settings else computed).append(entry)
 
     def order(entry):
@@ -200,7 +209,7 @@ class HandFileError(Exception):
 
 
 class HandFile:
-    """The user's added, removed and blocked words in one small JSON file.
+    """The user's added and excluded words in one small JSON file.
 
     `change` is safe against a second program (a lock file beside it: read, change one word, replace
     the file) and against a crash (a temporary file, fsync, one rename)."""
@@ -420,27 +429,38 @@ class PersonalDictionary(TermSource):
     # Each returns the earlier `Hand` of the word or None, for `undo`, and raises HandFileError.
 
     def add(self, text, readings=()):
-        return self.hands.change(text, ADDED, readings)
+        """Also the way to include an excluded word again, under this spelling."""
+        return self.hands.change(text, ADDED, readings or self._readings(text))
 
     def block(self, text):
-        return self.hands.change(text, BLOCKED)
+        """Exclude the word: no reader gets it, and no source brings it back."""
+        return self.hands.change(text, BLOCKED, self._readings(text))     # for the way back
 
-    def remove(self, text):
-        """Forget the word: what the sources said about it until now no longer counts. A word that
-        no source names leaves no line in the file."""
+    def _readings(self, text):
         key = key_of(text)
-        named = any(key_of(e.text) == key and (e.uses or e.corrections) for e in self.entries())
-        return self.hands.change(text, REMOVED if named else None)
+        return next((h.readings for h in self.hands.read() if key_of(h.text) == key), ())
 
     def restore(self, text):
-        """Take the user's decision about the word back: only the sources speak again."""
+        """Take the user's decision about the word back: only the sources speak again. A blocked word
+        that no source names would then be in no view, so it stays as one the user added. "Named" is
+        the entry's `origins`, not its uses: a word seen in fewer texts than MIN_TEXTS has uses and
+        no origin, and would be lost with its line."""
+        key = key_of(text)
+        entry = next((e for e in self.entries() if key_of(e.text) == key), None)
+        if entry is not None and entry.blocked and not entry.origins:
+            return self.hands.change(entry.text, ADDED, entry.readings)
         return self.hands.change(text, None)
 
     def undo(self, text, before):
-        """Put back what a change of `text` returned."""
+        """Put back what a change of `text` returned. A `removed` line of 0.4.0-rc.1 is not written
+        again: the word goes back as what that line meant."""
         if before is None:
             return self.hands.change(text, None)
-        return self.hands.change(before.text, before.state, before.readings, before.at)
+        state = before.state
+        if state == REMOVED:
+            told = key_of(text) in {key_of(w) for w in self._vocabulary() or ()}
+            state = ADDED if told else BLOCKED
+        return self.hands.change(before.text, state, before.readings, before.at)
 
 
 _DEFAULT = []

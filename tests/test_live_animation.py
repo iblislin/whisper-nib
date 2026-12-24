@@ -35,7 +35,7 @@ from whisperwriter.ui.widgets.live_animation import (  # noqa: E402
 )
 
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'animation_gc_probe.py')
-ARMS = ('glide', 'logo', 'ratio', 'tab', 'scroll', 'focus', 'morph', 'pulse', 'timer')
+ARMS = ('glide', 'logo', 'light', 'ratio', 'tab', 'scroll', 'focus', 'morph', 'pulse', 'timer')
 ROUNDS = 5
 
 
@@ -110,6 +110,16 @@ class TheHelper(unittest.TestCase):
         shiboken6.delete(window)
         slot(2)
         self.assertEqual(seen, [1])
+
+    def test_what_is_connected_is_a_method_of_a_qobject_below_the_stage(self):
+        # not a closure: PySide looks through all of those for each sender that dies
+        owner = Owner()
+        receiver = while_alive(owner, owner.seen_value).__self__
+        self.assertIsInstance(receiver, QObject)
+        self.assertIs(receiver.parent(), owner.animation.parent())
+        shiboken6.delete(owner)
+        delete_deferred()
+        self.assertFalse(shiboken6.isValid(receiver))
 
     def test_an_error_in_the_slot_is_not_hidden(self):
         owner = QWidget()

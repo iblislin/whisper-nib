@@ -39,6 +39,7 @@ from whisperwriter.ui import app_window, motion, ratio_bar, rec_indicator, theme
 from whisperwriter.ui.widgets import form_state, scrollbar, vertical_tabs  # noqa: E402
 
 DURATION_MS = 40
+LIMIT_MS = 1000             # for one window; 50 of them stay below the 240 s of the test
 
 
 class Window(QWidget):
@@ -55,6 +56,12 @@ def logo(window):
     banner = app_window.LogoBanner(window, spin=True)
     banner._spin.start()
     return banner._spin
+
+
+def light(window):
+    banner = app_window.LogoBanner(window, light=True)
+    banner.light.glide.start(30)
+    return banner.light.glide.animation
 
 
 def ratio(window):
@@ -119,14 +126,18 @@ def timer(window):
     window.ticking = Ticking(window)
 
 
-ARMS = {'glide': glide, 'logo': logo, 'ratio': ratio, 'tab': tab, 'scroll': scroll, 'focus': focus,
+ARMS = {'glide': glide, 'logo': logo, 'light': light, 'ratio': ratio, 'tab': tab, 'scroll': scroll, 'focus': focus,
         'morph': morph, 'pulse': pulse, 'timer': timer}
 SLOTS = {'_tick', '_set_nib_angle', '_eased', '_fade_tick', '_apply', '_morph_frame', '_breathe',
          '_timer_slot', 'slot'}
 
 
-def loop(ms):
+def loop(ms, done=lambda: False):
+    """Run Qt's events for `ms`, or until `done()`."""
     run = QEventLoop()
+    look = QTimer()
+    look.timeout.connect(lambda: done() and run.quit())
+    look.start(5)
     QTimer.singleShot(ms, run.quit)
     run.exec()
 
@@ -147,7 +158,11 @@ def main(arm, rounds):
     freed = 0
     gc.collect()
     gc.disable()                            # the scene says when the collector runs
-    for _ in range(rounds):
+    # Not every window dies inside a tick on a slow machine: `pulse` ends with the value it starts with,
+    # so an animation that skips the frames between has no last tick. Then another window has its turn.
+    for _ in range(10 * rounds):
+        if freed == rounds:
+            break
         window = Window()
         window.me = window
         animation = ARMS[arm](window)
@@ -156,7 +171,7 @@ def main(arm, rounds):
         gone = weakref.ref(window)
         collect_at(animation)
         del window, animation
-        loop(3 * DURATION_MS)
+        loop(LIMIT_MS,lambda: gone() is None)
         sys.setprofile(None)
         freed += gone() is None
         gc.collect()

@@ -30,9 +30,20 @@ OTHER = 'other'                  # not a catalogue model (or no file): the error
 Diagnosis = collections.namedtuple('Diagnosis', 'kind name path spec error')
 
 
-def failing_model_path(model_options, environ=None, frozen=None, executable=None):
+def failed_beside(engine):
+    """(path, error) of the live preview's model file that did not load while `engine` runs the
+    selected one instead (WhisperCppBackend.failed_model, #208), or None."""
+    failed = getattr(engine, 'failed_model', None)
+    return failed if isinstance(failed, tuple) else None
+
+
+def failing_model_path(model_options, environ=None, frozen=None, executable=None, engine=None):
     """The model file the local whisper.cpp engine was loading (the rule the engine builder
-    uses, models.resolve_model), or None: API mode, another engine, or no model on disk."""
+    uses, models.resolve_model), or None: API mode, another engine, or no model on disk. With an
+    `engine` that runs, the file it could not load, which is not the configured one."""
+    if engine is not None:
+        failed = failed_beside(engine)
+        return failed[0] if failed else None
     options = model_options or {}
     if options.get('use_api'):
         return None

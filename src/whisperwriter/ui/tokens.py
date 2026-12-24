@@ -292,8 +292,9 @@ BADGE_MARGIN_EM = 12 / 14                # below the screen's top edge; ours (th
 LABEL_SCALE_REFERENCE_PX = 1440          # logical px
 LABEL_SCALE_MIN = 0.5
 # The cards that choose the label's style (#255, ui/style_cards.py), ours, from the maintainer's
-# draft: a picture of the label on a plain desktop colour both red and white stand out from.
-STYLE_PICTURE_BACKGROUND = '#7D8F9C'
+# draft: a picture of the label on a plain ground, segment.css `.ui.secondary.segment` (his choice of
+# 2026-12-23; the grey blue before it was no colour of the theme).
+STYLE_PICTURE_BACKGROUND = READONLY_BACKGROUND
 STYLE_PICTURE_HEIGHT_EM = 9
 STYLE_CARD_PADDING_EM = 0.7
 STYLE_CARD_GAP_EM = 0.8
@@ -352,6 +353,9 @@ TOAST_DISPLAY_MS = 8000
 # The status page logo's easter egg (#75): a click spins the pen nib one turn about the
 # vertical axis through its own centre. WhisperWriter's own, Fomantic has no such thing; one step of the duration scale.
 LOGO_SPIN_MS = DURATION_SLOW_MS
+# The logo's light turning to the lamp's new side while the window moves (#273), with EASE_IN_OUT.
+# WhisperNib's own: the fast step, because it answers a hand that is still moving the window.
+LOGO_LIGHT_MS = DURATION_FAST_MS
 # WhisperWriter values (Fomantic has no label pulse / see-through label):
 PULSE_MS = DURATION_EXTRA_SLOW_MS        # one breath; was 1600, the user found it too fast
 PULSE_MIN_OPACITY = 0.35
