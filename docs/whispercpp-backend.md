@@ -55,7 +55,7 @@ faster-whisper（`backend: ctranslate2`）將在 0.5.0 移除（#272），現在
 |---|---|
 | 我們的 whisper-turbo-zhtw | 在 whispercpp 的「可用的模型」清單下載同一輪的 ggml 檔 |
 | OpenAI 原版（tiny 到 large-v3-turbo） | 清單裡沒有。到 whisper.cpp 的[模型集合](https://huggingface.co/ggerganov/whisper.cpp)下載 ggml 檔，在「模型路徑」選它 |
-| 自己轉成 CTranslate2 的模型 | CTranslate2 的資料夾不能直接轉。需要原本的 Hugging Face 權重，用 whisper.cpp 的 `models/convert-h5-to-ggml.py` 轉。沒有原本權重的話，請留在 0.4.x |
+| 自己轉成 CTranslate2 的模型 | CTranslate2 的資料夾不能直接轉。需要原本的 Hugging Face 權重，用 whisper.cpp 的 `models/convert-h5-to-ggml.py` 轉。沒有原本權重的話，請留在 0.4.x：它會照常運作，模型和設定都不必改 |
 
 `initial_prompt` 在 whisper.cpp 沒有作用，要寫進詞彙（`hotwords`）。
 
