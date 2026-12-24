@@ -54,6 +54,7 @@ small window/clipboard helpers that other modules use directly.
 | `WINDOWS_VIEWER_DELAY_S` | `5.0` | Windows, remote viewers (#256): how long after V the old content goes back. |
 | `WINDOWS_OWN_COPY_WAITS_S` | `0.5` | Windows (#278): how long after V a copy in our own window waits for the program in front to read the text first (`let_the_paste_arrive()`). |
 | `WINDOWS_LOOK_AGAIN_S` | `0.3` | Windows: a wait for the clipboard longer than this makes the paste look at the window in front again (§7). |
+| `WINDOWS_LEAVE_S` | `4.0` | Windows: how long the end of the program waits for a paste that is not over (§7). |
 | `DEFAULT_PASTE_KEY` | `'ctrl+v'` | xdotool key name of the usual paste shortcut. |
 | `PASTE_KEY_BY_WINDOW_CLASS` | `{'urxvt': 'ctrl+Meta_L+v'}` | Per-window-class override of the paste shortcut, keyed by lower-case class name. The `Meta_L` (not `alt`) is deliberate: on the user's keyd setup `alt` maps to a keycode outside the Mod1 modifier, so urxvt never sees the chord. |
 
@@ -256,7 +257,8 @@ starts a recording, *before* the status window can take focus, so that the paste
 window the user was in rather than to whatever holds focus when the text is ready. The value
 persists until the next call (it is not cleared after a paste). Nothing else sets it: it is the window of the
 newest recording, which may have begun while the text before is still on its way. So `main.py` sends the
-window along with each text.
+window along with each text. Then the route hears that a recording began; on Windows only when the method is
+`clipboard`, because that starts to read the user's clipboard (§7).
 
 ### 5.3 `typewrite(text, replace=None, target=REMEMBERED) -> PasteResult`
 
@@ -322,7 +324,7 @@ dictation can be replaced)`. No whole-session replace exists.
 
 When the method is `dotool` and a child is running: send it `SIGINT` (via `os.kill` on its pid) and
 forget it (`dotool_process = None`). For every other method it does nothing. Calling it twice is
-safe. On X11 it first hands over the clipboard (§6b), on Windows the text of a paste that broke off (§7). **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
+safe. On X11 it first hands over the clipboard (§6b), on Windows it waits for a paste that is not over and hands over the text of one that broke off (§7). **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
 
 ## 6. The clipboard method (Linux/X11)
 
@@ -522,11 +524,20 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     is given up from inside the call that waits (`interrupt`, a sent message), the content counts as not
     kept, and the paste goes on. Only an owner whose thread answers nothing at all still costs the paste
     (#197): `EmptyClipboard` waits for it.
+  - While an owner makes a format that is read ahead, no other program can paste. When the take is over
+    (cancelled, too short) the clipboard is closed at once. While the take goes on there is no limit, because
+    who gives up the wait gives up the content: a format that is handed over after the asker has closed the
+    clipboard is refused (1418, `ERROR_CLIPBOARD_NOT_OPEN`) and stays only promised (measured on Windows,
+    2026-12-24, with an owner that needs 1200 ms). So after a cancelled take the next one who pastes waits
+    the owner's time again, and gets it. Only the input method `clipboard` reads ahead (§5.2).
   - Before Ctrl goes down: V must not fall into 170 to 250 ms after any change of the clipboard, our
     own or another program's, because Windows' clipboard service opens it 200 ms after each (wait
     until that is over; the thread listens to `WM_CLIPBOARDUPDATE` from the first recording on); nobody
     may have the clipboard open (wait up to `WINDOWS_FREE_TIMEOUT_S`, then `ClipboardBusy` and no
-    key).
+    key). When another program changes the clipboard again and again, there is never a gap: after 0.5 s
+    (`win_clipboard.PAUSE_S`, twice the 250 ms) the key goes out all the same, for it may be lost then, and
+    without it the paste certainly is. Only when nobody has read the text and it is not on the clipboard any
+    more is that a failed paste: `last_paste` is disarmed and `ClipboardBusy` is raised or reported.
   - Ctrl is down and *h* is over, V is next: nobody may have opened the clipboard meanwhile (wait up
     to `WINDOWS_FREE_AT_KEY_S`, then Ctrl up, no V, `ClipboardBusy`); and it must still be ours: what
     the user copied in that moment is kept, and the text lent again.
@@ -563,8 +574,16 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     cannot be put there because another program keeps the clipboard open, the offer stays, and from then on
     everybody who asks gets it, `rdpclip.exe` and `svchost.exe` too. An offer ends with the program, so
     `cleanup()` tries once more to put the text there (at most 2 s). The next paste brings the old content back.
-  - On the GUI thread (a correction) all of step 10 after `CLIPBOARD_RESTORE_DELAY` is done on a
-    thread `clipboard-later`, which reports a `PasteNotRead` itself.
+  - The program ends while a paste is not over: `cleanup()` waits for it, for at most `WINDOWS_LEAVE_S`, and the
+    old content goes back by the rules above, never earlier: the program in front would paste it. It costs
+    nothing when no paste is under way. When the time is over first (a remote viewer), or nobody has read the
+    text, the text stays, really there. A `lend` that still waits for the owner counts as a paste that is not
+    over; when the time is up it is given up at once: no key, and when the owner answers, the old content (or
+    the text, when that could not be kept) is really put there. After it no window of ours owns the clipboard (#278).
+  - A correction is pasted by the typing worker, in its turn behind the dictations
+    (`waits_for_the_clipboard()`, main.md `paste_correction`). A paste on the GUI thread would still do all of
+    step 10 after `CLIPBOARD_RESTORE_DELAY` on a thread `clipboard-later`, which reports a `PasteNotRead` itself;
+    the program makes none here.
 - **A remote viewer or the console of a virtual machine gets the real text before the key (#256,
   `win_clipboard.VIEWERS`).** Such a program (VNC, AnyDesk, ...) reads the local clipboard when it changes and
   sends the text to the other computer; the paste key then pastes what is there. With an offer that is
@@ -583,7 +602,8 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     Limit: a text that comes back changed, or after the old content has gone back, counts as a copy.
   Pinned by `tests/test_remote_viewer_paste.py`.
 - **No clipboard call waits without a limit (#197).** Every call runs on the clipboard's own thread
-  and the caller waits at most 2 s (`win_clipboard.ANSWER_S`), then `ClipboardBusy` (a
+  and the caller waits at most 2 s (`win_clipboard.ANSWER_S`; `lend` on the typing worker 6 s, `LEND_S`, for an
+  owner whose thread is busy, such as Excel with a large copy), then `ClipboardBusy` (a
   `PyperclipException`); a call that answers later changes nothing any more. A set with no answer
   fails the paste, a restore with no answer leaves the pasted text. A caller on the GUI thread goes on
   answering sent messages while it waits: the clipboard may belong to our own Qt.
@@ -603,7 +623,7 @@ switching the setting off ends its thread. The setting is read for each paste.
 - After every paste that went out, `Replacer.pasted(text, window)`; it returns at once.
 - `paste_correction` sets `ReplaceRequest.old` when `LastPaste.exact_blocker` allows it: the newest entry,
   the text of the last paste, the same window, no session paste, and a working key monitor. The paste
-  need not be armed. With the setting on it runs on the typing worker, never on the GUI thread.
+  need not be armed. It runs on the typing worker, as every correction on Windows, never on the GUI thread.
 - After the target took focus, `Replacer.select(old, window)`. Its answer decides (`rules.ACTIONS`):
   - `selected`: the text without its outer spaces goes on the clipboard (lent, as in §7), then Ctrl+V.
     Right before V, with Ctrl down: the target is in front, `LastPaste.moves` has not changed since

@@ -2484,7 +2484,7 @@ class CorrectionHelpersSpec(Base):
     def test_paste_correction_delegates_with_the_popups_submission_and_the_trailing_space_setting(self):
         self.set('post_processing.add_trailing_space', False)
         popup = mock.Mock(submission='SUB')
-        sim = SimpleNamespace(exact_replace_on=lambda: False)       # its default
+        sim = SimpleNamespace(waits_for_the_clipboard=lambda: False)       # everywhere but on Windows
         host = self.host(input_simulator=sim, correction_popup=popup)
         with mock.patch.object(main, 'paste_correction') as paste:
             host.paste_correction('fixed text', 'TARGET')
@@ -2495,6 +2495,17 @@ class CorrectionHelpersSpec(Base):
         with mock.patch.object(main.error_log, 'report') as report:
             paste.call_args.args[6](error)
         report.assert_called_once_with(error, stage='replace')
+
+    def test_paste_correction_is_the_typing_workers_job_where_a_paste_waits_for_the_clipboard(self):
+        self.set('post_processing.add_trailing_space', True)
+        sim, typist = SimpleNamespace(waits_for_the_clipboard=lambda: True), mock.Mock()
+        host = self.host(input_simulator=sim, correction_popup=mock.Mock(submission='SUB'), typist=typist)
+        with mock.patch.object(main, 'paste_correction') as paste:
+            host.paste_correction('fixed text', 'TARGET')
+            paste.assert_not_called()
+            work, *arguments = typist.submit.call_args.args
+            work(*arguments)
+        paste.assert_called_once_with(sim, 'fixed text', 'TARGET', 'SUB', True, mock.ANY, mock.ANY)
 
     def announce(self, kind, indicator=True):
         host = self.host(tray_icon=mock.Mock(), rec_indicator=mock.Mock() if indicator else None)

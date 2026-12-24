@@ -798,7 +798,14 @@ offered to the status page as the fact `last_api_timing`.
   `error_log.report(error, stage='replace')` (#84: a Shift+Enter that fell back to a plain paste is
   recorded as a paste-category event, code `replace-refused`; `show_error` lists it on the 診斷
   page without a second toast or label, `error_log.QUIET_CODES`). A `PasteNotSent` that comes out
-  of it goes to `error_log.report(error, stage='paste')`, like a dictation's (#141, #142).
+  of it goes to `error_log.report(error, stage='paste')`, like a dictation's (#141, #142), and so does a
+  `TargetWindowGone`.
+  Where `input_simulator.waits_for_the_clipboard()` (Windows with `input_method: clipboard`) it is not called
+  here but submitted to the typing worker: text, target, submission and the trailing
+  space are read before; whether the last paste can be replaced is judged when its turn comes, behind the
+  dictations before it; `announce_paste` is called through `_on_gui`; any other exception is reported by the
+  worker's `on_error`. So the GUI thread waits neither for the paste before nor for the clipboard's owner.
+  At the exit a correction that is still queued is dropped, as a dictation is.
 - `announce_paste(kind, message)`: `ConfigManager.console_print(message)`;
   `tray_icon.setToolTip('WhisperWriter — ' + message)` (em dash with spaces; set directly on the
   tray icon object, not through `Tray`); then, only when `rec_indicator` is truthy:

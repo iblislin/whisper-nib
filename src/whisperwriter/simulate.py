@@ -42,6 +42,9 @@ An armed kind fires ONCE, at the one place of the program that kind belongs to (
   file another program holds open does on Windows, and nothing is removed.
 - `clipboard-not-kept` (#257): the next paste through the clipboard says that the old content could not
   be kept. A `take()` site; the content does come back.
+- `another-window`: Windows only, the next paste through the clipboard behaves as if it had waited for the
+  clipboard and another window were in front since (`WindowsRoute._back_to_the_target`): no key is sent, the
+  text stays on the clipboard and the failure is reported. A `take()` site; elsewhere nothing takes it.
 
 What is raised carries the real messages of the incident of 2026-12-11 (`CUDA failed with error
 out of memory`, `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal`) but its
@@ -66,7 +69,7 @@ import threading
 
 KINDS = ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network', 'dead-mic', 'target-gone',
          'font', 'export', 'skill', 'skill-remove', 'screen-locked', 'own-window', 'model-delete',
-         'clipboard-not-kept')
+         'clipboard-not-kept', 'another-window')
 FLAG = '--simulate-error'
 DEV_FLAG = '--dev'
 ENV_VAR = 'WHISPERNIB_SIMULATE_ERROR'

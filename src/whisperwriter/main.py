@@ -2087,20 +2087,23 @@ class WhisperWriterApp(QObject):
         self.open_correction_popup(self.input_simulator.target_window_id)
 
     def paste_correction(self, text, target):
-        submission = self.correction_popup.submission       # (the popup forgets it after this)
-        if self.input_simulator.exact_replace_on() is True:
-            # #85: asking the other program for its text may take seconds. The typing worker has the
-            # time, and the correction stays in order with the dictations there.
+        # All the user asked for is read here; the popup forgets its submission after this.
+        submission = self.correction_popup.submission
+        trailing_space = ConfigManager.get_config_value('post_processing', 'add_trailing_space')
+        if self.input_simulator.waits_for_the_clipboard() is True:
+            # Windows: other programs may take seconds to give the clipboard, to read it, or to tell their
+            # text (#85), and this waits behind a dictation that is still being pasted: our windows would
+            # stand still. The typing worker has the time, and the order stays.
             self.typist.submit(
-                self._paste_correction, text, target, submission,
+                self._paste_correction, text, target, submission, trailing_space,
                 lambda kind, message: self._on_gui(lambda: self.announce_paste(kind, message)))
         else:
-            self._paste_correction(text, target, submission, self.announce_paste)
+            self._paste_correction(text, target, submission, trailing_space, self.announce_paste)
 
-    def _paste_correction(self, text, target, submission, announce):
+    def _paste_correction(self, text, target, submission, trailing_space, announce):
+        """On the typing worker on Windows: nothing of Qt is touched here."""
         try:
-            paste_correction(self.input_simulator, text, target, submission,
-                             ConfigManager.get_config_value('post_processing', 'add_trailing_space'),
+            paste_correction(self.input_simulator, text, target, submission, trailing_space,
                              announce, lambda error: error_log.report(error, stage='replace'))
         # #141, #142: told like a dictation that was not pasted
         except (PasteNotSent, TargetWindowGone) as error:
