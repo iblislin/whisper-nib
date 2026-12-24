@@ -972,6 +972,16 @@ class Prompts(unittest.TestCase):
                         self.assertFalse(rp.copies(row["text"], x["text"]), x["text"])
                         self.assertEqual(tuple(b.tokens.prompt(", ".join(x.get("list", ())), x["text"], x["style"])), tuple(x["ids"]))
         self.assertGreater(cut, 0)
+        only, gone = self.builder(texts="helping"), 0                          # where only texts that help stay, such a rest goes too
+        with unittest.mock.patch.object(rp, "SHARED", 1), unittest.mock.patch.object(only, "list_for", lambda *_: long), \
+                unittest.mock.patch.object(only, "shared_text", lambda *_: ("公式在前面" + "天氣很好" * 45, "公式")):
+            for u in range(200):
+                x = only.use(0, self.rows[0], u)
+                self.assertIn(x.get("text_kind"), (None, "shared"))
+                if x["kind"] == "list":
+                    gone += 1
+                    self.assertEqual(tuple(b.tokens.prompt(", ".join(x["list"]), "", x["style"])), tuple(x["ids"]))
+        self.assertGreater(gone, 20)
 
     def test_no_made_text_can_be_copied_instead_of_listening(self):
         for label, text, word, want in (("臺中捷運烏日文心北屯線", "萬事如意烏日文心北屯線", "", True), ("臺中捷運烏日文心北屯線", "萬事如意烏日文心北屯線", "烏日文心北屯線", False),

@@ -670,6 +670,9 @@ class Builder:
             out["text_kind"], whole = "other", text             # the list took the room, and the word went with the old end
             while copies(row["text"], text):                    # half of a long word may still stand there
                 text = text[1:]
+            if self.texts == "helping":                         # and then it helps nobody
+                text = ""
+                out.pop("text_kind")
             if text != whole:
                 ids, text = self.tokens.fit(", ".join(listed), text, style)
         assert out.get("text_kind") != "shared" or said(word, text) and said(word, row["text"])
