@@ -787,8 +787,10 @@ offered to the status page as the fact `last_api_timing`.
   item label "Open log folder".)
 - `open_correction_popup(prev=None)`: `correction_popup.open_popup(prev)` (`prev` = the window the
   result will be pasted into).
-- `open_correction_popup_from_tray()`: `self.open_correction_popup(input_simulator.target_window_id)`
-  — the window of the last dictation, not the active one (the tray click has just moved focus).
+- `open_correction_popup_from_tray()`: `self.open_correction_popup(<the window of the newest entry>)`: the
+  window the last text with words was spoken for, kept as it arrives (§17.5 step 2; a segment's is its
+  session's), or `input_simulator.target_window_id` while there was none. Not the active one (the tray click has
+  just moved focus), nor that of a recording that is still going on (#287).
 - `paste_correction(text, target)`: `paste_correction(input_simulator, text, target,
   correction_popup.submission, <post_processing.add_trailing_space>, self.announce_paste,
   report)` using the module-level function of that name; `report(error)` is
@@ -906,7 +908,9 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   `on_transcription_complete`; **continuous mode only** (0.3.0, #75): `sessionEndedSignal` →
   `on_session_ended`, and a new `SessionBuffer` (`continuous_session.py`) is made as `_session`,
   holding the paste target (`input_simulator.target_window_id`, which `on_activation` has just
-  remembered) and the label's session text is cleared (`rec_indicator.set_session_text('')`); every
+  remembered), the recorder's `mark` becomes `partial(OfSession, buffer)`, so that all it reports names its own
+  buffer (#287; `_session` is only that of the newest session),
+  and the label's session text is cleared (`rec_indicator.set_session_text('')`); every
   other mode sets `_session = None`; `timingSignal` → `note_transcription_timing` (#26, both
   recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for
   during the recording happens when it is over); then, when `_take` is not None and no session is made, the
@@ -923,8 +927,8 @@ the first engine is still loading (`_engine_loading`, default False; #50).
 ### 17.4 `stop_result_thread()`
 
 `result_thread.stop()` if the thread exists and is running (and then, #89, the transcript box beside
-the REC label closes: `rec_indicator.end_session_text()`, since a cancelled session pastes nothing);
-otherwise nothing. (Nothing in `src/` calls it any more; the continuous-mode tests use it.)
+the REC label closes: `rec_indicator.end_session_text()`, since a cancelled session pastes nothing, and
+`_session` is set to none, so that a segment still on its way does not open it again); otherwise nothing. (Nothing in `src/` calls it any more; the continuous-mode tests use it.)
 
 ### 17.5 `on_transcription_complete(result)` — the thread's `resultSignal`
 
@@ -941,10 +945,10 @@ In this order:
    another window, since the recorder emitted. Typing happens on the worker, in arrival
    order, never on the GUI thread (a long text takes about a second per 200 characters).
    **[QUIRK]** an empty string is submitted too (the thread emits `''` after an error), and the
-   completion chime below also plays then. **While a continuous session runs (`_session` is a
-   `SessionBuffer`, #75) nothing is typed**: the result is added to the buffer (a blank one adds
-   nothing) and `rec_indicator.set_session_text(buffer.text())` shows what the session has said
-   so far (#89: in the transcript box beside the REC label, no longer inside it; it stays through
+   completion chime below also plays then. **A segment of a continuous session (an `OfSession`; or any result
+   while `_session` is a `SessionBuffer`, #75) is not typed**: it is added to ITS buffer (a blank one adds
+   nothing) and, when that is `_session`, `rec_indicator.set_session_text(buffer.text())` shows what the session
+   has said so far (#89: in the transcript box beside the REC label, no longer inside it; it stays through
    Transcribing and closes only at §17.5a); steps 3 and the counts (`record_daily_stats`) still happen per segment, step 4 does not.
 3. `correction_popup.refresh()` (the history file already has the new line).
 4. If no session is running and `misc.noise_on_completion` is truthy: `chime.play()` — a call
@@ -960,7 +964,8 @@ Why: continuous mode used to type each segment into whatever window had the focu
 was ready, so a user who switched to a PDF while talking got the text in the PDF and lost the focus.
 Now the segments pile up (§17.5) and are pasted once, here.
 
-1. Take `_session` and set it to none; with none, or a buffer that holds nothing (the session
+1. Take the buffer that the `OfSession` names, else `_session`; set `_session` to none when it is that one (when
+   the next session has begun already, #287, it stays); with none, or a buffer that holds nothing (the session
    heard nothing), return: nothing is pasted, nothing chimes. `failed` makes no difference: a
    session that ended on a failure still pastes what was heard (the recorder reported the failure).
 2. `typist.submit(_deliver_session, buffer.target, buffer.text(), buffer.segment_count)`. The text is the segments
@@ -977,7 +982,8 @@ Now the segments pile up (§17.5) and are pasted once, here.
    thread, when `misc.noise_on_completion` is truthy.
 4. (#89) The transcript box beside the REC label closes AFTER the paste, whatever it did:
    `rec_indicator.end_session_text()` (when `rec_indicator` is truthy) runs on the GUI thread
-   from the typing worker's `finally`; a session with nothing to paste (step 1) closes it at once.
+   from the typing worker's `finally`; a session with nothing to paste (step 1) closes it at once. The
+   paste does not close it when the next session has begun meanwhile (#287): the box is that one's now.
    While the session's last segment is still being transcribed (the label says Transcribing) the
    box stays with the text so far, and that segment's text is appended when it arrives (§17.5).
 

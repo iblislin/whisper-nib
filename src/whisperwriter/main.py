@@ -102,7 +102,7 @@ from whisperwriter.audio_player import Chime  # noqa: E402
 from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
-from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
+from whisperwriter.continuous_session import OfSession, SessionBuffer  # noqa: E402
 from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TakeText, TargetWindowGone  # noqa: E402
 from whisperwriter.key_listener import InputEvent, KeyCode, KeyListener, parse_key_names  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
@@ -2043,8 +2043,9 @@ class WhisperWriterApp(QObject):
         self._ensure_correction_popup().toggle()
 
     def open_correction_popup_from_tray(self):
-        # The tray click has just moved the focus, so the target is the last dictation's window.
-        self.open_correction_popup(self.input_simulator.target_window_id)
+        # The tray click has just moved the focus, so the target is the window of the newest entry, which the
+        # popup selects. Not target_window_id: that is a recording's that may still be going on (#287).
+        self.open_correction_popup(getattr(self, '_entry_window', self.input_simulator.target_window_id))
 
     def paste_correction(self, text, target):
         submission = self.correction_popup.submission       # (the popup forgets it after this)
@@ -2594,6 +2595,9 @@ class WhisperWriterApp(QObject):
             # the focus NOW (on_activation remembered it before calling this), when it ends
             simulator = getattr(self, 'input_simulator', None)
             self._session = SessionBuffer(getattr(simulator, 'target_window_id', None))
+            # Everything the recorder reports names this buffer: the next session may have begun, in
+            # another window, before the report arrives (#287). `_session` is only the newest one.
+            thread.mark = functools.partial(OfSession, self._session)
             indicator = self.rec_indicator
             if indicator:
                 # Queued before thread.start(), so it reaches the label before the session's
@@ -2663,6 +2667,7 @@ class WhisperWriterApp(QObject):
             _end_session_text(self)     # a cancelled session pastes nothing: the box has no paste to wait for
             if isinstance(getattr(self, '_session', None), SessionBuffer):
                 _mic_session(self, 'over')       # #150: a pending warning no longer has a text to wait for
+                self._session = None        # a segment still on its way does not open the box again
 
     def record_daily_stats(self, text):
         """Count the finished dictation for the heatmap (#16): counts only, on the stats worker
@@ -2683,18 +2688,24 @@ class WhisperWriterApp(QObject):
         # The 「最近一次轉寫」 figures arrive separately, through note_transcription_timing (#26).
         # Typing runs on a worker, in arrival order; an empty string is submitted as well
         # (the thread emits one after an error) and the chime below still plays.
-        session = getattr(self, '_session', None)
+        newest = session = getattr(self, '_session', None)
+        if isinstance(result, OfSession):
+            session, result = result
         if not isinstance(session, SessionBuffer):
             session = None          # (a stub host that never started one has none)
         if session is not None:
             # #75: a continuous session types nothing while it runs: the segment joins the
             # session's text, which the label shows and on_session_ended() pastes once
             session.add(result)
+            if result.strip():
+                self._entry_window = session.target
             indicator = getattr(self, 'rec_indicator', None)
-            if indicator:
+            if indicator and session is newest:
                 indicator.set_session_text(session.text())
         else:
             if isinstance(result, TakeText):
+                if result.strip():
+                    self._entry_window = result.target
                 target, result = result.target, str(result)
                 self.typist.submit(self.input_simulator.typewrite, result, target=target)
             else:                   # the '' after an error; a recording nobody started with the hotkey (--replay)
@@ -2759,7 +2770,10 @@ class WhisperWriterApp(QObject):
         started in. A session that heard nothing pastes nothing; one that ended on a failure
         (`failed`, a microphone that broke) still pastes what was heard, and the failure itself
         was reported by the recorder."""
-        session, self._session = getattr(self, '_session', None), None
+        newest = getattr(self, '_session', None)
+        session = failed.session if isinstance(failed, OfSession) else newest
+        if session is newest:
+            self._session = None        # else the next one has begun already (#287)
         if not isinstance(session, SessionBuffer) or not session:
             _end_session_text(self)     # nothing to paste: the transcript box has nothing to wait for
             _mic_session(self, 'over')
@@ -2781,7 +2795,9 @@ class WhisperWriterApp(QObject):
             _run_on_gui(self, self.open_correction_popup)
             raise
         finally:
-            _run_on_gui(self, lambda: _end_session_text(self))
+            # When the next session has begun meanwhile, the box is that one's (#287).
+            _run_on_gui(self, lambda: isinstance(getattr(self, '_session', None), SessionBuffer)
+                        or _end_session_text(self))
         self.input_simulator.last_paste.note_session_paste(segments)
 
         def completed():

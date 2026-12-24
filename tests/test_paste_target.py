@@ -22,6 +22,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+import numpy as np  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -241,6 +242,180 @@ class OneDictation(Case):
         self.assertTrue(self.recorders[-1].wait(WITHIN_S * 1000))
         self.until_pasted(1)
         self.assertEqual(self.pasted, [(B, 'one')])
+
+
+class Session(result_thread.ContinuousRecorder):
+    """The real one; `segments` stands for the microphone, and the user ends the session when they are said."""
+
+    def _listen(self, options):
+        self.sample_rate = result_thread.SAMPLE_RATE
+        for number in range(self.segments):
+            self._queue_segment(np.zeros(self.sample_rate, dtype=np.int16), 100)
+
+
+class Label:
+    """The REC label: what the box beside it says, and every change of it."""
+
+    def __init__(self):
+        self.text, self.said = '', []
+
+    def set_session_text(self, text):
+        self.text = text
+        self.said.append(text)
+
+    def end_session_text(self):
+        self.set_session_text('')
+
+    def ignore(self, *arguments):
+        pass
+
+    updateStatus = push_level = push_bands = set_partial = set_preview = set_recognising = ignore
+    set_progress = take_result = ignore
+
+
+class TwoSessions(Case):
+    """#287: the next session begins before the GUI thread has handled the end of the one before."""
+
+    def setUp(self):
+        super().setUp()
+        self.settings['recording_mode'] = 'continuous'
+        self.label = self.app.rec_indicator = Label()
+        for target, name, value in (
+                (main, 'ContinuousRecorder', self.new_session),
+                (main.label_style, 'configured_style', lambda: SimpleNamespace(spectrum=False))):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def new_session(self, model):
+        recorder = Session(model)
+        recorder.segments = len(self.texts)
+        self.recorders.append(recorder)
+        return recorder
+
+    def speak(self, window, *texts):
+        """A whole session, until its recorder has ended; the GUI thread has not run meanwhile."""
+        self.front = window
+        self.texts += [(lambda text=text: text) for text in texts]
+        self.press()
+        self.assertTrue(self.recorders[-1].wait(WITHIN_S * 1000))
+
+    def test_the_gui_thread_is_held_up_between_them(self):
+        self.speak(A, 'one ', 'two ')
+        self.speak(B, 'three ', 'four ')
+        self.assertEqual(self.pasted, [], 'control: the GUI thread has not run')
+        self.until_pasted(2)
+        self.assertEqual(self.pasted, [(A, 'one two '), (B, 'three four ')])
+
+    def test_what_the_first_has_said_already_is_not_lost(self):
+        self.speak(A, 'one ')
+        first = self.app._session
+        first.add('said before ')               # its slot had run already
+        self.speak(B, 'two ')
+        self.until_pasted(2)
+        self.assertEqual(self.pasted, [(A, 'said before one '), (B, 'two ')])
+
+    def test_the_first_said_nothing(self):
+        self.speak(A)
+        self.speak(B, 'two ')
+        self.until_pasted(1)
+        self.assertEqual(self.pasted, [(B, 'two ')])
+
+    def test_a_single_dictation_after_a_session(self):
+        self.speak(A, 'one ')
+        self.settings['recording_mode'] = 'press_to_toggle'
+        self.dictate('two', B)
+        self.until_pasted(2)
+        self.assertEqual(self.pasted, [(A, 'one '), (B, 'two')])
+
+    def test_the_label_shows_only_the_session_under_way(self):
+        go_on, shown = threading.Event(), threading.Event()
+        self.addCleanup(go_on.set)
+        self.addCleanup(shown.set)
+        self.before_the_paste = lambda: shown.wait(WITHIN_S)        # the paste of the first is slow
+        self.speak(A, 'one ')
+        self.front = B
+        self.texts += [lambda: 'two ', lambda: go_on.wait(WITHIN_S) and 'three ']
+        self.press()
+        assert_within(self, lambda: self.label.text == 'two ', 'the second to say something')
+        self.assertEqual(self.pasted, [])
+        shown.set()
+        assert_within(self, lambda: self.pasted == [(A, 'one ')], 'the first to be pasted')
+        self.assertTrue(self.app.typist.drain(WITHIN_S))
+        APP.processEvents()                     # what the paste of the first had for the label
+        self.assertEqual(self.label.text, 'two ', 'the end of the first does not close the box of the second')
+        self.assertNotIn('one ', self.label.said)
+        go_on.set()
+        self.until_pasted(2)
+        assert_within(self, lambda: self.label.text == '', 'the box to close behind the second')
+        self.assertEqual(self.pasted[1], (B, 'two three '))
+
+    def test_a_cancelled_one_pastes_nothing_and_leaves_the_label_empty(self):
+        go_on, second = threading.Event(), threading.Event()
+        self.addCleanup(go_on.set)
+        self.front = A
+        self.texts += [lambda: 'one ', lambda: second.set() or go_on.wait(WITHIN_S) and 'two ']
+        self.press()
+        assert_within(self, lambda: self.label.text == 'one ' and second.is_set(), 'the first segment')
+        recorder = self.recorders[-1]
+        late = threading.Thread(target=lambda: recorder.resultSignal.emit(recorder.mark('still on its way ')))
+        late.start()                    # as the recorder's worker does: it is queued, and runs after the end
+        late.join()
+        threading.Timer(0.05, go_on.set).start()
+        self.app.stop_result_thread()
+        APP.processEvents()
+        self.assertEqual(self.label.text, '')
+        self.speak(B, 'three ')
+        self.until_pasted(1)
+        self.assertEqual(self.pasted, [(B, 'three ')])
+
+
+class TwoSessionsOnWindows(TwoSessions):
+    route = WindowsRoute
+
+
+class TwoSessionsOnWayland(TwoSessions):
+    route = WaylandRoute
+
+
+class TheCorrectionWindowFromTheTray(Case):
+    """It shows the newest text, so it pastes into the window which that one was spoken for."""
+
+    def setUp(self):
+        super().setUp()
+        self.opened = []
+        self.app.open_correction_popup = self.opened.append
+
+    def from_the_tray(self):
+        self.app.open_correction_popup_from_tray()
+        return self.opened[-1]
+
+    def test_while_the_next_recording_is_going_on(self):
+        self.assertIsNone(self.from_the_tray(), 'nothing was said yet')
+        self.dictate('one', A)
+        self.until_pasted(1)
+        go_on = threading.Event()
+        self.addCleanup(go_on.set)
+        self.front = B
+        self.texts.append(lambda: go_on.wait(WITHIN_S) and 'two')
+        self.press()
+        self.assertEqual(self.sim.target_window_id, B, 'control')
+        self.assertEqual(self.from_the_tray(), A)
+        go_on.set()
+        self.until_pasted(2)
+        self.assertEqual(self.from_the_tray(), B)
+
+    def test_a_take_without_words_has_no_entry(self):
+        self.dictate('one', A)
+        self.dictate(' ', B)
+        self.until_pasted(1)
+        self.assertEqual(self.from_the_tray(), A)
+
+    def test_a_session_under_way(self):
+        from whisperwriter.continuous_session import OfSession, SessionBuffer
+        self.sim.target_window_id = B
+        self.app.on_transcription_complete(OfSession(SessionBuffer(A), 'a segment'))
+        self.assertEqual(self.from_the_tray(), A)
 
 
 class OtherPastesMeanwhile(Case):
