@@ -70,9 +70,7 @@ WHOLE = 0.025                    # of its uses a row that is a name and nothing 
 HELP_MOST = 0.6                  # of the lists of a row that has a listable word hold it, at most: else such a row never sees a useless list
 LISTS_MOST = 0.75                # of the uses of such a row have a list, at most
 OFTEN = 3                        # a noun in more of our own sentences is no rare one, whatever the encyclopaedia says: 「衛生紙」
-# Variant a2, for the voices that seldom or never have a word to list. A list that cannot help is there only so that nothing is written
-# that nobody said, a text only so that another subject does no harm. How few are enough is a judgement, not a measurement.
-FEW = {"lists": 0.04, "lists, non-speech": 0.10, "texts": 0.10}
+SAID_NEVER_OVER = 0.33           # with fewer lists a larger share of them helps, but always a minority: else a list means "write me"
 LISTED = ("name", "rare")      # classes of list_words.py that may stand on a list
 _TAIL = "(?:[東西南北中新]?[一二三四五六七八九十]?(?:路|街|大道)|大橋|橋|車站|站|支線|線|港|山|寺|國小|國中|大學|交流道|隧道|工業區|公園)*"
 NAME_TAIL, NAME_TAIL_UNIT = re.compile(_TAIL), re.compile("(?:[區里村鄉鎮市縣](?![區里村鄉鎮市縣立民]))?" + _TAIL)
@@ -316,9 +314,9 @@ def draw(rng, choices):
 
 
 class Builder:
-    def __init__(self, pool_rows, words, tokens, lectures, vocabulary, live, seed=0, judged=(), corpus=(), had_terms=lambda row: True, variant="a"):
+    def __init__(self, pool_rows, words, tokens, lectures, vocabulary, live, seed=0, judged=(), corpus=(), had_terms=lambda row: True, fewer=1):
         """pool_rows: the training mix. lectures: {lecture: {number: label text}} of the whole public split.
-        variant: "a", or "a2" with far fewer lists and texts that cannot help (FEW).
+        fewer: 1, or by what factor there are fewer lists in every source, and fewer texts where no real one exists.
         had_terms(row): may the user's own words (vocabulary, live) stand on a list of this row, as they did in r8?
         judged: texts of the judging sets, which no prompt may hold. corpus: texts kept for judging, not even in parts."""
         self.words, self.tokens, self.lectures, self.vocabulary, self.live = words, tokens, lectures, vocabulary, live
@@ -340,7 +338,7 @@ class Builder:
         for text in set(self.pool["public"]):
             for w, _ in self.words.listable(text):
                 self.holders[w].add(text)
-        self.had_terms, self.variant = had_terms, variant
+        self.had_terms, self.fewer = had_terms, fewer
         # what a decoy is drawn from: the words of a label, a label at a time; Latin ones also from the lectures' other clips
         sources = {"public": self.pool["public"] + [t for clips in lectures.values() for t in clips.values()],
                    "user": [t for _, t in self.own]}
@@ -371,15 +369,19 @@ class Builder:
         """(shares of none, list, text, both; the share of its lists that hold a said word) for a row whose listable words are `own`.
         Most rows have no such word. Their lists cannot help, so the others get more lists, up to LISTS_MOST of their uses, and more
         lists that help, up to HELP_MOST. Over a voice the shares are those of KINDS, and SAID_LISTS or what its rows allow."""
-        if self.variant == "a2" and self.group(row) not in ("ntuml", "user"):
-            lists = LISTS_MOST if own else FEW["lists" if row["text"].strip() else "lists, non-speech"]
-            t = FEW["texts"]
-            return ((1 - lists) * (1 - t), lists * (1 - t), (1 - lists) * t, lists * t), HELP_MOST if own else 0
-        none, listed, text, both = KINDS["near" if self.group(row) in ("ntuml", "user") else "public"]
+        near = self.group(row) in ("ntuml", "user")
+        none, listed, text, both = KINDS["near" if near else "public"]
+        if self.fewer > 1:
+            # fewer lists by one factor in every source: were they missing only where they cannot help, a list would say "a word of me is
+            # said". And fewer texts where there is no real one.
+            listed, text, both = listed / self.fewer, text + both * (1 - 1 / self.fewer), both / self.fewer
+            if not near:
+                text, both, listed = text / self.fewer, both / self.fewer, listed + both * (1 - 1 / self.fewer)
+            none = 1 - listed - text - both
         lists, has = listed + both, self.listable.get(self.voice(row), 1)
         if not has or not row["text"].strip():
             return (none, listed, text, both), 0
-        said_lists = min(SAID_LISTS, has * LISTS_MOST * HELP_MOST / lists)
+        said_lists = min(SAID_LISTS * self.fewer, SAID_NEVER_OVER, has * LISTS_MOST * HELP_MOST / lists)
         helps = min(HELP_MOST, max(said_lists, said_lists / has))
         mine = said_lists * lists / (has * helps)
         now = mine if own else (lists - has * mine) / (1 - has) if has < 1 else lists
@@ -695,7 +697,7 @@ def make_builder(a, mix):
                    read_lectures(a.lectures, tables), [w for w in vocabulary if words.allowed(w)], live, a.seed,
                    judged_texts(a.judged), judged_texts(a.corpus),
                    # r8's own rule for its lists: the user's words stand in no row where they did not stand before
-                   lambda row: prompt_kind(row.get("first_audio", row["audio"]), 0.5, 0) == "terms", a.variant)
+                   lambda row: prompt_kind(row.get("first_audio", row["audio"]), 0.5, 0) == "terms", a.fewer_lists)
 
 
 def main(argv=None):
@@ -716,7 +718,7 @@ def main(argv=None):
     ap.add_argument("--terms-file", required=True)
     ap.add_argument("--base-model", default="openai/whisper-large-v3-turbo")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--variant", choices=("a", "a2"), default="a", help="a2: far fewer lists and texts that cannot help")
+    ap.add_argument("--fewer-lists", type=float, default=1, help="by what factor; 1: the shares of KINDS")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     mix = read_jsonl(a.mix)

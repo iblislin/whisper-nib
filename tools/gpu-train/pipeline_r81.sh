@@ -38,7 +38,7 @@ CORPUS=/w/r81-decode/keep-out/fs-text.jsonl  # FormosaSpeech, kept for judging
 WORDS=(--hotwords-file /work/train/r32_live_hotwords.txt --terms-file /work/train/r32_terms.txt)
 TABLES=(--by-sentence "$IN/by-sentence.tsv" --table "$IN/cased.tsv")
 mkdir -p "${HOME:?}"
-# What may still change stands in one place, `recipe` in data_sense_r81.json, with its limits beside it: the variant of the prompts,
+# What may still change stands in one place, `recipe` in data_sense_r81.json, with its limits beside it: by what factor there are fewer lists,
 # the share of joined rows, the share of short windows. A list built with one recipe is trained with that one.
 recipe() { python3 -c 'import json, sys; print(json.load(open(sys.argv[2], encoding="utf-8"))["recipe"][sys.argv[1]])' "$1" "$2"; }
 
@@ -52,8 +52,8 @@ if [[ "$STEP" == data ]]; then
   python3 "$C/lecture_case.py" --mix "$DATA/kept.jsonl" "${TABLES[@]}" --letters --out "$DATA/single.jsonl" \
     --summary "$DATA/case.json"
   (cd "$DATA" && sha256sum single.jsonl > SINGLE_OK)
-  JOINED="$(recipe joined "$C/data_sense_r81.json")" VARIANT="$(recipe variant "$C/data_sense_r81.json")"
-  echo "== joined rows ($JOINED), prompts $VARIANT"
+  JOINED="$(recipe joined "$C/data_sense_r81.json")" FEWER="$(recipe fewer_lists "$C/data_sense_r81.json")"
+  echo "== joined rows ($JOINED), lists divided by $FEWER"
   if [[ "$JOINED" =~ ^0(\.0*)?$ ]]; then cp "$DATA/single.jsonl" "$DATA/joined-mix.jsonl"; else
   python3 "$C/build_joined_rows.py" --seams --share "$JOINED" --mix "$DATA/single.jsonl" --gates "$DATA/SINGLE_OK" \
     --cv-tsv-dir /work/data/cv25-zhtw/source --workers 8 \
@@ -73,7 +73,7 @@ if [[ "$STEP" == data ]]; then
     --forbidden "${NAMES[@]}" "${TABLES[@]}" --wav-dir "$DATA/dev-wav" --out "$DATA/dev.jsonl"
   echo "== prompts"
   MORE=(--lectures "$LECTURES" --judged "${JUDGED[@]}" --corpus "$CORPUS" "${TABLES[@]}" --forbidden "${NAMES[@]}" --word-counts "$IN/word-counts.tsv"
-        --list-words "$DATA/list-words.txt" --cedict "$IN/cedict.txt.gz" "${WORDS[@]}" --base-model "$BASE" --seed 0 --variant "$VARIANT")
+        --list-words "$DATA/list-words.txt" --cedict "$IN/cedict.txt.gz" "${WORDS[@]}" --base-model "$BASE" --seed 0 --fewer-lists "$FEWER")
   python3 "$C/row_prompts.py" --mix "$DATA/train_mix.jsonl" --uses 2 "${MORE[@]}" --out "$DATA/prompts.jsonl"
   python3 "$C/row_prompts.py" --mix "$DATA/train_mix.jsonl" --rows "$DATA/dev.jsonl" --uses 1 "${MORE[@]}" --out "$DATA/dev-prompts.jsonl"
   echo "== gates"

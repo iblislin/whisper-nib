@@ -322,7 +322,7 @@ class Prompts(unittest.TestCase):
         self.assertEqual(bad["counts"]["listed words that are said in another spelling"], 1)
 
     def test_a_choice_of_the_recipe_brings_its_own_limits(self):
-        limits = {"recipe": {"variant": "a", "joined": 0.04, "short_windows": 0.5}, "limits": {"x": [0, 1]}, "variant": {"a": {"y": [1, 2]}, "a2": {"y": [5, 6]}},
+        limits = {"recipe": {"fewer_lists": 1, "joined": 0.04, "short_windows": 0.5}, "limits": {"x": [0, 1]}, "fewer_lists": {"1": {"y": [1, 2]}, "2": {"y": [5, 6]}},
                   "joined": {"0.04": {"z": [3, 4]}}}
         self.assertEqual(data_sense.limits_of(limits), {"x": [0, 1], "y": [1, 2], "z": [3, 4]})
         limits["recipe"]["joined"] = 0.01
@@ -341,21 +341,21 @@ class Prompts(unittest.TestCase):
         self.assertAlmostEqual(got["shares"]["cv17: loss tokens under a list without a said word, of 100 of all"], 100 * 5 / 19, places=2)
         self.assertEqual(got["counts"]["loss tokens, whole training"], round(19 * 1.5 / 2))
 
-    def test_variant_a2_has_few_prompts_that_cannot_help(self):
-        a, a2, row = self.builder(), self.builder(variant="a2"), next(r for r in self.rows if r["text"] == "檔案打不開")
-        with_word, count = self.rows[0], collections.Counter()
-        for b, name in ((a, "a"), (a2, "a2")):
-            for r, kind in ((row, "none"), (with_word, "word")):
-                for u in range(400):
-                    x = b.use(self.rows.index(r), r, u)
-                    count[name, kind, "list"] += bool(x.get("list"))
-                    count[name, kind, "text"] += bool(x.get("text"))
-        self.assertLess(count["a2", "none", "list"], 0.09 * 400)
-        self.assertGreater(count["a2", "word", "list"], 0.65 * 400)
-        self.assertLess(count["a2", "none", "text"], 0.16 * 400)
-        self.assertGreater(count["a", "none", "text"], 0.2 * 400)
-        n = next(i for i, r in enumerate(self.rows) if r["src"] == "ntuml")
-        self.assertEqual(a.use(n, self.rows[n], 1), a2.use(n, self.rows[n], 1))      # lectures and the user as in a
+    def test_fewer_lists_by_one_factor_in_every_source(self):
+        user = next(r for r in self.rows if r["src"] == "user")
+        for fewer in (1, 2, 3):
+            b = self.builder(fewer=fewer)
+            for row, has, lists, texts in ((self.rows[0], .05, .34, .28), (self.rows[0], .5, .34, .28), (user, .6, .45, .60)):
+                b.listable[b.voice(row)] = has
+                (own, helps), (rest, none) = b.shares(row, [("公式", "rare")]), b.shares(row, [])
+                mean = [has * x + (1 - has) * y for x, y in zip(own, rest)]
+                self.assertAlmostEqual(sum(mean), 1)
+                self.assertGreater(min(*own, *rest), 0)                    # and some useless ones stay everywhere
+                self.assertAlmostEqual(mean[1] + mean[3], lists / fewer)
+                self.assertAlmostEqual(mean[2] + mean[3], texts / (1 if row is user else fewer))
+                useful = has * (own[1] + own[3]) * helps / (lists / fewer)
+                self.assertLessEqual(useful, rp.SAID_NEVER_OVER + 1e-9)
+                self.assertAlmostEqual(useful, min(.16 * fewer, .33, has * .45 / (lists / fewer)))
 
     def test_a_prompt_has_the_characters_that_the_program_writes(self):
         self.assertEqual((rp.program_form("台東路"), rp.program_form("文件")), ("臺東路", "文件"))
