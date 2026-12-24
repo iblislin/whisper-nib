@@ -6484,6 +6484,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>GitHub 回傳的 release 清單格式不對</translation>
     </message>
     <message>
+        <source>Windows Installer ended with code {code}, and WhisperNib could not be started again</source>
+        <translation>Windows Installer 以代碼 {code} 結束，WhisperNib 也無法重新開啟</translation>
+    </message>
+    <message>
         <source>Incomplete download: {progress}</source>
         <translation>下載不完整：{progress}</translation>
     </message>
@@ -6538,6 +6542,30 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>The update to {version} did not run: the program did not quit in time.</source>
         <translation>更新到 {version} 沒有進行：程式沒有在時限內結束。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: another installation was running on this computer. The current version stays in use. Update again when it has finished.</source>
+        <translation>更新到 {version} 沒有開始：這台電腦正在進行另一個安裝。仍使用目前的版本。等那個安裝結束，再更新一次。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: a policy on this computer forbids it. The current version stays in use. Ask whoever manages the computer to allow the installation.</source>
+        <translation>更新到 {version} 沒有開始：這台電腦的 Windows 原則禁止安裝。仍使用目前的版本。請洽管理這台電腦的人，請他允許安裝。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: the Windows Installer service cannot be reached. The current version stays in use. Restart Windows, then update again.</source>
+        <translation>更新到 {version} 沒有開始：無法使用 Windows Installer 服務。仍使用目前的版本。請重新開機，再更新一次。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: Windows could not open the installation file. The current version stays in use. Update again: the file is downloaded anew.</source>
+        <translation>更新到 {version} 沒有開始：Windows 無法開啟安裝檔。仍使用目前的版本。請再更新一次，安裝檔會重新下載。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: Windows could not write its log {log}. The current version stays in use. Look whether the disk is full, then update again.</source>
+        <translation>更新到 {version} 沒有開始：Windows 無法寫入記錄 {log}。仍使用目前的版本。請看看磁碟是不是滿了，再更新一次。</translation>
+    </message>
+    <message>
+        <source>The update to {version} failed, and Windows did not say why. The current version stays in use. The log is {log} in the folder &quot;Open log folder&quot; opens.</source>
+        <translation>更新到 {version} 失敗，Windows 沒有說明原因。仍使用目前的版本。記錄在「開啟記錄資料夾」的 {log}。</translation>
     </message>
     <message>
         <source>The update to {version} failed (msiexec exit code {code}); the current version stays in use. The log is {log} in the folder &quot;Open log folder&quot; opens.</source>

@@ -253,7 +253,38 @@ def relaunch(exe, args, system, winreg=None, task_on=False, cwd=None, environ=No
     return 'invoker'
 
 
-# -- the Win32 calls --------------------------------------------------------------------------------
+def start_again(args, exe=None, system=None, winreg=None, run=None):
+    """relaunch() of this program, with the logon task read from schtasks: the restart from the
+    settings (main.py), and after an update that never began (updater.py, #211). True when it
+    started; False without the Win32 calls or when the start failed, which is printed."""
+    system = system if system is not None else default_system()
+    if system is None:
+        return False
+    try:
+        task_on = task_exists(task_name(), run or subprocess.run)
+    except OSError:
+        task_on = False
+    try:
+        how = relaunch(exe or sys.executable, args, system, winreg=winreg, task_on=task_on)
+    except OSError as error:
+        print(f'Restart: starting through the shell failed: {error!r}')
+        return False
+    print(f'Restart: started again ({how})')
+    return True
+
+
+class StartedProcess:
+    """A process that the shell started, as subprocess.Popen shows one: `pid` and `poll()`. The
+    handle is kept until this process ends."""
+
+    def __init__(self, handle, pid, exit_code):
+        self.pid, self._handle, self._exit_code = pid, handle, exit_code
+
+    def poll(self):
+        return self._exit_code(self._handle)
+
+
+# -- the Win32 calls--------------------------------------------------------------------------------
 
 class _Win32:
     """The Windows calls this module makes (Windows only)."""
@@ -274,6 +305,7 @@ class _Win32:
     SW_HIDE = 0
     SW_SHOWNORMAL = 1
     INFINITE = 0xFFFFFFFF
+    WAIT_TIMEOUT = 0x102
 
     def __init__(self):
         import ctypes
@@ -383,6 +415,22 @@ class _Win32:
         elevation. Returns once it started (after the UAC prompt, if any)."""
         self._shell_execute(verb, exe, params, cwd, self.SW_SHOWNORMAL if show is None else show,
                             wait=False)
+
+    def shell_start(self, exe, params='', cwd=None, verb='open'):
+        """shell_execute() that returns the StartedProcess, None when the shell gives no handle."""
+        handle = self._shell_execute(verb, exe, params, cwd, self.SW_SHOWNORMAL, wait=True)
+        if not handle:
+            return None
+        return StartedProcess(handle, self._k.GetProcessId(handle), self._exit_code)
+
+    def _exit_code(self, process):
+        """The exit code, None while it runs."""
+        if self._k.WaitForSingleObject(process, 0) == self.WAIT_TIMEOUT:
+            return None
+        code = self._w.DWORD()
+        if not self._k.GetExitCodeProcess(process, self._c.byref(code)):
+            raise self._error()
+        return code.value
 
     def run_elevated(self, exe, params=''):
         """Run `exe` elevated (UAC asks unless this process is elevated), hidden, and wait for it.

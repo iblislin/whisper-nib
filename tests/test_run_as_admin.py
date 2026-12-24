@@ -303,6 +303,34 @@ class Relaunch(unittest.TestCase):
         self.assertEqual(environ[ra.COMPAT_ENV], 'HighDpiAware')
 
 
+class AProcessOfTheShell(unittest.TestCase):
+    """#211: the updater sees when an elevated msiexec ends. The Win32 calls are fakes."""
+
+    def shell(self, handle, waits, code=1618):
+        import ctypes
+        from types import SimpleNamespace
+        shell = object.__new__(ra._Win32)
+        shell._c, shell._w = ctypes, SimpleNamespace(DWORD=ctypes.c_ulong)
+
+        def exit_code(_handle, into):
+            into._obj.value = code
+            return 1
+        shell._k = SimpleNamespace(GetProcessId=lambda h: h * 10, GetExitCodeProcess=exit_code,
+                                   WaitForSingleObject=lambda h, ms: waits.pop(0))
+        shell.asked = []
+        shell._shell_execute = lambda *args, **kw: shell.asked.append((args, kw)) or handle
+        return shell
+
+    def test_it_runs_and_then_has_its_exit_code(self):
+        shell = self.shell(7, [ra._Win32.WAIT_TIMEOUT, 0])
+        process = shell.shell_start('x.exe', '/i', None, verb='runas')
+        self.assertEqual((process.pid, process.poll(), process.poll()), (70, None, 1618))
+        self.assertEqual(shell.asked, [(('runas', 'x.exe', '/i', None, 1), {'wait': True})])
+
+    def test_without_a_handle_there_is_no_process(self):
+        self.assertIsNone(self.shell(None, []).shell_start('x.exe'))
+
+
 class Platform(unittest.TestCase):
     def test_no_win32_calls_off_windows(self):
         if sys.platform != 'win32':

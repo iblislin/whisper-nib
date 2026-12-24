@@ -675,23 +675,8 @@ def _relaunch_windows(args, exe=None, system=None, winreg=None, run=None):
     RUNASADMIN layer of 「以系統管理員身分執行」 applies; unelevated when this process is elevated
     and nothing asks for it any more; without elevation when the UAC prompt is refused
     (run_as_admin.relaunch). True when it started, False to fall back to a plain start."""
-    import subprocess
     from whisperwriter import run_as_admin
-    exe = exe or sys.executable
-    system = system if system is not None else run_as_admin.default_system()
-    if system is None:
-        return False
-    try:
-        task_on = run_as_admin.task_exists(run_as_admin.task_name(), run or subprocess.run)
-    except OSError:
-        task_on = False
-    try:
-        how = run_as_admin.relaunch(exe, args, system, winreg=winreg, task_on=task_on)
-    except OSError as error:
-        print(f'Restart: starting through the shell failed: {error!r}')
-        return False
-    print(f'Restart: started again ({how})')
-    return True
+    return run_as_admin.start_again(args, exe=exe, system=system, winreg=winreg, run=run)
 
 
 def _prepare_api_key():
