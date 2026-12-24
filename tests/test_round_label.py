@@ -438,9 +438,22 @@ class Ring(Case):
         for share in (0.0, 0.25, 0.5, 0.75, 1.0, 2.25):
             self.now = start + share * self.TURN_S           # no tick in between
             arc = filled(badge)
-            middle = (share % 1) * 360 + 45
+            middle = rec_indicator.MORPH_EASING.valueForProgress(share % 1) * 360 + 45
             self.assertIn(round(middle) % 360, arc, share)
             self.assertNotIn(round(middle + 180) % 360, arc, share)
+
+    def test_each_turn_of_the_arc_begins_and_ends_slowly(self):
+        badge = self.transcribing()
+        start, turns = self.now, []
+        for tenth in range(10):
+            self.now = start + tenth / 10 * self.TURN_S
+            turns.append(badge._arc_turn())
+        turns.append(1.0)
+        steps = [b - a for a, b in zip(turns, turns[1:])]
+        self.assertLess(steps[0], 0.03)
+        self.assertLess(steps[-1], 0.03)
+        self.assertGreater(steps[5], 0.15)
+        self.assertEqual(steps[:5], sorted(steps[:5]))
 
     def test_the_tick_repaints_the_rings_band_and_only_while_the_arc_shows(self):
         badge = self.transcribing()

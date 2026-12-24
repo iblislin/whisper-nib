@@ -306,8 +306,13 @@ class Start(Files):
                     stream_adapter=self.path(ADAPTER))
         server = wcpp.WhisperCppServer(opts, start_timeout=600, stream_start_timeout=0.2)
         self.addCleanup(server.stop)
-        with self.assertRaises(wcpp.ServerDied) as caught:
-            server.start()
+        # A server that hangs never opens its port, and a server of another test shard that got the same
+        # one answered "ready" for it. So the port stays bound here: nobody else can have it.
+        with socket.socket() as held:
+            held.bind(('127.0.0.1', 0))
+            with mock.patch.object(wcpp, 'free_port', lambda: held.getsockname()[1]), \
+                    self.assertRaises(wcpp.ServerDied) as caught:
+                server.start()
         self.assertTrue(caught.exception.timed_out)
         state = wp.state_of_death(server.stream_log, timed_out=True)
         self.assertEqual((state.reason, state.step), (wp.TIMED_OUT, 'warmup'))
