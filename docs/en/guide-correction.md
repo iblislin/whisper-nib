@@ -1,0 +1,114 @@
+<!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# Correction, and your own model
+
+You can correct a wrong word in WhisperNib. The program pastes the right text and remembers the correction.
+
+## Correct the last dictation
+
+1. Press **Win+Q**. The correction window opens with the last dictation.
+2. Change the text in the lower box.
+3. Press **Shift+Enter** to replace the text that was pasted.
+
+- Does Win+Q open the Windows search? Press **Ctrl+Alt+Q**, and see [below](#winq-and-the-windows-search).
+- You can also choose "Correct recent dictation" in the tray menu. The AppImage has no hotkey for this window.
+- After you move the cursor, the program cannot replace the text. It pastes the new text, and you delete the old text yourself.
+- On Windows, "Find the pasted text and replace it" in Settings › Correction also works after you move the cursor.
+
+| Key | What it does |
+|---|---|
+| Enter | Pastes the corrected text. The old text stays |
+| Shift+Enter | Confirms the text and replaces the last paste. Without a change, it confirms that the text is right |
+| Alt+Up, Alt+Down | Goes to the previous or the next dictation |
+| Esc | Closes the window |
+| Ctrl+0 | Goes back to the default size (Windows) |
+
+On Windows you can change the size of the window. The program remembers its size and place.
+
+## The page "Correction"
+
+![The page "Correction": statistics, list, and marked changes](../images/en-correction.png)
+
+This page shows the same content as the correction window. The difference: the page only stores a label and pastes nothing.
+A label is the right text of a recording.
+
+From top to bottom:
+
+1. "Floating window" opens the correction window. The two buttons beside it are for [your own model](#train-your-own-model).
+2. The numbers count the labelled, corrected and exactly right dictations, and the minutes of sound.
+3. In the bar, blue means corrected and green means exactly right.
+4. The list has the recent dictations.
+5. The upper box has the recognised text. Red marks what you changed.
+6. The lower box has your text. Green marks what is new.
+7. The waveform plays the recording.
+
+"Entries in the list" sets how many dictations you see: 100 by default, from 10 to 1000.
+A dictation older than the [saved recordings](guide-install.md#how-many-recordings-the-program-keeps) has only its text.
+
+A blue line joins the parts of one recording in the mode "Continuous". Correct each part for its own sound.
+If a word is cut between two parts, correct both parts.
+
+Right-click a dictation for more:
+
+| Choice | What it does |
+|---|---|
+| No speech in this segment | The right text is empty, for example when there was only noise |
+| Exclude from training | The dictation stays in the list, but does not become a label. "Use for training" brings it back |
+| Delete the audio and text of this record | Deletes the sound and all its text. **You cannot undo this** |
+
+The deletion does not change `whisperwriter.log`. It [can still contain the text](guide-install.md#files).
+
+Labels stay in the recordings folder on your computer. Enter without a change is weak evidence, so the program stores it apart.
+
+## Train your own model
+
+Your corrections do not change the model at once. With enough labels, you can train a model that knows your voice and your words.
+
+Your own coding agent does the training, for example Claude Code. The program includes the instructions for it, the training skill.
+
+You need:
+
+- Labelled recordings, about 40 minutes or more.
+- A separate set of recordings to test the new model.
+- A graphics card. We tested NVIDIA cards. Without one, use the notebook for Colab or Kaggle.
+
+The maintainer trained a model with about 40 minutes. The character error rate on his own test set fell from 5.98% to 4.07%.
+This is the result of one person, not a promise.
+
+To start:
+
+1. Open the page "Correction".
+2. Press "Install for Claude Code". For another agent, press "Download the training skill".
+3. For another agent, unzip the file. Put `whisper-personal-training` in its skills folder.
+4. Start a new session of your agent.
+5. Ask it to "train a personal model from my corrections".
+
+The skill checks your labels and your graphics card. Then it asks where to train: this computer, your own remote computer, or a [notebook](../colab-training.md).
+
+**Your recordings stay on your own computers.** Only the notebook uploads them, and the skill tells you first.
+
+The skill compares the new model with the one in use and installs it. **It does not switch to it.**
+To use it, choose it in "Model path" in Settings › Model options, then press "Apply".
+
+You [update and remove](guide-models.md#update-or-remove-a-skill) this skill like the one for the server.
+
+## Win+Q and the Windows search
+
+Windows gives Win+Q to its search. So the program often uses Ctrl+Alt+Q and tells you in a notification.
+
+To use Win+Q:
+
+1. Open Settings › Correction.
+2. Press "Make Win+Q available".
+3. Press "Continue".
+
+- The taskbar and the desktop icons go away for a second or two. This is not a restart of Windows.
+- Open folder windows close. Other programs do not change.
+- After this, press Win+S for the Windows search.
+- "Restore Win+Q" in the same place gives the key back to Windows.
+
+The button adds `Q` to `DisabledHotkeys` in the registry and keeps the other letters. It needs no administrator rights.
+
+The key is `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced`.
+When you remove WhisperNib, this value stays.

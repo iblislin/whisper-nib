@@ -1,0 +1,162 @@
+<!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# Dictation: the window, recording, and your words
+
+The program listens for the hotkey as soon as it starts. There is no Start or Pause button.
+
+## Main window
+
+![The page "Status" of the main window](../images/en-status.png)
+
+| Page | What it shows |
+|---|---|
+| Status | The hotkey, the model, the time of the last transcription, the memory in use, and one year of activity |
+| Correction | The recent dictations, and the place to [correct them](guide-correction.md) |
+| Dictionary | [Your words and replacements](#dictionary) |
+| Transcripts | [Subtitles](guide-transcripts.md) from video and sound files |
+| Diagnostics | Where each setting comes from, the folders, and the recent errors |
+| About | The version and the licences |
+
+The settings are below the heading "Settings".
+
+- "Apply" saves your changes. "OK" saves them and closes the window. "Revert" drops them.
+- Most changes work at once. For a setting with the mark "Restart required", also press "Restart now".
+- If you close the window with changes that are not applied, the program asks what to do.
+- "Interface language" is in Settings › Misc.
+
+## Tray
+
+**The program does not end when you close the window.** It stays in the tray.
+
+- Click the icon to open the window.
+- Right-click the icon for the menu. It has "Correct recent dictation", "Transcripts", "Open log folder" and "Check for updates".
+- Choose "Exit" to stop the program.
+
+A red icon means that the program records. A darker blue icon with a turned nib means that it transcribes.
+
+The main window opens by itself only at the first start. Later, a notification tells you that the program is in the tray.
+
+## Recording
+
+![The page "Recording options"](../images/en-recording.png)
+
+To change the hotkey:
+
+1. Open Settings › Recording options.
+2. Press "Record" below "Activation key".
+3. Press the key or the keys that you want, then let go.
+4. Press "Apply".
+
+You can have more than one hotkey. A single key works too, for example the right Ctrl key or F13 of a foot pedal.
+
+"Sound device" sets the microphone. The program finds a USB microphone again after you unplug it. If it is missing, the program uses the system default.
+
+### Recording modes
+
+| Mode | Start | Stop |
+|---|---|---|
+| Continuous (default) | Press | Press again. Each pause sends one sentence |
+| Auto stop | Press | Pause |
+| Toggle | Press | Press again |
+| Hold | Hold the key | Let go |
+
+- **Silence duration**: how long a pause must be. It is for "Continuous" and "Auto stop".
+- **Min duration**: the program drops shorter recordings. A short press by mistake types nothing.
+- **Use previous text as context (previous segment)**: the model sees the text before. The words are then more consistent. If a mistake repeats, turn it off.
+
+## Status window
+
+The status window is a small label at the top of the screen. It shows recording, transcribing or an error.
+
+The mouse and the keyboard go through it. "Show status window" turns it on and off.
+
+"Status window style" has four styles:
+
+| Style | What it looks like |
+|---|---|
+| Bar (default) | The word REC and a waveform |
+| Ring spectrum | The sound as bars around the logo |
+| Round ripples | A ripple at each stressed syllable |
+| Wavy ripples | Ripples that get wavier when you speak louder |
+
+In the mode "Continuous", a box next to the label shows what you said so far. A small turning nib means that the program still transcribes.
+
+![The status window and the text box in the mode "Continuous"](../images/en-continuous.png)
+
+### Live preview
+
+"Live Whisper preview while recording" is on by default. The box then shows text while you speak.
+The text that the program pastes still comes from the full transcription.
+
+The preview needs:
+
+- A graphics card.
+- The q8_0 model of r7.1 or r6.
+- A preview file of 47.2 MB. The installer with the q8_0 model includes it.
+
+If something is missing, a message below the switch tells you what to do. Dictation works without the preview.
+
+## Dictionary
+
+The model often gets names and special words wrong. There are two ways to help:
+
+| Way | When to use it |
+|---|---|
+| Tell the model the word | The word comes out wrong in different ways |
+| Replacements | The word comes out wrong in the same way each time |
+
+The program saves each change on this page at once. "Undo" takes it back.
+
+To tell the model a word:
+
+1. Open the page "Dictionary", then "My words".
+2. Type the word and press "Add".
+3. Turn on the "Model" switch of the word.
+
+- Words that you use often come into the list by themselves.
+- The bar at the top shows how much room the words take. The model takes at most 223 tokens.
+- One Chinese character needs 1 to 2 tokens. One English word needs 1 to 4.
+- If there is no more room, turn off words that you seldom use.
+
+To replace a word, open "Replacements". Fill in the columns "Wrong" and "Right".
+
+- Add only mistakes that you saw. A guessed rule also changes text that is right.
+- A Latin word must match as a whole, with the same capitals.
+- "Loose match" ignores capitals and spaces. It does not work for Chinese.
+
+All rules are in [`replacements-dsl.md`](../replacements-dsl.md).
+
+## Post processing
+
+Settings › Post processing changes the text before the paste.
+
+**Input method**: `clipboard` (default) pastes the text at once. `pynput` types it key by key.
+
+**Text adjustments**:
+
+| Switch | What it does |
+|---|---|
+| Remove trailing period | Drops the full stop at the end |
+| Add trailing space | Ends the text with a space |
+| Collapse punctuation | Keeps only the last of several marks in a row |
+| Exclamation to period | `！` becomes `。` |
+| Full-width comma | `,` next to Chinese becomes `，` |
+| Numbers as digits | `五分鐘` becomes `5 分鐘`; `一個` stays |
+| CJK–Latin spacing | `固定式IP` becomes `固定式 IP` |
+| Remove capitalization | Writes all letters in lower case |
+
+**OpenCC config** converts between Simplified and Traditional characters:
+
+| Choice | What it does |
+|---|---|
+| `s2tw` (default of the installed program) | To Traditional, characters only |
+| `s2twp` | To Traditional, also with Taiwan wording: `程序` becomes `程式` |
+| `tw2s`, `tw2sp` | To Simplified |
+| `off` | No conversion |
+
+"OpenCC keep" lists words that must not change. Both settings work only for Chinese, Cantonese and auto-detect.
+
+**Initial prompt** (in Settings › Model options) has no effect on the local model of the Windows version and the AppImage. Use the dictionary.
+
+In `config.yaml`, the words, the replacements and the hotkeys are YAML lists, with one `- item` per line.

@@ -151,7 +151,7 @@ Common Voice 0.0417 對 0.0420，formosaspeech（不加 hotwords）0.0178 對 0.
 ## 使用方式
 
 **WhisperNib**（建議）：把 CT2 檔案放在一個資料夾，在設定裡把本機模型的路徑指向它；whisper.cpp 引擎（Windows 版、AppImage）則選 ggml 檔。
-app 的模型清單與 Windows 完整版安裝檔內附的是 r6（建議）；r4 與 r3.2 留在清單的「舊版」，仍可下載。hotwords 與初始提示詞的用法見 WhisperNib 的 README。
+app 的模型清單與 Windows 完整版安裝檔內附的是 r6（建議）；r4 與 r3.2 留在清單的「舊版」，仍可下載。hotwords 與初始提示詞的用法見 WhisperNib 的[詞庫說明](https://github.com/iblislin/whisper-nib/blob/main/docs/guide-dictionary.md)。
 
 **faster-whisper**：先下載 `hf download iblislin/whisper-turbo-zhtw-ct2 --revision r6 --local-dir whisper-turbo-zhtw-r6`，再執行
 
