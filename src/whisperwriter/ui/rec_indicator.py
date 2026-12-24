@@ -979,12 +979,13 @@ class RecIndicator(QWidget):
             self.update()
 
     def _arc_turn(self):
-        """How far round (0..1) a round label's turning arc is now, by the clock; None where there
-        is no arc: not transcribing, a progress value to show, or less motion asked for."""
+        """How far round (0..1) a round label's turning arc is now, by the clock: each turn begins and
+        ends slowly at the top (EASE_IN_OUT, the logo's spin). None where there is no arc: not transcribing, a progress value to show, or less motion asked for."""
         if not self._style.round or self._status != 'transcribing' or self._progress is not None \
                 or self._face.still:
             return None
-        return (self._clock() - self._transcribing_since) * 1000 / LOGO_SPIN_MS % 1.0
+        return MORPH_EASING.valueForProgress(
+            (self._clock() - self._transcribing_since) * 1000 / LOGO_SPIN_MS % 1.0)
 
     def _ring_to_fill(self):
         """Whether 'idle' ends a take whose ring is on screen and whose transcription has ended (a
