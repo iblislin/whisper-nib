@@ -471,6 +471,21 @@ class SignInTest(AccountsCase):
         self.sign_in('entra', 'b')
         self.assertEqual(len(idp.jwks_requests()), 2)
 
+    def test_a_sign_in_that_begins_near_the_end_of_the_session_has_its_full_time(self):
+        def cookie_age(response):
+            return int(re.search(r'max-age=(\d+)', response.headers['set-cookie'], re.I)[1])
+        self.client.get('/login/entra')
+        self.clock.now += 599                   # the first try was left lying; its cookie has a second left
+        self.assertEqual(cookie_age(self.client.get('/login/entra')), 600)
+
+    def test_nobody_stays_signed_in_longer_by_beginning_a_sign_in(self):
+        self.sign_in()
+        self.assertEqual(self.client.get('/keys').status_code, 200)
+        self.clock.now += 8 * 3600 - 60          # session_hours, less a minute
+        self.client.get('/login/entra')
+        self.clock.now += 61
+        self.assertNotEqual(self.client.get('/keys', follow_redirects=False).status_code, 200)
+
     # ---- audit volume ----------------------------------------------------------------------
 
     def test_repeated_denied_sign_ins_are_audited_once_per_ten_minutes(self):
