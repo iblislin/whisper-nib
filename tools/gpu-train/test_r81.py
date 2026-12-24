@@ -423,6 +423,7 @@ class Prompts(unittest.TestCase):
         self.assertTrue(self.words.sounds_said("攻勢", "這個公式很長"))
         self.assertFalse(self.words.sounds_said("公式", "這個公式很長"))
         self.assertFalse(self.words.sounds_said("公史", "這個公式很長"))
+        self.words.near_taken = {}
         self.assertEqual({self.words.near("公式", "這個公式很長", random.Random(i)) for i in range(9)}, {"公史"})
 
     def test_what_every_use_says_about_itself_is_true(self):
@@ -545,9 +546,9 @@ class Prompts(unittest.TestCase):
                 data_sense.limits_of({**limits, "fewer_lists": {**limits["fewer_lists"], "3": {}}, "recipe": {**limits["recipe"], **change}})
         with open(os.path.join(HERE, "data_sense_r81.json"), encoding="utf-8") as f:
             whole = json.load(f)
-        for joined_rows, short in ((0.04, 0.5), (0, 0)):                 # the two recipes that are prepared, with either number of lists
-            for fewer in (2, 3):
-                self.assertGreater(len(data_sense.limits_of({**whole, "recipe": {"fewer_lists": fewer, "joined": joined_rows, "short_windows": short}})), 40)
+        self.assertEqual((whole["recipe"]["joined"], whole["recipe"]["short_windows"]), (0, 0))      # the maintainer's decision of 2026-12-24
+        for joined_rows, short in ((0.04, 0.5), (0, 0)):
+            self.assertGreater(len(data_sense.limits_of({**whole, "recipe": {"fewer_lists": 2, "joined": joined_rows, "short_windows": short}})), 55)
         with open(os.path.join(HERE, "data_sense_r81.json"), encoding="utf-8") as f:
             self.assertGreater(len(data_sense.limits_of(json.load(f))), 20)
 
@@ -599,6 +600,26 @@ class Prompts(unittest.TestCase):
             x = b.use(len(self.rows) - 1, self.rows[-1], u)
             plain.update(w for w in x.get("list", ()) if w in ("台東路", "臺東路"))
         self.assertEqual(set(plain), {"台東路"})
+
+    def test_a_latin_word_has_one_spelling_in_labels_and_lists(self):
+        for text, want in (("用 bert 跟 gan", "用 BERT 跟 GAN"), ("gpt-3 的 transformer", "GPT-3 的 Transformer"), ("a organ in the beginning", "a organ in the beginning"),
+                           ("pre-bert berth", "pre-bert berth"), ("用 google colab 跑", "用 Google Colab 跑"), ("Bert 說", "Bert 說")):
+            self.assertEqual(one_form.names_right(text), want)
+        path, out, summary = (os.path.join(self.d, n) for n in ("m", "o", "s"))
+        joined.write_jsonl(path, [dict(self.rows[0], text="用 bert"), dict(self.rows[-1], text="用 bert")])
+        with contextlib.redirect_stdout(io.StringIO()):
+            one_form.main(["--mix", path, "--out", out, "--summary", summary])
+        self.assertEqual([r["text"] for r in joined.read_jsonl(out)], ["用 BERT", "用 bert"])                    # never the user's own label
+        self.rows += [dict(audio=lecture(300 + i), text=t, duration=2.0, src="ntuml") for i, t in enumerate(["講 PyTorch 的事"] * 4 + ["講 pytorch 的事"])]
+        b, seen = self.builder(), collections.Counter()
+        self.assertEqual(self.words.listable("講 PyTorch 的事"), [("PyTorch", "Latin")])
+        self.assertEqual(self.words.listable("講 pytorch 的事"), [])
+        for u in range(300):
+            for i in (0, len(self.rows) - 1, len(self.rows) - 2):
+                seen.update(w for w in b.use(i, self.rows[i], u).get("list", ()) if w.lower() == "pytorch")
+        self.assertEqual(set(seen), {"PyTorch"})
+        got = self.sense([{"row": len(self.rows) - 1, "use": 0, "ts": False, "list": ["PyTorch", "公式"]}, {"row": 0, "use": 0, "ts": False, "list": ["PYTORCH"]}])["counts"]
+        self.assertEqual((got["listed Latin words that the label writes otherwise"], got["listed Latin words that other public labels write otherwise"]), (1, 1))
 
     def test_the_labels_get_one_form_and_keep_the_old_one_beside_it(self):
         path, out, summary = (os.path.join(self.d, n) for n in ("m", "o", "s"))

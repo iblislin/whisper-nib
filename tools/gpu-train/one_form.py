@@ -39,8 +39,23 @@ REPAIRS = {**DAMAGED, **MISWRITTEN}
 _KEEP = re.compile("|".join(sorted((*KEEP, *REPAIRS), key=len, reverse=True)) + "|[" + "".join(PAIRS) + "]")
 
 
+# Names of the lectures as people write them. lecture_case.py gives the capitals that its tables are sure of; these are names whatever the sentence
+# is. The other clips' texts, from which decoys come, had them small beside our labels (bert 23 times, BERT 6): a list would have told by the spelling what is spoken.
+NAMES = """Adam Adagrad AlexNet BERT BigGAN CycleGAN CIFAR-10 COVID-19 ELMo ERNIE GAN GNN GoogLeNet GPT Hessian IBM ICML iCaRL IRL JudgeBoi Megatron Microsoft PackNet RAdam
+    Realtek ReLU RMSProp RNN RWalk SGAN Transformer Transformers VAE VQVAE""".split() + [
+    "Alpha Go", "Big Bird", "Cookie Monster", "Efficient Transformers", "Gaussian", "Google Colab", "Ian Goodfellow", "Long Range Arena", "NTU COOL", "Oriol Vinyals", "POS tagging",
+    "Progressive GAN", "RNN Transducer", "Switch Transformer", "Turing NLG"]
+_SMALL = {n.lower(): n for n in NAMES}
+_NAME = re.compile(r"(?<![A-Za-z0-9\-])(?:" + "|".join(sorted(map(re.escape, _SMALL), key=len, reverse=True)) + r")(?![A-Za-z0-9])")
+
+
 def one_form(text):
     return _KEEP.sub(lambda m: REPAIRS.get(m[0]) or PAIRS.get(m[0], m[0]), text)
+
+
+def names_right(text):
+    """The names of the lectures with their capitals; only what stands there in small letters is changed. For public texts, never for the user's own."""
+    return _NAME.sub(lambda m: _SMALL[m[0]], text)
 
 
 def main(argv=None):
@@ -55,12 +70,14 @@ def main(argv=None):
         raise SystemExit("joined rows are made from the rows that this step has written, not the other way round")
     for r in rows if not a.off else ():
         new = one_form(r["text"])
+        new = new if r["src"] == "user" else names_right(new)
         if new != r["text"]:
             by[r["src"]] += 1
             changed.update({f"{x} {y}" for x, y in zip(r["text"], new) if x != y})
             r.update(text=new, label_before=r["text"])
     write_jsonl(a.out, rows)
-    out = {"on": not a.off, "labels changed": sum(by.values()), "by source": dict(by), "labels by pair": dict(changed),
+    out = {"on": not a.off, "labels changed": sum(by.values()), "by source": dict(by),
+           "labels by pair": {k: n for k, n in changed.items() if not k.isascii()}, "letters made capitals": sum(n for k, n in changed.items() if k.isascii()),
            "labels with a word that keeps 台": sum(any(w in r["text"] for w in KEEP) for r in rows)}
     with open(a.summary, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)

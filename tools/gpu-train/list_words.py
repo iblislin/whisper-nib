@@ -77,7 +77,7 @@ ORDINARY = set("""abuse action actor add address amazing based best big billion 
     pair penny performance position positional power prediction prime profile pseudo query random range real really reference rescale resource
     reward rotation route scale scaling scenarios scheduling selective self sense sentence sequence sheldon show shuffle skip solution somehow somewhat
     sparse spring strime supervised switch t-shirt tips title trajectories unlabeled unpaired unsupervised variable variarional video visualize word words
-    zoo agan scaler regularization-based""".split())
+    zoo aegan cos cpg echotron exp-3 filter1 filter2 filter3 filter4 gtp-3 puipui seq2seq's seq2seq2seq serendipitous sin tilde wij agan scaler regularization-based""".split())
 # Terms of more than one word that people use as they stand, read out of the lectures' phrases. A run of Latin words that is none of them
 # is "relu sigmoid" or "supervised learning train": only a term inside it counts.
 FIXED = {" ".join(t.split()) for t in """receptive field, learning rate, error surface, saddle point, gradient descent, gradient ascent, local minima, local minimum,

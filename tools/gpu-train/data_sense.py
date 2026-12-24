@@ -146,7 +146,12 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}, size=N
     judged = [bare(t) for t in judged if len(bare(t)) >= 6]
     lengths, seen, forms = collections.defaultdict(list), collections.defaultdict(set), collections.defaultdict(collections.Counter)
     before, items, near = {}, collections.Counter(), collections.Counter()
-    c["made texts with six in a row of the label"] = 0
+    c["made texts with six in a row of the label"] = c["listed Latin words that the label writes otherwise"] = c["listed Latin words that other public labels write otherwise"] = 0
+    spelled = collections.defaultdict(set)
+    for r in rows:
+        if r["src"] != "user" and r.get("joined_from") != "user":
+            for u in re.findall(r"[A-Za-z][A-Za-z0-9'\-]+", r["text"]):
+                spelled[u.lower()].add(u)
     c["listed words that are said in another spelling"] = c["texts called shared that share no name, term or rare noun"] = 0
     for x in uses:
         r = rows[x["row"]]
@@ -183,6 +188,10 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}, size=N
                 s["said words that are half of the label or more"] += 2 * len(bare(w)) >= len(bare(text))
             c["listed words that are said in another spelling"] += sum(
                 w not in here and re.search(f"[{HAN}]", w) is not None and one_script(w) in one_script(text) for w in listed)
+            # Latin letters: the row's own label writes the word as the list does, and so do all other public labels
+            c["listed Latin words that the label writes otherwise"] += sum(w not in text for w in here)
+            c["listed Latin words that other public labels write otherwise"] += sum(
+                u not in spelled.get(u.lower(), (u,)) for w in listed for u in re.findall(r"[A-Za-z][A-Za-z0-9'\-]+", w)) if src != "user" else 0
             items.update(set(listed))
             near.update(x.get("near", ()))
             form = "mostly Latin" if 2 * sum(not re.search(f"[{HAN}]", w) for w in listed) > len(listed) else "mostly Chinese"

@@ -48,7 +48,7 @@ from build_joined_rows import join_parts  # noqa: E402
 from build_train_mix_r4 import read_jsonl  # noqa: E402
 from clean_labels import clean_cjk_spacing  # noqa: E402
 from list_words import is_name, read_kinds, terms_in  # noqa: E402
-from one_form import one_form  # noqa: E402
+from one_form import names_right, one_form  # noqa: E402
 
 MAX_TOKENS = 223                  # of a prompt, both engines
 MAX_CHARS = 200                   # of the text before (transcription.CONTEXT_MAX_CHARS)
@@ -192,7 +192,7 @@ class Words:
         self.rank = {w: i for i, w in enumerate(sorted(count, key=lambda w: (-count[w], w)))}
         self.kinds, self.names, self.longest = dict.fromkeys(self.rank, "rare") if kinds is None else kinds, set(), 0
         self.alike, self.equal = {}, {}
-        self.cache, self.listed, self.everyday, self.often = {}, {}, set(), set()
+        self.cache, self.listed, self.everyday, self.often, self.spelling, self.near_taken = {}, {}, set(), set(), {}, {}
 
     def learn(self, texts):
         """From the public labels: which words are everyday ones in speech (an encyclopaedia seldom has 「毛巾」), which labels
@@ -204,7 +204,10 @@ class Words:
         self.often = {w for w, n in count.items() if n > OFTEN}
         self.names = {w for w in map(bare_label, texts) if is_name(w) and w not in self.rank and self.allowed(w)}
         self.longest = max(map(len, self.names), default=0)
-        self.cache, self.listed = {}, {}
+        self.cache, self.listed, self.spelling = {}, {}, {}
+        # one spelling for a Latin word, that of most labels, else the one with capitals: in two spellings the list would tell which one is spoken
+        forms = collections.Counter(w for t in texts for w, k in self.listable(t) if k == "Latin")
+        self.spelling, self.listed = {w.lower(): w for w, _ in sorted(forms.items(), key=lambda x: (x[1], sum(map(str.isupper, x[0])), x[0]))}, {}
         self.alike, self.equal = collections.defaultdict(list), collections.defaultdict(set)
         for w in sorted({w for t in texts for w, k in self.listable(t) if k != "Latin" and w in self.rank and len(w) <= 4}):
             for reading in self.lexicon.readings.get(w, ()):
@@ -213,10 +216,10 @@ class Words:
                     self.alike[key].append(w)
         # how often each would be drawn; one that sounds like many words of ours (「中東」) is passed over in a part of its draws
         often = collections.Counter()
-        for w, n in collections.Counter(w for t in texts for w, _ in self.of(t)).items():
-            found = self._alike(w)
-            for other in found:
-                often[other] += n / len(found)
+        for t in texts:
+            for w, _ in self.of(t):
+                found = self._fit(w, t)
+                often.update(dict.fromkeys(found, 1 / max(1, len(found))))
         most = NEAR_OVER_MEAN * sum(often.values()) / max(1, len(often))
         self.near_taken = {w: min(1, most / n) for w, n in often.items()}
 
@@ -270,7 +273,8 @@ class Words:
         taken whole, 「長安西路」 and not 「長安」, and what is a piece of something else is none: 「和政」 of 「和政府」."""
         if text not in self.listed:
             # a term is taken whole, "learning rate" and not "learning"
-            out = {w: "Latin" for m in lecture_case.PHRASE.finditer(text) for w in terms_in(m[0]) if " " in w or LATIN.fullmatch(w) and w.lower() not in STOP}
+            out = {w: "Latin" for m in lecture_case.PHRASE.finditer(text) for w in terms_in(m[0])
+                   if (" " in w or LATIN.fullmatch(w) and w.lower() not in STOP) and self.spelling.get(w.lower(), w) == w}
             i = free = 0                                        # free: where the last word that was cut ends
             while i < len(text):
                 most = min(max(8, self.longest), len(text) - i)
@@ -317,9 +321,12 @@ class Words:
 
     def near(self, word, text, rng):
         """A word that sounds nearly like `word` (of `text`), or None."""
-        found = [w for w in self._alike(word) if not said_somehow(w, text)]
+        found = self._fit(word, text)
         rng.shuffle(found)
-        return next((w for w in found[:20] if rng.random() < self.near_taken.get(w, 1) and not self.sounds_said(w, text)), None)
+        return next((w for w in found if rng.random() < self.near_taken.get(w, 1)), None)
+
+    def _fit(self, word, text):
+        return [w for w in self._alike(word) if not said_somehow(w, text) and not self.sounds_said(w, text)]
 
 
 # -- the draws ------------------------------------------------------------------------------------
@@ -558,7 +565,8 @@ class Builder:
         text, group, own_terms = row["text"], self.group(row), bool(self.vocabulary) and self.had_terms(row)
         kind = "spoken" if own and rng.random() < helps else draw(rng, LISTS)
         picked, form = [], "terms" if rng.random() < TERMS["cv" if group == "cv" else "nonspeech" if not text.strip() else group] else "names"
-        if kind == "none" and form == "terms" and own_terms and self.live and rng.random() < (0.4 if group == "user" else 0.1):
+        if kind == "none" and form == "terms" and own_terms and self.live and rng.random() < (0.4 if group == "user" else 0.1) \
+                and not any(said(w, text) and w not in text for w in self.live):      # a label that writes it otherwise
             return list(self.live), "live", [], form
         if kind == "spoken":
             first = rng.choice(own)
@@ -586,6 +594,7 @@ class Builder:
                 break
             w = self.decoy(form, group, own_terms, rng)
             w = w and self.form(w)
+            w = w and self.words.spelling.get(w.lower(), w)
             if not w or w.lower() in seen or said_somehow(w, text) or self.words.sounds_said(w, text):
                 continue
             seen.add(w.lower())
@@ -676,7 +685,8 @@ def read_lectures(manifest, tables, letters_too=True):
     out = collections.defaultdict(dict)
     for r in read_jsonl(manifest):
         clip = lecture_case.clip_of(r["audio"])
-        out[clip[0]][clip[1]] = tables.write(clean_cjk_spacing(r["text"].strip()), clip, letters=letters_too)
+        text = tables.write(clean_cjk_spacing(r["text"].strip()), clip, letters=letters_too)
+        out[clip[0]][clip[1]] = text if tables is AsTheyAre else names_right(text)
     return dict(out)
 
 
