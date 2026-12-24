@@ -119,6 +119,17 @@ class Counting(Folder):
         self.assertEqual(n['mer/equal-forms/new']['value'], 0)
         self.assertNotIn('mer/equal-forms/new', self.one('mer', [{'text': '好'}], ['好']))
 
+    def test_two_spellings_of_a_chinese_word_are_one_word(self):
+        self.put('forms.txt', '計劃 = 計畫\n週 = 周\n')
+        job = self.job([{'text': '下 週 的 計 畫'}, {'text': '筆劃'}], {'new-a': ['下周的计划', '筆畫'], 'old-a': ['下周的計劃', '筆劃']}, [{'kind': 'mer'}], equal_forms='forms.txt')
+        n = self.numbers(job)
+        self.assertEqual([n[k]['counts'] for k in ('mer/old', 'mer/equal-forms/old')], [[[1, 7]], [[0, 7]]])
+        self.assertEqual(n['mer/equal-forms/new']['counts'], [[1, 7]])           # one character of a word is no spelling by itself
+        for lines, why in (('計劃 = 計畫\n計畫 = 計划', 'changed by another line'), ('週末 = 周末\n週 = 周', 'never found')):
+            self.put('forms.txt', lines)
+            with self.assertRaisesRegex(score_round.Wrong, why):
+                self.numbers(job)
+
     def test_clips_of_one_group_are_drawn_together(self):
         refs = [{'text': '林', 'name': '林', 'who': i // 5} for i in range(20)]
         texts = ['林' if i < 10 else '王' for i in range(20)]

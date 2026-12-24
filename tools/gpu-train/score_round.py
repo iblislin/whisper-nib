@@ -106,17 +106,27 @@ def read_texts(path, spec, what):
 
 
 def equal_forms(path):
-    """[(pattern, form)] of a file with lines `cycle gan = CycleGAN`: two ways to write one word."""
-    out = []
+    """([(pattern, form)], [(old, form)]) of a file with lines `cycle gan = CycleGAN`: two ways to write one word. The second list
+    are the lines with Han characters. They are looked for after the conversion to Traditional characters and without the
+    spaces between characters, single characters first: a word is written there as it is after those."""
+    out, han = [], []
     with open(path, encoding='utf-8') as f:
         for line in f:
             if line.strip() and not line.startswith('#'):
                 old, _, new = (x.strip() for x in line.partition('='))
                 if not old or not new:
                     raise Wrong(f'{os.path.basename(path)}: a line is not `one form = other form`')
+                if any(map(me.is_han, old)):
+                    han.append((old, new))
+                    continue
                 words = r'\s+'.join(map(re.escape, old.split()))
                 out.append((re.compile(rf'(?<![A-Za-z0-9]){words}(?![A-Za-z0-9])', re.I), new))
-    return out
+    for old, new in han:
+        if any(other in new for other, _ in han):
+            raise Wrong(f'{os.path.basename(path)}: a form that a line leads to is changed by another line')
+        if len(old) > 1 and any(other in old for other, _ in han if len(other) == 1):
+            raise Wrong(f'{os.path.basename(path)}: a word is never found, a single character of it is changed before')
+    return out, sorted(han, key=lambda x: len(x[0]))
 
 
 def capital_words(paths):
@@ -150,16 +160,23 @@ def longest_twice(units):
 class Counter:
     """(number, of how many) for one clip, by kind."""
 
-    def __init__(self, forms=(), capitals=({}, set())):
-        self.forms, self.capitals, self.cache = forms, capitals, {}
+    def __init__(self, forms=((), ()), capitals=({}, set())):
+        (self.words, self.han), self.capitals, self.cache = forms, capitals, {}
+        self.forms = bool(self.words or self.han)
 
     def units(self, text, equal=False):
         if (text, equal) not in self.cache:
             changed = text
-            for pattern, new in self.forms if equal else ():
+            for pattern, new in self.words if equal else ():
                 changed = pattern.sub(lambda _: new, changed)
-            self.cache[text, equal] = me.mer_tokens(changed, me.to_traditional)
+            self.cache[text, equal] = me.mer_tokens(changed, self.one_spelling if equal else me.to_traditional)
         return self.cache[text, equal]
+
+    def one_spelling(self, text):
+        text = me.to_traditional(text)
+        for old, new in self.han:
+            text = text.replace(old, new)
+        return text
 
     def count(self, kind, ref, row, field, equal=False, listed='listed'):
         said = row['said']
@@ -256,7 +273,7 @@ def score(job, folder='.', weights=None, answers=None):
     bases = [base, *job.get('also_against', [])]
     if not {run, *bases} <= set(models) or len(set(models)) != len(models):
         raise Wrong('`models` must hold `run`, `base` and `also_against`, each once')
-    counter = Counter(equal_forms(at(job['equal_forms'])) if job.get('equal_forms') else (),
+    counter = Counter(equal_forms(at(job['equal_forms'])) if job.get('equal_forms') else ((), ()),
                       capital_words(map(at, job['capitals'])) if job.get('capitals') else ({}, set()))
     refs = {name: by_id(last_steps(read_jsonl(at(s['refs']))), s['id'], f'references of {name}') for name, s in job['sets'].items()}
     results, differences, keys, kept = [], [], set(), {}

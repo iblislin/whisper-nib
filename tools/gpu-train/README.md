@@ -352,7 +352,7 @@ relative to its folder.
 |---|---|
 | `run`, `base`, `models` | the new model, the one it is compared with, and all that are measured |
 | `texts` | where a model's file lies, with `{model}` and `{file}` |
-| `equal_forms` | a file of lines `cycle gan = CycleGAN`: every error rate comes a second time, `/equal-forms`, with both ways counted as one. Without it no number changes |
+| `equal_forms` | a file of lines `cycle gan = CycleGAN`: every error rate comes a second time, `/equal-forms`, with both ways counted as one. Lines with Han characters (`計劃 = 計畫`, or one character) are looked for after the conversion to Traditional characters. Without the file no number changes |
 | `capitals` | the tables `phrase, form, kind, verdict`; only `sure` counts |
 | `sets.NAME` | `refs` (JSON lines), `id` (the fields that name a clip), `field` (the reference text, default `text`), `file` |
 | `measures[]` | `key`, `kind`, `set`, and what differs from the set: `file`, `where` (`{"arm": "Z"}`), `output_field` (the field with the output, default `text`), `minus` (the file or arm to subtract, inside each model), `at_least` (`["duration", 20]`), `only` (`{"kind": "near"}`: the clips whose reference row says so), `group`, `listed`; `context`, `prompt`, `engine` are only passed on |
