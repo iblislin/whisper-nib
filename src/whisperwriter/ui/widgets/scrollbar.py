@@ -7,7 +7,7 @@ The stylesheet (`build_stylesheet`) draws the 10 px track and the rounded thumb.
 left to `ScrollbarFade`:
 
 - the 0.2 s fade of the thumb colour between rest, hover and window-inactive
-  (`@thumbTransition`; QSS has no transitions);
+  (`@thumbTransition`, with the program's own curve `EASE_IN_OUT`; QSS has no transitions);
 - the window-inactive thumb (`@thumbInactiveBackground`, CSS `:window-inactive`): in QSS a
   pseudo-state after `::handle` describes the handle sub-control, not the window, so
   `QScrollBar::handle:!active` is always on (measured 2026-12-05, PySide6 6.12.1).
@@ -72,7 +72,7 @@ class ScrollbarFade(QObject):
         self._active = True
         self.animation = live_animation(self)
         self.animation.setDuration(duration_ms)
-        self.animation.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE))      # CSS `ease`
+        self.animation.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE_IN_OUT))
         self.animation.valueChanged.connect(while_alive(self, self._apply))
         self.animation.finished.connect(while_alive(self, self._finished))
         self._current = qcolor(tokens.SCROLLBAR_THUMB)

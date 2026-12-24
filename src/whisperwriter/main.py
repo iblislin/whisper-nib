@@ -145,6 +145,10 @@ RECORD_REPEAT_S = 0.7
 TRANSCRIPT_STOP_WAIT_S = 10.0
 # #247: how long it waits for recordings that are still being written (normally a few ms)
 RECORDINGS_EXIT_WAIT_S = 5.0
+# #285: how long it waits for a dictation that it has cancelled. A recording ends within a second; a
+# transcription ends when it is done, and nobody waits for a text that is dropped. With the wait above
+# below sigterm.LIMIT_S as long as the disk is not slow.
+DICTATION_EXIT_WAIT_S = 2.0
 # #48 A6: how often a long-running app looks again at the app key's expiry (the reminder itself is
 # once a local day, key_health.remind_expiry)
 KEY_REMINDER_CHECK_MS = 6 * 60 * 60 * 1000
@@ -747,6 +751,29 @@ def _prepare_api_key():
 
 def _thread_running(thread):
     return bool(thread) and thread.isRunning()
+
+
+def _end_paste(host):
+    """After the event loop, when something else ended the program (an installer, SIGTERM): what
+    begin_cleanup() does for a paste under way. Without it the program in front, which has the key
+    already, finds neither the dictated text nor the user's own on the clipboard (#285). It takes as long
+    as the paste's route says (InputSimulator.cleanup): on Windows up to 4 s, on Linux no time."""
+    typist, simulator = getattr(host, 'typist', None), getattr(host, 'input_simulator', None)
+    if typist is not None:
+        typist.close()
+    if simulator is not None:
+        _run_logged('the paste', simulator.cleanup)
+
+
+def _end_dictation(thread):
+    """After the event loop (#285): cancel the dictation that still runs, if any, and wait
+    DICTATION_EXIT_WAIT_S for its thread. False when it runs on: a transcription cannot be broken
+    off. The process must not end in the usual way then, where Qt destroys the thread: that aborts
+    it, and systemd (Restart=on-failure) starts the program again after an Exit."""
+    if not _thread_running(thread):
+        return True
+    thread.cancel()
+    return thread.wait(int(DICTATION_EXIT_WAIT_S * 1000))
 
 
 def _warm_opencc_in_background():
@@ -2477,8 +2504,9 @@ class WhisperWriterApp(QObject):
         QProcess.startDetached(sys.executable, args)
 
     def _about_to_quit(self):
-        """However the program ends, last of all. Nothing else is needed when nobody called cleanup():
-        a recording is still written, whisper-server ends (both at the interpreter's exit)."""
+        """However the program ends, while the event loop does. When nobody called cleanup(), run() still
+        ends a paste and a dictation (#285), and a recording is written and whisper-server ends at the
+        interpreter's exit."""
         _save_open_text(self)
         if not getattr(self, '_shutting_down', False):
             print('Ended from outside (an installer, the end of the session): the open text is saved')
@@ -2496,10 +2524,13 @@ class WhisperWriterApp(QObject):
         # loop next happens to run Python
         signal_wakeup.install(self.app, on_signal=sigterm.limit)
         code = self.app.exec()
-        if sigterm.received() and getattr(self, 'result_thread', None) is not None:
-            # A dictation that still runs: Qt aborts the process when it destroys a running thread,
-            # which systemd takes for a failure. Here, after the text is saved, and within the limit.
-            _run_logged('the end of the dictation', self.stop_result_thread)
+        if not getattr(self, '_shutting_down', False):
+            _end_paste(self)        # cleanup() did it otherwise, before the loop ended
+        if not _end_dictation(getattr(self, 'result_thread', None)):
+            from whisperwriter import updater
+            print('Exit: a dictation was still being transcribed; its text is dropped')
+            _run_logged('the recordings', _finish_recordings)
+            updater.hard_exit(code)
         sys.exit(code)
 
     # ----------------------------------------------------------------------------------

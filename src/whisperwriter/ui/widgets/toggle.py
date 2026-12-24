@@ -6,7 +6,7 @@
 The widget is fomantic-qt's `Checkbox(variant="toggle")`; this adapter keeps the call shape the
 app has always used, `Toggle(text, checked)`, with `isChecked()`, `setChecked()` and `toggled(bool)`
 (a `QAbstractButton`: Space toggles, a click on the label toggles, a disabled toggle takes no
-input). The look, the slide (300 ms, CSS `ease`), the hover and focus colours and the faded
+input). The look, the slide (300 ms), the hover and focus colours and the faded
 disabled state are fomantic-qt's, verified against Fomantic-UI 2.9.4 by its own harness; the
 sizes follow the root em that `ui.theme.configure_fomantic` gives it (the app font).
 

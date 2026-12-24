@@ -12,7 +12,8 @@ is a ceiling, not a spending target: `RECOMMENDED_TOTAL` is the amount worth sta
 
 `count_tokens` is the one counting function: the settings window and the vocabulary tool
 (`whisper-vocab.py` of the reading-dictated-zh-input skill) both count with it, the way
-faster-whisper encodes a prompt: ' ' + text.strip(), without special tokens. All multilingual
+faster-whisper encodes a prompt: ' ' + text.strip(), without special tokens; the local
+whisper.cpp engine (patch 0016, #294) cuts the same way but adds no space. All multilingual
 Whisper models (and whisper.cpp's embedded vocabulary) share the one tokenizer, so any
 multilingual model's `tokenizer.json` gives the same count; an English-only (.en) model has its
 own.
@@ -99,12 +100,20 @@ def hotwords_sent(use_api, base_url):
     return bool(base_url) and 'api.openai.com' not in base_url
 
 
-def count_tokens(text, tokenizer):
-    """The number of tokens `text` takes as a prompt (0 for an empty one)."""
+def count_tokens(text, tokenizer, leading_space=True):
+    """The number of tokens `text` takes as a prompt (0 for an empty one). `leading_space`
+    is False for the local whisper.cpp engine, which is given the text as it is."""
     stripped = (text or '').strip()
     if not stripped:
         return 0
-    return len(tokenizer.encode(' ' + stripped, add_special_tokens=False).ids)
+    return len(tokenizer.encode((' ' if leading_space else '') + stripped,
+                                add_special_tokens=False).ids)
+
+
+def leading_space(use_api, backend):
+    """Whether the engine of these settings puts a space in front of a prompt: faster-whisper
+    does, the local whisper.cpp does not (a server's engine is not known: counted with one)."""
+    return bool(use_api) or backend != 'whispercpp'
 
 
 # -- finding a tokenizer ---------------------------------------------------------------------

@@ -295,7 +295,7 @@ class NeverBlocksTyping(CounterCase):
         budget = self.w.token_budget
         self.assertFalse(self.w.isVisible())
         budget.timer.timeout.emit()
-        self.assertIsNone(budget.thread, 'a hidden window must not start a count')
+        self.assertIsNone(budget.worker, 'a hidden window must not start a count')
         self.assertEqual(calls, [])
 
     def test_showing_the_window_counts_what_waited(self):
@@ -309,8 +309,8 @@ class NeverBlocksTyping(CounterCase):
         budget.timer.timeout.emit()
         self.w.show()
         self.addCleanup(self.w.hide)
-        self.assertIsNotNone(budget.thread, 'showing the window must start the count')
-        budget.thread.join()
+        self.assertIsNotNone(budget.worker, 'showing the window must start the count')
+        budget.worker.join()
         APP.processEvents()
         self.assertEqual(calls, [1])
         self.assertIn('已用', self.note(PROMPT).text())
@@ -321,7 +321,7 @@ class NeverBlocksTyping(CounterCase):
         budget.timer.timeout.emit()
         self.w.show()
         self.addCleanup(self.w.hide)
-        budget.thread.join()
+        budget.worker.join()
         first = budget.sequence
         self.w.hide()
         self.w.show()
@@ -332,12 +332,12 @@ class NeverBlocksTyping(CounterCase):
         self.w.show()
         self.addCleanup(self.w.hide)
         budget = self.w.token_budget
-        if budget.thread is not None:
-            budget.thread.join()
+        if budget.worker is not None:
+            budget.worker.join()
         before = budget.sequence
         budget.timer.timeout.emit()
         self.assertEqual(budget.sequence, before + 1)
-        budget.thread.join()
+        budget.worker.join()
 
     def test_a_late_result_of_an_older_edit_does_not_win(self):
         self.counters()

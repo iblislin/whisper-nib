@@ -667,7 +667,7 @@ def _byte_bound(text):
     return len(text.encode('utf-8', 'replace'))
 
 
-def _whispercpp_token_counter(model):
+def _whispercpp_token_counter(model, bpe=True):
     """text -> whisper.cpp's tokens of it, counted as the backend counts for max_context (the
     string as sent, whispercpp_tokens); _byte_bound when the model file has no readable
     vocabulary. No request to the server either way."""
@@ -675,7 +675,8 @@ def _whispercpp_token_counter(model):
     vocabulary = whispercpp_tokens.vocabulary_for(model)
     if vocabulary is None:
         return _byte_bound
-    return lambda text: whispercpp_tokens.count_tokens(vocabulary, text.encode('utf-8', 'replace'))
+    return lambda text: whispercpp_tokens.count_tokens(
+        vocabulary, text.encode('utf-8', 'replace'), bpe)
 
 
 def _faster_whisper_context(engine, prompt, hotwords, context):
@@ -840,7 +841,8 @@ def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_c
         context = None
     sent = ''
     if context:
-        sent = context_to_send(opts['hotwords'], context, _whispercpp_token_counter(model))
+        counter = _whispercpp_token_counter(model, getattr(local_model, 'prompt_bpe', True))
+        sent = context_to_send(opts['hotwords'], context, counter)
     # whisper.cpp has one prompt, the hotwords string: no separate initial_prompt.
     # condition_on_previous_text chooses its max_context (whispercpp_backend.max_context_for)
     decode_log.note_decode(

@@ -81,6 +81,8 @@ Sets `is_running = False` under the mutex, emits `statusSignal('idle')`, then bl
 `QThread.wait()` until the thread finishes (returns at once for a thread that was never started).
 Used by `main.py` to cancel: in `continuous` mode a second activation, and closing the status
 window, both call it. A stopped object is not reused.
+`cancel()` (#285) is its first part alone, here and in `ContinuousRecorder`: no signal, no wait. `main.py`
+calls it when the program ends.
 
 ### 3.4 `run() -> None` (the thread body)
 
