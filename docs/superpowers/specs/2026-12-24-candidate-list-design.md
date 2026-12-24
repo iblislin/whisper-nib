@@ -624,7 +624,8 @@ that were heard correctly; and the set can judge each later speech model too. Th
 |---|---|
 | The texts | ordinary prose on many subjects, written by Claude in another session, *without* looking at what any model gets wrong and without choosing words for their sound. One line is one recording. A batch is never changed after its first recording |
 | How many | the first batch has 5 subjects, 35 lines and 1,288 characters. It measures the rate of wrong places, and from that follows the number of further batches: the aim is 100 wrong places, about 20 subjects. The results of the first batch count, whatever they are |
-| Free speech | about a quarter of the whole set: the maintainer speaks freely on a given subject and corrects the text. It is also shown apart |
+| Free speech | about a quarter of the whole set: the maintainer speaks freely on a given subject and corrects the text. It is shown apart and never added: its reference comes from correcting the model's own text, so an error that was overlooked is missing. **Only the read lines count** toward the 100 places and the 50 % |
+| The speech model | **r7.1**, which the program recommends and the maintainer uses. r8 is shown beside it and decides nothing |
 | What was said | a place that was read differently from the text is no error of the model: the maintainer confirms it, and the reference is set to what was said |
 | A place | as in `tools/candidate_measure.py`: one to four Han characters on both sides, lengths within one, two forms of one character are equal. Each place counts once, as the mean over a double click on each of its wrong characters. The output of the recogniser gets the conversion of the program. Other differences are counted and shown, and do not judge |
 | Personal learning | none: no earlier corrections and no personal dictionary. The first day of a new user |
@@ -637,10 +638,8 @@ that were heard correctly; and the set can judge each later speech model too. Th
 | If it reaches 50 % | the list may ship, when conditions 2 to 4 hold too |
 | If it misses | the list stays in developer mode for everybody in 0.5.0, and the figures go to the maintainer. No other limit or order is tried on the same set |
 
-What stays weak: it is one person, so it says what the list is worth to that person, not to everybody. And three quarters of it are read
-from a page, so it is nearer to the public data than a dictation is; the free speech, shown apart, is the nearest to it.
-
-**To be fixed before the final run:** which speech model writes the text that is judged. The share depends on it.
+What stays weak: it is one person, so it says what the list is worth to that person, not to everybody. And what counts is read from a page,
+so it is nearer to the public data than a dictation is; the free speech, shown apart, is the nearest to one.
 
 ## Open questions for the maintainer
 

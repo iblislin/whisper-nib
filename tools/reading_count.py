@@ -8,25 +8,32 @@ are private: this program prints COUNTS only, never a text, a word, the id of a 
 name of a file; an error says its kind and a number. It opens no network connection. Run it on the
 computer that has the recordings.
 
-    python tools/reading_count.py FOLDER --output r8=RUN.jsonl [--output r7.1=RUN2.jsonl]
-        [--dictionary lexicon-1.bin --lm TRIGRAM.ngram] [--json OUT] [--final]
+    python tools/reading_count.py BATCH... --output r7.1=RUN.jsonl [--output r8=RUN2.jsonl]
+        [--subjects 0-6,7-13] [--dictionary lexicon-1.bin --lm TRIGRAM.ngram] [--json OUT] [--final]
 
-FOLDER has `manifest.jsonl`, one line per recording: `id`, `audio` (the path; not opened here), `text`
-  (what was to be read), `batch`, `subject`; `said`, when it is there and not empty, is what was really
-  said and takes the place of `text`; `free`: true for free speech, which is also shown apart.
+BATCH is the folder of one batch. It has
+  recordings/      what the recorder of the eval set wrote (whisperwriter.evalset.store reads it: the last
+                   version of each clip counts, a withdrawn one does not);
+  subjects.txt     the subjects as ranges of `script_line`, both ends in it: `0-6,7-13`. --subjects says
+                   the same for a single batch;
+  said.jsonl       when there is one: `id` and `text`, what was really said; it takes the place of the
+                   reference of that clip.
 RUN.jsonl: `id` and what the recogniser wrote, before the program's own changes: `raw`, else `text`,
   else `hyp` (the runs of bin/whisper-evalset-score fit). It gets the conversion of the recommended
-  configuration. Every line of the manifest needs exactly one.
+  configuration. Every clip needs exactly one. For several batches: one file each, in the order of the
+  batches, with commas between them.
 A wrong place, a click and a hit are those of tools/candidate_measure.py: one to four Han characters on
   both sides. A place counts the mean over a double click on each of its wrong characters. No learning,
   no personal dictionary.
+Only READ clips count, together and per batch. Free speech is shown apart and never added: its reference
+  comes from correcting the recogniser's own text, so an error that was overlooked is missing.
 Characters: each Han character, and each run of other letters or digits as one, of what was said.
-Intervals: 95 %, 10,000 draws of whole subjects; none for fewer than two subjects.
+Intervals: 95 %, 10,000 draws of whole subjects (free speech: of whole clips); none for fewer than two.
 The lists: the n-gram of --lm, and the order by word frequency beside it. Without --dictionary only the
   wrong places are counted. The digests of the two files and of the code of the list are in the output:
   the judgement holds for that list and no other.
---final: the set is complete, judge. Only the FIRST --output with the n-gram is judged: at least half of
-  the wrong places have the right word in the first five. Below 100 wrong places there is no verdict
+--final: the set is complete, judge. Only the output named r7.1, with the n-gram, is judged: at least half
+  of the wrong places have the right word in the first five. Below 100 wrong places there is no verdict
   (exit 3), the counts are printed all the same. Without --final the shares decide nothing.
 """
 import argparse
@@ -43,9 +50,11 @@ sys.path.insert(0, SRC)
 sys.path.insert(0, HERE)
 
 import candidate_measure as cm  # noqa: E402
-from whisperwriter import homophone_candidates as hc  # noqa: E402
+from whisperwriter import homophone_candidates as hc, label_rules  # noqa: E402
+from whisperwriter.evalset import store  # noqa: E402
 from whisperwriter.word_frequency import FrequencyRanker  # noqa: E402
 
+JUDGED = 'r7.1'         # the model that the program recommends; the others are shown beside it
 LEAST_PLACES = 100
 LIMIT = 0.50
 ROWS = 5
@@ -68,6 +77,7 @@ def digest(*paths):
 
 
 def read_lines(path, what):
+    """[dict] of a JSON-lines file, each with an id of its own."""
     try:
         rows = cm.read_jsonl(path)
     except (OSError, ValueError) as error:
@@ -78,37 +88,77 @@ def read_lines(path, what):
     return rows
 
 
-def read_manifest(folder):
-    rows = read_lines(os.path.join(folder, 'manifest.jsonl'), 'the manifest')
-    for need in ('audio', 'text', 'batch', 'subject'):
-        missing = sum(row.get(need) in (None, '') for row in rows)
-        if missing:
-            raise SetError(f'the manifest: {missing} lines have no `{need}`')
-    if not rows:
-        raise SetError('the manifest is empty')
-    return rows
+def ranges(text):
+    """[(first, last)] of `0-6,7-13`."""
+    out = []
+    for part in re.split(r'[,\s]+', text.strip()):
+        m = re.fullmatch(r'(\d+)-(\d+)', part)
+        if not m or int(m[1]) > int(m[2]) or out and int(m[1]) <= out[-1][1]:
+            raise SetError('the subjects are ranges like 0-6,7-13, going up')
+        out.append((int(m[1]), int(m[2])))
+    return out
 
 
-def written_by(path, manifest):
-    """{id: what the recogniser wrote} for the lines of the manifest."""
+def subjects_of(folder, given):
+    if given:
+        return ranges(given)
+    try:
+        with open(os.path.join(folder, 'subjects.txt'), encoding='utf-8') as f:
+            return ranges(f.read())
+    except OSError:
+        raise SetError('a batch has no subjects.txt, and --subjects was not given') from None
+
+
+def read_batch(folder, number, given=None):
+    """(the clips of a batch, how many references `said.jsonl` changed). A clip is a dict: id, batch,
+    free, subject, said (the reference)."""
+    clips = store.saved_clips(os.path.join(folder, 'recordings'))
+    if not clips:
+        raise SetError(f'batch {number} has no recordings')
+    path, instead = os.path.join(folder, 'said.jsonl'), {}
+    if os.path.exists(path):
+        instead = {row['id']: row.get('text') for row in read_lines(path, 'said.jsonl')}
+        if not all(isinstance(text, str) and text.strip() for text in instead.values()):
+            raise SetError('said.jsonl: a line without a text')
+        unknown = len(set(instead) - {clip.get('id') for clip in clips})
+        if unknown:
+            raise SetError(f'said.jsonl: {unknown} lines name no recording')
+    parts = subjects_of(folder, given) if any(clip.get('kind') == 'read' for clip in clips) else []
+    out, outside, changed = [], 0, 0
+    for clip in clips:
+        ref = label_rules.label_text(clip, 'ref')
+        said = instead.get(clip['id'], ref)
+        changed += said != ref
+        line, free = clip.get('script_line'), clip.get('kind') != 'read'
+        at = [i for i, (a, b) in enumerate(parts) if isinstance(line, int) and a <= line <= b]
+        outside += not free and not at
+        out.append({'id': clip['id'], 'batch': number, 'free': free, 'said': said,
+                    'subject': f'{number} clip {len(out)}' if free else f'{number} part {at}'})
+    if outside:
+        raise SetError(f'batch {number}: {outside} read recordings are in no subject')
+    return out, changed
+
+
+def written_by(path, clips):
+    """What the recogniser wrote for each of the clips, in their order."""
     out = {}
     for row in read_lines(path, 'an output'):
         text = next((row[k] for k in ('raw', 'text', 'hyp') if isinstance(row.get(k), str)), None)
         if text is None:
             raise SetError('an output: a line has none of `raw`, `text` and `hyp`')
         out[row['id']] = text
-    missing = sum(row['id'] not in out for row in manifest)
+    missing = sum(clip['id'] not in out for clip in clips)
     if missing:
-        raise SetError(f'an output: {missing} of {len(manifest)} recordings are missing')
-    return out
+        raise SetError(f'an output: {missing} of {len(clips)} recordings are missing')
+    return [out[clip['id']] for clip in clips]
 
 
-def rows_of(manifest, written, convert=cm.as_the_program_writes):
-    lines = [{'id': row['id'], 'read': row.get('said') or row['text'], 'written': written[row['id']],
-              'group': str(row['subject']), 'part': 'test', 'cond': ''} for row in manifest]
+def rows_of(clips, written, convert=cm.as_the_program_writes):
+    lines = [{'id': '', 'read': clip['said'], 'written': text, 'group': clip['subject'],
+              'part': 'test', 'cond': ''} for clip, text in zip(clips, written, strict=True)]
     rows = list(cm.rows_of('set', lines, convert))
-    for row, line in zip(rows, manifest):
-        row['batch'], row['free'] = str(line['batch']), bool(line.get('free'))
+    for number, (row, clip) in enumerate(zip(rows, clips, strict=True)):
+        row.update(number=number, batch=clip['batch'], free=clip['free'])
     return rows
 
 
@@ -137,10 +187,12 @@ def counted(rows, hits):
     groups = [row['group'] for row in rows]
     places = [sum(run['kind'] == 'case' for run in row['runs']) for row in rows]
     rate = ratio(places, [row['units'] for row in rows], groups)
-    out = {'recordings': len(rows), 'subjects': len(set(groups)),
-           'characters': sum(row['units'] for row in rows), 'wrong places': kinds.pop('case', 0),
-           'per 100 characters': rate and [x if x is None else round(100 * x, 2) for x in rate],
-           'other differences': dict(sorted(kinds.items()))}
+    out = {'recordings': len(rows)}
+    if not rows[0]['free']:
+        out['subjects'] = len(set(groups))
+    out |= {'characters': sum(row['units'] for row in rows), 'wrong places': kinds.pop('case', 0),
+            'per 100 characters': rate and [x if x is None else round(100 * x, 2) for x in rate],
+            'other differences': dict(sorted(kinds.items()))}
     for name, per_row in hits.items():
         got = [sum(per_row[row['number']]) for row in rows]
         out[name] = {'right word in the first five': round(sum(got), 2),
@@ -157,23 +209,19 @@ def first_five(rows, lexicon, ranker):
 
 
 def count(rows, lexicon=None, lm=None):
-    for number, row in enumerate(rows):
-        row['number'] = number
     hits = {}
     if lexicon is not None:
         if lm:
             hits['n-gram'] = first_five(rows, lexicon, hc.load_ranker(lm))
         hits['frequency'] = first_five(rows, lexicon, FrequencyRanker(lexicon))
-    out = {'all': counted(rows, hits)}
-    for name, free in (('read', False), ('free speech', True)):
-        some = [row for row in rows if row['free'] == free]
-        if some:
-            out[name] = counted(some, hits)
-    # a batch keeps its label only when that cannot be a sentence
-    batches = list(dict.fromkeys(row['batch'] for row in rows))
-    for i, batch in enumerate(batches, 1):
-        name = batch if LABEL.fullmatch(batch) else f'number {i}'
-        out[f'batch {name}'] = counted([row for row in rows if row['batch'] == batch], hits)
+    read, free = [r for r in rows if not r['free']], [r for r in rows if r['free']]
+    out = {}
+    if read:
+        out['read'] = counted(read, hits)
+        for number in sorted({row['batch'] for row in read}):
+            out[f'read, batch {number}'] = counted([r for r in read if r['batch'] == number], hits)
+    if free:
+        out['free speech, not counted in'] = counted(free, hits)
     return out
 
 
@@ -185,29 +233,41 @@ def the_list(dictionary, lm):
             'dictionary sha256': digest(dictionary), 'code sha256': digest(*code)}
 
 
-def verdict(all_of_it):
-    places = all_of_it['wrong places']
+def verdict(counts):
+    read = counts.get('read')
+    places = read['wrong places'] if read else 0
     if places < LEAST_PLACES:
         return f'no verdict: {places} wrong places, at least {LEAST_PLACES} are needed'
-    return 'reached' if all_of_it['n-gram']['share'][0] >= LIMIT else 'not reached'
+    return 'reached' if read['n-gram']['share'][0] >= LIMIT else 'not reached'
 
 
 def run(a):
-    outputs = [pair.partition('=')[::2] for pair in a.output]
-    if not all(LABEL.fullmatch(name) and path for name, path in outputs) \
-            or len({name for name, _ in outputs}) != len(outputs):
-        raise SetError('--output is NAME=FILE, each NAME once, of up to 16 letters and digits')
-    if (a.lm or a.final) and not (a.lm and a.dictionary):
-        raise SetError('--lm needs --dictionary, and --final needs both')
-    manifest = read_manifest(a.folder)
+    outputs = {}
+    for pair in a.output:
+        name, _, paths = pair.partition('=')
+        paths = paths.split(',')
+        if not LABEL.fullmatch(name) or name in outputs or len(paths) != len(a.batches) \
+                or not all(paths):
+            raise SetError('--output is NAME=FILE with one file per batch (commas between them), each '
+                           'NAME once and of up to 16 letters and digits')
+        outputs[name] = paths
+    if a.subjects and len(a.batches) > 1:
+        raise SetError('--subjects is for a single batch; several have a subjects.txt each')
+    if a.lm and not a.dictionary:
+        raise SetError('--lm needs --dictionary')
+    if a.final and not (a.lm and JUDGED in outputs):
+        raise SetError(f'--final needs --dictionary, --lm and an output named {JUDGED}')
+    batches = [read_batch(folder, i, a.subjects) for i, folder in enumerate(a.batches, 1)]
+    clips = [clip for some, _ in batches for clip in some]
     lexicon = hc.CompactLexicon(a.dictionary) if a.dictionary else None
-    result = {'judged output': outputs[0][0], 'outputs': {}}
+    result = {'judged output': JUDGED, 'references changed to what was said': sum(n for _, n in batches)}
     if a.dictionary:
         result['list'] = the_list(a.dictionary, a.lm)
-    for name, path in outputs:
-        rows = rows_of(manifest, written_by(path, manifest))
-        result['outputs'][name] = count(rows, lexicon, a.lm)
-    result['verdict'] = verdict(result['outputs'][outputs[0][0]]['all']) if a.final \
+    result['outputs'] = {}
+    for name, paths in outputs.items():
+        written = [text for path, (some, _) in zip(paths, batches) for text in written_by(path, some)]
+        result['outputs'][name] = count(rows_of(clips, written), lexicon, a.lm)
+    result['verdict'] = verdict(result['outputs'][JUDGED]) if a.final \
         else 'none asked for: these shares decide nothing'
     text = json.dumps(result, indent=1, ensure_ascii=False)
     print(text)
@@ -219,8 +279,9 @@ def run(a):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('folder')
-    parser.add_argument('--output', action='append', required=True, metavar='NAME=FILE')
+    parser.add_argument('batches', nargs='+', metavar='BATCH')
+    parser.add_argument('--output', action='append', required=True, metavar='NAME=FILE[,FILE...]')
+    parser.add_argument('--subjects', help='ranges of script_line, 0-6,7-13 (else subjects.txt)')
     parser.add_argument('--dictionary', help='the compact dictionary that ships')
     parser.add_argument('--lm', help='the n-gram file that ships')
     parser.add_argument('--json', help='also write the counts here')
