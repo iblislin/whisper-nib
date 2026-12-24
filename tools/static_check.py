@@ -126,25 +126,23 @@ def python_files(root, tree):
     return found
 
 
-def class_names(paths):
-    names = set()
-    for path in paths:
-        with open(path, encoding='utf-8') as f:
-            names |= set(re.findall(r'^\s*class (\w+)', f.read(), re.M))
-    return names
-
-
 class Names(NamedTuple):
     """What `wanted` compares a finding with."""
-    classes: set        # of the program and of fomantic-qt
+    classes: dict       # {class of the program or of fomantic-qt: the names of its bases}
     library: set        # the classes of fomantic-qt alone
     defined: set        # functions, classes, attributes and module names of both
     qt: set             # methods and signals of Qt
+    modules: set        # the first parts of the names of our modules, and fomantic_qt
+
+    def is_qt(self, cls, seen=()):
+        """Whether a class of Qt is among the bases of `cls`. (Two classes of one name count as one.)"""
+        return bool(re.match('Q[A-Z]', cls)) or any(
+            self.is_qt(base, (*seen, cls)) for base in self.classes.get(cls, ()) if base not in (*seen, cls))
 
 
-def defined_names(paths):
-    """Every name that `x.name` could mean: all but the local variables of a function."""
-    names = set()
+def read_names(paths):
+    """({class: its bases}, every name that `x.name` could mean: all but the local variables of a function)"""
+    classes, names = {}, set()
 
     def walk(node, local):
         for child in ast.iter_child_nodes(node):
@@ -155,15 +153,21 @@ def defined_names(paths):
                 names.add(child.attr)
             elif isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store) and not local:
                 names.add(child.id)
+            if isinstance(child, ast.ClassDef):
+                classes.setdefault(child.name, set()).update(
+                    aliases.get(name, name) for name in (ast.unparse(b).rpartition('.')[2] for b in child.bases))
             walk(child, function or (local and not isinstance(child, ast.ClassDef)))
     for path in paths:
         with open(path, encoding='utf-8') as f:
             source = f.read()
         try:
-            walk(ast.parse(source), False)
+            tree = ast.parse(source)
         except SyntaxError:         # a finding of its own (E999)
-            pass
-    return names
+            continue
+        aliases = {a.asname: a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+                   for a in n.names if a.asname}
+        walk(tree, False)
+    return classes, names
 
 
 def qt_names(folder):
@@ -186,11 +190,13 @@ def wanted(rule, message, names):
     if rule == 'reportAttributeAccessIssue':
         if re.match(r'"\w+" is unknown import symbol', message):
             return True
+        if m := re.match(r'"\w+" is not a known attribute of module "(\w+)', message):
+            return m[1] in names.modules
         # `self` in C is `C` or `C*`, by the other settings of pyright
         if m := re.match(r'Cannot access attribute "(\w+)" for class "(?:type\[)?(\w+)\*?\]?"', message):
             return m[2] in names.classes and m[1] not in names.defined and m[1] not in names.qt
         m = re.match(r'Cannot assign to attribute "(\w+)" for class "(\w+)\*?"', message)
-        return bool(m) and m[2] in names.classes and m[1] in names.qt
+        return bool(m) and m[2] in names.classes and names.is_qt(m[2]) and m[1] in names.qt
     if rule == 'reportIncompatibleMethodOverride':
         m = re.match(r'Method "\w+" overrides class "(\w+)"', message)
         return (bool(m) and 'Return type mismatch' in message
@@ -288,7 +294,9 @@ def collect(root, python):
     files = {tree: python_files(root, tree) for tree in TREES}
     library = python_files(fomantic, '')
     ours = [p for paths in files.values() for p in paths] + [os.path.join(root, PLANTED)]
-    names = Names(class_names(ours + library), class_names(library), defined_names(ours + library), qt_names(pyside))
+    classes, defined = read_names(ours + library)
+    modules = {'whisperwriter', 'fomantic_qt', *(os.path.splitext(os.path.basename(p))[0] for p in ours)}
+    names = Names(classes, set(read_names(library)[0]), defined, qt_names(pyside), modules)
     found = list(ruff(os.path.join(tools, 'ruff' + suffix), root, [*TREES, PLANTED]))
     jobs = [(tree, search, len(files[tree])) for tree, search in TREES.items()] + [(PLANTED, ['src'], 1)]
     with concurrent.futures.ThreadPoolExecutor(len(jobs)) as pool:

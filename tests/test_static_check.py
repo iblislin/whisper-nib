@@ -121,8 +121,10 @@ class WhatIsNew(Files):
 
 
 class WhatCounts(Files):
-    NAMES = sc.Names(classes={'LabelledProgress', 'Panel', 'Progress'}, library={'Progress'}, defined={'edit'},
-                     qt={'viewport', 'pressed'})
+    NAMES = sc.Names(classes={'LabelledProgress': {'Mixin', 'Progress'}, 'Panel': {'QWidget'}, 'Progress': {'BoxWidget'},
+                              'BoxWidget': {'QWidget'}, 'Route': {'Route', 'object'}},
+                     library={'Progress', 'BoxWidget'}, defined={'edit'}, qt={'viewport', 'pressed'},
+                     modules={'whisperwriter'})
 
     def wanted(self, rule, message):
         return sc.wanted(rule, message, self.NAMES)
@@ -141,7 +143,9 @@ class WhatCounts(Files):
         self.assertFalse(self.attribute('Panel*', 'viewport'), 'a mixin of a widget')
 
     def test_a_value_over_a_name_of_qt(self):
-        for cls in ('Panel', 'Panel*'):
+        self.assertTrue(self.attribute('Route', 'gone'), 'control: a class of ours')
+        self.assertFalse(self.attribute('Route', 'pressed', 'assign to'), 'no class of Qt below it')
+        for cls in ('Panel', 'Panel*', 'LabelledProgress'):
             self.assertTrue(self.attribute(cls, 'pressed', 'assign to'), cls)
             self.assertFalse(self.attribute(cls, 'edit', 'assign to'), 'no name of Qt')
         self.assertFalse(self.attribute('Other', 'pressed', 'assign to'))
@@ -150,6 +154,8 @@ class WhatCounts(Files):
         self.assertTrue(self.wanted('reportAttributeAccessIssue', '"RECORDINGS_DIR" is unknown import symbol'))
         self.assertFalse(self.wanted('reportAttributeAccessIssue',
                                      '"WinDLL" is not a known attribute of module "ctypes"'))
+        self.assertTrue(self.wanted('reportAttributeAccessIssue',
+                                    '"clip" is not a known attribute of module "whisperwriter.utils"'))
 
     def test_a_method_that_answers_something_else(self):
         def override(base, why='Return type mismatch: base method returns type "QStyle"'):
@@ -169,8 +175,9 @@ class WhatCounts(Files):
 
     def test_which_names_are_defined(self):
         path = self.write('a.py', '''\
+            from fomantic_qt.table import Table as Base
             LIMIT = 3
-            class Panel:
+            class Panel(Base, widgets.Mixin):
                 size = 1
                 def show(self, given):
                     local = self.kept = given
@@ -181,8 +188,9 @@ class WhatCounts(Files):
             text = textwrap.dedent(f.read())
         self.write('a.py', text)
         broken = self.write('b.py', 'def (:\n')
-        self.assertEqual(sc.defined_names([path, broken]),
-                         {'LIMIT', 'Panel', 'size', 'show', 'kept', 'Inner', 'inside'})
+        self.assertEqual(sc.read_names([path, broken]),
+                         ({'Panel': {'Table', 'Mixin'}, 'Inner': set()},
+                          {'LIMIT', 'Panel', 'size', 'show', 'kept', 'Inner', 'inside'}))
 
     def test_the_names_of_qt_come_from_its_stubs(self):
         stub = ('class QListView:\n\n    pressed                  : typing.ClassVar[Signal] = ... # pressed(QModelIndex)\n'
@@ -260,7 +268,8 @@ class TheCommittedFiles(unittest.TestCase):
     def test_the_control_has_a_fault_for_every_kind(self):
         planted = [rule for rule, _line in sc.planted(REPO)]
         self.assertEqual(set(planted), {*sc.PYRIGHT_RULES, *sc.RUFF_RULES})
-        self.assertEqual(planted.count('reportAttributeAccessIssue'), 4, 'an import, two names that are gone, a Qt name')
+        self.assertEqual(planted.count('reportAttributeAccessIssue'), 5,
+                         'an import, a function of a module, two names that are gone, a name of Qt')
 
     def test_the_two_crashes_are_in_the_control(self):
         with open(os.path.join(REPO, sc.PLANTED), encoding='utf-8') as f:

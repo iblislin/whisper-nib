@@ -12,6 +12,7 @@ from fomantic_qt.progress import Progress
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QListView, QWidget
 
+from whisperwriter import utils
 from whisperwriter.transcription import NO_SUCH_NAME  # noqa: F401  # PLANTED reportAttributeAccessIssue
 
 
@@ -50,6 +51,10 @@ class Relay(QObject):
 
 def undefined():
     return a_name_nobody_defines  # noqa: F821  # PLANTED reportUndefinedVariable
+
+
+def moved():
+    return utils.a_function_that_went()  # PLANTED reportAttributeAccessIssue
 
 
 def read(path):
