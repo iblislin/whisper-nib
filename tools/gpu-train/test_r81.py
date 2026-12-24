@@ -103,7 +103,7 @@ class Prompts(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.d = d.name
         # every word may be listed, and the rare kind of list comes often enough to be seen
-        for name, value in (("COMMON", 0), ("LISTS", (("spoken", .4), ("none", .1), ("near", .1), ("same", .4)))):
+        for name, value in (("COMMON", 0), ("LISTS", (("none", .2), ("near", .2), ("same", .6)))):
             self.addCleanup(setattr, rp, name, getattr(rp, name))
             setattr(rp, name, value)
         lexicon = hc.Lexicon(hc.parse_cedict(DICT.splitlines()))
@@ -190,6 +190,21 @@ class Prompts(unittest.TestCase):
         self.assertEqual([b.holds_judged("前" + text[2:2 + n]) for n in (19, 20)], [False, True])
         b = rp.Builder(self.rows, self.words, self.tokens, self.lectures, [], ["Kafka"], corpus=[text])
         self.assertEqual([b.holds_judged("前" + text[2:2 + n]) for n in (11, 12)], [False, True])
+
+    def test_a_list_helps_every_voice_equally_often(self):
+        """However many rows of a voice have a word that a list could hold."""
+        self.rows = [dict(audio=f"/cv/{src}{i}.wav", text="公式" if i % every == 0 else "你好嗎", duration=3.0, src=src)
+                     for src, every in (("cv17", 1), ("cv25", 2)) for i in range(200)]
+        b, said = self.builder(), collections.defaultdict(list)
+        self.assertEqual((b.listable["cv17", False], b.listable["cv25", False]), (1, 0.5))
+        for u in range(10):
+            for i, row in enumerate(self.rows):
+                x = b.use(i, row, u)
+                if x.get("list"):
+                    said[row["src"]].append(bool(x["said"]))
+        for src in ("cv17", "cv25"):
+            self.assertGreater(len(said[src]), 500)
+            self.assertAlmostEqual(sum(said[src]) / len(said[src]), rp.SAID_LISTS, delta=0.07)
 
     def test_no_other_list_has_the_sound_of_what_is_said(self):
         self.rows += [dict(audio=f"/cv/x{i}.wav", text="攻勢開始", duration=3.0, src="cv17") for i in range(40)]

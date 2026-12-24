@@ -49,7 +49,8 @@ MAX_CHARS = 200                   # of the text before (transcription.CONTEXT_MA
 LIST_TOKENS = 200                 # a longer list leaves the text no room worth having
 #                none, list, text, both
 KINDS = {"public": (0.50, 0.22, 0.16, 0.12), "near": (0.25, 0.15, 0.30, 0.30)}    # near: rows that can have a real text
-LISTS = (("spoken", 0.45), ("none", 0.23), ("near", 0.20), ("same", 0.12))     # same: fewer than half find a word, 4 to 5 % stay
+SAID_LISTS = 0.33                 # of the lists of EVERY voice hold a said word; else the voice would tell what a list is worth
+LISTS = (("none", 0.42), ("near", 0.36), ("same", 0.22))     # the others; same: fewer than half find a word
 JUDGED, JUDGED_RUN = 6, 20        # letters: a whole judged sentence of at least so many, or a run of one, is in no text
 CORPUS_RUN = 12                   # letters in a row of a corpus that is kept for judging
 REAL = 0.65                       # of the texts of a row that has a real one
@@ -236,6 +237,12 @@ class Builder:
                 self.holders[w].add(text)
         self.holders = {w: sorted(v) for w, v in self.holders.items() if len(v) > 1}
         self.names = sorted(self.lectures)
+        rows, listable = collections.Counter(), collections.Counter()
+        for r in pool_rows:
+            if r["text"].strip():
+                rows[self.voice(r)] += 1
+                listable[self.voice(r)] += bool(self.words.of(r["text"]))
+        self.listable = {v: listable[v] / n for v, n in rows.items()}
 
     @staticmethod
     def _time(audio):
@@ -251,6 +258,11 @@ class Builder:
     def group(row):
         src = row.get("joined_from") or row["src"]
         return "cv" if src in ("cv17", "cv25") else src
+
+    @staticmethod
+    def voice(row):
+        """Rows that must not differ in how often a list helps: a source, its joined rows apart."""
+        return row.get("joined_from") or row["src"], row["src"] == "joined"
 
     # texts ----------------------------------------------------------------------------------------
     def _passage(self, lecture, number, chars):
@@ -348,7 +360,9 @@ class Builder:
     def list_for(self, row, rng):
         """([words], kind, [the ones that sound alike]). Every decoy is drawn like a spoken word is: a row, then a word of it."""
         text, group = row["text"], self.group(row)
-        kind, own = draw(rng, LISTS), dict(self.words.of(text))
+        own = dict(self.words.of(text))
+        # a row without a listable word can have no said one, so the rows that have one get it more often
+        kind = "spoken" if own and rng.random() < SAID_LISTS / self.listable.get(self.voice(row), 1) else draw(rng, LISTS)
         if kind == "none" and rng.random() < (0.25 if group == "user" else 0.05):
             return list(self.live), "live", []
         picked = []

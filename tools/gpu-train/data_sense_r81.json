@@ -1,5 +1,5 @@
 {
- "written": "2026-12-24. 48 limits were set after two trial builds and before a third, which missed one of them (words of exactly equal sound), and the draw was changed, not the limit. The four limits on long sound were added after that build, from its numbers",
+ "written": "2026-12-24. 48 limits were set after two trial builds and before a third, which missed one of them (words of exactly equal sound), and the draw was changed, not the limit. The four limits on long sound were added after that build, from its numbers. A fourth build had a said word in 28 to 48 % of the lists, by voice, so the draw was evened out; the limits by voice (30 to 36, difference 4) were set before the list that has the new draw",
  "why": {
   "list: rows of 100 with a said word": "near 0 teaches to ignore the list (r8: 0.22), near 100 to write it unasked",
   "list: words of 100 that are said": "most of a user's words are not said in a clip",
@@ -22,10 +22,11 @@
   "user: texts of 100 that help": [20, 80],
   "ntuml: texts of 100 that really came before": [59, 69],
   "user: texts of 100 that really came before": [30, 42],
-  "cv17: lists of 100 with a said word": [25, 65],
-  "cv25: lists of 100 with a said word": [25, 65],
-  "ntuml: lists of 100 with a said word": [25, 65],
-  "user: lists of 100 with a said word": [25, 65],
+  "cv17: lists of 100 with a said word": [30, 36],
+  "cv25: lists of 100 with a said word": [30, 36],
+  "ntuml: lists of 100 with a said word": [30, 36],
+  "user: lists of 100 with a said word": [30, 36],
+  "lists of 100 with a said word: the most of a voice less the least": [null, 4],
   "cv17: uses of 100, none": [48, 52],
   "cv17: uses of 100, list": [20, 24],
   "cv17: uses of 100, text": [14, 18],

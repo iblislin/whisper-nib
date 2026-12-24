@@ -30,7 +30,8 @@ OLD=/work/train/r7data/r71                 # r7.1's checked mix: r8's 78,347 sin
 LECTURES=/work/data/ntuml2021/train/manifest.jsonl
 X=/w/c71/r6bc/data                         # /w: the whole training directory, read-only, for what is judged on
 JUDGED=(/work/eval/ntuml2021/manifest.jsonl /w/r8-shortwin/ctx/L.jsonl "$X/cv300/manifest.jsonl" "$X/longref/manifest.jsonl"
-        /work/eval/v3t87/own/records.jsonl /w/private-r7eval/heldout413/manifest.jsonl)
+        /work/eval/v3t87/own/records.jsonl /w/private-r7eval/heldout413/manifest.jsonl
+        $R/judging/near-sound.jsonl $R/judging/names.jsonl)
 CORPUS=/w/r81-decode/keep-out/fs-text.jsonl  # FormosaSpeech, kept for judging
 WORDS=(--hotwords-file /work/train/r32_live_hotwords.txt --terms-file /work/train/r32_terms.txt)
 TABLES=(--by-sentence "$IN/by-sentence.tsv" --table "$IN/cased.tsv")

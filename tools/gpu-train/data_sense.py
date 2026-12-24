@@ -191,6 +191,8 @@ def count(rows, uses, truth, judged=(), lexicon=None):
             share[f"{s}: texts of 100 that really came before"] = round(100 * v["texts that really came before"] / v["texts"], 3) if v["texts"] else None
             share[f"{s}: texts of 100 that help"] = round(100 * v["texts that help"] / v["texts"], 3) if v["texts"] else None
             share[f"{s}: lists of 100 with a said word"] = round(100 * v["lists with a said word"] / v["lists"], 3) if v["lists"] else None
+    said = [v for s in by if (v := share.get(f"{s}: lists of 100 with a said word")) is not None]
+    share["lists of 100 with a said word: the most of a voice less the least"] = round(max(said) - min(said), 3) if said else None
     speech = [r for r in rows if r["text"].strip()]
     seams = sum(r["pieces"] - 1 for r in rows if r["src"] == "joined")
     hours = collections.Counter()
