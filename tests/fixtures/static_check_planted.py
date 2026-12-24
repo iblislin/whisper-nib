@@ -8,13 +8,11 @@ pyright only; importing it raises.
 `Sheen` and `Hides` are the two crashes of 2026-12-23: an exception in an override that Qt calls ends the
 process (.claude/rules/pyside-pitfalls.md, rule 8).
 """
-import asyncio
-import time
-
 from fomantic_qt.progress import Progress
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtWidgets import QListView, QWidget
 
-from whisperwriter.transcription import NO_SUCH_NAME  # PLANTED F401 # PLANTED reportAttributeAccessIssue
+from whisperwriter.transcription import NO_SUCH_NAME  # noqa: F401  # PLANTED reportAttributeAccessIssue
 
 
 class Sheen(Progress):
@@ -34,25 +32,29 @@ class Hides(Overhang, Progress):  # PLANTED reportIncompatibleVariableOverride
 
 class Holder(QWidget):
     def size_of(self):
-        return self.no_such_method()  # PLANTED reportAttributeAccessIssue
+        return self.no_such_method_anywhere()  # PLANTED reportAttributeAccessIssue
+
+    def style(self):  # PLANTED reportIncompatibleMethodOverride
+        return 'whoever asks this widget for its QStyle gets a text'
+
+
+class Rows(QListView):
+    def __init__(self):
+        super().__init__()
+        self.pressed = None  # PLANTED reportAttributeAccessIssue
+
+
+class Relay(QObject):
+    event = Signal(object)  # PLANTED reportAssignmentType
 
 
 def undefined():
-    return a_name_nobody_defines  # PLANTED F821 # PLANTED reportUndefinedVariable
+    return a_name_nobody_defines  # noqa: F821  # PLANTED reportUndefinedVariable
 
 
-def late(buttons):
-    for button in buttons:
-        button.clicked.connect(lambda: button.hide())  # PLANTED B023
-
-
-def shared(seen=[]):  # PLANTED B006
-    return seen
-
-
-async def blocks():
-    time.sleep(1)  # PLANTED ASYNC251
-    await asyncio.sleep(0)
+def read(path):
+    with open(path) as f:  # PLANTED PLW1514
+        return f.read()
 
 
 raise ImportError('a control file for tools/static_check.py, not a module')

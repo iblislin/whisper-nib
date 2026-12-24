@@ -8,15 +8,24 @@
 It runs with the Python of a venv that holds tools/static-check/requirements.txt (docs/dev-setup.md); the
 program's own dependencies are read from another one, --python.
 
-The rules are few on purpose. Of about 7,500 findings of ruff and pyright's basic mode the maintainer's
-sample (#269) found the real faults in one place: a name that is not there. So:
+The rules are few on purpose: each has found a fault or a trap here, or prevents a kind that we had. The findings
+of the others were read on 2026-12-24 (#269), and what they found was no fault. These are left:
 
-    ruff      F, E9, PLE, ASYNC, B006, B023
+    ruff      PLW1514 (src, server)               `open()` without an encoding: cp950 on a Chinese Windows
+                                                  (1a2b75b0: the program did not start)
     pyright   reportUndefinedVariable
-              reportIncompatibleVariableOverride   a mixin's method over the tuple of a library class (#249)
-              reportAttributeAccessIssue           only for a class of ours or of fomantic-qt, or a name that a
-                                                   module does not have. `Qt.AlignCenter` and the Windows parts of
-                                                   ctypes are missing in the stubs only: about 950 findings
+              reportAttributeAccessIssue          a name that is gone: it is defined nowhere in our code, in
+                                                  fomantic-qt or in Qt (9e03d942: two tools did not start); an
+                                                  import that a module does not have; `self.pressed = None` over
+                                                  a method or a signal of Qt
+              reportIncompatibleVariableOverride  a mixin's method over the tuple of a library class (#249)
+              reportIncompatibleMethodOverride    a method that answers something else than the one of Qt or
+                                                  of fomantic-qt with its name
+              reportAssignmentType                a signal over a method of Qt
+
+`wanted` is the filter. Without it pyright's part is about 1,400 findings, nearly all of them noise: gaps of the stubs
+(`Qt.AlignCenter`), mixins, `hasattr`. Its price: a name that is gone from one class is not reported while
+something else still has that name.
 
 The baseline holds what was there before. A finding is known by its rule, file, enclosing function, the text of
 its line and its message, not by its line number: code may move inside a function, and a function in
@@ -51,8 +60,10 @@ BASELINE = 'tools/static-check/baseline.json'
 RENEW = '~/venv/whisper-nib-static/bin/python tools/static_check.py --write'
 PINS = 'tools/static-check/requirements.txt'
 PLANTED = 'tests/fixtures/static_check_planted.py'
-RUFF_RULES = ('F', 'E9', 'PLE', 'ASYNC', 'B006', 'B023')
-PYRIGHT_RULES = ('reportUndefinedVariable', 'reportIncompatibleVariableOverride', 'reportAttributeAccessIssue')
+RUFF_RULES = ('PLW1514',)           # a syntax error is reported too, whatever is selected
+RUFF_TREES = ('src', 'server')      # tools/ has 38 of them, in probes and tests that run on Linux
+PYRIGHT_RULES = ('reportUndefinedVariable', 'reportAttributeAccessIssue', 'reportIncompatibleVariableOverride',
+                 'reportIncompatibleMethodOverride', 'reportAssignmentType')
 # tree: the folders its scripts put on sys.path (a script's own folder is always searched)
 TREES = {'src': ['src'], 'tools': ['src', 'tools', 'tools/gpu-train'], 'server': ['server', 'src']}
 # whose types the rules read: with another version the findings are others
@@ -94,7 +105,7 @@ class Scopes:
                 walk(child, inner)
         try:
             walk(ast.parse(source), '')
-        except SyntaxError:         # it is a finding itself (E9)
+        except SyntaxError:         # it is a finding itself (E999)
             pass
         return source.split('\n'), spans
 
@@ -123,15 +134,68 @@ def class_names(paths):
     return names
 
 
-def wanted(rule, message, own):
-    """Whether a finding of pyright counts; `own`: the classes of the program and of fomantic-qt."""
-    if rule != 'reportAttributeAccessIssue':
-        return rule in PYRIGHT_RULES
-    if 'is unknown import symbol' in message:
+class Names(NamedTuple):
+    """What `wanted` compares a finding with."""
+    classes: set        # of the program and of fomantic-qt
+    library: set        # the classes of fomantic-qt alone
+    defined: set        # functions, classes, attributes and module names of both
+    qt: set             # methods and signals of Qt
+
+
+def defined_names(paths):
+    """Every name that `x.name` could mean: all but the local variables of a function."""
+    names = set()
+
+    def walk(node, local):
+        for child in ast.iter_child_nodes(node):
+            function = isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+            if function or isinstance(child, ast.ClassDef):
+                names.add(child.name)
+            elif isinstance(child, ast.Attribute) and isinstance(child.ctx, ast.Store):
+                names.add(child.attr)
+            elif isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store) and not local:
+                names.add(child.id)
+            walk(child, function or (local and not isinstance(child, ast.ClassDef)))
+    for path in paths:
+        with open(path, encoding='utf-8') as f:
+            source = f.read()
+        try:
+            walk(ast.parse(source), False)
+        except SyntaxError:         # a finding of its own (E999)
+            pass
+    return names
+
+
+def qt_names(folder):
+    """The methods and signals in PySide6's stubs."""
+    names = set()
+    for name in os.listdir(folder):
+        if name.startswith('Qt') and name.endswith('.pyi'):
+            with open(os.path.join(folder, name), encoding='utf-8') as f:
+                for method, signal in re.findall(r'^ +(?:def (\w+)|(\w+)\s*: typing\.ClassVar\[Signal\])', f.read(), re.M):
+                    names.add(method or signal)
+    if not {'viewport', 'destroyed'} <= names:
+        raise Broken(f'{folder} has no stubs with the methods and signals of Qt')
+    return names
+
+
+def wanted(rule, message, names):
+    """Whether a finding of pyright counts; `message` with all its lines."""
+    if rule in ('reportUndefinedVariable', 'reportIncompatibleVariableOverride'):
         return True
-    # `C*` is the type of `self` in C
-    m = re.match(r'Cannot access attribute "[^"]+" for class "(?:type\[)?(\w+)\*?\]?"', message)
-    return bool(m) and m[1] in own
+    if rule == 'reportAttributeAccessIssue':
+        if re.match(r'"\w+" is unknown import symbol', message):
+            return True
+        # `C*` is the type of `self` in C
+        if m := re.match(r'Cannot access attribute "(\w+)" for class "(?:type\[)?(\w+)\*?\]?"', message):
+            return m[2] in names.classes and m[1] not in names.defined and m[1] not in names.qt
+        m = re.match(r'Cannot assign to attribute "(\w+)" for class "(\w+)\*"', message)
+        return bool(m) and m[2] in names.classes and m[1] in names.qt
+    if rule == 'reportIncompatibleMethodOverride':
+        m = re.match(r'Method "\w+" overrides class "(\w+)"', message)
+        return (bool(m) and 'Return type mismatch' in message
+                and (m[1] in names.library or bool(re.match('Q[A-Z]', m[1]))))
+    return rule == 'reportAssignmentType' and message.startswith('Type "Signal" is not assignable to declared type')
 
 
 def run(command, **kw):
@@ -139,20 +203,24 @@ def run(command, **kw):
 
 
 def ruff(binary, root, paths):
-    done = run([binary, 'check', '--isolated', '--no-cache', '--target-version', 'py314', '--select', ','.join(RUFF_RULES),
-                '--output-format', 'json', '--exit-zero', *(os.path.join(root, p) for p in paths)])
+    done = run([binary, 'check', '--isolated', '--no-cache', '--preview', '--target-version', 'py314',
+                '--select', ','.join(RUFF_RULES), '--output-format', 'json', '--exit-zero',
+                *(os.path.join(root, p) for p in paths)])
     if done.returncode:
         raise Broken(f'ruff ended with {done.returncode}: {done.stderr[-1000:]}')
     for f in json.loads(done.stdout):
-        # a syntax error has no code in some versions
-        yield Finding(f['code'] or 'E999', relative(f['filename'], root), f['location']['row'], f['message'])
+        path = relative(f['filename'], root)
+        if f['code'] not in RUFF_RULES:     # a syntax error; some versions give it no code
+            yield Finding('E999', path, f['location']['row'], f['message'])
+        elif path == PLANTED or path.split('/')[0] in RUFF_TREES:
+            yield Finding(f['code'], path, f['location']['row'], f['message'])
 
 
 def relative(path, root):
     return os.path.relpath(os.path.realpath(path), os.path.realpath(root)).replace(os.sep, '/')
 
 
-def pyright(binary, python, root, include, search, least_files, own):
+def pyright(binary, python, root, include, search, least_files, names):
     with tempfile.TemporaryDirectory(prefix='static-check-') as folder:
         def from_here(path):        # pyright takes only relative paths, from the folder of its configuration
             return os.path.relpath(os.path.realpath(os.path.join(root, path)), os.path.realpath(folder))
@@ -176,14 +244,16 @@ def pyright(binary, python, root, include, search, least_files, own):
         raise Broken(f'pyright read {read} files of {include}, there are {least_files}')
     found = []
     for f in answer['generalDiagnostics']:
-        rule, message = f.get('rule', 'syntax'), f['message'].split('\n')[0].strip()
-        if wanted(rule, message, own):
-            found.append(Finding(rule, relative(f['file'], root), f['range']['start']['line'] + 1, message))
+        rule, message = f.get('rule', 'syntax'), f['message']
+        if wanted(rule, message, names):
+            found.append(Finding(rule, relative(f['file'], root), f['range']['start']['line'] + 1,
+                                 message.split('\n')[0].strip()))
     return found
 
 
 def check_versions(root, python):
-    """The tools are the pinned ones, and the libraries behind --python those of poetry.lock."""
+    """The tools are the pinned ones, and the libraries behind --python those of poetry.lock. Returns the
+    folders of fomantic-qt and of PySide6."""
     with open(os.path.join(root, PINS), encoding='utf-8') as f:
         pins = dict(re.findall(r'^([\w.-]+)==([\w.]+)', f.read(), re.M))
     for name in ('ruff', 'pyright'):
@@ -197,30 +267,32 @@ def check_versions(root, python):
     with open(os.path.join(root, 'poetry.lock'), 'rb') as f:
         locked = {p['name'].lower(): p['version'] for p in tomllib.load(f)['package']}
     ask = ('import importlib.metadata as m, importlib.util as u, json, sys; '
-           'print(json.dumps([{n: m.version(n) for n in sys.argv[1:]}, u.find_spec("fomantic_qt").origin]))')
+           'print(json.dumps([{n: m.version(n) for n in sys.argv[1:]}, '
+           '*(list(u.find_spec(p).submodule_search_locations)[0] for p in ("fomantic_qt", "PySide6"))]))')
     done = run([python, '-c', ask, *LIBRARIES])
     if done.returncode:
         raise Broken(f'{python} cannot tell the versions of {", ".join(LIBRARIES)}: {done.stderr.strip()[-300:]}')
-    versions, origin = json.loads(done.stdout)
+    versions, fomantic, pyside = json.loads(done.stdout)
     for name, version in versions.items():
         if version != locked[name.lower()]:
             raise Broken(f'{name} {locked[name.lower()]} is in poetry.lock, {python} has {version}: '
                          'the findings would be those of another library. Update that venv, or name one with --python')
-    return os.path.dirname(origin)
+    return fomantic, pyside
 
 
 def collect(root, python):
     """Every finding of the trees that is not one of the control's."""
-    library = check_versions(root, python)
+    fomantic, pyside = check_versions(root, python)
     tools = os.path.dirname(sys.executable)
     suffix = '.exe' if os.name == 'nt' else ''
     files = {tree: python_files(root, tree) for tree in TREES}
-    own = class_names([p for paths in files.values() for p in paths] + python_files(library, '')
-                      + [os.path.join(root, PLANTED)])
+    library = python_files(fomantic, '')
+    ours = [p for paths in files.values() for p in paths] + [os.path.join(root, PLANTED)]
+    names = Names(class_names(ours + library), class_names(library), defined_names(ours + library), qt_names(pyside))
     found = list(ruff(os.path.join(tools, 'ruff' + suffix), root, [*TREES, PLANTED]))
     jobs = [(tree, search, len(files[tree])) for tree, search in TREES.items()] + [(PLANTED, ['src'], 1)]
     with concurrent.futures.ThreadPoolExecutor(len(jobs)) as pool:
-        running = [pool.submit(pyright, os.path.join(tools, 'pyright' + suffix), python, root, *job, own) for job in jobs]
+        running = [pool.submit(pyright, os.path.join(tools, 'pyright' + suffix), python, root, *job, names) for job in jobs]
         for job in running:
             found += job.result()
     return check_control(root, found)

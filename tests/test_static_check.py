@@ -120,11 +120,15 @@ class WhatIsNew(Files):
         self.assertEqual(list(keys), ['E999 | src/a.py |  | def (: | syntax'])
 
 
-class WhatCounts(unittest.TestCase):
-    OWN = {'LabelledProgress', 'Panel'}
+class WhatCounts(Files):
+    NAMES = sc.Names(classes={'LabelledProgress', 'Panel', 'Progress'}, library={'Progress'}, defined={'edit'},
+                     qt={'viewport', 'pressed'})
 
-    def attribute(self, cls):
-        return sc.wanted('reportAttributeAccessIssue', f'Cannot access attribute "x" for class "{cls}"', self.OWN)
+    def wanted(self, rule, message):
+        return sc.wanted(rule, message, self.NAMES)
+
+    def attribute(self, cls, name='x', verb='access'):
+        return self.wanted('reportAttributeAccessIssue', f'Cannot {verb} attribute "{name}" for class "{cls}"\n  more')
 
     def test_only_classes_of_ours_and_of_the_library(self):
         for cls in ('Panel', 'Panel*', 'type[Panel]', 'LabelledProgress*'):
@@ -132,14 +136,61 @@ class WhatCounts(unittest.TestCase):
         for cls in ('type[Qt]', 'QWidget', 'None', 'str'):      # the stubs' gaps, see the tool
             self.assertFalse(self.attribute(cls), cls)
 
+    def test_a_name_that_something_still_has_is_not_gone(self):
+        self.assertFalse(self.attribute('Panel*', 'edit'), 'a subclass, or an object behind hasattr()')
+        self.assertFalse(self.attribute('Panel*', 'viewport'), 'a mixin of a widget')
+
+    def test_a_value_over_a_name_of_qt(self):
+        self.assertTrue(self.attribute('Panel*', 'pressed', 'assign to'))
+        self.assertFalse(self.attribute('Panel*', 'edit', 'assign to'), 'no name of Qt')
+        self.assertFalse(self.attribute('Panel', 'pressed', 'assign to'), 'not on self')
+        self.assertFalse(self.attribute('Other*', 'pressed', 'assign to'))
+
     def test_a_name_a_module_does_not_have(self):
-        self.assertTrue(sc.wanted('reportAttributeAccessIssue', '"RECORDINGS_DIR" is unknown import symbol', self.OWN))
-        self.assertFalse(sc.wanted('reportAttributeAccessIssue',
-                                   '"WinDLL" is not a known attribute of module "ctypes"', self.OWN))
+        self.assertTrue(self.wanted('reportAttributeAccessIssue', '"RECORDINGS_DIR" is unknown import symbol'))
+        self.assertFalse(self.wanted('reportAttributeAccessIssue',
+                                     '"WinDLL" is not a known attribute of module "ctypes"'))
+
+    def test_a_method_that_answers_something_else(self):
+        def override(base, why='Return type mismatch: base method returns type "QStyle"'):
+            return self.wanted('reportIncompatibleMethodOverride',
+                               f'Method "style" overrides class "{base}" in an incompatible manner\n  {why}')
+        self.assertTrue(override('QWidget'))
+        self.assertTrue(override('Progress'), 'of the library')
+        self.assertFalse(override('Panel'), 'between classes of ours')
+        self.assertFalse(override('QWidget', 'Parameter 2 name mismatch'))
 
     def test_the_other_rules(self):
-        self.assertTrue(sc.wanted('reportIncompatibleVariableOverride', 'anything', self.OWN))
-        self.assertFalse(sc.wanted('reportOptionalMemberAccess', 'anything', self.OWN))
+        self.assertTrue(self.wanted('reportIncompatibleVariableOverride', 'anything'))
+        self.assertTrue(self.wanted('reportUndefinedVariable', 'anything'))
+        self.assertTrue(self.wanted('reportAssignmentType', 'Type "Signal" is not assignable to declared type "x"'))
+        self.assertFalse(self.wanted('reportAssignmentType', 'Type "None" is not assignable to declared type "int"'))
+        self.assertFalse(self.wanted('reportOptionalMemberAccess', 'anything'))
+
+    def test_which_names_are_defined(self):
+        path = self.write('a.py', '''\
+            LIMIT = 3
+            class Panel:
+                size = 1
+                def show(self, given):
+                    local = self.kept = given
+                    class Inner:
+                        inside = local
+            ''')
+        with open(path, encoding='utf-8') as f:
+            text = textwrap.dedent(f.read())
+        self.write('a.py', text)
+        broken = self.write('b.py', 'def (:\n')
+        self.assertEqual(sc.defined_names([path, broken]),
+                         {'LIMIT', 'Panel', 'size', 'show', 'kept', 'Inner', 'inside'})
+
+    def test_the_names_of_qt_come_from_its_stubs(self):
+        stub = ('class QListView:\n\n    pressed                  : typing.ClassVar[Signal] = ... # pressed(QModelIndex)\n'
+                '    destroyed: typing.ClassVar[Signal] = ...\n    def viewport(self, /) -> QWidget: ...\n    Left = 0x1\n')
+        folder = os.path.dirname(self.write('PySide6/QtWidgets.pyi', stub))
+        self.assertEqual(sc.qt_names(folder), {'pressed', 'destroyed', 'viewport'})
+        with self.assertRaisesRegex(sc.Broken, 'no stubs'):
+            sc.qt_names(self.root)
 
 
 class WhenTheCheckIsBroken(Files):
@@ -158,7 +209,16 @@ class WhenTheCheckIsBroken(Files):
             '''))
         os.chmod(binary, 0o700)
         self.write('src/a.py', 'x\n')
-        return sc.pyright(binary, sys.executable, self.root, 'src', ['src'], files, set())
+        return sc.pyright(binary, sys.executable, self.root, 'src', ['src'], files, WhatCounts.NAMES)
+
+    def test_ruff_counts_in_the_trees_that_run_on_windows(self):
+        found = [{'code': code, 'filename': os.path.join(self.root, path), 'location': {'row': 1}, 'message': 'm'}
+                 for code, path in (('PLW1514', 'src/a.py'), ('PLW1514', 'tools/a.py'), ('PLW1514', sc.PLANTED),
+                                    ('invalid-syntax', 'tools/b.py'), (None, 'src/b.py'))]
+        binary = self.write('ruff', f'#!{sys.executable}\nprint({json.dumps(json.dumps(found))})\n')
+        os.chmod(binary, 0o700)
+        self.assertEqual([(f.rule, f.path) for f in sc.ruff(binary, self.root, ['src', 'tools'])],
+                         [('PLW1514', 'src/a.py'), ('PLW1514', sc.PLANTED), ('E999', 'tools/b.py'), ('E999', 'src/b.py')])
 
     def test_control_the_answer_is_read(self):
         self.assertEqual(self.pyright(), [sc.Finding('reportUndefinedVariable', 'src/a.py', 1, '"x" is not defined')])
@@ -199,10 +259,8 @@ class WhenTheCheckIsBroken(Files):
 class TheCommittedFiles(unittest.TestCase):
     def test_the_control_has_a_fault_for_every_kind(self):
         planted = [rule for rule, _line in sc.planted(REPO)]
-        for rule in sc.PYRIGHT_RULES:
-            self.assertIn(rule, planted)
-        for prefix in ('F', 'ASYNC', 'B006', 'B023'):
-            self.assertTrue(any(rule.startswith(prefix) for rule in planted), prefix)
+        self.assertEqual(set(planted), {*sc.PYRIGHT_RULES, *sc.RUFF_RULES})
+        self.assertEqual(planted.count('reportAttributeAccessIssue'), 4, 'an import, two names that are gone, a Qt name')
 
     def test_the_two_crashes_are_in_the_control(self):
         with open(os.path.join(REPO, sc.PLANTED), encoding='utf-8') as f:
