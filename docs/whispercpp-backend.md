@@ -1,6 +1,6 @@
 # whisper.cpp backend（`model_options.local.backend: whispercpp`）
 
-日期：2026-12-02。Phase 1：在桌面版加上 whisper.cpp backend，並在這台 Linux（RTX 5060 Ti）上驗證。Phase 2（Windows CI、MSI 安裝檔）不在這份文件的範圍內，只在最後一節列出需要的東西。
+日期：2026-12-02。Phase 1：在桌面版加上 whisper.cpp backend，並在這台 Linux（RTX 5060 Ti）上驗證。Windows 的 CI 與安裝檔見 [`windows-msi.md`](windows-msi.md)。
 
 ## 結論（TL;DR）
 
@@ -186,7 +186,7 @@ faster-whisper 和 server 模式裡，`initial_prompt` 和前文是同一串，�
 | Vulkan（RTX 5060 Ti） | 公開語音 300 段（不是 CV300）＋聽寫 50 段 | q8_0、f16 | 閒置、預覽同時在送聲音 |
 | CPU | 公開語音 300 段（不是 CV300）＋聽寫 50 段 | q8_0 | 第一輪（patch 拆分前的程式）；最終程式另跑聽寫 50 段（閒置） |
 
-說明：比對方法看得出差異（原版的 q8_0 對 f16 在 CV300 是 294/300、在聽寫 50 段是 44～48/50，依後端而異）。patch 0014 後來換成上游的版本，只改到配置失敗之後的路徑；換完後在 CPU 與 Vulkan 的部分項目重跑過，CUDA 沒有重跑。GTX 1650 **還沒有實測**。Windows 上 fork 以 MSVC 建置（15 個 patch、MSVC 19.44，CI run 51115829631 起）；`/stream` 路由在 Windows 上只跑過 CI 的 CPU 那一次（run 51125672599：staged 的 server、r7.1 q8_0 與 adapter，一段 11 秒的 jfk.wav，4 步、23.7 秒，文字正確），**Windows 的顯示卡（Vulkan）上還沒有跑過**。
+說明：比對方法看得出差異（原版的 q8_0 對 f16 在 CV300 是 294/300、在聽寫 50 段是 44～48/50，依後端而異）。patch 0014 後來換成上游的版本，只改到配置失敗之後的路徑；換完後在 CPU 與 Vulkan 的部分項目重跑過，CUDA 沒有重跑。這種逐字比對**還沒有在 GTX 1650 上做過**。Windows 上 fork 以 MSVC 建置（15 個 patch、MSVC 19.44，CI run 51115829631 起）；`/stream` 路由在 CI 的 Windows 上用 CPU 跑過（run 51125672599：staged 的 server、r7.1 q8_0 與 adapter，一段 11 秒的 jfk.wav，4 步、23.7 秒，文字正確）。Windows 的顯示卡（Vulkan）用過 GTX 1650，數字見[下面](#gtx-1650-的實測)。
 
 ### 需要的檔案
 
@@ -235,9 +235,23 @@ r7.1 的舊預覽檔（`…-adapter.gguf`，沒有 `-v2`）：
 - **電腦很慢時不會因此失去預覽**：server 載入後 5 秒內沒回答 `/stream/info`，程式就看它的啟動紀錄。server 開 port 之前已經寫下 `ready` 或失敗原因，所以不必再問，也不必多等。
 - **預覽造成的當掉只讓你失去預覽**：見下面「在 GPU 上掛掉時改用 CPU」。
 
+### GTX 1650 的實測
+
+一台有 GTX 1650（4 GB）的 Windows 電腦，用 0.4.0-rc.1 日常聽寫（#208）。設定是 Vulkan、r7.1 q8_0，並開著預覽。
+
+- `whisper-server` 用了 1,676 MB 顯示記憶體。所有程式一共用了約 3.1 GB。備援沒有啟動過。
+- 錄音結束後，等最後文字的時間如下：
+
+| 錄音長度 | 時間 |
+|---|---|
+| 5 秒以內 | 中位數 1.64 秒 |
+| 5 到 10 秒 | 中位數 1.81 秒 |
+| 10 到 30 秒 | 中位數 2.31 秒，最慢 2.9 秒 |
+| 超過 30 秒（只有 3 段） | 5.2 秒 |
+
 ### 還沒有的
 
-- GTX 1650（4 GB）上開著 app 的記憶體與速度還沒量（#189 的數字是關著 app 量的）。
+- GTX 1650 上預覽自己的延遲還沒有量。q6_k 的預覽只在 RTX 5060 Ti 上量過。
 - API 模式的預覽：伺服器要能在錄音途中送回文字，目前沒有這種路由。
 
 ## 從原始碼建 fork 的 server（#168、#208）
@@ -402,14 +416,10 @@ whisper.cpp 在 Windows 以 ANSI 字碼頁讀 `-m`／`-vm` 的路徑，含中文
 - `whisper-server.exe` 本身在中文路徑可以正常啟動，所以呼叫方式不動。提示詞 token 數由 Python 直接讀模型檔計算，不經 whisper.cpp，不受影響。
 - CI：`check-server-manifest` 讀 staged `whisper-server.exe` 的 RT_MANIFEST，沒有 `activeCodePage UTF-8` 就讓建置失敗；`smoke-nonascii` 把整個 staged app 複製到 `build\非 ASCII 路徑\`，印出傳給 server 的完整模型路徑，跑 `--selftest --load-only`，並要求 `whisper-server.log` 的那一行是 UTF-8 路線（不是短檔名後備）。whisper.cpp 的建置結果有快取，快取 key 含 `build-whispercpp.ps1` 與 manifest 檔的 hash。
 
-## Phase 2 需要的東西（未做）
+## 其他
 
-- **Windows 的 whisper.cpp Vulkan 建置**：CI 用 Vulkan SDK（含 `glslc`、SPIRV-Headers）建 v1.9.6 的 `whisper-server.exe` 與 `ggml*.dll`，釘住 commit `96ec4d9`。要在 AMD 機器上實測 Vulkan 版本的準確度與速度（這裡沒有 AMD 卡）。
-- **打包**：PyInstaller 打包 Python app，WiX 做 MSI；`whisper-server.exe` 與 DLL 放在 app 旁邊，`server_path` 預設指向安裝目錄。不用 CUDA 的版本可以不帶 faster-whisper／CTranslate2（目前 `transcription.py` 在最上面 import `faster_whisper`，要改成 lazy import 才能拿掉）。
-- **模型與 VAD 模型的取得**：ggml 模型（q8_0 約 834 MiB、f16 約 1549 MiB）和 `ggml-silero-v6.2.0.bin` 放在 GitHub release assets，安裝程式或首次啟動時下載並驗證 sha256（值見 whisper-dictate-ios 的 `STEP1-NOTES.md`／`STEP1-EVAL.md`）。
-- **子行程清理**：Linux 上 systemd 結束服務時會殺掉整個 cgroup；Windows 上 app 若被強制結束，`whisper-server.exe` 會留著佔 VRAM。Phase 2 應該用 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）把子行程綁在 app 上。
-- **設定畫面**：`whispercpp` 區段目前在 Settings 視窗裡永遠顯示（既有的顯示切換只認得 `api`／`local`），路徑欄位也沒有檔案選擇按鈕。
-- whisper-server 的 `--public` 靜態檔目錄預設是相對路徑 `examples/server/public`，找不到就回內建頁面，不影響 `/inference`；只綁 `127.0.0.1`，不對外。
+- Vulkan 版本的準確度與速度還沒有在 AMD 的顯示卡上量過。
+- whisper-server 的 `--public` 靜態檔目錄預設是相對路徑 `examples/server/public`。找不到就回內建頁面，不影響 `/inference`。它只綁 `127.0.0.1`，不對外。
 
 ## 重現
 

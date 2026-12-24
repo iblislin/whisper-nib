@@ -374,6 +374,6 @@ Qt 與 FFmpeg 是 LGPL、動態連結、每個都是單獨的檔案。使用者�
 6. **檔案對話框**：匯出設定，要是桌面自己的對話框。
 7. **開瀏覽器**：「關於」頁的連結。開啟後結束 WhisperNib，`mount | grep mount_` 要是空的。
 8. **VMware 虛擬機（#127 的第一個使用者）**：沒有 GPU，API 模式接 Windows 主機。登入時選「Ubuntu on Xorg」。
-9. **Wayland**：Fedora 45 的 GNOME 與 KDE、Ubuntu 26.04 的 GNOME 已經在虛擬機的真桌面上測過（[上面的表](#wayland-什麼能用什麼不能用)）。還沒測的：Hyprland，以及真的電腦。
+9. **Wayland**：GNOME、KDE、Hyprland 與 sway 已經在虛擬機的真桌面上測過（[上面的表](#wayland-什麼能用什麼不能用)）。還沒測的：真的電腦。
 10. **更新**：用兩個真的 release（第一個 `-rc`，頻道 `beta`），放在 `~/Applications`，從「更新」頁更新；用檔案管理員啟動的、用自動啟動項目啟動的、用 AppImageLauncher 整合過的各一次。更新後選單項目還能開。
 11. **原始碼安裝正在執行時開 AppImage**：要看到「另一個 WhisperNib 已經在執行」，而不是原始碼安裝的視窗。
