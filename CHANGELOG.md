@@ -29,6 +29,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ### 開發者
 
+- 量測前檢查「評估資料是不是已經在訓練資料裡」的工具（`tools/gpu-train/check_eval_against_mix.py`，#261）也會找出包在較長訓練句子裡的評估句，簡體和繁體視為同一句。以前只比整句相同，所以會漏掉。
 - 訓練完合併模型時，會檢查 LoRA 的大小有沒有用滿（`tools/gpu-train/lora_rank_use.py`，#293）：任何一部分用到 80 % 以上就在記錄裡警告，建議下一輪試更大的；不會擋下合併。
 - 訓練「串流預覽」模型的程式（`tools/streaming-c/part2_train.py` 和它用到的檔案）與訓練環境的 `tools/gpu-train/Dockerfile` 現在都在 repo 裡（#288）。以前前者只在一個研究分支上，而且少了三行真正訓練時用的修正；後者只在訓練的電腦上。
 
