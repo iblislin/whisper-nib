@@ -1,8 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-tools/check_short_sentences.py (#312): what it finds and what it leaves out, the Chinese README and its
-pages docs/guide-*.md inside the limits, and every relative link of these pages leading to a file and a
+tools/check_short_sentences.py (#312): what it finds and what it leaves out, the READMEs and their
+pages docs/guide-*.md and docs/en/guide-*.md inside the limits, and every relative link of these pages leading to a file and a
 heading that exist.
 
 Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_check_short_sentences
@@ -23,7 +23,9 @@ sys.path.insert(0, os.path.join(REPO, 'tools'))
 
 import check_short_sentences as check  # noqa: E402
 
-PAGES = [os.path.join(REPO, 'README.md')] + sorted(glob.glob(os.path.join(REPO, 'docs', 'guide-*.md')))
+CHINESE, ENGLISH = ([os.path.join(REPO, readme)] + sorted(glob.glob(os.path.join(REPO, *folder, 'guide-*.md')))
+                    for readme, folder in (('README.md', ['docs']), ('README.en.md', ['docs', 'en'])))
+PAGES = CHINESE + ENGLISH
 FORTY = '字' * 40
 
 
@@ -67,6 +69,15 @@ class TheProgram(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.lines(text), [])
 
+    def test_an_english_page_is_counted_in_words(self):
+        words = ' '.join(['word'] * 20)
+        self.assertEqual(self.lines(f'{words} and five more words here.'), [])
+        self.assertEqual(self.lines(f'{words} and six more words are here.'), [1])
+        self.assertEqual(self.lines(f'1. {words}.'), [])
+        self.assertEqual(self.lines(f'1. {words} more.'), [1])
+        self.assertEqual(self.lines(f'- {words} more, press 「安裝」.'), [])
+        self.assertEqual(self.lines('One. Two. Version 3.5 is three. Four.'), [1])
+
     def test_the_text_after_code_and_a_comment_keeps_its_line_number(self):
         self.assertEqual(self.lines(f'<!-- 一\n二 -->\n```\n{FORTY}{FORTY}\n```\n{FORTY}字。'), [6])
 
@@ -84,8 +95,9 @@ class TheProgram(unittest.TestCase):
 
 
 class ThePages(unittest.TestCase):
-    def test_the_readme_and_its_pages_are_inside_the_limits(self):
-        self.assertGreater(len(PAGES), 10)
+    def test_the_readmes_and_their_pages_are_inside_the_limits(self):
+        self.assertGreater(len(CHINESE), 10)
+        self.assertGreater(len(ENGLISH), 4)
         for page in PAGES:                              # control: the pages were read
             self.assertGreater(len(check.blocks(read(page))), 10, page)
         status, out = run(*PAGES)
@@ -96,11 +108,12 @@ class ThePages(unittest.TestCase):
         def targets(page):
             return {os.path.normpath(os.path.join(os.path.dirname(page), link.partition('#')[0]))
                     for link in re.findall(r'\]\(([^)\s]+)\)', read(page)) if '://' not in link}
-        reached = targets(PAGES[0])
-        for page in PAGES[1:]:
-            if page in reached:
-                reached |= targets(page)
-        self.assertEqual(set(PAGES[1:]) - reached, set())
+        for pages in (CHINESE, ENGLISH):
+            reached = targets(pages[0])
+            for page in pages[1:]:
+                if page in reached:
+                    reached |= targets(page)
+            self.assertEqual(set(pages[1:]) - reached, set())
 
     def test_every_relative_link_leads_to_a_file_and_to_a_heading(self):
         def anchors(path):

@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 tools/readme_screenshots.py (#81): the pictures of README.md and README.en.md are rendered from
-synthetic data only, and the READMEs and the tool agree on which pictures exist. The Chinese README
-is short (#312): most of its pictures are in docs/guide-*.md, which count as a part of it here.
+synthetic data only, and the READMEs and the tool agree on which pictures exist. The READMEs
+are short (#312): most of the pictures are in docs/guide-*.md and docs/en/guide-*.md, which count as a part
+of the README of their language here.
 
 What is pinned: the pictures are stored in Git LFS (`.gitattributes`), and a clone that has only
 the 130-byte pointer files fails with a message that says so; every picture a README shows is a
@@ -50,11 +51,11 @@ def png_size(path):
 
 
 def referenced_images(readme):
-    """The docs/images files a README shows (markdown image or <img>), the Chinese one together with
-    its pages docs/guide-*.md."""
+    """The docs/images files a README shows (markdown image or <img>), together with those of its
+    pages docs/guide-*.md or docs/en/guide-*.md."""
     pages = [(os.path.join(REPO, readme), 'docs/images/')]
-    if readme == README['zh_TW']:
-        pages += [(page, 'images/') for page in glob.glob(os.path.join(REPO, 'docs', 'guide-*.md'))]
+    guides, images = (('en', 'guide-*.md'), '../images/') if readme == README['en'] else (('guide-*.md',), 'images/')
+    pages += [(page, images) for page in glob.glob(os.path.join(REPO, 'docs', *guides))]
     found = set()
     for page, folder in pages:
         with open(page, encoding='utf-8') as f:

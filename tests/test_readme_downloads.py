@@ -17,7 +17,7 @@ import re
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-READMES = ('README.md',)
+READMES = ('README.md', 'README.en.md')
 FILES = ('WhisperNib-{}-q8_0.msi', 'WhisperNib-{}-x86_64.AppImage')
 LINK = re.compile(r'https://github\.com/iblislin/whisper-nib/releases/download/([^/\s)]+)/([^\s)>"]+)')
 HEADING = re.compile(r'^## (\d+\.\d+\.\d+)(-rc\.\d+)?\s*$', re.M)
