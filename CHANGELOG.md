@@ -5,7 +5,9 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
-## 未發佈
+## 0.4.0-rc.7
+
+第七個 0.4.0 候選版（測試版）：模型清單多了比較小的 r7.1 q6_k；沒有獨立顯示卡的電腦用它比較快，程式也會建議這些電腦改用它。
 
 ### 新增
 
