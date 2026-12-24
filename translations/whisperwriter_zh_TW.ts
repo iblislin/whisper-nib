@@ -1175,16 +1175,16 @@ There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW
         <translation>後端</translation>
     </message>
     <message>
-        <source>The engine that runs the local model.
-• ctranslate2: faster-whisper inside this program (NVIDIA CUDA or the processor).
-• whispercpp: starts a whisper.cpp whisper-server that keeps the model loaded and can use any graphics card its build supports, such as Vulkan on AMD.
+        <source>The engine that runs the local model. ctranslate2 is faster-whisper inside this program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp whisper-server, which can use any graphics card its build supports, such as Vulkan on AMD.
 
 The settings under the buttons are those of the backend selected.</source>
-        <translation>執行本機模型的引擎。
-• ctranslate2：在本程式內執行的 faster-whisper（NVIDIA CUDA 或處理器）。
-• whispercpp：啟動 whisper.cpp 的 whisper-server，讓模型保持載入，可以使用它的版本支援的任何顯示卡（例如 AMD 上的 Vulkan）。
+        <translation>執行本機模型的引擎。ctranslate2 是在本程式內執行的 faster-whisper（NVIDIA CUDA 或處理器）。whispercpp 啟動 whisper.cpp 的 whisper-server，能用它的版本支援的任何顯示卡，例如 AMD 上的 Vulkan。
 
 按鈕下方是所選引擎的設定。</translation>
+    </message>
+    <message>
+        <source>Will be removed in 0.5.0; whispercpp takes its place. There is no need to change now. How to change earlier: docs/whispercpp-backend.md.</source>
+        <translation>將在 0.5.0 移除，之後改用 whispercpp。現在不必更換；想先換，做法見 docs/whispercpp-backend.md。</translation>
     </message>
 </context>
 <context>

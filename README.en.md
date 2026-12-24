@@ -12,7 +12,7 @@
 [![HF: ggml](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ggml-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ggml)
 [![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
 
-WhisperNib is **offline voice typing and dictation for Traditional Chinese (Taiwan, zh-TW)**, on Windows and Linux: press a hotkey, speak, and the recognised text (mixed Chinese and English is fine) is pasted into the window you are working in. Recognition runs on your own computer by default (Whisper, through whisper.cpp or faster-whisper / CTranslate2; the Windows installer uses whisper.cpp, on the graphics card through Vulkan or else on the processor) with whisper-turbo-zhtw, a fine-tune of Whisper large-v3-turbo for Taiwanese Mandarin that is bundled in the installer: no network is needed and recordings never leave the machine. You can also point it at OpenAI or a compatible transcription API.
+WhisperNib is **offline voice typing and dictation for Traditional Chinese (Taiwan, zh-TW)**, on Windows and Linux: press a hotkey, speak, and the recognised text (mixed Chinese and English is fine) is pasted into the window you are working in. Recognition runs on your own computer by default (Whisper, through whisper.cpp or faster-whisper / CTranslate2, which will be removed in 0.5.0; the Windows installer uses whisper.cpp, on the graphics card through Vulkan or else on the processor) with whisper-turbo-zhtw, a fine-tune of Whisper large-v3-turbo for Taiwanese Mandarin that is bundled in the installer: no network is needed and recordings never leave the machine. You can also point it at OpenAI or a compatible transcription API.
 
 This project used to be called WhisperWriter zh-TW; upgrading from an older version needs nothing from you, see [About the new name](#about-the-new-name).
 
@@ -71,7 +71,7 @@ From 0.3.3 there is a Linux version in one file: nothing to install, no root rig
 - **Its data** is all in `~/.config/WhisperNib-AppImage`, apart from an installation from source: trying the AppImage does not touch that one's settings or recordings. Only one of the two can run at a time, because both would answer the same hotkey.
 - **To remove it** delete the AppImage file and that folder, and, if you set up the hotkey in a Wayland session, `~/.local/share/applications/io.github.iblislin.whispernib.desktop`.
 
-For CUDA on NVIDIA cards (faster-whisper) [install from source](docs/dev-setup.md).
+For CUDA on NVIDIA cards (faster-whisper) [install from source](docs/dev-setup.md). That engine will be removed in 0.5.0 and whisper.cpp takes its place; on NVIDIA cards whisper.cpp uses Vulkan, and the AppImage has it built in.
 
 ## First run
 

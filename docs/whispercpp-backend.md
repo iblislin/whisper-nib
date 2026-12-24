@@ -40,6 +40,25 @@ model_options:
 
 `model_options.common` 的 `language`、`temperature`、`hotwords` 照常使用；`initial_prompt` 這個 backend 不用（與 iOS app 相同，prompt 只放 hotwords）。`local` 底下的 `backend`、`vad_filter`、`condition_on_previous_text`（0.3.0 起，見「參考前文」）兩個 backend 都用；其他鍵（`model`、`device`、`compute_type`、`without_timestamps`、`model_path`）只屬於 faster-whisper。
 
+## 從 faster-whisper 換過來
+
+faster-whisper（`backend: ctranslate2`）將在 0.5.0 移除（#272），現在不必更換。Windows 版與 AppImage 沒有這個引擎，不受影響。
+
+從原始碼安裝的 Linux 版想先換，有兩種做法：
+
+- **改用 AppImage**：內附 whisper-server（Vulkan 與處理器）和 VAD 模型。它的設定與錄音和原始碼安裝分開，見 [`linux-appimage.md`](linux-appimage.md)。
+- **留在原始碼安裝**：用 `tools/build-whispercpp-fork.sh` 建 whisper-server（需要 docker；只有 Vulkan 與處理器，沒有 CUDA），再照上面的例子填 `server_path`、`model_path` 與 `vad_model_path`。`server_path` 沒有設定時引擎不能啟動；`vad_model_path` 沒有設定時 VAD 是關的（開了 VAD 過濾時，「狀態」頁會寫出來）。這兩項不在設定視窗裡，要寫在設定檔。
+
+模型要換成 ggml 檔：
+
+| 現在的模型 | 怎麼做 |
+|---|---|
+| 我們的 whisper-turbo-zhtw | 在 whispercpp 的「可用的模型」清單下載同一輪的 ggml 檔 |
+| OpenAI 原版（tiny 到 large-v3-turbo） | 清單裡沒有。到 whisper.cpp 的[模型集合](https://huggingface.co/ggerganov/whisper.cpp)下載 ggml 檔，在「模型路徑」選它 |
+| 自己轉成 CTranslate2 的模型 | CTranslate2 的資料夾不能直接轉。需要原本的 Hugging Face 權重，用 whisper.cpp 的 `models/convert-h5-to-ggml.py` 轉。沒有原本權重的話，請留在 0.4.x：它會照常運作，模型和設定都不必改 |
+
+`initial_prompt` 在 whisper.cpp 沒有作用，要寫進詞彙（`hotwords`）。
+
 ## 運作方式
 
 - App 啟動時（`create_local_model()`）在 `127.0.0.1` 的隨機空閒 port 上啟動一個常駐的 `whisper-server` 子行程，模型只載入一次；用 `/health` 等到 200 才算就緒。App 結束（`cleanup()`，含設定存檔後的重啟）以及 Python `atexit` 時會停掉它。
