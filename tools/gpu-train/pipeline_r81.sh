@@ -47,15 +47,23 @@ if [[ "$STEP" == data ]]; then
   [[ ! -e $R/models/r8.1 ]] || { echo "r8.1 has trained on this data; it stays" >&2; exit 3; }
   mkdir -p "$DATA"
   rm -f "$DATA/GATES_OK" "$DATA/START_OK"
+  # the recipe and its limits as this list is built and counted with them, beside it; PROMPTS (mixed, helping, none) takes another pair of lists and texts
+  LIMITS="$DATA/limits.json"
+  python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f: limits = json.load(f)
+if sys.argv[2]: limits["recipe"].update(lists=sys.argv[2], texts=sys.argv[2])
+with open(sys.argv[3], "w", encoding="utf-8") as f: json.dump(limits, f, ensure_ascii=False, indent=1)
+sys.path.insert(0, sys.argv[4]); import data_sense; print(limits["recipe"], len(data_sense.limits_of(limits)), "limits")' "$C/data_sense_r81.json" "${PROMPTS:-}" "$LIMITS" "$C"
   (cd "$OLD" && sha256sum --status -c GATES_OK) || { echo "r7.1's mix is not the one that passed its gates" >&2; exit 1; }
   echo "== labels"
   python3 "$C/leave_out.py" --mix "$OLD/train_mix.jsonl" --checks "$IN/leave-out.txt" --out "$DATA/kept.jsonl"
   python3 "$C/lecture_case.py" --mix "$DATA/kept.jsonl" "${TABLES[@]}" --letters --out "$DATA/cased.jsonl" \
     --summary "$DATA/case.json"
-  [[ "$(recipe one_form "$C/data_sense_r81.json")" == True ]] && FORM=() || FORM=(--off)
+  [[ "$(recipe one_form "$LIMITS")" == True ]] && FORM=() || FORM=(--off)
   python3 "$C/one_form.py" --mix "$DATA/cased.jsonl" --out "$DATA/single.jsonl" --summary "$DATA/one-form.json" ${FORM[@]+"${FORM[@]}"}
   (cd "$DATA" && sha256sum single.jsonl > SINGLE_OK)
-  JOINED="$(recipe joined "$C/data_sense_r81.json")" FEWER="$(recipe fewer_lists "$C/data_sense_r81.json")"
+  JOINED="$(recipe joined "$LIMITS")" FEWER="$(recipe fewer_lists "$LIMITS")"
   echo "== joined rows ($JOINED), lists divided by $FEWER"
   if [[ "$JOINED" =~ ^0(\.0*)?$ ]]; then cp "$DATA/single.jsonl" "$DATA/joined-mix.jsonl"; else
   python3 "$C/build_joined_rows.py" --seams --share "$JOINED" --mix "$DATA/single.jsonl" --gates "$DATA/SINGLE_OK" \
@@ -69,7 +77,7 @@ if [[ "$STEP" == data ]]; then
   fi
   echo "== more rows with a said term"
   python3 "$C/list_words.py" --word-counts "$IN/word-counts.tsv" --cedict "$IN/cedict.txt.gz" --out "$DATA/list-words.txt"
-  LISTS="$(recipe lists "$C/data_sense_r81.json")" TEXTS="$(recipe texts "$C/data_sense_r81.json")"
+  LISTS="$(recipe lists "$LIMITS")" TEXTS="$(recipe texts "$LIMITS")"
   if [[ "$LISTS" == none ]]; then cp "$DATA/joined-mix.jsonl" "$DATA/train_mix.jsonl"; else        # these rows are there for their lists
   python3 "$C/more_rows.py" --mix "$DATA/joined-mix.jsonl" --word-counts "$IN/word-counts.tsv" --cedict "$IN/cedict.txt.gz" \
     --list-words "$DATA/list-words.txt" --forbidden "${NAMES[@]}" --out "$DATA/train_mix.jsonl"
@@ -98,7 +106,7 @@ with open(sys.argv[1], encoding="utf-8") as f, open(sys.argv[2], "w", encoding="
   python3 "$C/verify_items_r81.py" --mix "$DATA/train_mix.jsonl" --prompts "$DATA/prompts.jsonl" --base-model "$BASE"
   python3 "$C/verify_items_r81.py" --mix "$DATA/dev.jsonl" --prompts "$DATA/dev-prompts.jsonl" --base-model "$BASE"
   python3 "$C/data_sense.py" --mix "$DATA/train_mix.jsonl" --prompts "$DATA/prompts.jsonl" --lectures "$LECTURES" \
-    --judged "${JUDGED[@]}" "$DATA/dev.jsonl" --names "${NAMES[@]}" --list-words "$DATA/list-words.txt" --cedict "$IN/cedict.txt.gz" --base-model "$BASE" --limits "$C/data_sense_r81.json" --out "$DATA/data_sense.json"
+    --judged "${JUDGED[@]}" "$DATA/dev.jsonl" --names "${NAMES[@]}" --list-words "$DATA/list-words.txt" --cedict "$IN/cedict.txt.gz" --base-model "$BASE" --limits "$LIMITS" --out "$DATA/data_sense.json"
   (cd "$DATA" && sha256sum train_mix.jsonl dev.jsonl prompts.jsonl dev-prompts.jsonl data_sense.json | tee GATES_OK)
   exit 0
 fi

@@ -133,6 +133,19 @@ class StartGate(unittest.TestCase):
                     self.assertEqual((status, launched), (2, False))
                     self.assertIn("the start gate has not passed for these files", said)
 
+    def test_another_folder_needs_a_gate_of_its_own(self):
+        self.put("START_OK", self.lines, 2000)
+        os.makedirs(os.path.join(self.root, "r8.1", "data-B"))
+        self.env["DATA_DIR"] = "data-B"
+        self.assertEqual(self.train()[:2], (2, False))
+        for name in ("../data", "data-", "other", "data-B/x"):
+            self.env["DATA_DIR"] = name
+            self.assertEqual(self.train()[:2], (2, False), name)
+        self.env["DATA_DIR"] = "data-B"
+        for name in (*self.FILES, "GATES_OK", "START_OK"):
+            shutil.copy2(os.path.join(self.data, name), os.path.join(self.root, "r8.1", "data-B"))
+        self.assertEqual(self.train()[:2], (0, True))
+
     def test_the_pipeline_asks_too(self):
         with open(os.path.join(HERE, "pipeline_r81.sh"), encoding="utf-8") as f:
             text = f.read()
@@ -783,7 +796,9 @@ class Prompts(unittest.TestCase):
             whole = json.load(f)
         self.assertEqual((whole["recipe"]["joined"], whole["recipe"]["short_windows"]), (0, 0))      # the maintainer's decision of 2026-12-24
         for joined_rows, short in ((0.04, 0.5), (0, 0)):
-            self.assertGreater(len(data_sense.limits_of({**whole, "recipe": {"fewer_lists": 2, "joined": joined_rows, "short_windows": short}})), 55)
+            self.assertGreater(len(data_sense.limits_of({**whole, "recipe": {**whole["recipe"], "joined": joined_rows, "short_windows": short}})), 55)
+        with self.assertRaisesRegex(SystemExit, "does not say which lists"):
+            data_sense.limits_of({**whole, "recipe": {"joined": 0, "short_windows": 0}})
         with open(os.path.join(HERE, "data_sense_r81.json"), encoding="utf-8") as f:
             self.assertGreater(len(data_sense.limits_of(json.load(f))), 20)
 
@@ -1059,9 +1074,10 @@ class Prompts(unittest.TestCase):
         self.assertGreater(min(seen["mixed", True], seen["kept", "real"]), 20, seen)
         with open(os.path.join(HERE, "data_sense_r81.json"), encoding="utf-8") as f:
             whole = json.load(f)
-        for change in ({"lists": "none"}, {"texts": "helping"}):
+        for change in ({"lists": "none"}, {"texts": "helping"}, {"lists": "other", "texts": "other"}):
             with self.assertRaisesRegex(SystemExit, "no limits for lists"):
                 data_sense.limits_of({**whole, "recipe": {**whole["recipe"], **change}})
+        self.assertEqual({k: len(data_sense.limits_of({**whole, "recipe": {**whole["recipe"], "lists": k, "texts": k}})) for k in rp.KEEP_PROMPTS}, {"mixed": 62, "helping": 43, "none": 17})
 
     def test_the_two_forms_of_a_list(self):
         """One as the maintainer's, nearly all Latin; a said word is of the script of its form; the maintainer's words only where they may stand."""
@@ -1149,6 +1165,10 @@ class Prompts(unittest.TestCase):
             line = next(x for x in text.splitlines() if what in x)
             self.assertIn('"${JUDGED[@]}" "$DATA/dev.jsonl"', line[line.rindex("--judged"):])
         self.assertLess(text.index("build_dev_r81.py\" --dev"), text.index("row_prompts.py\" --mix"))
+        rows, dev, count = (next(x for x in text.splitlines() if what in x) for what in ("--uses 2", "--uses 1", "data_sense.py\" --mix"))
+        self.assertIn('--lists "$LISTS" --texts "$TEXTS"', rows)        # the recipe is for the training rows, the dev set keeps mixed prompts
+        self.assertNotIn("$LISTS", dev)
+        self.assertIn('--limits "$LIMITS"', count)
 
     def test_a_long_piece_of_what_is_judged_is_seen_a_short_one_not(self):
         text = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯"

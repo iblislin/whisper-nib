@@ -349,8 +349,11 @@ the side file. When a number is outside `data_sense_r81.json`, change the list, 
 
 ```
 bash r8.1/repo/tools/gpu-train/launch_r81.sh data     # below $GPU_TRAIN_DIR; CPU only, about 10 minutes
+DATA_DIR=data-B PROMPTS=helping bash r8.1/repo/tools/gpu-train/launch_r81.sh data     # another recipe beside it: mixed, helping or none
 bash r8.1/repo/tools/gpu-train/launch_r81.sh train    # detached; the same command resumes it
 ```
+
+The recipe and the limits that a list was counted with lie beside it (`limits.json`). To train on another folder, rename it to `data`.
 
 `r8.1/in/` must hold `cased.tsv`, `by-sentence.tsv` (how the lecture's English is written), `word-counts.tsv` (word, tab,
 count), `cedict.txt.gz` (CC-CEDICT; `list_words.py` takes from both the names and nouns that a person would put into a word
