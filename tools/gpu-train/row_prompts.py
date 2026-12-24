@@ -32,6 +32,7 @@ A line of the side file: {"row", "use", "check", "ts", "kind", "list", "list_kin
 import argparse
 import bisect
 import collections
+import functools
 import hashlib
 import json
 import os
@@ -69,14 +70,24 @@ WHOLE = 0.025                    # of its uses a row that is a name and nothing 
 HELP_MOST = 0.6                  # of the lists of a row that has a listable word hold it, at most: else such a row never sees a useless list
 LISTS_MOST = 0.75                # of the uses of such a row have a list, at most
 OFTEN = 3                        # a noun in more of our own sentences is no rare one, whatever the encyclopaedia says: 「衛生紙」
-LISTED = ("name", "rare")       # classes of list_words.py that may stand on a list
-NAME_TAIL = re.compile("(?:[東西南北中新]?[一二三四五六七八九十]?(?:路|街|大道|大橋|橋|車站|站|支線|線|區|里|村|鄉|鎮|市|縣|港|山|寺|國小|國中|大學"
-                       "|交流道|隧道|工業區|公園))*")
+# Variant a2, for the voices that seldom or never have a word to list. A list that cannot help is there only so that nothing is written
+# that nobody said, a text only so that another subject does no harm. How few are enough is a judgement, not a measurement.
+FEW = {"lists": 0.04, "lists, non-speech": 0.10, "texts": 0.10}
+LISTED = ("name", "rare")      # classes of list_words.py that may stand on a list
+_TAIL = "(?:[東西南北中新]?[一二三四五六七八九十]?(?:路|街|大道)|大橋|橋|車站|站|支線|線|港|山|寺|國小|國中|大學|交流道|隧道|工業區|公園)*"
+NAME_TAIL, NAME_TAIL_UNIT = re.compile(_TAIL), re.compile("(?:[區里村鄉鎮市縣](?![區里村鄉鎮市縣立民]))?" + _TAIL)
+GOES_ON = re.compile("人|語|文|數字|式|裔|族|法|化|學|院|區|市|縣|鄉|鎮|館|瓦|省|道|線|站|號")      # 「阿拉伯」 of 「阿拉伯數字」, 「人民團體」 of 「人民團體法」
+PART_BEFORE = re.compile("(?:臺灣|台灣|國立|市立|縣立|公園)$")               # 「師範大學」 of 「國立臺灣師範大學」
 BEFORE_NAME = set("在去到從往於是和與的了回過經向離為給讓被把對跟及或將由至住來自像叫名")
 # Two forms of list. "terms" is the maintainer's real one: nearly all Latin, about 50 items. "names" is Chinese with a few Latin words.
 TERMS = {"cv": 0.5, "nonspeech": 0.5, "ntuml": 0.6, "user": 0.6}      # of the lists that help nobody; one that helps has the form of its word
 LATIN_SHARE = {"terms": 0.95, "names": 0.08}
 SIZES = {"terms": (30, 60), "names": (5, 60)}
+SAME_WORD = 5                    # a word is a decoy from so many labels at most
+# Rows with a said Latin term that stand in the list once more (more_rows.py), each time with a list. Not all of these lists help:
+# a row that always finds its word would teach to write the list.
+AGAIN_HELPS = 0.4
+SPEECH_OVER, SPEECH = 60, 0.75   # an unrelated text of more characters is continuous speech in this share; the others are sentences side by side
 STOP = set("the and you for are this that with not but can have has was from one two three all your our out how what why who when "
            "then than okay yes just very more most some any use used let get set new old good too also its into only same other "
            "each here there well like".split())
@@ -97,6 +108,37 @@ def said(word, text):
     if re.search(f"[{HAN}]", word):
         return word in text
     return re.search(r"(?<![A-Za-z0-9])" + re.escape(word) + r"(?![A-Za-z0-9])", text, re.I) is not None
+
+
+@functools.lru_cache(maxsize=1)
+def _one_script():
+    from opencc import OpenCC
+    return OpenCC("t2s").convert
+
+
+@functools.lru_cache(maxsize=200000)
+def fold(text):
+    """One spelling for the variants of a character: 台 and 臺, 老板 and 老闆. For comparing only."""
+    return _one_script()(text)
+
+
+@functools.lru_cache(maxsize=200000)
+def program_form(text):
+    """The characters that the program writes: its own conversion, 臺 and not 台. Without the step that changes words (s2twp makes
+    檔案 of 文件), for a word must stay the word that was said."""
+    from whisperwriter.postprocess import convert_keeping
+    return convert_keeping(text, "s2tw", None)
+
+
+def said_somehow(word, text):
+    """Is `word` in `text`, perhaps in another spelling: 「台北市」 for 「臺北市」, "soft-max" for "softmax"? Such a word is no decoy:
+    it would teach that the spelling of the list need not be followed."""
+    if re.search(f"[{HAN}]", word):
+        return fold(word) in fold(text)
+    squeeze = [re.sub(r"[^a-z0-9]", "", w) for w in re.findall(r"[a-z0-9'\-]+", text.lower())]
+    want = re.sub(r"[^a-z0-9]", "", word.lower())
+    runs = {"".join(squeeze[i:j]) for i in range(len(squeeze)) for j in range(i + 1, min(i + 4, len(squeeze)) + 1)}
+    return said(word, text) or bool({want, want + "s", want.removesuffix("s")} & runs)
 
 
 # -- tokens ---------------------------------------------------------------------------------------
@@ -170,7 +212,9 @@ class Words:
         return not any(f in word or word in f for f in self.forbidden)
 
     def _keys(self, syllables):
-        key = self.hc.word_key(syllables)
+        """The word's syllables, and each way to leave out one beginning or one end: two words that share a key differ in one part
+        at most, 重點 and 終點. 梅子 and 孟子 differ in two."""
+        key = tuple(self.hc.split_syllable(s) for s in syllables)
         yield key
         for i in range(len(key)):
             initial, final = self.hc.split_syllable(syllables[i])
@@ -191,7 +235,7 @@ class Words:
         """A listable word with the very sound, tones too, of a commoner word of `text`, or None."""
         found = sorted({(w, other) for w in set(self.cut(text)) for r in self.lexicon.readings.get(w, ())
                         for other in self.equal.get((tuple(r.syllables), tuple(r.tones)), ())
-                        if self.rank[other] > self.rank[w] and not said(other, text)})
+                        if self.rank[other] > self.rank[w] and not said_somehow(other, text)})
         found = [other for _, other in found if self.sounds_said(other, text)]      # by its characters too, as everywhere else
         return rng.choice(found) if found else None
 
@@ -209,7 +253,10 @@ class Words:
         """[(word, "Latin", "name" or "rare")] of a text: those of its words that a person would write into a list. A name is
         taken whole, 「長安西路」 and not 「長安」, and what is a piece of something else is none: 「和政」 of 「和政府」."""
         if text not in self.listed:
-            out = {w: "Latin" for w in LATIN.findall(text) if w.lower() not in STOP and is_term(w)}
+            # a term is taken whole, "learning rate" and not "learning": one to three Latin words in a row, or nothing of them
+            runs = [m[0].split() for m in lecture_case.PHRASE.finditer(text)]
+            out = {" ".join(ws): "Latin" for ws in runs if len(ws) <= 3 and not {w.lower() for w in ws} & STOP
+                   and (any(LATIN.fullmatch(w) and is_term(w) for w in ws) or len(ws) > 1 and all(LATIN.fullmatch(w) for w in ws))}
             i = free = 0                                        # free: where the last word that was cut ends
             while i < len(text):
                 most = min(max(8, self.longest), len(text) - i)
@@ -219,10 +266,11 @@ class Words:
                     continue
                 kind = "name" if text[i:end] in self.names else self.kinds.get(text[i:end])
                 if kind == "name":
-                    end = NAME_TAIL.match(text, end).end()
+                    end = (NAME_TAIL if text[end - 1] in "區里村鄉鎮市縣" else NAME_TAIL_UNIT).match(text, end).end()
                 word = text[i:end]
                 if kind in LISTED and not (kind == "rare" and (word in self.often or word in self.everyday)) and len(word) <= 10 and self.allowed(word) \
-                        and not self._goes_on(text, i, end) and not (kind == "name" and len(word) == 2 and self._begins_before(text, i, free)):
+                        and not self._goes_on(text, i, end) and not GOES_ON.match(text, end) and not PART_BEFORE.search(text[:i]) \
+                        and not (kind == "name" and len(word) == 2 and self._begins_before(text, i, free)):
                     out[word] = kind
                 i = free = end
             self.listed[text] = [(w, k) for w, k in out.items() if self.allowed(w)]
@@ -256,7 +304,7 @@ class Words:
     def near(self, word, text, rng):
         """A word that sounds nearly like `word` (of `text`), or None."""
         found = {w for r in self.lexicon.readings.get(word, ()) for key in self._keys(r.syllables) for w in self.alike.get(key, ())}
-        found = sorted(w for w in found if w != word and len(w) == len(word) and not said(w, text))
+        found = sorted(w for w in found if w != word and len(w) == len(word) and not said_somehow(w, text))
         rng.shuffle(found)
         return next((w for w in found[:20] if not self.sounds_said(w, text)), None)
 
@@ -268,8 +316,9 @@ def draw(rng, choices):
 
 
 class Builder:
-    def __init__(self, pool_rows, words, tokens, lectures, vocabulary, live, seed=0, judged=(), corpus=(), had_terms=lambda row: True):
+    def __init__(self, pool_rows, words, tokens, lectures, vocabulary, live, seed=0, judged=(), corpus=(), had_terms=lambda row: True, variant="a"):
         """pool_rows: the training mix. lectures: {lecture: {number: label text}} of the whole public split.
+        variant: "a", or "a2" with far fewer lists and texts that cannot help (FEW).
         had_terms(row): may the user's own words (vocabulary, live) stand on a list of this row, as they did in r8?
         judged: texts of the judging sets, which no prompt may hold. corpus: texts kept for judging, not even in parts."""
         self.words, self.tokens, self.lectures, self.vocabulary, self.live = words, tokens, lectures, vocabulary, live
@@ -279,7 +328,7 @@ class Builder:
             self.judged_start[t[:JUDGED]].append(t)
         self.judged_runs = {n: {t[i:i + n] for t in map(letters, texts) for i in range(len(t) - n + 1)}
                             for n, texts in ((JUDGED_RUN, judged), (CORPUS_RUN, corpus)) if texts}
-        single = [r for r in pool_rows if r["src"] in ("cv17", "cv25", "ntuml", "user") and r["text"].strip()]
+        single = [r for r in pool_rows if r["src"] in ("cv17", "cv25", "ntuml", "user") and r["text"].strip() and not r.get("again")]
         self.pool = {"cv": [r["text"] for r in single if r["src"] in ("cv17", "cv25")],
                      "ntuml": [r["text"] for r in single if r["src"] == "ntuml"]}
         self.pool["public"] = self.pool["cv"] + self.pool["ntuml"]
@@ -291,27 +340,41 @@ class Builder:
         for text in set(self.pool["public"]):
             for w, _ in self.words.listable(text):
                 self.holders[w].add(text)
-        self.had_terms = had_terms
+        self.had_terms, self.variant = had_terms, variant
         # what a decoy is drawn from: the words of a label, a label at a time; Latin ones also from the lectures' other clips
         sources = {"public": self.pool["public"] + [t for clips in lectures.values() for t in clips.values()],
                    "user": [t for _, t in self.own]}
-        self.decoys = {(who, latin): [found for t in texts if (found := [w for w, k in self.words.listable(t) if (k == "Latin") == latin
-                                                                           and w != bare_label(t)])]
-                       for who, texts in sources.items() for latin in (True, False)}
+        self.decoys = {(who, latin): self._decoys(texts, latin) for who, texts in sources.items() for latin in (True, False)}
         self.alone = [bare_label(t) for t in self.pool["public"] if self.words.listable(t) and not self._parts(t)]
         self.holders = {w: sorted(v) for w, v in self.holders.items() if len(v) > 1}
         self.names = sorted(self.lectures)
         rows, listable = collections.Counter(), collections.Counter()
         for r in pool_rows:
             if r["text"].strip():
+                if r.get("again"):
+                    continue
                 rows[self.voice(r)] += 1
                 listable[self.voice(r)] += self.chance(r["text"])
         self.listable = {v: listable[v] / n for v, n in rows.items()}
+
+    def _decoys(self, texts, latin):
+        """[[the words of a label]], and no word of more than SAME_WORD labels: else every other list has 「中華民國」 and "loss"."""
+        out, seen = [], collections.Counter()
+        for t in random.Random(self.seed).sample(texts, len(texts)):
+            found = [w for w, k in self.words.listable(t) if (k == "Latin") == latin and w != bare_label(t) and seen[w.lower()] < SAME_WORD]
+            seen.update({w.lower() for w in found})
+            if found:
+                out.append(found)
+        return out
 
     def shares(self, row, own):
         """(shares of none, list, text, both; the share of its lists that hold a said word) for a row whose listable words are `own`.
         Most rows have no such word. Their lists cannot help, so the others get more lists, up to LISTS_MOST of their uses, and more
         lists that help, up to HELP_MOST. Over a voice the shares are those of KINDS, and SAID_LISTS or what its rows allow."""
+        if self.variant == "a2" and self.group(row) not in ("ntuml", "user"):
+            lists = LISTS_MOST if own else FEW["lists" if row["text"].strip() else "lists, non-speech"]
+            t = FEW["texts"]
+            return ((1 - lists) * (1 - t), lists * (1 - t), (1 - lists) * t, lists * t), HELP_MOST if own else 0
         none, listed, text, both = KINDS["near" if self.group(row) in ("ntuml", "user") else "public"]
         lists, has = listed + both, self.listable.get(self.voice(row), 1)
         if not has or not row["text"].strip():
@@ -376,10 +439,21 @@ class Builder:
         return parts
 
     def other_text(self, row, chars, rng):
+        """Another subject. Long texts are mostly speech that goes on, passages of the lectures; short ones are one to three whole sentences."""
         own, keep_out = self.group(row) == "user", letters(row["text"])
         for _ in range(20):
             u = rng.random()
-            if u < (0.2 if own else 0.5) and self.names:
+            if chars <= SPEECH_OVER:
+                few = self._sentences(self.pool["user" if own and u < 0.8 else "public"], 1, rng, keep_out)
+                for _ in range(rng.randint(0, 2)):
+                    more = self._sentences(self.pool["public"], 1, rng, keep_out)
+                    if len("".join(few + more)) <= SPEECH_OVER:
+                        few += more
+                text = "".join(join_parts(few, spaced=True))
+                if len(text) <= MAX_CHARS:
+                    return text
+                continue
+            if rng.random() < SPEECH and self.names:
                 lecture = rng.choice(self.names)
                 text = self._passage(lecture, rng.choice(sorted(self.lectures[lecture])), chars)
                 if self.group(row) == "ntuml" and lecture == lecture_case.clip_of(row.get("first_audio", row["audio"]))[0]:
@@ -485,6 +559,8 @@ class Builder:
             picked = [w for w in [self.words.same(text, rng)] if w]
         if not picked:
             kind = "none"
+        if kind in ("near", "same"):
+            picked = [program_form(w) for w in picked]
         near = picked[:] if kind in ("near", "same") else []
         form = "names" if near else form                        # these words are Chinese
         size, seen = rng.randint(*SIZES[form]), {w.lower() for w in picked}
@@ -492,7 +568,8 @@ class Builder:
             if len(picked) >= size:
                 break
             w = self.decoy(form, group, own_terms, rng)
-            if not w or w.lower() in seen or said(w, text) or self.words.sounds_said(w, text):
+            w = w and program_form(w)
+            if not w or w.lower() in seen or said_somehow(w, text) or self.words.sounds_said(w, text):
                 continue
             seen.add(w.lower())
             picked.append(w)
@@ -513,6 +590,9 @@ class Builder:
                "ts": rng.random() < (TIMESTAMPS_JOINED if joined else TIMESTAMPS)}
         own = self.words_of_use(row["text"], rng)
         shares, helps = self.shares(row, own)
+        if row.get("again"):
+            own, shares, helps = [x for x in own if x[1] == "Latin"], (0, 0.5, 0, 0.5), AGAIN_HELPS
+            assert own, "a row that stands there again has no Latin term"
         kinds = list(zip(("none", "list", "text", "both"), shares))
         kind = "none" if force == "none" else draw(rng, kinds[1:] if force else kinds)
         listed, text = [], ""
@@ -522,12 +602,15 @@ class Builder:
                 out["near"] = near
         if kind in ("text", "both"):
             text, out["text_kind"], word = self.text_for(row, rng, float(row["duration"]))
+            shown = program_form(text)                          # as the program would send it; the label keeps its own form
+            text = shown if len(shown) == len(text) and (word is None or said(word, shown)) else text
         style = rng.choice(("whisper.cpp", "faster-whisper"))
         ids, text = self.tokens.fit(", ".join(listed), text, style) if listed or text else ([], "")
         if not text:
             out.pop("text_kind", None)
         elif out["text_kind"] == "shared" and not said(word, text):
             out["text_kind"] = "other"                          # the list took the room, and the word went with the old end
+        assert out.get("text_kind") != "shared" or said(word, text) and said(word, row["text"])
         out["kind"] = "both" if listed and text else "list" if listed else "text" if text else "none"
         if listed:
             out.update(list=listed, said=[w for w in listed if said(w, row["text"])])
@@ -595,11 +678,15 @@ def names_kept_out(paths):
     return sorted(out)
 
 
+def make_words(a):
+    from whisperwriter import homophone_candidates
+    return Words(a.word_counts, homophone_candidates.load_cedict(a.cedict), names_kept_out(a.forbidden), read_kinds(a.list_words))
+
+
 def make_builder(a, mix):
     from transformers import WhisperTokenizerFast
-    from whisperwriter import homophone_candidates
     from train_lora_r32 import load_term_vocab, prompt_kind
-    words = Words(a.word_counts, homophone_candidates.load_cedict(a.cedict), names_kept_out(a.forbidden), read_kinds(a.list_words))
+    words = make_words(a)
     vocabulary = load_term_vocab(a.hotwords_file, a.terms_file)
     with open(a.hotwords_file, encoding="utf-8") as f:
         live = [t.strip() for t in f.read().replace("\n", " ").split(",") if t.strip()]
@@ -608,7 +695,7 @@ def make_builder(a, mix):
                    read_lectures(a.lectures, tables), [w for w in vocabulary if words.allowed(w)], live, a.seed,
                    judged_texts(a.judged), judged_texts(a.corpus),
                    # r8's own rule for its lists: the user's words stand in no row where they did not stand before
-                   lambda row: prompt_kind(row.get("first_audio", row["audio"]), 0.5, 0) == "terms")
+                   lambda row: prompt_kind(row.get("first_audio", row["audio"]), 0.5, 0) == "terms", a.variant)
 
 
 def main(argv=None):
@@ -629,6 +716,7 @@ def main(argv=None):
     ap.add_argument("--terms-file", required=True)
     ap.add_argument("--base-model", default="openai/whisper-large-v3-turbo")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--variant", choices=("a", "a2"), default="a", help="a2: far fewer lists and texts that cannot help")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     mix = read_jsonl(a.mix)

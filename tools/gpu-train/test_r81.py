@@ -32,6 +32,7 @@ import data_sense
 import leave_out
 import lecture_case
 import list_words
+import more_rows
 import row_prompts as rp
 import test_train_main_cpu as smoke
 import train_lora_r32 as trainer
@@ -255,12 +256,14 @@ class Prompts(unittest.TestCase):
         for text in ("相信開放政府", "決定回車站", "走回頭路", "補個眠", "台灣數位", "我在成功路", "路"):
             self.assertFalse(list_words.is_name(text), text)
         for word, rank, senses, want in (
-                ("竊盜", 30000, [("qie4 dao4", "theft")], "short"), ("區塊鏈", 30000, [("qu1", "blockchain")], "rare"), ("晚餐", 9000, [("wan3", "dinner")], "common"),
+                ("竊盜", 30000, [("qie4 dao4", "theft")], "plain"), ("區塊鏈", 30000, [("qu1", "(computing) blockchain")], "rare"),
+                ("折射率", 30000, [("zhe2", "refractive index")], "rare"), ("下午茶", 30000, [("xia4", "afternoon tea")], "plain"),
+                ("大法官", 30000, [("da4", "grand justice (law)")], "rare"), ("晚餐", 9000, [("wan3", "dinner")], "common"),
                 ("書店", 4999, [("shu1", "bookstore")], None), ("往前", 30000, [("wang3", "onward"), ("wang3", "to move forwards")], None),
                 ("精準", 30000, [("jing1", "accurate; exact")], None), ("什麼時候", 30000, [("x", "time")], None), ("托皮", 30000, None, None),
                 ("宜蘭", 400, [("Yi2 lan2", "city in Taiwan")], "name"), ("宜蘭", 299, [("Yi2 lan2", "city in Taiwan")], None),
                 ("三月", 400, [("San1 yue4", "March")], None), ("十月", 400, [("Shi2 yue4", "tenth month")], None),
-                ("資源", 30000, [("Zi1 yuan2", "a county"), ("zi1 yuan2", "resource")], "short")):
+                ("資源", 30000, [("Zi1 yuan2", "a county"), ("zi1 yuan2", "resource")], "plain")):
             self.assertEqual(list_words.kind_of(word, senses, rank), want, word)
         self.assertEqual([w for w in ("gradient", "BERT", "best", "e128", "V100") if list_words.is_term(w)], ["gradient", "BERT", "V100"])
 
@@ -275,13 +278,17 @@ class Prompts(unittest.TestCase):
                     "宜蘭 宜兰 [Yi2 lan2] /city/\n", gzip.open), "--out", os.path.join(self.d, "w")]
         with contextlib.redirect_stdout(io.StringIO()), unittest.mock.patch.multiple(list_words, COMMONEST=2, TOO_COMMON=0, NAMES_FROM=0):
             self.assertEqual(list_words.main(argv), 0)
-        self.assertEqual(list_words.read_kinds(os.path.join(self.d, "w")), {"網頁": "common", "檔案": "short", "宜蘭": "name"})
+        self.assertEqual(list_words.read_kinds(os.path.join(self.d, "w")), {"網頁": "common", "檔案": "plain", "宜蘭": "name"})
 
     def test_only_what_a_person_would_list_stands_on_a_list(self):
         words = rp.Words(os.path.join(self.d, "counts"), self.lexicon, ["檔案"], kinds={
-            "公式": "common", "公史": "short", "檔案": "name", "模型": "rare", "資料": "rare"})
+            "公式": "common", "公史": "plain", "檔案": "name", "模型": "rare", "資料": "rare"})
         words.learn(["成功路", "學習這個模型", "我們到成功路", *(f"{c}有資料" for c in "甲乙丙丁")])
-        self.assertEqual(dict(words.listable("公式跟模型在成功路用 best BERT 開檔案")), {"模型": "rare", "BERT": "Latin", "成功路": "name"})
+        self.assertEqual(dict(words.listable("公式跟模型在成功路用 BERT 開檔案")), {"模型": "rare", "BERT": "Latin", "成功路": "name"})
+        # a term is whole or nothing: no "gradient" of "gradient descent", and nothing of a run of four
+        for text, want in (("用 gradient descent 做", ["gradient descent"]), ("調 learning rate 跟 loss", ["learning rate", "loss"]), ("the best 模型", ["模型"]),
+                           ("best 的", []), ("train one two three four", []), ("a b", [])):
+            self.assertEqual([w for w, _ in words.listable(text)], want, text)
         self.assertIsNone(words.same("這個公式很長", random.Random(0)))    # 攻勢 is no list word here
         self.assertIsNone(words.near("公式", "這個公式很長", random.Random(0)))    # nor 公史: it stands in none of the labels
         with unittest.mock.patch.object(rp, "OFTEN", 3):                # rare in the encyclopaedia, but we say it often
@@ -296,8 +303,121 @@ class Prompts(unittest.TestCase):
         words = rp.Words(path, self.lexicon, kinds=dict.fromkeys(("新北", "長安", "和政", "克萊", "花蓮", "桃園", "桃園市"), "name"))
         words.learn(["第一句"])
         for text, want in (("去新北投", []), ("去新北找", ["新北"]), ("台北市長安西路二段", ["長安西路"]), ("人民和政府", []), ("柏克萊的事", []), ("叫克萊的人", ["克萊"]),
-                           ("去花蓮玩", ["花蓮"]), ("花蓮港線", ["花蓮港線"]), ("跟桃園市民說", []), ("住桃園市的人", ["桃園市"]), ("到長安", ["長安"])):
+                           ("去花蓮玩", ["花蓮"]), ("花蓮港線", ["花蓮港線"]), ("跟桃園市民說", []), ("住桃園市的人", ["桃園市"]), ("到長安", ["長安"]),
+                           ("在桃園市市立的", []), ("克萊數字", []), ("去桃園鎮鄉", []), ("去長安鎮玩", ["長安鎮"]), ("國立長安", [])):
             self.assertEqual([w for w, _ in words.listable(text)], want, text)
+
+    def test_another_spelling_of_a_said_word_is_no_decoy(self):
+        for word, text, want in (("台北市", "臺北市長安西路", True), ("老板", "這位老闆", True), ("台南", "臺北市", False), ("soft-max", "用 softmax 算", True),
+                                 ("softmax", "用 soft max 算", True), ("network", "兩個 networks", True), ("loss", "很 lossy", False), ("Kafka", "講 kafka", True)):
+            self.assertEqual(rp.said_somehow(word, text), want, (word, text))
+        self.rows += [dict(audio=f"/cv/v{i}.wav", text=t, duration=3.0, src="cv17") for i, t in enumerate(["台東路", "臺東路", "我到臺東路"] * 20)]
+        b, seen = self.builder(), collections.Counter()
+        for u in range(300):
+            x = b.use(len(self.rows) - 1, self.rows[-1], u)
+            seen["said"] += "臺東路" in x.get("list", ())
+            self.assertNotIn("台東路", x.get("list", ()))
+        self.assertGreater(seen["said"], 0)
+        bad = self.sense([{"row": len(self.rows) - 1, "use": 0, "ts": False, "list": ["台東路", "天氣"]}])
+        self.assertEqual(bad["counts"]["listed words that are said in another spelling"], 1)
+
+    def test_a_choice_of_the_recipe_brings_its_own_limits(self):
+        limits = {"recipe": {"variant": "a", "joined": 0.04, "short_windows": 0.5}, "limits": {"x": [0, 1]}, "variant": {"a": {"y": [1, 2]}, "a2": {"y": [5, 6]}},
+                  "joined": {"0.04": {"z": [3, 4]}}}
+        self.assertEqual(data_sense.limits_of(limits), {"x": [0, 1], "y": [1, 2], "z": [3, 4]})
+        limits["recipe"]["joined"] = 0.01
+        with self.assertRaises(SystemExit):
+            data_sense.limits_of(limits)
+        with open(os.path.join(HERE, "data_sense_r81.json"), encoding="utf-8") as f:
+            self.assertGreater(len(data_sense.limits_of(json.load(f))), 20)
+
+    def test_the_loss_learned_under_a_prompt_that_cannot_help(self):
+        i, k = (next(i for i, r in enumerate(self.rows) if r["text"] == t) for t in ("這個公式很長", "天氣很好"))
+        uses = [{"row": i, "use": 0, "ts": False, "list": ["公式", "資料"]}, {"row": k, "use": 0, "ts": False, "list": ["公式"], "text": "資料很多"}, {"row": i, "use": 1, "ts": False}]
+        self.sense([])
+        got = data_sense.count(self.rows, uses, data_sense.Truth(self.rows, os.path.join(self.d, "lectures.jsonl")), size=len, passes=1.5)
+        self.assertEqual(got["counts"]["loss tokens"], 7 + 5 + 7)          # six and four characters, and an end each
+        self.assertEqual((got["counts"]["loss tokens under a list without a said word"], got["counts"]["loss tokens under a text that does not help"]), (5, 5))
+        self.assertAlmostEqual(got["shares"]["cv17: loss tokens under a list without a said word, of 100 of all"], 100 * 5 / 19, places=2)
+        self.assertEqual(got["counts"]["loss tokens, whole training"], round(19 * 1.5 / 2))
+
+    def test_variant_a2_has_few_prompts_that_cannot_help(self):
+        a, a2, row = self.builder(), self.builder(variant="a2"), next(r for r in self.rows if r["text"] == "檔案打不開")
+        with_word, count = self.rows[0], collections.Counter()
+        for b, name in ((a, "a"), (a2, "a2")):
+            for r, kind in ((row, "none"), (with_word, "word")):
+                for u in range(400):
+                    x = b.use(self.rows.index(r), r, u)
+                    count[name, kind, "list"] += bool(x.get("list"))
+                    count[name, kind, "text"] += bool(x.get("text"))
+        self.assertLess(count["a2", "none", "list"], 0.09 * 400)
+        self.assertGreater(count["a2", "word", "list"], 0.65 * 400)
+        self.assertLess(count["a2", "none", "text"], 0.16 * 400)
+        self.assertGreater(count["a", "none", "text"], 0.2 * 400)
+        n = next(i for i, r in enumerate(self.rows) if r["src"] == "ntuml")
+        self.assertEqual(a.use(n, self.rows[n], 1), a2.use(n, self.rows[n], 1))      # lectures and the user as in a
+
+    def test_a_prompt_has_the_characters_that_the_program_writes(self):
+        self.assertEqual((rp.program_form("台東路"), rp.program_form("文件")), ("臺東路", "文件"))
+        self.rows += [dict(audio=f"/cv/w{i}.wav", text=t, duration=3.0, src="cv17") for i, t in enumerate(["台東路", "我到台東路去", "這裡沒有"] * 20)]
+        b, seen = self.builder(), collections.Counter()
+        for u in range(400):
+            x = b.use(len(self.rows) - 1, self.rows[-1], u)               # as a decoy and in a text: 臺
+            seen["decoy"] += "臺東路" in x.get("list", ())
+            self.assertNotIn("台東路", x.get("list", ()))
+            self.assertNotIn("台東路", x.get("text", ""))
+            x = b.use(len(self.rows) - 2, self.rows[-2], u)               # said: as the label writes it
+            seen["said"] += "台東路" in x.get("said", ())
+            self.assertNotIn("臺東路", x.get("list", ()))
+        self.assertGreater(min(seen["decoy"], seen["said"]), 0)
+
+    def test_nearly_alike_is_one_beginning_or_one_end(self):
+        dictionary = "\n".join(f"{w} {w} [{p}] /x/" for w, p in (("孟子", "meng4 zi3"), ("梅子", "mei2 zi5"), ("蒙子", "meng2 zi3"), ("中東", "zhong1 dong1"), ("重點", "zhong4 dian3"),
+                                                                   ("終點", "zhong1 dian3"), ("東點", "dong1 dian3"), ("動點", "dong4 dian3")))
+        lexicon = hc.Lexicon(hc.parse_cedict(dictionary.splitlines()))
+        w = rp.Words(os.path.join(self.d, "counts"), lexicon)
+        share = lambda a, b: bool(set(w._keys(lexicon.readings[a][0].syllables)) & set(w._keys(lexicon.readings[b][0].syllables)))
+        for a, b, want in (("孟子", "梅子", True), ("重點", "終點", True), ("東點", "重點", True), ("中東", "重點", True),("孟子", "蒙子", True), ("中東", "動點", False)):
+            self.assertEqual(share(a, b), want, (a, b))
+
+    def test_a_long_unrelated_text_is_speech_that_goes_on(self):
+        b, rng, long, short = self.builder(), random.Random(3), [], []
+        self.rows[0]["text"] = "這個公式很長"
+        everything = "".join(rp.letters(self.lectures["week1_1"][n]) for n in sorted(self.lectures["week1_1"]))
+        for _ in range(300):
+            long.append(rp.letters(b.other_text(self.rows[0], 150, rng)) in everything)
+            short.append(b.other_text(self.rows[0], 30, rng))
+        self.assertAlmostEqual(sum(long) / len(long), rp.SPEECH, delta=0.1)
+        for t in short:                                                 # whole sentences, one to three
+            self.assertLessEqual(len(t), rp.SPEECH_OVER)
+            self.assertTrue(any(t.startswith(s) for s in b.pool["public"]) and any(t.endswith(s) for s in b.pool["public"]))
+        uses = [{"row": 0, "use": 0, "ts": False, "text_kind": "other", "text": t} for t in (
+            "".join(self.lectures["week1_1"][n] for n in range(3, 12)), "天氣很好" * 30)]
+        self.assertEqual(self.sense(uses)["shares"]["cv17: long unrelated texts of 100 that are speech that goes on"], 50)
+
+    def test_no_word_is_a_decoy_of_more_than_a_few_labels(self):
+        self.rows += [dict(audio=f"/cv/m{i}.wav", text=f"{c}要去成功路", duration=3.0, src="cv17") for i, c in enumerate("甲乙丙丁戊己庚辛壬癸子丑")]
+        self.rows += [dict(audio="/cv/n.wav", text="成功路", duration=3.0, src="cv17")]
+        self.assertEqual(sum("成功路" in found for found in self.builder().decoys["public", False]), rp.SAME_WORD)
+
+    def test_clips_with_a_said_term_stand_there_more_often_with_a_list_each_time(self):
+        rows = [dict(audio=lecture(300), text="這裡有 Gradient 跟公式", duration=2.0, src="ntuml"), dict(audio=lecture(301), text="沒有英文", duration=2.0, src="ntuml"),
+                *self.rows]
+        extra = more_rows.more_rows(rows, self.words)
+        count = collections.Counter(r["audio"] for r in extra)
+        self.assertEqual(count[lecture(300)], 2)
+        self.assertNotIn(lecture(301), count)
+        self.assertEqual({r["src"] for r in extra}, {"ntuml", "user"})
+        self.assertEqual(set(count[r["audio"]] for r in rows if r["src"] == "user"), {1, 2})
+        self.assertTrue(all(r["again"] for r in extra))
+        self.rows = rows + extra
+        b, helps = self.builder(), collections.Counter()
+        self.assertEqual(b.listable, rp.Builder(rows, self.words, self.tokens, self.lectures, [], []).listable)      # the others are drawn as before
+        for u in range(300):
+            x = b.use(len(rows), extra[0], u)
+            self.assertIn(x["kind"], ("list", "both"))
+            helps[bool(x["said"])] += 1
+        self.assertAlmostEqual(helps[True] / 300, rp.AGAIN_HELPS, delta=0.1)
 
     def test_a_label_gives_itself_away_seldom_and_never_when_it_has_another_word(self):
         self.words = rp.Words(os.path.join(self.d, "counts"), self.lexicon, ["檔案"], kinds={"公式": "rare", "資料": "rare"})

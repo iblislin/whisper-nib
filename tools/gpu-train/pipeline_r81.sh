@@ -11,6 +11,7 @@
 #   leave_out.py                      no row that holds a judged sentence
 #   lecture_case.py [--letters]       the English of the lecture labels with its true capitals
 #   build_joined_rows.py --seams      time stamps and spaces at the seams; 4 % of the rows and not 10 %
+#   more_rows.py                      the clips with a said Latin term more often, each time with a list
 #   row_prompts.py -> --row-prompts   what stands in the prompt, a new draw for every use
 #   build_dev_r81.py                  the set that picks the checkpoint
 #   --keep-checkpoints 3              for the average of the last three
@@ -37,6 +38,9 @@ CORPUS=/w/r81-decode/keep-out/fs-text.jsonl  # FormosaSpeech, kept for judging
 WORDS=(--hotwords-file /work/train/r32_live_hotwords.txt --terms-file /work/train/r32_terms.txt)
 TABLES=(--by-sentence "$IN/by-sentence.tsv" --table "$IN/cased.tsv")
 mkdir -p "${HOME:?}"
+# What may still change stands in one place, `recipe` in data_sense_r81.json, with its limits beside it: the variant of the prompts,
+# the share of joined rows, the share of short windows. A list built with one recipe is trained with that one.
+recipe() { python3 -c 'import json, sys; print(json.load(open(sys.argv[2], encoding="utf-8"))["recipe"][sys.argv[1]])' "$1" "$2"; }
 
 if [[ "$STEP" == data ]]; then
   [[ ! -e $R/models/r8.1 ]] || { echo "r8.1 has trained on this data; it stays" >&2; exit 3; }
@@ -48,22 +52,28 @@ if [[ "$STEP" == data ]]; then
   python3 "$C/lecture_case.py" --mix "$DATA/kept.jsonl" "${TABLES[@]}" --letters --out "$DATA/single.jsonl" \
     --summary "$DATA/case.json"
   (cd "$DATA" && sha256sum single.jsonl > SINGLE_OK)
-  echo "== joined rows"
-  python3 "$C/build_joined_rows.py" --seams --share 0.04 --mix "$DATA/single.jsonl" --gates "$DATA/SINGLE_OK" \
+  JOINED="$(recipe joined "$C/data_sense_r81.json")" VARIANT="$(recipe variant "$C/data_sense_r81.json")"
+  echo "== joined rows ($JOINED), prompts $VARIANT"
+  if [[ "$JOINED" =~ ^0(\.0*)?$ ]]; then cp "$DATA/single.jsonl" "$DATA/joined-mix.jsonl"; else
+  python3 "$C/build_joined_rows.py" --seams --share "$JOINED" --mix "$DATA/single.jsonl" --gates "$DATA/SINGLE_OK" \
     --cv-tsv-dir /work/data/cv25-zhtw/source --workers 8 \
     --heldout "cv300=$X/cv300/manifest.jsonl:$X/cv300" --heldout "long43=$X/longref/manifest.jsonl:$X/longref" \
     --heldout "ntuml300=${JUDGED[0]}:/work/eval/ntuml2021" \
     --heldout "own50=/work/eval/v3t87/own/records.jsonl:/work/eval/v3t87/own/wav" \
     --heldout "held413=/w/private-r7eval/heldout413/manifest.jsonl:/w/private-r7eval/heldout413" \
     --heldout "dev=$OLD/dev.jsonl:/" \
-    --wav-dir "$DATA/wav" --out-mix "$DATA/train_mix.jsonl" --out-summary "$DATA/joined.json" > "$DATA/joined.log" 2>&1
+    --wav-dir "$DATA/wav" --out-mix "$DATA/joined-mix.jsonl" --out-summary "$DATA/joined.json" > "$DATA/joined.log" 2>&1
+  fi
+  echo "== more rows with a said term"
+  python3 "$C/list_words.py" --word-counts "$IN/word-counts.tsv" --cedict "$IN/cedict.txt.gz" --out "$DATA/list-words.txt"
+  python3 "$C/more_rows.py" --mix "$DATA/joined-mix.jsonl" --word-counts "$IN/word-counts.tsv" --cedict "$IN/cedict.txt.gz" \
+    --list-words "$DATA/list-words.txt" --forbidden "${NAMES[@]}" --out "$DATA/train_mix.jsonl"
   echo "== dev set"
   python3 "$C/build_dev_r81.py" --dev "$OLD/dev.jsonl" --mix "$DATA/train_mix.jsonl" --lectures "$LECTURES" --judged "${JUDGED[@]}" \
     --forbidden "${NAMES[@]}" "${TABLES[@]}" --wav-dir "$DATA/dev-wav" --out "$DATA/dev.jsonl"
   echo "== prompts"
-  python3 "$C/list_words.py" --word-counts "$IN/word-counts.tsv" --cedict "$IN/cedict.txt.gz" --out "$DATA/list-words.txt"
   MORE=(--lectures "$LECTURES" --judged "${JUDGED[@]}" --corpus "$CORPUS" "${TABLES[@]}" --forbidden "${NAMES[@]}" --word-counts "$IN/word-counts.tsv"
-        --list-words "$DATA/list-words.txt" --cedict "$IN/cedict.txt.gz" "${WORDS[@]}" --base-model "$BASE" --seed 0)
+        --list-words "$DATA/list-words.txt" --cedict "$IN/cedict.txt.gz" "${WORDS[@]}" --base-model "$BASE" --seed 0 --variant "$VARIANT")
   python3 "$C/row_prompts.py" --mix "$DATA/train_mix.jsonl" --uses 2 "${MORE[@]}" --out "$DATA/prompts.jsonl"
   python3 "$C/row_prompts.py" --mix "$DATA/train_mix.jsonl" --rows "$DATA/dev.jsonl" --uses 1 "${MORE[@]}" --out "$DATA/dev-prompts.jsonl"
   echo "== gates"
@@ -81,7 +91,7 @@ with open(sys.argv[1], encoding="utf-8") as f, open(sys.argv[2], "w", encoding="
   python3 "$C/verify_items_r81.py" --mix "$DATA/train_mix.jsonl" --prompts "$DATA/prompts.jsonl" --base-model "$BASE"
   python3 "$C/verify_items_r81.py" --mix "$DATA/dev.jsonl" --prompts "$DATA/dev-prompts.jsonl" --base-model "$BASE"
   python3 "$C/data_sense.py" --mix "$DATA/train_mix.jsonl" --prompts "$DATA/prompts.jsonl" --lectures "$LECTURES" \
-    --judged "${JUDGED[@]}" --names "${NAMES[@]}" --list-words "$DATA/list-words.txt" --cedict "$IN/cedict.txt.gz" --limits "$C/data_sense_r81.json" --out "$DATA/data_sense.json"
+    --judged "${JUDGED[@]}" --names "${NAMES[@]}" --list-words "$DATA/list-words.txt" --cedict "$IN/cedict.txt.gz" --base-model "$BASE" --limits "$C/data_sense_r81.json" --out "$DATA/data_sense.json"
   (cd "$DATA" && sha256sum train_mix.jsonl dev.jsonl prompts.jsonl dev-prompts.jsonl data_sense.json | tee GATES_OK)
   exit 0
 fi
@@ -113,7 +123,7 @@ python3 "$C/train_lora_r32.py" \
   --spec-augment --freq-mask-param 15 --num-freq-masks 2 --time-mask-param 50 --num-time-masks 2 \
   --gradient-checkpointing --seed 0 "${WORDS[@]}" \
   --noise-pool /work/data/noise-pool-r7.1/manifest.jsonl --noise-prob 0.5 --noise-snr-min 0 --noise-snr-max 30 \
-  --short-window-share 0.5 >> "$LOGS/train-stdout.log" 2>&1
+  --short-window-share "$(recipe short_windows "$DATA/data_sense.json")" >> "$LOGS/train-stdout.log" 2>&1
 STOP="$(grep -oE 'stop_reason=[a-z_]+' "$LOGS/$RUN.log" | tail -1)"
 log "train: $STOP"
 if [[ "$SMOKE" != 0 ]]; then touch "$LOGS/DONE"; exit 0; fi

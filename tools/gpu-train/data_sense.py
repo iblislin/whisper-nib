@@ -18,6 +18,7 @@ Prints counts only.
 """
 import argparse
 import collections
+import functools
 import json
 import os
 import re
@@ -31,6 +32,19 @@ from list_words import is_name, is_term, read_kinds  # noqa: E402
 
 HAN = "\u3400-\u9fff"
 MARKS = "。？！.?!，,、；;：:"
+PLACE = 12                  # letters that find a passage in a lecture
+LONG_TEXT = 60              # characters: a text before that is longer should be speech that goes on
+
+
+@functools.lru_cache(maxsize=1)
+def _one_script():
+    from opencc import OpenCC
+    return OpenCC("t2s").convert
+
+
+@functools.lru_cache(maxsize=200000)
+def one_script(text):
+    return _one_script()(text)
 
 
 def bare(text):
@@ -63,12 +77,23 @@ class Truth:
         self.lecture = collections.defaultdict(dict)
         for r in read_jsonl(manifest):
             lecture, n = lecture_case.clip_of(r["audio"])
-            self.lecture[lecture][n] = bare(r["text"])
+            self.lecture[lecture][n] = one_script(bare(r["text"]))      # a prompt may have 臺 for the 台 of a label
         self.own = {}
         for r in rows:
             if r["src"] == "user":
-                self.own[os.path.basename(r["audio"])] = bare(r["text"])
+                self.own[os.path.basename(r["audio"])] = one_script(bare(r["text"]))
         self.names = sorted(self.own)
+        self.speech, self.places = [], collections.defaultdict(list)      # each lecture as one string, and where its pieces begin
+        for clips in self.lecture.values():
+            whole = "".join(clips[n] for n in sorted(clips))
+            for i in range(len(whole) - PLACE + 1):
+                self.places[whole[i:i + PLACE]].append((len(self.speech), i))
+            self.speech.append(whole)
+
+    def goes_on(self, prior):
+        """Is the text one passage of a lecture, speech that goes on and no sentences side by side?"""
+        text = one_script(bare(prior))
+        return any(self.speech[n].startswith(text, i) for n, i in self.places.get(text[:PLACE], ()))
 
     def before(self, row):
         """The letters of what came before (about 400 of them), '' when nobody knows."""
@@ -100,16 +125,17 @@ def exact_sound(lexicon, word, text):
     return False
 
 
-def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
-    """kinds: {word: class} of list_words.py."""
+def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}, size=None, passes=1.5):
+    """kinds: {word: class} of list_words.py. size(text): its tokens; then also the loss learned under a prompt that cannot help."""
+    rounds, spent = 0, functools.lru_cache(maxsize=None)(lambda t: size(t) + 1) if size else None      # the label and its end; a prompt has no loss
     labels = {bare(r["text"]) for r in rows if r["src"] != "joined"} - {""}
     c, by, names = collections.Counter(), collections.defaultdict(collections.Counter), [bare(w) for w in names]
     c["labels with a name that judges the model"] = sum(any(w in bare(r["text"]) for w in names) for r in rows)
     c["prompts with a name that judges the model"] = c["listed words that are a whole label and no name"] = 0
     judged = [bare(t) for t in judged if len(bare(t)) >= 6]
-    rare = uncommon(r["text"] for r in rows if r["src"] != "joined")
     lengths, seen, forms = collections.defaultdict(list), collections.defaultdict(set), collections.defaultdict(collections.Counter)
-    before = {}
+    before, items = {}, collections.Counter()
+    c["listed words that are said in another spelling"] = c["texts called shared that share no name, term or rare noun"] = 0
     for x in uses:
         r = rows[x["row"]]
         text, src, listed, prior = r["text"], r.get("joined_from") or r["src"], x.get("list") or [], x.get("text") or ""
@@ -139,6 +165,13 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
             most = max((len(bare(w)) for w in here), default=0) / max(1, len(bare(text)))
             s["lists with the whole label"] += most >= 1
             s["lists with half of the label or more"] += most >= .5
+            for w in here:                                      # the same for each said word
+                s["said words"] += 1
+                s["said words that are the whole label"] += bare(w) == bare(text)
+                s["said words that are half of the label or more"] += 2 * len(bare(w)) >= len(bare(text))
+            c["listed words that are said in another spelling"] += sum(
+                w not in here and re.search(f"[{HAN}]", w) is not None and one_script(w) in one_script(text) for w in listed)
+            items.update(set(listed))
             form = "mostly Latin" if 2 * sum(not re.search(f"[{HAN}]", w) for w in listed) > len(listed) else "mostly Chinese"
             s[f"lists, {form}"] += 1
             s[f"lists with a said word, {form}"] += bool(here)
@@ -148,7 +181,7 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
                 s[f"listed words that are said, {script}"] += w in here
                 forms[form, w in here][script] += 1
                 kind = "Latin" if not re.search(f"[{HAN}]", w) else \
-                    {"name": "names", "rare": "rare nouns", "short": "rare nouns", "common": "commoner nouns"}[kinds[w]] if w in kinds else \
+                    {"name": "names", "rare": "rare nouns", "plain": "commoner nouns", "common": "commoner nouns"}[kinds[w]] if w in kinds else \
                     "names" if is_name(w, kinds) else "other"
                 c[f"listed words, {kind}"] += 1
                 c[f"listed words that are said, {kind}"] += w in here
@@ -163,11 +196,15 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
             s["texts"] += 1
             if x["row"] not in before:
                 before[x["row"]] = truth.before(r)
-            real = len(bare(prior)) >= 4 and bare(prior) in before[x["row"]]
+            real = len(bare(prior)) >= 4 and one_script(bare(prior)) in before[x["row"]]
             # a name, a term or a rare noun: 「花錢」 in both does not help
             common_piece = not real and any(spoken(p, prior) and (kinds.get(p) in ("name", "rare") or is_name(p, kinds) or not re.search(f"[{HAN}]", p) and is_term(p))
-                                            for p in pieces(text) if p in rare)
+                                            for p in pieces(text))
             shared = common_piece and x.get("text_kind") == "shared"
+            c["texts called shared that share no name, term or rare noun"] += x.get("text_kind") == "shared" and not common_piece
+            if len(prior) > LONG_TEXT and not real:
+                s["long unrelated texts"] += 1
+                s["long unrelated texts that are speech"] += truth.goes_on(prior)
             c["unrelated texts that share a word by chance"] += common_piece and not shared
             c["texts that really came before"] += real
             s["texts that really came before"] += real
@@ -183,6 +220,13 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
                 if not real and not shared:
                     c["unrelated texts on clips under 5 s"] += 1
                     c["unrelated texts of 150 characters or more on clips under 5 s"] += len(prior) >= 150
+        if size:
+            rounds, tokens = max(rounds, x["use"] + 1), spent(text)
+            helps_text = bool(prior) and (real or shared)
+            for who in (c, s):
+                who["loss tokens"] += tokens
+                who["loss tokens under a list without a said word"] += tokens if listed and not here else 0
+                who["loss tokens under a text that does not help"] += tokens if prior and not helps_text else 0
         if "ids" in x:
             lengths["tokens of a prompt"].append(len(x["ids"]))
             c["prompts over 223 tokens"] += len(x["ids"]) > 223
@@ -220,7 +264,11 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
             share[f"{s}: texts of 100 that really came before"] = round(100 * v["texts that really came before"] / v["texts"], 3) if v["texts"] else None
             share[f"{s}: texts of 100 that help"] = round(100 * v["texts that help"] / v["texts"], 3) if v["texts"] else None
             share[f"{s}: lists of 100 with a said word"] = round(100 * v["lists with a said word"] / v["lists"], 3) if v["lists"] else None
+            share[f"{s}: long unrelated texts of 100 that are speech that goes on"] = \
+                round(100 * v["long unrelated texts that are speech"] / v["long unrelated texts"], 3) if v["long unrelated texts"] else None
             for what in ("the whole label", "half of the label or more"):
+                share[f"{s}: of 100 said words, {what}"] = \
+                    round(100 * v[f"said words that are {what}"] / v["said words"], 3) if v["said words"] else None
                 share[f"{s}: of 100 lists with a said word, with {what}"] = \
                     round(100 * v[f"lists with {what}"] / v["lists with a said word"], 3) if v["lists with a said word"] else None
         for form in ("mostly Latin", "mostly Chinese"):
@@ -234,6 +282,15 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
         for here, what in ((True, "said"), (False, "not said")):
             n = forms[form, here]
             share[f"lists {form}: words of 100 that are Latin, {what}"] = round(100 * n["Latin"] / sum(n.values()), 3) if n else None
+    share["the commonest listed word: lists of 100 that have it"] = round(100 * max(items.values()) / c["lists"], 3) if items else None
+    if size:
+        for what in ("a list without a said word", "a text that does not help"):
+            share[f"loss tokens under {what}: of 100"] = round(100 * c[f"loss tokens under {what}"] / c["loss tokens"], 3)
+            c[f"loss tokens under {what}, whole training"] = round(c[f"loss tokens under {what}"] * passes / rounds)
+            for s, v in by.items():
+                share[f"{s}: loss tokens under {what}, of 100 of all"] = round(100 * v[f"loss tokens under {what}"] / c["loss tokens"], 3)
+        c["loss tokens, whole training"] = round(c["loss tokens"] * passes / rounds)
+        out["counts"].update(c)
     classes = ("names","Latin", "rare nouns", "commoner nouns", "other")
     for what in ("that are said", "that are not said"):
         n = {k: c[f"listed words that are said, {k}"] if what == "that are said" else c[f"listed words, {k}"] - c[f"listed words that are said, {k}"] for k in classes}
@@ -266,24 +323,29 @@ def count(rows, uses, truth, judged=(), lexicon=None, names=(), kinds={}):
     return out
 
 
-def uncommon(texts, most=10):
-    """The pieces that are in at most `most` different labels: a text that shares only 「我們」 with a label does not help."""
-    found = collections.Counter(p for t in set(texts) for p in pieces(t))
-    return {p for p, n in found.items() if n <= most}
-
-
 def pieces(text):
-    """Every piece of a label that could be the shared word: Latin words, runs of 2 to 8 characters."""
+    """Every piece of a label that could be the shared word: Latin words, runs of 2 to 10 characters."""
     out = set(re.findall(r"[A-Za-z][A-Za-z0-9'\-]{2,}", text))
     for run in re.findall(f"[{HAN}]+", text):
-        out |= {run[i:i + n] for n in range(2, 9) for i in range(len(run) - n + 1)}
+        out |= {run[i:i + n] for n in range(2, 11) for i in range(len(run) - n + 1)}
+    return out
+
+
+def limits_of(limits):
+    """The limits that always hold, and those of each choice in `recipe`: {"joined": 0.04} takes limits["joined"]["0.04"]."""
+    out = dict(limits["limits"])
+    for name, choice in limits.get("recipe", {}).items():
+        if name in limits:
+            if str(choice) not in limits[name]:
+                raise SystemExit(f"no limits for {name} {choice}")
+            out.update(limits[name][str(choice)])
     return out
 
 
 def judge(result, limits):
     """[(name, value, low, high, inside)]; a number that is not there is outside."""
     out = []
-    for name, (low, high) in limits["limits"].items():
+    for name, (low, high) in limits_of(limits).items():
         value = result["shares"].get(name, result["counts"].get(name))
         out.append((name, value, low, high, value is not None and (low is None or value >= low) and (high is None or value <= high)))
     return out
@@ -297,7 +359,8 @@ def main(argv=None):
     ap.add_argument("--lectures", required=True)
     ap.add_argument("--judged", required=True, nargs="+", help="manifests of the judging sets")
     ap.add_argument("--list-words", help="the dictionary words that a person would list (list_words.py)")
-    ap.add_argument("--names",nargs="*", default=[], help="JSON with `said` and `decoy`: the names that judge the model")
+    ap.add_argument("--base-model", help="its tokenizer; then also the loss tokens under a prompt that cannot help")
+    ap.add_argument("--names", nargs="*", default=[], help="JSON with `said` and `decoy`: the names that judge the model")
     ap.add_argument("--cedict")
     ap.add_argument("--limits", required=True)
     ap.add_argument("--out", required=True)
@@ -309,17 +372,23 @@ def main(argv=None):
     if a.cedict:
         from whisperwriter.homophone_candidates import load_cedict
         lexicon = load_cedict(a.cedict)
-    names, kinds = set(), read_kinds(a.list_words) if a.list_words else {}
+    size = None
+    if a.base_model:
+        from transformers import WhisperTokenizerFast
+        tokenizer = WhisperTokenizerFast.from_pretrained(a.base_model)
+        size = lambda t: len(tokenizer.encode(t, add_special_tokens=False))  # noqa: E731
+    names, kinds = set(),read_kinds(a.list_words) if a.list_words else {}
     for path in a.names:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         names |= {*data["said"], *data["decoy"]}
     uses = read_jsonl(a.prompts) if a.prompts else old_prompts(rows, *a.old_prompts)
-    result = count(rows, uses, Truth(rows, a.lectures), [r["text"] for path in a.judged for r in read_jsonl(path) if r.get("text")], lexicon, names, kinds)
+    result = count(rows, uses, Truth(rows, a.lectures), [r["text"] for path in a.judged for r in read_jsonl(path) if r.get("text")], lexicon, names, kinds, size)
     with open(a.limits, encoding="utf-8") as f:
         limits = json.load(f)
     verdict = judge(result, limits)
     result["limits"] = [dict(name=n, value=v, low=lo, high=hi, inside=ok) for n, v, lo, hi, ok in verdict]
+    result["recipe"] = limits.get("recipe", {})                 # the training reads it here, so that it is the one that was judged
     result["passed"] = bool(verdict) and all(ok for *_, ok in verdict)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=1)
