@@ -72,6 +72,7 @@ sys.path.insert(0, HERE)
 
 from whisperwriter import homophone_candidates as hc  # noqa: E402
 from whisperwriter.evalset import mixed_errors as me  # noqa: E402
+from whisperwriter.word_frequency import FrequencyRanker  # noqa: E402
 import candidate_hit_rate as chr_tool  # noqa: E402
 
 PARTS = ('dev', 'test')
@@ -361,7 +362,10 @@ def main(argv=None):
     m.add_argument('--part', required=True, choices=PARTS)
     m.add_argument('--cedict', required=True,
                    help='the dictionary: a CC-CEDICT file, or a .bin of tools/build_lexicon.py')
-    m.add_argument('--lm', help='a KenLM model; none: by sound')
+    order = m.add_mutually_exclusive_group()
+    order.add_argument('--lm', help='a KenLM model; none: by sound')
+    order.add_argument('--frequency', action='store_true',
+                       help='by how common the words are (a .bin that was built with counts)')
     m.add_argument('--source', nargs='+', help='only these sources')
     m.add_argument('--json', help='also write the result here')
     a = parser.parse_args(argv)
@@ -381,8 +385,12 @@ def main(argv=None):
     rows = [r for r in rows if r['part'] == a.part and (not a.source or r['source'] in a.source)]
     if not any(run['kind'] == 'case' for row in rows for run in row['runs']):
         parser.error('no case in this part')
-    lexicon = (hc.CompactLexicon if a.cedict.endswith('.bin') else hc.load_cedict)(a.cedict)
-    ranker = hc.KenLMRanker(a.lm) if a.lm else hc.PriorRanker()
+    compact = a.cedict.endswith('.bin')
+    if a.frequency and not compact:
+        parser.error('--frequency needs a .bin of tools/build_lexicon.py')
+    lexicon = (hc.CompactLexicon if compact else hc.load_cedict)(a.cedict)
+    ranker = (FrequencyRanker(lexicon) if a.frequency else
+              hc.KenLMRanker(a.lm) if a.lm else hc.PriorRanker())
     engine = hc.CandidateEngine(lambda: lexicon, lambda: ranker)
     engine.ready()
     started = time.monotonic()

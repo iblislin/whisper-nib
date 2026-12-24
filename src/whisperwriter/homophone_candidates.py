@@ -199,6 +199,7 @@ class Ranker:
     """
     name = 'none'
     uses_context = True     # False: every candidate scores the same and the engine's priors decide
+    widens = True           # False: a double click never replaces more than its word (`word_at`)
 
     def rank(self, left, right, candidates):
         return self.score([left + c + right for c in candidates])
@@ -393,13 +394,15 @@ class CandidateEngine:
         """The span a double click at `position` means: the `dictionary_word` there, never less.
         It becomes longer when a span around the character that reaches past the word has the better
         replacement by a clear margin (SURE_NATS, EXTEND_NATS): then an error has cut the word in
-        two (「問提」 is no word, 「問題」 is), and the span is both together. None where there is no
-        word."""
+        two (「問提」 is no word, 「問題」 is), and the span is both together. Not with a ranker that does
+        not widen (`Ranker.widens`). None where there is no word."""
         unit = unit_at(text, position)
         if unit is None:
             return None
         self.ready()
         word = dictionary_word(self.lexicon, text, position)
+        if not self.ranker.widens:
+            return word
         learned = self._corrections()
         inside, longer = 0.0, []
         for start, end in windows_around(text, *unit):
