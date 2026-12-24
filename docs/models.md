@@ -292,13 +292,20 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
 ## The live preview adapters (#208)
 
 The live preview needs, next to a model of round r7.1 or r6, the LoRA adapter of that round (about
-47 MB), and by default that round's q8_0 file, whichever precision is selected in the list
-(`model_options.whispercpp.stream_precision`; `whispercpp_preview.plan`).
+47 MB) and a model file of the round. By default that is "the small file" (#308): q6_k when the
+q6_k one is selected, or is the only small one there, else q8_0
+(`model_options.whispercpp.stream_precision`, `whispercpp_preview.plan`).
 
 | Adapter file | Release | Fits |
 |---|---|---|
-| `whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf` | `models-whisper-turbo-zhtw-r7.1-blockcausal1` | r7.1 q8_0 and f16 |
+| `whisper-turbo-zhtw-r7.1-blockcausal1-adapter-v2.gguf` | `models-whisper-turbo-zhtw-r7.1-blockcausal1-v2` | r7.1 q6_k, q8_0 and f16 |
 | `whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf` | `models-whisper-turbo-zhtw-r6-blockcausal1` | r6 q8_0 and f16 |
+
+- **A release's file never changes** (#308). r7.1's first adapter,
+  `whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf`, stays in its release as it was. It lists q8_0
+  and f16 only. The program keeps using it for those two: its SHA-256 is pinned in
+  `models.ADAPTER_ASSETS` (`older`), so it is not downloaded again. Only a user who runs q6_k is
+  offered the new file. Deleting the preview row removes both.
 
 - Each release has its own `SHA256SUMS.txt`; the model releases are not touched. Licence and
   evaluation: [`models/whisper-turbo-zhtw-blockcausal1-adapter.md`](models/whisper-turbo-zhtw-blockcausal1-adapter.md).

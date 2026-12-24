@@ -244,6 +244,19 @@ class Painting(ViewBase):
         del QApplication
 
 
+class HeightsKept(ViewBase):
+    def test_a_window_dragged_wide_keeps_a_limited_number_of_heights(self):
+        block = self.shown(6)
+        view, delegate = block.view, block.view.delegate()
+        measured = delegate.measured
+        for width in range(400, 400 + error_list.HEIGHT_CACHE_SIZE // 6 + 40):
+            delegate.set_width(width)
+            view.content_height()
+        self.assertGreater(delegate.measured - measured, error_list.HEIGHT_CACHE_SIZE,
+                           'control: the widths asked for more heights than are kept')
+        self.assertLessEqual(len(delegate._heights), error_list.HEIGHT_CACHE_SIZE)
+
+
 class OpeningARow(ViewBase):
     def test_opening_a_row_grows_that_row_alone_and_measures_only_it(self):
         block = self.shown(6)

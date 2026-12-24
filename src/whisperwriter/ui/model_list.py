@@ -85,6 +85,7 @@ from whisperwriter import ct2_models
 from whisperwriter import error_log
 from whisperwriter import model_delete
 from whisperwriter import models
+from whisperwriter import whispercpp_preview
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.utils import ConfigManager
 from whisperwriter.ui.widgets.message import Message
@@ -111,7 +112,11 @@ STATE_TEXT = {
     'queued': QT_TRANSLATE_NOOP('model_list', 'Waiting to be checked'),
     'failed': QT_TRANSLATE_NOOP('model_list', 'Download failed'),
     'waiting': QT_TRANSLATE_NOOP('model_list', 'In the download queue'),     # #246
+    'outdated': QT_TRANSLATE_NOOP('model_list', 'Older file'),               # #308
 }
+OUTDATED_TIP = QT_TRANSLATE_NOOP(
+    'model_list', 'This file was made before the q6_k model, so the live preview cannot run q6_k '
+                  'with it. Download the new one. The old file stays good for q8_0 and f16.')
 # the row whose file is being hashed (#233)
 CHECKING_PERCENT = QT_TRANSLATE_NOOP('model_list', 'Checking… {percent}%')
 # #274: in place of the bar while a broken connection is taken up again
@@ -141,7 +146,7 @@ GROUP_OLDER = QT_TRANSLATE_NOOP('model_list', 'Older')
 PREVIEW_ROW = QT_TRANSLATE_NOOP('model_list', '{round} live preview')
 PREVIEW_TIP = QT_TRANSLATE_NOOP(
     'model_list', 'An extra file that lets the program show text while you are still speaking. It '
-                  'is not a model: it works only together with {round} (q8_0 or f16).')
+                  'is not a model: it works only together with {round}.')
 # #272: under the table where q6_k is the recommended file and another one is in use
 NO_CARD_HINT = QT_TRANSLATE_NOOP(
     'model_list', 'This computer transcribes on the processor or an integrated graphics chip, so '
@@ -166,7 +171,7 @@ WHY_PREVIEW = QT_TRANSLATE_NOOP(
 WHY_PROFILE = QT_TRANSLATE_NOOP('model_list', 'The profile {name} uses this model.')
 WHY_CHECKING = QT_TRANSLATE_NOOP('model_list', 'The file is being checked.')
 # states whose file is on this computer: what 「N 個已下載」 counts on the folded group's title
-HAVE_FILE = ('downloaded', 'in_use', 'verifying', 'queued', 'mismatch')
+HAVE_FILE = ('downloaded', 'in_use', 'verifying', 'queued', 'mismatch', 'outdated')
 
 
 def tr(text):
@@ -794,9 +799,23 @@ class ModelList(QWidget):
             return 'in_use'
         if check in ('verifying', 'queued'):
             return check
+        if models.is_adapter(spec) and self._outdated(spec):
+            return 'outdated'
         if self.local_files(spec):
             return 'downloaded'
         return 'absent'
+
+    def _outdated(self, spec):
+        """Whether the preview file row `spec` has only an older file, and the model in the field
+        needs the new one (#308, whispercpp_preview.wants_newer_adapter)."""
+        section = (self._options or {}).get('whispercpp') or {}
+        try:
+            preview_on = ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True
+        except RuntimeError:            # no configuration (a list built on its own)
+            return False
+        return whispercpp_preview.wants_newer_adapter(
+            spec, models.resolve_model(self.path_value()).path, section.get('stream_precision'),
+            preview_on)
 
     def local_path(self, spec):
         """The file 「使用」 puts into the field: the verified one, else the first found."""
@@ -922,6 +941,8 @@ class ModelList(QWidget):
             tip = self.controller.error(spec.key)
         elif state == 'mismatch':
             tip = tr(MISMATCH_TIP)
+        elif state == 'outdated':
+            tip = tr(OUTDATED_TIP)
         elif state == 'verifying':
             percent = getattr(self.controller, 'check_percent', lambda _key: None)(spec.key)
             if percent is not None:
@@ -932,7 +953,8 @@ class ModelList(QWidget):
     def _show_button(self, spec, state, can_download):
         button = self._buttons[spec.key]
         # the download arrow belongs to the states that offer a download
-        button.set_icon('download-simple' if state in ('absent', 'mismatch', 'failed') else None)
+        button.set_icon('download-simple'
+                        if state in ('absent', 'mismatch', 'failed', 'outdated') else None)
         # a preview file (#235) is used with its model by itself: nothing to choose once it is here
         if state == 'in_use' or (models.is_adapter(spec)
                                  and state in ('downloaded', 'verifying', 'queued')):
@@ -951,7 +973,7 @@ class ModelList(QWidget):
             button.setEnabled(state == 'downloaded')
             button.setToolTip(tr(USE_TIP))
             self._style(button, primary=False)
-        else:                                   # absent, mismatch, failed
+        else:                                   # absent, mismatch, failed, outdated
             button.setText('' if self.compact else tr(DOWNLOAD))
             button.setAccessibleName(tr(DOWNLOAD))
             # #246: enabled while another file downloads: a click joins the queue
@@ -972,7 +994,7 @@ class ModelList(QWidget):
             self.controller.cancel()
         elif state == 'waiting':
             self.controller.cancel(key)
-        elif state in ('absent', 'mismatch', 'failed'):
+        elif state in ('absent', 'mismatch', 'failed', 'outdated'):
             if self.controller is not None:
                 self.controller.download(key)
         elif state == 'downloaded' and not models.is_adapter(spec):

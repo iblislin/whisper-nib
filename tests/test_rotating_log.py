@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import shutil
 import stat
+import subprocess
 import tempfile
 import threading
 import tracemalloc
@@ -54,7 +55,7 @@ class Case(unittest.TestCase):
         return self.raw(path).replace(os.linesep.encode(), b'\n')
 
     def names(self):
-        return sorted(os.listdir(self.tmp))
+        return sorted(os.listdir(os.path.dirname(self.path)))
 
     def everything(self):
         """The kept files' content, oldest first."""
@@ -141,20 +142,24 @@ class Limits(Case):
                                                         crash_at_the_last_move)),
                              ('remove', mock.patch.object(rotating_log.os, 'remove', crash))):
             with self.subTest(where):
-                for name in self.names():
-                    os.remove(os.path.join(self.tmp, name))
+                # a folder for each case: the stream that "crashed" is never closed, and Windows
+                # removes no file that is open
+                folder = os.path.join(self.tmp, where)
+                os.mkdir(folder)
+                self.path = os.path.join(folder, 'app.log')
                 self.old_file(100)
                 # the removal of a left-over .tail at the start must not be the crash
                 with patch, self.assertRaises(Crash):
                     with mock.patch.object(RotatingTextLog, '_take_in_leftovers', lambda s: None):
                         RotatingTextLog(self.path, max_bytes=100)
-                self.open(max_bytes=100)
-                kept = b''.join(self.raw(os.path.join(self.tmp, n)) for n in self.names())
+                after = self.open(max_bytes=100)
+                kept = b''.join(self.raw(os.path.join(folder, n)) for n in self.names())
                 self.assertIn(b'old 0099\n', kept)
                 self.assertNotIn('app.log.rotating', self.names())
                 self.assertNotIn('app.log.tail', self.names())
                 for name in self.names():
-                    self.assertLessEqual(os.path.getsize(os.path.join(self.tmp, name)), 100, name)
+                    self.assertLessEqual(os.path.getsize(os.path.join(folder, name)), 100, name)
+                after.close()
 
     def test_a_file_left_aside_is_not_written_over(self):
         log = self.open(max_bytes=20)
@@ -321,6 +326,54 @@ class WhatGoesWrong(Case):
             for number in range(5):
                 log.write(f'line {number}\n')
         self.assertEqual(self.read().count(b'\n'), 6)
+
+
+# a daemon thread that never comes back out of write(), as the interpreter leaves one it stops
+# there, and the main thread ends the program
+HELD_AT_THE_END = '''
+import os, sys, threading, time
+sys.path.insert(0, sys.argv[1])
+from whisperwriter.rotating_log import RotatingTextLog
+log = RotatingTextLog(sys.argv[2])
+sys.stdout = sys.stderr = log
+print('before the end')
+inside, real = threading.Event(), os.write
+
+def write(fd, data):
+    if threading.current_thread() is not threading.main_thread():
+        inside.set()
+        time.sleep(1000)
+    return real(fd, data)
+os.write = write
+threading.Thread(target=print, args=('never written',), daemon=True).start()
+if not inside.wait(20):
+    os._exit(3)
+sys.exit(0)
+'''
+
+
+class TheEndOfTheProgram(Case):
+    def test_a_thread_stopped_while_it_writes_does_not_hold_up_the_end(self):
+        done = subprocess.run(
+            [sys.executable, '-c', HELD_AT_THE_END, os.path.join(REPO, 'src'), self.path],
+            capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.read(), b'before the end\n')
+
+    def test_before_the_end_a_busy_stream_is_waited_for_however_long(self):
+        log = self.open()
+        taken = threading.Event()
+
+        def hold():
+            with log._lock:
+                taken.set()
+                threading.Event().wait(rotating_log.END_WAIT_S * 2)      # longer than the limit
+        holder = threading.Thread(target=hold)
+        holder.start()
+        self.assertTrue(taken.wait(10))
+        log.write('waited\n')
+        holder.join(10)
+        self.assertEqual(self.read(), b'waited\n')
 
 
 class ARenameThatIsRefused(Case):

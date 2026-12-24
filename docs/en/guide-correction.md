@@ -57,7 +57,7 @@ From top to bottom:
 6. The lower box has your text. Green marks what is new.
 7. The waveform plays the recording.
 
-"Entries in the list" sets how many dictations you see: 100 by default, from 10 to 1000.
+"Entries in the list" sets how many dictations you see: 100 by default, from 10 to 10000.
 A dictation older than the [saved recordings](guide-install.md#how-many-recordings-the-program-keeps) has only its text.
 
 A blue line joins the parts of one recording in the mode "Continuous". Correct each part for its own sound.

@@ -1461,7 +1461,8 @@ class ModelController(QObject):
         """`key`'s turn has come."""
         if replace is None:
             check = self.check(key)
-            if isinstance(check, models.LocalCheck) and check.state == 'mismatch':
+            if (isinstance(check, models.LocalCheck) and check.state == 'mismatch'
+                    and not models.is_older_adapter(check.path)):
                 replace = check.path
         self._errors.pop(key, None)
         if self.listing is None:            # the row shows 「下載中」 while the listing comes
