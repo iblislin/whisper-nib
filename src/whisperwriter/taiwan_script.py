@@ -32,8 +32,8 @@ import unicodedata
 
 CONFIGS = ('s2tw', 's2twp')
 
-# THE ONE SWITCH for 台: True writes 臺 for it, as OpenCC does (except in _STAYS); False leaves 台
-# as the model wrote it.
+# True writes 臺 for 台, as OpenCC does, except in _STAYS (the maintainer's decision, 2026-12-24);
+# False would leave 台 as the model wrote it.
 TAI_IN_FULL = True
 
 # How many characters the live preview waits for one that shows the script. In 1,742 texts of ten public
@@ -41,21 +41,22 @@ TAI_IN_FULL = True
 WAIT = 16
 
 # Characters OpenCC counts as Simplified only, but which Taiwan writes too: 南庄, 佳肴, 發霉, 虱目魚,
-# 苧麻, 煙熏, 棱角. They start the conversion only in a text without any character of Traditional only.
-_ALSO_TAIWANESE = frozenset('庄肴霉虱苧熏棱')
+# 苧麻, 煙熏, 棱角, 晒. They start the conversion only in a text without any character of Traditional only.
+_ALSO_TAIWANESE = frozenset('庄肴霉虱苧熏棱晒')
 
-# Where 台 is right by itself, in either script, and 老么. The conditions keep out what only looks
-# like one of them: 弟兄台灣, 平台端, 這台啟動, 一台鑒定.
+# Where 台 is right by itself, in either script, and 老么. The sources:
+# - the Ministry of Education's dictionary (https://dict.revised.moe.edu.tw/, read 2026-12-24 through
+#   moedict.tw) has 天台山, 天台宗, 天台縣, 台州 (under 台) and 老么. It writes 兄臺, 臺端, 臺甫, 臺啟,
+#   臺鑒 and 天臺 (a roof), so those are NOT here;
+# - OpenCC's own phrases (STPhrases, TWPhrases) keep 仙台, 控制台, 龍應台, 郭台銘, 郭台成 and 台積電.
+# There is no rule for names in general: 台 next to a surname takes in 高台, 金色台燈 and 連兩台 too.
 _STAYS = re.compile(
     '台(?:'
-    '(?<=[兄仙]台)(?![灣湾北中南東东])'
+    '(?<=仙台)(?![灣湾北中南東东])'
     '|(?<=控制台)'
     '|(?<=[龍龙][應应]台)'
     '|(?<=郭台)(?=[銘铭強强成])'
     '|(?<=天台)(?=[山宗縣县])'
-    '|(?<![平後后前櫃柜吧舞]台)(?=端)'
-    '|(?=[啟啓启](?![動动用程]))'
-    '|(?=[鑒鑑鉴](?![定別别]))'
     '|(?=州)'
     '|(?=[積积][電电])'
     ')|(?<=老)么')

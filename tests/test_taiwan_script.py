@@ -14,6 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import json
+import re
 import unittest
 from unittest import mock
 
@@ -81,6 +82,47 @@ class TraditionalTextStays(Case):
                  ('岳飛用鼠標', '岳飛用滑鼠'), ('游先生的硬盤', '游先生的硬碟'), ('丑時看視頻', '丑時看影片')]
         self.assertConverts(pairs, ['s2twp'])
         self.assertStays([text for text, _ in pairs], ['s2tw'])
+
+
+class CommonCharactersOpenccChanges(Case):
+    """Every common character of Taiwan (Big5 level 1) that plain s2tw changes when it stands alone,
+    63 with OpenCC 1.4.2. Beside Traditional text each belongs to one of three groups."""
+
+    # Taiwan writes them, as surnames or in these words: they stay.
+    STAY = {
+        '丑': '丑時 小丑', '丰': '丰采 張三丰', '于': '于小姐', '云': '云云 云小姐', '仆': '前仆後繼',
+        '伙': '伙食 傢伙', '余': '余小姐', '佣': '佣金', '准': '不准 批准', '几': '茶几', '凶': '凶手 吉凶',
+        '划': '划船', '占': '占卜 占領', '吁': '長吁短嘆', '后': '皇后 后里', '咨': '咨文', '咸': '咸豐 咸小姐',
+        '夸': '夸父', '尸': '尸位素餐', '岩': '岩石', '岳': '岳父 岳飛 岳小姐', '帘': '窗帘', '干': '干涉 若干 干小姐',
+        '征': '征服 長征', '斗': '北斗 斗六', '朴': '朴子 朴小姐', '杠': '抬杠', '杰': '周杰倫', '涌': '涌泉',
+        '游': '游泳 上游 游小姐', '筑': '筑前煮 筑小姐', '腌': '腌肉', '范': '范老師 范小姐', '辟': '復辟',
+        '郁': '濃郁 郁小姐', '采': '風采 采小姐', '里': '里長 公里 鄰里', '雇': '雇用', '霉': '發霉', '虱': '虱目魚',
+        '肴': '佳肴', '苧': '苧麻', '晒': '晒衣服'}
+    # Another form of the same character: OpenCC's last step for Taiwan (TWVariants) decides, and 台.
+    VARIANTS = {'喫': '吃', '檐': '簷', '污': '汙', '泄': '洩', '樑': '梁', '癡': '痴', '祕': '秘', '纔': '才',
+                '脣': '唇', '台': '臺'}
+    # Taiwan does not write them, whatever stands around them.
+    SIMPLIFIED = {'么': '麼', '儿': '兒', '听': '聽', '坏': '壞', '并': '並', '扑': '撲', '愿': '願', '挂': '掛',
+                  '荐': '薦', '虫': '蟲'}
+
+    def test_the_groups_are_all_of_them(self):
+        # a later OpenCC that changes one more must be looked at: put it into its group
+        common = [chr(code) for code in range(0x4E00, 0xA000)
+                  if opencc_tables.is_common_in_taiwan(chr(code))]
+        self.assertGreater(len(common), 5000)
+        changed = {ch for ch in common if postprocess.convert_with_opencc(ch, 's2tw') != ch}
+        self.assertEqual(changed, {*self.STAY, *self.VARIANTS, *self.SIMPLIFIED})
+        self.assertEqual(len(changed), len(self.STAY) + len(self.VARIANTS) + len(self.SIMPLIFIED))
+
+    def test_the_first_group_stays_alone_and_in_its_words(self):
+        for ch, words in self.STAY.items():
+            for word in [ch, *words.split()]:
+                self.assertIn(ch, word)
+                self.assertStays([f'說{word}'])
+
+    def test_the_others_are_converted(self):
+        for ch, form in {**self.VARIANTS, **self.SIMPLIFIED}.items():
+            self.assertConverts([(ch, form), (f'說{ch}', f'說{form}')])
 
 
 class SimplifiedTextIsConverted(Case):
@@ -166,13 +208,16 @@ class Tai(Case):
                              ('这台电脑', '這臺電腦'), ('我们在台中', '我們在臺中')], ['s2tw'])
 
     def test_where_it_is_right_by_itself(self):
-        self.assertStays(['兄台貴姓', '請台端說明', '王先生台啟', '王先生台鑒', '天台山', '天台宗', '郭台銘', '台積電',
-                          '龍應台', '控制台', '仙台', '台州'])
+        self.assertStays(['天台山', '天台宗', '郭台銘', '台積電', '龍應台', '控制台', '仙台', '台州'])
         self.assertConverts([('郭台铭说', '郭台銘說'), ('台积电', '台積電')])
 
+    def test_the_dictionary_of_the_ministry_writes_these_in_full(self):
+        self.assertConverts([('兄台貴姓', '兄臺貴姓'), ('請台端說明', '請臺端說明'), ('王先生台啟', '王先生臺啟'),
+                             ('王先生台鑒', '王先生臺鑒')])
+
     def test_what_only_looks_like_it(self):
-        self.assertConverts([('弟兄台灣見', '弟兄臺灣見'), ('平台端', '平臺端'), ('這台啟動了', '這臺啟動了'),
-                             ('今天台灣下雨', '今天臺灣下雨'), ('平台積極處理', '平臺積極處理')], ['s2tw'])
+        self.assertConverts([('神仙台灣見', '神仙臺灣見'), ('今天台灣下雨', '今天臺灣下雨'),
+                             ('平台積極處理', '平臺積極處理')], ['s2tw'])
 
     def test_the_one_switch_leaves_it_as_written(self):
         with mock.patch.object(taiwan_script, 'TAI_IN_FULL', False):
@@ -194,6 +239,13 @@ class KeepLists(Case):
     def test_a_kept_simplified_word_still_says_what_the_text_is(self):
         # 晚餐后 is no word of the table, so only 权 can say it
         self.assertEqual(self.convert('晚餐后权限', 's2tw', ['權限']), '晚餐後權限')
+
+    def test_traditional_text_does_not_need_the_builtin_words(self):
+        with mock.patch.object(postprocess, '_A_BUILTIN_FORM', re.compile('(?!)')):
+            for word, _simplified in postprocess.OPENCC_BUILTIN_KEEP:
+                self.assertStays([f'這是{word}'], ['s2tw'])
+                if word != '聲明了':        # 聲明 is 宣告 in s2twp's words, which is no error of script
+                    self.assertStays([f'這是{word}'], ['s2twp'])
 
     def test_the_builtin_words_in_both_scripts(self):
         self.assertConverts([('是只有三個', '是只有三個'), ('说明了三天后', '說明了三天後'), ('聲明了', '聲明了')])

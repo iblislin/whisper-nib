@@ -167,11 +167,12 @@ start the conversion.
   only is always converted. A character of both is converted if the nearest character that shows a
   script shows Simplified: the nearest in its clause, or else in the text. So a Simplified sentence is
   converted whole, and one Simplified word leaves the names around it alone.
-- `庄 肴 霉 虱 苧 熏 棱` are Simplified to OpenCC, but Taiwan writes them too (`南庄`, `虱目魚`): they
+- `庄 肴 霉 虱 苧 熏 棱 晒` are Simplified to OpenCC, but Taiwan writes them too (`南庄`, `虱目魚`): they
   count only in a text without any character of Traditional only.
-- **`台` becomes `臺`**, as OpenCC does it, except where `台` is right by itself (`兄台`, `台端`, `台啟`,
-  `天台山`, `控制台`, `台州`, `仙台`, `台積電`, `郭台銘`, `龍應台`). `taiwan_script.TAI_IN_FULL = False`
-  leaves every `台` as the model wrote it. `老么` stays too.
+- **`台` becomes `臺`**, as OpenCC does it, and as the maintainer decided on 2026-12-24, except where
+  `台` is right by itself (`天台山`, `台州`, `仙台`, `控制台`, `台積電`, `郭台銘`, `龍應台`). `兄臺`, `臺端`
+  and `臺啟` are no exceptions: the Ministry of Education's dictionary writes them so. `老么` stays too.
+  The test over the 63 common characters that plain OpenCC changes says for each one what becomes of it.
 - **Words as evidence**, only in a text that shows neither script: the phrases of OpenCC's STPhrases
   whose Traditional form is another one. Only their places change, so `岳` beside them stays, and the
   longest phrase wins (`公里` keeps its `里` in `每公里面`). Left out by `tools/opencc_tables.py`: words
