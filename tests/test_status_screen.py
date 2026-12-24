@@ -42,6 +42,7 @@ def fake_screen(geometry):
     screen = mock.MagicMock()
     screen.availableGeometry.return_value = geometry
     screen.geometry.return_value = geometry
+    screen.refreshRate.return_value = 60.0
     return screen
 
 

@@ -323,6 +323,9 @@ DURATION_FAST_MS = 300
 DURATION_BASE_MS = 600
 DURATION_SLOW_MS = 1200
 DURATION_EXTRA_SLOW_MS = 2400
+# How long the floating label's progress, the bar and the ring, glides to a new value (#297). Not
+# Fomantic's PROGRESS_FILL_MS: the engine reports a quarter of the bar at a time, seconds apart.
+PROGRESS_GLIDE_MS = DURATION_BASE_MS
 # How long the correction panel waits after the last keystroke before it compares the two boxes
 # again (#106). WhisperNib's own, not an animation: the scale's smallest step.
 DIFF_DEBOUNCE_MS = DURATION_FAST_MS

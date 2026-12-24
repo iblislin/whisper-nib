@@ -138,6 +138,7 @@ class TheLabel(unittest.TestCase):
         screen = mock.MagicMock()
         screen.availableGeometry.return_value = SCREEN
         screen.geometry.return_value = SCREEN
+        screen.refreshRate.return_value = 60.0
         patcher = mock.patch.object(rec_indicator.QApplication, 'screenAt', return_value=screen)
         patcher.start()
         self.addCleanup(patcher.stop)

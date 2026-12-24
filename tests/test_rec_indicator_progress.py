@@ -273,7 +273,7 @@ class TheGuiOnlyStoresIt(Base):
         badge = self.label(clock=clock)
         badge.set_progress(0.5)
         self.assertEqual(badge.progress_shown(), 0.0)
-        clock.now += rec_indicator.PROGRESS_FILL_MS / 2000
+        clock.now += rec_indicator.PROGRESS_GLIDE_MS / 2000
         badge._repaint_levels()
         self.assertTrue(0.0 < badge.progress_shown() < 0.5)
         clock.now += 1.0

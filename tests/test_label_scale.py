@@ -64,6 +64,9 @@ class Screen:
     def availableGeometry(self):    # noqa: N802
         return self.full.adjusted(0, 0, 0, -TASKBAR)
 
+    def refreshRate(self):    # noqa: N802
+        return 60.0
+
 
 class Factor(unittest.TestCase):
     def test_the_height_of_the_screen_over_1440_with_its_limits(self):

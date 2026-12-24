@@ -77,6 +77,9 @@ class FakeScreen:
     def geometry(self):
         return self.rect
 
+    def refreshRate(self):    # noqa: N802
+        return 60.0
+
 
 class FirstShown(QObject):
     """Records the family each watched window has at the moment it is first shown."""

@@ -12,6 +12,7 @@
   and the logo engraved;
 - while recording the logo stands out of the disc (error and notice keep the flat one); it goes from
   there to the engraved one with the disc's colour (#297), with no picture drawn anew in a frame;
+- what moves is stepped at the pace of the label's screen (#297), everything else 30 times a second;
 - the playful texts and the seasonal icons belong to the bar.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_round_label
@@ -51,8 +52,12 @@ FAR = QPoint(-5000, -5000)
 
 
 class Screen:
-    def __init__(self, width, height):
+    def __init__(self, width, height, refreshes=60.0):
         self.full = QRect(0, 0, width, height)
+        self.refreshes = refreshes
+
+    def refreshRate(self):    # noqa: N802
+        return self.refreshes
 
     def geometry(self):
         return self.full
@@ -503,10 +508,10 @@ class Ring(Case):
         self.tick(badge, 1)
         self.succeed(badge)
         self.assertTrue(badge.isVisible())
-        self.tick(badge, rec_indicator.PROGRESS_FILL_MS / 2000)
+        self.tick(badge, tokens.DURATION_FAST_MS / 2000)
         self.assertTrue(0.3 < badge.progress_shown() < 1.0, badge.progress_shown())
         self.assertTrue(badge.isVisible())
-        self.tick(badge, rec_indicator.PROGRESS_FILL_MS / 1000)
+        self.tick(badge, tokens.DURATION_FAST_MS / 1000)
         self.assertEqual(badge.progress_shown(), 1.0)
         self.assertEqual(len(filled(badge)), 360)
         dwell = transcript_box.CLOSE_DWELL_MS / 1000
@@ -535,7 +540,7 @@ class Ring(Case):
             badge = self.transcribing()
             badge.set_progress(0.3)
             self.succeed(badge)
-            self.tick(badge, 0.2)            # the ring is full and stays
+            self.tick(badge, 0.4)            # the ring is full and stays
             self.assertEqual((badge.isVisible(), badge.progress_shown()), (True, 1.0), name)
             show(badge)
             self.assertEqual((badge.isVisible(), badge._closing), (name != 'cancel', False), name)
@@ -578,6 +583,156 @@ class Ring(Case):
         badge.set_progress(0.3)
         badge.updateStatus('idle')
         self.assertFalse(badge.isVisible())
+
+
+class Pace(Case):
+    """#297: what moves on the label is stepped at its screen's pace, evenly; nothing else is."""
+
+    SLOW = (Qt.CoarseTimer, round(1000 / rec_indicator.WAVE_FPS))
+
+    def pace(self, badge):
+        self.assertEqual(badge._level_timer.isActive(), badge.isVisible())
+        return badge._level_timer.timerType(), badge._level_timer.interval()
+
+    def tick(self, badge, ms):
+        self.now += ms / 1000
+        badge._repaint_levels()
+
+    def transcribing(self, style='ring'):
+        self.style = STYLES[style]
+        badge = self.make()
+        badge.updateStatus('recording')
+        badge.updateStatus('transcribing')
+        return badge
+
+    def test_the_rate_is_the_screens_divided_by_a_whole_number(self):
+        for refresh, frames in ((60, 60), (75, 75), (90, 90), (100, 50), (120, 60), (144, 72), (165, 82.5),
+                                (240, 80), (360, 90), (59.94, 60), (143.98, 144 / 2), (48, 48), (50, 50),
+                                (30, 30), (40, 40), (500, 500 / 6)):
+            self.assertEqual(rec_indicator.frame_rate(refresh), frames, refresh)
+        for nonsense in (None, 0, -1, 1, 29, 501, 1000, float('nan'), float('inf')):
+            self.assertEqual(rec_indicator.frame_rate(nonsense), 60, nonsense)
+        self.assertEqual([rec_indicator.frame_ms(r) for r in (60, 144, 165, 240, 30)], [17, 14, 12, 12, 33])
+
+    def test_only_what_moves_takes_the_screens_pace(self):
+        fast = (Qt.PreciseTimer, 17)
+        self.style = STYLES['ring']
+        badge = self.make()
+        badge.updateStatus('recording')
+        self.speak(badge, 20)
+        self.assertEqual(self.pace(badge), self.SLOW, 'the voice')
+        badge.updateStatus('transcribing')
+        self.assertEqual(self.pace(badge), fast, 'the arc')
+        self.tick(badge, 1000)
+        self.assertEqual(self.pace(badge), fast, 'the arc goes on')
+        badge.set_progress(0.3)
+        self.tick(badge, tokens.PROGRESS_GLIDE_MS / 2)
+        self.assertEqual(self.pace(badge), fast, 'the ring on its way')
+        self.tick(badge, tokens.PROGRESS_GLIDE_MS)
+        self.assertEqual(self.pace(badge), self.SLOW, 'the ring stands')
+        badge.set_progress(0.6)
+        self.assertEqual(self.pace(badge), fast, 'the next value')
+        self.tick(badge, 1000)
+        badge.set_progress(0.6)
+        self.assertEqual(self.pace(badge), self.SLOW, 'the same value again')
+        badge.set_progress(None)
+        badge.updateStatus('idle')
+        self.assertEqual(self.pace(badge), fast, 'filling')
+        self.tick(badge, 1000)
+        self.assertEqual(self.pace(badge), self.SLOW, 'full')
+        self.tick(badge, 1000)
+        self.assertFalse(badge.isVisible())
+        self.assertFalse(badge._level_timer.isActive())
+        for show in (lambda: badge.updateStatus('error'), lambda: badge.show_notice('已複製', '#21BA45')):
+            show()
+            self.assertEqual(self.pace(badge), self.SLOW)
+
+    def test_the_bar_takes_it_for_its_fill(self):
+        self.style = BAR
+        badge = self.make()
+        badge.updateStatus('transcribing')
+        self.assertEqual(self.pace(badge), self.SLOW)
+        badge.set_progress(0.3)
+        self.assertEqual(self.pace(badge), (Qt.PreciseTimer, 17))
+        self.tick(badge, tokens.PROGRESS_GLIDE_MS)
+        self.assertEqual((self.pace(badge), badge.progress_shown()), (self.SLOW, 0.3))
+
+    def test_less_motion_keeps_the_slow_pace(self):
+        self.less_motion = True
+        for self.style in (BAR, STYLES['ring']):
+            badge = self.make()
+            badge.updateStatus('recording')
+            badge.updateStatus('transcribing')
+            badge.morph.stop()
+            for value in (0.3, 0.7):
+                badge.set_progress(value)
+                self.assertEqual((badge.progress_shown(), self.pace(badge)), (value, self.SLOW))
+
+    def test_each_dictation_asks_its_own_screen(self):
+        self.style = STYLES['ring']
+        badge = self.make()
+        for refreshes, ms in ((60.0, 17), (144.0, 14), (0.0, 17), (59.94, 17)):
+            self.screen = Screen(2560, 1440, refreshes)
+            badge.updateStatus('recording')
+            self.assertEqual(self.pace(badge), self.SLOW)
+            badge.updateStatus('transcribing')
+            self.assertEqual(self.pace(badge), (Qt.PreciseTimer, ms), refreshes)
+            badge.updateStatus('idle')
+
+    def test_the_change_of_colour_goes_by_the_clock_and_ends(self):
+        badge = self.transcribing()
+        self.assertEqual(badge.morph.state(), QAbstractAnimation.Paused, "Qt's animation timer leaves it alone")
+        seen = [badge._carved()]
+        for ms in (17, 17, 100, 17, 17):            # (a frame that comes late moves further)
+            self.tick(badge, ms)
+            seen.append(badge._carved())
+        self.assertEqual(seen, sorted(set(seen)))
+        self.assertAlmostEqual(seen[-1], rec_indicator.MORPH_EASING.valueForProgress(168 / 300), places=2)
+        self.tick(badge, 200)
+        self.assertEqual((badge.morph.state(), badge._carved()), (QAbstractAnimation.Stopped, 1.0))
+        self.assertEqual(badge.background_color(), QColor(tokens.LABEL_BACKGROUND))
+
+    def test_the_ring_glides_and_never_shows_more_than_was_reported(self):
+        for self.style in (BAR, STYLES['ring']):
+            badge = self.make()
+            badge.updateStatus('transcribing')
+            shown = [0.0]
+            for value in (0.28, 0.56, 0.71, 1.0):       # a 77 s take, 0.5 s a window
+                badge.set_progress(value)
+                for _ in range(30):
+                    self.tick(badge, 1000 / 60)
+                    shown.append(badge.progress_shown())
+                    self.assertLessEqual(shown[-1], value)
+            steps = [b - a for a, b in zip(shown, shown[1:])]
+            self.assertGreater(min(steps), 0.0, 'it moves in every frame')
+            self.assertLess(max(steps), 0.022, 'and never jumps (it was 0.1)')
+            self.tick(badge, 200)
+            self.assertEqual(badge.progress_shown(), 1.0)
+
+    def test_a_value_alone_paints_nothing(self):
+        badge = self.transcribing()
+        badge.set_progress(0.1)
+        asked = []
+        badge.update = lambda *region: asked.append(region)
+        badge.set_progress(0.2)
+        self.assertEqual(asked, [])
+        badge.morph.stop()
+        self.tick(badge, 17)
+        self.assertEqual(asked, [(badge.face().ring_region(badge._disc_centre(), badge._disc_radius()),)])
+
+    def test_painting_the_bar_alone_gives_the_same_picture_as_painting_everything(self):
+        self.style = BAR
+        badge = self.make()
+        badge.updateStatus('transcribing')
+        badge.set_progress(0.4)
+        image = painted(badge)
+        asked = []
+        badge.update = lambda *region: asked.append(region)
+        for _ in range(8):
+            asked.clear()
+            self.tick(badge, 40)
+            image = painted(badge, image, *asked[0])
+            self.assertEqual(image, painted(badge))
 
 
 def alpha_of(image):
