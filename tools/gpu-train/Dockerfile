@@ -1,3 +1,6 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
 # The training container, `breeze-train:cu124`: every pipeline_*.sh and launch_*.sh here runs in it, and
 # tools/streaming-c/part2_train.py did. The instructions are those of the image that trained the rounds; only
 # comments were changed when it came into the repository (#288).
