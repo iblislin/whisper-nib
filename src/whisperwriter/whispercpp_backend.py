@@ -90,6 +90,7 @@ import numpy as np
 
 from whisperwriter import app_paths
 from whisperwriter import config_models
+from whisperwriter import cpu_threads
 from whisperwriter import load_progress
 from whisperwriter import local_http
 from whisperwriter import pdeathsig
@@ -297,19 +298,46 @@ class DeviceLog:
         return None, 'other'
 
 
+def extra_flag_value(extra_args, flags):
+    """The value of the last of `flags` in extra_args, or None. Takes the string the settings
+    store as well as parse_options' list; a string that cannot be split counts as none
+    (parse_options refuses it: no server runs with it)."""
+    if isinstance(extra_args, str):
+        try:
+            extra_args = shlex.split(extra_args)
+        except ValueError:
+            return None
+    args = list(extra_args or [])
+    for flag, value in reversed(list(zip(args, args[1:]))):
+        if flag in flags:
+            return value
+    return None
+
+
+DEVICE_FLAGS = ('-dev', '--device')
+
+
 def gpu_device_index(opts, environ=None):
     """whisper-server's gpu_device: -dev/--device in extra_args, else WHISPER_ARG_DEVICE, else 0."""
-    args = list(opts.get('extra_args') or [])
-    value = None
-    for i, a in enumerate(args):
-        if a in ('-dev', '--device') and i + 1 < len(args):
-            value = args[i + 1]
+    value = extra_flag_value(opts.get('extra_args'), DEVICE_FLAGS)
     if value is None:
         value = (os.environ if environ is None else environ).get('WHISPER_ARG_DEVICE')
     try:
         return int(value) if value is not None else 0
     except ValueError:
         return 0
+
+
+def threads_in_use(section):
+    """(number, origin) of the -t the server runs with, from the settings section as stored:
+    origin is 'extra_args' (its -t / --threads comes later on the command line and wins),
+    'setting' or 'automatic'."""
+    value = extra_flag_value(section.get('extra_args'), ('-t', '--threads'))
+    if value is not None:
+        return value, 'extra_args'
+    if section.get('threads') is not None:
+        return section['threads'], 'setting'
+    return cpu_threads.automatic(), 'automatic'
 
 
 def resolve_flash_attn(setting, vendor):
@@ -466,7 +494,7 @@ def parse_options(model_options):
                               '(path to a ggml model such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
 
     threads = section.get('threads')
-    threads = 4 if threads is None else threads
+    threads = cpu_threads.automatic() if threads is None else threads
     if isinstance(threads, bool) or not isinstance(threads, int) or threads < 1:
         raise WhisperCppError(f'model_options.whispercpp.threads must be a positive integer, got {threads!r}.')
 

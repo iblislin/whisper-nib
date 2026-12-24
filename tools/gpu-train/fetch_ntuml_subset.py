@@ -35,6 +35,9 @@ import os
 import random
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pcm16 import is_silent, read_pcm16  # noqa: E402
+
 REPO = "ky552/ML2021_ASR_ST"
 
 
@@ -100,13 +103,14 @@ def wav_name(idx, file_field):
     return f"{idx:05d}_{file_field.replace('/', '_')}.wav"
 
 
-def _write_wav(payload, out_path):
+def _write_wav(payload, out_path, text, row):
+    """The clip as 16 kHz mono 16-bit; -> seconds. `row` names it in the message."""
     import soundfile as sf
-    data, sr = sf.read(io.BytesIO(payload), dtype="int16")
+    data, sr = read_pcm16(io.BytesIO(payload), mix=True)   # the published files are float (#284)
     if sr != 16000:
         raise SystemExit(f"expected 16 kHz audio, got {sr} Hz: the dataset changed, stop and look")
-    if data.ndim > 1:
-        data = data.mean(axis=1).astype("int16")
+    if is_silent(data) and (text or "").strip():
+        raise SystemExit(f"{row}: the clip has no sound (every sample is 0) but has a text; stop and look")
     sf.write(out_path, data, sr, subtype="PCM_16")
     return len(data) / float(sr)
 
@@ -136,7 +140,8 @@ def fetch(source, out_dir, sample_n=3000, seed=0, log=print):
                     for audio, text, file_field in zip(cols["audio"], cols["transcription"], cols["file"]):
                         if idx in wanted:
                             name = wav_name(idx, file_field)
-                            dur = _write_wav(audio["bytes"], os.path.join(wav_dir, name))
+                            dur = _write_wav(audio["bytes"], os.path.join(wav_dir, name), text,
+                                             f"row {idx} ({file_field}) of {shard}")
                             rows.append((idx, {"audio": f"wavs/{name}", "text": text,
                                                "duration": round(dur, 3)}))
                         idx += 1

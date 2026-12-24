@@ -52,6 +52,7 @@ import tarfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_train_mix_r4 import read_jsonl  # noqa: E402
+from pcm16 import is_silent, read_pcm16  # noqa: E402
 
 DEFAULT_REPO_ID = "iblislin/whisper-zhtw-train-real"
 SHARD_BYTES = 400 * 1000 * 1000
@@ -78,13 +79,15 @@ def sha256_file(path, chunk=1 << 20):
     return h.hexdigest()
 
 
-def _flac_bytes(wav_path):
-    """-> (flac bytes, duration seconds). Refuses anything but 16 kHz mono."""
-    import numpy as np  # noqa: F401  (soundfile needs it for array I/O)
+def _flac_bytes(wav_path, text=""):
+    """-> (flac bytes, duration seconds). Refuses anything but 16 kHz mono, and a clip without
+    sound whose row has a `text`."""
     import soundfile as sf
-    data, sr = sf.read(wav_path, dtype="int16")
+    data, sr = read_pcm16(wav_path)
     if sr != 16000 or data.ndim != 1:
         raise SystemExit(f"{os.path.basename(wav_path)}: expected 16 kHz mono, got {sr} Hz, shape {data.shape}")
+    if is_silent(data) and text.strip():
+        raise SystemExit(f"{os.path.basename(wav_path)}: the clip has no sound (every sample is 0) but has a text")
     buf = io.BytesIO()
     sf.write(buf, data, sr, format="FLAC", subtype="PCM_16")
     return buf.getvalue(), len(data) / float(sr)
@@ -133,7 +136,7 @@ def _write_subset(out_dir, subdir, rows, audio_root_of, shard_bytes):
     total_s = 0.0
     for r in rows:
         src = os.path.join(audio_root_of(r), r["audio"])
-        payload, dur = _flac_bytes(src)
+        payload, dur = _flac_bytes(src, r["text"])
         base = os.path.splitext(os.path.basename(r["audio"]))[0]
         member = f"wav/{base}.flac"
         writer.add(member, payload)
@@ -336,7 +339,7 @@ def write_sums(out):
 def verify(directory, source_manifests=None):
     """Check SHA256SUMS (and that no file is missing from it), that every manifest row has its FLAC
     in a shard and every shard member has a row, that every FLAC decodes at 16 kHz mono with the
-    manifest's duration, and, when `source_manifests` maps a subfolder name to a function
+    manifest's duration (and sound, when the row has a text), and, when `source_manifests` maps a subfolder name to a function
     row -> path of the original wav, that the decoded samples equal the source wav."""
     import numpy as np
     import soundfile as sf
@@ -385,7 +388,7 @@ def verify(directory, source_manifests=None):
                         continue
                     seen.add(ti.name)
                     try:
-                        data, sr = sf.read(io.BytesIO(t.extractfile(ti).read()), dtype="int16")
+                        data, sr = read_pcm16(io.BytesIO(t.extractfile(ti).read()))
                     except (sf.LibsndfileError, RuntimeError) as e:
                         problems.append(f"{sub}/{ti.name}: does not decode ({e})")
                         continue
@@ -393,10 +396,12 @@ def verify(directory, source_manifests=None):
                         problems.append(f"{sub}/{ti.name}: {sr} Hz shape {data.shape}")
                     elif abs(len(data) / 16000.0 - r["duration"]) > 0.002:
                         problems.append(f"{sub}/{ti.name}: duration differs from the manifest")
+                    if is_silent(data) and r["text"].strip():
+                        problems.append(f"{sub}/{ti.name}: no sound (every sample is 0) but the row has a text")
                     if source_manifests and sub in source_manifests:
                         src = source_manifests[sub](r)
                         if src and os.path.isfile(src):
-                            ref, _ = sf.read(src, dtype="int16")
+                            ref, _ = read_pcm16(src)
                             if not np.array_equal(ref, data):
                                 problems.append(f"{sub}/{ti.name}: samples differ from the source wav")
         for audio in sorted(set(rows) - seen):

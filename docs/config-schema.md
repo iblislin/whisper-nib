@@ -12,6 +12,15 @@ version is `config_models.SCHEMA_VERSION`; the steps between versions are `confi
 | 3 → 4 | `upgrade_3_to_4` | rc.8 item 3: `model_options.common.hotwords`, `recording_options.activation_key`, `post_processing.replacements` and `post_processing.opencc_keep` became YAML lists |
 | 4 → 5 | `upgrade_4_to_5` | 0.2.1 #13: the file may carry the top-level keys `model_overrides` and `model_reviews`; the step changes no content |
 | 5 → 6 | `upgrade_5_to_6` | 0.4.0 #235: a stored `misc.whisper_stream_preview: false` is dropped, so the new default (on) holds |
+| 6 → 7 | `upgrade_6_to_7` | #272: a stored `model_options.whispercpp.threads: 4` is dropped, so the new default (empty: automatic) holds |
+
+### Version 7: automatic threads
+
+Up to version 6 the default was 4 threads on every computer, and every save wrote it. The step drops
+a stored 4 once; any other number is the user's choice and stays, and so is a 4 in a version-7 file.
+A profile that means its 4 declares `schema_version: 7`. A program of an older version opens a
+version-7 file read-only; with the whisper.cpp engine, 0.4.0 also reports an empty `threads` as a
+configuration problem and uses 4.
 
 ### Version 6: the live preview is on by default
 

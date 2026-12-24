@@ -18,7 +18,7 @@
    原因見下一節：BreezyVoice 的產生器包含 CosyVoice（阿里巴巴，PRC）釋出的權重，落在「不使用 PRC 製造的權重」的規則底下（維護者 2026-12-11 的規則、2026-12-12 的決定）。
    已經發佈的 r3.2、r4 維持發佈，模型卡加註說明（不在這份文件處理）。
 2. **公開資料集只放 Common Voice zh-TW**（train、dev 的 300 段、dev-extra、通過檢查的 other，CC0，約 2.0 GB）。「公開並附下架管道」已獲維護者同意；整份標 CC0，卡片附下架聯絡方式。
-3. **NTUML2021 不放，由 notebook 從原處下載**：卡片寫 MIT，但那是上傳者的聲明，講課人與標註者的權利沒有確認，而且 notebook 從原處抓只要 5 到 15 分鐘。
+3. **NTUML2021 不放，要用的人自己從原處下載**（`tools/gpu-train/fetch_ntuml_subset.py`；Colab notebook 不下載它）：卡片寫 MIT，但那是上傳者的聲明，講課人與標註者的權利沒有確認，而且從原處抓只要 5 到 15 分鐘。
 4. **不需要使用者重新產生任何東西。**
 5. **代價**：少了合成語音，標點會少很多（合成句子取自標點完整的網頁文字，是 r3.2 會加標點的來源）。資料量因為新加的兩份 Common Voice 反而變成 44,097 筆，
    所以預設訓練步數是 4,961 步，T4 估計 28 到 48 小時（見「新的訓練資料混合」）。「額外的 Common Voice 資料」說明那兩份的挑法與回讀檢查；
@@ -59,7 +59,7 @@ BreezyVoice（MediaTek Research，台灣，Apache-2.0）本身是台灣製的，
    外加 `README.md`（卡片：授權、致謝、筆數、下架聯絡方式、`other` 的挑法）、`SHA256SUMS`、`packaging-report.json`（只有筆數）。
    **我已在本機（不在 v100）用打包腳本實際打包並 `verify` 通過：共 2.0 GB、825 位匿名說話者**，輸出在 `.claude/scratch/colab-nb/pkg/`（未上傳，git 不追蹤）。
 2. **授權寫法**：整份 `license: cc0-1.0`，卡片致謝 Mozilla Common Voice，並說明說話者 id 已匿名化、含個資樣式的列已排除、可由 GitHub issue 要求下架。
-3. **notebook 從原處下載**：NTUML2021。`tools/gpu-train/fetch_ntuml_subset.py` 一次只下載 13 個 parquet 中的一個、只留需要的 3,000 段、立刻刪掉那個檔案，
+3. **要用的人自己從原處下載**：NTUML2021。Colab notebook 不下載它。`tools/gpu-train/fetch_ntuml_subset.py` 一次只下載 13 個 parquet 中的一個、只留需要的 3,000 段、立刻刪掉那個檔案，
    所以磁碟最多只多 320 MB；挑哪 3,000 段與 r3.2 完全相同（`random.Random(0).sample(range(17779), 3000)`，已與 r3.2 實際訓練資料的 3,000 段逐筆比對：索引集合與檔名都一致）。
 4. **使用者要重新產生的**：無。使用者自己的錄音是選用，只留在他自己的雲端硬碟（見 notebook 第 6 步）。
 5. **永遠不放**：維護者本人的錄音與標註（r4 的資料）、評估集（formosaspeech、本人評估集）、維護者的個人詞彙清單（`--hotwords-file`、`--terms-file`；notebook 改用中性的範例清單，所以它訓練出來的模型與 r3.2 在 prompt 詞彙上略有不同）。

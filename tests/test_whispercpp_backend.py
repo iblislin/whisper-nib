@@ -66,8 +66,9 @@ def quiet(_msg):
 
 class ParseOptions(unittest.TestCase):
     def test_defaults(self):
-        o = wcpp.parse_options(model_options())
-        self.assertEqual(o['threads'], 4)
+        with mock.patch.object(wcpp.cpu_threads, 'automatic', return_value=7):
+            o = wcpp.parse_options(model_options())
+        self.assertEqual(o['threads'], 7)
         self.assertTrue(o['use_gpu'])
         self.assertTrue(o['suppress_nst'])
         self.assertEqual(o['extra_args'], [])
@@ -122,6 +123,34 @@ class ParseOptions(unittest.TestCase):
             mo = model_options(**{key: None})
             with self.assertRaisesRegex(wcpp.WhisperCppError, key):
                 wcpp.parse_options(mo)
+
+    def test_automatic_threads_go_to_the_server_whatever_the_device(self):
+        # a computer without a card keeps `device: gpu` (#272)
+        with mock.patch.object(wcpp.cpu_threads, 'automatic', return_value=7):
+            for device in ('gpu', 'cpu'):
+                with self.subTest(device):
+                    command = wcpp.build_server_command(
+                        wcpp.parse_options(model_options(device=device)), 1)
+                    self.assertEqual(command[command.index('-t') + 1], '7')
+
+    def test_the_users_number_wins(self):
+        with mock.patch.object(wcpp.cpu_threads, 'automatic', return_value=7):
+            command = wcpp.build_server_command(
+                wcpp.parse_options(model_options(threads=4, extra_args='-t 2')), 1)
+        self.assertEqual(command[command.index('-t') + 1], '4')
+        self.assertEqual(command[-2:], ['-t', '2'])     # whisper-server takes the last one
+
+    def test_the_threads_in_use_and_their_origin(self):
+        with mock.patch.object(wcpp.cpu_threads, 'automatic', return_value=7):
+            for section, expected in (
+                    ({}, (7, 'automatic')),
+                    ({'threads': None, 'extra_args': '-nfa'}, (7, 'automatic')),
+                    ({'threads': 4}, (4, 'setting')),
+                    ({'threads': 4, 'extra_args': '-t 2 --threads 3'}, ('3', 'extra_args')),
+                    ({'extra_args': ['-t', '2']}, ('2', 'extra_args')),
+                    ({'threads': 4, 'extra_args': '"open'}, (4, 'setting'))):
+                with self.subTest(section=section):
+                    self.assertEqual(wcpp.threads_in_use(section), expected)
 
     def test_bad_threads(self):
         for bad in (0, -1, 'four', True, 2.5):
