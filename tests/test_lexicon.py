@@ -312,6 +312,13 @@ class TheTool(unittest.TestCase):
         self.run_tool('mix', one, two, out, '--share', '0.5')
         self.assertEqual(lx.read_counts(out), ({'甲': 900, '乙': 900, '丙': 200}, '0.5 one; 0.5 two'))
 
+    def test_the_spellings_of_a_word_are_counted_together(self):
+        form = str.maketrans('臺後', '台后')
+        self.assertEqual(
+            build_lexicon.pooled({'臺灣': 90, '台灣': 2, '後': 5, '后': 1, '不在': 7},
+                                 ['臺灣', '台灣', '後', '后', '沒有'], lambda w: w.translate(form)),
+            {'臺灣': 92, '台灣': 92, '後': 5, '后': 1}, 'single characters stay apart')
+
     def test_a_difference_ends_the_check_with_an_error(self):
         out = self.file('lexicon.bin')
         self.run_tool('build', self.cedict, out)

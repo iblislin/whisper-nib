@@ -4,6 +4,7 @@
 """Make and check the compact dictionary of the list of candidates (#275, whisperwriter/lexicon.py).
 
     count  TEXT OUT.tsv --cedict FILE --name NAME [--jobs N]
+    pool   COUNTS.tsv OUT.tsv
     mix    FIRST.tsv SECOND.tsv OUT.tsv --share S
     build  CEDICT OUT.bin [--counts COUNTS.tsv]
     check  CEDICT LEXICON.bin
@@ -12,6 +13,11 @@
 click cuts it (`segment`), and the words of the dictionary are counted. TEXT is the file of
 tools/build_candidate_lm.py, one sentence per line with a space between two units, or any text. NAME says what the
 text is, with its licence: it goes into the head of the dictionary.
+
+`pool` gives every spelling of a word of two characters and more the count of all its spellings (台灣 and 臺灣,
+污染 and 汙染: the same Simplified form; needs `opencc`). A converted text has only one of them, and people write
+the other. Not for single characters: 后 and 後 are two words. The text itself must be converted with `s2tw`, never
+`s2twp`: that one also exchanges words (支持 becomes 支援, 項目 becomes 專案), and what people say is then rare.
 
 `mix` joins the counts of two texts, the second one as heavy as if it were the share S of the whole. A small text of
 the kind that people say can so stand beside a large one that they only write.
@@ -101,6 +107,24 @@ def write_counts(counts, name, out):
     print(f'{len(counts)} words, {sum(counts.values())} times')
 
 
+def pooled(counts, words, form):
+    """`counts` for all `words`, where the words of two characters and more that have the same `form(word)`
+    get their sum."""
+    total = collections.Counter()
+    for word in words:
+        if len(word) > 1:
+            total[form(word)] += counts.get(word, 0)
+    out = {word: total[form(word)] if len(word) > 1 else counts.get(word, 0) for word in words}
+    return {word: n for word, n in out.items() if n}
+
+
+def pool(counts, out, cedict):
+    import opencc
+    numbers, name = lx.read_counts(counts)
+    write_counts(pooled(numbers, lx.load_cedict(cedict).readings, opencc.OpenCC('t2s').convert),
+                 f'{name}; the spellings of a word counted together', out)
+
+
 def mix(first, second, out, share):
     (one, name), (two, other) = lx.read_counts(first), lx.read_counts(second)
     heavier = share / (1 - share) * sum(one.values()) / sum(two.values())
@@ -150,6 +174,10 @@ def main(argv=None):
     c.add_argument('--cedict', required=True)
     c.add_argument('--name', required=True)
     c.add_argument('--jobs', type=int, default=4)
+    p = sub.add_parser('pool')
+    p.add_argument('counts')
+    p.add_argument('out')
+    p.add_argument('--cedict', required=True)
     m = sub.add_parser('mix')
     m.add_argument('first')
     m.add_argument('second')
@@ -165,6 +193,8 @@ def main(argv=None):
     a = parser.parse_args(argv)
     if a.cmd == 'count':
         count(a.text, a.out, a.cedict, a.name, a.jobs)
+    elif a.cmd == 'pool':
+        pool(a.counts, a.out, a.cedict)
     elif a.cmd == 'mix':
         if not 0 < a.share < 1:
             parser.error('--share is between 0 and 1')
