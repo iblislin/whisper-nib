@@ -67,7 +67,7 @@ TIMESTAMPS, TIMESTAMPS_JOINED = 0.5, 0.8
 NEAR_S = 120.0                    # the user's recording before began at most this long ago
 COMMON, RARE = 3000, 10000        # ranks in the word counts: below COMMON a word is no list word
 EVERYDAY = 10                     # nor is a Chinese word that is in more different sentences of ours than this
-WHOLE = 0.025                    # of its uses a row that is a name and nothing else (「成功路」) finds it on a list; more would teach to copy the list
+WHOLE = 0.02                     # of its uses a row that is a name and nothing else (「成功路」) finds it on a list; more would teach to copy the list
 HELP_MOST = 0.6                  # of the lists of a row that has a listable word hold it, at most: else such a row never sees a useless list
 LISTS_MOST = 0.75                # of the uses of such a row have a list, at most
 OFTEN = 3                        # a noun in more of our own sentences is no rare one, whatever the encyclopaedia says: 「衛生紙」
@@ -83,7 +83,7 @@ TERMS = {"cv": 0.5, "nonspeech": 0.5, "ntuml": 0.6, "user": 0.6}      # of the l
 LATIN_SHARE = {"terms": 0.95, "names": 0.08}
 SIZES = {"terms": (30, 60), "names": (5, 60)}
 SAME_WORD = 5                    # a word is a decoy from so many labels at most
-NEAR_OVER_MEAN = 1.5             # and one that sounds nearly like something said comes at most so much more often than the mean of them
+NEAR_OVER_MEAN = 1.2            # and one that sounds nearly like something said comes at most so much more often than the mean of them
 COPY = 6                         # characters or Latin words in a row that a made text may not have in common with the label, but for the shared word
 # Rows with a said Latin term that stand in the list once more (more_rows.py), each time with a list. Not all of these lists help:
 # a row that always finds its word would teach to write the list.
@@ -329,12 +329,12 @@ def draw(rng, choices):
 
 
 class Builder:
-    def __init__(self, pool_rows, words, tokens, lectures, vocabulary, live, seed=0, judged=(), corpus=(), had_terms=lambda row: True, fewer=1):
+    def __init__(self, pool_rows, words, tokens, lectures, vocabulary, live, seed=0, judged=(), corpus=(), had_terms=lambda row: True, fewer=1, form=one_form):
         """pool_rows: the training mix. lectures: {lecture: {number: label text}} of the whole public split.
         fewer: 1, or by what factor there are fewer lists in every source, and fewer texts where no real one exists.
         had_terms(row): may the user's own words (vocabulary, live) stand on a list of this row, as they did in r8?
         judged: texts of the judging sets, which no prompt may hold. corpus: texts kept for judging, not even in parts."""
-        self.words, self.tokens, self.lectures, self.vocabulary, self.live = words, tokens, lectures, vocabulary, live
+        self.words, self.tokens, self.lectures, self.vocabulary, self.live, self.form = words, tokens, lectures, vocabulary, live, form
         self.seed, self.judged = seed, {letters(t) for t in judged if len(letters(t)) >= JUDGED}
         self.judged_start = collections.defaultdict(list)
         for t in sorted(self.judged):
@@ -577,7 +577,7 @@ class Builder:
         if not picked:
             kind = "none"
         if kind in ("near", "same"):
-            picked = [one_form(w) for w in picked]
+            picked = [self.form(w) for w in picked]
         near = picked[:] if kind in ("near", "same") else []
         form = "names" if near else form                        # these words are Chinese
         size, seen = rng.randint(*SIZES[form]), {w.lower() for w in picked}
@@ -585,7 +585,7 @@ class Builder:
             if len(picked) >= size:
                 break
             w = self.decoy(form, group, own_terms, rng)
-            w = w and one_form(w)
+            w = w and self.form(w)
             if not w or w.lower() in seen or said_somehow(w, text) or self.words.sounds_said(w, text):
                 continue
             seen.add(w.lower())
@@ -619,7 +619,7 @@ class Builder:
                 out["near"] = near
         if kind in ("text", "both"):
             text, out["text_kind"], word = self.text_for(row, rng, float(row["duration"]))
-            shown = one_form(text)                              # as the program would send it
+            shown = self.form(text)                            # as the program would send it
             text = shown if word is None or said(word, shown) else text
         style = rng.choice(("whisper.cpp", "faster-whisper"))
         ids, text = self.tokens.fit(", ".join(listed), text, style) if listed or text else ([], "")
@@ -706,6 +706,15 @@ def make_words(a):
     return Words(a.word_counts, homophone_candidates.load_cedict(a.cedict), names_kept_out(a.forbidden), read_kinds(a.list_words))
 
 
+class AsTheyAre:
+    """For a list whose labels were not repaired (the probes of #292): were only the prompts written 臺 or "BERT", then a listed
+    「台北」 or "bert" would say by its spelling that it is spoken."""
+
+    @staticmethod
+    def write(text, clip=None, letters=True):
+        return text
+
+
 def make_builder(a, mix):
     from transformers import WhisperTokenizerFast
     from train_lora_r32 import load_term_vocab, prompt_kind
@@ -713,12 +722,12 @@ def make_builder(a, mix):
     vocabulary = load_term_vocab(a.hotwords_file, a.terms_file)
     with open(a.hotwords_file, encoding="utf-8") as f:
         live = [t.strip() for t in f.read().replace("\n", " ").split(",") if t.strip()]
-    tables = lecture_case.Tables(a.by_sentence, a.table)
+    tables, form = (AsTheyAre, AsTheyAre.write) if a.labels_as_they_are else (lecture_case.Tables(a.by_sentence, a.table), one_form)
     return Builder(mix, words, Tokens(WhisperTokenizerFast.from_pretrained(a.base_model)),
                    read_lectures(a.lectures, tables), [w for w in vocabulary if words.allowed(w)], live, a.seed,
                    judged_texts(a.judged), judged_texts(a.corpus),
                    # r8's own rule for its lists: the user's words stand in no row where they did not stand before
-                   lambda row: prompt_kind(row.get("first_audio", row["audio"]), 0.5, 0) == "terms", a.fewer_lists)
+                   lambda row: prompt_kind(row.get("first_audio", row["audio"]), 0.5, 0) == "terms", a.fewer_lists, form)
 
 
 def main(argv=None):
@@ -727,8 +736,9 @@ def main(argv=None):
     ap.add_argument("--rows", help="the list to write prompts for (default: --mix); a row's `prompt`, none or some, is obeyed")
     ap.add_argument("--uses", type=int, default=2, help="passes over the data, rounded up")
     ap.add_argument("--lectures", required=True, help="manifest of NTUML2021's whole training split")
-    ap.add_argument("--by-sentence", required=True)
-    ap.add_argument("--table", required=True)
+    ap.add_argument("--by-sentence")
+    ap.add_argument("--table")
+    ap.add_argument("--labels-as-they-are", action="store_true", help="the list has the old labels: no capitals and no one form in the prompts either")
     ap.add_argument("--judged", required=True, nargs="+", help="manifests of the judging sets: none of their sentences may be in a text")
     ap.add_argument("--corpus", nargs="*", default=[], help=f"texts of a corpus kept for judging: no {CORPUS_RUN} letters of it in a row")
     ap.add_argument("--forbidden", nargs="*", default=[], help="JSON with `said` and `decoy`: names that judge the model")
@@ -742,6 +752,8 @@ def main(argv=None):
     ap.add_argument("--fewer-lists", type=float, default=1, help="by what factor; 1: the shares of KINDS")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
+    if a.labels_as_they_are == bool(a.by_sentence or a.table) or bool(a.by_sentence) != bool(a.table):
+        ap.error("give --by-sentence and --table, or --labels-as-they-are")
     mix = read_jsonl(a.mix)
     rows = read_jsonl(a.rows) if a.rows else mix
     builder, counts = make_builder(a, mix), collections.Counter()

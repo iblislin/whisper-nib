@@ -53,6 +53,7 @@ def main(argv=None):
     ap.add_argument("--mix", required=True)
     ap.add_argument("--prompts")
     ap.add_argument("--same-as")
+    ap.add_argument("--own-draw", action="store_true", help="--prompts is the trainer's own draw (probe_prompts.py control): the same tokens as without it")
     ap.add_argument("--hotwords-file")
     ap.add_argument("--terms-file")
     ap.add_argument("--base-model", default="openai/whisper-large-v3-turbo")
@@ -72,6 +73,14 @@ def main(argv=None):
             if sets[0].decoder_example(i, r["duration"]) != sets[1].decoder_example(i, r["duration"]):
                 raise SystemExit(f"row {i}: not the tokens of {a.same_as}")
         print(f"SAME AS THE OLD TRAINER: {len(rows)} of {len(rows)} rows, kinds {sets[1].prompt_kind_counts()}")
+    if a.own_draw:
+        old = dataset(t, tok, rows, timestamp_fraction=0.5, prompt_fraction=0.5, term_vocab=t.load_term_vocab(a.hotwords_file, a.terms_file),
+                      live_text=t.load_live_text(a.hotwords_file))
+        new = dataset(t, tok, rows, epoch_of=lambda: 0, row_prompts=row_prompts.RowPrompts(a.prompts, rows))
+        for i, r in enumerate(rows):
+            if old.decoder_example(i, r["duration"]) != new.decoder_example(i, r["duration"]):
+                raise SystemExit(f"row {i}: the side file does not give the trainer's own tokens")
+        print(f"SAME AS WITHOUT THE SIDE FILE: {len(rows)} of {len(rows)} rows")
     if a.prompts:
         prompts, epoch, longest = row_prompts.RowPrompts(a.prompts, rows), [0], 0
         data = dataset(t, tok, rows, epoch_of=lambda: epoch[0], row_prompts=prompts)

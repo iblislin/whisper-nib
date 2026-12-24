@@ -388,6 +388,7 @@ def main(argv=None):
     ap.add_argument("--names", nargs="*", default=[], help="JSON with `said` and `decoy`: the names that judge the model")
     ap.add_argument("--cedict")
     ap.add_argument("--limits", required=True)
+    ap.add_argument("--passes", type=float, default=1.5, help="how often the training reads each row, in the mean")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     if bool(a.prompts) == bool(a.old_prompts):
@@ -408,7 +409,7 @@ def main(argv=None):
             data = json.load(f)
         names |= {*data["said"], *data["decoy"]}
     uses = read_jsonl(a.prompts) if a.prompts else old_prompts(rows, *a.old_prompts)
-    result = count(rows, uses, Truth(rows, a.lectures), [r["text"] for path in a.judged for r in read_jsonl(path) if r.get("text")], lexicon, names, kinds, size)
+    result = count(rows, uses, Truth(rows, a.lectures), [r["text"] for path in a.judged for r in read_jsonl(path) if r.get("text")], lexicon, names, kinds, size, a.passes)
     with open(a.limits, encoding="utf-8") as f:
         limits = json.load(f)
     verdict = judge(result, limits)

@@ -34,6 +34,7 @@ import lecture_case
 import list_words
 import more_rows
 import one_form
+import probe_prompts
 import row_prompts as rp
 import test_train_main_cpu as smoke
 import train_lora_r32 as trainer
@@ -135,6 +136,107 @@ class StartGate(unittest.TestCase):
             text = f.read()
         self.assertLess(text.index('bash "$C/start_ok.sh" "$DATA" || exit 2'), text.index("train_lora_r32.py"))
         self.assertIn('rm -f "$DATA/GATES_OK" "$DATA/START_OK"', text)
+
+
+class ProbeStart(unittest.TestCase):
+    """`launch_probes.sh run`: `docker` and `nvidia-smi` are stand-ins. Whatever an arm does, the next one gets the card."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.p, stand_in = os.path.join(d.name, "r8.1", "probes"), os.path.join(d.name, "bin")
+        for folder in (os.path.join(self.p, "repo"), os.path.join(self.p, "data"), stand_in):
+            os.makedirs(folder)
+        with open(os.path.join(HERE, "launch_probes.sh"), encoding="utf-8") as f:
+            text = f.read().replace("/usr/bin/nvidia-smi", "nvidia-smi")
+        self.launch = os.path.join(self.p, "repo", "launch_probes.sh")
+        with open(self.launch, "w", encoding="utf-8") as f:
+            f.write(text)
+        self.stand_in = stand_in
+        self.lock = os.path.join(d.name, "gpu1.lock")
+        self.put("nvidia-smi", "echo 3")
+        self.env = {**os.environ, "GPU_TRAIN_DIR": d.name, "PATH": f"{stand_in}:{os.environ['PATH']}", "PAUSE": "0", "DETACHED": "1"}
+        for arm in "NH":
+            with open(os.path.join(self.p, "data", f"GATES_OK-{arm}"), "w") as f:
+                f.write("x")
+
+    def put(self, name, body):
+        path = os.path.join(self.stand_in, name)
+        with open(path, "w") as f:
+            f.write(f"#!/bin/bash\n{body}\n")
+        os.chmod(path, 0o755)
+
+    def run_arms(self, *arms):
+        done = subprocess.run(["bash", self.launch, "run", *arms], env=self.env, capture_output=True, text=True, timeout=60)
+        ends = {arm: sorted(n for n in ("DONE", "FAILED") if os.path.exists(os.path.join(self.p, "logs", f"probe-{arm}", n))) for arm in "NH"}
+        return done.returncode, ends, done.stdout + done.stderr
+
+    # the arm is docker's last argument; flock -n says whether this very run holds the lock
+    DOCKER = 'arm="${@: -1}"; L="%s/logs/probe-$arm"; mkdir -p "$L"; echo "$arm $(flock -n "%s" true && echo free || echo held)" >> "%s/course"; '
+
+    def docker(self, rest):
+        self.put("docker", self.DOCKER % (self.p, self.lock, self.p) + rest)
+
+    def course(self):
+        with open(os.path.join(self.p, "course")) as f:
+            return f.read().split("\n")[:-1]
+
+    def test_both_arms_run_in_the_order_asked_for_and_hold_the_lock(self):
+        self.docker('touch "$L/DONE"')
+        status, ends, _ = self.run_arms("H", "N")
+        self.assertEqual((status, ends, self.course()), (0, {"N": ["DONE"], "H": ["DONE"]}, ["H held", "N held"]))
+        self.assertEqual(subprocess.run(["flock", "-n", self.lock, "true"]).returncode, 0)
+        self.assertIn("H is DONE already", self.run_arms("H", "N")[2])
+        self.assertEqual(len(self.course()), 2)
+
+    def test_an_arm_that_dies_says_so_and_does_not_hold_the_card(self):
+        self.docker('[[ "$arm" == H ]] && kill -9 $$; touch "$L/DONE"')
+        self.assertEqual(self.run_arms("H", "N")[1], {"H": ["FAILED"], "N": ["DONE"]})
+        self.assertEqual(self.course(), ["H held", "N held"])
+
+    def test_a_card_in_use_or_an_arm_without_its_checks_is_refused(self):
+        self.docker('touch "$L/DONE"')
+        self.put("nvidia-smi", "echo 5000")
+        self.assertEqual(self.run_arms("N")[1]["N"], ["FAILED"])
+        os.remove(os.path.join(self.p, "data", "GATES_OK-H"))
+        self.assertEqual(self.run_arms("H")[0], 2)
+        self.assertEqual(self.run_arms("control")[0], 2)
+        self.assertFalse(os.path.exists(os.path.join(self.p, "course")))
+
+
+class Probes(unittest.TestCase):
+    """probe_prompts.py: the control's own prompts, and what N and H make of them."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.d = d.name
+        self.tok = load_processor().tokenizer
+        self.rows = [dict(audio=f"/x/{i}.wav", text=f"第 {i} 句話", duration=2.0, src="cv17") for i in range(120)] + [
+            dict(audio=f"/long/{i}.wav", text="很長的一句話" * 40, duration=29.0, src="cv17") for i in range(20)]
+        self.words, self.live = [f"Term{i}" for i in range(80)], ", ".join(f"Term{i}" for i in range(49))
+
+    def lines(self):
+        return list(probe_prompts.own_draw(trainer, self.tok, self.rows, self.words, self.live))
+
+    def test_the_trainer_sees_the_very_tokens_of_its_own_draw(self):
+        lines = self.lines()
+        self.assertEqual({x["kind"] for x in lines}, {"none", "list", "text"})
+        path = os.path.join(self.d, "p.jsonl")
+        joined.write_jsonl(path, lines)
+        make = lambda **more: trainer.WhisperASRDataset(self.rows, types.SimpleNamespace(tokenizer=self.tok), label_seed=0, **more)  # noqa: E731
+        old = make(timestamp_fraction=.5, prompt_fraction=.5, term_vocab=self.words, live_text=self.live)
+        new = make(row_prompts=rp.RowPrompts(path, self.rows), epoch_of=lambda: 0)
+        for i, r in enumerate(self.rows):
+            self.assertEqual(old.decoder_example(i, r["duration"]), new.decoder_example(i, r["duration"]))
+
+    def test_n_has_the_texts_and_time_stamps_but_no_list(self):
+        lines = self.lines()
+        without = [probe_prompts.without_lists(x) for x in lines]
+        self.assertEqual({x["kind"] for x in without}, {"none", "text"})
+        for x, y in zip(lines, without):
+            self.assertEqual((x["row"], x["check"], x["ts"]), (y["row"], y["check"], y["ts"]))
+            self.assertEqual(y, x if x["kind"] != "list" else {k: x[k] for k in ("row", "use", "check", "ts")} | {"kind": "none"})
 
 
 class Seams(unittest.TestCase):
@@ -378,6 +480,11 @@ class Prompts(unittest.TestCase):
             seen["said"] += "台東路" in x.get("said", ())
             self.assertNotIn("臺東路", x.get("list", ()))
         self.assertGreater(min(seen["decoy"], seen["said"]), 0)
+        b, plain = self.builder(form=rp.AsTheyAre.write), collections.Counter()        # a list whose labels stay as they are
+        for u in range(400):
+            x = b.use(len(self.rows) - 1, self.rows[-1], u)
+            plain.update(w for w in x.get("list", ()) if w in ("台東路", "臺東路"))
+        self.assertEqual(set(plain), {"台東路"})
 
     def test_the_labels_get_one_form_and_keep_the_old_one_beside_it(self):
         path, out, summary = (os.path.join(self.d, n) for n in ("m", "o", "s"))
