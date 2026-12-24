@@ -685,7 +685,11 @@ class SettingKinds(Case):
         line = w.settings['misc.name']
         self.assertEqual(line.field.error_targets, [line.widget])
         path = w.settings['misc.folder']
-        self.assertEqual(path.field.error_targets, [path.widget.display])
+        self.assertEqual(path.field.error_targets, [path.widget])
+        path.field.set_error('wrong')
+        self.assertTrue(path.widget.display.error)
+        path.field.set_error('')
+        self.assertFalse(path.widget.display.error)
         number = w.settings['misc.count']
         self.assertEqual(number.field.error_targets, [number.widget])
         tags = w.settings['misc.tags']
@@ -695,6 +699,19 @@ class SettingKinds(Case):
         self.assertTrue(has_error_state(line.widget))
         line.field.set_error('')
         self.assertFalse(has_error_state(line.widget))
+
+    def test_the_problem_of_a_path_stays_red_when_the_form_finds_nothing_wrong(self):
+        """#286: the live validation gives every field its own message, None for a path."""
+        w = self.synthetic(KINDS)
+        path = w.settings['misc.folder']
+        path.widget.set_value(__file__)                 # a file where a folder is wanted
+        self.assertTrue(path.widget.problem())
+        w.refresh_validation()
+        self.assertEqual(path.field.error(), '')        # control: the form has nothing against it
+        self.assertTrue(path.widget.display.error)
+        path.widget.set_value(None)
+        w.refresh_validation()
+        self.assertFalse(path.widget.display.error)
 
 
 class SettingValues(Case):

@@ -914,7 +914,9 @@ class Setting:
     def error_targets(self):
         """The widgets that turn red with the field, when not just the control itself."""
         widget = self.widget
-        if self.kind in ('path', 'hotkey'):
+        if self.kind == 'path':
+            return [widget]         # it shows a problem of its own as well (PathField, #286)
+        if self.kind == 'hotkey':
             return [widget.display]
         if self.kind in ('list', 'hotkey_list'):
             inner = widget if self.kind == 'list' else widget.editor

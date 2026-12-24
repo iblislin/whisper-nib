@@ -23,16 +23,19 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QAbstractAnimation, Qt  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.form_state import has_error_state  # noqa: E402
+from whisperwriter.ui.widgets.form_state import has_error_state, set_error_state  # noqa: E402
 from whisperwriter.ui.widgets.path_field import PathField  # noqa: E402
 from whisperwriter.ui.widgets import path_field as pf  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
 from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
+from wait_support import wait_for  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -263,6 +266,55 @@ class Problem(Base):
         f.set_value(None)
         self.assertEqual(f.problem(), '')
         self.assertFalse(has_error_state(f.display))
+
+    def test_the_problem_and_the_forms_error_are_two_reasons_for_one_outline(self):
+        f = self.field(validate=lambda p: 'bad' if p == '/missing' else None)
+        f.set_value('/missing')
+        set_error_state(f, True)
+        set_error_state(f, False)           # the form's message is gone, the path is still wrong
+        self.assertTrue(f.display.error)
+        set_error_state(f, True)
+        f.set_value('/good')                # and the other way round
+        self.assertTrue(f.display.error)
+        set_error_state(f, False)
+        self.assertFalse(f.display.error)
+
+    def outline(self, f):
+        """The colours in the middle of the bar's edges: over the path (top, left, bottom), over each
+        button (top, bottom), and at the right end."""
+        wait_for(lambda: not [a for a in APP.findChildren(QAbstractAnimation)
+                              if a.state() == a.State.Running])     # the border fades
+        APP.processEvents()
+        picture = f.display.grab().toImage()
+        width, height = picture.width(), picture.height()
+        spots = {'left': (0, height // 2), 'right': (width - 1, height // 2)}
+        path = round(f.display.field_rect().center().x())
+        for name, x in (('path', path), ('browse', f.browse_button.geometry().center().x()),
+                        ('clear', f.clear_button.geometry().center().x())):
+            spots[f'{name} top'], spots[f'{name} bottom'] = (x, 0), (x, height - 1)
+        return {name: picture.pixelColor(*at).name() for name, at in spots.items()}
+
+    def test_the_outline_goes_round_the_whole_bar_and_away_again(self):
+        f = self.field(validate=lambda p: 'bad' if p == '/missing' else None)
+        f.resize(500, 200)
+        f.show()
+        f.set_value('/good')
+        before = self.outline(f)
+        self.assertNotIn(tokens.ERROR_BORDER.lower(), before.values())
+        f.set_value('/missing')
+        self.assertEqual(set(self.outline(f).values()), {tokens.ERROR_BORDER.lower()}, self.outline(f))
+        for button in (f.browse_button, f.clear_button):
+            button.setEnabled(False)
+        faded = self.outline(f)
+        for name in ('left', 'path top', 'path bottom'):
+            self.assertEqual(faded[name], tokens.ERROR_BORDER.lower(), name)
+        for name in ('right', 'browse top', 'browse bottom', 'clear top', 'clear bottom'):
+            colour = QColor(faded[name])        # a disabled button fades as a whole, still reddish
+            self.assertGreater(colour.red(), colour.green() + 5, (name, faded[name]))
+        for button in (f.browse_button, f.clear_button):
+            button.setEnabled(True)
+        f.set_value('/good')
+        self.assertEqual(self.outline(f), before)
 
 
 if __name__ == '__main__':
