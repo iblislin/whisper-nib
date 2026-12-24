@@ -109,7 +109,7 @@ block-causal 微調如果從 **r6**（r6 的 encoder **和** r6 的 decoder）�
 ## 6. 重現
 
 ```bash
-# 訓練（GPU 訓練機上的 training container，GPU 1）：round 1 的 part2_train.py（cp-71-live 分支），只換 --model
+# 訓練（GPU 訓練機上的 training container，GPU 1）：round 1 的 tools/streaming-c/part2_train.py，只換 --model
 python3 part2_train.py --model <r6 transformers 資料夾> --root <資料根目錄> --mix <r6 train_mix.jsonl> \
   --dev <r6 dev.jsonl> --out run/main --max-minutes 125 --stop-file run/STOP
 # 取出 LoRA（不合併，fp16）

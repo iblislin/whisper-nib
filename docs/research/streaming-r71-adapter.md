@@ -6,7 +6,7 @@
 狀態：**量測紀錄**（2026-12-22）。維護者 2026-12-21 決定 r7.1 是最新的可下載模型，所以它需要自己的預覽 adapter：
 adapter 綁在訓練時的底模權重上（GGUF 版帶底模檔的指紋，載入到別的模型會被拒絕），r6-blockcausal1 不能接在 r7.1 上。
 做法照抄 [`streaming-r6-start.md`](streaming-r6-start.md) 的 r6-blockcausal1，**只換起點**。工具：
-`cp-71-live` 分支的 `tools/streaming-c/part2_train.py`（訓練）、`tools/streaming-c/r6bc_eval.py`（評估）、
+`tools/streaming-c/part2_train.py`（訓練）、`tools/streaming-c/r6bc_eval.py`（評估）、
 `tools/streaming-d/score_ctc.py --s2twp`（計分）、`tools/streaming-d/wcpp_adapter.py`（GGUF）。
 
 **來源標記**：[M] = 本文的量測；[R6] = `streaming-r6-start.md` 已發表的數字（本文用同一份讀取器與計分程式重算，結果相同）。
