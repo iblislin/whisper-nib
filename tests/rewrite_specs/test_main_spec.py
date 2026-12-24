@@ -2484,7 +2484,7 @@ class CorrectionHelpersSpec(Base):
     def test_paste_correction_delegates_with_the_popups_submission_and_the_trailing_space_setting(self):
         self.set('post_processing.add_trailing_space', False)
         popup = mock.Mock(submission='SUB')
-        sim = SimpleNamespace(exact_replace_on=lambda: False)       # its default
+        sim = SimpleNamespace(waits_for_the_clipboard=lambda: False)       # everywhere but on Windows
         host = self.host(input_simulator=sim, correction_popup=popup)
         with mock.patch.object(main, 'paste_correction') as paste:
             host.paste_correction('fixed text', 'TARGET')
@@ -2495,6 +2495,17 @@ class CorrectionHelpersSpec(Base):
         with mock.patch.object(main.error_log, 'report') as report:
             paste.call_args.args[6](error)
         report.assert_called_once_with(error, stage='replace')
+
+    def test_paste_correction_is_the_typing_workers_job_where_a_paste_waits_for_the_clipboard(self):
+        self.set('post_processing.add_trailing_space', True)
+        sim, typist = SimpleNamespace(waits_for_the_clipboard=lambda: True), mock.Mock()
+        host = self.host(input_simulator=sim, correction_popup=mock.Mock(submission='SUB'), typist=typist)
+        with mock.patch.object(main, 'paste_correction') as paste:
+            host.paste_correction('fixed text', 'TARGET')
+            paste.assert_not_called()
+            work, *arguments = typist.submit.call_args.args
+            work(*arguments)
+        paste.assert_called_once_with(sim, 'fixed text', 'TARGET', 'SUB', True, mock.ANY, mock.ANY)
 
     def announce(self, kind, indicator=True):
         host = self.host(tray_icon=mock.Mock(), rec_indicator=mock.Mock() if indicator else None)
@@ -2705,7 +2716,8 @@ class ExitAndRestartSpec(Base):
                 host.run()
         self.assertEqual(caught.exception.code, 5)
         app.exec.assert_called_once_with()
-        install.assert_called_once_with(app)        # #180: signals wake the loop
+        # #180: signals wake the loop; #282: the end that SIGTERM asks for has a limit
+        install.assert_called_once_with(app, on_signal=main.sigterm.limit)
 
     def test_run_makes_signals_wake_the_loop_before_entering_it(self):
         order = []
@@ -2713,7 +2725,7 @@ class ExitAndRestartSpec(Base):
         app.exec.side_effect = lambda: order.append('exec') or 0
         host = self.host(app=app)
         with mock.patch.object(main.signal_wakeup, 'install',
-                               lambda parent: order.append(('wakeup', parent))):
+                               lambda parent, on_signal: order.append(('wakeup', parent))):
             with self.assertRaises(SystemExit):
                 host.run()
         self.assertEqual(order, [('wakeup', app), 'exec'])
@@ -2726,7 +2738,7 @@ class ExitAndRestartSpec(Base):
         app.exec.side_effect = lambda: order.append('exec') or 0
         host = self.host(app=app)
         with mock.patch.object(main, 'QTimer') as timer, \
-                mock.patch.object(main.signal_wakeup, 'install', lambda parent: None):
+                mock.patch.object(main.signal_wakeup, 'install', lambda parent, on_signal: None):
             timer.singleShot.side_effect = lambda ms, fn: order.append(('timer', ms, fn))
             with self.assertRaises(SystemExit):
                 host.run()

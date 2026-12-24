@@ -264,7 +264,8 @@ activation.
      **[QUIRK]** a process-wide side effect, and only possible from the main thread); then
      (#180) put back the handler `start()` replaced (`SIG_DFL` when there was none from Python) and
      send the same signal again (`signal.raise_signal`), so the signal does what it did without
-     the backend: before #180 the handler ended at `stop()`, and a SIGTERM never ended the program;
+     the backend: before #180 the handler ended at `stop()`, and a SIGTERM never ended the program.
+     In the program the handler it finds for SIGTERM is `sigterm.py`'s (#282);
   4. starts a (non-daemon) reader thread.
 - Reader thread: repeatedly waits up to 0.1 s for any open device to become readable, reads all
   pending events from each readable device, and handles only `EV_KEY` events:

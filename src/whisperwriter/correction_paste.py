@@ -35,6 +35,10 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     report(error): called with a ReplaceRefused whenever Shift+Enter fell back to a plain
         paste; main.py hands it to error_log.
 
+    On Windows this runs on the typing worker, behind the dictations before it. Whether the last paste can be
+    replaced is judged here, when the pastes before it are done: a correction of a dictation that was still
+    being pasted finds it.
+
     Plain Enter never replaces. Shift+Enter replaces only if every guard in
     LastPaste.replace_blocker passes, and the same guard runs again right before the first
     BackSpace; whichever guard fails is named in the message.

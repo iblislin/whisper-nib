@@ -69,6 +69,8 @@ _KIND_TITLES = {
         'recent_errors', 'model-delete: a downloaded model cannot be deleted'),
     'clipboard-not-kept': QT_TRANSLATE_NOOP(
         'recent_errors', 'clipboard-not-kept: the old clipboard cannot be restored'),
+    'another-window': QT_TRANSLATE_NOOP(
+        'recent_errors', 'another-window: another window comes to the front (Windows)'),
 }
 _KIND_NOTES = {
     'cuda-oom': QT_TRANSLATE_NOOP(
@@ -109,6 +111,9 @@ _KIND_NOTES = {
     'clipboard-not-kept': QT_TRANSLATE_NOOP(
         'recent_errors',
         'The next paste says that what you had copied could not be restored; it is restored all the same.'),
+    'another-window': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'On Windows the next paste finds another window in front and leaves the text on the clipboard.'),
 }
 
 
