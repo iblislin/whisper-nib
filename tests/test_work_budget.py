@@ -8,7 +8,8 @@ A repaint or layout storm looks right and passes every other test; until now a p
   time on each of two machines with other fonts, half of them with many rows. Few runs are not enough: a
   busy machine lays a page out once more. A kind that is not named has the budget 0.
 - A count may be above its budget by a tenth, or by SLACK where a tenth is less: about one more repaint
-  of the window. Another font changed no count by more, but for resize_model_page (see there).
+  of the window. Another font changed no count by more, but for resize_model_page (see there). What is
+  above is measured three times more, and the least counts (least_of_four).
 - With many rows an interaction costs what it costs with few, or it is in GROWS.
 - FINDINGS: a budget that is a known fault, at today's count. When the fault is gone the test fails
   too: write the lower count into BUDGETS and take the entry out.
@@ -159,9 +160,28 @@ class WorkBudget(unittest.TestCase):
         for rows in ('few', 'many'):
             self.assertEqual(list(self.results[rows]), list(BUDGETS), rows)
 
-    def test_no_interaction_goes_over_its_budget(self):
+    def least_of_four(self, interactions):
+        """{(rows, interaction): what the probe found}, each count the least of this run and three more.
+        A busy machine only adds work (one more layout of the page), and not in every run; a fault is
+        there every time."""
+        only = sorted(interactions)
+        again = self.probe({(rows, n): [rows, *only] for rows in ('few', 'many') for n in range(3)})
+        least = {}
         for rows in ('few', 'many'):
-            for interaction, found in self.results[rows].items():
+            for interaction in only:
+                found = [self.results[rows][interaction], *(again[rows, n][interaction] for n in range(3))]
+                least[rows, interaction] = {'totals': {}, 'biggest': {}}
+                for kind in SLACK:
+                    run = min(found, key=lambda one: one['totals'].get(kind, 0))
+                    least[rows, interaction]['totals'][kind] = run['totals'].get(kind, 0)
+                    least[rows, interaction]['biggest'][kind] = run['biggest'].get(kind, [])
+        return least
+
+    def test_no_interaction_goes_over_its_budget(self):
+        over = {interaction for rows in ('few', 'many') for interaction, found in self.results[rows].items()
+                if over_budget(interaction, found)}
+        if over:
+            for (rows, interaction), found in self.least_of_four(over).items():
                 with self.subTest(rows=rows, interaction=interaction):
                     self.assertEqual([message for _kind, message in over_budget(interaction, found)], [])
 
@@ -175,15 +195,10 @@ class WorkBudget(unittest.TestCase):
                     grown[interaction, kind] = (few, count, many['biggest'][kind])
         new = {what: numbers for what, numbers in grown.items() if what not in GROWS}
         if new:
-            # A busy machine only adds work (one more layout of the page), and not in every run; what grows
-            # with the rows is there every time. So the least of four runs is compared.
-            only = sorted({interaction for interaction, _kind in new})
-            again = self.probe({f'{rows}{n}': [rows, *only] for rows in ('few', 'many') for n in range(3)})
+            least = self.least_of_four({interaction for interaction, _kind in new})
             for interaction, kind in list(new):
-                least = {rows: min(found[interaction]['totals'].get(kind, 0) for found in
-                                   [self.results[rows], *(again[f'{rows}{n}'] for n in range(3))])
-                         for rows in ('few', 'many')}
-                if least['many'] <= least['few'] + slack(kind, least['few']):
+                few, many = (least[rows, interaction]['totals'][kind] for rows in ('few', 'many'))
+                if many <= few + slack(kind, few):
                     del new[interaction, kind]
         self.assertEqual(new, {}, '(few rows, many rows, the widgets with the most)')
         self.assertEqual(set(GROWS) - set(grown), set(), 'grows no more: take it out of GROWS')
