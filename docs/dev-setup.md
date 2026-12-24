@@ -82,7 +82,7 @@ pip install --index-url https://pypi.mirror.example/index/ --require-hashes -r /
 
 ## README 截圖放在 Git LFS
 
-`docs/images/` 底下的 PNG（README 的截圖，每次 release 由 `tools/readme_screenshots.py` 重拍）從 #81 起存在 [Git LFS](https://git-lfs.com/)：`.gitattributes` 把 `docs/images/**/*.png` 交給 LFS，commit 裡只有約 130 位元組的指標檔。舊的 commit 與 tag 裡仍是原本的 PNG，歷史沒有改寫。
+`docs/images/` 底下的 PNG（README 與 `docs/guide-*.md` 的截圖，每次 release 由 `tools/readme_screenshots.py` 重拍）從 #81 起存在 [Git LFS](https://git-lfs.com/)：`.gitattributes` 把 `docs/images/**/*.png` 交給 LFS，commit 裡只有約 130 位元組的指標檔。舊的 commit 與 tag 裡仍是原本的 PNG，歷史沒有改寫。
 
 clone 之後每台機器做一次（沒裝 `git-lfs` 的話先裝；Arch 是 `pacman -S git-lfs`）：
 

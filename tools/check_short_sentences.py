@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+List the sentences and paragraphs of a Chinese Markdown page that are too long (#312).
+
+The limits: 40 characters in a sentence, three sentences in a paragraph. A list item and a table cell
+count as a paragraph each. Not counted: code, names of files, links and web addresses, HTML tags,
+white space, and the separators of a table. Standard library only.
+
+    python3 tools/check_short_sentences.py README.md docs/guide-*.md
+
+Prints `file:line: message` for each find. Exit status 1 when there is one, 2 without a file.
+"""
+import re
+import sys
+
+MAX_CHARACTERS = 40
+MAX_SENTENCES = 3
+
+FENCE = re.compile(r'\s*(```|~~~)')
+NEW_BLOCK = re.compile(r'\s*(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)')
+TABLE_RULE = re.compile(r'[\s|:-]+')
+NOT_COUNTED = (
+    re.compile(r'(`+).+?\1'),                                   # code
+    re.compile(r'!?\[(?:[^\[\]]|\[[^\]]*\])*\]\([^)]*\)'),      # a link or a picture
+    re.compile(r'<?https?://[^\s>）」]+>?'),
+    re.compile(r'<[^>]*>'),
+    re.compile(r'[\w./\\%~-]+\.(?:md|ya?ml|json|log|tsv|txt|zip|msi|exe|AppImage)\b', re.ASCII),
+    re.compile(r'\*\*|\s'),
+)
+# A full stop ends a sentence in 「3.5」 and 「e.g.」 only when a space or nothing follows.
+SENTENCE_END = re.compile(r'[。！？]+[」』）]*|[.!?]+(?=\s|$)|<br\s*/?>')
+
+
+def blocks(text):
+    """[(line number, text)] of every paragraph, heading, list item and table cell."""
+    text = re.sub(r'<!--.*?-->', lambda found: '\n' * found.group().count('\n'), text, flags=re.S)
+    found, open_block, fence = [], None, None
+    for number, line in enumerate(text.splitlines(), 1):
+        mark = FENCE.match(line)
+        if mark and fence in (None, mark.group(1)):
+            fence, open_block = (None if fence else mark.group(1)), None
+        elif fence or not line.strip():
+            open_block = None
+        elif line.lstrip().startswith('|'):
+            open_block = None
+            if not TABLE_RULE.fullmatch(line):
+                found += [[number, cell] for cell in re.split(r'(?<!\\)\|', line) if cell.strip()]
+        else:
+            start = NEW_BLOCK.match(line)
+            if start or open_block is None:
+                open_block = [number, line[start.end():] if start else line]
+                found.append(open_block)
+                if line.startswith('#'):
+                    open_block = None
+            else:
+                open_block[1] += '\n' + line
+    return found
+
+
+def sentences(block):
+    """The sentences of a block without what is not counted."""
+    for pattern in NOT_COUNTED[:3]:
+        block = pattern.sub('', block)
+    parts = [part for part in SENTENCE_END.split(block)]
+    for pattern in NOT_COUNTED[3:]:
+        parts = [pattern.sub('', part) for part in parts]
+    return [part for part in parts if re.search(r'\w', part)]
+
+
+def problems(text):
+    """[(line number, message)] of a page."""
+    found = []
+    for number, block in blocks(text):
+        parts = sentences(block)
+        found += [(number, f'{len(part)} characters in a sentence (at most {MAX_CHARACTERS}): {part}')
+                  for part in parts if len(part) > MAX_CHARACTERS]
+        if len(parts) > MAX_SENTENCES:
+            found.append((number, f'{len(parts)} sentences in a paragraph (at most {MAX_SENTENCES}): '
+                                  f'{parts[0]}…'))
+    return found
+
+
+def main(paths):
+    if not paths:
+        print(__doc__, file=sys.stderr)
+        return 2
+    count = 0
+    for path in paths:
+        with open(path, encoding='utf-8') as f:
+            for number, message in problems(f.read()):
+                print(f'{path}:{number}: {message}')
+                count += 1
+    print(f'{len(paths)} files, {count} found')
+    return 1 if count else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

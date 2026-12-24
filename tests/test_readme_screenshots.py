@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 tools/readme_screenshots.py (#81): the pictures of README.md and README.en.md are rendered from
-synthetic data only, and the READMEs and the tool agree on which pictures exist.
+synthetic data only, and the READMEs and the tool agree on which pictures exist. The Chinese README
+is short (#312): most of its pictures are in docs/guide-*.md, which count as a part of it here.
 
 What is pinned: the pictures are stored in Git LFS (`.gitattributes`), and a clone that has only
 the 130-byte pointer files fails with a message that says so; every picture a README shows is a
@@ -18,6 +19,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import glob
 import json
 import re
 import struct
@@ -48,10 +50,16 @@ def png_size(path):
 
 
 def referenced_images(readme):
-    """The docs/images files a README shows (markdown image or <img>)."""
-    with open(os.path.join(REPO, readme), encoding='utf-8') as f:
-        text = f.read()
-    return set(re.findall(r'(?:\]\(|src=")docs/images/([^)"\s]+)', text))
+    """The docs/images files a README shows (markdown image or <img>), the Chinese one together with
+    its pages docs/guide-*.md."""
+    pages = [(os.path.join(REPO, readme), 'docs/images/')]
+    if readme == README['zh_TW']:
+        pages += [(page, 'images/') for page in glob.glob(os.path.join(REPO, 'docs', 'guide-*.md'))]
+    found = set()
+    for page, folder in pages:
+        with open(page, encoding='utf-8') as f:
+            found.update(re.findall(r'(?:\]\(|src=")' + folder + r'([^)"\s]+)', f.read()))
+    return found
 
 
 class GitLfs(unittest.TestCase):

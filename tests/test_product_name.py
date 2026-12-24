@@ -115,6 +115,10 @@ class Catalogue(unittest.TestCase):
             self.assertTrue('savbell/whisper-writer' in line or 'Sav Bell' in line, line[:80])
 
 
+# The Chinese README is short (#312): its details are in these pages, which the checks follow.
+GUIDES = sorted(os.path.join('docs', name) for name in os.listdir(os.path.join(REPO, 'docs'))
+                if name.startswith('guide-') and name.endswith('.md'))
+
 # A README line may name the old product only to explain the rename, a folder or file that the
 # old name still has, or the upstream credit; these words mark such a line.
 EXPLAINS_THE_OLD_NAME = ('改名', '升級', '舊', '以前', '原本', '原名', '沿用', 'upgrade', 'formerly',
@@ -134,7 +138,8 @@ class Documents(unittest.TestCase):
 
     def test_a_readme_names_the_old_product_only_to_explain_it(self):
         mentions = 0
-        for name in ('README.md', 'README.en.md', os.path.join('packaging', 'windows', 'release-notes.md')):
+        for name in ('README.md', 'README.en.md', *GUIDES,
+                     os.path.join('packaging', 'windows', 'release-notes.md')):
             history = False         # the notes of releases up to 0.2.1 keep their original wording
             for number, line in enumerate(self.read(name).splitlines(), 1):
                 if line.startswith('## '):
@@ -152,14 +157,15 @@ class Documents(unittest.TestCase):
         finally:
             sys.path.pop(0)
         notes = self.read('packaging', 'windows', 'release-notes.md')
-        readme = self.read('README.md') + self.read('README.en.md')
+        chinese = self.read('README.md') + ''.join(self.read(name) for name in GUIDES)
+        readme = chinese + self.read('README.en.md')
         for asset in ci.release_assets('0.2.2', True):
             if asset.endswith('.zip'):
                 continue
             base = os.path.basename(asset)
             with self.subTest(asset=base):
                 self.assertIn(base.replace('0.2.2', '@VERSION@'), notes)
-                self.assertIn(base.replace('0.2.2', '<版本>'), self.read('README.md'))
+                self.assertIn(base.replace('0.2.2', '<版本>'), chinese)
                 self.assertIn(base.replace('0.2.2', '<version>'), self.read('README.en.md'))
         self.assertIn('WhisperNib-', readme)
 

@@ -1,0 +1,75 @@
+<!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# 檔案的位置
+
+設定、錄音和記錄都存在你的電腦，不會上傳。
+
+| 系統 | 設定、錄音、記錄 | 模型 |
+|---|---|---|
+| Windows | `%APPDATA%\WhisperNib` | `%LOCALAPPDATA%\WhisperNib\models` |
+| Linux 的 AppImage | `~/.config/WhisperNib-AppImage` | 同一個資料夾的 `models` |
+
+「診斷」頁列出實際使用的路徑。
+在系統匣選「開啟記錄資料夾」，可以打開 `logs`。
+
+## 資料夾的名稱
+
+WhisperNib 以前叫 WhisperWriter zh-TW。用過舊版的 Windows 電腦，繼續使用原本的資料夾：
+
+- 設定、錄音、記錄的舊資料夾：`%APPDATA%\WhisperWriter`
+- 模型的舊資料夾：`%LOCALAPPDATA%\WhisperWriter\models`
+
+程式不會搬移或複製它們。在這種電腦上，請把說明裡的 `WhisperNib` 資料夾讀成舊名 `WhisperWriter`。
+
+## 資料夾裡有什麼
+
+| 名稱 | 內容 |
+|---|---|
+| `config.yaml` | 你的設定 |
+| `recordings` | 最近的錄音、文字清單和標註 |
+| `whisperwriter.log` | 程式的記錄，見下面 |
+| `logs` | 辨識引擎和更新的記錄 |
+
+設定檔可以用記事本修改。請存成 UTF-8，再重新啟動程式。
+
+## 錄音
+
+「設定 › 修正」可以改這些設定：
+
+| 設定 | 作用 |
+|---|---|
+| 保留錄音數 | 留下最近幾段，安裝版預設 500。設成 0 就不留，修正頁會是空的 |
+| 不限 | 保留全部錄音 |
+| 錄音的音質 | 「原始音質」（預設）每小時約 145 到 190 MB。「小檔案」每小時約 115 MB |
+| 錄音資料夾 | 錄音存在哪裡 |
+
+- 兩種音質的辨識準確度一樣。「原始音質」重聽時細節比較多。
+- 改了音質，以前的錄音不會轉換。
+- 標註過的錄音另外放在 `recordings\labeled`，不會被數量上限刪除。
+- `sessions.tsv` 記錄「連續」模式的哪幾段屬於同一次錄音，以及送給模型的前文。
+
+## 記錄檔
+
+| 檔案 | 內容 | 有沒有你說的話 |
+|---|---|---|
+| `whisperwriter.log` | 程式做了什麼 | **可能有**，見下面 |
+| `logs\whisper-server.log` | 辨識引擎：顯示卡、設定、字數與時間 | 沒有 |
+| `logs\updater.log` | 更新的步驟 | 沒有 |
+| `logs\msiexec-update.log` | Windows 安裝程式的細節 | 沒有 |
+
+打開「設定 › 其他」的「輸出到終端機」時，`whisperwriter.log` 會寫入你口述的文字。
+新安裝的版本預設關閉它。以前安裝的可能還開著，舊的文字也會留在檔案裡。
+
+Linux 的 AppImage 沒有 `whisperwriter.log`。這些內容寫到終端機，或桌面的工作階段記錄（`journalctl --user`）。
+
+**把記錄交給別人之前，請先打開檔案看一看。**
+
+`whisper-server.log` 約 2 MB 換一個檔，最多保留三個。
+
+## 換資料夾
+
+- 錄音：「設定 › 修正」的「錄音資料夾」。
+- 記錄：「設定 › 其他」的「記錄資料夾」。
+
+改了之後要重新啟動。以前的錄音不會自動搬過去，請自己搬。

@@ -244,7 +244,7 @@ hl.bind("Control_R", hl.dsp.exec_cmd("~/Apps/WhisperNib.AppImage --record toggle
 
 **KDE Plasma**：系統設定 → 鍵盤 → 快捷鍵 → 新增 → 指令，同樣寫完整路徑。預設的右 Ctrl 在 KDE 不必這樣設定就能用。
 
-**程式裡的說明**：AppImage 第一次在 Wayland 工作階段啟動、引擎就緒之後，顯示一個不擋操作的小視窗，說明 KDE、GNOME 與其他桌面各能做什麼、詢問時要按哪裡，關掉就不再出現（`wayland_notice.py`，記在 `ui-state.json`）。X11 的使用者與原始碼安裝不會看到。release notes 與 README 寫同樣的內容。
+**程式裡的說明**：AppImage 第一次在 Wayland 工作階段啟動、引擎就緒之後，顯示一個不擋操作的小視窗，說明 KDE、GNOME 與其他桌面各能做什麼、詢問時要按哪裡，關掉就不再出現（`wayland_notice.py`，記在 `ui-state.json`）。X11 的使用者與原始碼安裝不會看到。release notes 與 [`guide-linux.md`](guide-linux.md) 寫同樣的內容。
 
 ## 輸入法、系統匣、檔案對話框
 

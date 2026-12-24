@@ -32,7 +32,7 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
   **permanent** WiX component (`BundledModel`, `Permanent="yes"`): neither an
   upgrade (in either direction, so a manual app-only install over a full one keeps it) nor an
   uninstall removes it. Uninstalling therefore leaves 0.8-1.5 GB of model files, to be deleted by
-  hand like the settings and recordings (README says so). The staged package still carries the file
+  hand like the settings and recordings (`guide-install-windows.md` says so). The staged package still carries the file
   as `models\ggml-whisper-turbo-zhtw.bin` (so the CI smoke steps can run the staged folder); the MSI
   takes it from there and the harvest of the install folder excludes it. The app-only MSI is built
   without `-d ModelFile=` and has no such component. Where `LOCALAPPDATA` is unset (Linux) the
