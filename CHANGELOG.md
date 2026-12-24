@@ -10,6 +10,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 ### 改變
 
 - **faster-whisper（ctranslate2）引擎將在 0.5.0 移除，由 whisper.cpp 取代**（#272）：現在不必做任何事，選了它的人照常使用，只會在設定「模型」頁的「後端」下面看到一行說明。Windows 版和 AppImage 本來就用 whisper.cpp，不受影響；有這個引擎的只有從原始碼安裝的 Linux 版。想先換的人，做法和各種模型的情況寫在 [`docs/whispercpp-backend.md`](docs/whispercpp-backend.md#從-faster-whisper-換過來)。轉寫伺服器的辨識引擎也會在 0.5.0 換成 whisper.cpp，現在同樣不必做任何事。
+- **「診斷」和「關於」頁的標誌，以及逐字稿文字框裡轉動的標誌，陰影也有漸層了**：和「狀態」頁的標誌一樣，由深慢慢變淡。文字框的標誌要在螢幕縮放 150 % 以上才看得出差別。
 
 ### 修正
 
