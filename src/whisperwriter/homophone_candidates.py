@@ -16,6 +16,7 @@ Nothing here touches Qt; the correction panel calls `CandidateEngine.suggest` on
   characters become one character with their fused reading. So 「醬」 can become 「這樣」.
 - What the user replaced the same text with before (learned_corrections.py). Such a replacement
   need not sound alike or be Han: it is how a Latin name written in Han characters gets fixed.
+- The user's own terms, by their sound (own_terms.py): names that the dictionary does not have.
 
 **What one list replaces.** All candidates of a list replace ONE span, which holds what the box shows
 as selected (`CandidateEngine.suggest`). A double click selects the word, as in a browser: the
@@ -45,6 +46,7 @@ from collections import namedtuple
 from whisperwriter.lexicon import (  # noqa: F401  (some only for the tools and the tests)
     CEDICT_LINE, CompactLexicon, Lexicon, LexiconError, Reading, accent_key, build, fusable, fuse,
     load_cedict, parse_cedict, split_syllable, split_tone, word_key, write_lexicon)
+from whisperwriter.own_terms import OwnTerms
 from whisperwriter.word_cutting import (  # noqa: F401
     CONTEXT_REACH, LATIN, dictionary_word, is_han, segment, unit_at)
 
@@ -178,7 +180,7 @@ class Ranker:
       a line end. Either may be ''.
     - `candidates`: strings that could stand between them. The first is the text as it stands now;
       at most MAX_CANDIDATES replacements follow. They may differ in length by one character, or
-      by more for a replacement the user made before (which may be Latin).
+      by more for a replacement the user made before or an own term (which may be Latin).
     - `earlier`: the text before `left`, its last EARLIER_REACH characters: the earlier segments, one
       on a line, and then what stands before `left` in this one. '' when there is none, or when the
       caller does not know it. It is as recognised and may hold errors. A ranker may ignore it.
@@ -342,16 +344,21 @@ class CandidateEngine:
 
     `lexicon_loader()` returns a lexicon.Words (or raises OSError); `ranker_loader()` a Ranker;
     `learned()` the current learned_corrections.Learned (None: nothing to learn from).
+    `own` is a terms.TermSource (None: none): its terms are candidates by their sound, its weights
+    count, and its blocked words are never offered.
     `can_warm()` says whether `warm` may load the dictionary: opening a window must not start a
     download. For a worker thread; one lock keeps two first calls from loading twice."""
 
     RETRY_S = 60.0      # a dictionary that could not be had is asked for again after this
 
     def __init__(self, lexicon_loader, ranker_loader=PriorRanker, learned=None,
-                 can_warm=lambda: True):
+                 can_warm=lambda: True, own=None):
         self._lexicon_loader = lexicon_loader
         self._ranker_loader = ranker_loader
         self._learned = learned
+        self._source = own
+        self._own = None            # the OwnTerms of the last list, or None
+        self._never = frozenset()   # the blocked words
         self._can_warm = can_warm
         self._lock = threading.Lock()
         self._failed = None         # (when, the message) of the last failed load
@@ -383,6 +390,12 @@ class CandidateEngine:
             self._corrections()
 
     def _corrections(self):
+        """What the user did before, as it is now: the Learned (or None), and the own terms."""
+        if self._source is not None:
+            terms = self._source.terms()
+            if self._own is None or self._own.terms is not terms:
+                self._own = OwnTerms(self.lexicon, terms)
+            self._never = self._source.blocked()    # it can change while the terms stay the same
         return self._learned() if self._learned is not None else None
 
     @property
@@ -393,22 +406,34 @@ class CandidateEngine:
         """The Options for exactly text[start:end]: every prior is in `nats`, the ranker's score
         is not."""
         span = text[start:end]
-        out = {}
-        if len(span) <= Lexicon.MAX_LENGTH and all(is_han(c) for c in span):
-            readings = self.lexicon.span_readings(span)
-            for c in span_candidates(self.lexicon, text, start, end, merges):
-                nats = prior(self.lexicon, c, readings)
-                if learned is not None:
-                    nats += PRIOR_USED * math.log2(1 + learned.used(c.text))
-                out[c.text] = Option(c.text, nats, c, False)
-        if learned is not None:
-            for new, bonus in learned.bonuses(span, now).items():
-                if new in out:
-                    out[new] = out[new]._replace(nats=out[new].nats + bonus, learned=True)
-                elif new in self.lexicon or not learned.only_widened(span, new):
-                    out[new] = Option(new, bonus, Candidate(start, end, new, 'learned', 'other'),
-                                      True)
-        return list(out.values())
+        found = {}                  # the text: (its Candidate, the nats of its sound)
+        if all(is_han(c) for c in span):
+            if len(span) <= Lexicon.MAX_LENGTH:
+                readings = self.lexicon.span_readings(span)
+                for c in span_candidates(self.lexicon, text, start, end, merges):
+                    found[c.text] = c, prior(self.lexicon, c, readings)
+            for own in self._own.sounding_like(self.lexicon, span) if self._own else ():
+                if own.text not in found:
+                    kind = 'same' if len(own.text) == len(span) else 'other'
+                    c = Candidate(start, end, own.text,
+                                  'homophone' if own.same_sound else 'tw-near', kind)
+                    found[own.text] = c, PRIOR[c.sound] + PRIOR_SAME_TONES * own.same_tones
+        bonuses = learned.bonuses(span, now) if learned is not None else {}
+        for new in bonuses:
+            if new not in found and (new in self.lexicon or not learned.only_widened(span, new)):
+                found[new] = Candidate(start, end, new, 'learned', 'other'), 0.0
+        out = []
+        for new, (candidate, nats) in found.items():
+            if new.casefold() in self._never:
+                continue
+            said = bonuses.get(new, 0.0)
+            if learned is not None and candidate.sound != 'learned':
+                said += PRIOR_USED * math.log2(1 + learned.used(new))
+            # The weight of a term comes from the same texts and corrections, so they do not add up
+            if self._own:
+                said = max(said, self._own.weight(new))
+            out.append(Option(new, nats + said, candidate, new in bonuses))
+        return out
 
     def _gains(self, text, start, end, options, earlier=''):
         """[(nats over the text as it is, Option)]: each Option's text put in place of
@@ -424,9 +449,9 @@ class CandidateEngine:
         out = []
         for option, score in zip(options, scores):
             gain = score - as_it_is
-            if option.learned:
-                # The user has said it can be right, so a model only adds to that: an n-gram
-                # cannot judge a Latin word in the place of Han characters at all.
+            if option.learned or option.candidate.kind == 'other':
+                # The user has said it can be right, by a correction or by a reading, so a model only
+                # adds to that: an n-gram cannot judge a Latin word in the place of Han characters.
                 gain = max(gain, 0.0)
             if not self.ranker.uses_context:
                 gain += PRIOR_LENGTH * (option.candidate.end - option.candidate.start - 1)
@@ -486,7 +511,8 @@ class CandidateEngine:
                 new = text[start:a] + option.text + text[b:end]
                 if new not in options or option.nats > options[new].nats:
                     options[new] = option._replace(text=new)
-        options.pop(text[start:end], None)
+        options = {new: option for new, option in options.items()
+                   if new != text[start:end] and new.casefold() not in self._never}
         if not options:
             return []
         ranked = sorted(self._gains(text, start, end, list(options.values()), earlier),
@@ -619,12 +645,13 @@ def default_ranker(lexicon):
 
 
 def default_engine():
-    """The app's engine: the compact dictionary, the model of WHISPERNIB_CANDIDATE_LM, and the
-    corrections in the recordings folder."""
-    from whisperwriter import app_paths, learned_corrections
+    """The app's engine: the compact dictionary, the model of WHISPERNIB_CANDIDATE_LM, the
+    corrections in the recordings folder, and the personal dictionary."""
+    from whisperwriter import app_paths, learned_corrections, personal_dictionary
     engine = CandidateEngine(
         load_lexicon, lambda: default_ranker(engine.lexicon),
         learned_corrections.LearnedFile(app_paths.recordings_dir).get,
         can_warm=lambda: os.path.exists(lexicon_path())
-        or os.path.exists(os.path.join(dictionary_dir(), CEDICT_FILE)))
+        or os.path.exists(os.path.join(dictionary_dir(), CEDICT_FILE)),
+        own=personal_dictionary.default_dictionary())
     return engine
