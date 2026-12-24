@@ -135,9 +135,9 @@ As today: same toneless syllables, the Taiwan mergers, two syllables run togethe
 five in 40.8 % instead of 33.3 %, +7.5 [+3.9, +11.1]; with a double click +3.5 [−0.2, +7.0]. But of the 406 errors that today's list can put
 right, 38 fell out of the first five and 4 came in. The condition "no loss" was not met. **So no table ships with this design.**
 
-**What is left to test:** today's first *m* rows stay where they are, and the words that only the costs find come below them. On the first
-half of that data *m* = 3 gave +11.6 [+7.6, +15.9] and +0.5 [−5.2, +6.4] for the errors of today's list. The idea came after the second half
-was seen, so only fresh clips can judge it.
+**The first thing to try in step 6:** today's first *m* rows stay where they are, and the words that only the costs find come below them. On
+the first half of that data *m* = 3 gave +11.6 [+7.6, +15.9] and +0.5 [−5.2, +6.4] for the errors of today's list. The idea came after the
+second half was seen, so only the reserved clips can judge it.
 
     def near_words(lexicon, costs, span, limit, most) -> [(word, cost)]
     def below(today, more, keep=3) -> suggestions       # `more` never changes the first `keep` rows
@@ -380,27 +380,30 @@ clips:
 with other noise. About 7 % of them (`dev`) only swap 他, 她 and 它, or 你 and 妳, which no sentence can decide. The final judge stays the real
 corrections.
 
-### What is used up, and what is kept for the last judgement
+### What is used up, and the reserved part
 
-The `test` part above has now been looked at: by #229 once, and here once with today's engine. **It may not judge the new list.** From now
-on:
+`test` has been looked at: its 1,109 Common Voice cases by #229, and all of it here with today's engine. **From now on `test` is a second
+development figure.** The new list is judged on the reserved part, **once**, when steps 5 and 6 are done.
 
 | Clips | Speakers | State |
 |---|---:|---|
-| Common Voice 17 test, first half; Common Voice 25; FormosaSpeech, 300 clips; NTUML2021, 300 clips | 509 + others | development |
-| Common Voice 17 test, second half, the 199 speakers without an unused clip (303 cases) | 199 | development, from now on |
-| the same half, the other 502 speakers: their 806 cases | 502 | put aside: used up for judging, and not for development, so that their voices stay new |
-| **the same 502 speakers: 1,654 clips never decoded by r8, r7.1, our teacher model or Cohere Transcribe 2, as far as the runs on the test host show** (1.7 h, none in the training data, neither clip nor sentence) | 502 | **kept for the one last judgement** |
-| FormosaSpeech, the clips outside our 300 (the set has 6,234) | not named | second reserve; to check first: which clips other measurements of ours have used |
+| `dev`: Common Voice 17 test, first half; Common Voice 25; half of our 300 clips each of FormosaSpeech and NTUML2021 | 509 + others | development, constants are chosen here |
+| `test`: Common Voice 17 test, 303 cases of the second half; the other half of FormosaSpeech (1,286) and NTUML2021 (47) | 199 + others | second development figure |
+| the other 806 cases of the second half | 502 | put aside, used for nothing: these are the speakers of the reserved part |
+| **reserved: 1,654 clips of Common Voice 17 test** (1.7 h) | 502 | never decoded by r8, r7.1, our teacher model or Cohere Transcribe 2, as far as the runs on the test host show; neither clip nor sentence is in the training data of r8 |
+| **reserved: 96 passages of the FormosaSpeech test split** (47 min, under 45 s each) | not named | not among our 300, neither text nor passage number; the longer ones are left out, because the measurement of long read passages used them. A speaker can also be in our 300 |
 
-- No whole speaker of Common Voice 17 test is unused; only clips are. The 502 speakers were only ever judged, never used to develop the
-  list. 189 of them have other clips in Common Voice 25, so the recogniser may know the voice; the list does not.
-- With quiet, 5 dB and 0 dB the 1,654 clips should give about 2,000 cases, the 930 clips gave 1,109 [E]. Then a gain is known to about ± 2.7
-  points [E].
-- They are decoded by r8 only when the list is finished, with the noise clips of the second half. The list of the clips is kept with the
-  report of this task.
-- The order: finish and freeze the list, write the conditions, decode, judge once. The new list, the trigram and the frequency list are
-  judged in that same run.
+- **The list** is `reserved.tsv`, 1,750 lines `<set><tab><clip>`, sorted, kept with the report of this task. SHA-256:
+  `f4ef3e3ce10a2882232c8f775367cfc5d74ec688955dd808386570539d7261de`.
+- **There are enough.** 930 clips in quiet, 5 dB and 0 dB gave 1,109 cases, so 1,654 should give about 2,000 [E]: a gain of the first five
+  is then known to about ± 2.7 points [E]. FormosaSpeech adds about 900 cases in 96 recordings [E].
+- **What is not possible.** No whole speaker of Common Voice 17 test is unused. In Common Voice 25 only 35 clips of 12 speakers are free of
+  the training data. NTUML2021 has 14,616 more test clips, but one teacher, and 300 clips gave 30 cases: it stays out. 189 of the 502
+  speakers have other clips in Common Voice 25, so the recogniser may know the voice; the list does not.
+- FormosaSpeech was recorded in Taiwan. Some of its passages are from novels and web pages written elsewhere, so it is only used for
+  measuring.
+- **The order:** freeze the list, write the conditions, decode, judge once: the new list, the trigram and the frequency list in the same
+  run. Nobody decodes a reserved clip before that.
 
 ## Open questions for the maintainer
 
