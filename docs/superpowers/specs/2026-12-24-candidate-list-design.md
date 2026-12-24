@@ -366,9 +366,11 @@ file is not used here); point 2 is built and **switched off**, because its rule 
    these data. The interval is wide: 11 speakers with a median of 6 entries cannot tell 5 % from 6 %, and neither result would have been
    sure. The lectures, reported only: 66 entries from 4 weeks, 4.5 % among the 5,000, 68 % said again in the other 4 weeks. Another try
    needs other data, for example the maintainer's answer to question 3.
-4. **The list reads the dictionary** through `terms.TermSource` (next step): its terms are candidates when their sound is near, with the
-   term's weight in nats; `blocked()` words are never offered. A name that the pronunciation dictionary does not have gets its readings from
-   its characters. A Latin term needs a reading, which only the user can give today.
+4. **The list reads the dictionary** through `terms.TermSource` (built, `own_terms.py`): its terms are candidates when their sound is near,
+   with the term's weight in nats; `blocked()` words are never offered. A name that the pronunciation dictionary does not have gets its
+   readings from its characters. A Latin term needs a reading in pinyin (`ke lao de`), which only the user can give; no page asks for one
+   yet. The weight and the user's corrections come from the same texts, so the larger of the two counts, not the sum. Not built: two
+   syllables run together for an own term. Without the n-gram a click takes only its word, so a name of three characters has to be selected.
 5. **Only new texts are cut** (built). 34,000 characters in 4,181 texts, on a core held to 30 %: 0.53 s the first time and 0.43 s the next,
    against 0.26 and 0.23 s without cutting. All of it on the page's worker thread.
 
@@ -400,7 +402,40 @@ the caret; a pick is one undo step.
   any text box.
 - **No suggestions**: 「沒有建議，直接打字」, as today.
 
-### (i) The model file: download, check, removal
+### (i) The model file: with the program, or a download
+
+Two ways, prepared side by side on 2026-12-24. The maintainer leans to way 1 and has not decided. Neither is built.
+
+**Way 1: the trigram ships with the program.** Everybody has the better order from the first minute, without a network and without a
+question.
+
+- **What the packages grow by** (the dictionary ships in both ways):
+
+| | Today (0.4.0-rc.3) | Trigram | Dictionary |
+|---|---:|---:|---:|
+| Windows installer without a speech model | 89.4 MB | about +32 MB | +1.3 MB |
+| Windows portable zip | 91.3 MB | about +32 MB | +1.3 MB |
+| Windows installer / zip with the speech model | 956 / 1,013 MB | about +32 MB | +1.3 MB |
+| Linux AppImage | 111.2 MB | about +27 to +32 MB | +1.2 MB |
+| on the disk, installed | – | +49.6 MB | +2.4 MB |
+
+  (Measured by packing the file alone with each package's kind of compression: deflate 31.7 MB, zstd 27.3 MB at level 19. The real packages
+  were not built. The AppImage is mounted, not unpacked, so on the disk it grows by the compressed size only.)
+- **The price is paid again with each update,** because an update downloads the whole package: about a third more for the small ones.
+- **It lies there unpacked,** not in the packed form of #274: the installer compresses it already, and the program can map it at once. No
+  second copy in the user's data folder, no unpacking at the first start, nothing to remove. The user cannot save the 50 MB, only by taking
+  another package.
+- **Where it comes from:** not from git (50 MB). The file is a release asset with its SHA-256 pinned, as the other downloads of the builds
+  are (`packaging/linux/pins.env`, the Windows build). A test fails a package that has the file without its notice, or no file.
+- **Linux from source, without a package:** there the file is missing. The program then orders by frequency and offers the download of way
+  2, or the user puts the file there by hand (`docs/dev-setup.md`). So the download of way 2 is still needed, but only for these users, and
+  it can come later than 0.5.0: a line in the guide with the address and the digest is enough at first.
+- **What falls away:** the line on the correction page that offers the download, its progress, the removal page, and the free space check,
+  for everybody who has a package. `lexicon_path()` gets a second function beside it, `model_path()`, which names the shipped file, then the
+  downloaded one.
+- **The order by frequency stays** as the way out for a missing or damaged file, not as something that a normal user sees.
+
+**Way 2: a download.**
 
 - **What is offered: the trigram, 28 MB** (part (e)).
 - One more entry in the list of model files, with the same way as the preview files: `resumable.Download` (goes on after an interruption),
@@ -543,44 +578,46 @@ development figure.** The new list is judged on the reserved part, **once**, whe
 result, and every order then missed it on the public data (the best one: −0.34 s per place). The proposal is easier to meet, and something
 about its answer is known: with the 4-gram, 87.1 % of the maintainer's 93 homophone errors had the right word in the first five (#229). Not
 known are all Han places together, and any figure for the order that everybody gets. The rule below was written on 2026-12-24, before an
-answer and before anything was counted for it. **Until the maintainer agrees nothing is counted, not even how many corrections there are.**
-After that the rule is not changed.
+answer and before anything was counted for it.
+
+**Agreed by the maintainer on 2026-12-24, in a stricter form:** only corrections made *after* 2026-12-24 decide. The table holds that form;
+nothing had been counted when it was written, not even how many corrections there are. From now on the rule is not changed. Nothing is
+counted before the program for it exists and the list is frozen.
 
 | | Fixed on 2026-12-24 |
 |---|---|
-| From, to | from the first correction to the last full day (Taiwan time) before the day on which the list is frozen for the reserved clips. The corrections from 2026-12-24 on are also shown apart: no program of ours has replayed those |
+| From, to | corrections made from 2026-12-25, 00:00 Taiwan time, to the last full day before the run. **Only these decide.** The older ones are shown apart and decide nothing: they helped to shape the list, and part of their answer is known |
 | Which records | `corrections.jsonl`, the last strong label of each record, action `edit`. Corrections that were picked from a candidate list count like typed ones and are also shown apart |
 | Left out | weak labels, cleared texts and records excluded from training: the user did not confirm them. Edited transcript lines: other speakers, no dictation. A second record with the same recognised and corrected text. An edit that changes more than 30 % of the units (Han characters, Latin words): that is a new text, not a correction. How many are left out for each reason is reported |
 | A place | as in `tools/candidate_measure.py`: the runs of the Levenshtein alignment of the recognised with the corrected text; Han on both sides, one to four characters each, lengths within one; two forms of one character are equal. The texts are taken as they are, without OpenCC. Other runs (left out, added, Latin or digits, longer) are counted and shown, and do not judge |
 | Known fault | a user also changes words that were heard correctly. That cannot be told from an error, so it counts, against the list |
 | Counting | one count per place, not per text: a user meets places. A place counts the mean over a double click on each of its wrong characters |
 | Personal learning | none: no earlier corrections and no personal dictionary. The first day of a new user |
-| What is judged | the list as frozen, with the order that everybody gets without a download: the frequency, from the dictionary file that ships. The trigram, and both with learning in the order of time, stand beside it and do not judge |
+| What is judged | the list that ships, as frozen: with the trigram if the trigram ships with the program, else with the order by frequency. Which one is written here before the run. The other one, and both with learning in the order of time, stand beside it and do not judge |
 | Limit | the right word in the first five at **50 %** or more of all these Han places. The share itself decides; its interval stands beside it: 95 %, 10,000 draws of whole days |
 | Smallest number | 100 places from 20 days (at 50 % that is about ± 10 points). With fewer there is **no answer**, neither yes nor no: the period goes on until the number is reached. Only the number of places may be looked at before that, no hit |
 | Once | one run, on the maintainer's computer only, by a program that was tested on invented records before. It prints counts and shares, never a text, a word or a file name. No record leaves the computer |
 | If it reaches 50 % | the list may ship, when conditions 2 to 4 and the check in part (f) hold too |
 | If it misses | the list stays in developer mode for everybody in 0.5.0, and the figures go to the maintainer. No other limit, order or period is tried on the same corrections. A changed list is judged on corrections made after that day, again at least 100 places from 20 days |
 
-Two weak points stay. The older corrections helped to shape the list of 0.4.0 (what a double click selects was checked on them), so the part
-from 2026-12-24 on is the cleaner one, but it will be small. And it is one person: it says what the list is worth to that person, not to
-everybody.
+What stays weak: it is one person, so it says what the list is worth to that person, not to everybody. And the 20 days mean that there is no
+answer before 2027-01-14.
 
 ## Open questions for the maintainer
 
 1. **Where does the compact dictionary come from?** (A) Shipped in the program: 2.3 MB, works without a network, one version for everybody;
    the packages then contain a CC BY-SA 4.0 file. (B) Made on the user's computer from the MDBG download: nothing to ship, 3 s once, needs
-   the network, and MDBG gets a request from each user. *Advice: A.* Not answered yet. **The answer to question 2 speaks for A:** a file
-   made on the user's computer has no frequencies, because the counts come from our text. With B the counts would have to be shipped or
-   fetched too.
+   the network, and MDBG gets a request from each user. **Answered on 2026-12-24: A, it ships.**
 2. **What does a user without the n-gram file get?** Answered on 2026-12-24: the list ordered by how common the words are, with an offer to
-   download. Our check of it is in part (f).
+   download. After our check failed (part (f)) the maintainer said on the same day: below 50 % is too poor. They lean to shipping the
+   trigram with the program and decide after looking at examples from `dev`. Both ways are in part (i); neither is built.
 3. **Condition 1 counts all wrong places, and on public data it will probably stay unmet**, with the costs of #229 too. (A) The list ships
    when conditions 2 to 4 hold and the maintainer's own corrections, all Han places counted, reach 50 % in the first five. That changes a
-   condition after public figures were seen; the fixed rule and what is already known stand above, before these questions. (B) It waits for
-   condition 1. *Advice: A:* the public data has far more errors of another sound than a dictation. Blocks step 8 only. Not answered yet.
+   condition after public figures were seen. (B) It waits for condition 1. **Answered on 2026-12-24: A, and only corrections made after that
+   day decide.** The rule stands above, before these questions. Blocks step 8 only.
 4. **May we write to the National Academy for Educational Research** and ask for its word list for measuring? (A) Yes. (B) No, the
    Ministry's dictionary is enough. *Advice: B now, A when the check leaves doubts.* Blocks nothing.
 5. **May the speeches of the Legislative Yuan be counted for the word frequencies?** They are the spoken Taiwan Chinese that Wikipedia
-   lacks; 1,080 speeches, Open Government Data License 1.0, attribution required. Until now they are approved for measuring only. (A) Yes,
-   as a share of the counts, judged on `dev`. (B) No. *Advice: A.* Blocks nothing; it may raise the figure of the order without a model.
+   lacks; 1,080 speeches (555 of term 10, 525 of term 11), dataset 7, 國是論壇, of the open data platform of the Legislative Yuan, fetched on
+   2026-12-22. Open Government Data License 1.0, attribution required. **Answered on 2026-12-24: yes in principle,** but the wording of the
+   licence is checked first, and nothing is counted or built from them for a file that ships before that. Until then: measuring only.
