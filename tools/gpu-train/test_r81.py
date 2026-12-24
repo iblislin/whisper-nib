@@ -721,7 +721,7 @@ class Prompts(unittest.TestCase):
 
     def test_a_latin_word_has_one_spelling_in_labels_and_lists(self):
         for text, want in (("用 bert 跟 gan", "用 BERT 跟 GAN"), ("gpt-3 的 transformer", "GPT-3 的 Transformer"), ("a organ in the beginning", "a organ in the beginning"),
-                           ("pre-bert berth", "pre-bert berth"), ("用 google colab 跑", "用 Google Colab 跑"), ("Bert 說", "Bert 說")):
+                           ("pre-bert berth", "pre-bert berth"), ("用 google colab 跑", "用 Google Colab 跑"), ("用 python 的 numpy 算 pm2.5", "用 Python 的 NumPy 算 PM2.5"), ("加到 ai 上面", "加到 ai 上面"), ("vtas api's", "vtas API's"), ("Bert 說", "Bert 說")):
             self.assertEqual(one_form.names_right(text), want)
         path, out, summary = (os.path.join(self.d, n) for n in ("m", "o", "s"))
         joined.write_jsonl(path, [dict(self.rows[0], text="用 bert"), dict(self.rows[-1], text="用 bert")])

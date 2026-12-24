@@ -42,7 +42,9 @@ _KEEP = re.compile("|".join(sorted((*KEEP, *REPAIRS), key=len, reverse=True)) + 
 # Names of the lectures as people write them. lecture_case.py gives the capitals that its tables are sure of; these are names whatever the sentence
 # is. The other clips' texts, from which decoys come, had them small beside our labels (bert 23 times, BERT 6): a list would have told by the spelling what is spoken.
 NAMES = """Adam Adagrad AlexNet BERT BigGAN CycleGAN CIFAR-10 COVID-19 ELMo ERNIE GAN GNN GoogLeNet GPT Hessian IBM ICML iCaRL IRL JudgeBoi Megatron Microsoft PackNet RAdam
-    Realtek ReLU RMSProp RNN RWalk SGAN Transformer Transformers VAE VQVAE""".split() + [
+    Realtek ReLU RMSProp RNN RWalk SGAN Transformer Transformers VAE VQVAE
+    API Asian BatchNorm CNN CPG Echotron EWC FC GEM GitHub Google ImageNet Jewish Linformer ML NIPS NumPy Performer PhD PM2 Python Reformer RMS RNNs Sheldon
+    Switchboard T5 TA VGG Wolowitz""".split() + [          # the second group: words that were small everywhere, all 859 read. Not `ai`: it is a formula's a_i too
     "Alpha Go", "Big Bird", "Cookie Monster", "Efficient Transformers", "Gaussian", "Google Colab", "Ian Goodfellow", "Long Range Arena", "NTU COOL", "Oriol Vinyals", "POS tagging",
     "Progressive GAN", "RNN Transducer", "Switch Transformer", "Turing NLG"]
 _SMALL = {n.lower(): n for n in NAMES}
