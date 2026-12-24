@@ -425,7 +425,22 @@ the caret; a pick is one undo step.
 
 ### (i) The model file: with the program, or a download
 
-Two ways, prepared side by side on 2026-12-24. The maintainer leans to way 1 and has not decided. Neither is built.
+**Decided by the maintainer on 2026-12-24, after the examples and the sizes: way 1.** The trigram of the `s2tw` text ships with the program
+in 0.5.0, together with the small dictionary. The 4-gram stays the optional download (way 2). The order by frequency is only the way out for
+a missing or damaged file. Built after 0.4.0 is final and after the two verdicts of part (f).
+
+**How the two files get there (proposal):**
+
+| | Trigram, 49.6 MB | Dictionary, 2.4 MB |
+|---|---|---|
+| Place at run time | beside `char_ngram.py` in `src/whisperwriter/` (`.gitignore`d) | beside `lexicon.py` in `src/whisperwriter/` |
+| Comes from | an asset of a release of this repository; the address and the SHA-256 in `packaging/linux/pins.env` and in the Windows workflow, compared by a test, exactly as the voice-activity model today | git, as a plain file |
+| Why | a clone is 35 MB today: in git it would add 28 MB, and as much again for each new version. Git LFS keeps the clone small, but every CI checkout counts against the traffic of the account, and someone without LFS gets a pointer file that looks like the model | 1.3 MB in a clone, changes hardly ever, and someone who runs from source has it without a network |
+| From source | one command of `docs/dev-setup.md` fetches it by digest; without it the order by frequency | nothing to do |
+
+One commit brings: the dictionary and the pins, `NOTICE`, both languages of `LICENSING.md`, the 「關於」 page, a row in `docs/model-lineage.md`
+and the lines in `.claude/rules/repo-layout.md`, and a test: whenever a file is there, in the checkout or in a package, its notice is there.
+The asset has to be uploaded first.
 
 **Way 1: the trigram ships with the program.** Everybody has the better order from the first minute, without a network and without a
 question.
@@ -458,7 +473,7 @@ question.
 
 **Way 2: a download.**
 
-- **What is offered: the trigram, 28 MB** (part (e)).
+- **What is offered: the 4-gram,** 138 MB (part (e)). The sizes and the wording below were written for the trigram.
 - One more entry in the list of model files, with the same way as the preview files: `resumable.Download` (goes on after an interruption),
   the packed form of #274, the SHA-256 of the release, a check of the free space before.
 - **Where the user meets it:** a line on the correction page: 「清單還可以更準：下載語言模型（約 28 MB）」 with one button. No question at the start of the
@@ -614,7 +629,7 @@ counted before the program for it exists and the list is frozen.
 | Known fault | a user also changes words that were heard correctly. That cannot be told from an error, so it counts, against the list |
 | Counting | one count per place, not per text: a user meets places. A place counts the mean over a double click on each of its wrong characters |
 | Personal learning | none: no earlier corrections and no personal dictionary. The first day of a new user |
-| What is judged | the list that ships, as frozen: with the trigram if the trigram ships with the program, else with the order by frequency. Which one is written here before the run. The other one, and both with learning in the order of time, stand beside it and do not judge |
+| What is judged | the list that ships, as frozen: with the trigram, since it ships with the program (decided on 2026-12-24). The order by frequency, the 4-gram, and both with learning in the order of time, stand beside it and do not judge |
 | Limit | the right word in the first five at **50 %** or more of all these Han places. The share itself decides; its interval stands beside it: 95 %, 10,000 draws of whole days |
 | Smallest number | 100 places from 20 days (at 50 % that is about ± 10 points). With fewer there is **no answer**, neither yes nor no: the period goes on until the number is reached. Only the number of places may be looked at before that, no hit |
 | Once | one run, on the maintainer's computer only, by a program that was tested on invented records before. It prints counts and shares, never a text, a word or a file name. No record leaves the computer |
@@ -630,8 +645,9 @@ answer before 2027-01-14.
    the packages then contain a CC BY-SA 4.0 file. (B) Made on the user's computer from the MDBG download: nothing to ship, 3 s once, needs
    the network, and MDBG gets a request from each user. **Answered on 2026-12-24: A, it ships.**
 2. **What does a user without the n-gram file get?** Answered on 2026-12-24: the list ordered by how common the words are, with an offer to
-   download. After our check failed (part (f)) the maintainer said on the same day: below 50 % is too poor. They lean to shipping the
-   trigram with the program and decide after looking at examples from `dev`. Both ways are in part (i); neither is built.
+   download. After our check failed (part (f)) the maintainer said on the same day: below 50 % is too poor. **Decided after the examples:
+   the trigram ships with the program** (part (i)); the frequency is only the way out for a missing or damaged file. Closed, as question 1
+   is.
 3. **Condition 1 counts all wrong places, and on public data it will probably stay unmet**, with the costs of #229 too. (A) The list ships
    when conditions 2 to 4 hold and the maintainer's own corrections, all Han places counted, reach 50 % in the first five. That changes a
    condition after public figures were seen. (B) It waits for condition 1. **Answered on 2026-12-24: A, and only corrections made after that
@@ -640,5 +656,12 @@ answer before 2027-01-14.
    Ministry's dictionary is enough. *Advice: B now, A when the check leaves doubts.* Blocks nothing.
 5. **May the speeches of the Legislative Yuan be counted for the word frequencies?** They are the spoken Taiwan Chinese that Wikipedia
    lacks; 1,080 speeches (555 of term 10, 525 of term 11), dataset 7, 國是論壇, of the open data platform of the Legislative Yuan, fetched on
-   2026-12-22. Open Government Data License 1.0, attribution required. **Answered on 2026-12-24: yes in principle,** but the wording of the
-   licence is checked first, and nothing is counted or built from them for a file that ships before that. Until then: measuring only.
+   2026-12-22. [Open Government Data License 1.0](https://data.gov.tw/license). **Answered on 2026-12-24: yes, they may be counted.** The
+   conditions: the attribution statement of the licence's annex (agency, year, title and version of the dataset) in `NOTICE`, `LICENSING.md`
+   and 「關於」 in the *same* commit as the table, never after it, with a test; the names of the speakers are taken out before counting, from
+   the field and from the texts; the table holds counts only, and is a data file under its own licence, not Apache-2.0. **Is it worth a
+   third licence? One choice on `dev`** (rule written on 2026-12-24, before any count): the speeches get the share 0.2, the one that the
+   Common Voice sentences got, beside those; nothing else is tried. It is judged in the ranker that ships: if the winner of the three arms
+   in part (f) uses the frequency, then there; and always in the order by frequency alone. It is taken only when the whole paired interval
+   for the homophones in the first three is above 0 *in the ranker that ships*. If that ranker does not use the frequency, the speeches
+   could only help the way out, and are left out without a run.
