@@ -140,7 +140,8 @@ class StartGate(unittest.TestCase):
         self.assertEqual(self.train()[:2], (2, False))
         for name in ("../data", "data-", "other", "data-B/x"):
             self.env["DATA_DIR"] = name
-            self.assertEqual(self.train()[:2], (2, False), name)
+            code, launched, said = self.train()
+            self.assertEqual((code, launched, "DATA_DIR is data or" in said), (2, False, name != "data-B"), name)
         self.env["DATA_DIR"] = "data-B"
         for name in (*self.FILES, "GATES_OK", "START_OK"):
             shutil.copy2(os.path.join(self.data, name), os.path.join(self.root, "r8.1", "data-B"))
