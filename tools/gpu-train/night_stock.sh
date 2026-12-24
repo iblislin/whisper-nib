@@ -9,7 +9,8 @@
 #   2. takes the first of B, D, A that is ready: its 20 steps, then its run, both with the stops of run_probes.sh. An arm that is not ready yet is
 #      asked for again when the others are through; PAUSE seconds of free lock between two arms. When no arm is ready it waits for GRACE seconds
 #      (45 minutes); when none has started by then, OTHER, the night of H and N, takes the card
-#   3. the judging (JUDGE) as soon as B and D have both ended, for those that are DONE; A after its own run
+#   3. the judging (JUDGE) as soon as B and D have both ended, for those that are DONE; A after its own run. While r8.1/stock/HOLD-A is there,
+#      A waits after that judging, an hour at the longest
 # Ends with one line in r8.1/stock/NIGHT. The course is in r8.1/stock/logs/night.log. It lies BESIDE the copy that trains, as run_probes.sh does.
 set -euo pipefail
 W="${GPU_TRAIN_DIR:-$HOME/gpu-train}"
@@ -97,6 +98,13 @@ while [[ ${#todo[@]} -gt 0 ]]; do
   todo=(${rest[@]+"${rest[@]}"})
   [[ "$first" == 1 ]] || pause "${PAUSE:-300}"
   first=0
+  if [[ -e "$P/HOLD-$now" && " ${todo[*]-} " != *" B "* && " ${todo[*]-} " != *" D "* ]]; then
+    # another measurement has the card: until somebody takes the file away, at the longest HOLD_MOST seconds (an hour). B and D are never held for A
+    since="$(date +%s)"
+    say "$now is held: $P/HOLD-$now is there; it starts by itself in $(( ${HOLD_MOST:-3600} / 60 )) minutes"
+    while [[ -e "$P/HOLD-$now" && $(( $(date +%s) - since )) -lt "${HOLD_MOST:-3600}" ]]; do pause "${EVERY:-60}"; done
+    [[ -e "$P/HOLD-$now" ]] && say "$now: the time is over, HOLD-$now is still there" || say "$now: HOLD-$now is gone"
+  fi
   if try "$now"; then
     ran=1
     GOING=1 bash "$SELF/run_probes.sh" go "$now" 8>&- || say "$now: run_probes.sh ended with $?"

@@ -458,6 +458,24 @@ arm="$2"; L="$P/logs/probe-$arm"; mkdir -p "$L"; echo "run $arm" >> "$P/course";
         self.assertEqual((end, other), ("DONE: B, D, A and their judging", ""), said)
         self.assertEqual(course, ["smoke B", "run B", "smoke D", "run D", "judge B D", "smoke A", "run A", "judge A"])
 
+    def test_a_waits_after_the_judging_while_the_hold_file_is_there_but_not_for_ever(self):
+        for judge, least, words in ((f'( sleep 2; rm "{{p}}/HOLD-A" ) > /dev/null 2>&1 &', 1, "HOLD-A is gone"), ("", 3, "the time is over")):
+            with self.subTest(words):
+                self.setUp()
+                self.ready("B", "D", "A")
+                self.write(os.path.join(self.p, "HOLD-A"), "context-set\n")
+                self.write(os.path.join(self.p, "HOLD-B"), "nobody holds B\n")
+                end, course, said, _ = self.night('date +%s > "$P/at-$arm"; touch "$L/DONE"', judge=f'[[ "$1" == A ]] || date +%s > "{self.p}/at-judge"; ' + judge.replace("{p}", self.p), HOLD_MOST="30" if judge else "3")
+                self.assertEqual(course, ["smoke B", "run B", "smoke D", "run D", "judge B D", "smoke A", "run A", "judge A"], said)
+                self.assertIn(words, said)
+                self.assertNotIn("B is held", said)
+                at = {}
+                for name in ("judge", "A"):
+                    with open(os.path.join(self.p, "at-" + name)) as f:
+                        at[name] = int(f.read())
+                self.assertGreaterEqual(at["A"] - at["judge"], least)
+                self.assertLess(at["A"] - at["judge"], 20)
+
     def test_an_arm_that_is_ready_later_is_taken_later(self):
         self.ready("D")
         later = " ".join(f'mkdir -p "$P/data"; echo x > "$P/{n}";' for n in ("YES-B", "KEPT_OUT-B", "record/B-before.json", "data/GATES_OK-B"))
