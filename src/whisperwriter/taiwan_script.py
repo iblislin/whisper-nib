@@ -11,11 +11,12 @@ of the text say where that is: OpenCC's own tables know the ones that exist in o
 | the text has | what happens |
 |---|---|
 | characters of Simplified only, none of Traditional only | OpenCC converts it whole, as ever |
-| none of Simplified only | only OpenCC's last step: the characters of Taiwan (裏 -> 裡) and, for s2twp, its words (軟件 -> 軟體) |
+| of Traditional only, none of Simplified only | only OpenCC's last step: the characters of Taiwan (裏 -> 裡) and, for s2twp, its words (軟件 -> 軟體) |
 | both | the same, after the Simplified parts were converted (_convert_simplified_parts) |
+| neither (后天去里面看看) | the same, after the words that cannot be Traditional were converted (后天, 里面) |
 
-A text that shows neither script (后面) counts as Traditional: 里, 后, 干, 台, 岳, 游, 丑, 余, 范, 于
-are characters of both and never start the conversion.
+里, 后, 干, 台, 岳, 游, 丑, 余, 范, 于 are characters of both and never start the conversion by
+themselves. Words do, but only in a text that shows neither script: 鄰里面對 holds 里面 too.
 
 The tables are opencc_tables.json, which tools/opencc_tables.py makes from the installed OpenCC. The last
 step is done here, not by OpenCC: no stock configuration has the words of s2twp without its step from
@@ -34,6 +35,10 @@ CONFIGS = ('s2tw', 's2twp')
 # THE ONE SWITCH for 台: True writes 臺 for it, as OpenCC does (except in _STAYS); False leaves 台
 # as the model wrote it.
 TAI_IN_FULL = True
+
+# How many characters the live preview waits for one that shows the script. In 1,742 texts of ten public
+# sentences, in each script, 2 (Traditional) and 3 (Simplified) needed more; the longest was 18.
+WAIT = 16
 
 # Characters OpenCC counts as Simplified only, but which Taiwan writes too: 南庄, 佳肴, 發霉, 虱目魚,
 # 苧麻, 煙熏, 棱角. They start the conversion only in a text without any character of Traditional only.
@@ -85,25 +90,23 @@ _CLAUSE_END = re.compile('[，。：；！？、,:;!?\n]')
 _COMPATIBILITY_FORM = re.compile('[\uf900-\ufaff]')
 
 
-def has_simplified(text):
-    """Whether text has a character that exists in Simplified only."""
-    return bool(_A_SIMPLIFIED.search(text))
-
-
 def undecided(text):
     """Where the live preview must wait: the first character of text that the conversion may still
-    change because nothing in the text says yet which script it is. len(text) if there is none."""
+    change because nothing in the text says yet which script it is. len(text) if there is none.
+    It waits for WAIT characters at most."""
     if _A_SIMPLIFIED.search(text) or _A_TRADITIONAL.search(text):
         return len(text)
-    return next((at for at, ch in enumerate(text) if ch in _SAYS_NOTHING), len(text))
+    return next((at for at, ch in enumerate(text)
+                 if ch in _SAYS_NOTHING and len(text) - at <= WAIT), len(text))
 
 
-def to_taiwan(text, opencc_config, simplified, convert):
+def to_taiwan(text, opencc_config, as_written, convert):
     """text in the Traditional characters of Taiwan (s2tw), and in its words (s2twp).
 
-    simplified: has_simplified() of the text as it was before the kept words were taken out of it.
+    as_written: the text before the kept words were taken out of it; they say which script it is too.
     convert(text, opencc_config) runs OpenCC.
     """
+    simplified = _A_SIMPLIFIED.search(as_written)
     text = _STAYS.sub(lambda match: _STAYING[match.group()], text)
     if simplified and not _A_TRADITIONAL.search(text):
         text = convert(text, opencc_config)
@@ -112,11 +115,13 @@ def to_taiwan(text, opencc_config, simplified, convert):
     else:
         if simplified:
             text = _convert_simplified_parts(text, convert)
+        elif not _A_TRADITIONAL.search(as_written):
+            text = _replace(text, _simplified_words())
         if TAI_IN_FULL:
             text = text.replace('台', '臺')
         if _COMPATIBILITY_FORM.search(text):    # OpenCC does this first in every conversion
             text = _COMPATIBILITY_FORM.sub(lambda m: unicodedata.normalize('NFC', m.group()), text)
-        text = _taiwan_forms(text, opencc_config)
+        text = _replace(text, _taiwan_step(opencc_config))
     for char, placeholder in _STAYING.items():
         text = text.replace(placeholder, char)
     return text
@@ -153,31 +158,40 @@ def _convert_simplified_parts(text, convert):
     return ''.join(out)
 
 
-@functools.lru_cache(maxsize=None)
-def _taiwan_step(opencc_config):
-    """The last step of an OpenCC config that writes for Taiwan, as (pattern of the places where an
-    entry may begin, {first character: [(entry, what is written for it)]}).
-
-    It has words (s2twp only), then names that keep a character, then single characters. The
-    longest entry of the first table that has one wins, as in OpenCC.
-    """
-    words = dict(_TABLES['taiwan_phrases']) if opencc_config == 's2twp' else {}
-    # 台 may still stand there (TAI_IN_FULL)
-    words.update({word.replace('臺', '台'): form for word, form in words.items()})
+def _index(*tables):
+    """The {entry: form} tables for _replace(): (pattern of the places where an entry may begin,
+    {first character: [(entry, form)]}), first table first and in it the longest entry first."""
     entries = {}
-    for table in (words, _TABLES['taiwan_variant_phrases'], _TABLES['taiwan_variants']):
+    for table in tables:
         for entry in sorted(table, key=len, reverse=True):
             entries.setdefault(entry[0], []).append((entry, table[entry]))
     singles = {entry for of_one in entries.values() for entry, _ in of_one if len(entry) == 1}
     seconds = {entry[1] for of_one in entries.values() for entry, _ in of_one if len(entry) > 1}
-    place = (_any_of(entries).pattern
-             + f'(?:(?<={_any_of(singles).pattern})|(?={_any_of(seconds).pattern}))')
-    return re.compile(place), entries
+    place = f'(?={_any_of(seconds).pattern})'
+    if singles:
+        place = f'(?:(?<={_any_of(singles).pattern})|{place})'
+    return re.compile(_any_of(entries).pattern + place), entries
 
 
-def _taiwan_forms(text, opencc_config):
-    """text after the last step of opencc_config."""
-    places, entries = _taiwan_step(opencc_config)
+@functools.lru_cache(maxsize=None)
+def _taiwan_step(opencc_config):
+    """The last step of an OpenCC config that writes for Taiwan: words (s2twp only), then names that
+    keep a character, then single characters."""
+    words = dict(_TABLES['taiwan_phrases']) if opencc_config == 's2twp' else {}
+    # 台 may still stand there (TAI_IN_FULL)
+    words.update({word.replace('臺', '台'): form for word, form in words.items()})
+    return _index(words, _TABLES['taiwan_variant_phrases'], _TABLES['taiwan_variants'])
+
+
+@functools.lru_cache(maxsize=None)
+def _simplified_words():
+    return _index(_TABLES['words'])
+
+
+def _replace(text, index):
+    """text with the entries of an _index() in their other form. As in OpenCC, from left to right,
+    and at each place the longest entry of the first table that has one."""
+    places, entries = index
     out = []
     done = 0
     for place in places.finditer(text):

@@ -390,8 +390,7 @@ def convert_keeping(text, opencc_config, keep_spec):
     for form, placeholder in shields:
         text = text.replace(form, placeholder)
     if opencc_config in taiwan_script.CONFIGS:
-        text = taiwan_script.to_taiwan(text, opencc_config, taiwan_script.has_simplified(as_written),
-                                       convert_with_opencc)
+        text = taiwan_script.to_taiwan(text, opencc_config, as_written, convert_with_opencc)
     else:
         text = convert_with_opencc(text, opencc_config)
     if _PLACEHOLDER.search(text):

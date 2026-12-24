@@ -159,8 +159,9 @@ start the conversion.
 | the text has | what happens |
 |---|---|
 | Simplified only, nothing of Traditional only | `convert_with_opencc(text, opencc_config)`, the whole text, as before |
-| nothing of Simplified only | OpenCC's last step alone: the characters of Taiwan (`裏` → `裡`) and for `s2twp` its words (`軟件` → `軟體`). OpenCC itself does not run |
+| Traditional only, nothing of Simplified only | OpenCC's last step alone: the characters of Taiwan (`裏` → `裡`) and for `s2twp` its words (`軟件` → `軟體`). OpenCC itself does not run |
 | both | the Simplified parts are converted first, then as in the line above |
+| neither (`后天去里面看看`) | the words that cannot be Traditional are converted first (`后天`, `里面`), then the same |
 
 - **The unit in a mixed text is the character, decided by its neighbours.** A character of Simplified
   only is always converted. A character of both is converted if the nearest character that shows a
@@ -171,8 +172,16 @@ start the conversion.
 - **`台` becomes `臺`**, as OpenCC does it, except where `台` is right by itself (`兄台`, `台端`, `台啟`,
   `天台山`, `控制台`, `台州`, `仙台`, `台積電`, `郭台銘`, `龍應台`). `taiwan_script.TAI_IN_FULL = False`
   leaves every `台` as the model wrote it. `老么` stays too.
-- Known price: Simplified text without any character of Simplified only (`在哪里`, `三天后`) stays as
-  it is. Such a sentence is converted when another sentence of the same text shows the script.
+- **Words as evidence**, only in a text that shows neither script: the phrases of OpenCC's STPhrases
+  whose Traditional form is another one. Only their places change, so `岳` beside them stays, and the
+  longest phrase wins (`公里` keeps its `里` in `每公里面`). Left out by `tools/opencc_tables.py`: words
+  that Taiwan writes that way too (`了解`, `宣布`, `占有`, `周末`), places and names (`水里`, `于美人`).
+  In a text with a character of Traditional only they mean nothing: `鄰里面對` holds `里面`.
+- Known price: in a text that shows neither script a character of both outside such a word stays
+  (`晚餐后`, `桌游`), and in a Traditional text a stray word of such characters stays (`腦海里的聲音`).
+  A name in a Simplified text cannot be told from a word: `范先生的余额` becomes `範先生的餘額`.
+- The live preview keeps such a character grey until a character shows the script, for 16
+  characters (`taiwan_script.WAIT`) at most.
 
 ### 5.4 Replacements DSL: `parse_replacement_rules(spec)` and `apply_replacements(text, spec)`
 

@@ -15,12 +15,16 @@ binary (.ocd2); the package's own `opencc_dict` program turns them into text. Th
   itself, without those that Taiwan writes that way (床, 峰, 群: OpenCC's standard form is another).
   To OpenCC 万, 种, 确 and 厂 are Traditional too, as rare characters of their own (万俟). They count
   as Simplified here: OpenCC's first form is another, and they are not among the common characters
-  of Taiwan (level 1 of Big5, which Python's codec knows);
+  of Taiwan (level 1 of Big5, which Python's codec knows; NOT_TAIWANESE has four exceptions);
 - traditional_only: characters of TSCharacters whose Simplified forms do not include the
   character itself, without those of simplified_only;
 - both: the other characters of STCharacters with several Traditional forms, one of them the
   character itself (里, 后, 只): they say nothing about the script, and the conversion may change
   them;
+- words: phrases of STPhrases made of characters that say nothing about the script, whose Traditional
+  form is another one (里面: 裡面). They are the only evidence in a text without a character of one
+  script only. The same table has the phrases that keep their form where they overlap such a word
+  (公里), because the longest phrase wins, as in OpenCC. See _changed() for what is left out;
 - taiwan_phrases, taiwan_variant_phrases, taiwan_variants: the last step of OpenCC's s2twp, which
   exchanges words (TWPhrases) and characters (TWVariantsPhrases, TWVariants) for Taiwan. Only the
   first form of each entry, which is the one OpenCC writes.
@@ -37,6 +41,26 @@ import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILE = os.path.join(REPO, 'src', 'whisperwriter', 'opencc_tables.json')
+
+
+# Common characters by Big5 that Taiwan writes otherwise all the same: 願, 薦, 蟲, 掛.
+NOT_TAIWANESE = '愿荐虫挂'
+# Characters that Taiwan writes in these words too (了解, 宣布, 占有, 周末, 念書, 娘家, 吧台), and what OpenCC
+# would make of them. Such a word does not show that a text is Simplified.
+ALSO_TAIWANESE = {
+    '了': '瞭', '布': '佈', '占': '佔', '周': '週', '念': '唸', '娘': '孃', '托': '託', '伙': '夥', '回': '迴',
+    '岩': '巖', '酸': '痠', '彩': '綵', '杯': '盃', '扎': '紮', '升': '昇', '欲': '慾', '凶': '兇', '巨': '鉅',
+    '克': '剋', '奸': '姦', '幸': '倖', '戚': '慼', '弦': '絃', '咽': '嚥', '挨': '捱', '哄': '鬨', '暗': '闇',
+    '污': '汙', '泄': '洩', '局': '侷', '恤': '卹', '昆': '崑', '愈': '癒', '拐': '柺', '雇': '僱', '背': '揹',
+    '扣': '釦', '表': '錶', '家': '傢', '具': '俱', '溪': '谿', '沾': '霑', '合': '閤', '朱': '硃', '蒙': '濛矇懞',
+    '修': '脩', '曲': '麴', '席': '蓆', '搜': '蒐', '向': '曏', '台': '檯臺', '出': '齣', '凌': '淩', '夫': '伕',
+    '胡': '衚', '同': '衕',
+}
+# Right as they are: places (水里, 甲后路, and 后里 after a word that would take its 后), and what is a surname with the beginning of a name as often as a
+# word (余光, 于美人; OpenCC itself keeps 余光中 and many other whole names).
+NAMES = frozenset((
+    '水里', '山里', '里里', '甲后路', '去后里', '在后里', '往后里', '向后里', '于家', '于心', '于征', '于杰', '于民', '于美', '于美人', '余光', '余子', '余威',
+    '余安', '余思', '余映', '余明', '余江', '余波', '余珍', '余霞', '余音', '余香', '岳云', '范文', '范金'))
 
 
 def _opencc_dict():
@@ -69,6 +93,35 @@ def is_common_in_taiwan(char):
         return False
 
 
+def _changed(phrase, form):
+    """What a phrase that shows Simplified becomes; the phrase itself if it does not show it."""
+    return ''.join(old if new in ALSO_TAIWANESE.get(old, '') else new
+                   for old, new in zip(phrase, form))
+
+
+def _words(variants, one_script):
+    """The `words` table: {phrase: its Traditional form of Taiwan}."""
+    words = {}
+    for name in ('STPhrases_GeneratedFromRegionalPhrases', 'STPhrases'):
+        for phrase, forms in read_dictionary(name).items():
+            if max(phrase) <= '\uffff' and one_script.isdisjoint(phrase):
+                forms = [''.join(variants.get(char, char) for char in form) for form in forms]
+                words[phrase] = phrase if phrase in forms else _changed(phrase, forms[0])
+    words.update({name: name for name in NAMES})
+    changed = {phrase for phrase, form in words.items() if form != phrase}
+    # the beginnings of a changed phrase that hold a character it changes
+    begins = {phrase[:n] for phrase in changed for n in range(1, len(phrase) + 1)
+              if words[phrase][:n] != phrase[:n]}
+
+    def vouches(phrase):
+        """Whether phrase keeps a character that a changed phrase inside it, or over its end, changes."""
+        return any(phrase[at:] in begins
+                   or any(phrase[at:end] in changed for end in range(at + 1, len(phrase) + 1))
+                   for at in range(len(phrase)))
+    return {phrase: form for phrase, form in sorted(words.items())
+            if phrase in changed or vouches(phrase)}
+
+
 def build():
     import opencc
     to_traditional = read_dictionary('STCharacters')
@@ -81,7 +134,7 @@ def build():
 
     simplified = {char for char, forms in to_traditional.items()
                   if char <= '\uffff' and taiwan(char) != char
-                  and not (char in forms and is_common_in_taiwan(char))}
+                  and not (char in forms and is_common_in_taiwan(char) and char not in NOT_TAIWANESE)}
     traditional = {char for char, forms in to_simplified.items()
                    if char <= '\uffff' and char not in forms} - simplified
     first = {name: {key: forms[0] for key, forms in sorted(read_dictionary(name).items())}
@@ -93,7 +146,9 @@ def build():
         'simplified_only': ''.join(sorted(simplified)),
         'traditional_only': ''.join(sorted(traditional)),
         'both': ''.join(sorted(char for char, forms in to_traditional.items()
-                               if char in forms and len(forms) > 1 and char not in simplified)),
+                               if char in forms and char not in simplified
+                               and any(variants.get(form, form) != char for form in forms))),
+        'words': _words(variants, simplified | traditional),
         'taiwan_variants': dict(sorted(variants.items())),
         'taiwan_variant_phrases': first['TWVariantsPhrases'],
         'taiwan_phrases': first['TWPhrases'],

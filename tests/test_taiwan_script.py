@@ -67,9 +67,6 @@ class TraditionalTextStays(Case):
     def test_what_was_right_stays_right(self):
         self.assertStays(['走了三公里', '三里路', '后里', '岳父', '只有三個', '水準', '干涉'])
 
-    def test_a_text_that_shows_no_script_counts_as_traditional(self):
-        self.assertStays(['水里', '后里', '山里'])
-
     def test_opencc_is_not_asked(self):
         with mock.patch.object(postprocess, 'convert_with_opencc') as asked:
             self.assertStays(['請找里長', '后里'])
@@ -109,6 +106,34 @@ class SimplifiedTextIsConverted(Case):
                 with self.subTest(text, config=config):
                     self.assertEqual(self.convert(text, config),
                                      postprocess.convert_with_opencc(text, config))
+
+
+class TextThatShowsNoScript(Case):
+    """No character of one script only: words that cannot be Traditional are the evidence."""
+
+    def test_such_words_are_converted(self):
+        self.assertConverts([
+            ('后天去里面看看', '後天去裡面看看'), ('在哪里', '在哪裡'), ('三天后', '三天後'), ('里面', '裡面'), ('后面有人', '後面有人'),
+            ('先不要去那里', '先不要去那裡'), ('一加一等于二。', '一加一等於二。'), ('于是走了', '於是走了'), ('干杯', '乾杯')])
+
+    def test_only_their_places_are_converted(self):
+        self.assertConverts([('岳小姐在里面', '岳小姐在裡面'), ('游小姐三天后去后里', '游小姐三天後去后里'),
+                             ('后天去峇里', '後天去峇里')])
+
+    def test_right_traditional_text_without_evidence_stays(self):
+        self.assertStays(['明天去后里', '住在后里', '水里玉山段','山里隧道', '金包里大路', '甲后路', '皇后', '公里', '每公里面', '余光中', '于美人', '范文芳',
+                          '岳父', '了解', '人口分布', '周末', '只有三人', '若干人', '張三丰'])
+
+    def test_a_traditional_character_makes_such_words_stay(self):
+        self.assertStays(['鄰里面對大眾', '答案卷上寫著', '這里面'])
+
+    def test_a_kept_traditional_word_is_evidence_too(self):
+        self.assertEqual(self.convert('說明了里面', 's2tw'), '說明了里面')
+        self.assertEqual(self.convert('權限在鄰里面前', 's2tw', ['權限', '鄰']), '權限在鄰里面前')
+
+    def test_the_words_of_taiwan_come_after_them(self):
+        self.assertConverts([('在后台打包', '在後臺打包')], ['s2tw'])
+        self.assertConverts([('后天的文件', '後天的檔案')], ['s2twp'])
 
 
 class MixedText(Case):
@@ -208,7 +233,8 @@ class Tables(Case):
             for name in names:
                 for entry, form in self.tables[name].items():
                     with self.subTest(entry):
-                        self.assertEqual(taiwan_script._taiwan_forms(entry, config), form)
+                        self.assertEqual(
+                            taiwan_script._replace(entry, taiwan_script._taiwan_step(config)), form)
 
     def test_the_packages_ship_the_files(self):
         def read(*parts):
@@ -224,12 +250,20 @@ class Tables(Case):
 
 class Preview(Case):
     def test_an_ambiguous_character_waits_until_the_text_shows_its_script(self):
-        # 后 stands more than four characters before the first character that says Simplified
+        # 后 stands more than four characters before the first character that says Simplified, and
+        # 吃完后 is no word of the table
         preview = PreviewText(lambda: {'opencc_config': 's2tw'})
         settled = [preview.update(committed, '')[0]
-                   for committed in ('三天后', '三天后，大家一起', '三天后，大家一起去看书，好不好')]
-        self.assertEqual(settled[:2], ['', '三天'])
-        self.assertTrue(settled[2].startswith('三天後，大家一起去看書'), settled)
+                   for committed in ('吃完后', '吃完后，大家一起', '吃完后，大家一起去看书，好不好')]
+        self.assertEqual(settled[:2], ['', '吃完'])
+        self.assertTrue(settled[2].startswith('吃完後，大家一起去看書'), settled)
+
+    def test_it_waits_for_so_many_characters_at_most(self):
+        preview = PreviewText(lambda: {'opencc_config': 's2tw'})
+        text = '吃完后，' + '大家一起去玩好不好' * 3
+        shown = [(preview.update(text[:n], '') or (None,))[0] for n in range(3, len(text) + 1)]
+        waited = next(n for n, settled in enumerate(shown) if settled and '后' in settled)
+        self.assertEqual(waited, taiwan_script.WAIT)
 
     def test_traditional_text_does_not_wait(self):
         preview = PreviewText(lambda: {'opencc_config': 's2tw'})
