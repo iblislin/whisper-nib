@@ -147,6 +147,16 @@ class Counting(Folder):
         answers = []
         score_round.score(job, self.at, None, answers)
         self.assertEqual(answers, ['unsaid\tsaid: 我找他\twritten: 我找陳大文'])
+        self.put('job.json', json.dumps(job))
+        self.put('answers.tsv', 'old')
+        path = os.path.join(self.at, 'answers.tsv')
+        os.chmod(path, 0o644)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(score_round.main([os.path.join(self.at, 'job.json'), '--out', os.path.join(self.at, 'out.json'), '--answers', path]), 0)
+        with open(path, encoding='utf-8') as f:
+            self.assertEqual(f.read(), answers[0] + '\n')
+        if os.name != 'nt':
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)         # texts of recordings: for the owner only
 
     def combined(self, combined, second='s'):
         refs = [{'text': '我們今天去公園'}] * 30

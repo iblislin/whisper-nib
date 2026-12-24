@@ -36,6 +36,7 @@ repository.
 | `lora_rank_use.py` | run by `merge_and_convert.sh` after every merge (#293): how many of the LoRA's directions hold 90 % of the change, and a WARNING at 80 % of the rank or more in any part of the model; never stops a merge; `--json` for the record of the round |
 | `score_round.py`, `to_ggml.sh` | every number of a round from finished texts, in one JSON file (see "Scoring a round"); merged weights to a ggml file with the two programs that made r7.1's and r8's. Tests: `tests/test_score_round.py` |
 | `decode_round.py`, `launch_decode.sh` | the texts that `score_round.py` reads: every set and every model from one job file, under `gpu1.lock` (see "Decoding a round"). Tests: `tests/test_decode_round.py` |
+| `private_file.py` | both write texts through it: mode 600 also when the file was there before, and a symbolic link is never followed. Tests: `tests/test_private_file.py` |
 | `test_resumable_train.py`, `test_train_main_cpu.py` | CPU tests of the above, including the "resumed run equals uninterrupted run" proof (see "Checks") |
 | `test_ctc_aux.py`, `test_ctc_export.py` | CPU tests of the CTC loss (against stock `ctc_loss` and brute-force path enumeration), the gradients, and the export |
 | `test_best_dev.py`, `test_spec_augment.py`, `test_merge_best_dev.py` | CPU tests of the best-dev keeper, SpecAugment, and merging from best-dev (including `merge_and_convert.sh` with stubbed tools) |

@@ -48,8 +48,9 @@ import sys
 
 import numpy as np
 
-SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src')
-sys.path.insert(0, SOURCE)
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, '..', '..', 'src')]
+import private_file  # noqa: E402
 from whisperwriter.evalset import mixed_errors as me  # noqa: E402
 
 BOOT, SEED = 10000, 0
@@ -359,8 +360,7 @@ def main(argv=None):
         answers = [] if args.answers else None
         results, differences = score(job, os.path.dirname(os.path.abspath(args.job)), weights, answers)
         if args.answers:
-            with os.fdopen(os.open(args.answers, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as f:
-                f.writelines(line + '\n' for line in answers)
+            private_file.write(args.answers, ''.join(line + '\n' for line in answers))
             print(f'{len(answers)} answers with a listed word that nobody said: {args.answers}')
     except (Wrong, OSError, KeyError) as error:
         print(f'score_round: {type(error).__name__}: {error}', file=sys.stderr)

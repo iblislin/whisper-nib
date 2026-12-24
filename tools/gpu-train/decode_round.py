@@ -40,6 +40,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.join(HERE, '..', '..')
 sys.path[:0] = [HERE, os.path.join(REPO, 'src'), os.path.join(REPO, 'tools')]
+import private_file  # noqa: E402
 
 RATE, FRAMES_PER_S, FULL = 16000, 50, 1500
 KNOWN = {'file', 'set', 'engine', 'list', 'before', 'window', 'segments', 'gain'}
@@ -201,8 +202,9 @@ def settings(job, spec, model_sha, words):
 
 def whole_lines(path):
     """The rows of an unfinished file. A last line that was cut by the stop is taken off the file."""
-    if not os.path.exists(path):
+    if not os.path.lexists(path):
         return []
+    private_file.append(path).close()          # refuses a link before anything is cut off
     with open(path, 'rb+') as f:
         data = f.read()
         good = data[:data.rfind(b'\n') + 1]
@@ -225,7 +227,7 @@ def decode(job, spec, model, engine, about, words, limit):
             wrote.setdefault(r[before['within']], []).append(d['text'])
     fixed = engine.fit(words, listed['tokens']) if 'tokens' in listed else []
     started = time.monotonic()
-    with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), 'a', encoding='utf-8') as f:
+    with private_file.append(part) as f:
         for r in rows[len(done):]:
             earlier = tail(wrote.get(r[before['within']], []), before['own']) if 'own' in before else r[before['field']] if before else ''
             at = time.monotonic()
@@ -240,9 +242,7 @@ def decode(job, spec, model, engine, about, words, limit):
 
 
 def write_meta(final, about):
-    with open(final + '.meta.json.tmp', 'w', encoding='utf-8') as f:
-        json.dump(about, f, indent=1)
-    os.replace(final + '.meta.json.tmp', final + '.meta.json')
+    private_file.write(final + '.meta.json', json.dumps(about, indent=1))
 
 
 def is_whole(job, spec, model, about, limit):
