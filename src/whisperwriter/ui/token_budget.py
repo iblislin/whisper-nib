@@ -119,7 +119,7 @@ class TokenBudget(QObject):
             self.total_note.hide()      # until there is something to add up
         self.sequence = 0
         self.applied = 0
-        self.thread = None
+        self.worker = None                # the thread of the last count (`thread()` is QObject's)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setInterval(COUNT_DEBOUNCE_MS)
@@ -187,9 +187,9 @@ class TokenBudget(QObject):
         self.timer.stop()
         self.pending = False
         self.sequence += 1
-        self.thread = threading.Thread(
+        self.worker = threading.Thread(
             target=self.work, args=(self.sequence, self.snapshot(), self._relay), daemon=True)
-        self.thread.start()
+        self.worker.start()
 
     @staticmethod
     def work(sequence, snapshot, relay):
@@ -239,7 +239,7 @@ class TokenBudget(QObject):
     def flush(self):
         """Count now and wait for the result (tests, and a window that is about to be shown)."""
         self.start_count()
-        self.thread.join()
+        self.worker.join()
         deadline = time.monotonic() + 5
         while self.applied != self.sequence and time.monotonic() < deadline:
             QCoreApplication.processEvents()
