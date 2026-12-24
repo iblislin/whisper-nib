@@ -350,6 +350,22 @@ class TwoSessions(Case):
         assert_within(self, lambda: self.label.text == '', 'the box to close behind the second')
         self.assertEqual(self.pasted[1], (B, 'two three '))
 
+    def test_the_end_of_one_that_said_nothing_leaves_the_box_of_the_next(self):
+        self.speak(A)
+        first = self.recorders[-1]
+        go_on = threading.Event()
+        self.addCleanup(go_on.set)
+        self.front = B
+        self.texts += [lambda: 'two ', lambda: go_on.wait(WITHIN_S) and 'three ']
+        self.press()
+        assert_within(self, lambda: self.label.text == 'two ', 'the second to say something')
+        first.sessionEndedSignal.emit(first.mark(False))
+        self.assertEqual(self.label.text, 'two ')
+        go_on.set()
+        self.until_pasted(1)
+        assert_within(self, lambda: self.label.text == '', 'the box to close behind the second')
+        self.assertEqual(self.pasted, [(B, 'two three ')])
+
     def test_a_cancelled_one_pastes_nothing_and_leaves_the_label_empty(self):
         go_on, second = threading.Event(), threading.Event()
         self.addCleanup(go_on.set)

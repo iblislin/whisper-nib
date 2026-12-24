@@ -982,8 +982,8 @@ Now the segments pile up (§17.5) and are pasted once, here.
    thread, when `misc.noise_on_completion` is truthy.
 4. (#89) The transcript box beside the REC label closes AFTER the paste, whatever it did:
    `rec_indicator.end_session_text()` (when `rec_indicator` is truthy) runs on the GUI thread
-   from the typing worker's `finally`; a session with nothing to paste (step 1) closes it at once. The
-   paste does not close it when the next session has begun meanwhile (#287): the box is that one's now.
+   from the typing worker's `finally`; a session with nothing to paste (step 1) closes it at once. Neither
+   does when the next session has begun meanwhile (#287): the box is that one's now.
    While the session's last segment is still being transcribed (the label says Transcribing) the
    box stays with the text so far, and that segment's text is appended when it arrives (§17.5).
 

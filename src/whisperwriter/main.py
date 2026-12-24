@@ -365,6 +365,12 @@ def _end_session_text(host):
         indicator.end_session_text()
 
 
+def _close_session_box(host):
+    """The same, unless the next session has begun meanwhile: the box is that one's now (#287)."""
+    if not isinstance(getattr(host, '_session', None), SessionBuffer):
+        _end_session_text(host)
+
+
 def _mic_session(host, what):
     """#150: a continuous session began ('started') or is over ('over': its text was delivered,
     it had none, or it was cancelled), for the warning gate. On the GUI thread or the typing
@@ -2775,7 +2781,7 @@ class WhisperWriterApp(QObject):
         if session is newest:
             self._session = None        # else the next one has begun already (#287)
         if not isinstance(session, SessionBuffer) or not session:
-            _end_session_text(self)     # nothing to paste: the transcript box has nothing to wait for
+            _close_session_box(self)    # nothing to paste: the transcript box has nothing to wait for
             _mic_session(self, 'over')
             return
         self.typist.submit(self._deliver_session, session.target, session.text(),
@@ -2795,9 +2801,7 @@ class WhisperWriterApp(QObject):
             _run_on_gui(self, self.open_correction_popup)
             raise
         finally:
-            # When the next session has begun meanwhile, the box is that one's (#287).
-            _run_on_gui(self, lambda: isinstance(getattr(self, '_session', None), SessionBuffer)
-                        or _end_session_text(self))
+            _run_on_gui(self, lambda: _close_session_box(self))
         self.input_simulator.last_paste.note_session_paste(segments)
 
         def completed():
