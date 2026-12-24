@@ -92,7 +92,7 @@ The text that the program pastes still comes from the full transcription.
 The preview needs:
 
 - A graphics card.
-- The q8_0 model of r7.1 or r6.
+- The q8_0 or q6_k model of r7.1, or the q8_0 model of r6.
 - A preview file of 47.2 MB. The installer with the q8_0 model includes it.
 
 If something is missing, a message below the switch tells you what to do. Dictation works without the preview.
