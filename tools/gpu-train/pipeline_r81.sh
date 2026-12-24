@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-# whisper-turbo-zhtw-r8.1 (#292, #293): r8's sounds and recipe, taught rightly. Runs inside the container that
+# whisper-turbo-zhtw-r8.1 (#292, #293): r7.1's sounds and recipe, taught rightly. Runs inside the container that
 # launch_r81.sh starts.
 #
 #   pipeline_r81.sh data             CPU: the list, the prompts of every use, the dev set, and every gate
 #   pipeline_r81.sh train [--smoke N]  GPU: the training, then merge and convert; the same command resumes it
 #
-# What differs from r8 (pipeline_r8.sh full), each behind a value of its own:
+# What differs from r7.1 (pipeline_r7.sh r71), each behind a value of its own:
 #   leave_out.py                      no row that holds a judged sentence
 #   lecture_case.py [--letters]       the English of the lecture labels with its true capitals
 #   one_form.py                       臺 and not 台, 裡 and not 裏: labels, lists and texts in the program's own form
-#   build_joined_rows.py --seams      time stamps and spaces at the seams; 4 % of the rows and not 10 %
+#   build_joined_rows.py --seams      not used (the maintainer, 2026-12-24): only when `recipe` asks for joined rows, and then for short windows too
 #   more_rows.py                      the clips with a said Latin term more often, each time with a list
 #   row_prompts.py -> --row-prompts   what stands in the prompt, a new draw for every use
 #   build_dev_r81.py                  the set that picks the checkpoint
 #   --keep-checkpoints 3              for the average of the last three
-# Held equal to r8: base model, seed 0, 1.5 passes, learning rate and its curve, LoRA, CTC, SpecAugment, noise, short
+# Held equal to r7.1: base model, seed 0, 1.5 passes, learning rate and its curve, LoRA, CTC, SpecAugment, noise, full
 # windows. Seed 1 is never used: the order of pass e comes from seed + e, so it would begin with seed 0's second pass.
 # Privacy: nothing here prints a training label or a prompt (counts, hashes and losses only).
 set -euo pipefail
