@@ -132,17 +132,23 @@ class WorkBudget(unittest.TestCase):
         commands = {'few': ['few'], 'many': ['many']}
         for fault, (interaction, _kind) in FAULTS.items():
             commands[fault] = ['many', '--fault', fault, interaction]
+        cls.results = cls.probe(commands)
+
+    @staticmethod
+    def probe(commands):
+        """{name: what the probe printed} for {name: its arguments}, all at the same time."""
         runs = {name: subprocess.Popen([sys.executable, PROBE, REPO, *arguments],
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 for name, arguments in commands.items()}
-        cls.results = {}
+        results = {}
         try:
             for name, run in runs.items():
                 out, err = run.communicate(timeout=280)
                 lines = [line for line in out.splitlines() if line.startswith('{')]
                 if run.returncode or not lines:
                     raise AssertionError(f'the probe failed ({name}):\n{out[-2000:]}\n{err[-4000:]}')
-                cls.results[name] = json.loads(lines[-1])
+                results[name] = json.loads(lines[-1])
+            return results
         finally:
             for run in runs.values():
                 if run.poll() is None:
@@ -168,6 +174,17 @@ class WorkBudget(unittest.TestCase):
                 if count > few + slack(kind, few):
                     grown[interaction, kind] = (few, count, many['biggest'][kind])
         new = {what: numbers for what, numbers in grown.items() if what not in GROWS}
+        if new:
+            # A busy machine only adds work (one more layout of the page), and not in every run; what grows
+            # with the rows is there every time. So the least of four runs is compared.
+            only = sorted({interaction for interaction, _kind in new})
+            again = self.probe({f'{rows}{n}': [rows, *only] for rows in ('few', 'many') for n in range(3)})
+            for interaction, kind in list(new):
+                least = {rows: min(found[interaction]['totals'].get(kind, 0) for found in
+                                   [self.results[rows], *(again[f'{rows}{n}'] for n in range(3))])
+                         for rows in ('few', 'many')}
+                if least['many'] <= least['few'] + slack(kind, least['few']):
+                    del new[interaction, kind]
         self.assertEqual(new, {}, '(few rows, many rows, the widgets with the most)')
         self.assertEqual(set(GROWS) - set(grown), set(), 'grows no more: take it out of GROWS')
 
