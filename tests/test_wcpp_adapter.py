@@ -12,7 +12,9 @@ into the GGUF file the whisper.cpp fork's whisper_stream_adapter_load reads. Pin
   dimension order ([n_in, rank] for lora_a, [rank, n_out] for lora_b), the values unchanged in f16, and
   every tensor's data aligned to 32 bytes;
 - convert refuses an incomplete adapter, a shape the model does not have, a rank the config does not
-  name, and base files of different layouts.
+  name, and base files of different layouts;
+- add-base writes a copy that is byte for byte what convert writes with that file among the bases, leaves
+  the old adapter alone, and refuses a file already listed, another layout and an existing target.
 
 Run:  $PY -m unittest tests.test_wcpp_adapter -v
 """
@@ -39,7 +41,7 @@ MODULES = ['self_attn.q_proj', 'self_attn.k_proj', 'self_attn.v_proj', 'self_att
 
 def write_ggml(path, n_layer=N_LAYER, n_state=N_STATE, ttype=1, seed=0, change=None):
     """A minimal legacy whisper.cpp ggml file: hparams, mel filters, a small vocabulary, the encoder's
-    projection weights and one layer norm per layer, stored as f16 (ttype 1) or q8_0 (ttype 8)."""
+    projection weights and one layer norm per layer, stored as f16 (ttype 1), q8_0 (8) or q6_k (14)."""
     rng = np.random.default_rng(seed)
     with open(path, 'wb') as f:
         f.write(struct.pack('<I', 0x67676d6c))
@@ -56,7 +58,8 @@ def write_ggml(path, n_layer=N_LAYER, n_state=N_STATE, ttype=1, seed=0, change=N
                 if ttype == 1:
                     data = rng.standard_normal(n).astype('<f2').tobytes()
                 else:
-                    data = rng.integers(0, 256, n // 32 * 34, dtype=np.uint8).tobytes()
+                    size = n // 32 * 34 if ttype == 8 else n // 256 * 210  # q8_0, q6_k
+                    data = rng.integers(0, 256, size, dtype=np.uint8).tobytes()
                 if change == name.decode():
                     data = bytes([data[0] ^ 1]) + data[1:]
                 f.write(struct.pack('<3i', 2, len(name), ttype) + struct.pack('<2i', n_in, n_out) + name + data)
@@ -188,6 +191,58 @@ class Convert(unittest.TestCase):
         lora['layers.0.self_attn.x_proj.lora_A.default.weight'] = np.zeros((RANK, N_STATE), np.float32)
         with self.assertRaisesRegex(ValueError, 'unexpected key'):
             wa.convert(lora, CONFIG, [self.f16], self.out)
+
+
+class AddBase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.f16, self.q8, self.q6, self.old, self.new, self.direct = (
+            os.path.join(self.tmp.name, n) for n in ('f16.bin', 'q8.bin', 'q6.bin', 'old.gguf', 'new.gguf', 'd.gguf'))
+        write_ggml(self.f16)
+        write_ggml(self.q8, ttype=8)
+        write_ggml(self.q6, seed=7)  # other stored bytes, the same layout
+        self.lora = fake_lora()
+        wa.convert(self.lora, CONFIG, [self.f16, self.q8], self.old, 'name-x', 'base-y', 'other', 'abc')
+
+    def read(self, path):
+        with open(path, 'rb') as f:
+            return f.read()
+
+    def test_is_what_convert_writes_with_that_base(self):
+        before = self.read(self.old)
+        wa.add_base(self.old, [self.q6], self.new)
+        wa.convert(self.lora, CONFIG, [self.f16, self.q8, self.q6], self.direct, 'name-x', 'base-y', 'other', 'abc')
+        self.assertEqual(self.read(self.new), self.read(self.direct))
+        self.assertEqual(self.read(self.old), before)
+
+    def test_takes_a_q6_k_file(self):
+        write_ggml(self.q6, ttype=14, n_state=256)  # q6_k rows are multiples of 256 values
+        lora = fake_lora(n_state=256)
+        old = os.path.join(self.tmp.name, 'wide.gguf')
+        f16 = os.path.join(self.tmp.name, 'wide-f16.bin')
+        write_ggml(f16, n_state=256)
+        wa.convert(lora, CONFIG, [f16], old)
+        meta = wa.add_base(old, [self.q6], self.new)
+        _, t = wa.read_ggml(self.q6, ['encoder.blocks.0.attn.query.weight', 'encoder.blocks.1.attn.query.weight'])
+        self.assertEqual([len(t[n][2]) for n in sorted(t)], [256 * 210] * 2)
+        self.assertEqual(meta['whisper.adapter.base.fingerprints'][1], wa.fingerprint(self.q6)[1])
+
+    def test_refuses_a_listed_base(self):
+        with self.assertRaisesRegex(ValueError, 'already'):
+            wa.add_base(self.old, [self.q8], self.new)
+        self.assertFalse(os.path.exists(self.new))
+
+    def test_refuses_another_layout(self):
+        for kw in (dict(n_layer=3), dict(n_layer=1), dict(n_state=64)):
+            write_ggml(self.q6, seed=7, **kw)
+            with self.subTest(**kw), self.assertRaisesRegex(ValueError, 'layout|shape'):
+                wa.add_base(self.old, [self.q6], self.new)
+            self.assertFalse(os.path.exists(self.new))
+
+    def test_refuses_an_existing_target(self):
+        with self.assertRaisesRegex(ValueError, 'exists'):
+            wa.add_base(self.old, [self.q6], self.old)
 
 
 if __name__ == '__main__':

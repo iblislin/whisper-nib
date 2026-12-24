@@ -20,12 +20,14 @@ Tensors: encoder.blocks.<i>.<attn.query|attn.key|attn.value|attn.out|mlp.0|mlp.2
 Fingerprint of a ggml model: FNV-1a 64 over the stored bytes of encoder.blocks.0.attn.query.weight, then of the
 last layer's, as "fnv1a64:<16 hex>". A LoRA-merged fine-tune such as r6 keeps the base model's layer norms and
 biases, so only the weights tell it from stock large-v3-turbo; the stored bytes differ per quantisation, hence one
-fingerprint per released file (f16, q8_0).
+fingerprint per file it may be loaded on (f16, q8_0, q6_k).
 
   convert --adapter adapter.pt --base ggml-f16.bin [--base ggml-q8_0.bin] --out adapter.gguf
           [--name NAME] [--base-name NAME] [--license ID]
   fingerprint model.bin [...]
   info adapter.gguf
+  add-base adapter.gguf --base ggml-q6_k.bin [...] --out new.gguf    (another file of the same model; the
+                                                                     tensors are copied, not converted)
 """
 import argparse
 import hashlib
@@ -76,6 +78,8 @@ def tensor_bytes(ttype, ne):
         return 2 * n
     if ttype == 8:  # q8_0: 32 values in 34 bytes
         return n // 32 * 34
+    if ttype == 14:  # q6_k: 256 values in 210 bytes (block_q6_K)
+        return n // 256 * 210
     raise ValueError(f'ggml tensor type {ttype} not supported here')
 
 
@@ -323,6 +327,34 @@ def convert(lora, config, bases, out, name='', base_name='', license_id='other',
     return {k: (v[1] if t == T_ARRAY else v) for k, t, v in kvs} | {'rank': rank, 'tensors': len(tensors)}
 
 
+def add_base(adapter, bases, out):
+    """A copy of a finished adapter that also lists the ggml files in bases (one fingerprint and sha256 each,
+    after the ones it has). Every other key and every tensor stays as it is. Returns the metadata written."""
+    if os.path.exists(out):
+        raise ValueError(f'{out}: exists; the copy is a new file')
+    meta, tensors = read_gguf(adapter)
+    if meta.pop('gguf.version') != GGUF_VERSION or meta.get('general.type') != 'adapter':
+        raise ValueError(f'{adapter}: not an adapter of this format')
+    prints = list(meta['whisper.adapter.base.fingerprints'])
+    sums = list(meta['whisper.adapter.base.sha256'])
+    n_layer = 1 + max(int(n.split('.')[2]) for n in tensors)
+    for b in bases:
+        hp, fp = fingerprint(b)
+        if fp in prints:
+            raise ValueError(f'{b}: the adapter lists {fp} already')
+        check_shapes({n: t[2] for n, t in tensors.items()}, hp)
+        if hp['n_audio_layer'] != n_layer:
+            raise ValueError(f'{b}: {hp["n_audio_layer"]} encoder layers, the adapter has {n_layer}: another layout')
+        prints.append(fp)
+        sums.append(sha256_file(b))
+    meta['whisper.adapter.base.fingerprints'] = prints
+    meta['whisper.adapter.base.sha256'] = sums
+    types = {str: T_STRING, int: T_UINT32, float: T_FLOAT32, list: T_ARRAY}  # all that convert writes
+    kvs = [(k, types[type(v)], (T_STRING, v) if isinstance(v, list) else v) for k, v in meta.items()]
+    write_gguf(out, kvs, {n: t[2] for n, t in tensors.items()})
+    return meta
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -333,6 +365,10 @@ def main(argv=None):
     c.add_argument('--name', default='whisper-turbo-zhtw-r6-blockcausal1')
     c.add_argument('--base-name', default='whisper-turbo-zhtw-r6')
     c.add_argument('--license', default='other')
+    b = sub.add_parser('add-base')
+    b.add_argument('adapter')
+    b.add_argument('--base', action='append', required=True)
+    b.add_argument('--out', required=True)
     f = sub.add_parser('fingerprint')
     f.add_argument('model', nargs='+')
     i = sub.add_parser('info')
@@ -341,6 +377,9 @@ def main(argv=None):
     if a.cmd == 'fingerprint':
         for m in a.model:
             print(f'{fingerprint(m)[1]}  {m}')
+        return 0
+    if a.cmd == 'add-base':
+        print(json.dumps(add_base(a.adapter, a.base, a.out), ensure_ascii=False, indent=1))
         return 0
     if a.cmd == 'info':
         meta, tensors = read_gguf(a.gguf)
