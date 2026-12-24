@@ -10,7 +10,7 @@
 
 Every clip stands twice: `prompt` none, and `prompt` some (row_prompts.py draws one). The parts are whole
 batches of 16, so the trainer can print each part's loss. No text of a judging set is taken. A
-clip's text may stand in the prompt of a training row (it is the text before its neighbour), never as a label.
+clip's text is no label of the training list, and it stands in no training prompt either: row_prompts.py gets this set as a judged one.
 Prints counts only.
 """
 import argparse

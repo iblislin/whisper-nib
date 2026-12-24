@@ -22,11 +22,17 @@ from build_train_mix_r4 import read_jsonl, write_jsonl
 PAIRS = {"台": "臺", "裏": "裡", "爲": "為", "祕": "秘", "污": "汙"}
 # forms of address, old names of places, and a person who writes the name so
 KEEP = ("兄台", "台端", "台啟", "台鑒", "台甫", "台照", "台駕", "天台山", "天台宗", "台州", "郭台銘")
-_KEEP = re.compile("|".join(KEEP) + "|[" + "".join(PAIRS) + "]")
+# Labels that a conversion from Simplified characters has damaged although they were Traditional: 「晴空萬裡」. All public labels were searched for the
+# characters that such a conversion writes, and these are the wrong places that were read. Whole pieces only: 「萬裡」 alone is right in 「千萬裡面」.
+# No conversion runs over a label, a list or a text here; OpenCC's t2s only compares.
+DAMAGED = {"參選裡長": "參選里長", "晴空萬裡": "晴空萬里", "裡奧納托": "里奧納托", "公路水裡玉山": "公路水里玉山", "而不是隻靠": "而不是只靠", "還是隻讓": "還是只讓",
+           "有隻發錯": "有只發錯", "濃鬱": "濃郁", "範律師": "范律師", "範老師": "范老師", "準許": "准許", "甲後線": "甲后線", "後豐大橋": "后豐大橋",
+           "後豐交流道": "后豐交流道"}
+_KEEP = re.compile("|".join((*KEEP, *DAMAGED)) + "|[" + "".join(PAIRS) + "]")
 
 
 def one_form(text):
-    return _KEEP.sub(lambda m: PAIRS.get(m[0], m[0]), text)
+    return _KEEP.sub(lambda m: DAMAGED.get(m[0]) or PAIRS.get(m[0], m[0]), text)
 
 
 def main(argv=None):

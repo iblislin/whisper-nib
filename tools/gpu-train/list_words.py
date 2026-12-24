@@ -41,11 +41,14 @@ NO_NOUN = re.compile(
     r"|^(?:[a-z-]+(?:ful|ous|ive|ic|ical|ed|able|ible|ish|less|ate|ing|ary|ent|ant|al|free|y)|sweet|exact|precise|extreme|genuine|whole|entire"
     r"|related|clear|new|old|big|small|vast|mellow|abrupt|abundant|deep|cold|warm|hot|dark|strong|weak|quick|slow|rich|poor|pure|smart|calm|sad)(?:;|,|$)", re.I)
 NO_NOUN_HAN = re.compile(
-    "[什有沒不很太個這那某每幾剛啊嗎呢吧嘛囉你我罷]|^[一兩二三]|的$|^(?:週|星期|禮拜)|^(?:大橋|市中|西方|老是|日本人|中國人|美國人|外國人)$|^[泰義日美中]式$|^[多違感英內在的攸全依缺無好難隨]|[性點處步時]$|^(.)\\1$|^[一二三四五六七八九十百千零]+$|^(?:昨|今|明|前|後)[天晚年日]$")
+    "[什有沒不很太個這那某每幾剛啊嗎呢吧嘛囉你我罷]|^[一兩二三]|的$|^(?:週|星期|禮拜)|^(?:大橋|市中|西方|老是|日本人|中國人|美國人|外國人)$|^[泰義日美中]式$|^[多違感英內在的攸全依缺無好難隨]|[性點處步時]$|^(.)\\1$|^[一二三四五六七八九十百千零]+$|^(?:昨|今|明|前|後)[天晚年日]$"
+    # festivals; 「中美」 and 「日方」; peoples
+    "|節$|^[中日美韓英法德俄臺台][中日美韓英法德俄臺台方]$|^[華洋]人$|^[東西]?[南北]部$")
 TERM_END = re.compile("(?:主義|定律|定理|效應|方程|方程式|函數|演算法|神經|細胞|分佈|係數|電路|協定|學習|系統|矩陣|共振|守恆|失調|[率酸鈣鈉鉀鹽炎症素酶癌])$")
 FIELD = re.compile(r"\([^)]*\b(?:comput|chem|physics|medic|math|bio|anatom|geolog|astronom|electr|engineer|linguist|econom|financ|law|legal|psycholog|philosoph"
                    r"|statistic|genetic|pharmac|artificial intelligence)\w*[^)]*\)", re.I)
-NO_NAME_SENSE =re.compile(r"^(?:January|February|March|April|May|June|July|August|September|October|November|December)\b|\b\w*day\b|festival|(?:north|south)(?:east|west)\w* part|side$|month|week|language|surname|dynasty|used in|abbr\. for|variant", re.I)
+# "Tom (name)": 「湯姆」 alone names nobody, and in 「湯姆克魯斯」 it is a piece
+NO_NAME_SENSE = re.compile(r"\w \(name\)|^\(name\) \w|^(?:January|February|March|April|May|June|July|August|September|October|November|December)\b|\b\w*day\b|festival|(?:north|south)(?:east|west)\w* part|side$|month|week|language|surname|dynasty|used in|abbr\. for|variant", re.I)
 NAME_END = re.compile(
     "(?:路|街|巷|橋|站|線|區|里|村|鄉|鎮|縣|市|寺|廟|宮|山|溪|湖|島|港|院|館|廳|局|署|園|交流道|隧道|公路|大道|道路|機場|大學|國小|國中|高中"
     "|中心|市場|廣場|大樓|公所|教會|車隊|公司|協會|基金會|步道|鐵道|古道|車道|水庫|瀑布|溫泉|夜市|商圈)$")
@@ -65,7 +68,40 @@ ORDINARY = set("""abuse action actor add address amazing based best big billion 
     open optimize output over paper parameter parameters passing patch pattern picking plus point popular positive powerful private product
     progressive public rate relationship row sauce saw say setting seven shaping sharing shift size small social soy space speaker square start
     state step structure study sum support surface tagging task ten testing thank that's thought train training transform unknown update value voice
-    want warm weight weights what's wise woo work worth wouldn't zero""".split())
+    want warm weight weights what's wise woo work worth wouldn't zero
+    additive ambiguous app apple application applications apply artifisial bag bar behavior care channel cite classes cloning coloumn compacting
+    complexity component computation conditional conference confessed constant constrain context continuous cool dependent detail detection
+    dimension distribution dog dominant edge enter environment equation even factor fancy feature features flexibility flexible floater focus forget
+    format formulation frames framework funtion gem global guide handcrafted handle hard hey high homework ingeneral issue item iteration landscape layer
+    level linear load low-dimensional mas matrix memory middle millisecond min mismatch nature network networks object objects observation operator optimal
+    pair penny performance position positional power prediction prime profile pseudo query random range real really reference rescale resource
+    reward rotation route scale scaling scenarios scheduling selective self sense sentence sequence sheldon show shuffle skip solution somehow somewhat
+    sparse spring strime supervised switch t-shirt tips title trajectories unlabeled unpaired unsupervised variable variarional video visualize word words
+    zoo""".split())
+# Terms of more than one word that people use as they stand, read out of the lectures' phrases. A run of Latin words that is none of them
+# is "relu sigmoid" or "supervised learning train": only a term inside it counts.
+FIXED = {" ".join(t.split()) for t in """receptive field, learning rate, error surface, saddle point, gradient descent, gradient ascent, local minima, local minimum,
+    local maxima, local maximum, global minima, batch size, batch normalization, layer normalization, feature normalization, power normalization, layer norm,
+    reward function, reward shaping, sparse reward, critical point, deep learning, machine learning, lifelong learning, reinforcement learning,
+    inverse reinforcement learning, imitation learning, curriculum learning, continual learning, supervised learning, unsupervised learning,
+    semi-supervised learning, self-supervised learning, structured learning, multi-task learning, sigmoid function, hard sigmoid, loss function,
+    activation function, relu function, neural network, deep network, deep neural network, recurrent neural network, convolutional neural network, graph neural network,
+    progressive neural networks, progressive networks, fully connected network, fully-connected network, fully connected layer, feed forward network, residual network,
+    residual net, residual connection, convolutional layer, hidden layer, output layer, self-attention layer, catastrophic forgetting, piecewise linear,
+    model bias, training data, testing data, training loss, testing loss, validation loss, eigen value, eigen vector, mean square error, root mean square error,
+    root mean square, mean absolute error, inner product, dot product, one-hot vector, zero vector, feature vector, data augmentation, positional encoding,
+    positional vector, feature map, standard deviation, sequence to sequence, benchmark corpora, benchmark corpus, weighted sum, kernel size,
+    sentiment analysis, seq2seq model, domain knowledge, normal distribution, uniform distribution, gaussian distribution, word embedding, voice conversion,
+    speech translation, back translation, pos tagging, sequence labeling, attention matrix, attention score, self attention, multi-head attention,
+    multi-head self-attention, truncated self-attention, max pooling, min pooling, selective synaptic plasticity, gradient episodic memory, linear model,
+    generative model, cycle consistency, google colab, learning rate decay, learning rate scheduling, adaptive learning rate, behavior cloning,
+    early stopping, covariate shift, internal covariate shift, cross validation, n-fold cross validation, zero padding, big bird, moving average, conditional gan,
+    dual gan, progressive gan, rectified linear unit, question answering, ntu cool, hyper parameter, ian goodfellow, turing nlg, alpha go, anomaly detection,
+    cookie monster, generative adversarial network, object detection, positive definite, negative definite, video prediction, parameter sharing,
+    hessian matrix, latent representation, discrete latent representation, natural language processing, computer vision, drug discovery, cross entropy,
+    switch transformer, mini batch, support vector machine, pseudo label, pseudo labeling, noun phrase, random variable, efficient transformers, upper bound,
+    long range arena, multi-class classification, multi-label classification, rnn transducer, natural log, memory replay, logistic regression, oriol vinyals,
+    learning without forgetting, end to end, syntactic tree, public leaderboard, private leaderboard, unconditional generation, social network""".split(",")}
 CODE = re.compile(r"[a-z]{1,5}\d+(?:x\d+)?|\w+--\w+|wx\d|xx\w+", re.I)      # e128, w31, x64x3, nn--kh: read out from a formula
 
 
@@ -78,6 +114,19 @@ def is_name(text, kinds={}):
 
 def is_term(word):
     return word.lower() not in ORDINARY and not (CODE.fullmatch(word) and word.lower() == word)
+
+
+def terms_in(run):
+    """The terms of a run of Latin words: the word itself when it stands alone, else the longest known terms in it."""
+    words = run.split()
+    if len(words) == 1:
+        return words if is_term(words[0]) else []
+    out, i = [], 0
+    while i < len(words):
+        n = next((n for n in range(min(4, len(words) - i), 1, -1) if " ".join(words[i:i + n]).lower() in FIXED), 0)
+        out += [" ".join(words[i:i + n])] if n else []
+        i += n or 1
+    return out
 
 
 def kind_of(word, senses, rank):

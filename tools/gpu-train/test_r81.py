@@ -263,7 +263,9 @@ class Prompts(unittest.TestCase):
                 ("書店", 4999, [("shu1", "bookstore")], None), ("往前", 30000, [("wang3", "onward"), ("wang3", "to move forwards")], None),
                 ("精準", 30000, [("jing1", "accurate; exact")], None), ("什麼時候", 30000, [("x", "time")], None), ("托皮", 30000, None, None),
                 ("宜蘭", 400, [("Yi2 lan2", "city in Taiwan")], "name"), ("宜蘭", 299, [("Yi2 lan2", "city in Taiwan")], None),
-                ("三月", 400, [("San1 yue4", "March")], None), ("十月", 400, [("Shi2 yue4", "tenth month")], None),
+                ("聖誕節", 7000, [("Sheng4 dan4", "Christmas")], None), ("華人", 7000, [("Hua2 ren2", "ethnic Chinese person")], None), ("日方", 7000, [("Ri4 fang1", "the Japanese side")], None),
+                ("中美", 7000, [("Zhong1 mei3", "Central America")], None), ("美國", 7000, [("Mei3 guo2", "United States")], "name"), ("湯姆", 7000, [("Tang1 mu3", "Tom (name)")], None),
+                ("大衛", 7000, [("Da4 wei4", "(name) David")], None), ("三月", 400, [("San1 yue4", "March")], None), ("十月", 400, [("Shi2 yue4", "tenth month")], None),
                 ("資源", 30000, [("Zi1 yuan2", "a county"), ("zi1 yuan2", "resource")], "plain")):
             self.assertEqual(list_words.kind_of(word, senses, rank), want, word)
         self.assertEqual([w for w in ("gradient", "BERT", "best", "e128", "V100") if list_words.is_term(w)], ["gradient", "BERT", "V100"])
@@ -286,8 +288,9 @@ class Prompts(unittest.TestCase):
             "公式": "common", "公史": "plain", "檔案": "name", "模型": "rare", "資料": "rare"})
         words.learn(["成功路", "學習這個模型", "我們到成功路", *(f"{c}有資料" for c in "甲乙丙丁")])
         self.assertEqual(dict(words.listable("公式跟模型在成功路用 BERT 開檔案")), {"模型": "rare", "BERT": "Latin", "成功路": "name"})
-        # a term is whole or nothing: no "gradient" of "gradient descent", and nothing of a run of four
-        for text, want in (("用 gradient descent 做", ["gradient descent"]), ("調 learning rate 跟 loss", ["learning rate", "loss"]), ("the best 模型", ["模型"]),
+        # a term is whole: no "gradient" of "gradient descent"; of another run only the known terms in it
+        for text, want in (("用 supervised learning train", ["supervised learning"]), ("用 relu sigmoid", []), ("a survey", []), ("用 Learning Rate Decay 跟 learning rate", ["Learning Rate Decay", "learning rate"]),
+                           ("yeah 跟 problem", []), ("ReLU", ["ReLU"]),("用 gradient descent 做", ["gradient descent"]), ("調 learning rate 跟 loss", ["learning rate", "loss"]), ("the best 模型", ["模型"]),
                            ("best 的", []), ("train one two three four", []), ("a b", [])):
             self.assertEqual([w for w, _ in words.listable(text)], want, text)
         self.assertIsNone(words.same("這個公式很長", random.Random(0)))    # 攻勢 is no list word here
@@ -360,7 +363,8 @@ class Prompts(unittest.TestCase):
 
     def test_a_prompt_has_the_characters_that_the_program_writes(self):
         for text, want in (("台東路", "臺東路"), ("文件", "文件"), ("甲后線", "甲后線"), ("兄台在天台山的舞台", "兄台在天台山的舞臺"), ("郭台銘講台語", "郭台銘講臺語"),
-                           ("爲了裏面的祕密", "為了裡面的秘密")):
+                           ("爲了裏面的祕密", "為了裡面的秘密"), ("一起參選裡長", "一起參選里長"), ("在這裡長大", "在這裡長大"), ("晴空萬裡", "晴空萬里"), ("千萬裡面", "千萬裡面"),
+                           ("一鍋濃鬱的粥", "一鍋濃郁的粥"), ("鬱金香", "鬱金香"), ("里長、萬里、岳飛、游錫堃", "里長、萬里、岳飛、游錫堃")):
             self.assertEqual(one_form.one_form(text), want)
         self.rows += [dict(audio=f"/cv/w{i}.wav", text=t, duration=3.0, src="cv17") for i, t in enumerate(["台東路", "我到台東路去", "這裡沒有"] * 20)]
         b, seen = self.builder(), collections.Counter()
@@ -528,6 +532,15 @@ class Prompts(unittest.TestCase):
         for i in range(200):
             text, *_ = b.text_for(row, random.Random(i), 2.0)
             self.assertNotIn("別的事情第31句講的", rp.letters(text))
+
+    def test_the_dev_set_judges_the_training_prompts_too(self):
+        """Its clips are taken out of the lectures, whose sentences are the texts before."""
+        with open(os.path.join(HERE, "pipeline_r81.sh"), encoding="utf-8") as f:
+            text = f.read().replace("\\\n", " ")
+        for what in ("row_prompts.py\" --mix \"$DATA/train_mix.jsonl\" --uses 2", "data_sense.py\" --mix"):
+            line = next(x for x in text.splitlines() if what in x)
+            self.assertIn('"${JUDGED[@]}" "$DATA/dev.jsonl"', line[line.rindex("--judged"):])
+        self.assertLess(text.index("build_dev_r81.py\" --dev"), text.index("row_prompts.py\" --mix"))
 
     def test_a_long_piece_of_what_is_judged_is_seen_a_short_one_not(self):
         text = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯"

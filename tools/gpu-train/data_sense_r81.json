@@ -1,13 +1,13 @@
 {
- "written": "2026-12-24, evening, for candidate a, which the maintainer chose. The limits on lists and on texts are set around the counts of a simulated build of all rows, so they hold the list to what was seen and are no independent test",
- "recipe": {"fewer_lists": 1, "joined": 0.04, "short_windows": 0.5, "one_form": true},
+ "written": "2026-12-24, evening, for the word lists of candidate a, which the maintainer chose, in half the number (a/2, the lead session's choice). The limits on lists and on texts are set around the counts of a simulated build of all rows, so they hold the list to what was seen and are no independent test",
+ "recipe": {"fewer_lists": 2, "joined": 0.04, "short_windows": 0.5, "one_form": true},
  "why": {
   "recipe": "the choices that may still change, in one place. The limits of a choice stand under its name; a choice without limits stops the build",
   "list: rows of 100 with a said word": "near 0 teaches to ignore the list (r8: 0.22), near 100 to write it unasked. Low here, for only names and terms are listed and few rows have one",
   "list: words of 100 that are said": "most of a user's words are not said in a clip",
   "text: of 100 that help": "really before, or with a name, a term or a rare noun of the row in it; r8: 0",
   "Common Voice: lists of 100 with a said word, mostly Latin": "no Common Voice label has a Latin word, so there such a list never helps, as in use",
-  "loss tokens under a list without a said word: of 100": "what the model learns while a useless list stands before it; perhaps what wears its own ability away",
+  "loss tokens under a list without a said word: of 100": "what the model learns while a useless list stands before it; perhaps what wears its own ability away. The limit for the whole training is r7.1's number",
   "user clips: different prompts and modes for one clip, mean": "r8: 1; four copies in two passes can give 8, the clips with more rows 12",
   "uses of 100": "the table of the design: which voice gets which prompt"
  },
@@ -31,11 +31,12 @@
   "ntuml: long unrelated texts of 100 that are speech that goes on": [60, 85],
   "user: long unrelated texts of 100 that are speech that goes on": [60, 85],
   "joined rows with Han and Latin glued": [null, 0],
+  "loss tokens under a list without a said word, whole training": [null, 285492],
   "lecture words with a capital": [100, null],
   "user clips: different prompts and modes for one clip, mean": [6, 11]
  },
  "fewer_lists": {
-  "1": {}
+  "2": {}
  },
  "joined": {
   "0.04": {

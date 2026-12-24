@@ -47,7 +47,7 @@ import lecture_case  # noqa: E402
 from build_joined_rows import join_parts  # noqa: E402
 from build_train_mix_r4 import read_jsonl  # noqa: E402
 from clean_labels import clean_cjk_spacing  # noqa: E402
-from list_words import is_name, is_term, read_kinds  # noqa: E402
+from list_words import is_name, read_kinds, terms_in  # noqa: E402
 from one_form import one_form  # noqa: E402
 
 MAX_TOKENS = 223                  # of a prompt, both engines
@@ -244,10 +244,8 @@ class Words:
         """[(word, "Latin", "name" or "rare")] of a text: those of its words that a person would write into a list. A name is
         taken whole, 「長安西路」 and not 「長安」, and what is a piece of something else is none: 「和政」 of 「和政府」."""
         if text not in self.listed:
-            # a term is taken whole, "learning rate" and not "learning": one to three Latin words in a row, or nothing of them
-            runs = [m[0].split() for m in lecture_case.PHRASE.finditer(text)]
-            out = {" ".join(ws): "Latin" for ws in runs if len(ws) <= 3 and not {w.lower() for w in ws} & STOP
-                   and (any(LATIN.fullmatch(w) and is_term(w) for w in ws) or len(ws) > 1 and all(LATIN.fullmatch(w) for w in ws))}
+            # a term is taken whole, "learning rate" and not "learning"
+            out = {w: "Latin" for m in lecture_case.PHRASE.finditer(text) for w in terms_in(m[0]) if " " in w or LATIN.fullmatch(w) and w.lower() not in STOP}
             i = free = 0                                        # free: where the last word that was cut ends
             while i < len(text):
                 most = min(max(8, self.longest), len(text) - i)
