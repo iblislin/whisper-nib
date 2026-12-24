@@ -119,6 +119,8 @@ FOCUS_FADE_MS = 100                      # transition: color .1s ease, border-co
 ERROR_BACKGROUND = '#FFF6F6'
 ERROR_BORDER = '#E0B4B4'
 ERROR_TEXT = '#9F3A38'
+# .ui.form .field.error .ui.dropdown .menu .item:hover: the menu entry that deletes (#327)
+ERROR_ITEM_HOVER_BACKGROUND = '#FBE7E7'
 # .ui.form .field .prompt.label (a "pointing red basic label" inside a form):
 # background #FFFFFF, border 1px solid #E0B4B4, colour #9F3A38; padding and size from
 # label.css (.ui.label: padding .5833em .833em, font-size .85714286rem; pointing arrow

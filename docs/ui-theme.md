@@ -110,6 +110,7 @@ listed below.
 | textarea | `TEXTAREA_PADDING_EM`, `TEXTAREA_LINE_HEIGHT` | `.78571429em 1em`, `1.2857` | `form.css .ui.form textarea` (only widgets with `semanticRole="textarea"`) |
 | focus fade | `FOCUS_FADE_MS`, `EASE_IN_OUT` | `100 ms`, `ease-in-out` | the duration of `transition: color .1s ease, border-color .1s ease` (`FocusFade`), the program's own curve |
 | error field | `ERROR_BACKGROUND` / `ERROR_BORDER` / `ERROR_TEXT` | `#FFF6F6` / `#E0B4B4` / `#9F3A38` | `form.css .ui.form .field.error input / textarea / .ui.dropdown` |
+| menu entry that deletes (#327, `ui/widgets/danger_menu.py`) | `ERROR_BACKGROUND` / `ERROR_TEXT`, hover and keyboard `ERROR_ITEM_HOVER_BACKGROUND` | `#FFF6F6` / `#9F3A38`, `#FBE7E7` | `message.css .ui.negative.message`; `form.css .field.error .ui.dropdown .menu .item:hover` |
 | error prompt | `PROMPT_*` | white, `1px #E0B4B4`, `#9F3A38`, padding `.5833em .833em`, `.85714286rem` bold, arrow `.6666em` | `form.css .ui.form .field .prompt.label` + `label.css .ui.pointing.label` |
 | tooltip | `POPUP_BACKGROUND` / `POPUP_BORDER` / `POPUP_PADDING_EM` / `POPUP_MAX_WIDTH_PX` | white, `1px #D4D4D5`, `.833em 1em`, `250px` at 14 px (scaled) | `popup.css .ui.popup` |
 

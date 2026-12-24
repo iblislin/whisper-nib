@@ -401,6 +401,19 @@ def filtered_layout(layout, listed):
     return rows
 
 
+def next_listed(order, gone, listed):
+    """Which entry is next when `gone` leaves the list: of `order` (the keys as listed before,
+    newest first) the next older one that is in `listed`, else the nearest one above; None when
+    `gone` was not listed or nothing is left (#322, #327)."""
+    if gone not in order:
+        return None
+    at = order.index(gone)
+    for key in order[at + 1:] + order[:at][::-1]:
+        if key in listed:
+            return key
+    return None
+
+
 def session_header(session_id, count):
     """「連續錄音 HH:MM · N 段」: the header of a session's rows; the time is the session's
     start, taken from its id (the shape of a wav name, 'YYYYMMDD-HHMMSS-mmm'). One segment
@@ -1379,6 +1392,7 @@ class CorrectionPanel(QWidget):
         self._icons = {}            # (action, size, pixel ratio) -> QIcon, for this filling
         self._icons_for = None
         self._unlabelled_only = False   # #322: see set_unlabelled_only
+        self._leaving = None            # the key of the shown row while it is being deleted
         # Color the content like the popup always did, and the same wherever it sits.
         self.setStyleSheet(
             f'QLabel, QListWidget, QPlainTextEdit {{ color: {theme.TEXT};'
@@ -1607,24 +1621,26 @@ class CorrectionPanel(QWidget):
         self._unlabelled_only = on
         if not on:
             self.empty_label.setText(translate('correction_popup', 'no recent dictation'))
-        self._row_specs = []    # thousands of rows come or go: comparing old with new costs more
-        self.list.blockSignals(True)
-        self.list.clear()
-        self.list.blockSignals(False)
+        self._icons_for = None  # all rows made new: comparing thousands that come or go costs more
         self._rebuild()
 
     def _rebuild(self, select_newest=False, labelled_now=None):
         """Fill the list from the state. The selected entry stays selected (it may shift down a
         row) and its text box is left exactly as it is, so an edit in progress is never
         overwritten; only if nothing was selected, or `select_newest`, is the newest selected.
-        With only the unlabelled listed (#322), a selected entry that leaves the list hands the
-        selection to the next older one, else the one above. `labelled_now`: the entry whose
-        label has just been written."""
+        A selected entry that leaves the list (deleted, labelled with only the unlabelled listed,
+        pushed out by the limit) hands the selection on (next_listed), and the list stays where it
+        stands (#327). `labelled_now`: the entry whose label has just been written."""
         self._stale = False     # so that showEvent does not fill the list a second time
         entries = self.state.entries
         row = self.list.currentRow()
-        selected = self._shown_wav if 0 <= row or self._unlabelled_only else None
+        selected = self._leaving or (
+            self._shown_wav if 0 <= row or self._unlabelled_only else None)
+        self._leaving = None
         was_empty = self._empty
+        old_specs, top = self._row_specs, self.list.verticalScrollBar().value()
+        in_view = self.list.currentItem() is not None and self.list.viewport().rect().contains(
+            self.list.visualItemRect(self.list.currentItem()).center())
         layout = self.state.layout()
         if self._unlabelled_only:
             def listed(index):
@@ -1647,13 +1663,19 @@ class CorrectionPanel(QWidget):
                             in enumerate(self._layout_rows) if kind == 'entry'}
         self._fill_list([self._row_spec(*row) for row in self._layout_rows])
         wavs = [wav for wav, _ in entries]
-        here = wavs.index(selected) if selected in wavs and not select_newest and not was_empty \
-            else None
-        keep = here in self._entry_rows
+        listed_keys = {wavs[index]: index for index in self._entry_rows}
+        follow = selected is not None and not select_newest and not was_empty
+        keep = follow and selected in listed_keys
+        after = None
+        if follow and not keep:
+            after = next_listed([s[1] for s in old_specs if s[0] == 'entry'], selected, listed_keys)
+        if keep or after is not None:
+            self._stay_at(old_specs, top)
         if keep:
-            current = self._row_of_entry(here)
+            current = self._row_of_entry(listed_keys[selected])
             self.list.setCurrentRow(current)
-            self.list.scrollToItem(self.list.item(current))     # kept rows do not scroll by themselves
+            if in_view:     # a list the user has scrolled away from the selection does not move
+                self.list.scrollToItem(self.list.item(current))
         self.list.blockSignals(False)
         self.listed.emit()
         if self._empty:
@@ -1662,18 +1684,31 @@ class CorrectionPanel(QWidget):
             return
         if keep:
             self._show_what_is_sent()       # a segment may have come to the session
-        if not keep:
-            shown = sorted(self._entry_rows)    # entry indexes, newest first
-            # the next older one than the entry that left, else the one above; else the newest
-            entry = shown[0] if here is None else next((i for i in shown if i > here), shown[-1])
-            target = self._row_of_entry(entry)
-            self.list.setCurrentRow(-1)
-            self.list.setCurrentRow(target)     # fires _on_row_changed to fill the box
-            if here is None:
-                self.list.scrollToTop()         # with its session's header in sight
-            # the signal fires only on a change: fill by hand when that row was already current
-            if self._shown_wav != wavs[entry] or select_newest:
-                self._on_row_changed(target)
+            return
+        entry = listed_keys[after] if after is not None else min(self._entry_rows)
+        target = self._row_of_entry(entry)
+        self.list.setCurrentRow(-1)
+        self.list.setCurrentRow(target)     # fires _on_row_changed to fill the box
+        if after is None:
+            self.list.scrollToTop()         # the newest, with its session's header in sight
+        else:
+            self.list.scrollToItem(self.list.item(target))
+        # the signal fires only on a change: fill by hand when that row was already current
+        if self._shown_wav != wavs[entry] or select_newest:
+            self._on_row_changed(target)
+
+    def _stay_at(self, old_specs, top):
+        """Put the list, just filled again, where it stood with row `top` of `old_specs` first:
+        what came or went above it moves the scroll value with it, the rest does not (#327)."""
+        if top > 0:
+            rows = {spec[1]: row for row, spec in enumerate(self._row_specs) if spec[0] == 'entry'}
+            for row in range(min(top, len(old_specs)) - 1, -1, -1):     # the nearest one above
+                spec = old_specs[row]
+                if spec[0] == 'entry' and spec[1] in rows:
+                    top += rows[spec[1]] - row
+                    break
+        self.list.doItemsLayout()           # the scroll bar's range is that of the new rows
+        self.list.verticalScrollBar().setValue(top)
 
     def _let_go(self):
         """Nothing is listed: no row's text or sound stays behind (its draft is kept already)."""
@@ -1997,9 +2032,9 @@ class CorrectionPanel(QWidget):
         文字」. Its texts follow the record it is opened on (_prepare_record_menu). Opened by a
         right click on a row, or by the keyboard's menu key / Shift+F10 on the selected one."""
         from PySide6.QtGui import QAction
-        from PySide6.QtWidgets import QMenu
+        from whisperwriter.ui.widgets.danger_menu import DangerMenu
         self._menu_icons = {}
-        menu = QMenu(self)
+        menu = DangerMenu(self)
         menu.setObjectName('correction_record_menu')
         self.no_speech_action = QAction(menu)
         self.no_speech_action.triggered.connect(lambda _checked=False: self._menu_no_speech())
@@ -2011,6 +2046,7 @@ class CorrectionPanel(QWidget):
         menu.addAction(self.exclude_action)
         menu.addSeparator()
         menu.addAction(self.delete_action)
+        menu.set_danger(self.delete_action)     # it cannot be undone (#327)
         self.only_this_action = QAction(tr(MENU_ONLY_THIS), menu)       # #321
         self.only_this_action.triggered.connect(lambda _checked=False: self.submit(only_this=True))
         self.only_this_separator = menu.insertSeparator(self.no_speech_action)
@@ -2023,7 +2059,9 @@ class CorrectionPanel(QWidget):
         """The menu entry's Phosphor icon (icons.menu_icon: the menu's size and text colour)."""
         if kind not in self._menu_icons:
             from whisperwriter import icons
-            self._menu_icons[kind] = icons.menu_icon(MENU_ICONS[kind], self.record_menu)
+            self._menu_icons[kind] = icons.menu_icon(
+                MENU_ICONS[kind], self.record_menu,
+                theme.ERROR_TEXT if kind == 'delete' else None)
         return self._menu_icons[kind]
 
     def _prepare_record_menu(self, key):
@@ -2099,9 +2137,14 @@ class CorrectionPanel(QWidget):
 
     def ask_delete(self):
         """The confirmation before a delete; True to go on. A themed Modal (ui-design.md)."""
-        from whisperwriter.ui.widgets.modal import Modal
-        return Modal.confirm(self.window(), tr(DELETE_TITLE), tr(DELETE_TEXT),
-                             yes=tr(DELETE_YES), no=tr(DELETE_NO))
+        from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
+        box = Modal(tr(DELETE_TITLE), tr(DELETE_TEXT), self.window())
+        box.add_action(tr(DELETE_NO), REJECT)
+        box.add_action(tr(DELETE_YES), ACCEPT, primary=True, variant='red')
+        try:
+            return box.exec() == Modal.Accepted
+        finally:
+            box.dispose()
 
     def delete_record(self, key):
         """Ask, then delete the record `key`'s audio and text. True when it was deleted."""
@@ -2117,6 +2160,7 @@ class CorrectionPanel(QWidget):
     def _record_deleting(self, key):
         """The record shown here is going: let go of its audio and its text box."""
         if self._shown_wav == key:
+            self._leaving = key         # the rebuild to come hands the selection on from here
             self.player.clearSource()
             self._shown_wav = None
             self._clip_wanted[0] = 0

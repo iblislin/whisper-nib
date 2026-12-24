@@ -124,7 +124,7 @@ Notes per element:
 - **Page logo**: ui/app_window.py (rc.6 item 4): the engraved logo at the top of the 狀態 and 診斷 pages, rendered by icons.logo_pixmap; a picture has no states
 - **Activity heatmap grid**: ui/activity_heatmap.py (#16): 53 x 7 cells in 5 levels of PRIMARY, hover ring and a popup tooltip; the metric is chosen by three widgets.LabeledButtonGroup totals under it
 - **Token rate chart**: ui/token_rate_chart.py (#27): a QPainter line chart with PRIMARY area fill, Y from 0, X from dictation 1; the hovered point is ringed and named in a popup tooltip; the length is chosen by a widgets.ButtonGroup above it
-- **Tray menu**: item hover is `QMenu::item:selected`
+- **Tray menu**: item hover is `QMenu::item:selected`; widgets.DangerMenu (#327, the menu of a record) draws the entry that deletes on the ground of a negative message
 
 ### Not widgets in the tree
 
@@ -182,7 +182,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py WrappedCheck.__init__, ui/transcripts_view.py TranscriptsView._check_box |
 | `QLabel` | 36 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py _EvalWindow._plain_label, ui/api_account.py ApiAccountPanel.__init__, ui/api_account.py ApiAccountPanel._line, ui/app_window.py _label and 25 more |
 | `QListWidget` | 1 | History list | ui/correction_panel.py CorrectionPanel.__init__ |
-| `QMenu` | 4 | Tray menu | tray.py Tray.__init__, ui/correction_panel.py CorrectionPanel._build_record_menu, ui/dictionary_page.py DictionaryPage._build_menu, ui/recent_errors.py RecentErrorsBlock._make_trigger |
+| `QMenu` | 3 | Tray menu | tray.py Tray.__init__, ui/dictionary_page.py DictionaryPage._build_menu, ui/recent_errors.py RecentErrorsBlock._make_trigger |
 | `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py _EvalWindow._build_done_list, ui/app_window.py _scrolling, ui/dictionary_page.py DictionaryPage.__init__, ui/settings_window.py new_page |
 | `QStackedWidget` | 1 | (a layout widget, no look of its own) | ui/dictionary_page.py DictionaryPage.__init__ |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py Window._add_close_button |

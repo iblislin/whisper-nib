@@ -373,9 +373,10 @@ ELEMENTS = [
             notes='ui/token_rate_chart.py (#27): a QPainter line chart with PRIMARY area fill, Y '
                   'from 0, X from dictation 1; the hovered point is ringed and named in a popup '
                   'tooltip; the length is chosen by a widgets.ButtonGroup above it'),
-    element('Tray menu', ['QMenu'], 'modules/dropdown: ui dropdown .menu', STYLED, None,
-            S(Y, NA, NA, Y, NA), 'none',
-            notes='item hover is `QMenu::item:selected`'),
+    element('Tray menu', ['QMenu', 'widgets.DangerMenu'], 'modules/dropdown: ui dropdown .menu',
+            STYLED, None, S(Y, NA, NA, Y, NA), 'none',
+            notes='item hover is `QMenu::item:selected`; widgets.DangerMenu (#327, the menu of a '
+                  'record) draws the entry that deletes on the ground of a negative message'),
     element('Shortcut key table', ['_ShortcutTable'], 'collections/table: ui table', STYLED, None,
             S(), 'none',
             deferred='ui/correction_panel.py builds this table by hand; the app table '

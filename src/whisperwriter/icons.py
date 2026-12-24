@@ -67,8 +67,8 @@ def pixmap(name, logical_px, color=None, dpr=None):
     return _render(svg_path(name, weight_for(logical_px, dpr)), logical_px, color, dpr)
 
 
-def menu_icon(name, menu):
-    """The Phosphor icon `name` for an item of `menu`, in the menu text colour.
+def menu_icon(name, menu, colour=None):
+    """The Phosphor icon `name` for an item of `menu`, in the menu text colour (or `colour`).
 
     Sized like the style's own menu icons (PM_SmallIconSize, 16 logical px, so 20 at most in
     practice), which is what a QMenu asks for; the weight then follows the physical size like
@@ -78,7 +78,7 @@ def menu_icon(name, menu):
     from whisperwriter.ui import tokens
     from whisperwriter.ui.widgets.colour import qcolor
     side = max(1, menu.style().pixelMetric(QStyle.PM_SmallIconSize, None, menu))
-    return icon(name, side, qcolor(tokens.TEXT))
+    return icon(name, side, qcolor(colour or tokens.TEXT))
 
 
 def _logo_glyph_svg():
