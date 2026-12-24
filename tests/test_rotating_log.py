@@ -4,7 +4,8 @@
 #310: whisperwriter.log and stall-traces.log have a size limit (rotating_log.RotatingTextLog).
 
 Temporary directories only. Windows' refusal to rename an open file is played by os.replace
-raising PermissionError.
+raising PermissionError. The stream writes the platform's line ends, as the plain text file
+before it did; read() gives them back as \\n, sizes are asked of the disk.
 
 Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_rotating_log
 """
@@ -16,6 +17,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import shutil
+import stat
 import tempfile
 import threading
 import unittest
@@ -43,9 +45,12 @@ class Case(unittest.TestCase):
         self.addCleanup(log.close)
         return log
 
-    def read(self, path=None):
+    def raw(self, path=None):
         with open(path or self.path, 'rb') as f:
             return f.read()
+
+    def read(self, path=None):
+        return self.raw(path).replace(os.linesep.encode(), b'\n')
 
     def names(self):
         return sorted(os.listdir(self.tmp))
@@ -68,7 +73,7 @@ class Limits(Case):
         self.assertEqual(self.names(), ['app.log', 'app.log.1', 'app.log.2'])
         for name in self.names():
             data = self.read(os.path.join(self.tmp, name))
-            self.assertLessEqual(len(data), 1000, name)
+            self.assertLessEqual(os.path.getsize(os.path.join(self.tmp, name)), 1000, name)
             self.assertTrue(data.endswith(b'\n'), name)
         lines = self.everything().decode().splitlines()
         first = int(lines[0].split()[1])
@@ -114,6 +119,10 @@ class Limits(Case):
 
 
 class Lines(Case):
+    def test_the_line_ends_are_the_platforms(self):
+        self.open().write('one\n')
+        self.assertEqual(self.raw(), b'one' + os.linesep.encode())
+
     def test_a_complete_line_is_on_disk_at_once_and_flush_writes_the_rest(self):
         log = self.open()
         log.write('one\ntwo')
@@ -208,7 +217,7 @@ class TheFileNumber(Case):
 
         def replace(source, target):
             # while the file is renamed the number must still be taken, and by the null device
-            seen.append(os.fstat(number).st_rdev == os.stat(os.devnull).st_rdev)
+            seen.append(stat.S_ISCHR(os.fstat(number).st_mode))    # not a regular file
             real_replace(source, target)
         with mock.patch.object(rotating_log.os, 'replace', replace):
             log.write('0123456789012345\n')
