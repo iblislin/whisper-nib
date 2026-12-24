@@ -119,9 +119,12 @@ flowchart LR
 | 模型 | 結果 | 不採用的原因 |
 |---|---|---|
 | granite-speech-5.0-2b（IBM，Apache-2.0） | CER 95～98 % | encoder 的字元集只有 ASCII 與片假名，不會中文；架構（視窗式 Q-Former＋LoRA）可供 A5 參考 |
-| Cohere Transcribe 2.0（Apache-2.0） | 聽寫集 5.18（r6 3.91）、CV300 6.08、NTUML 13.92（r6 8.61） | 中英夾雜明顯比 r6 差，輸出約三成簡體字；但純雜訊／靜音 0/20 冒字（r6 20/20），是 r7 的目標 |
+| Cohere Transcribe 2.0（Apache-2.0） | 聽寫集 5.18（r6 3.91）、CV300 6.08、NTUML 13.92（r6 8.61；新 8.39 †） | 中英夾雜明顯比 r6 差，輸出約三成簡體字；但純雜訊／靜音 0/20 冒字（r6 20/20），是 r7 的目標 |
 | Cohere Transcribe 2.0 nano | 各集都明顯比 r6 差 | 同上 |
 | 小 LM 的繁體中文先導評估（#62） | 同音字選擇 90～97 % | 題目太簡單，預測不了真實修正效果；沒有一個偏好台灣用語 |
+
+† 2026-12-24 更正：NTUML2021 的參考文字在字與字之間有空格，`s2twp` 只換了模型的輸出，寫對的字也算錯。「新」是修正後的計分程式（`score_ctc.py`，
+commit 66310061 起）重算的 CER；Cohere 的輸出找不到，沒有重算，應該也偏高。全部對照見 [`research/metrics-mer.md`](research/metrics-mer.md) §8。
 
 ## 這份文件怎麼保持最新
 
