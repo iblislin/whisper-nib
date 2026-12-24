@@ -5,6 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+### 修正
+
+- **Linux（X11）：開著 autocutsel 或 x11vnc 時，沒有貼上的口述也會通知你**：這兩個程式每隔一會兒就讀一次剪貼簿，以前程式有時把它們當成貼上的對象，於是把口述收走，你不會收到通知。哪些剪貼簿和遠端桌面程式和口述合得來，實際跑過的結果在 [`docs/clipboard-programs.md`](docs/clipboard-programs.md)。
+
 ## 0.4.0-rc.4
 
 第四個 0.4.0 候選版（測試版）：whisper.cpp 引擎把自訂詞彙和前面的文字用模型訓練時的方式交給模型；聽寫時結束程式不再異常中止，剛貼上的文字也不會不見；Windows 的剪貼簿和更新在別的程式忙碌時更可靠；畫面上的動畫比較柔和。
