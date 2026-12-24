@@ -33,6 +33,10 @@ the carried prompt still comes first in every window and the previous window's t
 fills the 223 - N tokens left after it, so it never pushes the hotwords out (see
 max_context_for). max_context=0 would drop the prompt as well, and max_context=1 makes
 v1.9.6 throw (n_take1 becomes -1 in whisper_full_with_state).
+That covers the previous window inside one request. The text of an earlier request (continuous
+mode, transcripts) is joined to the prompt by the app, and whisper.cpp keeps only the LAST 223
+tokens of the whole string: transcription.context_to_send gives that text no more than the
+hotwords leave, so that they are not cut off at the start (#283).
 
 The server's stdout and stderr are merged into one pipe. Each line goes to a bounded
 in-memory ring (used for the prompt probe and for start-up error messages) and to
@@ -711,7 +715,9 @@ def max_context_for(prompt, prompt_tokens, condition_on_previous_text=False):
     min(-mc, n_text_ctx / 2) = min(-mc, 224) tokens. With carry_initial_prompt the prompt's
     last min(N, budget - 1) tokens are fixed once per request and put into EVERY window first;
     previous-window text only fills what is left after them (the most recent tokens of the
-    window before). Previous text therefore never pushes the hotwords out, whatever -mc is.
+    window before). Previous-window text therefore never pushes the hotwords out, whatever -mc
+    is. This says nothing about text the app joins to `prompt` itself: only the last 223 tokens
+    of `prompt` are kept (transcription.context_to_send keeps it within them, #283).
 
     Args:
         prompt (str): The prompt that will be sent ('' for none).
