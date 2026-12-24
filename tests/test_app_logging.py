@@ -189,10 +189,12 @@ class PageSwitchLine(LogRouting):
         # begin at 10.00 s, first paint done at 10.25 s: 250 ms, over THRESHOLD_MS. The timer
         # is kept alive by its parent, the tab column.
         PageSwitchTimer(tabs, clock=FakeClock(10.0, 10.25))
-        tabs.switching.emit(1)
-        QApplication.sendEvent(tabs.widget(1), QEvent(QEvent.Type.Paint))
-        for _ in range(3):
-            app.processEvents()         # finish() runs from the event loop, after the paint
+        # an app that another test of this process built may still watch for pauses (#332)
+        with mock.patch.object(logging.getLogger('pause_watch'), 'disabled', True):
+            tabs.switching.emit(1)
+            QApplication.sendEvent(tabs.widget(1), QEvent(QEvent.Type.Paint))
+            for _ in range(3):
+                app.processEvents()     # finish() runs from the event loop, after the paint
         self.assertEqual(stream.getvalue(),
                          "ui: page 'Transcripts' shown in 250 ms (first visit)\n")
 
