@@ -4,7 +4,7 @@
 """The training text of the character n-gram that ranks correction candidates (#242).
 
 Same recipe as #62 (docs/research/homophone-context.md §9.6, branch cp-62-phase2): the zhwiki
-pages-articles dump (CC BY-SA 4.0) through WikiExtractor (`--json`), converted with OpenCC s2twp,
+pages-articles dump (CC BY-SA 4.0) through WikiExtractor (`--json`), converted with OpenCC s2tw,
 one sentence per line in `homophone_candidates.ngram_tokens` units. The model itself is built
 with KenLM's own tools, which are not part of the app:
 
@@ -53,7 +53,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('extracted', nargs='+', help='WikiExtractor --json output folders')
     parser.add_argument('out')
-    parser.add_argument('--opencc', default='s2twp')
+    # Not s2twp, as until 2026-12-24 (#275): it also exchanges words, so 支持, 項目, 設備 and 消息
+    # hardly stood in the text any more (支援, 專案, 裝置, 訊息), and a model of it ranks them last. The
+    # program's recommended configuration writes s2tw.
+    parser.add_argument('--opencc', default='s2tw')
     a = parser.parse_args(argv)
     import opencc
     convert = opencc.OpenCC(a.opencc).convert

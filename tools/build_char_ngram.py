@@ -41,7 +41,7 @@ TOLERANCE = 1e-5
 LICENCE = ('Character n-gram of Chinese Wikipedia, by the Chinese Wikipedia contributors, dump of '
            '{date} (https://dumps.wikimedia.org/zhwiki/{dump}/). Licence: CC BY-SA 4.0 '
            '(https://creativecommons.org/licenses/by-sa/4.0/). Changed: the text was extracted, '
-           'parenthesised parts were dropped, it was converted with OpenCC s2twp and counted as '
+           'parenthesised parts were dropped, it was converted with OpenCC s2tw and counted as '
            'character n-grams; rare units and groups were left out{rounded}.')
 
 

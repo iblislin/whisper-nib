@@ -90,6 +90,23 @@ class TheRuns(unittest.TestCase):
         self.assertEqual(cm.corrected(written, cm.runs_of(read, written)), read)
 
 
+class TheConversion(unittest.TestCase):
+    def test_only_what_the_recogniser_wrote_and_as_the_program_does_it(self):
+        lines = [{'id': str(i), 'read': read, 'written': written, 'group': 'g', 'part': 'dev', 'cond': 'q'}
+                 for i, (read, written) in enumerate((
+                     ('台灣支持這個項目', '台湾支持这个项目'), ('只有一件', '只有\n一件')))]
+        asked = []
+
+        def convert(text):
+            asked.append(text)
+            return cm.as_the_program_writes(text)
+        one, two = cm.rows_of('s', lines, convert=convert)
+        self.assertEqual(one['written'], '臺灣支持這個項目', 'characters, never words')
+        self.assertEqual(one['runs'], [], 'two forms of one character are no error')
+        self.assertEqual((two['written'], two['runs']), ('只有 一件', []))
+        self.assertEqual(len(asked), 1, 'all texts in one call')
+
+
 class TheParts(unittest.TestCase):
     def test_a_speaker_in_both_parts_is_refused(self):
         rows = [row('我', '我'), row('我', '我', part='test')]

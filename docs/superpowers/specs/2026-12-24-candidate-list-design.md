@@ -245,6 +245,11 @@ writes into the head. In the suite: a model of 20 units in ARPA text, with every
 On `dev` the 4-gram puts 2.4 points [1.1, 3.8] more homophones into the first three, and a 5-gram only 1.0 [0.1, 2.0] more than that [M].
 The 4-gram stays possible: the reader takes any order.
 
+**Both are built again from the `s2tw` text** (rule written on 2026-12-24, before the run): the same dump, the same sentences, prunes and
+format; only the conversion is another. The new trigram replaces the old one when, on `dev` of the new ruler, it is not worse for the
+homophones in the first three (the upper end of the paired 95 % interval of new minus old is not below 0) and no condition of the list that
+the old one meets breaks. The old files stay until the new ones are accepted.
+
     class CharNgram:
         def __init__(self, path)                  # maps the file, checks the head
         order: int
@@ -303,11 +308,16 @@ The 4-gram stays possible: the reader takes any order.
   `dev` decides. Lectures (NTUML2021, licence not confirmed, for the diagnosis only): +0.5 [0.2, 0.9]. **Speeches of the Legislative Yuan
   were not counted:** they were approved for measuring only, and a frequency table that ships is more than that (question 5).
 - **A fault in the text, found on 2026-12-24: OpenCC `s2twp` also exchanges words.** The Wikipedia text was converted with it, so 支持 (now
-  支援), 項目 (專案), 設備 (裝置), 消息 (訊息), 聯繫 (聯絡) and 台灣 (臺灣) stand almost nowhere in it, although people in Taiwan say them every day, and the
-  program itself protects some of them (`opencc_builtin_keep.json`). Converted again with `s2tw`, characters only, and with the spellings of
-  a word counted together (`build_lexicon.py pool`), the order by frequency is as good on `dev` (58.7 against 58.6 %; 1.4 % of its sentences
-  are themselves changed by `s2twp`, so it cannot show the gain). **The file that ships should be made from the `s2tw` text. The n-grams,
-  the trigram of 28 MB too, are trained on the `s2twp` text and should be built again before they are offered.**
+  支援), 項目 (專案), 設備 (裝置), 消息 (訊息), 聯繫 (聯絡) and 台灣 (臺灣) stand almost nowhere in it, although people in Taiwan say them every day. The
+  recommended configuration of the program uses `s2tw`, so these words are in the texts of the users. Converted again with `s2tw`,
+  characters only, and with the spellings of a word counted together (`build_lexicon.py pool`), the order by frequency is as good on `dev`
+  (58.7 against 58.6 %; 1.4 % of its sentences are themselves changed by `s2twp`, so it cannot show the gain). **The file that ships should
+  be made from the `s2tw` text. The n-grams, the trigram of 28 MB too, are trained on the `s2twp` text and should be built again before they
+  are offered.**
+- **What else used `s2twp`:** the language models and correctors of #229 (`lm3s`, `lm4s`, `lm5`, the LSTM, encoder and corrector files) were
+  trained on the exchanged text, and its two rulers were converted in the same way, so their figures have the same fault. The live n-gram
+  file of developer mode is one of them. The labels of the speech models are hardly touched: the text that r8 was trained on has 支持 127
+  times and 支援 88 times. The error rates (MER, CER) convert both sides and are not touched here.
 - **"Made here" loses this order.** A dictionary that the program makes on the user's computer has no counts, so the list falls back to the
   sound: 23.9 instead of 58.6 % on `dev`.
 - **A click never selects more than its word without the n-gram file.** Common words alone take in a neighbour in 17 to 37 % of the clicks
@@ -340,9 +350,16 @@ file is not used here); point 2 is built and **switched off**, because its rule 
 | 1000 | 1 | 30.8 % | 51.3 % | 0.0 % |
 
    The most shared words at a high *R* are 萊豬, 紓困, 跳電, 缺電: legislators speak about the same things in the same months. So the rule measures
-   a shared subject as well as common language, and no *R* can meet it. The other 11 speakers were not looked at. **Proposal, not used:**
-   judge "common" by the last column, which does not depend on the other speakers; there *R* = 50 meets 5 % (seen already, so the 11
-   speakers have to confirm it).
+   a shared subject as well as common language, and no *R* can meet it. The other 11 speakers were not looked at.
+
+   **The second and last try** (written on 2026-12-24, before the 11 speakers were opened). The first criterion failed, because subjects
+   that a parliament has in common count as common words. The new one was chosen *after* the table above was seen, and so was *R* = 50.
+   Therefore it is judged on the 11 speakers whom nobody has seen, **once**. The rule: the same texts, the same first half of each speaker's
+   speeches, the same frequency file (`s2tw`, spellings together, 0.2 Common Voice sentences), *R* = 50. Of all entries of the 11 speakers
+   together, at most **5 %** are among the 5,000 words with the highest frequency in that file (single characters count among the 5,000).
+   The share itself decides; its 95 % interval, drawn by speaker, stands beside it. *Met:* point 2 may be switched on together with the
+   dictionary file that ships with frequencies. *Not met:* point 2 stays off, and there is no third try on these data. The lectures of
+   NTUML2021 come after it and are reported, not judged.
 4. **The list reads the dictionary** through `terms.TermSource` (next step): its terms are candidates when their sound is near, with the
    term's weight in nats; `blocked()` words are never offered. A name that the pronunciation dictionary does not have gets its readings from
    its characters. A Latin term needs a reading, which only the user can give today.
@@ -433,7 +450,22 @@ equality test of (a).
 - **`dev` and `test`** share no speaker. Common Voice uses the halves of the #229 experiment. On its second half `select` gives the same as
   the separate program of that experiment: 33.3 % in the first five.
 
-**Good enough for everybody**, on `test`, all four:
+**The ruler was changed on 2026-12-24, and this was written before the new numbers.** Until then both texts of a case went through OpenCC
+`s2twp`. That also exchanges words, so an error in 支持 or 項目 became one in 支援 or 專案, or no error, and an order made from a text with the same
+exchange looked better than it is. No user sees `s2twp`: the recommended configuration is `s2tw`. From now on:
+
+- **What was read stays as it was written.** Checked for each source: Common Voice 17 and 25, FormosaSpeech and NTUML2021 are in Traditional
+  characters. `s2tw` would change 4 % of the Common Voice sentences and a third of the FormosaSpeech passages, nearly always 台 to 臺 and 里 or
+  裏 to 裡, and sometimes wrongly (了 to 瞭, 公布 to 公佈). The measure takes two forms of a character as equal, so nothing is won by it. A few
+  stray Simplified characters (内, 宠) are covered by the same rule.
+- **What the recogniser wrote gets what the program does:** `s2tw` with the built-in list of words to keep (`postprocess.convert_keeping`),
+  from the raw output.
+- The old cases stay beside the new ones under their old name (`cases-2.jsonl`; the new ones are `cases-3.jsonl`), with the same clips,
+  parts and speakers. The reserved clips get the new recipe when their time comes.
+- Constants that were chosen on the old `dev` are not chosen again (three characters of context, weight 0.4, share 0.2). The conditions and
+  limits stay.
+
+**Good enough for everybody**, on `test` of the old ruler, all four:
 
 | | Condition | Sound only | Trigram | 4-gram |
 |---|---|---|---|---|

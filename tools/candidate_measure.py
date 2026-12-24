@@ -9,8 +9,10 @@ the list about every wrong place, as a person would who sees that something is w
 
 THE RULE (written before the first result; a change of it is a change of this text)
 
-A case. Both texts go through OpenCC `s2twp` and are cut into units: a Han character, or a run of
-  other letters and digits. Levenshtein over the units; two forms of one character (the same Simplified
+A case. The recognised text is converted as the program does it (OpenCC `s2tw` with the program's own list of
+  words to keep); what was read stays as it was written. Both are cut into units: a Han character, or a
+  run of other letters and digits. (Changed on 2026-12-24 after the first results: before, both texts went
+  through `s2twp`, which also exchanges words, 支持 for 支援. No user sees that, and it hid errors in such words.) Levenshtein over the units; two forms of one character (the same Simplified
   form) are equal. A RUN is a longest row of units that are not equal. A run is a CASE when it is Han on
   both sides, one to four characters each, and the lengths differ by one at the most. The other runs
   (left out, added, with Latin letters or digits, longer) are counted and shown, never asked. A run
@@ -162,15 +164,28 @@ def _kind(run, written):
     return 'longer'
 
 
-def rows_of(source, lines, convert=me.to_traditional):
+def as_the_program_writes(text):
+    """The conversion of the recommended configuration (`opencc_config: s2tw`), line by line."""
+    from whisperwriter.postprocess import convert_keeping
+    return convert_keeping(text, 's2tw', None)
+
+
+def rows_of(source, lines, convert=as_the_program_writes):
     """One row per clip, with its text as recognised and its runs."""
     for line in lines:
         if line['part'] not in PARTS:
             raise ValueError(f'{source}: the part of a clip is neither dev nor test')
-        read, written = convert(line['read']).strip(), convert(line['written']).strip()
+    # in one call: where the `opencc` program is installed, each call starts it
+    one_line = [' '.join(line['written'].split('\n')) for line in lines]
+    recognised = convert('\n'.join(one_line)).split('\n') if lines else []
+    if len(recognised) != len(lines):
+        raise ValueError(f'{source}: the conversion lost a line')
+    for line, written in zip(lines, recognised):
+        read, written = line['read'].strip(), written.strip()
         yield {'source': source, 'id': line['id'], 'group': line['group'], 'part': line['part'],
                'cond': line['cond'], 'written': written, 'units': len(units(read)),
-               'earlier': convert(line.get('earlier', '')), 'runs': runs_of(read, written)}
+               'earlier': convert(line['earlier']) if line.get('earlier') else '',
+               'runs': runs_of(read, written)}
 
 
 def check_parts(rows):
