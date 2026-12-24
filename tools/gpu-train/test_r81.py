@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""CPU tests of what is new in r8.1 (#293): the lecture case, the seams, the prompts of every use, the gate, and
+that the trainer without --row-prompts still gives r8's tokens. Made-up sentences only.
+
+Run (needs torch, transformers and the turbo tokenizer in the Hugging Face cache, as test_train_main_cpu):
+    python -m unittest -v test_r81        # from tools/gpu-train
+"""
+import collections
+import contextlib
+import io
+import json
+import os
+import random
+import sys
+import tempfile
+import types
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "src")]
+
+import build_joined_rows as joined
+import data_sense
+import lecture_case
+import row_prompts as rp
+import test_train_main_cpu as smoke
+import train_lora_r32 as trainer
+import verify_items_r81 as verify
+from test_train_main_cpu import load_processor
+from whisperwriter import homophone_candidates as hc
+
+
+def lecture(n, week="week1_1"):
+    return f"/x/{n:05d}_clips_{week}-clips_{n:03d}-{week}.wav.wav"
+
+
+class Case(unittest.TestCase):
+    def tables(self, sentence="", table=""):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        for name, text in (("s", sentence), ("t", table)):
+            with open(os.path.join(d.name, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        return lecture_case.Tables(os.path.join(d.name, "s"), os.path.join(d.name, "t"))
+
+    def test_only_sure_entries_and_the_sentence_before_the_table(self):
+        t = self.tables("week1_1/0007\tbert\tbert\tsure\ta person here\nweek1_1/0008\tgem\tGEM\tunsure\t?\n",
+                        "bert\tBERT\tproper\tsure\ngem\tGEM\tproper\tsure\nloss\tloss\tcommon\tsure\nfoo\tFoo\tother\tdepends\n")
+        c = collections.Counter()
+        self.assertEqual(t.write("用 bert 算 loss", ("week1_1", 1), counts=c), "用 BERT 算 loss")
+        self.assertEqual(t.write("用 bert 算", ("week1_1", 7), counts=c), "用 bert 算")
+        self.assertEqual(t.write("gem 跟 foo 跟 bar", ("week1_1", 8), counts=c), "gem 跟 foo 跟 bar")
+        self.assertEqual((c["case", "bert"], c["unsure", "gem"], c["depends", "foo"], c["not in the tables", "bar"]), (1, 1, 1, 1))
+
+    def test_other_letters_only_in_step_b(self):
+        t = self.tables(table="cycle gan\tCycle GAN\tproper\tunsure\tCycleGAN\n")
+        self.assertEqual(t.write("叫 cycle gan 的", ("w", 1)), "叫 cycle gan 的")
+        self.assertEqual(t.write("叫 cycle gan 的", ("w", 1), letters=True), "叫 CycleGAN 的")
+
+    def test_a_table_that_changes_letters_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.tables(table="gan\tGANs\tacronym\tsure\n")
+
+
+class Seams(unittest.TestCase):
+    def test_a_space_between_latin_and_chinese_only_when_asked(self):
+        texts = ["用的是", "GPU", "跑 loss", "function 好", "嗎"]
+        self.assertEqual(joined.join_texts(texts), "用的是GPU跑 loss function 好嗎")
+        parts = joined.join_parts(texts, spaced=True)
+        self.assertEqual("".join(parts), "用的是 GPU 跑 loss function 好嗎")
+        self.assertEqual(len(parts), 5)
+
+    def test_the_times_are_those_of_the_joined_sound(self):
+        import numpy as np
+        clips, pauses = [np.ones(16000, "f4") * .1, np.ones(8000, "f4") * .1, np.ones(4000, "f4") * .1], [0.0, 0.5, 0.0]
+        times = joined.piece_times([len(c) for c in clips], pauses)
+        self.assertEqual(times, [(0.0, 1.0), (1.5, 2.0), (2.0, 2.25)])
+        self.assertEqual(len(joined.join_audio(clips, pauses, 1)) / 16000, times[-1][1])
+
+
+# a small dictionary: 公式 and 攻勢 sound the same, 公事 has another tone, 工程 another syllable
+DICT = "\n".join(f"{w} {w} [{p}] /x/" for w, p in (
+    ("公", "gong1"), ("式", "shi4"), ("攻", "gong1"), ("勢", "shi4"), ("史", "shi3"), ("公式", "gong1 shi4"), ("攻勢", "gong1 shi4"),
+    ("公史", "gong1 shi3"), ("天", "tian1"), ("氣", "qi4"), ("天氣", "tian1 qi4"), ("模型", "mo2 xing2"), ("模", "mo2"), ("型", "xing2"),
+    ("測試", "ce4 shi4"), ("測", "ce4"), ("試", "shi4"), ("資料", "zi1 liao4"), ("資", "zi1"), ("料", "liao4"), ("檔案", "dang4 an4"),
+    ("檔", "dang4"), ("案", "an4"), ("機器", "ji1 qi4"), ("機", "ji1"), ("器", "qi4"), ("學習", "xue2 xi2"), ("學", "xue2"), ("習", "xi2")))
+SENTENCES = ["這個公式很長", "天氣很好", "模型在測試", "資料放在檔案", "機器在學習", "學習這個模型", "檔案打不開", "測試資料很多", "公式寫錯了", "機器壞了"]
+
+
+class Prompts(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.processor = load_processor()
+        cls.tokens = rp.Tokens(cls.processor.tokenizer)
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.d = d.name
+        old = rp.COMMON
+        rp.COMMON = 0
+        self.addCleanup(setattr, rp, "COMMON", old)
+        lexicon = hc.Lexicon(hc.parse_cedict(DICT.splitlines()))
+        with open(os.path.join(self.d, "counts"), "w", encoding="utf-8") as f:
+            f.writelines(f"{w}\t{100 - i}\n" for i, w in enumerate(w for w in lexicon.readings if len(w) == 2))
+        self.words = rp.Words(os.path.join(self.d, "counts"), lexicon, ["檔案"])
+        self.lexicon = lexicon
+        self.lectures = {"week1_1": {n: f"第{n}句講的是別的事情" for n in range(1, 60)}}
+        self.rows = [dict(audio=f"/cv/{i}.wav", text=t, duration=3.0, src="cv17") for i, t in enumerate(SENTENCES * 4)]
+        self.rows += [dict(audio=lecture(n), text=self.lectures["week1_1"][n], duration=2.0, src="ntuml") for n in range(30, 50)]
+        self.rows += [dict(audio=f"/u/20261201-10000{i}-000.wav", text=f"第 {i} 段口述，用 Docker 測試。", duration=6.0, src="user")
+                      for i in range(5)] * 2
+
+    def builder(self, **more):
+        return rp.Builder(self.rows, self.words, self.tokens, self.lectures, ["Kafka", "Docker"], ["Kafka", "Redis"],
+                          judged=["第20句講的是別的事情"], **more)
+
+    def test_both_engines_tokens(self):
+        from whisperwriter import whispercpp_tokens
+        vocabulary = whispercpp_tokens.Vocabulary(self.tokens.ids)
+        for text in ("Kubernetes, 公式, GitLab 今天天氣很好", "a1 b2,，。"):
+            ids = self.tokens.cpp(text)
+            self.assertEqual(len(ids), whispercpp_tokens.count_tokens(vocabulary, text))
+            self.assertEqual(self.processor.tokenizer.decode(ids, clean_up_tokenization_spaces=False), text)
+        encode = self.tokens.encode
+        self.assertEqual(self.tokens.prompt("甲, 乙", "前文", "faster-whisper"), encode(" 甲, 乙") + encode(" 前文"))
+        self.assertEqual(self.tokens.prompt("甲, 乙", "前文", "whisper.cpp"), self.tokens.cpp("甲, 乙 前文"))
+
+    def test_the_list_stays_whole_and_the_text_loses_its_old_end(self):
+        words, text = ", ".join(["Kubernetes"] * 30), "".join(f"第{i}句" for i in range(60))
+        for style in ("whisper.cpp", "faster-whisper"):
+            ids, kept = self.tokens.fit(words, text, style)
+            self.assertLessEqual(len(ids), 223)
+            self.assertTrue(text.endswith(kept) and 0 < len(kept) < len(text))
+            self.assertIn(words, self.processor.tokenizer.decode(ids))
+
+    def test_exactly_the_same_sound_is_no_decoy_and_another_tone_is(self):
+        self.assertTrue(self.words.sounds_said("攻勢", "這個公式很長"))
+        self.assertFalse(self.words.sounds_said("公式", "這個公式很長"))
+        self.assertFalse(self.words.sounds_said("公史", "這個公式很長"))
+        self.assertEqual({self.words.near("公式", "這個公式很長", random.Random(i)) for i in range(9)}, {"公史"})
+
+    def test_what_every_use_says_about_itself_is_true(self):
+        b, kinds = self.builder(), collections.Counter()
+        for use in range(8):
+            for i, row in enumerate(self.rows):
+                x = b.use(i, row, use)
+                kinds[x["kind"]] += 1
+                kinds[x.get("list_kind"), x.get("text_kind")] += 1
+                for w in x.get("list", ()):
+                    self.assertEqual(w in x["said"], rp.said(w, row["text"]), (w, row["text"]))
+                    self.assertNotIn("檔案", w)                        # a name that judges the model
+                    self.assertFalse(self.words.sounds_said(w, row["text"]))
+                if x.get("list_kind") == "spoken":
+                    self.assertTrue(x["said"])
+                elif x.get("list_kind") in ("none", "near"):
+                    self.assertEqual(x["said"], [])
+                self.assertNotIn("第20句", x.get("text", ""))           # a sentence of the judging set
+                if x.get("text_kind") == "real" and row["src"] == "ntuml":
+                    n = int(row["text"][1:3])
+                    before = "".join(self.lectures["week1_1"][k] for k in range(1, n))
+                    self.assertTrue(before.endswith(x["text"]))
+                if x.get("text_kind") == "other" and len(row["text"]) >= 3:
+                    self.assertNotIn(rp.letters(row["text"]), rp.letters(x["text"]))
+                self.assertLessEqual(len(x.get("ids", ())), 223)
+        for want in ("none", "list", "text", "both"):
+            self.assertGreater(kinds[want], 20)
+        self.assertTrue({"real", "shared", "other"} <= {k[1] for k in kinds if isinstance(k, tuple)})
+        self.assertTrue({"spoken", "near", "none", "live"} <= {k[0] for k in kinds if isinstance(k, tuple)})
+
+    def test_an_everyday_word_is_no_list_word(self):
+        self.words.learn_everyday(f"天氣{c}公式" if i < 3 else f"天氣{c}" for i, c in enumerate("甲乙丙丁戊己庚辛壬癸子"))
+        self.assertEqual([w for w, _ in self.words.of("天氣跟公式都好")], ["公式"])
+
+    def test_a_judged_sentence_that_lies_across_two_clips_is_seen(self):
+        b = self.builder()
+        b.judged = {"別的事情第31句講的"}
+        row = next(r for r in self.rows if r["text"].startswith("第33句"))
+        for i in range(200):
+            text, _ = b.text_for(row, random.Random(i), 2.0)
+            self.assertNotIn("別的事情第31句講的", rp.letters(text))
+
+    def test_the_gate_sees_a_seam_that_glues_and_not_a_label_that_is_so(self):
+        row = dict(audio="/j/1.flac", src="joined", joined_from="cv17", pieces=2, duration=15.0, text="宅D很好GPU")
+        for cut, glued in (([[0, 1, "宅D"], [1, 2, "很好"]], 1), ([[0, 1, "宅D"], [1, 2, " 很好"]], 0)):
+            self.assertEqual(self.sense([], [dict(row, segments=cut)])["counts"]["joined rows with Han and Latin glued"], glued)
+
+    def test_the_users_recording_before_only_within_two_minutes(self):
+        b = self.builder()
+        first, second = dict(self.rows[-5]), dict(self.rows[-4])
+        self.assertEqual(b.real_text(first, 100), "")
+        self.assertEqual(b.real_text(second, 100), first["text"])
+        self.assertEqual(b.real_text(dict(second, audio="/u/20261201-100201-000.wav"), 5), self.rows[-1]["text"])
+        self.assertEqual(b.real_text(dict(second, audio="/u/20261201-100205-000.wav"), 5), "")
+
+    def test_the_copies_and_the_passes_differ_and_it_is_the_same_next_time(self):
+        b, again = self.builder(), self.builder()
+        i, k = len(self.rows) - 5, len(self.rows) - 10
+        self.assertEqual(self.rows[i], self.rows[k])
+        uses = [b.use(n, self.rows[n], u) for n in (i, k) for u in range(6)]
+        self.assertGreater(len({json.dumps({q: v for q, v in x.items() if q not in ("row", "use")}, sort_keys=True) for x in uses}), 6)
+        self.assertEqual(uses[3], again.use(i, self.rows[i], 3))
+
+    def write(self, rows, uses=2):
+        path = os.path.join(self.d, "prompts.jsonl")
+        b = self.builder()
+        with open(path, "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(b.use(i, r, u), ensure_ascii=False) + "\n" for u in range(uses) for i, r in enumerate(rows))
+        return path
+
+    def test_the_trainer_uses_the_side_file_and_the_inner_time_stamps(self):
+        rows = self.rows[:4] + [dict(audio="/j/0.flac", src="joined", joined_from="cv17", pieces=3, duration=15.0,
+                                     text="天氣很好用 GPU 跑機器壞了",
+                                     segments=[[0.0, 4.0, "天氣很好"], [4.001, 9.5, "用 GPU 跑"], [9.9, 15.0, "機器壞了"]])]
+        prompts, epoch = rp.RowPrompts(self.write(rows, 8), rows), [0]
+        data = trainer.WhisperASRDataset(rows, types.SimpleNamespace(tokenizer=self.processor.tokenizer),
+                                         epoch_of=lambda: epoch[0], row_prompts=prompts)
+        pairs = collections.Counter()
+        for epoch[0] in range(8):
+            for i, r in enumerate(rows):
+                ts, ids = prompts.get(i, epoch[0])
+                pairs[verify.check_use(self.processor.tokenizer, r, *data.decoder_example(i, r["duration"]), ts, list(ids))] += 1
+        self.assertEqual(set(pairs), {0, 1, 3})
+        self.assertEqual(prompts.get(2, 9), prompts.get(2, 1))
+        ids = trainer.build_label_ids(self.processor.tokenizer, rows[4]["text"], 15.0, True, segments=rows[4]["segments"])
+        self.assertEqual(self.processor.tokenizer.decode(ids[2:-1], decode_with_timestamps=True),
+                         "<|0.00|>天氣很好<|4.00|><|4.00|>用 GPU 跑<|9.50|><|9.90|>機器壞了<|15.00|>")
+
+    def test_a_side_file_of_another_list_is_refused(self):
+        path = self.write(self.rows)
+        with self.assertRaises(SystemExit):
+            rp.RowPrompts(path, self.rows[1:] + self.rows[:1])
+        with self.assertRaises(SystemExit):
+            rp.RowPrompts(path, [*self.rows, self.rows[0]])
+
+    def test_without_the_side_file_the_seams_change_nothing(self):
+        """r8's own drawing: a row that has `segments` gives the tokens of the same row without them."""
+        plain = [{k: v for k, v in r.items()} for r in self.rows[:20]]
+        more = [dict(r, segments=[[0.0, 1.0, r["text"]]]) for r in plain]
+        sets = [trainer.WhisperASRDataset(x, types.SimpleNamespace(tokenizer=self.processor.tokenizer), timestamp_fraction=0.5,
+                                          prompt_fraction=0.5, term_vocab=["甲", "乙", "丙"], live_text="甲, 乙") for x in (plain, more)]
+        for i in range(20):
+            self.assertEqual(sets[0].decoder_example(i, 3.0), sets[1].decoder_example(i, 3.0))
+
+    # the gate --------------------------------------------------------------------------------------
+    def sense(self, uses, rows=None):
+        manifest = os.path.join(self.d, "lectures.jsonl")
+        with open(manifest, "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(dict(audio=lecture(n), text=" ".join(t), duration=2.0), ensure_ascii=False) + "\n"
+                         for n, t in self.lectures["week1_1"].items())
+        rows = rows or self.rows
+        return data_sense.count(rows, uses, data_sense.Truth(rows, manifest), ["第20句講的是別的事情"], self.lexicon)
+
+    def test_the_gate_finds_help_and_its_absence(self):
+        b = self.builder()
+        good = self.sense([b.use(i, r, u) for u in range(6) for i, r in enumerate(self.rows)])
+        self.assertGreater(good["shares"]["list: rows of 100 with a said word"], 20)
+        self.assertGreater(good["shares"]["ntuml: texts of 100 that help"], 30)
+        self.assertEqual(good["counts"]["texts with a judged sentence"], 0)
+        self.assertEqual(good["counts"]["listed words with exactly the sound of something else that is said"], 0)
+        # planted: r8's fault, a judged sentence, and a decoy with the sound of what is said
+        i = next(i for i, r in enumerate(self.rows) if r["text"] == "這個公式很長")
+        bad = self.sense([{"row": i, "use": 0, "ts": False, "list": ["攻勢", "天氣"], "text": "第20句講的是別的事情"}])
+        self.assertEqual(bad["shares"]["list: rows of 100 with a said word"], 0)
+        self.assertEqual(bad["shares"]["text: of 100 that help"], 0)
+        self.assertEqual(bad["counts"]["texts with a judged sentence"], 1)
+        self.assertEqual(bad["counts"]["listed words with exactly the sound of something else that is said"], 1)
+
+    def test_a_real_text_is_known_by_its_place_not_by_its_label(self):
+        i = next(i for i, r in enumerate(self.rows) if r["text"] == "第33句講的是別的事情")
+        for text, real in (("第31句講的是別的事情第32句講的是別的事情", 1), ("第34句講的是別的事情", 0)):
+            got = self.sense([{"row": i, "use": 0, "ts": False, "text": text, "text_kind": "real"}])
+            self.assertEqual(got["counts"]["texts that really came before"], real)
+
+    def test_the_status_says_whether_all_is_inside(self):
+        path = self.write(self.rows)
+        mix, limits = os.path.join(self.d, "mix.jsonl"), os.path.join(self.d, "limits.json")
+        with open(mix, "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in self.rows)
+        self.sense([])                                               # writes the lectures' manifest
+        manifest = os.path.join(self.d, "lectures.jsonl")
+        for low, status in ((10, 0), (99, 1)):
+            with open(limits, "w", encoding="utf-8") as f:
+                json.dump({"limits": {"list: rows of 100 with a said word": [low, None]}}, f)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(data_sense.main(["--mix", mix, "--prompts", path, "--lectures", manifest, "--judged", manifest,
+                                                  "--limits", limits, "--out", os.path.join(self.d, "out.json")]), status)
+        self.assertFalse(data_sense.judge({"shares": {}, "counts": {}}, {"limits": {"a number nobody counted": [0, 1]}})[0][-1])
+
+
+class DryRun(unittest.TestCase):
+    """The trainer's own main() on a tiny model with everything r8.1 switches on: it runs, it resumes bit for bit,
+    it says the dev loss by part, and it refuses another side file."""
+    setUpClass = classmethod(smoke.MainSmoke.setUpClass.__func__)
+    setUp, argv, cpu_standins = smoke.MainSmoke.setUp, smoke.MainSmoke.argv, smoke.MainSmoke.cpu_standins
+    train, adapter, ckpt_root = smoke.MainSmoke.train, smoke.MainSmoke.adapter, smoke.MainSmoke.ckpt_root
+
+    def side_file(self, name, manifest, uses, seed):
+        """Prompts by hand: every third use none, a list, a text; time stamps on every other one."""
+        rows, path = joined.read_jsonl(manifest), os.path.join(self.data, name)
+        encode = self.processor.tokenizer.encode
+        with open(path, "w", encoding="utf-8") as f:
+            for u in range(uses):
+                for i, r in enumerate(rows):
+                    k = (i + u + seed) % 3
+                    x = dict(row=i, use=u, check=rp.check_of(r), ts=(i + u) % 2 == 0, kind=("none", "list", "text")[k])
+                    if k:
+                        x["ids"] = encode((" 甲乙, 丙丁", " 前面說過的話")[k - 1], add_special_tokens=False)
+                    f.write(json.dumps(x) + "\n")
+        return path
+
+    def test_it_runs_resumes_and_tells_the_parts(self):
+        manifest = os.path.join(self.data, "manifest.jsonl")
+        rows = joined.read_jsonl(manifest)
+        rows[3].update(src="joined", pieces=2, segments=[[0, .4, rows[3]["text"][:3]], [.5, 1, rows[3]["text"][3:]]])
+        joined.write_jsonl(manifest, rows)
+        dev = os.path.join(self.data, "dev.jsonl")
+        joined.write_jsonl(dev, [dict(r, part=p) for p in ("cv", "long") for r in rows[:4]])
+        more = {"--row-prompts": self.side_file("p.jsonl", manifest, 2, 0), "--dev-manifest": dev, "--dev-loss-every": "2",
+                "--dev-row-prompts": self.side_file("d.jsonl", dev, 1, 0), "--keep-best-dev": None, "--keep-checkpoints": "3",
+                "--ctc-weight": "0.1", "--ctc-norm": "frames", "--short-window-share": "0.5", "--spec-augment": None}
+        self.train("straight", **more)
+        with self.assertRaises(smoke.Crash):
+            self.train("resumed", crash_after=3, **more)
+        self.train("resumed", **more)
+        a, b = self.adapter("straight"), self.adapter("resumed")
+        self.assertTrue(all((a[k] == b[k]).all() for k in a))
+        with open(os.path.join(self.tmp, "logs", "straight.log"), encoding="utf-8") as f:
+            log = f.read()
+        self.assertIn("row prompts: ", log)
+        self.assertNotIn("fraction requested", log)
+        for part in ("dev_ce_cv=", "dev_ce_long=", "dev_ce_cv_short=", "dev_ce_short="):
+            self.assertIn(part, log)
+        self.assertEqual(sum(n.startswith("ckpt-") for n in os.listdir(self.ckpt_root("straight"))), 3)
+        self.train("other", **{**more, "--max-steps": "2"})
+        with self.assertRaises(SystemExit) as refused:
+            self.train("other", **{**more, "--row-prompts": self.side_file("q.jsonl", manifest, 2, 1)})
+        self.assertEqual(refused.exception.code, 3)
+
+    def test_a_dev_set_with_the_old_prompts_is_refused(self):
+        manifest = os.path.join(self.data, "manifest.jsonl")
+        with self.assertRaises(SystemExit) as refused, contextlib.redirect_stderr(io.StringIO()):
+            self.train("x", **{"--row-prompts": self.side_file("p.jsonl", manifest, 1, 0), "--dev-manifest": manifest})
+        self.assertEqual(refused.exception.code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

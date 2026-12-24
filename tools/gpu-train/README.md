@@ -32,6 +32,9 @@ repository.
 | `check_eval_against_mix.py` | before a measurement: counts the clips of an evaluation list that a training mix already holds, by clip id and by sentence (the name of a public split proves nothing) (#261); tests: `tests/test_check_eval_against_mix.py` |
 | `pipeline_r8.sh`, `launch_r8.sh` | the short-window runs (#145) on r7.1's data and recipe: `probe` and `control` from r7.1's weights, `full` from the base model, `mix-joined` and `probe2` with the joined rows; GPU 1 only, under the shared `gpu1.lock` |
 | `test_short_window.py` | CPU tests of the above: a clip in a mixed batch gets the states and logits it gets when it is cut alone (the trainer wiring is in `test_train_main_cpu.py`) |
+| `lecture_case.py`, `row_prompts.py`, `build_dev_r81.py`, `verify_items_r81.py`, `pipeline_r81.sh`, `launch_r81.sh` | r8.1 (#293): true capitals in the lecture labels, the prompt of every use of every row in a side file, the dev set with English and long rows, the gate on the decoder examples, and the round itself; see "Prompts that can help" |
+| `data_sense.py`, `data_sense_r81.json` | the gate of `.claude/rules/training-data-sense.md`: counts from the finished list in what share of the uses a prompt helps, and fails when a number is outside the limits, which are written before the list is built |
+| `test_r81.py` | CPU tests of the two lines above, with a dry run of the trainer on a tiny model |
 | `merge_adapter.py` | the merge step of `merge_and_convert.sh`: LoRA into the base model, saved as plain Hugging Face weights, never with a CTC head; `--best-dev` merges the best-dev adapter |
 | `lora_rank_use.py` | run by `merge_and_convert.sh` after every merge (#293): how many of the LoRA's directions hold 90 % of the change, and a WARNING at 80 % of the rank or more in any part of the model; never stops a merge; `--json` for the record of the round |
 | `test_resumable_train.py`, `test_train_main_cpu.py` | CPU tests of the above, including the "resumed run equals uninterrupted run" proof (see "Checks") |
@@ -323,6 +326,29 @@ there an early end timestamp ends the clip. Neither the dev loss nor the short e
 bash r8-shortwin/repo/tools/gpu-train/launch_r8.sh probe --smoke 4   # below $GPU_TRAIN_DIR
 bash r8-shortwin/repo/tools/gpu-train/launch_r8.sh probe             # detached; the same command resumes it
 ```
+
+## Prompts that can help (r8.1, #292, #293)
+
+Up to r8 the trainer drew the prompt from the row's path: the text before was always another row's, and 48 of
+789,791 listed words were spoken. Both taught the model not to look. With `--row-prompts FILE` the trainer draws
+nothing: `row_prompts.py` has written, once, what stands in the prompt of every use (row and pass) and whether
+that use has time stamps. The file holds the exact token ids, half of them cut as whisper.cpp cuts a prompt, which
+is not how the tokenizer does it. `--dev-row-prompts` is the same for the dev set, whose rows may name a `part`:
+the log then shows `dev_ce_<part>`. A row with `segments` (`build_joined_rows.py --seams`) gets a pair of time
+stamps for each clip. Without `--row-prompts` all of this is off and r8's list gives r8's tokens
+(`verify_items_r81.py --same-as OLD_TRAINER`).
+
+`data_sense.py` then asks whether the list teaches something sensible: is a listed word said, did the text really
+come before, has the user's fourth copy a prompt of its own. It finds this out for itself and does not believe
+the side file. When a number is outside `data_sense_r81.json`, change the list, not the limit.
+
+```
+bash r8.1/repo/tools/gpu-train/launch_r81.sh data     # below $GPU_TRAIN_DIR; CPU only, about 10 minutes
+bash r8.1/repo/tools/gpu-train/launch_r81.sh train    # detached; the same command resumes it
+```
+
+`r8.1/in/` must hold `cased.tsv`, `by-sentence.tsv` (how the lecture's English is written), `word-counts.tsv` (word, tab,
+count), `cedict.txt.gz` (CC-CEDICT) and `names-set.json` (`said`, `decoy`: the names that judge the model).
 
 ## Checks
 

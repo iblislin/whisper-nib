@@ -96,6 +96,7 @@ import ctc_aux             # noqa: E402  (CTC auxiliary loss, #91)
 import distill             # noqa: E402  (--distill-teacher: online logit distillation, #111)
 import spec_augment        # noqa: E402  (--spec-augment: SpecAugment on the training features)
 import noise_mix           # noqa: E402  (--noise-pool: background-noise augmentation, #177)
+import row_prompts         # noqa: E402  (--row-prompts: every use of a row has its prompt in a side file, r8.1)
 import short_window        # noqa: E402  (--short-window-share: encoder windows below 30 s, #145)
 import resumable_train as rt   # noqa: E402  (checkpoint / resume machinery, next to this script)
 
@@ -259,11 +260,26 @@ def timestamp_token_for(duration_s):
     return f"<|{k * 2 / 100:.2f}|>"
 
 
-def build_label_ids(tokenizer, text, duration_s, use_timestamps, max_label_len=448):
+def segment_ids(tokenizer, segments, duration_s):
+    """[<|start|>, text..., <|end|>] of every piece of a joined row (r8.1): the seams are known exactly. The
+    first piece begins at 0.00 and the last ends with the row; a time never goes back."""
+    ids, at = [], 0
+    for n, (start, end, text) in enumerate(segments):
+        start = 0 if n == 0 else max(at, int(round(start / 0.02)))
+        end = int(round((duration_s if n == len(segments) - 1 else end) / 0.02))
+        at = min(1500, max(start + 1, end))
+        first, last = (tokenizer.convert_tokens_to_ids(f"<|{k * 2 / 100:.2f}|>") for k in (min(start, 1500), at))
+        assert tokenizer.unk_token_id not in (first, last), "time stamp resolved to unk"
+        ids += [first] + tokenizer.encode(text, add_special_tokens=False) + [last]
+    return ids
+
+
+def build_label_ids(tokenizer, text, duration_s, use_timestamps, max_label_len=448, segments=None):
     """Label ids WITHOUT the leading <|startoftranscript|> (HF reference).
 
     notimestamps row : [zh, transcribe, notimestamps, text..., eot]
     timestamp row    : [zh, transcribe, <|0.00|>, text..., <|T|>, eot]
+    with `segments`  : a timestamp row has the inner time stamps too (segment_ids)
 
     Built from explicit token ids, not from tokenizer(text): round 3 called
     tokenizer(text) on a WhisperTokenizerFast whose post-processor template
@@ -278,6 +294,10 @@ def build_label_ids(tokenizer, text, duration_s, use_timestamps, max_label_len=4
     lang = tokenizer.convert_tokens_to_ids("<|zh|>")
     task = tokenizer.convert_tokens_to_ids("<|transcribe|>")
     eot = tokenizer.eos_token_id
+    if use_timestamps and segments:
+        ids = [lang, task] + segment_ids(tokenizer, segments, duration_s) + [eot]
+        assert unk not in ids[:2] and len(ids) < max_label_len, "a joined row does not fit"
+        return ids
     text_ids = tokenizer.encode(text, add_special_tokens=False)
     if not use_timestamps:
         nots = tokenizer.convert_tokens_to_ids("<|notimestamps|>")
@@ -299,8 +319,12 @@ def build_label_ids(tokenizer, text, duration_s, use_timestamps, max_label_len=4
 class WhisperASRDataset(Dataset):
     def __init__(self, rows, processor, max_label_len=448, timestamp_fraction=0.0, label_seed=0,
                  prompt_fraction=0.0, term_vocab=None, live_text=None, charset=None,
-                 with_valid_frames=False, noise=None, epoch_of=None, windows=None):
+                 with_valid_frames=False, noise=None, epoch_of=None, windows=None, row_prompts=None):
         self.rows = rows
+        # --row-prompts (r8.1): a row_prompts.RowPrompts that says the prompt and the time-stamp mode of every
+        # use of every row; None: they are drawn here as in every round up to r8
+        self.row_prompts = row_prompts
+        assert row_prompts is None or epoch_of is not None, "row prompts need the pass number"
         # --noise-pool (#177): a noise_mix.NoiseMixer and a callable giving the sampler's current
         # pass (the loader runs in this process, num_workers=0, so it is read at fetch time)
         self.noise = noise
@@ -352,6 +376,12 @@ class WhisperASRDataset(Dataset):
         """(decoder_input_ids, labels) as plain int lists for row idx."""
         row = self.rows[idx]
         tok = self.processor.tokenizer
+        if self.row_prompts is not None:
+            use_ts, prompt_ids = self.row_prompts.get(idx, self.epoch_of())
+            label_ids = build_label_ids(tok, row["text"], duration_s, use_ts, max_label_len=self.max_label_len,
+                                        segments=row.get("segments"))
+            assert 1 + len(prompt_ids) + len(label_ids) <= MAX_DECODER_LEN, "the prompt does not fit before the label"
+            return assemble_decoder_example(label_ids, prompt_ids, self.sot_id, self.sop_id)
         use_ts = is_timestamp_row(row["audio"], self.timestamp_fraction, self.label_seed)
         label_ids = build_label_ids(tok, row["text"], duration_s, use_ts,
                                     max_label_len=self.max_label_len)
@@ -589,7 +619,18 @@ def main():
     ap.add_argument("--terms-file", default=os.environ.get("WW_TERMS_FILE"),
                      help="extra prompt terms: one term per line, '#' starts a comment line "
                           "(default: $WW_TERMS_FILE; required)")
+    ap.add_argument("--row-prompts", default=None, metavar="FILE",
+                     help="r8.1: the side file of row_prompts.py for this list; it says the prompt and the "
+                          "time-stamp mode of every use of every row, and joined rows with `segments` get inner "
+                          "time stamps. --prompt-fraction and --timestamp-fraction then do nothing. Default: both "
+                          "are drawn from the row's path, as in every round up to r8")
+    ap.add_argument("--dev-row-prompts", default=None, metavar="FILE",
+                     help="the side file of --dev-manifest (needs --row-prompts, and is needed by it when there is a "
+                          "dev set). Dev rows with a `part` also give their CE per part, for batches of one part")
     args = ap.parse_args()
+    if bool(args.row_prompts) != bool(args.dev_row_prompts) and (args.dev_row_prompts or args.dev_manifest):
+        ap.error("--row-prompts and --dev-row-prompts go together (a dev set with the old random prompts "
+                 "would reward a model that ignores them)")
     for flag, env, value in (("--hotwords-file", "WW_HOTWORDS_FILE", args.hotwords_file),
                              ("--terms-file", "WW_TERMS_FILE", args.terms_file)):
         if not value:
@@ -863,15 +904,26 @@ def main():
             return (short_window.draw_window(seconds, args.seed, key, sampler.epoch),
                     short_window.batch_coin(args.seed, key, sampler.epoch))
         log(f"short encoder windows: {fingerprint['short_window']}")
+    prompts = None
+    if args.row_prompts:
+        prompts = row_prompts.RowPrompts(args.row_prompts, rows)
+        fingerprint["row_prompts"] = {"sha256": rt.file_sha256(args.row_prompts),
+                                      "dev_sha256": args.dev_row_prompts and rt.file_sha256(args.dev_row_prompts)}
     dataset = WhisperASRDataset(rows, processor, timestamp_fraction=args.timestamp_fraction,
                                 label_seed=args.seed, prompt_fraction=args.prompt_fraction,
                                 term_vocab=term_vocab, live_text=live_text, charset=charset,
                                 with_valid_frames=spec_cfg is not None, noise=mixer,
-                                epoch_of=lambda: sampler.epoch, windows=windows)
-    log(f"timestamp-label rows: {dataset.n_timestamp_rows()}/{len(rows)} "
-        f"(fraction requested {args.timestamp_fraction})")
-    log(f"prompt rows: {dataset.prompt_kind_counts()} (fraction requested {args.prompt_fraction}); "
-        f"<|startofprev|>={dataset.sop_id}")
+                                epoch_of=lambda: sampler.epoch, windows=windows, row_prompts=prompts)
+    if prompts is not None:
+        log(f"row prompts: {args.row_prompts} (sha256 {fingerprint['row_prompts']['sha256'][:16]}), {prompts.uses} "
+            f"uses of {len(rows)} rows, kinds {dict(prompts.kinds)}, with time stamps "
+            f"{sum(ts for ts, _ in prompts.table.values())}, rows with inner time stamps "
+            f"{sum(bool(r.get('segments')) for r in rows)}; <|startofprev|>={dataset.sop_id}")
+    else:
+        log(f"timestamp-label rows: {dataset.n_timestamp_rows()}/{len(rows)} "
+            f"(fraction requested {args.timestamp_fraction})")
+        log(f"prompt rows: {dataset.prompt_kind_counts()} (fraction requested {args.prompt_fraction}); "
+            f"<|startofprev|>={dataset.sop_id}")
     collate = make_collate_fn(processor.tokenizer.pad_token_id)
     # num_workers=0 (main-process loading) deliberately: num_workers>0 needs
     # /dev/shm for its worker IPC, and this container's default docker-run
@@ -903,7 +955,10 @@ def main():
                                         label_seed=args.seed, prompt_fraction=args.prompt_fraction,
                                         term_vocab=term_vocab, live_text=live_text, charset=charset,
                                         windows=None if short is None else
-                                        lambda key, seconds: (short_window.window(seconds, 2.0, 5.0), 0.0))
+                                        lambda key, seconds: (short_window.window(seconds, 2.0, 5.0), 0.0),
+                                        row_prompts=args.dev_row_prompts
+                                        and row_prompts.RowPrompts(args.dev_row_prompts, dev_rows),
+                                        epoch_of=(lambda: 0) if args.dev_row_prompts else None)
         dev_loader = DataLoader(
             dev_dataset,
             batch_size=args.batch_size,
@@ -919,7 +974,8 @@ def main():
         loss, parts = dev_pass(short_windows=False)
         if short is not None:
             loss_s, parts_s = dev_pass(short_windows=True)
-            parts = {**parts, **{f"{name}_short": v for name, v in (parts_s or {"loss": loss_s}).items()}}
+            parts = {**parts, **{f"{name}_short": v for name, v in
+                                 (parts_s if "ce" in parts_s else {"loss": loss_s, **parts_s}).items()}}
         return loss, parts
 
     def dev_pass(short_windows):
@@ -932,8 +988,9 @@ def main():
         total_loss = 0.0
         part_sums = {}
         total_batches = 0
+        by_part = {}                    # --dev-row-prompts: the CE of the batches that hold one `part` only
         with torch.no_grad():
-            for batch in dev_loader:
+            for n_batch, batch in enumerate(dev_loader):
                 input_features = batch["input_features"].cuda(LOCAL_RANK).half()
                 labels = batch["labels"].cuda(LOCAL_RANK)
                 dec_in = batch["decoder_input_ids"].cuda(LOCAL_RANK)
@@ -948,6 +1005,10 @@ def main():
                     result, parts = result
                     for name, value in parts.items():
                         part_sums[name] = part_sums.get(name, 0.0) + value.item()
+                if args.dev_row_prompts:
+                    here = {r.get("part") for r in dev_rows[n_batch * args.batch_size:(n_batch + 1) * args.batch_size]}
+                    if len(here) == 1 and None not in here:
+                        by_part.setdefault(here.pop(), []).append(out.loss.item())
                 total_loss += result.item()
                 total_batches += 1
         model.train()
@@ -955,7 +1016,8 @@ def main():
         if args.gradient_checkpointing:
             base_model.config.use_cache = False
         n = max(total_batches, 1)
-        return total_loss / n, {name: total / n for name, total in part_sums.items()}
+        return total_loss / n, {**{name: total / n for name, total in part_sums.items()},
+                                **{f"ce_{part}": sum(v) / len(v) for part, v in by_part.items()}}
 
     def dev_loss_text(loss, parts):
         """`dev_loss=0.1234`; with CTC on, plus `dev_ce=` and `dev_ctc=` (dev_loss is then the

@@ -1,0 +1,36 @@
+{
+ "written": "2026-12-24, before the list of r8.1 was built",
+ "why": {
+  "list: rows of 100 with a said word": "near 0 teaches to ignore the list (r8: 0.22), near 100 to write it unasked",
+  "list: words of 100 that are said": "most of a user's words are not said in a clip",
+  "text: of 100 that help": "as above; r8: 0",
+  "user clips: different prompts and modes for one clip, mean": "r8: 1; four copies in two passes can give 8"
+ },
+ "limits": {
+  "list: rows of 100 with a said word": [30, 60],
+  "list: words of 100 that are said": [1, 8],
+  "listed words with exactly the sound of something else that is said": [null, 0],
+  "text: of 100 that help": [15, 60],
+  "text: of 100 that really came before": [5, 40],
+  "cv17: texts of 100 that help": [10, 50],
+  "cv25: texts of 100 that help": [10, 50],
+  "ntuml: texts of 100 that help": [40, 80],
+  "user: texts of 100 that help": [20, 80],
+  "cv17: lists of 100 with a said word": [25, 65],
+  "cv25: lists of 100 with a said word": [25, 65],
+  "ntuml: lists of 100 with a said word": [25, 65],
+  "user: lists of 100 with a said word": [25, 65],
+  "texts with a judged sentence": [null, 0],
+  "no prompt: uses of 100": [40, 55],
+  "list and text together: uses of 100": [8, 20],
+  "clips under 5 s: of 100 unrelated texts, 150 characters or more": [40, 75],
+  "prompts over 223 tokens": [null, 0],
+  "whisper.cpp's tokens: prompts of 100": [45, 55],
+  "joined: uses of 100": [3, 5],
+  "joined: hours of 100": [15, 27],
+  "joined with time stamps: of 100 with one at every seam": [100, 100],
+  "joined rows with Han and Latin glued": [null, 0],
+  "lecture words with a capital": [100, null],
+  "user clips: different prompts and modes for one clip, mean": [6, 8]
+ }
+}

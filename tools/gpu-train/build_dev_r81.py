@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""r8.1 (#293): the set that picks the checkpoint, no longer Common Voice alone.
+
+  cv        the first 288 of the 300 Common Voice dev clips that every round since r3.2 used
+  lecture   192 single clips of NTUML2021's training split that are not in the training list (English among Chinese)
+  long      32 passages of 15 to 28 s: lecture clips in a row, none of them in the training list, with the
+            true time stamps of every clip
+
+Every clip stands twice: `prompt` none, and `prompt` some (row_prompts.py draws one). The parts are whole
+batches of 16, so the trainer can print each part's loss. No text of the judging set NTUML300 is taken. A
+clip's text may stand in the prompt of a training row (it is the text before its neighbour), never as a label.
+Prints counts only.
+"""
+import argparse
+import json
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lecture_case  # noqa: E402
+from build_joined_rows import SR, join_parts  # noqa: E402
+from build_train_mix_r4 import read_jsonl, write_jsonl  # noqa: E402
+from clean_labels import clean_cjk_spacing  # noqa: E402
+from label_norm_r31 import normalise_label  # noqa: E402
+
+CV, LECTURE, LONG = 288, 192, 32
+MIN_S, MAX_S = 15.0, 28.0
+
+
+def runs(free, seconds):
+    """Every way to lay clips of one lecture in a row to MIN_S..MAX_S, all of them free: {lecture: [[numbers]]}"""
+    out = {}
+    for lecture, numbers in free.items():
+        numbers = sorted(numbers)
+        for i, first in enumerate(numbers):
+            row, total = [], 0.0
+            for n in numbers[i:]:
+                if row and n != row[-1] + 1 or total + seconds[lecture, n] > MAX_S:
+                    break
+                row.append(n)
+                total += seconds[lecture, n]
+            if total >= MIN_S and len(row) >= 2:
+                out.setdefault(lecture, []).append(row)
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dev", required=True, help="the 300 Common Voice dev rows")
+    ap.add_argument("--mix", required=True)
+    ap.add_argument("--lectures", required=True, help="manifest of NTUML2021's whole training split")
+    ap.add_argument("--judged", required=True, help="manifest of NTUML300")
+    ap.add_argument("--by-sentence", required=True)
+    ap.add_argument("--table", required=True)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--wav-dir", required=True)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    import numpy as np
+    import soundfile as sf
+    from row_prompts import letters
+    rng, tables = random.Random(a.seed), lecture_case.Tables(a.by_sentence, a.table)
+    mix = read_jsonl(a.mix)
+    taken = {lecture_case.clip_of(r["audio"]) for r in mix if r["src"] == "ntuml"}
+    texts = {letters(r["text"]) for r in mix} | {letters(r["text"]) for r in read_jsonl(a.judged)}
+    root, clips = os.path.dirname(os.path.abspath(a.lectures)), {}
+    for r in read_jsonl(a.lectures):
+        clip = lecture_case.clip_of(r["audio"])
+        text = normalise_label(tables.write(clean_cjk_spacing(r["text"].strip()), clip, letters=True))
+        if clip not in taken and text and letters(text) not in texts:
+            clips[clip] = dict(audio=os.path.join(root, r["audio"]), text=text, duration=r["duration"])
+    free = {}
+    for lecture, n in clips:
+        free.setdefault(lecture, []).append(n)
+    rows = [dict(audio=r["audio"], text=r["text"], duration=r["duration"], src="cv17", part="cv") for r in read_jsonl(a.dev)[:CV]]
+    os.makedirs(a.wav_dir, exist_ok=True)
+    found, used, long = runs(free, {c: v["duration"] for c, v in clips.items()}), set(), []
+    order = [(lecture, r) for lecture in sorted(found) for r in found[lecture]]
+    rng.shuffle(order)
+    for lecture, run in order:
+        if len(long) == LONG:
+            break
+        if used & {(lecture, n) for n in run}:
+            continue
+        used |= {(lecture, n) for n in run}
+        sound = [sf.read(clips[lecture, n]["audio"], dtype="int16") for n in run]
+        assert all(rate == SR and x.ndim == 1 for x, rate in sound)
+        path = os.path.join(a.wav_dir, f"dev-long-{len(long):02d}.flac")
+        sf.write(path, np.concatenate([x for x, _ in sound]), SR, subtype="PCM_16")
+        ends = np.cumsum([len(x) for x, _ in sound]) / SR
+        parts = join_parts([clips[lecture, n]["text"] for n in run], spaced=True)
+        long.append(dict(audio=path, text="".join(parts), duration=round(float(ends[-1]), 3), src="joined", joined_from="ntuml",
+                         pieces=len(run), first_audio=clips[lecture, run[0]]["audio"], part="long",
+                         segments=[[round(float(s), 3), round(float(e), 3), t] for s, e, t in zip([0.0, *ends], ends, parts)]))
+    singles = sorted(set(clips) - used)
+    rng.shuffle(singles)
+    latin = [c for c in singles if any(ch.isascii() and ch.isalpha() for ch in clips[c]["text"])]
+    plain = [c for c in singles if c not in set(latin)]
+    rows += [dict(clips[c], src="ntuml", part="lecture") for c in latin[:LECTURE // 2] + plain[:LECTURE - LECTURE // 2]]
+    rows += long
+    want = {"cv": CV, "lecture": LECTURE, "long": LONG}
+    have = {p: sum(r["part"] == p for r in rows) for p in want}
+    if have != want:
+        raise SystemExit(f"not enough clips: {have}")
+    write_jsonl(a.out, [dict(r, prompt=p) for part in want for p in ("none", "some") for r in rows if r["part"] == part])
+    print(json.dumps({"rows": 2 * len(rows), "clips": have, "minutes": round(sum(r["duration"] for r in rows) / 60, 1),
+                      "free lecture clips": len(clips), "long passages to choose from": len(order)}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

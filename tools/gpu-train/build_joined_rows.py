@@ -52,12 +52,21 @@ def draw_pause(rng):
     return rng.uniform(lo, hi)
 
 
-def join_texts(texts):
-    out = ""
+def join_parts(texts, spaced=False):
+    """The texts with the space each needs before it, so that they only have to be written one after the other.
+    spaced: also between a Latin letter or digit and a Chinese character, as the program writes them (r8.1)."""
+    out = []
     for t in (t.strip() for t in texts):
-        latin = bool(out) and out[-1].isascii() and out[-1].isalnum() and t[0].isascii() and t[0].isalnum()
-        out += (" " if latin else "") + t
+        last = out[-1][-1] if out else ""
+        word = [bool(c) and c.isascii() and c.isalnum() for c in (last, t[0])]
+        han = [bool(c) and "\u3400" <= c <= "\u9fff" for c in (last, t[0])]
+        gap = all(word) or spaced and (word[0] and han[1] or han[0] and word[1])
+        out.append((" " if gap else "") + t)
     return out
+
+
+def join_texts(texts):
+    return "".join(join_parts(texts))
 
 
 def group_of(row, speakers):
@@ -149,7 +158,17 @@ def _write_one(job):
         clips.append(x[:, 0])
     y = join_audio(clips, pauses, seed)
     sf.write(path, y, SR, subtype="PCM_16")
-    return len(y) / SR
+    return len(y) / SR, piece_times([len(x) for x in clips], pauses)
+
+
+def piece_times(samples, pauses):
+    """[(start, end) in s] of every clip in the joined sound, as join_audio lays them."""
+    out, at = [], 0
+    for i, (n, pause) in enumerate(zip(samples, pauses)):
+        at += int(round(pause * SR)) if i else 0
+        out.append((at / SR, (at + n) / SR))
+        at += n
+    return out
 
 
 def heldout_check(used, specs, workers):
@@ -197,11 +216,15 @@ def build(args):
     for i, (s, j) in enumerate(joins):
         path = os.path.join(args.wav_dir, f"joined-{i:05d}.flac")
         jobs.append((path, [r["audio"] for r, _ in j], [p for _, p in j], args.seed * 100000 + i))
-        out.append({"audio": path, "text": join_texts([r["text"] for r, _ in j]), "src": "joined",
-                    "joined_from": s, "pieces": len(j)})
+        parts = join_parts([r["text"] for r, _ in j], spaced=args.seams)
+        out.append({"audio": path, "text": "".join(parts), "src": "joined", "joined_from": s, "pieces": len(j)})
+        if args.seams:
+            out[-1].update(segments=parts, first_audio=j[0][0]["audio"])
     with multiprocessing.Pool(args.workers) as pool:
-        for row, seconds in zip(out, pool.imap(_write_one, jobs, chunksize=16)):
+        for row, (seconds, times) in zip(out, pool.imap(_write_one, jobs, chunksize=16)):
             row["duration"] = round(seconds, 3)
+            if args.seams:
+                row["segments"] = [[round(a, 3), round(b, 3), t] for (a, b), t in zip(times, row["segments"])]
     if not all(MIN_S - 0.01 <= r["duration"] <= MAX_S + 0.1 for r in out):
         raise SystemExit("a joined row has a length outside the range")
     write_jsonl(args.out_mix, rows + out)
@@ -231,6 +254,9 @@ def main(argv=None):
     ap.add_argument("--share", type=float, default=0.10, help="joined rows as a share of the new mix")
     ap.add_argument("--rows", type=int, default=0, help="this many joined rows instead of --share")
     ap.add_argument("--max-piece", type=float, default=14.0, help="longest clip used in a join, s")
+    ap.add_argument("--seams", action="store_true",
+                    help="r8.1: each joined row says where its clips begin and end (`segments`, for the inner time "
+                         "stamps) and which clip is the first, and has a space between Latin and Chinese at a seam")
     ap.add_argument("--seed", type=int, default=145)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--wav-dir", required=True)
