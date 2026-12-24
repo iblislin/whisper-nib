@@ -807,6 +807,8 @@ offered to the status page as the fact `last_api_timing`.
   space are read before; whether the last paste can be replaced is judged when its turn comes, behind the
   dictations before it; `announce_paste` is called through `_on_gui`; any other exception is reported by the
   worker's `on_error`. So the GUI thread waits neither for the paste before nor for the clipboard's owner.
+  A submission of the whole session that `_session` still is (#321, the same `session_id`) is handed on with
+  `missing=True`: more is to come, so the user is told that a part is missing.
   At the exit a correction that is still queued is dropped, as a dictation is.
 - `announce_paste(kind, message)`: `ConfigManager.console_print(message)`;
   `tray_icon.setToolTip('WhisperWriter — ' + message)` (em dash with spaces; set directly on the
@@ -940,7 +942,8 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   `on_session_ended`, and a new `SessionBuffer` (`continuous_session.py`) is made as `_session`,
   holding the paste target (`input_simulator.target_window_id`, which `on_activation` has just
   remembered), the recorder's `mark` becomes `partial(OfSession, buffer)`, so that all it reports names its own
-  buffer (#287; `_session` is only that of the newest session),
+  buffer (#287; `_session` is only that of the newest session), its `note_session_id` becomes
+  `buffer.set_session_id` (#321),
   and the label's session text is cleared (`rec_indicator.set_session_text('')`); every
   other mode sets `_session = None`; `timingSignal` → `note_transcription_timing` (#26, both
   recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for
@@ -999,17 +1002,19 @@ Now the segments pile up (§17.5) and are pasted once, here.
    the next session has begun already, #287, it stays); with none, or a buffer that holds nothing (the session
    heard nothing), return: nothing is pasted, nothing chimes. `failed` makes no difference: a
    session that ended on a failure still pastes what was heard (the recorder reported the failure).
-2. `typist.submit(_deliver_session, buffer.target, buffer.text(), buffer.segment_count)`. The text is the segments
-   stitched in order by plain concatenation (each keeps the spacing `post_processing` gave it, so
+2. `typist.submit(_deliver_session, buffer.target, buffer.text(), buffer.segment_count,
+   buffer.session_id)`. The text is the segments
+   stitched in order by plain concatenation (`continuous_session.stitch`, which the correction window uses
+   too, #321; each keeps the spacing `post_processing` gave it, so
    this is what the separate pastes added up to; a pair of marks that spans two segments is
    whole, there being one paste).
-3. `_deliver_session(target, text, segments=1)`, on the typing worker: `input_simulator.paste_into(target,
+3. `_deliver_session(target, text, segments=1, session_id=None)`, on the typing worker: `input_simulator.paste_into(target,
    text)` (input_simulation.md §5.3a). When it raises `TargetWindowGone`: open the correction
    window on the GUI thread (`open_correction_popup()`), then let the exception go on to the
    worker's `on_error`, which reports it as a paste failure (the toast says the window was closed
    and the text is on the clipboard; the 診斷 page lists it). Otherwise call
-   `input_simulator.last_paste.note_session_paste(segments)` (#84: only a session of one segment
-   can be replaced by Shift+Enter) and play the chime, on the GUI
+   `input_simulator.last_paste.note_session_paste(segments, session_id)` (#84, #321:
+   Shift+Enter replaces a session of one segment, or this whole session) and play the chime, on the GUI
    thread, when `misc.noise_on_completion` is truthy.
 4. (#89) The transcript box beside the REC label closes AFTER the paste, whatever it did:
    `rec_indicator.end_session_text()` (when `rec_indicator` is truthy) runs on the GUI thread

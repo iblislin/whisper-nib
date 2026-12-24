@@ -66,6 +66,8 @@ SKILL_REMOVE = 'skill-remove'
 # Another stage (#232): a downloaded model could not be deleted (on Windows a program holds the
 # file open). Also reported in the 'export' category, with its own code.
 MODEL_DELETE = 'model-delete'
+# Another stage (#321): the labels of a whole continuous recording could not be written. Likewise.
+LABEL = 'label'
 CATEGORIES = (GPU, MODEL_LOAD, TRANSCRIBE, PASTE, NETWORK, MICROPHONE, FONT, EXPORT)
 # Stages whose failure is not followed by the recorder's own 'error' status: main.py shows the
 # label's error itself for them.
@@ -92,7 +94,8 @@ SERVER_NEEDS_KEY = 'server-needs-key'   # a server answered 401 to a request tha
 SERVER_NEEDS_KEY_ENV = 'server-needs-key-env'
 SKILL_NOT_REMOVED = 'skill-not-removed'     # the skill's folder in Claude Code stayed (#128)
 MODEL_NOT_DELETED = 'model-not-deleted'     # a downloaded model's file stayed (#232)
-CODES = (MODEL_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
+LABELS_NOT_SAVED = 'labels-not-saved'       # of a whole continuous recording (#321)
+CODES = (LABELS_NOT_SAVED, MODEL_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
          NO_PASTE_KEY, PASTE_NOT_SET_UP, PASTE_NOT_READ, ANOTHER_WINDOW, CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
 # A transcript that failed (#271, `report_transcript`). Not in CODES: it has no sentences in the
@@ -164,6 +167,7 @@ _TITLES = {
     SKILL_UNREADABLE: QT_TRANSLATE_NOOP('error_log', 'The skill could not be prepared'),
     SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP('error_log', 'The skill was not removed'),
     MODEL_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'The model was not deleted'),
+    LABELS_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'The corrections were not saved'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'The old text was not replaced'),
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'No API key'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'This server needs an API key'),
@@ -215,6 +219,8 @@ _SUMMARIES = {
     SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP(
         'error_log', "The server setup skill's folder in Claude Code could not be removed"),
     MODEL_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'A model file could not be deleted'),
+    LABELS_NOT_SAVED: QT_TRANSLATE_NOOP(
+        'error_log', 'Not all labels of this continuous recording could be saved'),
     NO_KEY: QT_TRANSLATE_NOOP(
         'error_log', 'The OpenAI API needs an API key, and none is set'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP(
@@ -280,6 +286,9 @@ _ADVICE = {
     MODEL_NOT_DELETED: QT_TRANSLATE_NOOP(
         'error_log', 'Another program may have the file open: close it and try again; the details '
         'say which file'),
+    LABELS_NOT_SAVED: QT_TRANSLATE_NOOP(
+        'error_log', 'The text is pasted all the same. Check the space on the disk, then label '
+        'the segments again; the details say which file'),
     NO_KEY: QT_TRANSLATE_NOOP(
         'error_log', 'Enter your API key in Settings > API, or point the Base URL at a server of '
         'your own'),
@@ -320,6 +329,7 @@ _HINTS = {
     SKILL_UNREADABLE: QT_TRANSLATE_NOOP('error_log', 'Please report this'),
     SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use the folder'),
     MODEL_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use the file'),
+    LABELS_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'Check the space on the disk'),
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter an API key in the settings'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter its key in the settings'),
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
@@ -481,6 +491,8 @@ def classify(exc, stage=None):
         return EXPORT, SKILL_NOT_REMOVED
     if stage == MODEL_DELETE:
         return EXPORT, MODEL_NOT_DELETED
+    if stage == LABEL:
+        return EXPORT, LABELS_NOT_SAVED
     if stage == 'recording':
         return MICROPHONE, MICROPHONE
     return TRANSCRIBE, 'transcribe'

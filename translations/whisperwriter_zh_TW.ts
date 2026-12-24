@@ -2192,8 +2192,16 @@ A new version is only announced (a notification and a tray menu item); nothing i
 <context>
     <name>correction_paste</name>
     <message>
+        <source>a part of this continuous recording is missing; the rest was pasted</source>
+        <translation>這次連續錄音少了幾段，只貼上其餘的文字</translation>
+    </message>
+    <message>
         <source>replace is not supported here; delete the old text by hand</source>
         <translation>沒有取代，請手動刪除原本的文字</translation>
+    </message>
+    <message>
+        <source>not replaced: the last paste is not this recording with all its parts; delete the old text by hand</source>
+        <translation>沒有取代：上次貼上的不是這次完整的連續錄音，請手動刪除原本的文字</translation>
     </message>
     <message>
         <source>check the text: nobody can tell whether it was replaced. The corrected text is on the clipboard</source>
@@ -2327,6 +2335,14 @@ This cannot be undone.</source>
         <translation>沒有建議，請直接輸入</translation>
     </message>
     <message>
+        <source>Paste this segment only</source>
+        <translation>只貼這一段</translation>
+    </message>
+    <message>
+        <source>Label this segment only: no paste, the window stays open</source>
+        <translation>只標註這一段，不貼上、不關閉</translation>
+    </message>
+    <message>
         <source>Continuous {time} · 1 segment</source>
         <translation>連續錄音 {time} · 1 段</translation>
     </message>
@@ -2357,6 +2373,14 @@ This cannot be undone.</source>
     <message>
         <source>Open / close this window</source>
         <translation>開啟／關閉這個視窗</translation>
+    </message>
+    <message>
+        <source>Paste the whole recording</source>
+        <translation>貼上整段連續錄音</translation>
+    </message>
+    <message>
+        <source>Replace the whole recording</source>
+        <translation>取代整段連續錄音</translation>
     </message>
     <message>
         <source>no recent dictation</source>
@@ -3255,6 +3279,10 @@ This cannot be undone.</source>
         <translation>模型沒有刪除</translation>
     </message>
     <message>
+        <source>The corrections were not saved</source>
+        <translation>修正沒有存下來</translation>
+    </message>
+    <message>
         <source>The old text was not replaced</source>
         <translation>舊的文字沒有被取代</translation>
     </message>
@@ -3359,6 +3387,10 @@ This cannot be undone.</source>
         <translation>有模型檔案無法刪除</translation>
     </message>
     <message>
+        <source>Not all labels of this continuous recording could be saved</source>
+        <translation>這次連續錄音的標註沒有全部存下來</translation>
+    </message>
+    <message>
         <source>The OpenAI API needs an API key, and none is set</source>
         <translation>OpenAI API 需要 API 金鑰，但還沒有設定</translation>
     </message>
@@ -3451,6 +3483,10 @@ This cannot be undone.</source>
         <translation>可能有其他程式開著這個檔案：關閉後再試一次；是哪個檔案請看詳細內容</translation>
     </message>
     <message>
+        <source>The text is pasted all the same. Check the space on the disk, then label the segments again; the details say which file</source>
+        <translation>文字照常貼上。請檢查磁碟空間，再標註一次；詳細資料寫著是哪個檔案</translation>
+    </message>
+    <message>
         <source>Enter your API key in Settings &gt; API, or point the Base URL at a server of your own</source>
         <translation>請到「設定 › API」輸入你的 API 金鑰，或把 Base URL 改成你自己的伺服器</translation>
     </message>
@@ -3529,6 +3565,10 @@ This cannot be undone.</source>
     <message>
         <source>Close the programs that use the file</source>
         <translation>請關閉使用這個檔案的程式</translation>
+    </message>
+    <message>
+        <source>Check the space on the disk</source>
+        <translation>請檢查磁碟空間</translation>
     </message>
     <message>
         <source>Enter an API key in the settings</source>

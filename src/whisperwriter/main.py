@@ -2110,6 +2110,11 @@ class WhisperWriterApp(QObject):
     def paste_correction(self, text, target):
         # All the user asked for is read here; the popup forgets its submission after this.
         submission = self.correction_popup.submission
+        running = getattr(self, '_session', None)
+        if (running is not None and running.session_id is not None and submission is not None
+                and submission.session_id == running.session_id):
+            # #321: it is still being recorded or recognised, so there is more to come
+            submission = submission._replace(missing=True)
         trailing_space = ConfigManager.get_config_value('post_processing', 'add_trailing_space')
         if self.input_simulator.waits_for_the_clipboard() is True:
             # Windows: other programs may take seconds to give the clipboard, to read it, or to tell their
@@ -2680,6 +2685,7 @@ class WhisperWriterApp(QObject):
             # Everything the recorder reports names this buffer: the next session may have begun, in
             # another window, before the report arrives (#287). `_session` is only the newest one.
             thread.mark = functools.partial(OfSession, self._session)
+            thread.note_session_id = self._session.set_session_id
             indicator = self.rec_indicator
             if indicator:
                 # Queued before thread.start(), so it reaches the label before the session's
@@ -2861,15 +2867,16 @@ class WhisperWriterApp(QObject):
             _mic_session(self, 'over')
             return
         self.typist.submit(self._deliver_session, session.target, session.text(),
-                           session.segment_count)
+                           session.segment_count, session.session_id)
         self.typist.submit(_mic_session, self, 'over')       # #150: behind the paste, whatever it did
 
-    def _deliver_session(self, target, text, segments=1):
+    def _deliver_session(self, target, text, segments=1, session_id=None):
         """The typing worker's job for a session's paste. A start window that has been closed
         since gets nothing: the text is on the clipboard (the simulator put it there), the
         correction window is opened, and the exception goes on to the worker's handler, which
         reports it as a paste failure (the toast, the 診斷 page). `segments` is how many dictations
-        the text holds: Shift+Enter in the correction window replaces a paste of one (#84).
+        the text holds, `session_id` the id they carry in the history: Shift+Enter in the correction
+        window replaces a paste of one (#84), or this whole session (#321).
         Whatever the paste did, the transcript box beside the label closes after it (#89)."""
         try:
             self.input_simulator.paste_into(target, text)
@@ -2878,7 +2885,7 @@ class WhisperWriterApp(QObject):
             raise
         finally:
             _run_on_gui(self, lambda: _close_session_box(self))
-        self.input_simulator.last_paste.note_session_paste(segments)
+        self.input_simulator.last_paste.note_session_paste(segments, session_id)
 
         def completed():
             if ConfigManager.get_config_value('misc', 'noise_on_completion'):

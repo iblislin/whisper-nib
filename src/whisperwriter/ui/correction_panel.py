@@ -33,6 +33,11 @@ A record's right-click menu (#186) adds three things a submission cannot say:
   never given a new label here and is shown with the exclude icon.
 - 「刪除這筆的聲音與文字」: after a confirmation, whisperwriter.record_delete removes its
   audio and every stored copy of its text. Not undoable.
+
+A continuous recording of several segments was pasted in one piece, so where the panel pastes, Enter
+and Shift+Enter send all of it (#321, `_submit_session`): each segment's text as its box would show
+it, joined as the paste was. The segments that were edited get their labels then; one that nobody
+touched is never called right. 「只貼這一段」 in the menu sends the one segment.
 """
 import json
 import os
@@ -56,8 +61,9 @@ from PySide6.QtWidgets import (
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths
 from whisperwriter import audio_clip
-from whisperwriter import record_delete, training_exclusion
+from whisperwriter import error_log, record_delete, training_exclusion
 from whisperwriter.audio_player import AudioPlayer
+from whisperwriter.continuous_session import stitch
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter import text_diff
 from whisperwriter.ui.widgets.clipboard_calls import clipboard_key
@@ -140,8 +146,14 @@ CANDIDATES_LOADING = QT_TRANSLATE_NOOP('correction_popup', 'Loading the pronunci
 CANDIDATES_FAILED = QT_TRANSLATE_NOOP(
     'correction_popup', 'No pronunciation dictionary: the download failed')
 CANDIDATES_NONE = QT_TRANSLATE_NOOP('correction_popup', 'No suggestions; just type')
+# A segment of a continuous recording (#321): the menu entry and the label button's tooltip
+MENU_ONLY_THIS = QT_TRANSLATE_NOOP('correction_popup', 'Paste this segment only')
+VERIFY_TIP = QT_TRANSLATE_NOOP('correction_popup', 'Label only: no paste, the window stays open')
+VERIFY_SEGMENT_TIP = QT_TRANSLATE_NOOP(
+    'correction_popup', 'Label this segment only: no paste, the window stays open')
 # (action, Phosphor icon) of each menu entry; the text depends on the record's state
 MENU_ICONS = {
+    'only_this': 'copy',
     'no_speech': 'microphone-slash', 'undo_no_speech': 'arrow-counter-clockwise',
     'exclude': 'x-circle', 'include': 'arrow-counter-clockwise', 'delete': 'trash',
 }
@@ -173,7 +185,11 @@ SUBMIT_DEBOUNCE_S = 0.4
 PCM_RATE = 16000
 # What the owner needs to know about a submission beyond the text: `verified` is
 # Shift+Enter, `row` the selected row, `original` the selected entry's text as listed.
-Submission = namedtuple('Submission', 'verified row original')
+# A whole continuous recording (#321) has a `session_id`; `row` is then the row of its newest
+# segment, `original` the text as it was pasted, spaces included, `segments` how many there are and
+# `missing` whether a part of it is known not to be among them.
+Submission = namedtuple('Submission', 'verified row original session_id segments missing',
+                        defaults=(None, 1, False))
 
 
 def panel_font():
@@ -295,6 +311,47 @@ def read_sessions(wavs):
     except OSError:
         return {}
     return found
+
+
+SessionText = namedtuple('SessionText', 'session_id segments missing')
+
+
+def read_session(session_id):
+    """The whole continuous session `session_id` as a SessionText, whatever the list's limit is
+    (#321): `segments` is [(wav, indexed text)] in the order they were spoken, without the blank
+    ones, which were not pasted either. `missing`: a segment's number or its text is not there (it was
+    deleted, failed, or is not written yet)."""
+    numbers, texts = {}, {}
+
+    def lines(name, oldest):
+        """The rows of a file from its end, until they are older than `oldest` (see
+        SESSIONS_LOOKBACK_LINES)."""
+        older = 0
+        for raw in _lines_backwards(os.path.join(recordings_dir(), name)):
+            parts = raw.decode('utf-8', errors='replace').rstrip('\r').split('\t', 3)
+            if len(parts) < 3 or not audio_clip.is_clip_name(parts[0]):
+                continue
+            yield parts
+            older += parts[0] < oldest
+            if older >= SESSIONS_LOOKBACK_LINES:
+                return
+
+    try:
+        for wav, sid, number, *_context in lines(SESSIONS_FILE, session_id):
+            if sid == session_id and number.isdigit() and int(number) >= 1:
+                numbers.setdefault(wav, int(number))
+        if numbers:
+            for wav, _seconds, *text in lines('index.tsv', min(numbers)):
+                if wav in numbers:
+                    texts.setdefault(wav, '\t'.join(text))
+                    if len(texts) == len(numbers):
+                        break
+    except OSError:
+        return SessionText(session_id, [], True)
+    spoken = sorted(numbers, key=numbers.get)
+    return SessionText(
+        session_id, [(wav, texts[wav]) for wav in spoken if texts.get(wav, '').strip()],
+        len(texts) < len(numbers) or sorted(numbers.values()) != list(range(1, len(numbers) + 1)))
 
 
 def session_layout(entries, sessions):
@@ -443,12 +500,17 @@ def utc_ts():
 
 def append_jsonl(filename, row):
     """Open-append-close per row, so a crash never leaves a half-written buffer behind."""
+    append_rows(filename, [row])
+
+
+def append_rows(filename, rows):
+    """append_jsonl for several rows in one write (the labels of a whole session, #321)."""
     directory = recordings_dir()
     os.makedirs(directory, exist_ok=True)
     # #186: a record being deleted rewrites these files under this lock
     with record_delete.WRITE_LOCK, open(os.path.join(directory, filename), 'a',
                                         encoding='utf-8', newline='\n') as f:
-        f.write(json.dumps(row, ensure_ascii=False) + '\n')
+        f.write(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in rows))
 
 
 def protect_labeled_wav(wav):
@@ -477,13 +539,14 @@ def audio_path(wav):
     return None
 
 
-def record_edit(wav, draft, corrected, choices=None):
+def record_edit(wav, draft, corrected, choices=None, append=None):
     """A changed text is a real label: protect the audio first, then record it. `choices` (#242):
     the candidates picked in the popup on the way, each a dict with `kind` 'candidate', the span
     (`start`, `end` in the text it was picked in, `old`, `new`), its `rank` among the `shown` ones,
     how it sounds (`sound`), the length change (`change`), whether the user had made the same
     replacement before (`learned`) and what made and ordered the list (`source`). Only written when
-    there are some, so every reader of the file sees the rows it always saw."""
+    there are some, so every reader of the file sees the rows it always saw. `append`: takes the
+    row instead of append_jsonl (CorrectionState.record_together)."""
     protect_labeled_wav(wav)
     row = {
         'wav': wav, 'draft': draft, 'corrected': corrected,
@@ -491,10 +554,10 @@ def record_edit(wav, draft, corrected, choices=None):
     }
     if choices:
         row['choices'] = list(choices)
-    append_jsonl('corrections.jsonl', row)
+    (append or append_jsonl)('corrections.jsonl', row)
 
 
-def record_verified(wav, draft):
+def record_verified(wav, draft, append=None):
     """The user explicitly confirmed an unchanged text: a real label, unlike Enter.
 
     Plain Enter on unchanged text may only mean "paste it again", so it stays weak; the
@@ -502,15 +565,15 @@ def record_verified(wav, draft):
     too (user, 2026-10-23).
     """
     protect_labeled_wav(wav)
-    append_jsonl('corrections.jsonl', {
+    (append or append_jsonl)('corrections.jsonl', {
         'wav': wav, 'draft': draft, 'corrected': draft,
         'action': 'accept', 'source': 'inline-verified', 'ts': utc_ts(),
     })
 
 
-def record_weak(wav, draft):
+def record_weak(wav, draft, append=None):
     """Enter on unchanged text: weak evidence only, kept out of corrections.jsonl."""
-    append_jsonl('corrections-weak.jsonl', {
+    (append or append_jsonl)('corrections-weak.jsonl', {
         'wav': wav, 'draft': draft, 'corrected': draft,
         'action': 'weak', 'source': 'inline-unchanged', 'ts': utc_ts(),
     })
@@ -640,6 +703,11 @@ SHORTCUTS = (
     (('Esc',), QT_TRANSLATE_NOOP('correction_popup', 'Close the window')),
     (HOTKEY, QT_TRANSLATE_NOOP('correction_popup', 'Open / close this window')),
 )
+# What Enter and Shift+Enter (by their place above) do on a segment of a continuous recording (#321)
+WHOLE_ACTIONS = {
+    0: QT_TRANSLATE_NOOP('correction_popup', 'Paste the whole recording'),
+    1: QT_TRANSLATE_NOOP('correction_popup', 'Replace the whole recording'),
+}
 
 
 class _ShortcutTable(QWidget):
@@ -649,6 +717,8 @@ class _ShortcutTable(QWidget):
     def __init__(self, font, columns=2):
         super().__init__()
         self.setObjectName('shortcutTable')
+        self._actions = {}        # shortcut index -> the label with what it does
+        self._whole = False       # Enter and Shift+Enter send a whole continuous recording (#321)
         self._font = font
         self._columns = columns
         self._base_px = QFontInfo(font).pixelSize()
@@ -668,6 +738,7 @@ class _ShortcutTable(QWidget):
             label = QLabel(tr(text))
             label.setFont(font)
             label.setObjectName('shortcutAction')
+            self._actions[index] = label
             self._place(cell, row, pair * 2, first=pair == 0, last=False)
             self._place(label, row, pair * 2 + 1, first=False, last=pair == columns - 1)
         for pair in range(columns):
@@ -749,12 +820,20 @@ class _ShortcutTable(QWidget):
                 if spec is HOTKEY:
                     self._fill_keys(index)
 
+    def set_whole(self, whole):
+        """Say what Enter and Shift+Enter send: the selected dictation, or the whole continuous
+        recording it is a segment of (#321)."""
+        if whole != self._whole:
+            self._whole = whole
+            for index, text in WHOLE_ACTIONS.items():
+                self._actions[index].setText(tr(text if whole else SHORTCUTS[index][1]))
+
     def rows(self):
         """[(key names, action text)] as shown, for tests and tools."""
         out = []
-        for index, (_keys, text) in enumerate(SHORTCUTS):
+        for index in range(len(SHORTCUTS)):
             caps = self._key_cells[index].findChildren(QLabel, 'keycap')
-            out.append(([cap.property('key') for cap in caps], tr(text)))
+            out.append(([cap.property('key') for cap in caps], self._actions[index].text()))
         return out
 
     def paintEvent(self, event):
@@ -958,6 +1037,11 @@ class CorrectionSource(QObject):
         raise OSError."""
         raise NotImplementedError
 
+    def is_segment(self, key):
+        """Whether the row is one of several segments that were pasted as one text (#321). A source
+        that says so implements session_of and record_together."""
+        return False
+
     def set_label(self, key, action=None, committed=None):
         """A label was recorded for `key`: its status (when given) and the submitted text."""
         if action is not None:
@@ -995,6 +1079,7 @@ class CorrectionState(CorrectionSource):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.sessions = {}      # wav -> SessionInfo, for the segments of continuous sessions
+        self._segment_count = (None, {})    # see is_segment
         self.excluded = set()   # wavs excluded from training (#186), read with the history
 
     def reload(self):
@@ -1070,21 +1155,65 @@ class CorrectionState(CorrectionSource):
         else:
             done(key, path, '')
 
-    def record(self, key, original, new, verified, strong, choices=None):
+    # -- #321: a continuous session as a whole ---------------------------------------------------
+
+    def is_segment(self, key):
+        info = self.sessions.get(key)
+        if info is None:
+            return False
+        if self._segment_count[0] is not self.sessions:     # the history was read again
+            listed = {}
+            for wav, _text in self.entries:
+                if wav in self.sessions:
+                    sid = self.sessions[wav].session_id
+                    listed[sid] = listed.get(sid, 0) + 1
+            self._segment_count = (self.sessions, listed)
+        counts = self._segment_count[1]
+        if counts.get(info.session_id, 0) == 1:     # others may be beyond the list's limit
+            many = len(read_session(info.session_id).segments)
+            counts[info.session_id] = many if many > 1 else -1
+        return counts.get(info.session_id, 0) > 1
+
+    def session_of(self, key):
+        """The SessionText the row `key` belongs to, read now. The labels of the segments beyond the
+        list's limit are known afterwards, like those of the listed ones."""
+        session = read_session(self.sessions[key].session_id)
+        listed = {wav for wav, _text in self.entries}
+        others = [wav for wav, _text in session.segments if wav not in listed]
+        if others:
+            self.statuses.update(label_statuses(others))
+            self.committed.update(committed_texts(others))
+        return session
+
+    def record_together(self, submissions):
+        """`record` for several rows, [(key, original, new, verified, choices)], in one write for each
+        file, the corrections first. Returns their label actions. After an OSError nothing was stored,
+        or only the weak evidence is missing."""
+        waiting = {'corrections.jsonl': [], 'corrections-weak.jsonl': []}
+        actions = [self.record(*row, append=lambda name, line: waiting[name].append(line))
+                   for row in ((key, original, new, verified, False, choices)
+                               for key, original, new, verified, choices in submissions)]
+        for name, rows in waiting.items():
+            if rows:
+                append_rows(name, rows)
+        return actions
+
+    def record(self, key, original, new, verified, strong, choices=None, append=None):
         # #186: a record excluded from training is never given a label, strong or weak (the
         # paste still goes out). Asked of the file, so an exclusion made elsewhere counts too.
+        extra = {} if append is None else {'append': append}
         if training_exclusion.is_excluded(recordings_dir(), key):
             return None
         if new != original.strip():
             if choices:
-                record_edit(key, original, new, choices)    # an edit outranks "verified"
+                record_edit(key, original, new, choices, **extra)   # an edit outranks "verified"
             else:
-                record_edit(key, original, new)
+                record_edit(key, original, new, **extra)
             return 'edit'
         if verified or strong:
-            record_verified(key, original)
+            record_verified(key, original, **extra)
             return 'accept'
-        record_weak(key, original)
+        record_weak(key, original, **extra)
         return 'weak'
 
 
@@ -1318,8 +1447,7 @@ class CorrectionPanel(QWidget):
         self.play_button.setToolTip(translate('correction_popup',
                                               'Play / pause this recording'))
         self.verify_button = Button(tr(VERIFY_TEXT), icon='check')
-        self.verify_button.setToolTip(translate('correction_popup',
-                                                'Label only: no paste, the window stays open'))
+        self.verify_button.setToolTip(tr(VERIFY_TIP))
         self.verify_button.setFocusPolicy(Qt.NoFocus)
         self.recording_row = recording = QHBoxLayout()      # (the popup adds a button to it)
         recording.setSpacing(theme.px(0.5, base))
@@ -1471,6 +1599,8 @@ class CorrectionPanel(QWidget):
         self.list.blockSignals(False)
         if not entries:
             return
+        if keep:
+            self._show_what_is_sent()       # a segment may have come to the session
         if not keep:
             newest = self._row_of_entry(0)      # the top row, below its session's header if any
             self.list.setCurrentRow(-1)
@@ -1544,6 +1674,7 @@ class CorrectionPanel(QWidget):
             self.edit.moveCursor(QTextCursor.End)
             self._load_audio(row)
             self._show_recognised(row)
+            self._show_what_is_sent()
 
     def _seed_text(self, wav, indexed):
         """What the correction box starts with for a row that has no draft: what was last
@@ -1788,6 +1919,10 @@ class CorrectionPanel(QWidget):
         menu.addAction(self.exclude_action)
         menu.addSeparator()
         menu.addAction(self.delete_action)
+        self.only_this_action = QAction(tr(MENU_ONLY_THIS), menu)       # #321
+        self.only_this_action.triggered.connect(lambda _checked=False: self.submit(only_this=True))
+        self.only_this_separator = menu.insertSeparator(self.no_speech_action)
+        menu.insertAction(self.only_this_separator, self.only_this_action)
         self.record_menu = menu
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._record_menu_requested)
@@ -1810,6 +1945,11 @@ class CorrectionPanel(QWidget):
         self.no_speech_action.setEnabled(not excluded)
         self.exclude_action.setText(tr(MENU_INCLUDE if excluded else MENU_EXCLUDE))
         self.exclude_action.setIcon(self._menu_icon('include' if excluded else 'exclude'))
+        segment = self._sends_whole(key)
+        self.only_this_action.setVisible(segment)
+        self.only_this_separator.setVisible(segment)
+        if segment:
+            self.only_this_action.setIcon(self._menu_icon('only_this'))
         self.delete_action.setText(tr(MENU_DELETE))
         self.delete_action.setIcon(self._menu_icon('delete'))
 
@@ -2313,7 +2453,76 @@ class CorrectionPanel(QWidget):
                     self._close_candidates()
         return super().eventFilter(watched, event)
 
-    def submit(self, verified=False):
+    # A continuous recording of several segments is sent as a whole (#321)
+
+    def _sends_whole(self, key):
+        return self.pastes and key is not None and self.state.is_segment(key)
+
+    def _show_what_is_sent(self):
+        """The key table and the label button's tooltip, for the row shown."""
+        whole = self._sends_whole(self._shown_wav)
+        self.shortcuts.set_whole(whole)
+        tip = tr(VERIFY_SEGMENT_TIP if whole else VERIFY_TIP)
+        if self.verify_button.toolTip() != tip:
+            self.verify_button.setToolTip(tip)
+
+    def _submit_session(self, wav, new, verified):
+        """Label and hand on the whole session of `wav`, the selected segment, whose box holds `new`.
+        False when the files have less than two segments of it (then it is a single dictation).
+
+        A segment's text is what its box would show: its draft, else what was submitted for it, else
+        what was recognised; one marked 「這段沒有說話」 is left out unless it was edited. Labels: the selected segment gets what a submission of it alone gives.
+        Of the others, one with a draft likewise (as with Enter), and one that nobody touched counts
+        as weak evidence, once: a label it has already says more."""
+        state = self.state
+        session = state.session_of(wav)
+        if len(session.segments) < 2 or wav not in dict(session.segments):
+            return False
+        pieces, texts, submissions = [], {}, []
+        for key, indexed in session.segments:
+            original = state.display_text(key, indexed)
+            draft = (new if key == wav else state.drafts.get(key, '')).strip()
+            text = texts[key] = draft or self._seed_text(key, indexed).strip()
+            if state.statuses.get(key) == SILENCE_ACTION and text == original.strip():
+                continue        # its right text is nothing; the label stays, also of the selected one
+            # (an unchanged one exactly as it was pasted, and the space behind it stays)
+            pieces.append(indexed if text == original.strip()
+                          else text + indexed[len(original):])
+            if draft or key not in state.statuses:
+                choices = [choice for _before, choice in state.picks.get(key, ())]
+                submissions.append((key, original, text, verified and key == wav,
+                                    choices if text != original.strip() else None))
+        try:
+            actions = state.record_together(submissions)
+        except OSError as e:
+            # As in submit(): the paste goes out. The drafts stay, for the next try.
+            print(f'correction popup: could not record the labels: {e}')
+            error_log.report(e, stage=error_log.LABEL)
+        else:
+            for (key, *_rest), action in zip(submissions, actions):
+                state.picks.pop(key, None)
+                if action is not None:
+                    self._show_label(key, action, texts[key])
+                    if key != wav:
+                        state.drafts.pop(key, None)
+            self._keep_draft()
+        rows = [index for index, (key, _text) in enumerate(state.entries) if key in texts]
+        self.submitted.emit(stitch(pieces), Submission(
+            verified, min(rows), stitch(indexed for _key, indexed in session.segments),
+            session.session_id, len(session.segments), session.missing))
+        return True
+
+    def _show_label(self, wav, action, new):
+        """A submission of `new` was recorded: show its label at once. A weak Enter never downgrades
+        a strong label already shown for this row."""
+        shown = self.state.statuses.get(wav)
+        # What was pasted is what was submitted, whichever label it carries.
+        self.state.set_label(
+            wav, action if action != 'weak' or shown in (None, 'weak') else None, new)
+
+    def submit(self, verified=False, only_this=False):
+        """Label the selected row and hand its text on, or that of the whole continuous recording it
+        is a segment of (#321), unless `only_this`."""
         # The debounce below is for a key held down or tapped twice; one Enter on the list is
         # kept to one submit by eventFilter (#187).
         if not self.isVisible():
@@ -2335,15 +2544,12 @@ class CorrectionPanel(QWidget):
             # that this audio contains no speech.
             self.closeRequested.emit()
             return
+        if not only_this and self._sends_whole(wav) and self._submit_session(wav, new, verified):
+            return
         try:
             action = self._record(wav, original, new, verified, False)
             if action is not None:
-                # Stays open (user, 2026-10-23): show the new label at once. A weak Enter never
-                # downgrades a strong label already shown for this row.
-                shown = self.state.statuses.get(wav)
-                # What was pasted is what was submitted, whichever label it carries.
-                self.state.set_label(
-                    wav, action if action != 'weak' or shown in (None, 'weak') else None, new)
+                self._show_label(wav, action, new)      # stays open (user, 2026-10-23)
         except OSError as e:
             # A label that could not be saved must not also lose the paste.
             print(f'correction popup: could not record the label: {e}')
