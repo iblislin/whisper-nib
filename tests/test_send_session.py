@@ -234,6 +234,28 @@ class WhatIsSent(Case):
         self.popup.open_popup()
         self.assertEqual(self.send(verified=True)[:2], [('copy', '甲 乙 丙 '), backspaces(whole)])
 
+    def test_a_segment_without_speech_is_left_out_and_keeps_its_label(self):
+        whole = self.open()
+        self.state.set_no_speech(wav(2), '第二段話', True)
+        for selected in (3, 2):         # another one, then the very one
+            self.select(selected)
+            keys = self.send(verified=True)
+            self.assertEqual(keys[:3], [('copy', '第一段話 第三段話 '), backspaces(whole), PASTE])
+            self.assertEqual(self.state.statuses[wav(2)], 'silence')
+            whole = self.sent[-1][0]
+        self.assertEqual([label for label in self.labels() if label[0] == wav(2)],
+                         [(wav(2), 'silence', '')])
+        self.select(2, '還是有說話')
+        self.send(verified=True)
+        self.assertEqual(self.sent[-1][0], '第一段話 還是有說話 第三段話 ')
+        self.assertEqual(self.state.statuses[wav(2)], 'edit')
+
+    def test_when_no_segment_has_speech_nothing_is_deleted(self):
+        self.open()
+        for number, text in enumerate(self.TEXTS, 1):
+            self.state.set_no_speech(wav(number), text.strip(), True)
+        self.assertEqual(self.send(verified=True), [])
+
     def test_drafts_are_kept_while_the_window_is_closed(self):
         self.open()
         self.select(1, '第一段化')

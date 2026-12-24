@@ -33,8 +33,10 @@ The program pastes all segments of a recording in the mode "Continuous" at one t
 | Right-click, "Paste this segment only" | Pastes the selected segment |
 
 Correct all the segments first, then press the key one time. Each segment that you changed becomes a label.
-If a segment is missing, or if the text has more than 1000 characters, the program does not delete the old text. It tells you so.
-With "Find the pasted text and replace it", there is no limit for the length.
+
+- A segment with the label "No speech in this segment" is not sent.
+- If the text has more than 1000 characters, or if a segment is missing, the program pastes the corrected text beside the old text. It deletes nothing, and it tells you so.
+- With "Find the pasted text and replace it", there is no limit for the length.
 
 On Windows you can change the size of the window. The program remembers its size and place.
 

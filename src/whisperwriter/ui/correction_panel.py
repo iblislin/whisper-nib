@@ -2428,7 +2428,7 @@ class CorrectionPanel(QWidget):
         False when the files have less than two segments of it (then it is a single dictation).
 
         A segment's text is what its box would show: its draft, else what was submitted for it, else
-        what was recognised. Labels: the selected segment gets what a submission of it alone gives.
+        what was recognised; one marked 「這段沒有說話」 is left out unless it was edited. Labels: the selected segment gets what a submission of it alone gives.
         Of the others, one with a draft likewise (as with Enter), and one that nobody touched counts
         as weak evidence, once: a label it has already says more."""
         state = self.state
@@ -2440,6 +2440,8 @@ class CorrectionPanel(QWidget):
             original = state.display_text(key, indexed)
             draft = (new if key == wav else state.drafts.get(key, '')).strip()
             text = texts[key] = draft or self._seed_text(key, indexed).strip()
+            if state.statuses.get(key) == SILENCE_ACTION and text == original.strip():
+                continue        # its right text is nothing; the label stays, also of the selected one
             # (an unchanged one exactly as it was pasted, and the space behind it stays)
             pieces.append(indexed if text == original.strip()
                           else text + indexed[len(original):])
