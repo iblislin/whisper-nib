@@ -249,7 +249,7 @@ class RoundFace:
         base, tall = WAVE_BASE * radius, WAVE_HEIGHT * radius
         head = self._heard % count
         pen = QPen(qcolor(WHITE), max(1.0, WAVE_PEN * 2 * radius))
-        pen.setCapStyle(Qt.FlatCap)
+        pen.setCapStyle(Qt.RoundCap)
         colour = qcolor(WHITE)
         for age in range(count):
             height = tall * (min(1.0, shown[-1 - age]) - WAVE_QUIET)
@@ -259,24 +259,31 @@ class RoundFace:
             pen.setColor(colour)
             painter.setPen(pen)
             dx, dy = directions[(head - age) % count]
-            painter.drawLine(QPointF(centre.x() + dx * base, centre.y() + dy * base),
-                             QPointF(centre.x() + dx * (base + height),
-                                     centre.y() + dy * (base + height)))
+            self._bar(painter, centre, dx, dy, base, base + height)
 
     def _paint_spectrum(self, painter, centre, radius, bands):
         """One bar per band on each side, low sounds at the top, high ones at the bottom, each
         lifted by the same fixed curve (label_style.evened_bands)."""
         base, tall = WAVE_BASE * radius, WAVE_HEIGHT * radius
         pen = QPen(qcolor(WHITE), max(2.0, SPECTRUM_PEN * 2 * radius))
-        pen.setCapStyle(Qt.FlatCap)
+        pen.setCapStyle(Qt.RoundCap)
         painter.setPen(pen)
         for i, height in enumerate(evened_bands(bands)):
             angle = math.pi * (i + 0.5) / len(bands)
             far = base + tall * max(SPECTRUM_LEAST, height)
             for side in (1, -1):
                 dx, dy = side * math.sin(angle), -math.cos(angle)
-                painter.drawLine(QPointF(centre.x() + dx * base, centre.y() + dy * base),
-                                 QPointF(centre.x() + dx * far, centre.y() + dy * far))
+                self._bar(painter, centre, dx, dy, base, far)
+
+    @staticmethod
+    def _bar(painter, centre, dx, dy, base, far):
+        """One bar from `base` to `far` along (dx, dy), its ends round as those of the rectangular
+        label's bars (rec_indicator._paint_bands). The pen's round caps lie inside that length; a bar
+        shorter than it is wide is a dot."""
+        half = painter.pen().widthF() / 2
+        near, far = base + half, max(base + half + 0.01, far - half)    # (a line of no length may draw nothing)
+        painter.drawLine(QPointF(centre.x() + dx * near, centre.y() + dy * near),
+                         QPointF(centre.x() + dx * far, centre.y() + dy * far))
 
     def _directions(self, count):
         """The unit vectors of `count` places around the circle, from 12 o'clock, clockwise."""
