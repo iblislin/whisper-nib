@@ -143,7 +143,10 @@ python3.14 -m venv ~/venv/whisper-nib-static
 ~/venv/whisper-nib-static/bin/pip install --require-hashes --no-deps -r tools/static-check/requirements.txt
 ```
 
-- **檢查什麼**：只有少數幾條規則，主要是「用了不存在的名稱」。選這些規則的理由寫在 `tools/static_check.py` 開頭。
+- **檢查什麼**：只有少數幾條規則，每一條都在這裡找到過錯誤或陷阱，或是防止發生過的錯誤。選這些規則的理由寫在 `tools/static_check.py` 開頭。
+  - 用了不存在的名稱：函式、方法或屬性改名或移除之後，還有地方在用。
+  - 蓋住 Qt 的名稱：在 Qt 的類別裡，把 `self.pressed`、`self.actions`、`style()` 這類 Qt 自己的方法或 signal 換成別的意思。換一個名稱就好。
+  - `open()` 沒有寫 `encoding`（只看 `src/` 與 `server/`）：中文版 Windows 的預設編碼是 cp950。
 - **`NEW`：新的問題。** 修正它。確定是誤報時，在程式碼裡講清楚（例如在類別裡宣告那個屬性，ruff 的規則可以用 `# noqa: 規則`），或更新 baseline，並在 commit 裡寫理由。
 - **`GONE`：baseline 裡的問題不見了**（修好了，或搬到別的函式）。只是警告，不算失敗，所以修好東西不會讓 main 變紅。每次發版前更新一次 baseline，清單就會變短。
 - **更新 baseline**：`~/venv/whisper-nib-static/bin/python tools/static_check.py --write`，再 commit `tools/static-check/baseline.json`。合併時這個檔案有衝突，也用這個指令重新產生。baseline 不記行號，同一個函式裡的程式碼往上或往下移，不算新的問題。

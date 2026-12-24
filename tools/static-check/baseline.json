@@ -6,7 +6,6 @@
 "reportAttributeAccessIssue | src/whisperwriter/resources.py | NvmlGpuMemory.collect | for lister in (nvml.nvmlDeviceGetComputeRunningProcesses, | Cannot access attribute \"nvmlDeviceGetComputeRunningProcesses\" for class \"_Missing\"": 1,
 "reportAttributeAccessIssue | src/whisperwriter/resources.py | NvmlGpuMemory.collect | handle = nvml.nvmlDeviceGetHandleByIndex(index) | Cannot access attribute \"nvmlDeviceGetHandleByIndex\" for class \"_Missing\"": 1,
 "reportAttributeAccessIssue | src/whisperwriter/resources.py | NvmlGpuMemory.collect | nvml.nvmlDeviceGetGraphicsRunningProcesses): | Cannot access attribute \"nvmlDeviceGetGraphicsRunningProcesses\" for class \"_Missing\"": 1,
-"reportAttributeAccessIssue | src/whisperwriter/transcripts/recording_files.py | FlacKeeper._pump | conversion.thread = threading.Thread( | Cannot assign to attribute \"thread\" for class \"_Conversion\"": 1,
 "reportAttributeAccessIssue | src/whisperwriter/ui/app_window.py | CorrectionPage.__init__ | self.actions = TrainingSkillRow(self.popup_button) | Cannot assign to attribute \"actions\" for class \"CorrectionPage\"": 1,
 "reportAttributeAccessIssue | src/whisperwriter/ui/widgets/message.py | Message.__init__ | self.actions_widget, self.actions, self._variant = row, actions, variant | Cannot assign to attribute \"actions\" for class \"Message\"": 1,
 "reportAttributeAccessIssue | tools/preview_replay.py | Replay.frame | settled = [i < box._final_len for i in range(len(text))] | Cannot access attribute \"_final_len\" for class \"TranscriptBox\"": 1,
