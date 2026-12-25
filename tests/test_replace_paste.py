@@ -515,6 +515,26 @@ class ReplaceSequenceTests(unittest.TestCase):
         self.assertTrue(self.rig.messages[0].startswith('[plain] deleted 18 chars but the paste failed'))
         self.assertFalse(self.rig.sim.last_paste.armed)
 
+    def test_a_screen_that_locks_after_the_deletion_is_told_with_the_count(self):
+        self.rig.dictate()
+        with mock.patch.object(input_simulation.session_lock, 'is_locked',
+                               lambda: ('run', BACKSPACE) in self.rig.events):
+            with self.assertRaises(input_simulation.PasteNotSent):
+                self.rig.correct()
+        self.assertIn(('run', BACKSPACE), self.rig.events)
+        self.assertEqual(len(self.rig.messages), 1)
+        self.assertIn(f'deleted {len(NEWEST)} chars but the paste failed', self.rig.messages[0])
+        self.assertFalse(self.rig.sim.last_paste.armed)
+
+    def test_a_screen_that_is_locked_before_the_deletion_deletes_nothing(self):
+        self.rig.dictate()
+        self.rig.events.clear()
+        with mock.patch.object(input_simulation.session_lock, 'is_locked', lambda: True):
+            with self.assertRaises(input_simulation.PasteNotSent):
+                self.rig.correct()
+        self.assertEqual([e for e in self.rig.sends() if e[0] == 'run'], [])
+        self.assertEqual(self.rig.messages, [])
+
     def test_our_own_sends_do_not_disarm_through_the_echo(self):
         self.rig.dictate()
 
@@ -1001,19 +1021,25 @@ class WindowsReplaceTests(unittest.TestCase):
         self.rig.sim.typewrite(NEWEST)
 
     def test_the_backspaces_end_where_the_window_changes(self):
-        self.rig.dictate()
-        # after activation, before the first, before the second and the third BackSpace
-        self.rig.focus = [self.rig.HWND] * 4 + ['9999']
-        with self.assertRaises(PasteNotSent):
-            self.rig.correct()
-        self.assertEqual(len(self.rig.backspaces()), 3)
-        self.assertNotIn(('press', 'v'), self.rig.events[-6:])
-        self.assertFalse(self.rig.sim.last_paste.armed)
+        self.another_window_after(3)
 
     def test_no_paste_if_the_window_changed_after_the_backspaces(self):
+        self.another_window_after(len(NEWEST))
+
+    def another_window_after(self, count):
         self.rig.dictate()
-        self.correct_while_the_window_changes([self.rig.HWND] * (len(NEWEST) + 1) + ['9999'])
-        self.assertEqual(len(self.rig.backspaces()), len(NEWEST))
+        self.rig.events.clear()
+
+        def look():
+            if len(self.rig.backspaces()) == count:
+                self.rig.focus = ['9999']
+        self.rig.on_foreground = look
+        with self.assertRaises(PasteNotSent):
+            self.rig.correct()
+        self.assertEqual(len(self.rig.backspaces()), count)
+        self.assertNotIn(('press', 'v'), self.rig.events)
+        self.assertFalse(self.rig.sim.last_paste.armed)
+        self.assertEqual(self.rig.messages, [self.deleted(count)])      # #352
 
     def test_no_backspace_if_the_target_did_not_take_focus(self):
         self.rig.dictate()
@@ -1069,6 +1095,55 @@ class WindowsReplaceTests(unittest.TestCase):
         self.rig.sim.keyboard.press = flaky
         with self.assertRaises(OSError):
             self.rig.correct()
+        self.assertFalse(self.rig.sim.last_paste.armed)
+        self.assertEqual(self.rig.messages, [self.deleted(2)])
+
+    # -- #352: the old text goes only when the new one can come -------------------
+
+    @staticmethod
+    def deleted(count):
+        return (f'[plain] deleted {count} chars but the paste failed; the corrected text is on the clipboard, '
+                f'press Ctrl+V')
+
+    def clipboard(self, **answers):
+        """What the clipboard says, one answer for each question, the last one for all later ones."""
+        for name, given in answers.items():
+            patch = mock.patch.object(input_simulation._windows_clipboard, name,
+                                      lambda *a, given=given: given.pop(0) if len(given) > 1 else given[0],
+                                      create=True)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_nothing_is_deleted_while_another_program_holds_the_clipboard(self):
+        self.rig.dictate()
+        self.rig.events.clear()
+        self.clipboard(free=[False])
+        with self.assertRaises(input_simulation.ClipboardBusy):
+            self.rig.correct()
+        self.assertEqual([e for e in self.rig.keys() if e[0] != 'copy'], [])
+        self.assertEqual(self.rig.messages, [])
+        # and once it is free, the same key replaces after all
+        self.clipboard(free=[True])
+        self.rig.correct()
+        self.assertEqual(self.rig.messages, [f'[replaced] replaced {len(NEWEST)} chars'])
+
+    def test_what_was_copied_meanwhile_is_put_aside_before_anything_is_deleted(self):
+        self.rig.dictate()
+        self.rig.events.clear()
+        self.clipboard(ours=[False, True])
+        self.rig.correct()
+        self.assertEqual(self.rig.keys()[:3], [
+            ('copy', 'fixed text '), ('copy', 'fixed text '), ('press', input_simulation.Key.backspace)])
+
+    def test_a_clipboard_that_is_taken_after_the_deletion_is_told_with_the_count(self):
+        self.rig.dictate()
+        self.rig.events.clear()
+        self.clipboard(free=[True, False])
+        with self.assertRaises(input_simulation.ClipboardBusy):
+            self.rig.correct()
+        self.assertEqual(len(self.rig.backspaces()), len(NEWEST))
+        self.assertNotIn(('press', 'v'), self.rig.events)
+        self.assertEqual(self.rig.messages, [self.deleted(len(NEWEST))])
         self.assertFalse(self.rig.sim.last_paste.armed)
 
 

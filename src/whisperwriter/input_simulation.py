@@ -735,15 +735,16 @@ class X11Route:
                         note = 'the BackSpace burst failed part-way'
                         burst_failed = True
 
-        self._right_before_the_key(text, target)
         try:
+            self._right_before_the_key(text, target)
             _stop_if_blocked(text, self)
             if erase and active_window_id() != target:
                 self.set_selections(text)
                 raise PasteNotSent(ANOTHER_WINDOW)
-        except PasteNotSent:
+        except Exception as error:
             if replaced or burst_failed:
                 typist.last_paste.disarm('the paste did not go out cleanly')
+            error.replaced = replaced       # (#352: the user is told how much is gone)
             raise
         with typist.last_paste.synthetic():
             chord = subprocess.run(['xdotool', 'key', '--clearmodifiers', paste_key])
@@ -1053,8 +1054,13 @@ class WindowsRoute(X11Route):
         the keyboard hook that watches the user reports our own SendInput keys too, and the
         paste is armed inside the bracket. A replacement needs the target in front as there; here each
         BackSpace is a key of its own, so that is asked before each.
+
+        Nothing is deleted before the clipboard is free and holds our text (#352). What fails after that
+        carries how much was deleted, as `replaced`.
         """
         replaced = 0
+        if erase:           # (not below: when this fails no key went out, and the user can try again)
+            self._ready_to_paste(text, target)
         try:
             self._back_to_the_target(text, target)
             if erase:
@@ -1067,9 +1073,9 @@ class WindowsRoute(X11Route):
                                 self._leave_there(text)
                                 raise PasteNotSent(ANOTHER_WINDOW)
                             typist.keyboard.press(Key.backspace)
+                            replaced += 1
                             typist.keyboard.release(Key.backspace)
                             time.sleep(BACKSPACE_DELAY_MS / 1000)
-                        replaced = erase
 
             # The sleeps of a held chord (#184) stay inside the bracket: the hook that reports
             # the user's keys sees ours at every step, and the echo margin starts only when the
@@ -1083,11 +1089,20 @@ class WindowsRoute(X11Route):
                 except _AnotherWindow:          # and again: the user wants to be there
                     self._leave_there(text)
                     raise PasteNotSent(ANOTHER_WINDOW) from None
-        except BaseException:
+        except BaseException as error:
             # A key that would not send leaves the caret anywhere: nothing may stay armed.
             typist.last_paste.disarm('the paste did not go out cleanly')
+            error.replaced = replaced
             raise
         return True, replaced, note
+
+    def _ready_to_paste(self, text, target):
+        """Before anything is deleted: wait until V could go down now, or raise ClipboardBusy. The same is
+        asked again for the key itself, because the BackSpaces take their time."""
+        self._before_the_chord(max(paste_key_hold_s(), 0), target)
+        if self._loan is not None and not self._loan.ours():        # copied just now: that goes back later
+            self._lend(text)
+            self._before_the_chord(max(paste_key_hold_s(), 0), target)
 
     def _press_the_chord(self, typist, text, target, only_there):
         """`only_there` (a replacement): no V when another window than the target is in front, or nobody
