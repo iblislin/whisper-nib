@@ -1,6 +1,6 @@
-From 57e417af24e19519051e48bbe0be5ce1a37d6250 Mon Sep 17 00:00:00 2001
+From c527453eee4f82843991c0dc0661d470d0c9309b Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
-Date: Fri, 25 Dec 2026 11:18:43 +0800
+Date: Fri, 25 Dec 2026 14:51:42 +0800
 Subject: [PATCH] whisper : take the adapter's model fingerprint while the file
  is read
 
@@ -19,11 +19,11 @@ does with the weights.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- src/whisper.cpp | 37 +++++++++++++++++++++++--------------
- 1 file changed, 23 insertions(+), 14 deletions(-)
+ src/whisper.cpp | 61 ++++++++++++++++++++++++++++++-------------------
+ 1 file changed, 38 insertions(+), 23 deletions(-)
 
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index 04314c3..1346cae 100644
+index 04314c3..c9411c3 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
 @@ -756,6 +756,8 @@ struct whisper_model {
@@ -35,53 +35,79 @@ index 04314c3..1346cae 100644
  };
  
  struct whisper_partial_utf8 {
-@@ -1499,6 +1501,8 @@ static ggml_backend_buffer_type_t select_weight_buft(const whisper_hparams & hpa
+@@ -1499,6 +1501,24 @@ static ggml_backend_buffer_type_t select_weight_buft(const whisper_hparams & hpa
      return nullptr;
  }
  
-+static uint64_t whisper_fnv1a64(uint64_t h, const uint8_t * p, size_t n);
++// FNV-1a, 64 bit, over the bytes that the model file holds for these tensors, in this order; 0: one was not kept
++static uint64_t whisper_fingerprint(
++        const std::map<std::string, std::vector<uint8_t>> & kept,
++        const std::vector<std::string>                    & names) {
++    uint64_t h = 0xcbf29ce484222325ull;
++    for (const auto & name : names) {
++        const auto it = kept.find(name);
++        if (it == kept.end()) {
++            return 0;
++        }
++        for (const uint8_t b : it->second) {
++            h ^= b;
++            h *= 0x100000001b3ull;
++        }
++    }
++    return h;
++}
 +
  // load the model from a ggml file
  //
  // file format:
-@@ -1903,6 +1907,9 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+@@ -1903,6 +1923,13 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
  
          std::vector<char> read_buf;
  
-+        // the bytes of the first and the last encoder layer's query weight, for the fingerprint
-+        std::vector<uint8_t> enc_q[2];
++        // the first and the last encoder layer's query weight tell one model file from another
++        const std::vector<std::string> fp_names = {
++            "encoder.blocks.0.attn.query.weight",
++            "encoder.blocks." + std::to_string(model.hparams.n_audio_layer - 1) + ".attn.query.weight",
++        };
++        std::map<std::string, std::vector<uint8_t>> fp_bytes;
 +
          while (true) {
              int32_t n_dims;
              int32_t length;
-@@ -1979,6 +1986,13 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+@@ -1979,6 +2006,11 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
                  ggml_backend_tensor_set(tensor, read_buf.data(), 0, ggml_nbytes(tensor));
              }
  
-+            for (int i = 0; i < 2 && !model.layers_encoder.empty(); ++i) {
-+                if (tensor == (i == 0 ? model.layers_encoder.front() : model.layers_encoder.back()).attn_q_w) {
-+                    const auto * src = (const uint8_t *) (ggml_backend_buffer_is_host(tensor->buffer) ? tensor->data : read_buf.data());
-+                    enc_q[i].assign(src, src + ggml_nbytes(tensor));
-+                }
++            if (std::find(fp_names.begin(), fp_names.end(), name) != fp_names.end()) {
++                const auto * src = (const uint8_t *) (ggml_backend_buffer_is_host(tensor->buffer) ? tensor->data : read_buf.data());
++                fp_bytes[name].assign(src, src + ggml_nbytes(tensor));
 +            }
 +
              total_size += ggml_nbytes(tensor);
              model.n_loaded++;
          }
-@@ -1991,6 +2005,11 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+@@ -1991,6 +2023,8 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
              WHISPER_LOG_ERROR("%s: ERROR not all tensors loaded from model file - expected %zu, got %d\n", __func__, model.tensors.size(), model.n_loaded);
              return false;
          }
 +
-+        if (!enc_q[0].empty() && !enc_q[1].empty()) {
-+            model.fingerprint = whisper_fnv1a64(0xcbf29ce484222325ull, enc_q[0].data(), enc_q[0].size());
-+            model.fingerprint = whisper_fnv1a64(model.fingerprint,     enc_q[1].data(), enc_q[1].size());
-+        }
++        model.fingerprint = whisper_fingerprint(fp_bytes, fp_names);
      }
  
      for (auto & buf : model.buffers) {
-@@ -4750,23 +4769,13 @@ static uint64_t whisper_fnv1a64(uint64_t h, const uint8_t * p, size_t n) {
+@@ -4739,34 +4773,15 @@ static const char * const WHISPER_LORA_TARGETS[WHISPER_LORA_N_TARGET] = {
+     "attn.query", "attn.key", "attn.value", "attn.out", "mlp.0", "mlp.2",
+ };
  
+-// FNV-1a, 64 bit
+-static uint64_t whisper_fnv1a64(uint64_t h, const uint8_t * p, size_t n) {
+-    for (size_t i = 0; i < n; ++i) {
+-        h ^= p[i];
+-        h *= 0x100000001b3ull;
+-    }
+-    return h;
+-}
+-
  // the stored bytes of the first and the last encoder layer's query weight, hashed in that order:
  // tells one model file's encoder from another's (a LoRA-merged fine-tune keeps the base model's
 -// layer norms and biases, so those cannot tell them apart), and is cheap to read back
