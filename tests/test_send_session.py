@@ -328,6 +328,28 @@ class AMarkEndsTheOldDraft(Case):
         self.select(2)
         self.assertEqual(self.popup.edit.toPlainText(), '打到一半')
 
+    def test_the_recognised_text_typed_back_survives_the_mark_and_its_undo(self):
+        """The draft is then what an untouched box would show as long as the mark is there."""
+        for looks_away in (False, True):
+            with self.subTest(looks_away=looks_away):
+                self.doCleanups()
+                self.setUp()
+                self.open()
+                self.page.show()
+                self.select(2, self.CORRECTION)
+                self.popup.verify_button.click()
+                self.select(2, '第二段話')
+                self.state.set_no_speech(wav(2), '第二段話', True)
+                if looks_away:
+                    self.select(3)
+                    self.state.reload()
+                    self.select(2)
+                self.state.set_no_speech(wav(2), '第二段話', False)
+                self.assertEqual(self.popup.edit.toPlainText(), '第二段話')
+                self.assertEqual(self.state.drafts.get(wav(2)), '第二段話')
+                self.popup.verify_button.click()        # sent: no draft any more
+                self.assertNotIn(wav(2), self.state.drafts)
+
     def test_text_typed_after_the_mark_is_sent(self):
         self.open()
         self.select(2, '打到一半')

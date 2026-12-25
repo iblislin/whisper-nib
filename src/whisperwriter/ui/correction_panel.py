@@ -1083,6 +1083,10 @@ class CorrectionSource(QObject):
         raise OSError."""
         raise NotImplementedError
 
+    def is_silent(self, key):
+        """Whether the row is marked 「這段沒有說話」."""
+        return False
+
     def is_segment(self, key):
         """Whether the row is one of several segments that were pasted as one text (#321). A source
         that says so implements session_of and record_together."""
@@ -1936,7 +1940,8 @@ class CorrectionPanel(QWidget):
         old, self._seed_shown = self._seed_shown, self._seed_text(wav, self.state.entries[row][1])
         text = self.edit.toPlainText().strip()
         if text != self._seed_shown.strip():
-            if old == self._seed_shown or text != old.strip():
+            if (old == self._seed_shown or text != old.strip()
+                    or wav in self.state.drafts):       # typed under a mark, see _draft_of_a_mark
                 return
             self._loading = True
             try:
@@ -1945,7 +1950,14 @@ class CorrectionPanel(QWidget):
                 self._loading = False
             self.edit.moveCursor(QTextCursor.End)
             self._show_recognised(row)
-        self.state.drafts.pop(wav, None)    # what was submitted is no draft any more
+        if not self._draft_of_a_mark(wav):
+            self.state.drafts.pop(wav, None)    # what was submitted is no draft any more
+
+    def _draft_of_a_mark(self, wav):
+        """Whether `wav` has a draft and is marked 「這段沒有說話」. Then the draft stays, also when it
+        is the recognised text: the mark hides the correction it differs from, and undoing the mark
+        brings that one back."""
+        return wav in self.state.drafts and self.state.is_silent(wav)
 
     def _keep_draft(self):
         """Remember the text box as the draft of the row it belongs to, unless it holds nothing
@@ -1958,7 +1970,10 @@ class CorrectionPanel(QWidget):
         seed = next((self._seed_text(w, t) for w, t in self.state.entries if w == wav), None)
         unchanged = {(seed or '').strip(), ''}
         if text.strip() in unchanged:
-            self.state.drafts.pop(wav, None)
+            if text.strip() and self._draft_of_a_mark(wav):
+                self.state.drafts[wav] = text
+            else:
+                self.state.drafts.pop(wav, None)
         else:
             self.state.drafts[wav] = text
 
