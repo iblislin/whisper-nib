@@ -144,6 +144,19 @@ def _remove(path):
         pass
 
 
+def _make_private(path):
+    """An empty file at `path` that only its owner can read, from the moment it exists."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            if os.name == 'posix':
+                os.fchmod(fd, 0o600)        # one that was there keeps its mode otherwise
+        finally:
+            os.close(fd)
+    except OSError as e:
+        raise MediaError('decode_failed', f'no output was written: {e}') from e
+
+
 def probe_duration(path, ffmpeg, low_priority=False):
     """
     Length of the recording in seconds, or None when FFmpeg does not know (`Duration: N/A`).
@@ -184,11 +197,19 @@ def decode_to_pcm(path, ffmpeg, out_path, on_progress, cancelled, low_priority=F
     which would read as a successful decode; 9.1 exits 239 ("Error opening output files: File
     exists"). The app passes a fresh temp name, but the contract here is "the file holds this
     decode", on every FFmpeg version.
+
+    `out_path` is made here and not by FFmpeg (#354): it is somebody's speech in a folder that all
+    users of the computer share, and FFmpeg would make it with the umask, readable for everybody.
     """
     cmd = [ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-y', '-i', path, '-map', '0:a:0',
            '-vn', '-ac', '1', '-ar', str(SAMPLE_RATE), '-f', 's16le', '-progress', 'pipe:1',
            '-nostats', out_path]
-    proc = _spawn(cmd, low_priority=low_priority, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    _make_private(out_path)
+    try:
+        proc = _spawn(cmd, low_priority=low_priority, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except BaseException:
+        _remove(out_path)
+        raise
     progress = queue.Queue()
     stderr_lines = collections.deque(maxlen=STDERR_LINES)
 
@@ -453,8 +474,8 @@ def sweep_stale_temp(alive=pid_alive, directory=None):
     """
     Delete the temp PCM files an earlier run left behind (it crashed or was killed mid-job).
 
-    Only `whispernib-transcript-<pid>-<hex>.pcm` in the temp folder, and only when that pid is
-    not alive. Returns how many files were removed.
+    Only `whispernib-transcript-<pid>-<hex>.pcm` in the temp folder, only a file of this user
+    (#354), and only when that pid is not alive. Returns how many files were removed.
     """
     folder = directory or tempfile.gettempdir()
     removed = 0
@@ -466,8 +487,11 @@ def sweep_stale_temp(alive=pid_alive, directory=None):
         m = _TEMP_NAME.match(name)
         if not m or alive(int(m.group(1))):
             continue
+        path = os.path.join(folder, name)
         try:
-            os.remove(os.path.join(folder, name))
+            if os.name == 'posix' and os.lstat(path).st_uid != os.getuid():
+                continue
+            os.remove(path)
         except OSError:
             continue
         removed += 1
