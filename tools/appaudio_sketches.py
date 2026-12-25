@@ -2,27 +2,25 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Pictures of the 「逐字稿」 page with "record the sound of one program" in it (#376), to choose from
-before anything is built. It changes nothing in the app and captures no sound.
+Pictures of the 「逐字稿」 page with 「錄製視窗的聲音」 in it (#376), as the maintainer chose it on
+2026-12-25. It changes nothing in the app and captures no sound.
 
     ~/venv/whisper-nib-314/bin/python tools/appaudio_sketches.py --out build/appaudio-sketches
 
-writes `<out>/<alternative>-<state>-<size>-<language>.png` and prints each path with its size in
-logical pixels. The page is the real one (`TranscriptsView` in an `AppWindow`), offscreen, with
-invented files, programs and sentences; only the new part is made here, from the program's own
-widgets. Nothing of the machine's configuration or recordings is read.
+writes `<out>/<state>-<size>-<language>.png` and prints each path with its size in logical pixels.
+The page is the real one (`TranscriptsView` in an `AppWindow`), offscreen, with invented files,
+programs and sentences; only the new part is made here, from the program's own widgets. Nothing of
+the machine's configuration or recordings is read.
 
-The alternatives (`--only strip`, `dialog`, `tab`)
-- strip: a dropdown and 「開始錄製」 under the drop zone, always on the page;
-- dialog: a button beside 「加入檔案」 opens a box with the list of programs;
-- tab: the place of the drop zone has two tabs, files and programs, and each program in the list
-  has its own 「錄製」 button.
+The part is a row under the drop zone: a dropdown with the programs and 「開始錄製」 (`Chooser`).
+While it records it is `RecordingBar`, at the top of the page: a sign, the program, the time, the
+level, 「停止錄製」, and one line that says whether sound arrives. After the stop it is the row under
+the drop zone again.
 
-The recording itself looks the same in all of them (`RecordingBar`): a sign, the program, the time,
-the level, 「停止錄製」, and one line that says whether sound arrives.
+At the end it prints what lies where a button was that has just been clicked, in the picture before:
+a second click there must not do anything (docs/superpowers/plans/2026-12-25-app-audio-first-version.md).
 
-Sizes: `narrow` is the window's own smallest width in that language, `wide` is `WIDE`. Chinese is
-drawn for all, English for the alternative `--english` names (default: strip) at the narrow size.
+Sizes: `narrow` is the window's own smallest width in that language, `wide` is `WIDE` (Chinese only).
 """
 import argparse
 import array
@@ -44,25 +42,17 @@ NARROW_HEIGHT = 860
 SCALE = 1.5
 SEED = 376
 
-STRIP, DIALOG, TAB = ALTERNATIVES = ('strip', 'dialog', 'tab')
-START, FIRST, LIST, CHOSEN, RECORDING, SILENT, QUEUED, NOTHING = (
-    'start', 'first', 'list', 'chosen', 'recording', 'silent', 'queued', 'nothing')
-STATES = {
-    STRIP: (START, LIST, CHOSEN, FIRST, RECORDING, SILENT, QUEUED, NOTHING),
-    DIALOG: (START, LIST, CHOSEN, RECORDING, SILENT, QUEUED, NOTHING),
-    TAB: (START, LIST, RECORDING, SILENT, QUEUED, NOTHING),     # its list has nothing to choose first
-}
+STATES = START, LIST, CHOSEN, FIRST, RECORDING, SILENT, QUEUED, NOTHING = (
+    'start', 'list', 'chosen', 'first', 'recording', 'silent', 'queued', 'nothing')
 LIVE = (RECORDING, SILENT)
 NOW = datetime.datetime(2026, 12, 25, 14, 5)
 
 # (Chinese, English). They become translated texts of the program only when it is built.
 WORDS = {
-    'title': ('錄製程式的聲音', "Record a program's sound"),
+    'title': ('錄製視窗的聲音', "Record a window's sound"),
     'placeholder': ('選擇程式', 'Choose a program'),
     'start': ('開始錄製', 'Start recording'),
     'stop': ('停止錄製', 'Stop recording'),
-    'cancel': ('取消', 'Cancel'),
-    'record': ('錄製', 'Record'),
     'understood': ('我知道了', 'Got it'),
     'playing': ('正在播放', 'playing'),
     'quiet': ('目前沒有聲音', 'silent now'),
@@ -78,11 +68,6 @@ WORDS = {
                 'Sound arrives. The transcript is made after you stop.'),
     'silent': ('已經 45 秒沒有聲音，還在錄製。', 'No sound for 45 seconds. Still recording.'),
     'mark': ('正在錄製', 'Recording'),
-    'choose_text': ('選一個正在播放聲音的程式。', 'Choose a program that is playing sound.'),
-    'col_program': ('程式', 'Program'),
-    'col_now': ('現在', 'Now'),
-    'tab_files': ('影音檔', 'Files'),
-    'tab_programs': ('程式的聲音', 'Program sound'),
     'meeting': ('小島會議', 'Islet Meeting'),
     'browser': ('山雀瀏覽器（所有分頁）', 'Finch Browser (all tabs)'),
     'player': ('晴天播放器', 'Fairday Player'),
@@ -181,7 +166,7 @@ def levels(state, count=900):
 def widgets():
     from types import SimpleNamespace
 
-    from PySide6.QtCore import QRectF, QSize, Qt
+    from PySide6.QtCore import QRectF, QSize
     from PySide6.QtGui import QPainter
     from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
@@ -192,7 +177,6 @@ def widgets():
     from whisperwriter.ui.widgets.colour import qcolor
     from whisperwriter.ui.widgets.inputs import Dropdown
     from whisperwriter.ui.widgets.message import Message
-    from whisperwriter.ui.widgets.table import Table
     from whisperwriter.ui.widgets.waveform import paint_peak_bars
 
     def px(em, widget):
@@ -261,7 +245,8 @@ def widgets():
             row = QHBoxLayout()
             row.setSpacing(px(tokens.ACTION_GAP_EM, self))
             row.addWidget(Level(levels(state)), 1)
-            row.addWidget(Button(words('stop'), 'primary'))
+            self.stop_button = Button(words('stop'), 'primary')
+            row.addWidget(self.stop_button)
             self.column.addLayout(row)
             if state == SILENT:
                 note = label(words('silent'), 'field-note')
@@ -270,8 +255,8 @@ def widgets():
                 note = label(words('arrives'), 'field-hint')
             self.column.addWidget(note)
 
-    class Strip(Box):
-        """The alternative `strip`: a dropdown of the programs and the button that starts."""
+    class Chooser(Box):
+        """A dropdown of the programs and the button that starts."""
 
         def __init__(self, words, state, parent=None):
             super().__init__(False, parent)
@@ -300,104 +285,29 @@ def widgets():
             elif nothing:
                 self.column.addWidget(label(words('nothing_help'), 'field-hint'))
 
-    def program_table(words, buttons):
-        """The programs as the program's table; with `buttons` each row starts its own recording."""
-        table = Table([words('col_program'), words('col_now')] + ([''] if buttons else []),
-                      collapsing=(1, 2) if buttons else (1,), overflow_wrap='anywhere')
-        rows = []
-        for name, now in programs(words):
-            rows.append([name, now] + ([Button(words('record'))] if buttons else []))
-        table.set_rows(rows)
-        if not buttons:
-            table.enable_row_activation()
-        return table
-
-    def pane(gap_em, *children):
-        host = QWidget()
-        column = QVBoxLayout(host)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(px(gap_em, host))
-        for child in children:
-            column.addWidget(child)
-        return host
-
-    return SimpleNamespace(RecordingBar=RecordingBar, Strip=Strip, Button=Button, label=label, px=px, pane=pane,
-                           program_table=program_table, Message=Message, tokens=tokens, Qt=Qt)
+    return SimpleNamespace(RecordingBar=RecordingBar, Chooser=Chooser, tokens=tokens)
 
 
-def place(alternative, state, window, view, words):
-    """Put the new part of `alternative` into the page, in `state`. Returns what must stay alive."""
+def place(state, window, view, words):
+    """Put the new part into the page, in `state`; returns it."""
     ui = widgets()
     column = view.queue_column.layout()
-    keep = []
     if state in LIVE:
         view.drop_zone.set_compact(True)        # as with a file in the queue
         window.tabs.set_tab_mark(window.transcripts_index, ui.tokens.RED, words('mark'))
-
-    if alternative == STRIP:
-        part = (ui.RecordingBar if state in LIVE else ui.Strip)(words, state)
+        part = ui.RecordingBar(words, state)
+        column.insertWidget(0, part)
+    else:
+        part = ui.Chooser(words, state)
         column.insertWidget(column.indexOf(view.drop_zone) + 1, part)
-        keep.append(part)
-        if state == LIST:
-            keep.append(lambda: part.dropdown.open())
-    elif alternative == DIALOG:
-        from PySide6.QtWidgets import QHBoxLayout, QWidget
-        row = QWidget()
-        line = QHBoxLayout(row)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(ui.px(ui.tokens.ACTION_GAP_EM, view))
-        at = column.indexOf(view.file_buttons)
-        opener = ui.Button(words('title'), icon='record')
-        opener.setEnabled(state not in LIVE)
-        line.addWidget(view.file_buttons)
-        line.addWidget(opener)
-        line.addStretch(1)
-        column.insertWidget(at, row)
-        if state in LIVE:
-            column.insertWidget(0, ui.RecordingBar(words, state))
-        elif state in (LIST, CHOSEN, NOTHING):
-            keep.append(lambda: keep.append(show_dialog(ui, state, window, words)))
-    else:
-        from whisperwriter.ui.widgets.tab_menu import TabMenu
-        tabs = TabMenu([words('tab_files'), words('tab_programs')])
-        column.insertWidget(0, tabs)
-        if state in LIVE:
-            part = ui.RecordingBar(words, state)
-        elif state == NOTHING:
-            part = ui.Message(words('nothing'), words('nothing_help'))
-        else:
-            part = ui.pane(ui.tokens.LABELS_GAP_EM, ui.program_table(words, True),
-                           ui.label(words('consent'), 'field-hint'))
-        column.insertWidget(1, part)
-        on_programs = state != START
-        tabs.set_active_index(int(on_programs))
-        part.setVisible(on_programs)
-        view.drop_zone.setVisible(not on_programs)
-        keep.append(tabs)
-    return keep
-
-
-def show_dialog(ui, state, window, words):
-    from whisperwriter.ui.widgets.modal import Modal
-    if state == NOTHING:
-        content = ui.Message(words('nothing'), words('nothing_help'))
-    else:
-        table = ui.program_table(words, False)
-        if state == CHOSEN:
-            table.set_active_row(0)
-        content = ui.pane(ui.tokens.FIELD_MARGIN_EM, ui.label(words('choose_text'), 'plain'), table,
-                          ui.label(words('consent'), 'field-hint'))
-    modal = Modal(words('title'), '', window, content=content)
-    modal.add_action(words('cancel'))
-    modal.add_action(words('start'), 'accept', primary=True).setEnabled(state == CHOSEN)
-    modal.show_modal()
-    return modal
+    return part
 
 
 # -- the pictures -------------------------------------------------------------------------------------
 
-def draw(app, alternative, state, size, language, out):
-    """One picture in a window of its own. Returns (path, width, height), in logical pixels."""
+def draw(app, state, size, language, out):
+    """One picture in a window of its own. Returns (path, width, height, places): logical pixels, and
+    `places` is where in the window each thing lies that can be clicked."""
     import semantic_gap as gap
     import tab_switch_probe as probe
     import window_screenshots as shots
@@ -429,10 +339,10 @@ def draw(app, alternative, state, size, language, out):
             wave = view.findChild(Waveform)
             if not probe.wait_until(app, lambda: wave.duration() > 0, 20.0):
                 raise RuntimeError('the sound of the open transcript was not read (is FFmpeg installed?)')
-        late = place(alternative, state, window, view, words)
+        part = place(state, window, view, words)
         probe.settle(app)
-        for step in [entry for entry in late if callable(entry) and not hasattr(entry, 'show')]:
-            step()
+        if state == LIST:
+            part.dropdown.open()
         shots._settle(app, [window])
         shots._settle(app, [window])        # what the first round started
         if (window.width(), window.height()) != (width, height):
@@ -440,15 +350,15 @@ def draw(app, alternative, state, size, language, out):
         area = window.tabs.widget(window.transcripts_index)
         for body in (view.queue_column, view.detail_column):
             if body.minimumSizeHint().width() > body.width():
-                raise RuntimeError(f'{alternative} {state} {size}: the page is wider than its column')
+                raise RuntimeError(f'{state} {size}: the page is wider than its column')
         for box in view.findChildren(QFrame, 'appaudio_box'):
             needs = box.layout().totalHeightForWidth(box.width())
             if box.height() < needs:
-                raise RuntimeError(f'{alternative} {state} {size}: the part is {box.height()} px high, needs {needs}')
-        path = os.path.join(out, f'{alternative}-{state}-{size}-{"zh" if language == "zh_TW" else "en"}.png')
+                raise RuntimeError(f'{state} {size}: the part is {box.height()} px high, needs {needs}')
+        path = os.path.join(out, f'{state}-{size}-{"zh" if language == "zh_TW" else "en"}.png')
         if area is None or not window.grab().save(path, 'PNG'):
             raise RuntimeError(f'could not write {path}')
-        return path, width, height
+        return path, width, height, places(window, view, part)
     finally:
         for patch in patches:
             patch.stop()
@@ -456,8 +366,27 @@ def draw(app, alternative, state, size, language, out):
         shutil.rmtree(root, ignore_errors=True)
 
 
+def places(window, view, part):
+    from PySide6.QtCore import QPoint, QRect
+    things = {'start': getattr(part, 'start_button', None), 'stop': getattr(part, 'stop_button', None),
+              'choose files': view.drop_zone.choose_button, 'add files': view.add_button,
+              'delete selected': view.delete_button, 'the list of transcripts': view.past_table}
+    return {name: QRect(thing.mapTo(window, QPoint(0, 0)), thing.size())
+            for name, thing in things.items() if thing is not None and thing.isVisible()}
+
+
+def say_what_a_second_click_hits(found, size):
+    """A click on 'start' and on 'stop' puts another page under the pointer."""
+    for before, button, after in ((CHOSEN, 'start', RECORDING), (RECORDING, 'stop', QUEUED)):
+        if before not in found or after not in found:
+            continue
+        rect = found[before][button]
+        hit = [name for name, other in found[after].items() if other.intersects(rect)]
+        print(f'{size}: where {button!r} was, {after} has: {", ".join(hit) or "nothing to click"}')
+
+
 def render(out, language, jobs):
-    """Every (alternative, state, size) of `jobs` in one language: one process, one language."""
+    """Every (state, size) of `jobs` in one language: one process, one language."""
     root = tempfile.mkdtemp(prefix='appaudio-home-')
     try:
         shared.isolate_environment(root)
@@ -473,9 +402,13 @@ def render(out, language, jobs):
         if 'whisperwriter' not in i18n.install(language, app, [os.path.join(REPO, 'translations')]):
             raise RuntimeError(f'translations/whisperwriter_{language}.qm did not load')
         theme.apply_theme(app)
-        for alternative, state, size in jobs:
-            path, width, height = draw(app, alternative, state, size, language, out)
+        found = {}
+        for state, size in jobs:
+            path, width, height, where = draw(app, state, size, language, out)
+            found.setdefault(size, {})[state] = where
             print(f'{path}: {width} x {height}', flush=True)
+        for size, pages in found.items():
+            say_what_a_second_click_hits(pages, f'{language} {size}')
         theme.remove_theme_helpers(app)
         i18n.uninstall(app)
     finally:
@@ -485,10 +418,7 @@ def render(out, language, jobs):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--out', required=True, help='the folder the PNGs go to')
-    parser.add_argument('--only', choices=ALTERNATIVES, help='one alternative instead of all')
-    parser.add_argument('--state', help='one state instead of all: ' + ', '.join(STATES[STRIP]))
-    parser.add_argument('--english', choices=ALTERNATIVES, default=STRIP,
-                        help='the alternative that is also drawn in English (default: %(default)s)')
+    parser.add_argument('--state', choices=STATES, help='one state instead of all')
     parser.add_argument('--lang', choices=('zh_TW', 'en'), help='one language (the tool starts itself with it)')
     args = parser.parse_args(argv)
     out = os.path.abspath(args.out)
@@ -500,12 +430,8 @@ def main(argv=None):
             if done.returncode:
                 return done.returncode
         return 0
-    chosen = [args.only] if args.only else ALTERNATIVES
-    if args.lang == 'en':
-        chosen = [name for name in chosen if name == args.english]
-    jobs = [(alternative, state, size) for alternative in chosen
-            for size in (('narrow', 'wide') if args.lang == 'zh_TW' else ('narrow',))
-            for state in STATES[alternative] if args.state in (None, state)]
+    jobs = [(state, size) for size in (('narrow', 'wide') if args.lang == 'zh_TW' else ('narrow',))
+            for state in STATES if args.state in (None, state)]
     render(out, args.lang, jobs)
     return 0
 
