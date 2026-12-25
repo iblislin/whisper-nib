@@ -263,7 +263,7 @@ class Modal(fomantic_modal.Modal):
         here = QRectF(at.x() * ratio, at.y() * ratio, self.width() * ratio, self.height() * ratio).toAlignedRect()
         part = turn.mapRect(QRectF(picture.left, picture.top, picture.image.width(), picture.image.height())
                             ).toAlignedRect().adjusted(-1, -1, 1, 1).intersected(here)
-        ground = qcolor(fomantic_modal.DIMMER['backgroundColor'] if self._blocks else 'rgba(0, 0, 0, 0)')
+        ground = qcolor(fomantic_modal.DIMMER['backgroundColor']) if self._blocks else Qt.GlobalColor.transparent
 
         layer = QImage(part.size(), QImage.Format.Format_ARGB32_Premultiplied)
         layer.fill(ground)
