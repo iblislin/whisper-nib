@@ -208,7 +208,7 @@ hiddenimports = [
 ]
 
 excludes = [
-    # never shipped: the whisper.cpp backend replaces the whole CUDA/CTranslate2 stack
+    # never shipped: a developer's scripts use them, the program does not (#272)
     # (`tokenizers` ships since rc.6 for the prompt-token counters; it imports huggingface_hub
     # only for from_pretrained, which the app never calls, so that stays out)
     'faster_whisper', 'ctranslate2', 'torch', 'onnxruntime', 'av', 'huggingface_hub',

@@ -7,8 +7,10 @@
 #
 # Groups:
 #   main     shared by the Linux source install and the Windows MSI
-#   linux    the Linux source install: faster-whisper / CTranslate2 and its CUDA 12 runtime,
-#            the X11 and Wayland helpers, NVML for the 「狀態」 page's GPU rows
+#   linux    the Linux source install: the X11 and Wayland helpers, NVML for the 「狀態」 page's
+#            GPU rows
+#   tools    optional, for four of a developer's scripts: faster-whisper / CTranslate2 with its
+#            CUDA 12 runtime (the program itself has not used it since #272)
 #   windows  the Windows MSI (whisper.cpp backend): no CUDA stack ships
 #   appimage the Linux AppImage (whisper.cpp backend, packaging/linux/): no CUDA stack ships
 #   test     what the test suite needs beyond main
@@ -79,11 +81,6 @@ dependencies = [
 package-mode = false
 
 [tool.poetry.group.linux.dependencies]
-# Local transcription (imported when backend is ctranslate2)
-faster-whisper = "1.2.1"
-# CUDA 12 runtime libraries for CTranslate2: cuBLAS and cuDNN 9, not the whole toolkit
-nvidia-cublas-cu12 = "12.9.2.10"
-nvidia-cudnn-cu12 = "9.24.0.43"
 # The 「狀態」 page's GPU rows (module: pynvml; optional at run time). Windows reads GPU memory
 # from PDH and ships neither this nor anything below.
 nvidia-ml-py = "13.615.71"
@@ -91,20 +88,28 @@ nvidia-ml-py = "13.615.71"
 # backend on demand; pynput also requires both on Linux.
 python-xlib = "0.33"
 evdev = "1.9.3"
-# Transitive dependencies of faster-whisper that only Linux installs, pinned to the development
-# venv so that #17 upgraded nothing there: resolved fresh they were ctranslate2 4.9.2, av 19.0.2,
-# onnxruntime 1.32.0 and protobuf 7.36.2. ctranslate2 matters most: Blackwell (sm_120) needs
-# >= 4.5, and 4.8.1 is the build verified on this GPU (docs/NOTES-zh-TW.md).
+
+[tool.poetry.group.tools]
+optional = true
+
+[tool.poetry.group.tools.dependencies]
+# `poetry install --with tools`, for tools/make_drafts.py, refresh_drafts.py, nonspeech_score.py
+# (its arm ct2-novad) and r7_noise_pool.py, which decode with faster-whisper or use its VAD (#272).
+faster-whisper = "1.2.1"
+# CUDA 12 runtime libraries for CTranslate2: cuBLAS and cuDNN 9, not the whole toolkit
+nvidia-cublas-cu12 = "12.9.2.10"
+nvidia-cudnn-cu12 = "9.24.0.43"
+# Transitive dependencies of faster-whisper, pinned. ctranslate2 matters most: Blackwell (sm_120)
+# needs >= 4.5, and 4.8.1 is the build verified on this GPU (docs/NOTES-zh-TW.md).
 ctranslate2 = "4.8.1"
 av = "18.0.0"
 onnxruntime = "1.28.0"
 protobuf = "7.35.1"
 
 [tool.poetry.group.appimage.dependencies]
-# What the Linux AppImage needs beyond main (#33, docs/linux-appimage.md): the `linux` group
-# without CUDA / faster-whisper (the AppImage runs whisper.cpp), and truststore so that HTTPS is
-# verified against the trust store of the distribution it runs on, not the build machine's.
-# Same versions as the groups they also appear in.
+# What the Linux AppImage needs beyond main (#33, docs/linux-appimage.md): the `linux` group, and
+# truststore so that HTTPS is verified against the trust store of the distribution it runs on, not
+# the build machine's. Same versions as the groups they also appear in.
 nvidia-ml-py = "13.615.71"
 python-xlib = "0.33"
 evdev = "1.9.3"
@@ -129,6 +134,10 @@ packaging = "26.4"
 fonttools = "4.63.0"
 # tests/contract/openapi_contract.py validates requests and responses against docs/api/openapi.yaml
 jsonschema = "4.26.0"
+# tests/test_streaming_onnx.py and test_live_try.py run the ONNX experiment of tools/streaming-c;
+# without it they are skipped. The version of the group `tools`.
+onnxruntime = "1.28.0"
+protobuf = "7.35.1"
 
 [tool.poetry.group.build.dependencies]
 pyinstaller = "6.22.3"
