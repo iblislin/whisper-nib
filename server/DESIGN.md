@@ -38,6 +38,9 @@ flowchart LR
 
 - **Concurrency:** one decode at a time per GPU (the snapshot's lock); requests queue, with a
   bounded queue and a 503 + `Retry-After` when full; `/health` stays responsive during a decode.
+- **A client that hangs up (#357):** it leaves the queue at once. A decode is given up only when the
+  backend really stops then (`stops_on_hang_up` in `server/gateway/backends.py`); otherwise its place
+  stays taken until the decode has ended.
 - **Limits:** maximum upload size and audio duration; request timeout.
 - **Auth:** bearer key(s) read from a mounted file (never argv or image layers); no key means no start unless `ALLOW_NO_AUTH=1`; `/health` public.
 - **Privacy:** logs carry timing and sizes only, never transcript text or audio; uploads are

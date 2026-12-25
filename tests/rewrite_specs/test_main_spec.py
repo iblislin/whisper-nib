@@ -3009,8 +3009,9 @@ class ActivationSpec(Base):
             thread = self.running_thread()
             host = self.make(mode, thread=thread)
             host.on_activation()
+            # press_in_long_wait does nothing while no request waits for a slow server (#357)
             self.assertEqual(thread.method_calls, [call for call in thread.method_calls
-                                                   if call[0] == 'isRunning'], mode)
+                                                   if call[0] in ('isRunning', 'press_in_long_wait')], mode)
             self.start.assert_not_called()
 
     def test_a_finished_thread_does_not_block_a_new_recording(self):

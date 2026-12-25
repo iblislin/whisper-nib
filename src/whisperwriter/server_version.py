@@ -87,6 +87,20 @@ def _is_ours(health):
     return isinstance(health, dict) and ('version' in health or is_snapshot(health))
 
 
+def answers_quickly(health):
+    """True when `health` is a WhisperNib server's and promises that /health is answered quickly
+    whatever the server does (`quick`, 0.4.1; #357). An older one of ours does not promise it."""
+    return _is_ours(health) and health.get('quick') is True
+
+
+def known_quick(base_url):
+    """`answers_quickly` of what an earlier probe found, from the cache only; None when nothing
+    usable came back or nobody asked."""
+    with _lock:
+        health = _cache.get(base_url, (None, 0))[0]
+    return None if health is None else answers_quickly(health)
+
+
 def classify(app_version, health):
     """'supported', 'server_older', 'not_ours' or 'unknown' for the server whose /health is `health`.
 

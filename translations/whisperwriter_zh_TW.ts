@@ -3339,6 +3339,14 @@ This cannot be undone.</source>
         <translation>這個伺服器需要 API 金鑰</translation>
     </message>
     <message>
+        <source>The server is too slow</source>
+        <translation>伺服器太慢</translation>
+    </message>
+    <message>
+        <source>The connection to the server was cut</source>
+        <translation>和伺服器的連線被切斷</translation>
+    </message>
+    <message>
         <source>The GPU ran out of memory</source>
         <translation>GPU 記憶體不足</translation>
     </message>
@@ -3475,6 +3483,14 @@ This cannot be undone.</source>
         <translation>伺服器拒絕了這個請求：它需要 API 金鑰，但還沒有為它設定。環境變數 OPENAI_API_KEY 只會送給 api.openai.com</translation>
     </message>
     <message>
+        <source>The server is running, but it sent no text for several minutes</source>
+        <translation>伺服器還在執行，但是好幾分鐘都沒有送來文字</translation>
+    </message>
+    <message>
+        <source>The server was still working, but the connection was ended before the text came</source>
+        <translation>伺服器還在工作，但是文字送到之前連線就被切斷了</translation>
+    </message>
+    <message>
         <source>Close other programs that use the GPU, or reload the model</source>
         <translation>請關閉其他使用 GPU 的程式，或重新載入模型</translation>
     </message>
@@ -3595,6 +3611,14 @@ This cannot be undone.</source>
         <translation>環境變數 OPENAI_API_KEY 只會送給 api.openai.com，不會送給其他伺服器。請到「設定 › API」輸入這個伺服器給你的金鑰（伺服器有登入功能的話就登入），再試一次</translation>
     </message>
     <message>
+        <source>Try again later. If it happens again, tell the person who runs the server</source>
+        <translation>請稍後再試。如果又發生，請告訴管理伺服器的人</translation>
+    </message>
+    <message>
+        <source>Try a shorter recording. If it happens again, tell the person who runs the server: a proxy in front of it probably has a time limit that is too short</source>
+        <translation>請錄短一點再試。如果又發生，請告訴管理伺服器的人：伺服器前面的 proxy 時間限制可能太短</translation>
+    </message>
+    <message>
         <source>Close other GPU programs</source>
         <translation>請關閉其他 GPU 程式</translation>
     </message>
@@ -3693,6 +3717,14 @@ This cannot be undone.</source>
     <message>
         <source>Enter its key in Settings &gt; API; OPENAI_API_KEY is only sent to OpenAI</source>
         <translation>請到「設定 › API」輸入它的金鑰；OPENAI_API_KEY 只會送給 OpenAI</translation>
+    </message>
+    <message>
+        <source>Try again later</source>
+        <translation>請稍後再試</translation>
+    </message>
+    <message>
+        <source>Try a shorter recording</source>
+        <translation>請錄短一點再試</translation>
     </message>
     <message>
         <source>unknown device</source>
@@ -3920,6 +3952,22 @@ This cannot be undone.</source>
     <message>
         <source>The model is loading; please wait.</source>
         <translation>模型載入中，請稍候</translation>
+    </message>
+    <message>
+        <source>The server is slow, but it is still working. WhisperNib goes on waiting for the text. To give the text up, press the recording hotkey twice within {seconds} seconds.</source>
+        <translation>伺服器比較慢，但是還在工作。WhisperNib 會繼續等文字。要放棄這段文字，請在 {seconds} 秒內按兩次錄音快捷鍵。</translation>
+    </message>
+    <message>
+        <source>The text of the last dictation is still being made. Press again within {seconds} seconds to give it up.</source>
+        <translation>上一段口述的文字還在處理。{seconds} 秒內再按一次就放棄。</translation>
+    </message>
+    <message>
+        <source>Given up: the text of the last dictation will not come.</source>
+        <translation>已放棄，上一段口述不會有文字。</translation>
+    </message>
+    <message>
+        <source>The recording is then gone too, because recordings are not kept.</source>
+        <translation>放棄後錄音也會不見，因為目前沒有保留錄音。</translation>
     </message>
     <message>
         <source>The new model was not downloaded (this build cannot download models). Use the model list in Settings.</source>
