@@ -69,6 +69,13 @@ Both were read in the sources of the pinned versions (v0.8.3, v5.2.0); LocalAI's
 measured. A reverse proxy in front must close its own connection to the gateway when its client
 goes, or the gateway cannot know.
 
+**A reverse proxy must wait as long as the gateway (#357).** The app waits up to 5 minutes for a
+server that answers `/health`, but a request sends no byte while it waits or is decoded, and nginx
+ends it after 60 s (504): set nginx's
+[`proxy_read_timeout`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_read_timeout)
+to `420s` (`QUEUE_TIMEOUT_S` + `REQUEST_TIMEOUT_S` + 60, as `PROXY_TIMEOUT_S` does for Traefik in
+`deploy/compose`).
+
 `/health` is never limited. The rate limit and the quota are counted in memory per gateway process
 (a restart resets them) and per key id; every key of the static key file shares one bucket, as does
 a server run with `ALLOW_NO_AUTH=1`. The quota never trusts a header. An upload costs its size over

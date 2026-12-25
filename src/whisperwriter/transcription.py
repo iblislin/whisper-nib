@@ -105,9 +105,13 @@ def _patient_client_class(client_class):
         def _sleep_for_retry(self, **kwargs):
             import httpx
             error = sys.exc_info()[1]       # called from the library's `except`
-            gone = self.watch and self.watch.no_connection(error)
-            if gone:
-                raise gone from error
+            if self.watch is not None:
+                self.watch.check()          # no further try after the wait was ended
+                final = self.watch.no_connection(error)
+                if final is None and not isinstance(error, httpx.TimeoutException):
+                    final = self.watch.too_late(kwargs.get('response'))
+                if final is not None:
+                    raise final from error
             if not isinstance(error, httpx.TimeoutException):
                 return super()._sleep_for_retry(**kwargs)
             if self.timeouts >= len(self.timeout_waits):
@@ -186,18 +190,22 @@ def _authentication_error():
 # same recording again and again, so:
 # - whether the server is THERE is asked beside the request and decided in seconds (api_watch):
 #   connecting takes at most 2 s for each address of its name, 4 s in all, and two health checks in
-#   a row without a reply end the wait;
-# - the limit is 15 s, or the length of the recording when that is longer: a server that decodes in
-#   real time still answers in time. At most 120 s. It is the last net, and the only one for a
-#   server that does not promise a quick /health (another service, our gateway before 0.4.1);
+#   a row without a reply end the wait. A server that promises a quick /health (our gateway from
+#   0.4.1) and answers these checks is waited for: the recording is sent once, and the limit below
+#   does not count. That ends after 5 minutes (api_watch.FAR_S), or after the recording's own length
+#   when that is longer; the user can end it before;
+# - for every other server the limit is 15 s, or the length of the recording when that is longer: a
+#   server that decodes in real time still answers in time. At most 120 s;
 # - after a timeout the app waits 5 s, then 10 s. A recording above 30 s is sent again only once.
 # The longest wait before an error, sending not counted (at most 15 s without progress):
+#     the server answers its checks, no text  300 s, or the recording's length when that is longer
+#     a proxy cuts the request off (504)      the proxy's limit, once (nginx: 60 s)
 #     the server is gone: no connection       2 s with one address, 4 s with two or more, 4 s when
 #                                             the name is not resolved (refused at once: tried 4
 #                                             times within 3.5 s)
 #     it connects and then says nothing       8 s (checks at 3 s and 6 s, 2 s each); 13 s when its
 #                                             first address is dead (2 s more for each connection)
-#     it is slow, or silent and no promise    to 15 s of recording   15+5+15+10+15 = 60 s
+#     it promises nothing: slow or silent     to 15 s of recording   15+5+15+10+15 = 60 s
 #                                             30 s                   30+5+30+10+30 = 105 s
 #                                             60 s                   60+5+60       = 125 s
 #                                             from 120 s             120+5+120     = 245 s
@@ -1198,7 +1206,7 @@ def transcribe_api(audio_data, context=None):
         client_options['default_headers'] = _environment_headers_withheld(api_key)
     client = OpenAI(**client_options)
     client.timeout_waits = timeout_waits
-    client.watch = watch = api_watch.Watch(base_url)
+    client.watch = watch = api_watch.Watch(base_url, len(audio_data) / SAMPLE_RATE)
     request = dict(
         model=api.get('model'),
         file=('audio.wav', _wav_bytes(levelled(audio_data)), 'audio/wav'),
@@ -1227,6 +1235,11 @@ def transcribe_api(audio_data, context=None):
             # key is really refused (a fresh /health, then one authenticated call); the error
             # goes on
             key_health.report_unauthorized(base_url or OPENAI_DEFAULT_BASE_URL, key_source)
+        raise
+    except Exception as error:
+        # #357: "busy, come back later" (the gateway's queue has a limit of 60 s) at the last try too
+        if getattr(error, 'status_code', None) == 503 and watch.was_long():
+            error.server_too_slow = True
         raise
     raw_text = getattr(response, 'raw_text', None)
     if ask_server and isinstance(raw_text, str):

@@ -25,6 +25,18 @@ else the first ping asks. A 404, a refusal, a redirect or any other answer means
 first ping without any answer says nothing about the address: the next request asks again, one ping
 each, and after UNKNOWN_PINGS of them there are no more. The OpenAI API is never pinged.
 
+A server that answers its pings is ALIVE, however slow it is or however many others it serves first:
+the caller's limit for an answer does not count then, and the recording is sent once. So:
+
+* that wait ends FAR_S after the recording was sent (or after the recording's own length, when that
+  is longer). The gateway gives its engine the same 5 minutes (REQUEST_TIMEOUT_S), and its /health
+  goes on answering when the engine stands still, so without this end the wait would have none;
+* the user is told once that it goes on (`Waits.on_long`) and can end it (`Waits.end`);
+* something between here and the server may have a limit of its own (nginx: 60 s without a byte). A
+  504 after LATE_S is therefore final, and after a connection that is lost so late there is only one
+  more try. Else the same wait would come again and again. A 503 is the server's own "come back":
+  the gateway lets nobody queue longer than 60 s, and dropped the recording before it answered so.
+
 A ping carries no key, no cookie and nothing about the recording. It uses the proxy and the
 certificates that the request uses (local_http.trust_env, #157).
 
@@ -49,6 +61,10 @@ PING_EVERY_S = 3.0          # from the start of one ping to the start of the nex
 PINGS_LOST = 2              # in a row: the server is not there
 UNKNOWN_PINGS = 3           # first pings without any answer, then no more to that server
 SLICE_S = 0.25
+FAR_S = 300.0               # the longest wait for a server that is alive; the gateway's own limit
+LATE_S = 15.0               # a try that ends without a text after this was cut off, not refused
+CUT_OFF_STATUS = (504, 524)     # a proxy's "the server took too long" (524: Cloudflare)
+LOST_STATUS = (502, 520)        # a proxy that lost its own connection to the server
 MAX_HEALTH_BYTES = 65536
 NO_CONNECTION = 'no connection in time'
 
@@ -58,6 +74,63 @@ _lock = threading.Lock()
 _quick = {}                 # base URL -> True (promises a quick /health) or False (no pings)
 _unanswered = {}            # base URL -> first pings without any answer
 _asking = set()             # base URLs whose first ping is under way
+
+
+_bound = threading.local()  # .waits: the Waits of the recorder that runs on this thread
+
+
+class WaitEnded(Exception):
+    """The user ended the wait, or the program ends. Not a failure: nothing is reported."""
+
+
+class Waits:
+    """The requests of one recorder: what it needs to end their wait. `with waits:` binds it to the
+    thread that calls transcribe(), as transcribe_progress.Progress; without one a Watch has no owner.
+    `on_long()` is called on that thread, once, when a wait goes on past the usual limit."""
+
+    def __init__(self, on_long=None):
+        self._on_long = on_long
+        self._lock = threading.Lock()
+        self._watches = set()
+        self._ended = False
+        self._told = False
+
+    def __enter__(self):
+        _bound.waits = self
+        return self
+
+    def __exit__(self, *exc):
+        _bound.waits = None
+
+    def add(self, watch):
+        with self._lock:
+            self._watches.add(watch)
+            ended = self._ended
+        if ended:
+            watch.end()
+
+    def discard(self, watch):
+        with self._lock:
+            self._watches.discard(watch)
+
+    def end(self):
+        """End every wait, also of requests that are still to come. Any thread; returns at once."""
+        with self._lock:
+            self._ended = True
+            watches = list(self._watches)
+        for watch in watches:
+            watch.end()
+
+    def is_long(self):
+        """Whether a request waits past the usual limit now."""
+        with self._lock:
+            return not self._ended and any(watch.is_long() for watch in self._watches)
+
+    def tell(self):
+        with self._lock:
+            told, self._told = self._told, True
+        if not told and self._on_long is not None:
+            self._on_long()
 
 
 def reset():
@@ -145,8 +218,10 @@ class _Ping:
 class Watch:
     """The watch over one transcription request, its further tries included."""
 
-    def __init__(self, base_url):
+    def __init__(self, base_url, audio_seconds=0):
         self._base_url = base_url
+        self._far_s = max(FAR_S, audio_seconds)
+        self._waits = getattr(_bound, 'waits', None)
         self._changed = threading.Condition()   # guards everything below
         self._request = None                    # of the try that runs
         self._connecting_since = None
@@ -156,7 +231,12 @@ class Watch:
         self._ping = None
         self._asked = False                     # an unknown server, and it did not answer
         self._lost = 0
-        self._gave_up = None                    # why, or None
+        self._sent_at = None                    # when the try that runs was sent whole
+        self._first_sent_at = None              # when the first one was
+        self._long = False                      # it waits past the caller's limit: the server is alive
+        self._told = False
+        self._lost_late = 0                     # connections lost after LATE_S
+        self._gave_up = None                    # makes the error of a wait that was given up, or None
         self._done = False
 
     # -- on the request's thread ---------------------------------------------------------------
@@ -167,6 +247,7 @@ class Watch:
             self._request = request
             self._connecting_since = None
             self._awaiting = False
+            self._sent_at = None
         self.check()
         request.extensions = {**request.extensions, 'trace': self._trace}
 
@@ -188,12 +269,54 @@ class Watch:
             return self.no_answer(NO_CONNECTION)
         return None
 
+    def too_late(self, response):
+        """The error to raise instead of another try when this one was cut off after a long wait: by
+        the proxy's `response`, or (None) by a lost connection. None: try again as ever."""
+        with self._changed:
+            waited = 0 if self._sent_at is None else time.monotonic() - self._sent_at
+            if waited < LATE_S or _known(self._base_url) is not True:
+                return None
+            if response is None:
+                why = 'the connection was lost'
+            elif response.status_code in CUT_OFF_STATUS + LOST_STATUS:
+                why = f'HTTP {response.status_code}'
+            else:
+                return None
+            if response is None or response.status_code in LOST_STATUS:
+                self._lost_late += 1
+                if self._lost_late < 2:
+                    return None
+        return self._marked('server_cut_off', f'The request was cut off after {waited:.0f} s ({why}), '
+                                              'while the server was still answering its health checks')
+
+    def _marked(self, mark, message):
+        """An error of openai's class that error_log words by its mark."""
+        from openai import APIConnectionError
+        error = APIConnectionError(message=message, request=self._request)
+        setattr(error, mark, True)
+        return error
+
+    def _far_end(self):
+        return self._marked('server_too_slow', f'No text after {self._far_s:.0f} s, while the server '
+                                               'was still answering its health checks')
+
     def check(self):
         """Raise when the wait was given up."""
         with self._changed:
-            why = self._gave_up
-        if why is not None:
-            raise self.no_answer(why)
+            error = self._gave_up
+        if error is not None:
+            raise error()
+
+    def _outlasts(self):
+        """Whether to wait on although the caller's limit has passed: the server is alive. (Two lost
+        pings and the far end give the wait up elsewhere.)"""
+        with self._changed:
+            if not self._awaiting or _known(self._base_url) is not True:
+                return False
+            if not self._long:
+                self._long = True
+                self._changed.notify_all()
+            return True
 
     def _trace(self, event, info):
         """httpx's `trace` extension: what the connection does, step by step."""
@@ -213,6 +336,8 @@ class Watch:
                 self._connecting_since = None
             elif name == 'send_request_body.complete' and self._connecting_since is None:
                 self._awaiting = True
+                self._sent_at = time.monotonic()
+                self._first_sent_at = self._first_sent_at or self._sent_at
                 self._lost, self._ping = 0, None
                 self._next_ping = time.monotonic() + PING_EVERY_S
             elif name in ('receive_response_headers.complete', 'receive_response_headers.failed'):
@@ -234,7 +359,8 @@ class Watch:
             self.check()            # never at `response_closed`: that is the hang-up itself
 
     def _read_in_slices(self, stream):
-        """Let a read of `stream` (an httpcore NetworkStream) notice that the wait was given up."""
+        """Let a read of `stream` (an httpcore NetworkStream) notice that the wait was given up, and go
+        on past its limit while the server is alive."""
         import httpcore
         read = stream.read
 
@@ -244,16 +370,40 @@ class Watch:
                 self.check()
                 left = SLICE_S if end is None else min(SLICE_S, end - time.monotonic())
                 try:
-                    return read(max_bytes, timeout=max(left, 0.001))
+                    return read(max_bytes, timeout=left if left > 0 else SLICE_S)
                 except httpcore.ReadTimeout:
-                    if end is not None and time.monotonic() >= end:
+                    if end is not None and time.monotonic() >= end and not self._outlasts():
                         raise
         stream.read = sliced
 
     # -- on the caller's thread ----------------------------------------------------------------
 
+    def end(self):
+        """Give the wait up: `run` raises WaitEnded. Any thread."""
+        with self._changed:
+            if self._gave_up is None:
+                self._gave_up = lambda: WaitEnded('the wait for the server was ended')
+            self._changed.notify_all()
+
+    def is_long(self):
+        with self._changed:
+            return self._long and not self._done and self._gave_up is None
+
+    def was_long(self):
+        with self._changed:
+            return self._long
+
     def run(self, call):
-        """What `call()` returns or raises, or the error of a server that is not there."""
+        """What `call()` returns or raises, or the error of a wait that was given up."""
+        if self._waits is not None:
+            self._waits.add(self)
+        try:
+            return self._run(call)
+        finally:
+            if self._waits is not None:
+                self._waits.discard(self)
+
+    def _run(self, call):
         outcome = {}
 
         def work():
@@ -267,15 +417,21 @@ class Watch:
 
         threading.Thread(target=work, name='api-request', daemon=True).start()
         try:
-            with self._changed:
-                while not self._done and self._gave_up is None:
-                    self._changed.wait(self._step())
+            while True:
+                with self._changed:
+                    if self._done or self._gave_up is not None:
+                        break
+                    tell = self._long and not self._told
+                    if not tell:
+                        self._changed.wait(self._step())
+                    self._told = self._told or tell
+                if tell and self._waits is not None:
+                    self._waits.tell()
         except BaseException:
-            with self._changed:
-                self._gave_up = 'the wait was ended'
+            self.end()
             raise
         if not self._done:
-            raise self.no_answer(self._gave_up)
+            raise self._gave_up()
         if 'error' in outcome:
             raise outcome['error']
         return outcome['value']
@@ -284,10 +440,25 @@ class Watch:
         """Do what is due (the lock is held); the seconds until something is due again, None when
         nothing is, 0 when the wait has just been given up."""
         now = time.monotonic()
+        due = self._watch_server(now)
+        if self._gave_up is not None or self._first_sent_at is None \
+                or _known(self._base_url) is not True:
+            return due
+        left = self._first_sent_at + self._far_s - now      # its further tries are inside
+        if left <= 0:
+            self._gave_up = self._far_end
+            return 0
+        return left if due is None else min(due, left)
+
+    def _give_up(self, why):
+        self._gave_up = lambda: self.no_answer(why)
+
+    def _watch_server(self, now):
+        """_step's part that asks whether the server is there."""
         if self._connecting_since is not None:
             left = self._connecting_since + _connect_limit() - now
             if left <= 0:
-                self._gave_up = NO_CONNECTION
+                self._give_up(NO_CONNECTION)
             return max(left, 0)
         if not self._awaiting:
             return None
@@ -302,7 +473,7 @@ class Watch:
             else:
                 self._lost = 0 if ping.answer in (QUICK, OTHER) else self._lost + 1
                 if self._lost >= PINGS_LOST:
-                    self._gave_up = f'{PINGS_LOST} health checks in a row got no reply'
+                    self._give_up(f'{PINGS_LOST} health checks in a row got no reply')
                     return 0
         known = _known(self._base_url)
         if known is False or (known is None and self._asked):

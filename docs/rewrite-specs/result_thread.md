@@ -83,7 +83,14 @@ Sets `is_running = False` under the mutex, emits `statusSignal('idle')`, then bl
 Used by `main.py` to cancel: in `continuous` mode a second activation, and closing the status
 window, both call it. A stopped object is not reused.
 `cancel()` (#285) is its first part alone, here and in `ContinuousRecorder`: no signal, no wait. `main.py`
-calls it when the program ends.
+calls it when the program ends. It also ends a wait for a server at once (#357, `api_watch.Waits.end`):
+`transcribe()` raises `api_watch.WaitEnded`.
+
+`end_long_wait() -> bool` (#357), here and in `ContinuousRecorder`: the user's way out of the wait for a
+slow server. It does nothing and returns `False` unless a request waits past the usual limit
+(`longWaitSignal` has told it, once a recorder). Else that wait ends: `'idle'`, no result, nothing
+reported. A session delivers the segments that have their text and leaves out the others; while it
+still listens, the answer is `False`, because the hotkey ends the recording first.
 
 ### 3.4 `run() -> None` (the thread body)
 

@@ -95,7 +95,10 @@ SERVER_NEEDS_KEY_ENV = 'server-needs-key-env'
 SKILL_NOT_REMOVED = 'skill-not-removed'     # the skill's folder in Claude Code stayed (#128)
 MODEL_NOT_DELETED = 'model-not-deleted'     # a downloaded model's file stayed (#232)
 LABELS_NOT_SAVED = 'labels-not-saved'       # of a whole continuous recording (#321)
-CODES = (LABELS_NOT_SAVED, MODEL_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
+# #357: the server answers its health checks, but no text came
+SERVER_TOO_SLOW = 'server-too-slow'     # within api_watch.FAR_S
+SERVER_CUT_OFF = 'server-cut-off'       # something in between ended the request first (a proxy's limit)
+CODES = (SERVER_TOO_SLOW, SERVER_CUT_OFF, LABELS_NOT_SAVED, MODEL_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
          NO_PASTE_KEY, PASTE_NOT_SET_UP, PASTE_NOT_READ, ANOTHER_WINDOW, CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
 # A transcript that failed (#271, `report_transcript`). Not in CODES: it has no sentences in the
@@ -172,6 +175,8 @@ _TITLES = {
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'No API key'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'This server needs an API key'),
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP('error_log', 'This server needs an API key'),
+    SERVER_TOO_SLOW: QT_TRANSLATE_NOOP('error_log', 'The server is too slow'),
+    SERVER_CUT_OFF: QT_TRANSLATE_NOOP('error_log', 'The connection to the server was cut'),
 }
 # one line for the table: what happened
 _SUMMARIES = {
@@ -228,6 +233,10 @@ _SUMMARIES = {
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
         'error_log', 'The server refused the request: it needs an API key, and none is set for '
         'it. OPENAI_API_KEY from the environment is only sent to api.openai.com'),
+    SERVER_TOO_SLOW: QT_TRANSLATE_NOOP(
+        'error_log', 'The server is running, but it sent no text for several minutes'),
+    SERVER_CUT_OFF: QT_TRANSLATE_NOOP(
+        'error_log', 'The server was still working, but the connection was ended before the text came'),
 }
 # what to do, in full (the table)
 _ADVICE = {
@@ -299,6 +308,11 @@ _ADVICE = {
         'error_log', 'OPENAI_API_KEY from the environment is only sent to api.openai.com, never '
         'to another server. Enter the key this server gave you in Settings > API (or sign in, if '
         'the server has sign-in), then try again'),
+    SERVER_TOO_SLOW: QT_TRANSLATE_NOOP(
+        'error_log', 'Try again later. If it happens again, tell the person who runs the server'),
+    SERVER_CUT_OFF: QT_TRANSLATE_NOOP(
+        'error_log', 'Try a shorter recording. If it happens again, tell the person who runs the '
+        'server: a proxy in front of it probably has a time limit that is too short'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -334,6 +348,8 @@ _HINTS = {
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter its key in the settings'),
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
         'error_log', 'Enter its key in Settings > API; OPENAI_API_KEY is only sent to OpenAI'),
+    SERVER_TOO_SLOW: QT_TRANSLATE_NOOP('error_log', 'Try again later'),
+    SERVER_CUT_OFF: QT_TRANSLATE_NOOP('error_log', 'Try a shorter recording'),
 }
 # stands for the device's name when PortAudio would not say (the sentences above carry {device})
 UNKNOWN_DEVICE = QT_TRANSLATE_NOOP('error_log', 'unknown device')
@@ -468,6 +484,10 @@ def classify(exc, stage=None):
         if any(getattr(error, 'env_key_withheld', False) for error in chain):
             return TRANSCRIBE, SERVER_NEEDS_KEY_ENV     # #132
         return TRANSCRIBE, SERVER_NEEDS_KEY     # #129: a 401 to a request that carried no key
+    if any(getattr(error, 'server_too_slow', False) for error in chain):
+        return TRANSCRIBE, SERVER_TOO_SLOW      # #357: not "unreachable": it answers its checks
+    if any(getattr(error, 'server_cut_off', False) for error in chain):
+        return TRANSCRIBE, SERVER_CUT_OFF
     text =' | '.join(str(error) for error in chain)
     if _CUDA.search(text):
         if _NO_DEVICE.search(text):

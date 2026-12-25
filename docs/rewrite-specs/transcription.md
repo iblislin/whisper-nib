@@ -506,6 +506,14 @@ last updates of the longest take need 11 ms.
    another health, an older gateway's) means that it is never pinged again
    in this process; a first ping without any answer is repeated by the next requests, 3 in all. The
    OpenAI API is never pinged.
+   **A server that promises to be quick and answers its pings is waited for**: `read` and the waits
+   above do not count, and the recording is sent once. That wait ends after 300 s from the first
+   sending, or after the recording's length when that is longer: an `APIConnectionError` with
+   `server_too_slow`. A 504 or 524 that comes 15 s or more after the sending is not tried again, a
+   502, 520 or lost connection then only once more: `server_cut_off`. `error_log` has words of
+   their own for both. The caller's `api_watch.Waits` is told once that the wait goes past `read`,
+   and can end it (`WaitEnded`, which nobody reports). The recording is kept or not as in every
+   failure: `misc.save_recordings` decides, and it has no row in index.tsv.
 2. Body: the samples (after `levelled`, #83: peak-normalised to -1 dBFS unless
    `recording_options.normalise_audio` is off) written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile
    default for int16 data), uploaded as `file=('audio.wav', <bytes stream>, 'audio/wav')`.
@@ -688,7 +696,7 @@ visible to the user.
 
 - `transcribe` runs on the `ResultThread`; `create_local_model` runs on the GUI thread at start-up
   (`main.py`) or in `selftest` / `evalset.score` workers. No locking in this module.
-- Blocking calls: OpenCC CLI (≤10 s timeout), the HTTP request (15 s per attempt, up to 3 retries),
+- Blocking calls: OpenCC CLI (≤10 s timeout), the HTTP request (up to minutes, §5; its owner can end it),
   the local model.
 
 ## 8. Platform differences
