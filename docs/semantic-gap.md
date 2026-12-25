@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 11 | 36 | 7 | 54 |
-| after rc.5 | 11 | 39 | 4 | 54 |
+| start of rc.5 | 11 | 37 | 7 | 55 |
+| after rc.5 | 11 | 40 | 4 | 55 |
 
 Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by an app-owned widget) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
@@ -58,6 +58,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Modal | modules/modal: ui tiny modal | harness | modal | n/a | n/a | n/a | n/a | n/a | seen in 6 scenes |  |
 | Modal adapter (window and plumbing) | modules/modal: ui tiny modal | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 5 scenes |  |
 | Modal dimmer | modules/dimmer: ui page dimmer | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a modal was a bare window over the app |
+| Page picture under a fading modal | modules/dimmer: the page under ui page dimmer | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Leaving rows (correction list) | modules/transition: fly out, for one row of a list | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
 | Text loader | elements/loader: ui text loader (in a ui active inverted dimmer) | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a reload showed only a message on the 狀態 page |
 | Download row | no Fomantic element: ui primary progress, ui text and a ui button | styled |  | yes | yes | yes | n/a | n/a | seen in 9 scenes |  |
@@ -108,6 +109,7 @@ Notes per element:
 - **Modal**: #16 F6 (#203): every modal of the program (ui/widgets/modal.py) is fomantic-qt's `Modal` (0.9.0, public API only): the dimmer and the box scaling in over the parent's window, the title painted by the box, the text and the content widget in its content area (a `QLabel`, so it is selectable and may have links), the actions fomantic-qt `Button`s (their own row)
 - **Modal adapter (window and plumbing)**: ui/widgets/modal.py: the program's `Modal` is a subclass of fomantic-qt's that adds `exec()`, the roles, `confirm` / `message` and the choice of options (not dimmer-closable, selectable text, width at the configured em). With no window to be in it sits in a frameless translucent top-level (`StandaloneHost`) as wide as modal.css's computer tier needs and cut to the box with `setMask`; no styling of its own. ChoiceModal (ui/widgets/choice_modal.py) is its rows of button groups
 - **Modal dimmer**: fomantic-qt's `Dimmer` (0.9.0, #16 F5, #202): the reload overlay's inverted dimmer (`ui/widgets/dimmer.py` adds the clicks it takes and the following of the window and the region), faded in over the module's 500 ms with `ease`; modals use the dimmer of fomantic-qt's `Modal`. It exists only while the reload runs, so the walk does not see it (`dimmer` is pending in the harness)
+- **Page picture under a fading modal**: ui/widgets/page_picture.py (#345): a picture of the page right under the dimmer of a modal while it fades, so that Qt does not paint the page again for each frame. It looks like the page itself, has no styling of its own, and is taken away when the fade ends
 - **Leaving rows (correction list)**: ui/widgets/leaving_rows.py (#346): a cover over the list that paints pictures of the rows that were deleted, for 200 ms with ease-in-out; hidden otherwise. fomantic-qt's `Transition` moves a widget, and a row of a list is none. The same kind of cover for a group of the model list, `FoldSlide` (#328), exists only while it slides, so the walk does not see it
 - **Text loader**: `ui/widgets/loader.py` (#16 F5, #202): fomantic-qt's `Loader` (0.10.0: the 0.6 s linear ring, its own text of up to three lines, `set_text`), centred in an inverted dimmer over the main window's content area while the engine reloads (rc.5 item 23); it exists only while the reload runs, so the walk does not see it
 - **Download row**: fomantic-qt's contrib layer (#143, #144): the Updates page's download, with 「取消」 / 「重試」, and its compact form in the model lists (a tiny bar and the percentage, no button); the states are the button's. The same `Progress` is the status page's tiny share bar (`ui/widgets/tiny_progress.py`, #202) and the queue's and the export row's bar (`labelled_progress.py`)
@@ -168,7 +170,7 @@ Each window, page, modal and popup is built offscreen at its minimum size in zh-
 - **updates page / download**: Button (grey, primary, basic, red), Download row, Message, Plain text, Table
 - **updates page / installing**: Button (grey, primary, basic, red), Download row, Message, Plain text, Table
 - **updates page / download failed**: Button (grey, primary, basic, red), Download row, Message, Plain text, Table
-- **modal over a window (dimmer)**: Button (grey, primary, basic, red), Modal, Plain text, Scroll bar
+- **modal over a window (dimmer)**: Button (grey, primary, basic, red), Modal, Page picture under a fading modal, Plain text, Scroll bar
 - **form field and progress states**: Button (grey, primary, basic, red), Chip, Chip delete icon, Download row, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Number input, Plain line edit (list and chip editors), Plain text
 - **eval tool / listen**: Button (grey, primary, basic, red), Plain text, Plain text box, Scroll bar, Table
 - **eval tool / read**: Button (grey, primary, basic, red), Plain text, Plain text box, Scroll bar, Table
