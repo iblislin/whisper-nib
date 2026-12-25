@@ -49,6 +49,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import tempfile
 import threading
 import time
@@ -321,8 +322,13 @@ def bundled_model_path(frozen=None, executable=None):
     (a legacy name), or where a staged or source-tree package keeps it under BUNDLED_FILE. (rc.6
     full MSIs install it into the models directory instead; this path is still read.) The first
     of `bundled_model_paths()` that is a model file, else the current name."""
-    paths = bundled_model_paths(frozen, executable)
-    return next((p for p in paths if _is_model_file(p)), paths[0])
+    return (_bundled_model_file(frozen, executable)
+            or bundled_model_paths(frozen, executable)[0])
+
+
+def _bundled_model_file(frozen=None, executable=None):
+    """The first of `bundled_model_paths()` that is a model file, or None."""
+    return next((p for p in bundled_model_paths(frozen, executable) if _is_model_file(p)), None)
 
 
 def _same_path(a, b):
@@ -331,9 +337,10 @@ def _same_path(a, b):
 
 def _is_model_file(path):
     try:
-        return os.path.isfile(path) and os.path.getsize(path) > 0
-    except OSError:
+        found = os.stat(path)       # one look: the model page asks for every row (#337)
+    except (OSError, ValueError):
         return False
+    return stat.S_ISREG(found.st_mode) and found.st_size > 0
 
 
 def is_model_name(name):
@@ -428,7 +435,6 @@ def resolve_model(configured, environ=None, frozen=None, executable=None):
     3. 'bundled': the model of the full MSI.
     """
     from whisperwriter import app_paths
-    bundled = bundled_model_path(frozen, executable)
     if configured:
         path = app_paths.resolve_install_path(configured, frozen, executable)
         if (not any(_same_path(path, b) for b in bundled_model_paths(frozen, executable))
@@ -437,7 +443,8 @@ def resolve_model(configured, environ=None, frozen=None, executable=None):
     downloaded = downloaded_models(environ)
     if downloaded:
         return ModelChoice(_preferred_download(downloaded), 'models_dir')
-    if _is_model_file(bundled):
+    bundled = _bundled_model_file(frozen, executable)
+    if bundled:
         return ModelChoice(bundled, 'bundled')
     return NO_MODEL
 
@@ -930,11 +937,12 @@ def local_candidates(remote, environ=None, frozen=None, executable=None):
             path = os.path.join(folder, name)
             if _is_model_file(path):
                 found.append(path)
-    bundled = bundled_model_path(frozen, executable)
-    here = _bundled_asset(frozen, executable)
-    if (_is_model_file(bundled) and here is not None and here.key == remote.key
-            and not any(_same_path(bundled, p) for p in found)):
-        found.append(bundled)
+    bundled = _bundled_model_file(frozen, executable)
+    if bundled:
+        here = _bundled_asset(frozen, executable, os.path.basename(bundled))
+        if (here is not None and here.key == remote.key
+                and not any(_same_path(bundled, p) for p in found)):
+            found.append(bundled)
     return found
 
 

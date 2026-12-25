@@ -707,6 +707,23 @@ class InTheSettingsWindowTest(PanelCase):
         base.widget.setText('http://192.168.1.5:8000/v1')
         self.assertEqual(window.invalid_settings(), [], 'the local network')
 
+    def test_typing_the_key_or_the_address_says_it_at_once(self):
+        """#355 with #337: an edit checks its own field only, but these two are judged together."""
+        window = self.window()
+        base, key = window.settings[self.BASE_URL], window.settings[self.API_KEY].widget
+        base.widget.setText('http://whisper.example.com/v1')
+        self.assertTrue(window.ok_button.isEnabled(), 'no key')
+        key.setText('sk-SENTINEL')
+        self.assertFalse(window.ok_button.isEnabled())
+        self.assertIn('https', window.messages[self.BASE_URL])
+        key.setText('')
+        self.assertTrue(window.ok_button.isEnabled())
+        key.setText('sk-SENTINEL')
+        base.widget.setText('https://whisper.example.com/v1')
+        self.assertTrue(window.ok_button.isEnabled())
+        base.widget.setText('http://whisper.example.com/v1')
+        self.assertFalse(window.ok_button.isEnabled())
+
     def test_a_saved_key_refuses_it_too_until_the_key_is_cleared(self):
         credentials.store('http://whisper.example.com/v1', KEY)
         window = self.window()

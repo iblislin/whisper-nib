@@ -83,6 +83,7 @@ KEY_STORE_FAILED_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Cannot save the A
 # under the connection file's words about a public http address, where a key goes with it (#355)
 PLAIN_HTTP_WHAT = QT_TRANSLATE_NOOP(
     'settings_window', 'Use https, or an address on your local network, or remove the key.')
+KEY_OVER_HTTP = frozenset({'model_options.api.base_url', 'model_options.api.api_key'})      # what it reads
 
 
 def key_placeholder(base_url=None):
@@ -958,6 +959,10 @@ class Setting:
             return [widget.changed]
         return [widget.textChanged]
 
+    def edited(self, *_):
+        """Every signal of `changed_signals` comes here (SettingsWindow.wire_validation)."""
+        self.window.setting_edited(self)
+
     def raw(self):
         """What the widget shows, untyped; never raises on half-typed input."""
         widget, kind = self.widget, self.kind
@@ -1154,6 +1159,9 @@ class SettingsWindow(Window):
         self.hotkey_connected = False
         self.category_fields = {}
         self.category_settings = {}
+        self.messages = {}          # path -> what is wrong with its value, as the last check found
+        self.unapplied = set()      # the settings marked as not applied yet
+        self.check_everything = True    # the next edit checks the whole form (setting_edited)
         self.upgrade_asked = False
         self.build_schema_notice()
         self.build_tabs()
@@ -1225,6 +1233,7 @@ class SettingsWindow(Window):
                 row = None
                 continue
             setting = Setting(self, category, sub_category, key, meta)
+            setting.tab = tab
             self.settings[setting.path] = setting
             self.category_fields[tab].append(setting.field)
             self.category_settings[tab].append(setting)
@@ -1423,7 +1432,7 @@ class SettingsWindow(Window):
     def wire_validation(self):
         for setting in self.settings.values():
             for signal in setting.changed_signals():
-                signal.connect(self.refresh_validation)
+                signal.connect(setting.edited)
         self.refresh_validation()
 
     # hooks for subclasses --------------------------------------------------------------------
@@ -1531,19 +1540,56 @@ class SettingsWindow(Window):
         shows its own error, a hidden or greyed one just does not block."""
         errors = self.model_errors()
         errors.update(self._plain_http_errors())
-        invalid = []
+        self.messages = {}
         for setting in self.settings.values():
-            message = setting.validate() or errors.get(setting.path)
-            setting.field.set_error(message)
-            if message and not setting.field.isHidden() and setting.field.control.isEnabled():
-                invalid.append((setting, message))
-        return invalid
+            self.show_message(setting, setting.validate() or errors.get(setting.path))
+        return self.blocking()
+
+    def show_message(self, setting, message):
+        setting.field.set_error(message)
+        if message:
+            self.messages[setting.path] = message
+        else:
+            self.messages.pop(setting.path, None)
+
+    def blocking(self):
+        """[(Setting, message)] of the settings in error that are shown and enabled now."""
+        if not self.messages:
+            return []
+        return [(setting, self.messages[setting.path]) for setting in self.settings.values()
+                if setting.path in self.messages and not setting.field.isHidden()
+                and setting.field.control.isEnabled()]
 
     def refresh_validation(self, *_):
+        """Check the whole form and show what it says."""
         invalid = self.invalid_settings()
+        self.refresh_unapplied()
+        self.show_form_state(invalid)
+        self.check_everything = False
+
+    def setting_edited(self, setting):
+        """The control of one setting changed (#337: each character typed comes here). What the others
+        show depends on their own values, so only this one is checked and marked, unless
+        - its value can clash with another one's (config_models.CAN_CLASH, KEY_OVER_HTTP), or
+        - a saved value changed without a look at the form since (_mark_setting_clean).
+        A setting that decides about others is connected to `refresh_conditions` too, which checks
+        the whole form."""
+        if self.check_everything or setting.keys in config_models.CAN_CLASH or setting.path in KEY_OVER_HTTP:
+            self.refresh_validation()
+            return
+        self.show_message(setting, setting.validate()
+                          or config_models.field_error(setting.keys, setting.peek()))
+        if self.is_unapplied(setting) != (setting in self.unapplied):
+            self.unapplied ^= {setting}
+            self.show_bar(setting)
+            self.show_tab_mark(setting.tab)
+        self.show_form_state(self.blocking())
+
+    def show_form_state(self, invalid):
+        """The buttons and their tooltip, for the settings `invalid` that block."""
         read_only = self.is_read_only()
         self.ok_button.setEnabled(not invalid and not read_only)
-        self.apply_button.setEnabled(not invalid and not read_only and self.has_unsaved_changes())
+        self.apply_button.setEnabled(not invalid and not read_only and bool(self.unapplied))
         tip = ''
         if read_only:
             tip = translate('settings_window', READ_ONLY_TIP)
@@ -1553,7 +1599,6 @@ class SettingsWindow(Window):
                 setting=setting.label, message=message)
         self.apply_button.setToolTip(tip)
         self.ok_button.setToolTip(tip)
-        self.refresh_unapplied()
 
     # what is unapplied -----------------------------------------------------------------------
     def widget_values(self):
@@ -1585,16 +1630,18 @@ class SettingsWindow(Window):
         self.saved_values[(setting.category, setting.sub_category, setting.key)] = setting.raw()
         if setting.scope_toggle is not None:
             self.scoped_baseline[setting.keys] = setting.value()
+        self.check_everything = True
+
+    def is_unapplied(self, setting):
+        """Whether its widget differs from the applied state."""
+        if self.saved_values is None:
+            return False
+        key = (setting.category, setting.sub_category, setting.key)
+        return key not in self.saved_values or setting.raw() != self.saved_values[key]
 
     def unapplied_settings(self):
         """The settings whose widgets differ from the applied state: what Apply would write."""
-        if self.saved_values is None:
-            return []
-        values = self.widget_values()
-        missing = object()
-        return [s for s in self.settings.values()
-                if values[(s.category, s.sub_category, s.key)]
-                != self.saved_values.get((s.category, s.sub_category, s.key), missing)]
+        return [s for s in self.settings.values() if self.is_unapplied(s)]
 
     def has_unsaved_changes(self):
         return bool(self.unapplied_settings())
@@ -1602,21 +1649,27 @@ class SettingsWindow(Window):
     def refresh_unapplied(self):
         """The unapplied marks (#94): an orange dot on each tab with some, and a bar on each such
         field. Updated in place (pages are built once, #88), with each Apply-state refresh."""
-        changed = set(self.unapplied_settings())
+        self.unapplied = set(self.unapplied_settings())
         for setting in self.settings.values():
-            setting.field.set_bar(theme.ORANGE if setting in changed else None)
+            self.show_bar(setting)
         for category in self.tab_categories:
-            count = sum(1 for setting in self.category_settings[category] if setting in changed)
-            index = self.tabs.indexOf(self.tab_pages[category])
-            news = self.unseen_news(category)
-            if count:
-                # orange wins over blue (#156); blue comes back once the changes are applied
-                self.tabs.set_tab_mark(index, theme.ORANGE, translate(
-                    'settings_window', '%n change(s) not applied yet', '', count))
-            elif news is not None:
-                self.tabs.set_tab_mark(index, theme.BLUE, news[1])
-            else:
-                self.tabs.set_tab_mark(index, None)
+            self.show_tab_mark(category)
+
+    def show_bar(self, setting):
+        setting.field.set_bar(theme.ORANGE if setting in self.unapplied else None)
+
+    def show_tab_mark(self, category):
+        count = sum(1 for setting in self.category_settings[category] if setting in self.unapplied)
+        index = self.tabs.indexOf(self.tab_pages[category])
+        news = self.unseen_news(category)
+        if count:
+            # orange wins over blue (#156); blue comes back once the changes are applied
+            self.tabs.set_tab_mark(index, theme.ORANGE, translate(
+                'settings_window', '%n change(s) not applied yet', '', count))
+        elif news is not None:
+            self.tabs.set_tab_mark(index, theme.BLUE, news[1])
+        else:
+            self.tabs.set_tab_mark(index, None)
 
     # news marks (#156) ---------------------------------------------------------------------
     def unseen_news(self, category):
