@@ -1043,6 +1043,10 @@ class FoldRowInTheTable(ListCase):
     def setUp(self):
         super().setUp()
         self.show_list()
+        # the counts of the tokens come from a thread and make the page higher, which ends a slide
+        budget = self.window.token_budget
+        assert_within(self, lambda: 0 < budget.sequence == budget.applied and not budget.timer.isActive(),
+                      'the counts of the tokens')
         table, row = self.list.table, self.list.fold_row
         if table.group_phase(row) != 'closed':          # the fold starts closed in these tests
             table.close_group(row, animate=False)
@@ -1096,6 +1100,21 @@ class FoldRowInTheTable(ListCase):
         self.assertEqual(len(set(heights)), 1, heights)
         self.assertEqual(ends, sorted(ends))
         self.assertGreater(len(set(ends)), 5, ends)
+
+    def test_a_line_that_comes_late_on_the_page_ends_the_slide_with_the_group_open(self):
+        """The counts of the tokens arrive while it slides: the pictures show a page that is gone."""
+        table, row, budget = self.list.table, self.list.fold_row, self.window.token_budget
+        table.open_group(row)
+        slide = table.slide()
+        slide.animation.pause()
+        slide.animation.setCurrentTime(75)
+        page, high = slide.area.widget(), slide.area.widget().height()
+        for note in budget.notes.values():
+            note.setText('one\ntwo\nthree\nfour\nfive')
+            note.show()
+        assert_within(self, lambda: page.height() > high, 'a higher page')
+        self.assertIsNone(table.slide())
+        self.assertEqual(self.list.fold_phase(), 'open')
 
     def test_a_refresh_ends_the_slide_and_a_report_of_progress_does_not(self):
         table, row, key = self.list.table, self.list.fold_row, 'q8_0'

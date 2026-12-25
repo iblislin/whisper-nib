@@ -249,6 +249,36 @@ class NoSpeech(Case):
         self.state.set_no_speech(NEWEST, 'x', True)    # even when asked directly
         self.assertEqual(read_jsonl(self.file('corrections.jsonl')), [])
 
+    def submit(self, view, verified):
+        view._last_submit = 0.0
+        view.submit(verified)
+
+    def test_enter_on_an_untouched_mark_keeps_it_and_pastes_nothing(self):
+        """#350: as for a segment of a continuous recording. The popup closes, as for an empty box."""
+        handed_on = []
+        self.popup.panel.submitted.connect(lambda text, _submission: handed_on.append(text))
+        self.mark(self.panel)
+        for excluded in (False, True):
+            if excluded:
+                self.state.set_excluded(NEWEST, True)
+            for verified in (False, True):
+                with self.subTest(excluded=excluded, verified=verified):
+                    self.popup.open_popup()
+                    self.popup.list.setCurrentRow(0)
+                    self.submit(self.popup.panel, verified)
+                    self.assertFalse(self.popup.isVisible())
+                    self.submit(self.panel, verified)       # the page, which never pastes
+                    self.assertEqual([row['action'] for row in self.labels()], ['silence'])
+                    self.assertEqual(handed_on, [])
+
+    def test_text_typed_over_the_mark_is_sent(self):
+        self.mark(self.panel)
+        self.popup.list.setCurrentRow(0)
+        self.popup.panel.edit.setPlainText('there was speech')
+        self.submit(self.popup.panel, True)
+        self.assertEqual(self.status(self.panel, NEWEST), 'edit')
+        assert_within(self, lambda: self.pasted == ['there was speech'], 'the paste')
+
     def test_an_emptied_box_is_still_not_a_label(self):
         self.panel.list.setCurrentRow(0)
         self.panel.edit.setPlainText('   ')
@@ -300,6 +330,26 @@ class Delete(Case):
             report.assert_called_once()
         self.assertFalse(os.path.exists(self.file(NEWEST)))
         self.assertEqual(self.panel.list.count(), rows - 1)
+
+    def test_the_row_of_a_deletion_that_failed_is_edited_as_before(self):       # #354
+        views = (self.panel, self.popup.panel)
+        for view in views:
+            view.list.setCurrentRow(0)
+            self.assertEqual(view.player.source(), self.file(NEWEST), 'control')
+        self.panel.edit.setPlainText('typed before')
+        self.panel.ask_delete = lambda: True
+        with mock.patch.object(cpn.error_log, 'report'), \
+                mock.patch.object(cpn.record_delete, 'delete_record', side_effect=PermissionError):
+            self.assertFalse(self.panel.delete_record(NEWEST))
+        for view in views:
+            self.assertEqual((view.list.currentRow(), view.edit.toPlainText()), (0, 'typed before'))
+            self.assertEqual(view.player.source(), self.file(NEWEST))
+            self.assertTrue(view.play_button.isEnabled())
+        self.panel.edit.setPlainText('typed after')
+        self.assertEqual(self.popup.panel.edit.toPlainText(), 'typed after')
+        self.panel.list.setCurrentRow(1)
+        self.panel.list.setCurrentRow(0)
+        self.assertEqual(self.panel.edit.toPlainText(), 'typed after')
 
     def test_the_words_of_a_deletion_that_failed(self):
         simulate.arm('record-delete')
