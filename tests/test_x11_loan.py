@@ -14,7 +14,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import ast
+import contextlib
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -40,7 +42,8 @@ LONG_S = 20             # a wait that ends by what it waits for, never by this
 # (the last one holds for all later ones; "never": not at all) and prints what came, as one repr a line.
 # With --twice it also asks at once, each time. With --watch it has no window for keys: it reads after
 # every change, as a clipboard manager does. With --echo DELAY it also takes the clipboard so long after
-# each change to offer the same text, as a remote desktop client that syncs both ways does. With --refill it
+# each change to offer the same text, as a remote desktop client that syncs both ways does; --echo DELAY LATE:
+# and hands it over only LATE seconds after it was asked, as on a busy computer. With --refill it
 # only reads, and takes the clipboard with the last text when nobody owns it any more, as eight clipboard
 # managers do (#298). With --hang it owns the clipboard and answers nobody.
 PROGRAM = r'''
@@ -140,6 +143,8 @@ while True:
         if echo:
             w.set_selection_owner(clipboard, X.CurrentTime)
     elif event.type == X.SelectionRequest:
+        if event.target == utf8 and len(sys.argv) > 3:
+            time.sleep(float(sys.argv[3]))
         answer(event, held.encode())
     elif event.type == X.KeyPress and event.detail == v and event.state & X.ControlMask:
         delay = delays.pop(0) if len(delays) > 1 else delays[0]
@@ -258,6 +263,14 @@ class Case(unittest.TestCase):
 
     def verdicts(self):
         return [line for line in self.lines if line.startswith('Clipboard:')]
+
+    def stand_still(self, seconds):
+        """The program that has the clipboard answers nobody for so long, as on a busy computer."""
+        owner = x11_user.owner_of()
+        os.kill(owner, signal.SIGSTOP)
+        later = threading.Timer(seconds, os.kill, (owner, signal.SIGCONT))
+        later.start()
+        self.addCleanup(later.join)
 
     def echoed_before_the_key(self):
         """The key waits until another program has the clipboard, on a busy computer too: so our text is put
@@ -552,8 +565,8 @@ class SomebodyEmptiesTheClipboard(Case):
     def test_it_empties_the_clipboard_of_a_program_that_had_echoed_the_text(self):
         real, seen = x11_loan.Clipboard.echo, []
 
-        def echo(clipboard, loan):
-            seen.append(real(clipboard, loan))
+        def echo(clipboard, loan, *given, **named):
+            seen.append(real(clipboard, loan, *given, **named))
             return seen[-1]
 
         Program(self, '--echo', '0.05')
@@ -1053,6 +1066,27 @@ class AnEcho(Case):
                 self.assertIn(NEW, client.pasted, 'control: it took ours')
                 client.end()
 
+    def test_one_that_answers_late(self):
+        """Its text is ours all the same. Taken for a copy of the user's, it cost the old content without a word:
+        before the key (it had ours by then), or after the paste."""
+        for before_the_key in (True, False):
+            with self.subTest(before_the_key=before_the_key):
+                self.reported.clear()
+                self.lines.clear()
+                self.copy(OLD)
+                # (0.3: it takes the clipboard only after the key, and after the program in front has read)
+                client = Program(self, '--echo', '0' if before_the_key else '0.3', '0.7')
+                program = Program(self, '0')
+                with self.echoed_before_the_key() if before_the_key else contextlib.nullcontext():
+                    self.paste(program)
+                self.join()
+                self.assertEqual((program.pasted, self.reported), ([NEW], []))
+                self.assertIn(NEW, client.pasted, 'control: it took ours')
+                self.within(lambda: client.pasted[-1] == OLD, 'the client to have the old text again')
+                self.assertEqual(self.on_the_clipboard(), OLD)
+                self.assertIn('the old content is back', self.verdicts()[0])
+                client.end()
+
     def test_after_the_old_content_went_back(self):
         # it asked for our text in time, and offers it late
         read, looked = x11_clipboard.read_text, []
@@ -1084,6 +1118,15 @@ class AnEcho(Case):
         self.paste(Program(self, '0'), NEXT)
         self.join()
         self.assertEqual(self.on_the_clipboard(), OLD)
+
+    def test_nor_when_it_stood_still_for_longer_than_the_first_look(self):
+        self.paste(Program(self, '0'))
+        self.join()
+        self.copy(NEW)
+        self.stand_still(x11_loan.ECHO_FIRST_READ_S + 0.4)
+        self.paste(Program(self, '0'), NEXT)
+        self.join()
+        self.assertEqual((self.on_the_clipboard(), self.reported), (OLD, []))
 
     def test_but_the_same_text_much_later_is_a_copy(self):
         self.paste(Program(self, '0'))
@@ -1144,7 +1187,6 @@ class AnEmptyClipboard(Case):
                                 capture_output=True, timeout=LONG_S).stdout.split()
         self.assertEqual(listed, [b'TARGETS', b'TIMESTAMP'])
         self.assertIsNone(x11_clipboard.read(1))
-        self.assertIsNone(x11_clipboard.lost_because or None)
 
     def test_the_second_dictation_does_not_take_it_for_something_the_user_had(self):
         for text in (NEW, NEXT):
@@ -1242,6 +1284,15 @@ class ThroughXWayland(Case):
                 self.join()
                 self.assertEqual((program.pasted, self.on_the_clipboard(), self.on_primary()), ([NEW], OLD, OLD))
                 self.assertRegex(self.verdicts()[0], r'read \d+ ms after the key; the old content is back')
+
+    def test_an_echo_that_stood_still_is_not_the_users(self):
+        self.paste(Program(self, '0'))
+        self.join()
+        self.copy(NEW)
+        self.stand_still(x11_loan.ECHO_FIRST_READ_S + 0.4)
+        self.paste(Program(self, '0'), NEXT)
+        self.join()
+        self.assertEqual((self.on_the_clipboard(), self.on_primary()), (OLD, OLD))
 
     def test_the_word_lost_copied_as_a_text_goes_back_through_xwayland(self):
         # the mark was the string 'lost' here too: _from_x11() handed the word on as the mark

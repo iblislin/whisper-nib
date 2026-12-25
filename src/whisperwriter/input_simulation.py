@@ -678,12 +678,18 @@ class X11Route:
         is something, and it cannot be kept. Our own last text is never it (#263): then what that paste
         kept is still what the user had."""
         self._lending, last = True, _x11_clipboard.last()
-        if last is not None and (last.ours() or _x11_clipboard.echo(last) is not None):
+        ours = last is not None and (
+            last.ours() or _x11_clipboard.echo(last, x11_loan.ECHO_FIRST_READ_S) is not None)
+        if not ours:
+            self._saved, self._why = read_clipboard_for_restore(), x11_clipboard.lost_because
+            # an echo that needed longer than that first look at it
+            ours = (last is not None and isinstance(self._saved, str)
+                    and _x11_clipboard.echo(last, found=self._saved) is not None)
+        if ours:
             self._saved, self._why = last.saved, last.why
             if last.told:           # it is gone, and the user knows
                 self._saved = None
             return self._saved
-        self._saved, self._why = read_clipboard_for_restore(), x11_clipboard.lost_because
         if self._saved == {}:       # an owner that gives nothing: there is nothing to put back
             self._saved, self._why = None, _OWNER_GAVE_NOTHING
         elif self._saved is None and not _x11_clipboard.is_empty():
@@ -1507,7 +1513,7 @@ def _read_through_xwayland(which):
     """A content in data-control's form, None or LOST; what our own last paste kept, when that is there."""
     clipboard = _xwayland_clipboards[which]
     last = clipboard.last()
-    if last is not None and (last.ours() or clipboard.echo(last) is not None):
+    if last is not None and (last.ours() or clipboard.echo(last, x11_loan.ECHO_FIRST_READ_S) is not None):
         return None if last.told else _from_x11(last.saved)
     content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S, which.upper())
     _say_how_it_was_asked()
@@ -1517,6 +1523,8 @@ def _read_through_xwayland(which):
         content = _read_x11_selection(which)
         if content is None and not clipboard.is_empty():
             return LOST
+    if last is not None and isinstance(content, str) and clipboard.echo(last, found=content) is not None:
+        return None if last.told else _from_x11(last.saved)     # (it needed longer than that first look)
     return _from_x11(content)
 
 
