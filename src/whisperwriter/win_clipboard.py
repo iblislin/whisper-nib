@@ -66,7 +66,8 @@ window (WM_DESTROYCLIPBOARD) and waits until it has answered, and our window pro
 the GIL. 0.4.0-rc.1 left its window as the owner after each paste, and the next Ctrl+C in our own text box
 stood for 3 to 5 s. As we read it, the GUI thread kept the GIL inside Qt's call while Windows waited for this
 thread; the keyboard and mouse hooks are Python too, so the whole desktop stood with it. Therefore each write
-has a window of its own, which is destroyed right after it. The data are complete, and stay ("The clipboard
+has a window of its own, which is destroyed right after it, with the clipboard in our hands once more (#372,
+_destroy_windows). The data are complete, and stay ("The clipboard
 can still contain data even if the clipboard is not currently owned", says GetClipboardOwner's page);
 pyperclip, which did this until 0.3.6, destroys its window too. Only the window of an OFFER lives on, until
 the offer is over; in that time our own windows use the clipboard with the GIL free, so that this thread can
@@ -359,8 +360,8 @@ class Clipboard:
         self._thread = None
         self._start, self._ready = threading.Lock(), threading.Event()
         self._loan = None           # what is on offer: (Loan, text); the clipboard's thread only
-        # Changed on the thread only (#278): the windows made for writing that still live, and the one of the
-        # opening under way (None: it only reads); the window that offers our text (None: nothing is on
+        # Changed on the thread only (#278): the windows that own the clipboard or did, and still live; the one
+        # of the opening under way (None: it only reads); the window that offers our text (None: nothing is on
         # offer); and the sequence number of what we last really put there.
         self._windows, self._writer = [], None
         self._lender = self._real = None
@@ -497,12 +498,11 @@ class Clipboard:
     def _open(self, write=True):
         """`write`: with a window of its own, which becomes the owner when the clipboard is emptied."""
         window = self._api.new_window() if write else None
-        if write:
-            self._windows.append(window)
         end = time.monotonic() + OPEN_S
         while not self._api.open(window):
             if time.monotonic() >= end:
-                self._destroy_windows()
+                if write:
+                    self._api.destroy(window)       # (it never owned anything)
                 raise Busy('another program keeps the clipboard open')
             # It may be our own GUI thread, taking the clipboard from our offer: it waits for our answer.
             self._api.rest(OPEN_POLL_S)
@@ -527,16 +527,43 @@ class Clipboard:
         # the owner is asked after the number: if it is still our window, the number is that of our content
         if writer != self._lender and self._api.owner() == writer:
             self._real = number
-        self._destroy_windows()
+        if writer not in self._windows:
+            self._api.destroy(writer)       # it never owned anything: _interrupt() came first, or nobody wanted it
+        if not self._destroy_windows():
+            self._tell(self._destroy_later)     # (no paste waits for it)
 
     def _destroy_windows(self):
-        """All but the one of an offer: what else we put on the clipboard has no owner from now on (#278)."""
-        for window in self._windows:
-            if window != self._lender:
+        """All but the one of an offer: what else we put on the clipboard has no owner from now on (#278).
+        False: somebody has the clipboard open, so nothing is done.
+
+        We must have it open ourselves meanwhile, with the window that never owns it (#372). A window that owns
+        the clipboard or did, destroyed while another thread of this process is between OpenClipboard and
+        CloseClipboard, damages the memory of the process: Windows ends it with 0xc0000374. (Measured on Windows,
+        2026-12-25: 9 of 9 processes with such a reader died, 8 of them within 3 s, 2 of them without any code of
+        ours. With one window that is kept: 600 changes, no fault.) Our GUI thread is such a reader when the
+        user pastes into one of our text boxes."""
+        gone = [window for window in self._windows if window != self._lender]
+        if not gone:
+            return True
+        if not self._api.open(None):
+            return False
+        try:
+            for window in gone:
+                self._windows.remove(window)
                 self._api.destroy(window)
-        self._windows = [window for window in self._windows if window == self._lender]
+        finally:
+            self._api.close()
+        return True
+
+    def _destroy_later(self, _given_up):
+        """While somebody keeps the clipboard open for longer than this, they stay until our next change of it."""
+        end = time.monotonic() + OPEN_S
+        while not self._destroy_windows() and time.monotonic() < end:
+            self._api.rest(OPEN_POLL_S)
 
     def _empty(self):
+        if self._writer not in self._windows:
+            self._windows.append(self._writer)
         self._api.empty()       # waits for the owner's thread: this is where a call can hang
         self._lender = self._real = None
 
@@ -697,6 +724,10 @@ class Clipboard:
         may have sent it back. And a text that nobody owns may be ours: whether Windows ever gives it another
         number of its own accord, for example when it makes ANSI text of it for a reader, is not measured."""
         return loan.viewer or self._api.owner() is None
+
+    def nobody_asks_us(self):
+        """No window of ours owns the clipboard or did, but for that of an offer."""
+        return all(window == self._lender for window in tuple(self._windows))
 
     def let_it_be_read(self, seconds):
         """Our own window is about to put something newer there (#278): wait until the text of a paste under

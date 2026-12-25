@@ -885,6 +885,8 @@ class WindowsRoute(X11Route):
                 return
             _windows_clipboard.wait_until(lambda: not self._taking, 1)      # it has just been answered
         self._keep(self._loan or self._waiting or self._broken)     # (the newest: only that one can be there)
+        # (its window goes a moment later when somebody is just reading, #372)
+        _windows_clipboard.wait_until(_windows_clipboard.nobody_asks_us, win_clipboard.OPEN_S)
 
     _lending = False        # the next set_selections() is a paste's: it lends
     _loan = None            # the text of the paste under way

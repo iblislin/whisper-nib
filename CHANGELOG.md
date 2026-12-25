@@ -5,6 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+### 修正
+
+- **在 Windows 上，口述時在 WhisperNib 裡貼上文字，程式不會突然結束**（#372）。這非常少見，還沒有人遇到。它是測試時發現的。
+
 ## 0.4.0
 
 說話時就看得到文字。常用的詞有了自己的「詞庫」頁。沒有獨立顯示卡的電腦有更快的模型檔。

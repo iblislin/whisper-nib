@@ -132,6 +132,10 @@ The underlying facts:
     - **More general: a Qt or Windows call that waits for a window of another thread of ours must let go of the
       GIL**, and such a window lives no longer than it is needed (`tests/test_win_clipboard.py`,
       `NobodyHasToAskUsAfterwards`).
+    - **Destroy a window that owns the Windows clipboard, or did, only while we have the clipboard open ourselves**,
+      with another window (#372): while another thread of our process is between `OpenClipboard` and `CloseClipboard`
+      it damages the heap (0xc0000374: 9 of 9 processes on Windows, 2026-12-25, 2 of them without any code of ours).
+      Wine does not show it. `tests/fake_windows_clipboard.py` fails each test that breaks this.
     - **Never `QClipboard.setMimeData()` with a `QMimeData` made in Python**, although it frees the GIL: the
       clipboard holds it until the program ends, and freeing it after Python has gone is a segmentation fault
       (`Shiboken::Object::destroy` under `exit()`, 2 of 2 runs).

@@ -625,7 +625,10 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   answering sent messages while it waits: the clipboard may belong to our own Qt.
   Pinned by `tests/test_windows_clipboard_bounded.py` and `tests/test_win_clipboard.py`.
 - **Nobody owns the clipboard after a paste (#278).** Every write has a window of its own, destroyed right
-  after it; only the window of an offer lives on, until the offer is over. Before, the next copy in our own
+  after it; only the window of an offer lives on, until the offer is over. It is destroyed while we have the
+  clipboard open once more, with the window that never owns it (#372): destroyed while another thread of the
+  process reads, it damages the memory (0xc0000374, 9 of 9 processes). When somebody reads just then, no paste
+  waits: it is tried again for `OPEN_S`, and then at the next change. `cleanup()` waits for it, `OPEN_S` at most. Before, the next copy in our own
   windows waited for our Python window while it kept the GIL, for 3 to 5 s. Our own windows use the clipboard
   with the GIL free (`ui/widgets/clipboard_calls.py`); a copy there within 0.5 s after the paste key first
   waits until the program in front has read the text (`let_the_paste_arrive()`).

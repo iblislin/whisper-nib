@@ -21,6 +21,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
 from fake_windows_clipboard import MANAGER, RDPCLIP, SERVICE, WORD, FakeWindows  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 from whisperwriter import win_clipboard  # noqa: E402
 from whisperwriter.win_clipboard import (CF_UNICODETEXT, READ, UNREAD, UNSURE, Busy,  # noqa: E402
                                          Clipboard, encode)
@@ -346,6 +347,36 @@ class NobodyHasToAskUsAfterwards(Case):
         with mock.patch.object(win_clipboard, 'OPEN_S', SHORT_S), self.assertRaises(Busy):
             self.clipboard.lend(NEW)
         self.assertEqual((self.windows.made, self.windows.left_behind()), (1, set()))
+
+    def somebody_reads_right_after(self):
+        """From our next change of the clipboard on, somebody has it open, until `opened` is None again."""
+        def opens():
+            self.windows.on_change, self.windows.opened = None, WORD
+        self.windows.on_change = opens
+
+    def test_while_somebody_reads_the_window_stays_and_nobody_waits(self):
+        # #372: the reader may be another thread of ours, and destroying the window then damages the memory.
+        # The fake writes down each window that is destroyed without the clipboard in our own hands; see end().
+        self.somebody_reads_right_after()
+        began = time.monotonic()
+        self.clipboard.put(NEW)
+        self.assertLess(time.monotonic() - began, win_clipboard.OPEN_S, 'nobody waits for the reader')
+        self.assertEqual((self.windows.text(), self.windows.left_behind()), (NEW, {101}))
+        self.assertFalse(self.clipboard.nobody_asks_us())
+        self.windows.opened = None
+        assert_within(self, self.clipboard.nobody_asks_us, 'the end of the window')
+        self.assertEqual((self.windows.text(), self.windows.left_behind()), (NEW, set()))
+        self.assertTrue(self.clipboard.is_owner(), 'the text is still known as ours')
+
+    def test_one_that_reads_for_very_long_leaves_it_to_the_next_change(self):
+        self.somebody_reads_right_after()
+        with mock.patch.object(win_clipboard, 'OPEN_S', SHORT_S):
+            self.clipboard.put(NEW)
+            self.clipboard._ask(lambda given_up: None)      # (a second job: the first has given up)
+        self.assertEqual(self.windows.left_behind(), {101})
+        self.windows.opened = None
+        self.clipboard.put('next')
+        self.assertEqual((self.windows.text(), self.windows.left_behind()), ('next', set()))
 
     def test_what_stays_is_still_ours(self):
         loan = self.clipboard.lend(NEW)
