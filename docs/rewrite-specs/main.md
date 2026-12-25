@@ -251,13 +251,8 @@ process (`faulthandler.register(signal.SIGUSR1, all_threads=True)`). On other pl
 is registered. (Purpose: diagnosing a hang of a live service; `systemctl --user kill -s USR1
 --kill-whom=main whisperwriter.service`.)
 
-On Windows (`os.name == 'nt'`) the module tries `import ctranslate2` **before any Qt import**
-and ignores `ImportError` (the MSI build ships without that package). Reason: loading the system's
-newer MSVC runtime first makes Qt share it instead of an older bundled copy that crashes the
-CTranslate2 model load. On other platforms `ctranslate2` is not imported by this module.
-
-Neither step may be moved after the Qt imports or made unconditional. The module must not
-import `faster_whisper` (the frozen build has none).
+This may not be moved after the Qt imports or made unconditional. (Until 0.5.0 the module also
+imported `ctranslate2` before Qt on Windows; it went with that engine, #272.)
 
 ## 7. Construction: `WhisperWriterApp(config_seeded=False, guest=False)`
 
@@ -652,16 +647,13 @@ the page asks every second and the answer needs the disk). Derivation of the res
 
 - API mode (`options.use_api` truthy): `model` = `options.api.model`; `device` = the translated
   `API_DEVICE`; `model_missing = False` (the engine's own device name is not used).
-- Otherwise, backend `whispercpp`: `path` = `engine.opts['model_path']` if the engine has an
+- Otherwise: `path` = `engine.opts['model_path']` if the engine has an
   `opts` mapping with a truthy value (`engine.running_model` in its place when that is a string,
   #208: the q8_0 file after an f16 preview did not fit), else `models.resolve_model(models.configured_model_path(
   options)).path`; `model_missing = (path is None)`.
-- Otherwise (other backend): `path = local.model_path`; `model_missing = False`.
 - `model` = the last component of `path` split on both `/` and `\` (a Windows path is split
-  correctly on any platform) if `path` is truthy; else none when `model_missing`, else
-  `local.model`.
-- `device` (non-API) = `engine.device_name` if truthy, else `local.device` unless the backend is
-  `whispercpp` (then none).
+  correctly on any platform); none when `model_missing`.
+- `device` (non-API) = `engine.device_name`, none when the engine has none.
 
 ### 12.2 `runtime_facts()` → dict (for the 「診斷」 page; never contains secrets)
 
@@ -761,9 +753,8 @@ offered to the status page as the fact `last_api_timing`.
 - `setup_model_download()`: `model_controller = ModelController(updater.client_from_environment,
   self.notify, self.on_model_installed, parent=self, queue=self.download_queue)` — the client
   factory is passed **uncalled**. `download_queue` (#246, one `DownloadQueue`) is shared with the
-  CT2 controller, and `cleanup()` closes it so that nothing more starts on the way out.
-- `on_model_installed(path)`: if `use_api` is truthy or `model_options.local.backend` is not
-  `'whispercpp'`, do nothing (the file waits in the models folder). Otherwise
+  preview files, and `cleanup()` closes it so that nothing more starts on the way out.
+- `on_model_installed(path)`: if `use_api` is truthy, do nothing (the file waits in the models folder). Otherwise
   `self.reload_backend()` only when `path` is the model now in use:
   `models.resolve_model(<model_options.whispercpp.model_path>).path` names the same file
   (compared as normcase(abspath)). A model downloaded while another configured model is in use
@@ -776,7 +767,7 @@ offered to the status page as the fact `last_api_timing`.
 - `attach_backend_notices()`: if the engine (missing → none) has a callable `set_notifier`:
   `self.backendNotice.connect(self.notify)` and `engine.set_notifier(self.backendNotice.emit)` —
   the queued signal brings notices raised on the engine's threads back to the GUI thread.
-  Engines without `set_notifier` (API mode, faster-whisper) → nothing. The signal is connected to
+  Engines without `set_notifier` (API mode) → nothing. The signal is connected to
   `notify` at the first such call only, so a notice is shown once however often the engine was
   rebuilt (every rebuild calls this again, for the new engine). **Changed in #269**: until then every
   call added a connection, a quirk of the original, and a notice came once per rebuild more.
@@ -1196,7 +1187,7 @@ Tests: tests/test_error_wiring.py (this file), test_error_toast.py, test_recent_
 
 ## 23. Not pinned (could not be, or would hang / touch a platform)
 
-- Actual Windows behaviour of the `ctranslate2` pre-import and of the Win32 hotkey classes: only
+- Actual Windows behaviour of the Win32 hotkey classes: only
   the call structure is tested, with fakes.
 - That the SIGUSR1 handler really dumps stacks (only the registration call is tested).
 - The wording of the console lines and the banner (see §20).

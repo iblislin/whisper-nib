@@ -14,6 +14,25 @@ version is `config_models.SCHEMA_VERSION`; the steps between versions are `confi
 | 5 → 6 | `upgrade_5_to_6` | 0.4.0 #235: a stored `misc.whisper_stream_preview: false` is dropped, so the new default (on) holds |
 | 6 → 7 | `upgrade_6_to_7` | #272: a stored `model_options.whispercpp.threads: 4` is dropped, so the new default (empty: automatic) holds |
 | 7 → 8 | `upgrade_7_to_8` | #315: a stored `model_options.common.initial_prompt` that is exactly a text we shipped is cleared |
+| 8 → 9 | `upgrade_8_to_9` | #272: the settings of the faster-whisper engine go; whisper.cpp is the only engine |
+
+### Version 9: one engine
+
+Up to version 8 `model_options.local.backend` chose between faster-whisper (`ctranslate2`, the default)
+and whisper.cpp. The step drops `ctranslate2` and the five settings that only that engine read: `model`,
+`model_path`, `device`, `compute_type` and `without_timestamps` of `model_options.local`, also in
+`model_overrides`. Two things are done only when the file ran faster-whisper (it says so, or it names no
+engine and has one of the five):
+
+- `device: cpu` becomes `model_options.whispercpp.device: cpu`. The program saves every setting, so the
+  `gpu` stored for the engine that was not in use was nobody's choice.
+- A null `whispercpp.vad_model_path` goes, for the same reason: the default is now the shipped file, and
+  with null the VAD filter would be off.
+
+The model is not taken over, because a CTranslate2 folder cannot run in whisper.cpp. Without a model path
+the program takes the newest ggml file on the computer, or offers the download. Somebody who lost the
+engine this way is told once (`engine_notice.py`). With whisper.cpp selected already only the left-over
+settings go. An older program opens a version-9 file read-only.
 
 ### Version 8: no prompt text of ours
 
@@ -133,8 +152,8 @@ a current one and reloading makes it writable again.
 Every setting carries `ui(portability=...)` (a test fails for one without it):
 
 * `portable`: an ordinary preference (hotkeys, language, text adjustments, decoding options).
-* `machine`: tied to this computer: folders and model paths, the whisper.cpp / faster-whisper
-  engine and device choices, the sound device, the input backend and input method, the API
+* `machine`: tied to this computer: folders and model paths, the engine
+  and device choices, the sound device, the input backend and input method, the API
   address (it may be a tunnel on this machine), `use_api`.
 * `secret`: the API key. Never exported, never logged.
 

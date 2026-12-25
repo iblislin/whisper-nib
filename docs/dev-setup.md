@@ -9,15 +9,22 @@
 | 群組 | 內容 | 誰用 |
 |---|---|---|
 | `main` | 兩個平台共用：PySide6-Essentials、音訊、pynput、pydantic、openai、opencc、tokenizers 等 | Linux 與 Windows |
-| `linux` | faster-whisper（CTranslate2，釘在 4.8.1）與 CUDA 12 runtime（cuBLAS、cuDNN 9）、python-xlib、evdev、nvidia-ml-py | Linux 原始碼安裝 |
+| `linux` | python-xlib、evdev、nvidia-ml-py | Linux 原始碼安裝 |
 | `windows` | truststore（以及為了重現先前 uv 鎖定而釘住的 idna） | Windows MSI；**不含 CUDA** |
-| `appimage` | `linux` 群組去掉 CUDA 與 faster-whisper，加上 truststore（#33） | Linux AppImage |
-| `test` | 測試額外需要的（`packaging`：notices 用它判斷環境 marker） | 跑測試的環境 |
+| `appimage` | `linux` 群組加上 truststore（#33） | Linux AppImage |
+| `test` | 測試額外需要的（`packaging`、onnxruntime） | 跑測試的環境 |
 | `build` | PyInstaller | Windows MSI 與 AppImage 建置 |
+| `tools`（選用） | faster-whisper（CTranslate2）與它的 CUDA 函式庫，超過 1 GB | 開發者的四支工具（見下） |
 
 pydantic 依平台分成兩個版本（Linux 2.13.4、Windows 2.14.4），是 #17 刻意保留的現況，不是錯誤。
 
-faster-whisper（CTranslate2）引擎將在 0.5.0 移除，由 whisper.cpp 取代（#272）。現在不必更換；想先換，見 [`whispercpp-backend.md`](whispercpp-backend.md#從-faster-whisper-換過來)。
+程式本身不用 faster-whisper，它的引擎是 whisper.cpp。原始碼安裝要自己準備 whisper-server，見 [`whispercpp-backend.md`](whispercpp-backend.md#從-faster-whisper-換過來)。
+
+`tools/` 裡有四支工具還用 faster-whisper：`make_drafts.py`、`refresh_drafts.py`、`nonspeech_score.py`、`r7_noise_pool.py`。`refresh_drafts.py` 也由 `systemd/whisper-drafts.timer` 每天執行。要用它們時，才加裝 `tools` 群組：
+
+```sh
+POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,linux,test,tools
+```
 
 ## 安裝 Poetry
 
@@ -32,7 +39,7 @@ Poetry 自己跑在哪一版 Python 都可以，但**重新鎖定**（`poetry lo
 
 ## Linux：裝進既有的 venv
 
-從 0.3.0 起 `bin/whispernib` 預設用 `~/venv/whisper-nib-314`（Python 3.14，#35）；要用別的 venv，設環境變數 `WHISPERNIB_VENV` 指向它。啟動器不寫死 Python 的小版本：CUDA 函式庫在 venv 的 site-packages 裡，路徑是問那個 venv 自己的 Python 得來的（`sysconfig` 的 `purelib`）；找不到 `$VENV/bin/python` 時直接報錯結束。舊的 `~/venv/whisper-writer`（3.12）不能直接升級成 3.14，要另建新的 venv，舊的留到確認新的沒問題再刪（`bin/` 與 `tools/` 的指令已經不再用它）。
+從 0.3.0 起 `bin/whispernib` 預設用 `~/venv/whisper-nib-314`（Python 3.14，#35）；要用別的 venv，設環境變數 `WHISPERNIB_VENV` 指向它，寫絕對路徑。找不到 `$VENV/bin/python` 時，啟動器直接報錯結束。舊的 `~/venv/whisper-writer`（3.12）不能直接升級成 3.14，要另建新的 venv，舊的留到確認新的沒問題再刪（`bin/` 與 `tools/` 的指令已經不再用它）。
 
 venv 已經存在時，啟用它，再叫 Poetry 不要另建 venv：
 
@@ -41,7 +48,7 @@ source ~/venv/whisper-nib-314/bin/activate
 POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,linux,test
 ```
 
-注意：`poetry install` 會把 venv 裡的套件調成 `poetry.lock` 的版本。直接依賴以及只有 Linux 才裝的間接依賴（ctranslate2、av、onnxruntime、protobuf）都釘在 #17 之前 venv 的版本；兩個平台共用的間接依賴（anyio、httpx、huggingface-hub、certifi 等十幾個）一個 lock 只能有一個版本，鎖的是 Windows MSI 先前的版本，所以會跟著變動（2026-12-08 比對：都是升版）。要先看會動到什麼，加 `--dry-run`。
+注意：`poetry install` 會把 venv 裡的套件調成 `poetry.lock` 的版本。直接依賴都釘在 #17 之前 venv 的版本；兩個平台共用的間接依賴（anyio、httpx、huggingface-hub、certifi 等十幾個）一個 lock 只能有一個版本，鎖的是 Windows MSI 先前的版本，所以會跟著變動（2026-12-08 比對：都是升版）。要先看會動到什麼，加 `--dry-run`。
 
 全新的 venv：
 
@@ -51,7 +58,7 @@ source ~/venv/whisper-nib-314/bin/activate
 POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,linux,test
 ```
 
-`linux` 群組含 CUDA 的 wheel（cuBLAS 與 cuDNN 合計超過 1 GB）。CTranslate2 執行時需要 `LD_LIBRARY_PATH` 指到它們，`bin/whispernib`（`bin/whisperwriter` 是它的 symlink）會設好，細節見 [`NOTES-zh-TW.md`](NOTES-zh-TW.md)。
+舊的 venv 裡還有 faster-whisper 與 CUDA 函式庫。它們不影響程式。想拿掉，用 `poetry sync` 代替 `poetry install`，群組相同。
 
 ## Windows MSI 與 AppImage 的依賴清單
 
@@ -179,7 +186,7 @@ systemd-run --user --scope --slice=background.slice --nice=19 -p CPUWeight=20 -p
 - `--shard i/n` 依 `tools/test-durations.json`（有 commit，所以每個 job 算出同一種分法；本機的 `.test-durations.json` 不影響它，分片的執行也不會改寫它）把「沒有 `PARALLEL_SAFE = False` 的模組」分成 n 份，跑第 i 份。新增的模組不在檔案裡時依檔案大小估計。
 - 更新耗時：測試變多或某個模組明顯變慢後，下載幾次綠燈 run 的 `test-summary` artifact，取每個模組耗時的中位數寫進 `tools/test-durations.json`（單一次的數字很不穩：`test_ratio_bar` 有一次 1 秒、下一次 158 秒，讓某一份多出 5 分鐘）。
 - 快取（每個 job 的 `Report the caches` 步驟與 job summary 印出命中與否）：Python 虛擬環境（key 含 `poetry.lock` 與 `pyproject.toml` 的雜湊、Python 與 Poetry 版本）、下載好的系統套件 `.deb`（key 含 runner 映像版本與 `.github/actions/test-env/action.yml` 的雜湊，套件清單就在那個檔案裡）；Python 本身來自 runner 的 tool cache；分片依據的耗時檔是 commit 進 repo 的，不用快取。要重做冷快取，把 `action.yml` 裡兩個 key 的 `v2` 改成下一版。
-- CI 沒有裝的東西：CUDA 執行階段（沒有測試需要 GPU）、OpenCC 命令列工具（發行版的版本與釘住的 Python 套件轉換結果不同，`test_windows_default_config` 比對兩者；那幾個測試在 CI 略過）、`server/requirements-dev.txt`（閘道與帳號服務的測試在 CI 略過；它們由 `server.yml` 的 `gateway-unit` 在自己的 venv 跑）。
+- CI 沒有裝的東西：選用的 `tools` 群組（faster-whisper 與 CUDA，沒有測試需要）、OpenCC 命令列工具（發行版的版本與釘住的 Python 套件轉換結果不同，`test_windows_default_config` 比對兩者；那幾個測試在 CI 略過）、`server/requirements-dev.txt`（閘道與帳號服務的測試在 CI 略過；它們由 `server.yml` 的 `gateway-unit` 在自己的 venv 跑）。
 - 字型：幾個測試量文字（徽章高度 80 與 82 px 之分），所以 CI 把 Noto Sans 設成 sans-serif 與等寬的第一順位。
 
 單一程序的舊指令照常可用，跑的是同一組測試：
@@ -206,7 +213,7 @@ tools/remote_suite.sh --host somehost --allow-dirty --include tests/test_new.py 
 - **磁碟**：容器一律 `--rm`，沒有任何 volume（只 bind-mount 該次的暫存目錄；`/tmp` 是 tmpfs，也就是記憶體）；建映像檔前要求 20 GB、跑之前要求 10 GB 以上的可用空間（`--min-free`），不夠就拒絕；上一次被殺掉的跑留下的 `run-*` 目錄（超過一天）下一次會清掉；跑完印出暫存目錄用了多少 MB、映像檔大小與剩餘空間。映像檔一個約 4.3 GB，最多五個，是唯一留下來的東西。不會碰別人的映像檔或 volume，也不執行 `docker system prune`。
 - **權限**：那台機器上的基底目錄（預設 `$HOME/.cache/whisper-nib-suite`，可用 `WN_SUITE_REMOTE_BASE` 改；Docker daemon 必須能掛載這個路徑）與每次的暫存目錄都是 700，本機的 log 放在 `mktemp -d` 建的私人目錄。各模組的耗時存在基底目錄的 `test-durations.json`，下一次依那台機器自己的耗時分配。
 - **映像檔從哪裡來**：預設用公開的 `python:3.14-slim` 與 PyPI。能連內部鏡像的機器可以用 `--base-image` 與 `--pip-index`（或 `WN_SUITE_BASE_IMAGE`、`WN_SUITE_PIP_INDEX`）改成鏡像；建置參數會留在 `docker history`，所以 `--pip-index` 不接受帶帳號密碼的網址。
-- **跟本機結果的差別**：測試總數相同（10776）。映像檔裡有 `tests/` 用到的工具（ffmpeg、jq、git、gcc、docker CLI 與 compose 外掛、oasdiff）以及 `server/requirements-dev.txt` 的套件，所以伺服器的測試（工作站的 venv 沒裝，會略過約 500 個）在這裡**會跑**。`tests/test_semantic_gap.py` 的 2 個要讀 fomantic-qt 原始碼目錄的 `coverage.yaml` 與 `harness/components`：腳本從本機的 fomantic-qt 目錄（`--fqt-dir`，預設 `$FOMANTIC_QT_DIR` 或 `~/git/fomantic-qt`）取 `pyproject.toml` 釘的版本對應的 tag（`fomantic-qt==0.14.0` → `v0.14.0`），用 `git archive` 打包只讀掛進容器，所以這兩個也會跑；找不到目錄或 tag 時印警告並略過這兩個。仍然略過的：`test_whisper_stream_engine`、`test_streaming_*` 的 10 個要 torch（映像檔不裝：repo 裡沒有釘版本的清單，CPU 版又要幾百 MB；工作站也略過）；沒有 `src/config.yaml`，讀真正設定檔的那個測試和本機 worktree 一樣會略過。Qt 跑在 Xvfb 上。
+- **跟本機結果的差別**：測試總數相同（10776）。映像檔裡有 `tests/` 用到的工具（ffmpeg、jq、git、gcc、docker CLI 與 compose 外掛、oasdiff）以及 `server/requirements-dev.txt` 的套件，所以伺服器的測試（工作站的 venv 沒裝，會略過約 500 個）在這裡**會跑**。`tests/test_semantic_gap.py` 的 2 個要讀 fomantic-qt 原始碼目錄的 `coverage.yaml` 與 `harness/components`：腳本從本機的 fomantic-qt 目錄（`--fqt-dir`，預設 `$FOMANTIC_QT_DIR` 或 `~/git/fomantic-qt`）取 `pyproject.toml` 釘的版本對應的 tag（`fomantic-qt==0.14.0` → `v0.14.0`），用 `git archive` 打包只讀掛進容器，所以這兩個也會跑；找不到目錄或 tag 時印警告並略過這兩個。仍然略過的：`test_streaming_*` 等 10 個要 torch（映像檔不裝：repo 裡沒有釘版本的清單，CPU 版又要幾百 MB；工作站也略過）；沒有 `src/config.yaml`，讀真正設定檔的那個測試和本機 worktree 一樣會略過。Qt 跑在 Xvfb 上。
 - **字型要跟工作站一樣**：有幾個測試量實際畫出來的字（徽章高度、反鋸齒像素數），結果跟 Qt 找到的字型有關，所以映像檔裡的 Noto Sans、Noto Sans Mono 是與工作站逐位元相同的檔案（固定 commit、SHA-256 驗證），另外裝 Noto Sans CJK 與文泉驛正黑。換了工作站的字型或主題的 CJK 後備字型，這份 `tools/remote-suite/Dockerfile` 要跟著改。
 - **幾份**：`--jobs N` 是平行的份數；斷言真實時間的模組（`PARALLEL_SAFE = False`，目前 5 個）在平行的份跑完之後各自單獨一份，所以預設 32 會顯示 37 份。
 - **看各份的紀錄**：`--pull-logs DIR` 把執行器的每份 log 與 JSON 結果複製回 DIR。

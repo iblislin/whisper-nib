@@ -464,7 +464,6 @@ called from the audio callback's thread; there is no locking anywhere in this mo
 - `tests/test_apply_metadata.py::test_console_output_follows_the_setting`.
 - `tests/test_status_indicator.py`, `tests/test_whispercpp_device.py` (migrations through load,
   `get_problems`); `tests/test_windows_default_config.py` (builds a manager by hand);
-  `tests/test_lazy_import.py` (the by-hand construction recipe in a fresh interpreter);
   `tests/test_evalset_score.py` and `tests/test_updater.py` (`initialize`, profile env var);
   `tests/test_licensing.py` (§17).
 - Dozens more use a patched manager only as a fixture (`ConfigManager._instance`,

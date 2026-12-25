@@ -127,8 +127,8 @@ and its checks. The two old fields become one button each that opens the tab.
 - A word that is switched on goes to the END of the list. The words that are there keep their places.
 - The page never makes the list longer than the limit: a word that does not fit is refused, and the
   page offers unused words to switch off in its place. So nothing is cut, and the order decides nothing.
-- A list can still be too long, from a hand-made edit or an import. Then ctranslate2 keeps the
-  head and whisper.cpp the tail. The page says how many tokens are too many and allows only switching off.
+- A list can still be too long, from a hand-made edit or an import. Then whisper.cpp keeps the
+  tail. The page says how many tokens are too many and allows only switching off.
 - The list loses the reordering by hand that the field has today.
 
 **Excluding** a word that is switched on takes it out of the hotwords too. One 「復原」 puts back

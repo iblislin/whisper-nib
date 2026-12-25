@@ -18,8 +18,8 @@ is a visible, deliberate decision.
 Turns one recording (16 kHz mono int16 samples) into the text that gets typed. It:
 
 1. optionally saves the recording as a WAV file and logs it in `index.tsv`;
-2. sends the audio to one of three engines — the in-process faster-whisper model, a resident
-   whisper.cpp server, or an OpenAI-compatible HTTP API;
+2. sends the audio to one of two engines: a resident whisper.cpp server or an OpenAI-compatible
+   HTTP API (0.5.0, #272: the in-process faster-whisper model is gone);
 3. runs a fixed post-processing pipeline over the raw text (OpenCC script conversion with a keep
    list, the replacements DSL, punctuation repair, CJK–Latin spacing, trailing period/space,
    lower-casing).
@@ -46,10 +46,7 @@ Standalone, `postprocess` logs nothing.
   `shutil`, `subprocess` and `sys` are used by `postprocess` now, and stay imported here because
   the tests reach them as `transcription.shutil` and so on).
 - Imported lazily, inside functions only:
-  - `faster_whisper.WhisperModel` — only when a faster-whisper model is created. The Windows MSI
-    build does not ship faster-whisper at all, so importing this module must never require it
-    (`tests/test_lazy_import.py` checks this).
-  - `whispercpp_backend` — only for the whisper.cpp backend.
+  - `whispercpp_backend` — only for the local engine.
   - `opencc` (PyPI package) — only when the OpenCC command line tool is not used.
   - `app_paths` — in `recordings_dir()`.
 - External program: `opencc` on `PATH` (optional).
@@ -57,7 +54,7 @@ Standalone, `postprocess` logs nothing.
 
 The tests replace `OpenAI`, `datetime`, `time`, `shutil.which`, `subprocess.run` and the
 `transcribe_api` / `transcribe_local` / `save_recording` functions in the module namespace, and
-inject fake `faster_whisper`, `whispercpp_backend` and `opencc` modules through `sys.modules`. A
+inject fake `whispercpp_backend` and `opencc` modules through `sys.modules`. A
 rewrite should keep these names and the lazy imports patchable in the same way.
 
 ## 3. Public constants
@@ -77,9 +74,7 @@ rewrite should keep these names and the lazy imports patchable in the same way.
 | `misc.save_recordings` (int, 0 = off; falsy → 0) | `transcribe` |
 | `model_options.use_api` (bool) | `transcribe` |
 | `recording_options.normalise_audio` (bool, default true; #83) | `levelled`, called by `transcribe_local` and `transcribe_api` |
-| `model_options.local.backend` (`ctranslate2` / `whispercpp`, falsy → `ctranslate2`) | `local_backend` |
-| `model_options.local.{model, device, compute_type, model_path}` | `create_local_model` (faster-whisper) |
-| `model_options.local.{condition_on_previous_text, vad_filter, without_timestamps}` | `transcribe_local`, `transcribe_api` (first two) |
+| `model_options.local.{condition_on_previous_text, vad_filter}` | `transcribe_local`, `transcribe_api` |
 | `model_options.common.{language, initial_prompt, temperature, hotwords}` | `transcribe_local`, `transcribe_api` |
 | `model_options.api.{model, base_url}` | `transcribe_api` |
 | the whole `model_options` section | handed to `whispercpp_backend.parse_options` |
@@ -379,40 +374,17 @@ The price is grey text: 7.9 characters per update instead of 3.9. One update tak
 (median) on one core limited to 30 %, for takes of 100 to 6,400 characters; without the window the
 last updates of the longest take need 11 ms.
 
-### 5.7 Local engines
+### 5.7 Local engine
 
-`local_backend() -> str` — `model_options.local.backend`, or `'ctranslate2'` when falsy.
+**Changed in 0.5.0 (#272)**: whisper.cpp is the only local engine. The faster-whisper engine, its
+retry on the CPU after a CUDA failure (#69) and `local_backend()` are gone.
 
 `create_local_model()`
 
-- whisper.cpp: log `Starting whisper.cpp server...`; `opts = whispercpp_backend.parse_options(<the
+- Log `Starting whisper.cpp server...`; `opts = whispercpp_backend.parse_options(<the
   model_options section>)`; return `whispercpp_backend.WhisperCppBackend(opts,
   log=ConfigManager.console_print)`. (Starting and supervising the server is that module's job;
-  see `docs/whispercpp-backend.md`.)
-- faster-whisper: once in a run of the program, before anything else, log `Warning: the
-  faster-whisper (CTranslate2) engine will be removed in 0.5.0; whispercpp takes its place
-  (docs/whispercpp-backend.md).` (#272). Then log `Creating local model...`. Device: `local.device`, passed through
-  (#51 removed the upstream rule that forced `'cpu'` for `int8`). Compute type: `local.compute_type`,
-  except that on CUDA (`cuda`, or `auto` while CTranslate2 sees a CUDA device) a plain `int8` is
-  passed as `int8_float16` (`config_models.CUDA_COMPUTE_TYPES`); on the CPU it is unchanged.
-  The class built is `capped_prompt_model(WhisperModel)` (#51): its `get_prompt` keeps the hotwords
-  whole and passes faster-whisper at most `223 - N` tokens of previous text (N = the hotwords'
-  tokens; none once N >= 223), so hotwords and previous text share one 223-token budget as in
-  whisper.cpp. A stand-in that is not a class is used as it is.
-  - with `model_path` set: log `Loading model from: <path>`; `WhisperModel(model_path,
-    device=…, compute_type=…, download_root=None)`;
-  - otherwise `WhisperModel(local.model, device=…, compute_type=…)`.
-  - If construction raises: log `Error initializing WhisperModel: <error>` and `Falling back to
-    CPU.`, then `WhisperModel(model_path or model, device='cpu', compute_type=…,
-    download_root=None)` — exceptions from this second attempt propagate (the compute type is
-    then the CPU one: an `int8` stays `int8`).
-  - log `Local model: device=<d> compute_type=<t>` — what the engine reports it runs with
-    (`model.model.device` / `.compute_type`, else the values passed), followed by
-    ` (configured: device=… compute_type=…)` naming each configured value that differs.
-  - log `Local model created.` and return the model.
-  - 0.3.0 (#69): `create_local_model()` first ends the CPU retry mode (`reset_cpu_fallback()`), see
-    `transcribe_local`; the CPU fallback above builds its engine with the same helper the retry
-    uses (`_build_cpu_whisper_model`, same arguments).
+  see `docs/whispercpp-backend.md`.) Without a model on the computer: log it and return `None`.
 
 `transcribe_local(audio_data, local_model=None) -> str`
 
@@ -430,47 +402,17 @@ last updates of the longest take need 11 ms.
   - whisper.cpp: the prompt is `hotwords`, the limit 223, counted by `whispercpp_tokens` with
     the vocabulary of the model file, the string as sent; without a readable vocabulary, the
     UTF-8 length in bytes (never lower than the token count). No request is made to count.
-  - faster-whisper: the prompt is `initial_prompt`, the limit 223 minus the hotwords' tokens,
-    counted with the model's `hf_tokenizer` as `' ' + text.strip()`. Without an initial prompt,
-    or without such a tokenizer, only the 200-character limit applies.
   - API: the prompt is `initial_prompt`, the limit 223, counted with the bundled
     `assets/whisper-tokenizer.json` (bytes when it cannot be loaded). Without an initial prompt
     only the 200-character limit applies.
 - If no model is given, one is created with `create_local_model()` (each call — the caller is
   expected to pass the resident model).
-- whisper.cpp: compute `parse_options(model_options)`; if it differs (`!=`) from the model's
+- Compute `parse_options(model_options)`; if it differs (`!=`) from the model's
   `opts` attribute, call `local_model.update_options(new_opts)`; return
   `local_model.transcribe(audio_data, 16000)` unchanged.
-- faster-whisper: convert samples to float32 divided by 32768.0 and call `local_model.transcribe`
-  with keyword arguments exactly: `audio`, `language` (common), `initial_prompt` (common),
-  `hotwords` (common, may be `None`), `condition_on_previous_text` (local), `temperature` =
-  `temperature_ladder(common.temperature)`, `vad_filter` (local), `without_timestamps` =
-  `bool(local.without_timestamps)`. The result is a pair whose first element iterates segments;
-  return the concatenation of every segment's `.text` with no separator (leading spaces that the
-  model emits are kept; post-processing strips them).
-- **The CPU retry (0.3.0, #69; tests/test_cpu_fallback.py).** A CUDA runtime failure
-  (`error_log.is_cuda_error`: the message names CUDA / cuBLAS / cuDNN, as `CUDA failed with error
-  out of memory` and `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal` did)
-  raised while decoding, at the call or while the segments are consumed, is not the end of the
-  take. The same audio is decoded again on a CPU engine: the configured model built with
-  `device='cpu'` (`_build_cpu_whisper_model`, the engine the failed-load fallback above builds
-  too; the retry's own `compute_type` is the CPU one), once, and kept. The take returns that text
-  and `error_log.report(error, stage='transcribe', fallback='cpu')` records it (the toast says
-  「已改用 CPU」). The next takes decode on that CPU engine without touching the card, until the
-  engine is replaced (`create_local_model()` resets the fallback; so does a different engine
-  object being passed) or the card answers again: every `GPU_RETRY_S` (300 s) one take is tried on
-  the card first; if it works the fallback ends, if it fails again that take goes to the CPU
-  engine at once and nothing new is reported. An engine that already reports `device == 'cpu'` is
-  retried as it is (the dev switch on a machine with no card). Any other exception propagates
-  unchanged and builds no CPU engine; the whisper.cpp backend and the API are not retried. If the
-  CPU decode (or building its engine) fails too, the exception is `CpuRetryFailed` (a
-  `RuntimeError` with `cpu_retry_failed = True`, `__cause__` the CPU error, its message naming both),
-  the CPU engine is dropped, and `error_log.classify` calls it a transcription failure
-  (`cpu-failed`), not a GPU one.
 - The dev switch (`simulate.py`, `--simulate-error`): `simulate.fire('cuda-oom', 'cuda-device')`
-  runs before the decode on the engine the configuration built (never on the retry's CPU engine),
-  `simulate.fire('model-load')` at the start of the faster-whisper load (outside the try that falls
-  back to the CPU) and `simulate.fire('network')` in `transcribe()` before the engine is chosen.
+  runs before the decode, `simulate.fire('model-load')` before the server is started and
+  `simulate.fire('network')` in `transcribe()` before the engine is chosen.
   Nothing armed: nothing happens.
 
 ### 5.8 API engine: `transcribe_api(audio_data) -> str`
@@ -646,12 +588,12 @@ sessions.tsv is a single take.
 (`src/whisperwriter/decode_log.py`), written after the index line, by `log_decode(name, decoded_with)`.
 
 - `decode.jsonl`: one JSON object per saved WAV, UTF-8, `\n` endings, appended open-append-close.
-  Keys: `v` (1), `wav`, `backend` (`ctranslate2` | `whispercpp` | `api`), `model` (the model path
-  or name the engine used; the API model for `api`), `language`, `temperature` (what the decoder
-  was given: the fallback ladder as a list for ctranslate2, a number otherwise),
+  Keys: `v` (1), `wav`, `backend` (`whispercpp` | `api`; `ctranslate2` in rows written before 0.5.0), `model` (the model
+  path or name the engine used; the API model for `api`), `language`, `temperature` (what the decoder
+  was given: a number; in a ctranslate2 row the fallback ladder as a list),
   `condition_on_previous_text` (null where the engine has no such switch: OpenAI; whisper.cpp
   records the setting since 0.3.0, where it chooses the request's `max_context`),
-  ctranslate2 only: `previous_text_budget_tokens` (#51: how many tokens of previous text a window
+  ctranslate2 rows only: `previous_text_budget_tokens` (#51: how many tokens of previous text a window
   may carry next to the hotwords, 223 minus the hotwords' tokens and never below 0; 0 while
   `condition_on_previous_text` is off; null when the model's tokenizer cannot say),
   `vad`, `previous_context` / `previous_context_chars` (the previous segment's text really passed
@@ -733,7 +675,7 @@ visible to the user.
 - `src/whisperwriter/whispercpp_backend.py`: mirrors `TEMPERATURE_FALLBACK_STEP` in a comment/constant.
 - `tools/make_drafts.py`: mirrors the post-processing pipeline (a copy, must be kept in step).
 - Tests: `test_replacements_dsl.py`, `test_windows_default_config.py`, `test_whispercpp_backend.py`,
-  `test_lazy_import.py`, `test_config_rc4d.py`, `test_settings_widgets.py`,
+  `test_config_rc4d.py`, `test_settings_widgets.py`,
   `test_evalset_score.py`, `test_licensing.py` — they patch `transcription.shutil`,
   `transcription.subprocess`, `transcription.sys` and call `_simplified_form.cache_clear()`, so
   those names should survive a rewrite.

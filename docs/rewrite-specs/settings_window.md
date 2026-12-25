@@ -503,7 +503,7 @@ mode switch of the tab; of two, the one with more such conditions of its own, i.
 None for the page. The containers' contents are collected in display order and laid out at the end,
 because a mode's settings may be declared before their switch. Sections and rows work inside a
 segment as on the page. `refresh_tabs` shows a block iff its switch's field is not hidden.
-A switch with `option_help` (the backend, #272: only `ctranslate2` has a sentence) has its hint line as
+A switch with `option_help` has its hint line as
 the segment's first widget, because under the buttons it would part them from the segment.
 
 ## 7. Validation

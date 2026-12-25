@@ -279,16 +279,15 @@ Order is declaration order in the model (plus `display_after`); the window never
 A setting whose options need explaining gives `option_help`: one line under the control saying
 what the selected option does, updated as the choice changes.
 
-**The local model's two backend segments share one structure** (#53, maintainer 2026-12-10):
-ctranslate2 and whispercpp both use the sections Model, Run, Decoding, Advanced, in that order
-(`config_models.LOCAL_SECTIONS`, declared on the fields, never in the window). The same function
-sits at the same position in both (device first in Run; previous-text context and VAD filter first
-in Decoding), a setting one backend lacks is skipped, and a section left empty shows no header.
+**The local model's segment has one structure** (#53, maintainer 2026-12-10; one engine since #272):
+the sections Model, Run, Decoding, Advanced, in that order (`config_models.LOCAL_SECTIONS`, declared
+on the fields, never in the window). Device comes first in Run; previous-text context and VAD filter
+come first in Decoding; a section left empty shows no header.
 A new local-model setting declares one of the four sections and is declared after the setting it
 should follow; `display_after` is not used to place it.
-`tests/test_settings_local_sections.py` pins the order of both segments in both languages.
-The Model section of both segments is a model path plus the list 「可用的模型」 under it (a table with
-a download per row, `ui(panel='model_list' | 'ct2_model_list')`, docs/models.md); the ctranslate2 list
+`tests/test_settings_local_sections.py` pins the order in both languages.
+The Model section is a model path plus the list 「可用的模型」 under it (a table with
+a download per row, `ui(panel='model_list')`, docs/models.md), which
 is `compact` so that it fits the narrowest window in both languages (#54).
 
 **Where a setting is shown is not where it is stored** (rc.6 items 12, 13): a model field may give
@@ -400,7 +399,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   `bottom attached segment` (`ui/widgets/attached_segment.py` `AttachedSegment`) right under it. Both options are
   always in view; the segment holds only the selected mode's settings. Which settings belong
   in a switch's segment is data, their mode conditions (`when(..., hide=True)`) on that switch
-  (the inner switch when there are two: the backend inside the local-model segment); a setting
+  (the inner switch when there are two); a setting
   both modes use gives a condition listing both (VAD filter). Switching changes the segment
   only; the switch itself never moves. Where a switch sits is metadata too: `use_api` is
   declared first, so 「本機模型｜API」 opens the Model tab (user 2026-12-08). The 4-option
@@ -448,12 +447,10 @@ number: every unlimited field reads the same, and side-by-side fields stay align
     stored value (`continuous`); an option with no label reads as its stored value;
   - **a setting with `option_help` gets its option list in the tooltip automatically**: one
     bullet per option in view, `<option label>: <option help>` in the interface language, after
-    the description's first paragraph and following the options that follow another setting
-    (compute type follows Device). It is built from the metadata (`settings_window.
+    the description's first paragraph and following the options that follow another setting. It is built from the metadata (`settings_window.
     setting_tooltip`), never by a setting's name; the description therefore is one intro
     sentence and does not repeat the options.
-  A statement that depends on the backend says so per backend (the hotwords' head is kept by
-  ctranslate2, its tail by whispercpp).
+  A statement that depends on the backend says so per backend (the local engine, a server).
 
 ## Windows and layout
 

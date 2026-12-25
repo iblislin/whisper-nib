@@ -105,4 +105,4 @@ GNOME 與 KDE 不能用 F13，許多腳踏板送出的就是這個鍵。請改�
 ## 想用 NVIDIA 的 CUDA
 
 AppImage 在 NVIDIA 顯示卡上用 Vulkan，不需要 CUDA。
-CUDA 只在 faster-whisper 引擎裡，要[從原始碼安裝](dev-setup.md)。這個引擎將在 0.5.0 移除，由 whisper.cpp 取代。
+一定要用 CUDA 的話，自己建 whisper.cpp 的 CUDA 版，再[從原始碼安裝](dev-setup.md)。

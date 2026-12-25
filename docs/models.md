@@ -122,10 +122,10 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    only when the new file is now the model in use: no path set (the newest download wins), or the
    configured file replaced in place (#62's 「重新下載這個模型」, which opens this list and shows the
    progress in the row). A model downloaded while another configured model is in use waits for
-   「使用」 and 「套用」. In API mode (or another backend) the file just waits.
+   「使用」 and 「套用」. In API mode the file just waits.
 
 **Going on after an interruption (#274, `resumable.py`).** For the whisper.cpp models and the preview
-files; the CT2 models and the program's own update start again from zero, as before.
+files; the program's own update starts again from zero, as before.
 
 - **The connection breaks** (an error while connecting or reading, a body that ends early, HTTP 5xx or
   429): it is tried again after 1, 2, 4, 8 and 15 s, and given up after five tries in a row without a new
@@ -158,8 +158,7 @@ rules for going on, are in [`packed-models.md`](packed-models.md).
 **Deleting (#232).** A row with a file in a models directory also has a red trash button. It asks
 in a modal in which 「取消」 has the keyboard, then removes that row's files in every models
 directory, legacy names included, and says for a few seconds what was freed. One function does it,
-`model_delete.delete`, and only for names the catalogue knows (for a CT2 row, the files of
-`CT2_FILES` in `ct2/<key>`; the folder goes only when empty). Nothing in the install folder or at a
+`model_delete.delete`, and only for names the catalogue knows. Nothing in the install folder or at a
 path of the user's own is touched. The button is greyed, with the reason, for the model in use
 (the settings', the path field's, or the running engine's), the adapter the live preview uses, a
 model a profile selects, and while the file is hashed. Deleting the last model of a round offers to
@@ -177,6 +176,13 @@ link, a file of the user's own and the original OpenAI models are never named. W
 download left counts after 30 days without a new byte. A worker looks at the disk when one of the
 pages is shown, once, until something can have changed (`unused_models.py`).
 
+**What the former faster-whisper engine left (#272).** The same line asks about its models first, alone and
+without the 30 days: the program cannot use them any more, and cannot fetch them again.
+`model_delete.delete_old_engine` removes only what the program's own list downloaded: the files of
+`CT2_FILES` in `<models dir>/ct2/<key>`, for the keys of `CT2_KEYS`. A folder goes only when it is empty
+then. A folder with another name, another file, a link, a path of the user's own and the Hugging Face
+cache stay. Nothing goes without a click on 「刪除」, and 「保留」 is remembered.
+
 Under the table: 「下載位置：<models folder>」 and 「開啟資料夾」 (created first when missing). A source
 run downloads like an installed build (#154): the models releases are public and need no token, and
 the client is `updater.client_from_environment`, which no longer asks for a frozen build (that gate
@@ -185,57 +191,6 @@ dated from rc.5, when the client needed the token a bundle carried; no build has
 "not a frozen build" on a source run, so a source install never updates itself. Where a client
 cannot be made at all, the text under the table names the folder to copy a `ggml-*.bin` into by
 hand and the 「下載」 buttons are disabled.
-
-## The CT2 (faster-whisper) list (#54)
-
-The faster-whisper engine will be removed in 0.5.0, and this list with it (#272);
-[whispercpp-backend.md](whispercpp-backend.md#從-faster-whisper-換過來) says what replaces each kind of model.
-
-The ctranslate2 segment has the same list under its 「模型路徑」 (`Ct2ModelList` in
-`ui/model_list.py`, declared by `ui(panel='ct2_model_list')`, driven by
-`ct2_controller.Ct2ModelController`, data in `ct2_models.py`). It replaces the old 「模型」 dropdown
-of stock sizes. Same states, actions and screen logic as the whisper.cpp list; what differs:
-
-1. **A CT2 model is a folder** (`model.bin`, `config.json`, `tokenizer.json`, ...), so 「使用」
-   puts the downloaded FOLDER into 「模型路徑」, and the free path stays for a folder of your own.
-   Downloads go to `<models dir>/ct2/<key>/`, through `<key>.part` and one rename, so a failed or
-   cancelled download leaves nothing and a corrupt folder is replaced in place.
-2. **Three groups, labelled by origin**: 「WhisperNib」 (our own whisper-turbo-zhtw, the newest round,
-   r7.1, recommended: its 「下載」 is the primary button), 「WhisperNib 舊版」 (the older rounds, r6 and r4; shown
-   only while one is listed) and 「OpenAI 原版」 (tiny, tiny.en, base, ..., large-v3, large-v3-turbo). The original ones are the
-   faster-whisper conversions faster-whisper itself downloads, pinned to one Hugging Face commit with
-   every file's size and SHA-256 in `src/whisperwriter/ct2_catalogue.json` (regenerate with
-   `tools/ct2_catalogue.py`; a large file's digest is Hugging Face's `lfs.oid`, a small file is
-   hashed after its git blob id was checked). No token and no GitHub are needed for them. A list
-   refuses a file whose size or digest differs, so a changed upstream file cannot slip in.
-3. **Our own rounds come from GitHub releases, named by DATA**: the `own` LIST of
-   `ct2_catalogue.json`, newest first (the first is the recommended one, the others are older),
-   gives each round's `key` (its folder `<models dir>/ct2/<key>/`), its `name` (what the row
-   reads), the release `tag` and the asset name `prefix`; a new round is one new entry at the front
-   of `OWN` in `tools/ct2_catalogue.py`, which writes the file. Its files are the assets `<prefix><file name>` (`model.bin`, `config.json`,
-   `tokenizer.json`, `vocabulary.json`, `preprocessor_config.json`, the output of
-   `tools/gpu-train/merge_and_convert.sh`) of that release, each listed with its SHA-256 in the
-   release's `SHA256SUMS.txt`, read through the same client as the whisper.cpp listing, one release
-   per round. **Until a round's assets are uploaded its row, and its group title, are not shown** (a
-   release that does not exist yet, HTTP 404, is not an error); a folder put under
-   `<models dir>/ct2/<key>/` by hand is found and its row shown. **When a release cannot be asked**
-   (offline, GitHub's rate limit) the rows stay, their 「下載」 is off, the reason is under the list
-   and in the button's tooltip, and a copy already on this computer stays usable; the read is
-   tried again the next time the list is shown. One round failing leaves the other usable. Today:
-   r7.1 (tag `models-whisper-turbo-zhtw-r7.1`, prefix `ct2-whisper-turbo-zhtw-r7.1-`), r6 (tag
-   `models-whisper-turbo-zhtw-r6`, prefix `ct2-whisper-turbo-zhtw-r6-`) and r4 (tag
-   `models-whisper-turbo-zhtw-r4`, prefix `ct2-whisper-turbo-zhtw-r4-`), the tags of the
-   whisper.cpp list's rounds.
-4. **Old configurations keep working**: `local.model` (the old dropdown's stored size, `large` and
-   `turbo` are aliases) is still read and saved but not shown; with no model path the row 「使用中」
-   is the size it names (faster-whisper downloads it into its own cache when first used), and a
-   configured folder that is a row's folder marks that row instead.
-5. The page must fit the narrowest settings window in both languages, so the list is `compact`: a
-   state wraps at a space, a name at a space or a hyphen, and 「下載」 is the icon alone (its text is
-   the tooltip and the accessible name). **The whisper.cpp list is compact too** (#56 follow-up):
-   `tests/test_settings_layout.py` now measures every page with each of the three Model tab
-   segments (ctranslate2, whispercpp, API), and the whisper.cpp page asked 86 px too much in
-   English before.
 
 ## Upgrading from a full install
 
@@ -303,7 +258,7 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
   (key `model_notice_dismissed`, a list of round keys), so 「稍後」, 「下載」, Esc and closing all end
   it for that round and the next round is a new notice. 「下載」 opens the list and starts the
   recommended download through `ModelController.download` (the verified path). Nothing is written to
-  the configuration. Not for API mode, the CT2 backend, a model of the user's own, a user on the
+  the configuration. Not for API mode, a model of the user's own, a user on the
   newest round or one who already has the recommended file. With 「模型路徑」 left at its default
   the model in use is the newest file of the models folder (the rule above), so such a user's new
   download becomes the model in use when it arrives; with a path set it waits for 「使用」.

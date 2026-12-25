@@ -1,6 +1,7 @@
 [Unit]
 Description=Decode new WhisperNib dictation wavs into recordings/drafts.jsonl
 # Documentation: docs/NOTES-zh-TW.md in the repository (no file:// URI with a home path, #43).
+# Needs the optional dependency group `tools` (faster-whisper), see docs/dev-setup.md.
 
 [Service]
 Type=oneshot

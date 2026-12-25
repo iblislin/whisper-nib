@@ -88,7 +88,7 @@ X11 的貼上靠 `xdotool` 與剪貼簿工具，標準桌面兩個都沒有，�
 
 | 沒有放 | 原因 |
 |---|---|
-| CUDA、faster-whisper（CTranslate2） | 超過 1 GB；要用 CUDA 的人用原始碼安裝 |
+| CUDA | 超過 1 GB；NVIDIA 顯示卡用 Vulkan |
 | 語音模型 | 0.9 GB；第一次啟動時「狀態」頁有「下載模型」按鈕，走 Windows 同一套下載與 SHA-256 檢查。VAD 模型（0.9 MB）有附 |
 | Qt 的 GTK 主題、OpenGL、TLS plugin | 程式用不到（`linux_bundle_prune.py`） |
 

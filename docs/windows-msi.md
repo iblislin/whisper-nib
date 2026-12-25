@@ -16,7 +16,7 @@
 | `%LOCALAPPDATA%\Programs\WhisperNib\WhisperNib.exe` | PyInstaller 的執行檔（視窗程式，沒有主控台） |
 | `…\_internal\` | Python、PySide6（Qt 6）、pydantic／pydantic-core（設定的 schema，`src/whisperwriter/config_models.py`）、assets、`default-config.yaml`、OpenCC 字典 |
 | `…\_internal\PySide6\plugins\` | 只留 `platforms`（`qwindows.dll`）、`styles`、`imageformats`、`iconengines` 等 Widgets 用得到的；`whisperwriter.spec` 依 `packaging/windows/bundle_prune.py` 刪掉 `opengl32sw.dll`（約 20 MB）、Qt Quick／Qml／Pdf、`platforminputcontexts` 與 `tls`（#15，見下方「bundle 瘦身」）。Windows 的中文輸入法（IME）由 `qwindows.dll` 本身處理，不需要任何 input-context plugin |
-| `…\_internal\assets\whisper-tokenizer.json`、`…\_internal\tokenizers\` | 0.2.0-rc.6 起：設定視窗的 token 計數器（初始提示詞、自訂詞彙；`src/whisperwriter/prompt_budget.py`）用的多語系 Whisper tokenizer（MIT，取自 openai/whisper-large-v3-turbo）與 Hugging Face `tokenizers` 套件（Apache-2.0）。Windows 安裝版沒有 Hugging Face 模型快取，所以計數器讀這個檔案。套件只給 faster-whisper 引擎和格式不同的檔案用（#381）；`huggingface_hub` 仍不放進 bundle（`tokenizers` 只在 `from_pretrained` 才用到它），但鎖定檔為了 `pip check` 還是列了它和它的相依套件。凍結後的 `--selftest` 會數 `TOKEN_PROBE`（`Claude Code, glab snippet, MCP`）並回報 token 數，CI 與 `smoke-expect.json` 的 `token_probe_count`（11）比對 |
+| `…\_internal\assets\whisper-tokenizer.json`、`…\_internal\tokenizers\` | 0.2.0-rc.6 起：設定視窗的 token 計數器（初始提示詞、自訂詞彙；`src/whisperwriter/prompt_budget.py`）用的多語系 Whisper tokenizer（MIT，取自 openai/whisper-large-v3-turbo）與 Hugging Face `tokenizers` 套件（Apache-2.0）。Windows 安裝版沒有 Hugging Face 模型快取，所以計數器讀這個檔案。套件只給格式不同的檔案用（#381）；`huggingface_hub` 仍不放進 bundle（`tokenizers` 只在 `from_pretrained` 才用到它），但鎖定檔為了 `pip check` 還是列了它和它的相依套件。凍結後的 `--selftest` 會數 `TOKEN_PROBE`（`Claude Code, glab snippet, MCP`）並回報 token 數，CI 與 `smoke-expect.json` 的 `token_probe_count`（11）比對 |
 | `…\_internal\keyring-*.dist-info\`、`…\_internal\keyring\`、`…\_internal\win32ctypes\` | 0.3.0 起（#48）：API 金鑰存在 Windows 認證管理員，靠 `keyring`（MIT）與 `pywin32-ctypes`（BSD-3-Clause）。keyring 用自己 dist-info 裡的 entry point 找後端；打包時漏掉這份 metadata，程式不會出錯，而是靜靜地退回 0600 檔案，所以 `whisperwriter.spec` 用 `copy_metadata('keyring')` 收進來，凍結後的 `--selftest` 回報 `keyring_backend`（`keyring.get_keyring()` 的類別名稱）與 `keyring_roundtrip`（寫入、讀回、刪除一個暫時項目 `WhisperNib-selftest`），CI 與 `smoke-expect.json` 比對（`WinVaultKeyring`、`true`）。Linux 專用的 SecretStorage、jeepney、cryptography 不進 MSI |
 | `comtypes`（在執行檔裡，磁碟上沒有資料夾） | #85：精準取代修正文字用的 UI Automation，靠 `comtypes`（MIT），只鎖在 Windows。一般的用法 `comtypes.client.GetModule()` 會在自己的資料夾產生 Python 模組，在這裡就是寫進安裝資料夾；程式改在 `src/whisperwriter/accessibility/uia_com.py` 直接宣告需要的介面，`whisperwriter.spec` 也排除 `comtypes.client`。凍結後的 `--selftest` 回報 `accessibility`（後端起得來、沒有產生任何東西），CI 會檢查（`ci.check_accessibility`） |
 | `…\whisper.cpp\` | `whisper-server.exe`、`whisper.dll`、`ggml*.dll`（CPU 指令集變體 `ggml-cpu-*.dll` 七個：x64、sse42、sandybridge、haswell、skylakex、icelake、alderlake，#15 起不帶 cannonlake 與 cascadelake；`ggml-vulkan.dll`）、MSVC runtime DLL |
@@ -41,11 +41,11 @@
 
 ### 預設設定怎麼來的
 
-`tools/make_windows_default_config.py` 從追蹤中的 `config.zh-TW.windows.yaml`（不是 gitignore 的 `src/config.yaml`）讀出中性的詞彙設定（hotwords 與 replacements 都是空的，#43）、OpenCC 設定與右 Ctrl 聽寫鍵，再覆寫：`recording_mode: continuous`（2026-12-15 起新安裝預設「連續」）、`use_api: false`、`local.backend: whispercpp`、whispercpp 的相對路徑、`device: gpu`、`suppress_nst: true`（VAD-C ＋ `-sns`，同 phase 1）、`misc.save_recordings: 500`、`correction_popup.hotkey: win+q`。template 的註解不會帶過去，檔頭改成給同事看的說明。
+`tools/make_windows_default_config.py` 從追蹤中的 `config.zh-TW.windows.yaml`（不是 gitignore 的 `src/config.yaml`）讀出中性的詞彙設定（hotwords 與 replacements 都是空的，#43）、OpenCC 設定與右 Ctrl 聽寫鍵，再覆寫：`recording_mode: continuous`（2026-12-15 起新安裝預設「連續」）、`use_api: false`、whispercpp 的相對路徑、`device: gpu`、`suppress_nst: true`（VAD-C ＋ `-sns`，同 phase 1）、`misc.save_recordings: 500`、`correction_popup.hotkey: win+q`。template 的註解不會帶過去，檔頭改成給同事看的說明。
 
-### 為什麼 Windows bundle 裡沒有 faster-whisper
+### 不放進 Windows bundle 的套件
 
-`transcription.py` 改成只在 `backend: ctranslate2` 時才 `import faster_whisper`，`main.py` 在 Windows 上 import `ctranslate2` 的那段（為了 msvcp140 的載入順序）也改成沒有就跳過。PyInstaller spec 把 faster_whisper、ctranslate2、torch、onnxruntime 等列為 `excludes`，而且建置用的 venv 根本沒裝它們（`packaging/windows/requirements.txt` 是含 hash 的完整鎖定）。`tests/test_lazy_import.py` 在 `faster_whisper`／`ctranslate2` 被擋掉的新直譯器裡驗證這件事。
+程式不用 faster_whisper、ctranslate2、torch、onnxruntime，建置用的 venv 也沒裝它們（`packaging/windows/requirements.txt` 是含 hash 的完整鎖定）。PyInstaller spec 仍把它們列為 `excludes`，在別的 venv 裡建置時也不會帶進去。
 
 ### OpenCC
 
@@ -72,7 +72,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 **看過但沒刪的。**
 
-- `tokenizers`（`tokenizers.pyd` 7.2 MB）：faster-whisper 引擎需要它。計數器平常不用它，由 `whispercpp_tokens.read_merges` 讀 `whisper-tokenizer.json`（#381）。只有格式不同的 `tokenizer.json` 才交給這個套件。用 5 份 Whisper 的 `tokenizer.json` 比對過。每份比對 `docs/` 的 23,034 行和 20,000 筆隨機文字。只有寫著 `<|zh|>` 這類特殊記號的文字，計數不同。
+- `tokenizers`（`tokenizers.pyd` 7.2 MB）：計數器平常不用它，由 `whispercpp_tokens.read_merges` 讀 `whisper-tokenizer.json`（#381）。只有格式不同的 `tokenizer.json` 才交給這個套件。用 5 份 Whisper 的 `tokenizer.json` 比對過。每份比對 `docs/` 的 23,034 行和 20,000 筆隨機文字。只有寫著 `<|zh|>` 這類特殊記號的文字，計數不同。
 - `numpy.libs\libscipy_openblas64_-*.dll`（19.5 MB，0.2.3 最大的 Python 端檔案；#15 原本推測的「19 MB whisper.cpp CPU 變體」其實是它）：numpy 的 `_multiarray_umath` 連結它，拿掉 numpy 就無法 import。
 
 ## 修正視窗的快捷鍵（Windows）
@@ -248,7 +248,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 ## 設定視窗
 
-`whispercpp` 區段只在 `local.backend` 選 `whispercpp` 時顯示；選它時 `local` 底下只剩 `backend` 與 `vad_filter`（其餘是 faster-whisper／CUDA 專用）。勾 `use_api` 時兩者都隱藏。規則是 `ui/settings_window.py` 的 `model_option_visible()`。
+選「本機模型」時顯示 `local` 與 `whispercpp` 區段的設定，選 API（`use_api`）時兩者都隱藏。規則是 `ui/settings_window.py` 的 `model_option_visible()`。
 
 ## 建置流程（`windows-msi.yml`）
 
