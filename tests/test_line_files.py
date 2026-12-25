@@ -126,6 +126,27 @@ class EveryWriter(Case):
         self.check('evalset/evalset.jsonl', lambda: store.skip_clip(self.rec, B))
         self.assertEqual(store._skipped_wavs(self.rec), {B})
 
+    def test_a_label_of_the_correction_window(self):
+        from whisperwriter.ui import correction_panel as cpn
+        self.check('corrections-weak.jsonl', lambda: cpn.record_weak(B, '草稿'))
+        self.check('corrections.jsonl', lambda: cpn.record_edit(B, '草稿', '改好的'))
+        self.assertEqual(cpn.label_statuses(), {B: 'edit'})
+        self.assertEqual(cpn.committed_texts([A, B]), {B: '改好的'})
+        cpn.record_silence(B, '草稿')
+        self.assertEqual(cpn.undo_silence(B), 'edit')
+        self.assertEqual(cpn.committed_texts([B]), {B: '改好的'})
+
+    def test_the_lists_of_the_correction_window(self):
+        from whisperwriter.ui import correction_panel as cpn
+        torn = f'{A}\t1.00\t沒說'.encode('utf-8')[:-1]
+        self.put('index.tsv', torn)
+        self.put('sessions.tsv', f'{A}\ts\t1\t沒說'.encode('utf-8')[:-1])
+        transcription.log_session_segment(B, 's', 2, '沒')
+        transcription.log_recording(B, 1.0, '好')
+        self.assertEqual(cpn.read_recent(1), [(B, '好')])
+        self.assertEqual(cpn.read_sessions([B])[B], ('s', 2, '沒'))
+        self.assertEqual(cpn.read_session('s').segments[-1], (B, '好'))
+
     def test_the_review_in_the_terminal(self):
         cli = load_path('whisper_review_354', os.path.join(REPO, 'bin', 'whisper-review'))
         self.check('corrections.jsonl', lambda: cli.append_correction(B, 'x', 'y', 'edit'))

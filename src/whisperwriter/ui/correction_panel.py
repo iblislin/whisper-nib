@@ -61,7 +61,7 @@ from PySide6.QtWidgets import (
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths
 from whisperwriter import audio_clip
-from whisperwriter import error_log, record_delete, training_exclusion
+from whisperwriter import error_log, line_files, record_delete, training_exclusion
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.continuous_session import stitch
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -481,11 +481,14 @@ def _last_row_by_wav(path, wavs):
     wav when `wavs` is None)."""
     found = {}
     try:
-        with open(path, encoding='utf-8') as f:
+        # #354: a line that was cut off, also inside a character, is skipped
+        with open(path, encoding='utf-8', errors='replace') as f:
             for line in f:
                 try:
                     row = json.loads(line)
                 except json.JSONDecodeError:
+                    continue
+                if not isinstance(row, dict):
                     continue
                 if (wavs is None or row.get('wav') in wavs) and row.get('action'):
                     found[row['wav']] = row
@@ -551,9 +554,9 @@ def append_rows(filename, rows):
     directory = recordings_dir()
     os.makedirs(directory, exist_ok=True)
     # #186: a record being deleted rewrites these files under this lock
-    with record_delete.WRITE_LOCK, open(os.path.join(directory, filename), 'a',
-                                        encoding='utf-8', newline='\n') as f:
-        f.write(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in rows))
+    with record_delete.WRITE_LOCK:
+        line_files.append(os.path.join(directory, filename),
+                          ''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in rows))
 
 
 def protect_labeled_wav(wav):
@@ -638,7 +641,8 @@ def undo_silence(wav):
     Returns the action now in force for corrections.jsonl ('edit', 'accept', ... or 'clear')."""
     previous = None
     try:
-        with open(os.path.join(recordings_dir(), 'corrections.jsonl'), encoding='utf-8') as f:
+        with open(os.path.join(recordings_dir(), 'corrections.jsonl'), encoding='utf-8',
+                  errors='replace') as f:
             for line in f:
                 try:
                     row = json.loads(line)
