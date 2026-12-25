@@ -68,6 +68,7 @@ from whisperwriter.ui.export_toolbox import ExportToolbox, open_in_file_manager
 from whisperwriter.ui.failure_words import (
     DETAIL_HINT, FAILED_DETAIL_HINT, detail, failure_text, no_ffmpeg_text,
 )
+from whisperwriter.ui.kept_copies import KeptCopies
 from whisperwriter.ui.transcript_source import TranscriptSource, is_another_file, source_problem
 from whisperwriter.ui.window_base import em
 
@@ -363,6 +364,9 @@ class TranscriptsView(QWidget):
         self.unsaved_message.add_action(self.unsaved_folder_button)
         self.unsaved_message.hide()
         self.main_layout.addWidget(self.unsaved_message)
+        # what an earlier end of the program saved elsewhere and nobody could put back (#369)
+        self.kept_message = KeptCopies(store.copy_places(), store.delete_copies, self._open_folder)
+        self.main_layout.addWidget(self.kept_message)
 
         # the drop zone (#98) and what stops us from starting: the top of the queue column (#122),
         # so a wide page has it over the queue only and a narrow one over everything
@@ -516,6 +520,7 @@ class TranscriptsView(QWidget):
         self.render_icons()
         if self._stale:
             self.refresh_lists()
+        self.kept_message.refresh()         # after the store has looked, which keeps or puts back
         if self.panel is not None:
             QTimer.singleShot(0, self._apply_scroll)    # the list is rebuilt once it shows
 
@@ -925,6 +930,7 @@ class TranscriptsView(QWidget):
             self._show_review(None)     # saves its drafts BEFORE the folder goes
         self._checked -= set(ids)
         failed = self.store.delete(ids)
+        self.kept_message.refresh()         # their copies went with them
         for tid in set(ids) - set(failed):
             self._exports.pop(tid, None)
         if failed:

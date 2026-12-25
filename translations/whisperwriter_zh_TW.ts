@@ -3419,6 +3419,10 @@ This cannot be undone.</source>
         <translation>前面的程式還沒取走文字，剪貼簿就換成了別的內容，所以沒有貼上文字</translation>
     </message>
     <message>
+        <source>The copy of a transcript was not deleted</source>
+        <translation>逐字稿的副本沒有刪除</translation>
+    </message>
+    <message>
         <source>You clicked or pressed a key while the old text was being deleted, so the corrected text was not pasted</source>
         <translation>刪除原本的文字時，你按了滑鼠或鍵盤，所以沒有貼上修正後的文字</translation>
     </message>
@@ -3461,6 +3465,10 @@ This cannot be undone.</source>
     <message>
         <source>A part of a dictation could not be deleted, and it is still in the list</source>
         <translation>有一筆口述的一部分無法刪除，它還在清單裡</translation>
+    </message>
+    <message>
+        <source>A kept copy of a transcript could not be deleted</source>
+        <translation>有一份留下的逐字稿副本無法刪除</translation>
     </message>
     <message>
         <source>The transcript &quot;{name}&quot; could not be saved</source>
@@ -4656,6 +4664,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>transcript-save：逐字稿無法存檔</translation>
     </message>
     <message>
+        <source>copy-delete: a kept copy of a transcript cannot be deleted</source>
+        <translation>copy-delete：留下的逐字稿副本無法刪除</translation>
+    </message>
+    <message>
         <source>On Windows the next paste finds another window in front and leaves the text on the clipboard.</source>
         <translation>在 Windows 上，下一次貼上會發現最前面是另一個視窗，文字留在剪貼簿。</translation>
     </message>
@@ -4670,6 +4682,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The next two times a transcript is saved fail as a full disk does. It is saved 30 seconds later.</source>
         <translation>接下來兩次儲存逐字稿會失敗，如同磁碟已滿。30 秒後會存好。</translation>
+    </message>
+    <message>
+        <source>The next deletion of the kept copies fails as a file that is in use does, and removes nothing.</source>
+        <translation>下次刪除留下的副本會失敗，如同檔案正在使用中。不會刪除任何東西。</translation>
     </message>
     <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
@@ -6374,8 +6390,24 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>刪除選取的逐字稿</translation>
     </message>
     <message>
+        <source>Copies of transcripts that were kept: {count}</source>
+        <translation>留下的逐字稿副本：{count} 份</translation>
+    </message>
+    <message>
+        <source>They were saved when WhisperNib ended and could not save the transcripts themselves. They may hold text that is not in your transcripts.</source>
+        <translation>程式結束時，逐字稿存不了檔，所以另外存了副本。裡面可能有逐字稿沒有的文字。</translation>
+    </message>
+    <message>
         <source>Delete</source>
         <translation>刪除</translation>
+    </message>
+    <message>
+        <source>Delete the copies</source>
+        <translation>刪除副本</translation>
+    </message>
+    <message>
+        <source>Delete the kept copies ({count})? Text that is only in them is lost. This cannot be undone.</source>
+        <translation>要刪除留下的 {count} 份副本嗎？只在副本裡的文字會不見，無法復原。</translation>
     </message>
     <message>
         <source>Delete transcripts</source>
