@@ -74,6 +74,8 @@ class FakeWindows:
         self.formats, self.owned_by, self.opened = {CF_UNICODETEXT: encode(text)}, None, None
         self.made = 0               # windows of ours that write; they are 101, 102 ...
         self.living = set()         # and those of them that are not destroyed
+        self.owned = set()          # and those that have owned the clipboard at some time
+        self.damage = []            # and those destroyed at a moment that is not safe (#372): end() looks
         self.lock = threading.RLock()
         self.wakes = threading.Semaphore(0)
         self.over = False
@@ -141,6 +143,10 @@ class FakeWindows:
         return 100 + self.made
 
     def destroy(self, window):
+        # #372: while another thread of our own process reads the clipboard, this damages the memory (0xc0000374).
+        # Nobody can when we have it open ourselves.
+        if window in self.owned and self.opened != OURS:
+            self.damage.append(window)
         self.living.remove(window)
         if self.owned_by == window:         # the clipboard keeps its data, but not what was only offered
             self.owned_by = None
@@ -166,6 +172,7 @@ class FakeWindows:
         if self.hang is not None:
             self.hang.wait(30)
         self.formats, self.owned_by, self.changed = {}, self.opened, True
+        self.owned.add(self.opened)
         self.number += 1
 
     def offer_text(self):
@@ -270,6 +277,7 @@ class FakeWindows:
         if clipboard._thread is not None:
             clipboard._thread.join(10)
             assert not clipboard._thread.is_alive()
+        assert not self.damage, f'windows that owned the clipboard, destroyed while others could read: {self.damage}'
 
     def left_behind(self):
         """What of ours Windows would still have to ask (#278): windows that live or own the clipboard."""
