@@ -6430,6 +6430,18 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>無法讀取這個檔案</translation>
     </message>
     <message>
+        <source>This transcript cannot be read</source>
+        <translation>無法讀取這份逐字稿</translation>
+    </message>
+    <message>
+        <source>Its file is damaged or cannot be opened. WhisperNib has not changed the file. It is here:</source>
+        <translation>檔案損壞，或無法開啟。WhisperNib 沒有更動這個檔案。檔案在這裡：</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>開啟資料夾</translation>
+    </message>
+    <message>
         <source>The audio is cut from the recording, and the recording was not found. Choose the file again, then export.</source>
         <translation>音訊是從錄音檔切出來的，但找不到這個錄音檔。請重新指定檔案位置，再匯出。</translation>
     </message>

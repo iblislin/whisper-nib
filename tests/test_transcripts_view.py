@@ -1325,6 +1325,69 @@ class Review(Case):
         self.assertEqual(window.panel.entries[0][1], '使用者改的')
         self.assertEqual(window.panel.list.count(), 5)
 
+    def test_only_the_open_transcript_has_its_lines_in_memory(self):
+        """#324, and what was typed a moment ago is on disk before the lines go."""
+        first, second = (self.transcript(name=name).id for name in ('a.mp4', 'b.mp4'))
+        whole = self.store._cache
+        window = self.window(None)
+        wait_until(lambda: not list(whole), what='the list has the heads only')
+        window.open_transcript(first)
+        self.edit_row(window, 0, '改過的')
+        window.panel.list.setCurrentRow(1)
+        window.panel.edit.setPlainText('還沒送出的')
+        self.assertEqual(self.store.load(first).drafts, {}, 'the control: not saved yet')
+        window.open_transcript(second)
+        wait_until(lambda: list(whole) == [second], what='the lines of the first are gone')
+        kept = TranscriptStore(root=self.store.root).load(first)
+        self.assertEqual((kept.cues[0].edited, kept.drafts), ('改過的', {1: '還沒送出的'}))
+        window.open_transcript(first)
+        self.assertEqual([c.text for c in window._all_cues()][0], '改過的')
+        window.panel.list.setCurrentRow(1)
+        self.assertEqual(window.panel.edit.toPlainText(), '還沒送出的')
+
+    def test_a_transcript_whose_lines_are_damaged_says_so_and_can_be_deleted(self):
+        good, bad = (self.transcript(name=name).id for name in ('good.mp4', 'bad.mp4'))
+        path = os.path.join(self.store.folder(bad), 'transcript.json')
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        middle, end = text.index('第1句'), text.index('\n ]')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text[:middle] + text[end:])         # the lines stop in the middle of one
+        with open(path, 'rb') as f:
+            damaged = f.read()
+        self.store = TranscriptStore(root=self.store.root)      # the next start
+        window = self.window(None)
+        window._open_folder = opened = mock.Mock()
+        message, row = window.unreadable_message, window._past_ids.index(bad)
+        self.assertFalse(message.isVisible())
+        window.open_transcript(good)
+        window._past_row_activated(row)
+        self.assertTrue(message.isVisible())
+        self.assertEqual(message.header_text(), '無法讀取這份逐字稿')
+        self.assertIn('沒有更動', message.text())
+        self.assertIn(path, message.text().replace('\u200b', ''))
+        self.assertEqual(message.toolTip(), path)
+        self.assertIsNone(window.source, 'the one shown before is not taken for it')
+        self.assertFalse(window.toolbox.isVisible() or window.review_hint.isVisible())
+        self.assertEqual(window.past_table.active_row(), row)
+        window.unreadable_button.click()
+        opened.assert_called_once_with(path)
+        window.open_transcript(good)
+        self.assertFalse(message.isVisible())
+        window.open_transcript(bad)
+        window.hide()                                   # drafts are saved here
+        window.show()
+        self.store.flush()
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), damaged, 'the file is not touched')
+        window.set_checked(bad)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True):
+            self.assertTrue(window.delete_selected())
+        self.assertFalse(os.path.exists(self.store.folder(bad)))
+        self.assertEqual(window._past_ids, [good])
+        self.assertFalse(message.isVisible())
+        self.assertTrue(window.review_hint.isVisible())
+
     def test_range_selection_survives_a_live_append(self):
         record = self.transcript(n=6, status=tstore.RUNNING)
         self.queue.current = record.id

@@ -539,7 +539,8 @@ class Recordings(QueueCase):
         never = self.store.create_recording('Program 1', 'm', 'b').id
         self.store.set_status(never, 'interrupted')
         deleted = self.recording(status='interrupted')      # a deletion that has not ended (#216)
-        self.store.load(deleted).audio_removed = True
+        held = self.store.load(deleted)     # never saved: it is there as long as somebody has it
+        held.audio_removed = True
         for tid in (gone, never, deleted):
             self.assertFalse(queue.resume(tid))
             self.assertFalse(queue.add_recording(tid))

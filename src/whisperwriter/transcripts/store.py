@@ -10,6 +10,10 @@ user's edit of cue 3 and the arrival of cue 40 are two mutations of ONE in-memor
 is then saved whole; neither can overwrite the other. Nothing here touches corrections.jsonl /
 corrections-weak.jsonl or recordings/index.tsv.
 
+The lines of a transcript are in memory only while somebody needs them (#324): the list gets a
+`TranscriptHead`, and `load` a whole `Transcript`, which goes when its last user lets go of it. The
+store itself holds on to one that is queued, running or recording, or that is not saved.
+
 A transcript of a FILE stores no audio. A transcript of a RECORDING (#216, format 2) has its
 sound in its own folder; `source_path` of one is computed from the folder and `audio`, and is
 never stored.
@@ -21,6 +25,7 @@ import re
 import shutil
 import time
 import uuid
+import weakref
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -167,6 +172,49 @@ class Transcript:
             raise ValueError(f'malformed transcript: {e!r}') from e
 
 
+@dataclass
+class TranscriptHead:
+    """What the list shows of a transcript, without its lines. A class of its own: it cannot be
+    written, so a transcript never loses its lines through one."""
+    id: str
+    created: float
+    source_path: str
+    source_name: str
+    source_size: int
+    source_mtime: float
+    duration_s: float
+    status: str
+    error: str
+    processed_s: float
+    kind: str
+    audio: str
+    audio_removed: bool
+    pending: bool               # whether a sentence waits for the second pass
+    line_count: int
+
+    @classmethod
+    def of(cls, transcript, line_count=None):
+        same = {f.name: getattr(transcript, f.name) for f in dataclasses.fields(cls)
+                if f.name not in ('pending', 'line_count')}
+        return cls(pending=bool(transcript.pending),
+                   line_count=len(transcript.cues) if line_count is None else line_count, **same)
+
+
+def _without_lines(raw):
+    """(the JSON of a transcript file with an empty list of cues, how many there were); None for a
+    file that is not laid out as `_write` does it. For 1,000 hours it takes 0.25 s, and reading every
+    file whole 1.6 s. A line break inside a text is escaped in JSON, so no text looks like the layout."""
+    eol = b'\r\n' if raw.startswith(b'{\r\n') else b'\n'         # written on Windows
+    mark = eol + b' "cues": ['
+    start = raw.find(mark) + len(mark)
+    if start < len(mark):
+        return None
+    end = start if raw[start:start + 1] == b']' else raw.find(eol + b' ]', start)
+    if end < 0:
+        return None
+    return raw[:start] + raw[end:], raw.count(eol + b'  {', start, end)
+
+
 def _is_file_name(name):
     """A bare file name: a path built from it stays in the folder it is joined to."""
     return (isinstance(name, str) and name not in ('', '.', '..')
@@ -176,12 +224,12 @@ def _is_file_name(name):
 class TranscriptStore(QObject):
     """Create / list / load / edit / delete transcripts. GUI thread only: the single writer.
 
-    The in-memory object is the truth while this store lives; the disk copy follows it
-    (atomically, temp file + os.replace). Appended cues of a RUNNING transcript are written at
-    most once per SAVE_INTERVAL_S; cues, drafts and reviews of a RECORDING one at most once per
-    RECORDING_SAVE_INTERVAL_S; a status change, an edit, a draft or review of a finished
-    transcript and a delete are written at once. `flush()` writes whatever is still held back
-    (at exit)."""
+    The in-memory object is the truth while it lives, and there is never a second one of the same
+    transcript; the disk copy follows it (atomically, temp file + os.replace). Appended cues of a
+    RUNNING transcript are written at most once per SAVE_INTERVAL_S; cues, drafts and reviews of a
+    RECORDING one at most once per RECORDING_SAVE_INTERVAL_S; a status change, an edit, a draft or
+    review of a finished transcript and a delete are written at once. `flush()` writes whatever is
+    still held back (at exit)."""
 
     listChanged = Signal()
     transcriptChanged = Signal(str)
@@ -192,7 +240,9 @@ class TranscriptStore(QObject):
         self.root = root if root is not None else transcripts_dir(environ)
         self._clock = clock
         self._monotonic = monotonic
-        self._cache = {}              # id -> Transcript, everything this store has touched
+        self._cache = weakref.WeakValueDictionary()     # id -> Transcript, all that somebody uses
+        self._held = {}               # id -> Transcript that must not go: live, or not on disk yet
+        self._heads = {}              # id -> TranscriptHead, as on disk
         self._dirty = set()           # ids whose latest state is not on disk yet
         self._last_write = {}         # id -> monotonic time of the last write
         self._timer = QTimer(self)
@@ -206,36 +256,65 @@ class TranscriptStore(QObject):
     # -- reading ---------------------------------------------------------------------------
 
     def list(self):
-        """Every readable transcript, newest first. An unreadable file is skipped and logged."""
+        """The TranscriptHead of every readable transcript, newest first. An unreadable file is
+        skipped and logged."""
         found = []
         try:
             names = sorted(os.listdir(self.root))
         except OSError:
             names = []
         for name in names:
-            if not os.path.isfile(self._path(name)) and name not in self._cache:
+            if not os.path.isfile(self._path(name)) and name not in self._held:
                 continue
             try:
-                found.append(self.load(name))
+                found.append(self.head(name))
             except (KeyError, OSError, ValueError) as e:
                 print(f'transcripts: skipped {name!r}: {e}')
         found.sort(key=lambda t: (t.created, t.id), reverse=True)
         return found
 
+    def head(self, tid):
+        """The TranscriptHead of `tid`, as it is now. Raises what `load` raises; does not load the
+        lines."""
+        transcript = self._cache.get(tid)
+        if transcript is not None:
+            return TranscriptHead.of(transcript)
+        if tid not in self._heads:
+            self._heads[tid] = self._read_head(tid)
+        return self._heads[tid]
+
     def load(self, tid):
         """The transcript `tid` (KeyError when there is none, ValueError / OSError when its
         file cannot be read). A QUEUED / RUNNING one read from disk is INTERRUPTED: no worker
-        can own it at start-up."""
+        can own it at start-up. Who wants only what the list shows asks for the `head`."""
         cached = self._cache.get(tid)
         if cached is not None:
             return cached
+        transcript = self._from_json(tid, json.loads(self._read(tid)))
+        self._cache[tid] = transcript
+        self._heads[tid] = TranscriptHead.of(transcript)
+        return transcript
+
+    def _read_head(self, tid):
+        raw = self._read(tid)
+        short = _without_lines(raw)
+        if short is not None:
+            try:
+                return TranscriptHead.of(self._from_json(tid, json.loads(short[0])), short[1])
+            except ValueError:
+                pass                # the whole file says what is wrong
+        return TranscriptHead.of(self._from_json(tid, json.loads(raw)))
+
+    def _read(self, tid):
         if not _ID_PATTERN.match(str(tid)):
             raise KeyError(tid)
         try:
-            with open(self._path(tid), encoding='utf-8') as f:
-                data = json.load(f)
+            with open(self._path(tid), 'rb') as f:
+                return f.read()
         except FileNotFoundError:
             raise KeyError(tid) from None
+
+    def _from_json(self, tid, data):
         transcript = Transcript.from_json(data)
         if transcript.id != tid:
             raise ValueError(f'id {transcript.id!r} does not match its folder {tid!r}')
@@ -243,7 +322,6 @@ class TranscriptStore(QObject):
             transcript.source_path = self._audio_path(transcript)
         if transcript.status in _LIVE:
             transcript.status = INTERRUPTED
-        self._cache[tid] = transcript
         return transcript
 
     def folder(self, tid):
@@ -431,7 +509,8 @@ class TranscriptStore(QObject):
                 if transcript is not None:
                     self._write(transcript)
                 continue
-            self._cache.pop(tid, None)
+            for known in (self._cache, self._held, self._heads):
+                known.pop(tid, None)
             self._dirty.discard(tid)
             self._last_write.pop(tid, None)
         self.listChanged.emit()
@@ -535,7 +614,7 @@ class TranscriptStore(QObject):
     def _write_held_back(self, recordings=None):
         """Write what is held back: all of it, or only what one of the two timers is for."""
         for tid in list(self._dirty):
-            transcript = self._cache.get(tid)
+            transcript = self._held.get(tid)
             if transcript is None:
                 self._dirty.discard(tid)
             elif recordings is None or recordings == (transcript.status == RECORDING):
@@ -554,16 +633,27 @@ class TranscriptStore(QObject):
             self._write(transcript)
             return
         self._dirty.add(transcript.id)
+        self._hold(transcript)
         timer = self._recording_timer if recording else self._timer
         # Started again for a recording: a write in between moves its deadline.
         if recording or not timer.isActive():
             timer.start(max(1, round(wait * 1000)))
+
+    def _hold(self, transcript):
+        """Keep a transcript in memory whose lines are still coming or are not on disk; let go of it
+        otherwise: it stays only as long as somebody else, such as the open page, has it."""
+        if transcript.status in _LIVE or transcript.id in self._dirty:
+            self._held[transcript.id] = transcript
+        else:
+            self._held.pop(transcript.id, None)
 
     def _write(self, transcript):
         """Atomically: temp file next to the target, then os.replace. A failure is printed and
         the transcript stays dirty, so the next write retries; it is never raised into a slot."""
         path = self._path(transcript.id)
         tmp = f'{path}.tmp'
+        self._dirty.add(transcript.id)      # first: whatever goes wrong below, it stays in memory
+        self._hold(transcript)
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             # Not json.dump(): it writes piece by piece, which takes longer than all the rest.
@@ -571,9 +661,10 @@ class TranscriptStore(QObject):
             with open(tmp, 'w', encoding='utf-8') as f:
                 f.write(text)
             os.replace(tmp, path)
-        except OSError as e:
+        except (OSError, ValueError) as e:      # ValueError: a text that UTF-8 cannot hold
             print(f'transcripts: could not save {transcript.id}: {e}')
-            self._dirty.add(transcript.id)
             return
         self._dirty.discard(transcript.id)
+        self._heads[transcript.id] = TranscriptHead.of(transcript)
+        self._hold(transcript)
         self._last_write[transcript.id] = self._monotonic()
