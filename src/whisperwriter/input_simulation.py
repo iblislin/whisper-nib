@@ -711,6 +711,11 @@ class X11Route:
         if not self._loan.ours():       # copied just now; that one goes back afterwards
             before = self._loan
             self.read_selections()
+            if self._saved is None and _x11_clipboard.owner_ended():
+                # A clipboard manager had taken our text over and has ended: what the user had is not on the
+                # clipboard, but we still have it. Not when somebody EMPTIED the clipboard: a password
+                # manager does that to remove what may be in `saved` (#301).
+                self._saved, self._why = before.saved, before.why
             self.set_selections(text)
             if self._loan is not None:
                 self._loan.follows(before)
