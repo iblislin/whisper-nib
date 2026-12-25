@@ -276,6 +276,12 @@ ELEMENTS = [
                   'walk does not see it (`dimmer` is pending in the harness)',
             fixed='the element did not exist: a modal was a bare window over the app',
             was={'status': PLAIN}),
+    element('Page picture under a fading modal', ['widgets.PageBackdrop'],
+            'modules/dimmer: the page under ui page dimmer', STYLED, None, S(), 'none',
+            notes='ui/widgets/page_picture.py (#345): a picture of the page right under the dimmer of a '
+                  'modal while it fades, so that Qt does not paint the page again for each frame. It '
+                  'looks like the page itself, has no styling of its own, and is taken away when the '
+                  'fade ends'),
     element('Leaving rows (correction list)', ['widgets.LeavingRows'],
             'modules/transition: fly out, for one row of a list', STYLED, None, S(), 'painted',
             notes='ui/widgets/leaving_rows.py (#346): a cover over the list that paints pictures of the '
