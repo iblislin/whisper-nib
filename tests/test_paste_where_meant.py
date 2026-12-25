@@ -38,6 +38,25 @@ def click(last):
     last.on_activity('mouse', KeyCode.MOUSE_LEFT, True, point=(5, 5))
 
 
+class Field:
+    """A text field that does what the keys say."""
+
+    def __init__(self, old):
+        self.text, self.selected = 'the text of the user, ' + old, False
+
+    def backspace(self, count=1):
+        for _ in range(count):
+            self.text, self.selected = '' if self.selected else self.text[:-1], False
+
+    def select_all(self, last):
+        """Ctrl + A, by the user."""
+        self.selected = True
+        last.on_activity('key', KeyCode.CTRL_LEFT, True)
+        last.on_activity('key', KeyCode.A, True)
+        last.on_activity('key', KeyCode.A, False)
+        last.on_activity('key', KeyCode.CTRL_LEFT, False)
+
+
 class OnWindows(HeldChord):
     """`obeys`: does the target come to the front when it is asked to?"""
 
@@ -184,10 +203,13 @@ class AReplacementOnWindows(OnWindows):
 
     def test_nobody_waits_for_ctrl_in_the_middle(self):
         # Ctrl + A, and both are up again: everything is selected, and the next BackSpace would delete it
+        up = threading.Timer(0.03, self.held.clear)
+
         def select_all(count):
             if count == 2:
                 self.held.add('ctrl')
-                threading.Timer(0.03, self.held.clear).start()
+                up.start()
+        self.addCleanup(up.join)
         self.on_backspace = select_all
         error = self.replace()
         self.not_pasted(error)
@@ -205,6 +227,17 @@ class AReplacementOnWindows(OnWindows):
                 self.not_pasted(error)
                 self.assertEqual((self.deleted(), error.replaced), (2, 2))
                 self.assertEqual(error.paste_blocked, input_simulation.INTERRUPTED)
+
+    def test_what_is_left_after_ctrl_a(self):
+        field = Field('x' * 5)
+
+        def backspace(count):
+            field.backspace()
+            if count == 2:
+                field.select_all(self.sim.last_paste)
+        self.on_backspace = backspace
+        self.not_pasted(self.replace())
+        self.assertEqual(field.text, 'the text of the user, xxx')
 
     def test_control_our_own_keys_do_not_end_it(self):
         self.on_backspace = lambda count: self.sim.last_paste.on_activity('key', KeyCode.BACKSPACE, True)
@@ -347,6 +380,18 @@ class AReplacementOnX11(OnX11):
             self.correct(after)
         self.assertEqual(self.not_pasted(caught.exception, 'fixed text'), input_simulation.INTERRUPTED)
         self.assertEqual((self.bursts(), caught.exception.replaced), ([10, 10], 20))
+
+    def test_what_is_left_after_ctrl_a_between_two_pieces(self):
+        # (inside a piece nothing helps: xdotool does not ask us. Measured on a real X server for #353.)
+        field = Field(self.LONG)
+
+        def after(n):
+            field.backspace(self.bursts()[-1])
+            if n == 2:
+                field.select_all(self.rig.sim.last_paste)
+        with self.assertRaises(PasteNotSent):
+            self.correct(after)
+        self.assertEqual(field.text, 'the text of the user, ' + 'x' * (34 - 20))
 
     def test_a_click_during_the_last_piece(self):
         with self.assertRaises(PasteNotSent) as caught:
