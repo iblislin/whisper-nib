@@ -442,13 +442,13 @@ msgstr "金鑰只會交給那台電腦上正在 $origin 等待的程式，不會
 #: accounts/key_calendar.py
 #, python-brace-format
 msgid ""
-"The key works until {day}. To renew it, create a new key on this page and put it into WhisperNib "
-"under Settings > API:\n"
+"The key works until {day} ({zone}). To renew it, create a new key on this page and put it into "
+"WhisperNib under Settings > API:\n"
 "{page}\n"
 "If the app got this key by signing in, press Sign in there again instead.\n"
 "After you renew or revoke the key, delete these events: they do not change by themselves."
 msgstr ""
-"金鑰可以用到 {day}。更新的方法：在這個網頁建立新的金鑰，再填到 WhisperNib 的「設定 › API」。\n"
+"金鑰可以用到 {day}（{zone}）。更新的方法：在這個網頁建立新的金鑰，再填到 WhisperNib 的「設定 › API」。\n"
 "{page}\n"
 "如果金鑰是程式登入時取得的，改在「設定 › API」再按一次「登入」。\n"
 "更新或撤銷金鑰之後，請刪除這些事件，它們不會自己改變。"

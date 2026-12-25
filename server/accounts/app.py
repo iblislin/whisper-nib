@@ -1010,11 +1010,14 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         return record.expires is not None and record.expires <= keys_mod.MAX_EXPIRES \
             and record.status(clock()) in REVOCABLE
 
-    def calendar_button(record, style):
+    def calendar_button(record, style, zone):
         """The link that downloads the end of a key as a calendar file; nothing for a key that has
-        no end or works no more. `download` keeps the page where it is, whatever the answer is: the
-        page may be the one that shows a new key."""
-        return render('calendar_button.html', href='/keys/%d/calendar' % record.id,
+        no end or works no more. The link names `zone`, the one the page shows its dates in, so the
+        file has the page's day also when the browser keeps or sends no zone cookie. `download`
+        keeps the page where it is, whatever the answer is: the page may be the one that shows a new
+        key."""
+        href = '/keys/%d/calendar?%s' % (record.id, urlencode({'zone': zone}))
+        return render('calendar_button.html', href=href,
                       style=style) if has_calendar(record) else Raw('')
 
     def keys_page(session, user, zone, notice=Raw(''), status=200, switch=True, form=None):
@@ -1025,7 +1028,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         now = clock()
         rows, in_calendar = [], False
         for record in store.list(owner=user, limit=KEYS_SHOWN, newest_first=True):
-            action = calendar_button(record, 'ui compact button')
+            action = calendar_button(record, 'ui compact button', zone)
             in_calendar = in_calendar or bool(action)
             if record.status(now) in REVOCABLE:
                 action = Raw(action + render(
@@ -1145,7 +1148,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         ends = _('It has no end.') if expires is None else _('Its last day is {day}.').format(
             day=key_ends.local(expires, shown).date())
         notice = render('new_key.html', name=name, key=key, ends=ends,
-                        calendar=calendar_button(record, 'ui button'))
+                        calendar=calendar_button(record, 'ui button', shown))
         # no language switch here: following it would lose the key that is shown only now
         response = keys_page(session, user, shown, notice, switch=False)
         response.set_cookie(ZONE_COOKIE, shown, max_age=LANG_COOKIE_AGE_S, httponly=True,
@@ -1166,18 +1169,21 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
 
     @app.get('/keys/{key_id}/calendar')
     def key_calendar_file(key_id: str, request: Request):
-        """The dates are those of the list: in the person's remembered time zone. Only the owner
-        gets the file, an administrator does not either: it is for the owner's calendar."""
+        """The dates are those of the page whose link was followed: it names its time zone. An
+        address without a zone of the list counts as the list page does. Only the owner gets the
+        file, an administrator does not either: it is for the owner's calendar."""
         session, user = need_user(request)
         record = key_by_id(key_id)
         if record is None or (record.owner_provider, record.owner_subject) != user \
                 or not has_calendar(record):
             raise HTTPException(status_code=404)
-        zone, now = zone_of(request), clock()
+        asked = request.query_params.get('zone')
+        zone, now = asked if asked in key_ends.zones() else zone_of(request), clock()
         last_day = key_ends.local(record.expires, zone).date()
         # the file's name holds the date only: nothing a person typed goes into a header
         return Response(
-            key_calendar.key_events(record, last_day, key_ends.local(now, zone).date(), now, public),
+            key_calendar.key_events(record, last_day, key_ends.local(now, zone).date(), now, public,
+                                    key_ends.zone_label(zone, record.expires)),
             headers={'Content-Type': key_calendar.CONTENT_TYPE, 'Content-Disposition':
                      'attachment; filename="whispernib-key-%s.ics"' % last_day.isoformat()})
 
