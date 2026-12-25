@@ -254,6 +254,22 @@ class Exit(unittest.TestCase):
         clips, rows = self.leave('tr.finish_recordings(60); os._exit(0)')
         self.assertEqual((len(clips), rows), (2, clips))
 
+    def test_an_end_by_sigterm_waits_for_the_pools_and_then_for_the_recordings(self):
+        # #318: main._end_after_sigterm; the second wait has nothing left to do, and says so
+        clips, rows = self.leave('from concurrent.futures import thread; thread._python_exit(); '
+                                 'assert tr.finish_recordings(60) is True; os._exit(0)')
+        self.assertEqual((len(clips), rows), (2, clips))
+
+    def test_a_pool_that_takes_nothing_more_is_still_waited_for(self):
+        writer, gate, written = tr._RecordingWriter(), threading.Event(), []
+        self.addCleanup(gate.set)
+        writer.submit(lambda: gate.wait(WAIT)).add_done_callback(written.append)
+        writer._executor.shutdown(wait=False)
+        self.assertFalse(writer.finish(0.05), 'one is still being written')
+        gate.set()
+        self.assertTrue(writer.finish(WAIT))
+        self.assertEqual(len(written), 1, 'its row too')
+
     def test_control_a_hard_exit_without_the_wait_loses_them(self):
         clips, rows = self.leave('os._exit(0)')
         self.assertEqual((clips, rows), ([], []))

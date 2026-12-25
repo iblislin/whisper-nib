@@ -110,6 +110,7 @@ class SigtermEndsLikeExit(unittest.TestCase):
         # (the hangs last 60 s, and at 5 s the limit would end it with SIGALRM)
         self.assertEqual(status, 0, text + errors)
         self.assertIn('the last line', text)
+        self.assertNotIn('the recordings failed', text)     # they are whole, as the next lines see
         for name in ('sound', 'counts'):
             with open(os.path.join(root, name), 'rb') as f:
                 self.assertEqual(f.read(), b'whole', name)
