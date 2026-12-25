@@ -32,7 +32,8 @@ the old content goes back all the same.
 What is lent or given back is served until somebody else copies; after that nobody asks us. It would end
 with this program, so an old content that is plain text goes on to a tool that stays (xclip, xsel) as soon
 as it is back: `Clipboard.hand_over()`. We stay the owner only of what such a tool cannot hold, several
-types at once, and of a dictation that has to stay; `text_to_leave()` is for the end of the program.
+types at once, of a dictation that has to stay, and of an empty clipboard, which others would fill with the
+dictation (`_give_back()`); `text_to_leave()` is for the end of the program.
 
 The rules of #197: every wait has a limit, and a call that gets no answer raises Busy. A large content goes
 in pieces (INCR), ICCCM 2.7.2. No text ever gets into a message, a log line or an exception.
@@ -478,11 +479,16 @@ class Clipboard:
         refuses when anybody has copied since."""
         if given_up() or loan is not self._loan or moment is None and not self._owner:
             return False
-        if loan.saved is None:
+        if loan.saved is None and self.anybody:     # (a compositor hands on what has an owner, types or not)
             self._owner = False
             loan.back = self._x.let_go(moment)
             return loan.back
-        content = text_content(loan.saved) if isinstance(loan.saved, str) else loan.saved
+        if loan.saved is None:
+            # Empty, and we stay its owner: eight clipboard managers fill one that nobody owns, with the last text
+            # they have read, which is the dictation (#298). Without a type there is nothing to read or to paste.
+            content = {}
+        else:
+            content = text_content(loan.saved) if isinstance(loan.saved, str) else loan.saved
         self._owner = self._x.take(content, moment)
         if self._owner:
             loan.back, loan.content = True, content
