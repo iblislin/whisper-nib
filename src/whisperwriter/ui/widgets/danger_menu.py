@@ -12,11 +12,13 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QMenu, QStyle, QStyleOptionMenuItem
 
 from whisperwriter.ui import tokens
+from whisperwriter.ui.widgets.left_click_menu import left_click_only
 
 
 class DangerMenu(QMenu):
     def __init__(self, parent=None):
         super().__init__(parent)
+        left_click_only(self)
         self._danger = None
         self.danger_rules = QMenu(self)     # never shown: only its rules are used
         self.danger_rules.setStyleSheet(
