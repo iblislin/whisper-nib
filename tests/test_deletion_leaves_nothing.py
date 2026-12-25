@@ -829,6 +829,63 @@ class TheNoteOfAnOpenDeletion(Folder):
         self.assertTrue(all(os.path.exists(self.path(wav)) for wav in (A, B, C, D, E)))
 
 
+class WhatCannotBeLookedAt(Folder):
+    """#358: "it could not be read" is not "there is nothing". Each file and folder that the deletion looks at
+    is held for one look, at any of its looks: then the deletion says that it failed, or nothing is left."""
+
+    def once(self, name, look):
+        """The file or folder `name` cannot be read at look number `look`, and can be before and after."""
+        import builtins
+        path, looks = self.path(name) if name else self.rec, [0]
+
+        def guard(real):
+            def call(target, *args, **kwargs):
+                if os.path.abspath(str(target)) == path and 'w' not in ''.join(a for a in args if isinstance(a, str)):
+                    looks[0] += 1
+                    if looks[0] == look:
+                        raise PermissionError(13, 'in use', target)
+                return real(target, *args, **kwargs)
+            return call
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(builtins, 'open', guard(builtins.open)))
+        stack.enter_context(mock.patch.object(os, 'listdir', guard(os.listdir)))
+        return stack, looks
+
+    def test_one_look_that_fails(self):
+        self.fill()
+        self.write_rows('drafts.jsonl.bak-20261201-000000', {'wav': A, 'draft': TEXT})
+        names = ['', 'evalset', os.path.join('evalset', 'runs')] + sorted(
+            name for name in self.tree() if name.endswith(('.jsonl', '.tsv')) or '.bak-' in name)
+        self.assertGreater(len(names), 10, 'the control')
+        failed = 0
+        for name in names:
+            look = 0
+            while True:
+                look += 1
+                shutil.rmtree(self.rec)
+                os.makedirs(self.rec)
+                self.new_run()
+                self.fill()
+                self.write_rows('drafts.jsonl.bak-20261201-000000', {'wav': A, 'draft': TEXT})
+                stack, looks = self.once(name, look)
+                with self.subTest(name or 'the folder', look=look):
+                    with stack:
+                        try:
+                            record_delete.delete_record(self.rec, A)
+                            told = False
+                        except PermissionError:
+                            told = True
+                    looked = looks[0]
+                    if told:
+                        failed += 1
+                        self.assertIn(A, record_delete._indexed(self.rec), 'still in the list')
+                        record_delete.delete_record(self.rec, A)
+                    self.assertEqual(self.holding(END) + self.holding(self.sound(A)), [])
+                if looked < look:
+                    break
+        self.assertGreater(failed, 10, 'the control')
+
+
 class TheNumberOfAClip(Folder):
     """#358: the number of an evaluation clip can be given again. The clip that has it then belongs to
     another recording, whatever a deletion that is still open knew of the old one."""
@@ -895,7 +952,7 @@ class TheNumberOfAClip(Folder):
         self.assertEqual(len(looks), 1, 'the control')
         self.assertIn(os.path.join('evalset', 'evalset.jsonl'), self.holding(A))
         self.new_run()
-        # which sounds there were could not be noted: kept, and the user deletes it again
+        # nothing has happened: the user is told, and deletes it again
         self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
         self.assertIn(os.path.join('evalset', 'free-001.wav'), self.holding(self.sound(A)))
         record_delete.delete_record(self.rec, A)

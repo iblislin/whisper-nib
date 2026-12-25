@@ -157,12 +157,12 @@ def _without_jsonl_rows(match, *needles):
 
 
 def _rows(path, columns):
-    """The lines of a tab-separated file with all its `columns`, as lists of text. A file that cannot
-    be read has none: more contexts are blanked then, and the rewrite of the file says the error."""
+    """The lines of a tab-separated file with all its `columns`, as lists of text; none when it is not
+    there. OSError when it cannot be read."""
     try:
         with open(path, 'rb') as f:
             lines = f.read().split(b'\n')
-    except OSError:
+    except FileNotFoundError:
         return []
     rows = (raw.decode('utf-8', errors='replace').rstrip('\r').split('\t', columns - 1)
             for raw in lines)
@@ -272,8 +272,11 @@ def context_to_log(rec_dir, session_id, number, context):
     deleted = _deleted_segments.get((os.path.abspath(rec_dir), session_id))
     if not context or not deleted:
         return context
-    indexed = _indexed(rec_dir)
-    said = {n for wav, sid, n, _context in _segments(rec_dir)
+    try:
+        indexed, segments = _indexed(rec_dir), _segments(rec_dir)
+    except OSError:
+        return ''               # nothing says that somebody else said it
+    said = {n for wav, sid, n, _context in segments
             if sid == session_id and indexed.get(wav, '').strip()}
     for gone in deleted:
         if gone < number and not any(gone < n < number for n in said):
@@ -283,10 +286,10 @@ def context_to_log(rec_dir, session_id, number, context):
 
 def _names(folder):
     """The names in `folder`, [] when it is not there. A deletion looks once at each folder: one can
-    hold ten thousand recordings."""
+    hold ten thousand recordings. OSError when it cannot be read: what is in it would stay."""
     try:
         return sorted(os.listdir(folder))
-    except OSError:
+    except FileNotFoundError:
         return []
 
 
@@ -302,10 +305,11 @@ def _with_backups(folder, names, name):
 
 
 def _is_left_over(path):
-    """Whether a temporary file is older than this run, so that nobody is writing it."""
+    """Whether a temporary file is older than this run, so that nobody is writing it. OSError when nobody
+    can say: it may hold the text."""
     try:
         return os.stat(path).st_mtime < _STARTED
-    except OSError:
+    except FileNotFoundError:
         return False
 
 
@@ -453,10 +457,10 @@ def _look(rec_dir, wav, clips):
 
 def _begin_note(rec_dir, wav, clips):
     """Look what there is of the record, once for a deletion, and note it. `clips`: the names of its clips
-    in the evaluation set, None when nobody can say. Returns it; None when it cannot be read: then nothing
-    can be compared, and the next start keeps the record."""
+    in the evaluation set. Returns it; None when it cannot be read: then nothing can be compared, and the
+    next start keeps the record."""
     try:
-        there = _look(rec_dir, wav, clips) if clips is not None else None
+        there = _look(rec_dir, wav, clips)
     except OSError:
         there = None
     _write_note(rec_dir, wav, there)
@@ -576,20 +580,18 @@ def delete_record(rec_dir, wav, noted=None):
     with WRITE_LOCK:
         evalset = os.path.join(rec_dir, EVAL_SUBDIR)
         runs = os.path.join(evalset, RUNS_SUBDIR)
+        # First every look that says what belongs to the record. When one fails, nothing has happened yet:
+        # what cannot be read is not nothing, and its text would stay for ever.
         here, clips_there = _names(rec_dir), _names(evalset)
         runs_there = _names(runs) if RUNS_SUBDIR in clips_there else []
-        try:
-            ids, clips = _eval_clips(evalset, clips_there, wav)
-        except OSError as error:        # the rows stay then: they say which clips are left
-            errors.append(error)
-            ids, clips = set(), None
+        ids, clips = _eval_clips(evalset, clips_there, wav)
+        labels = [(name, path) for name in WAV_KEYED_JSONL for path in _with_backups(rec_dir, here, name)]
+        segments, indexed = _segments(rec_dir), _indexed(rec_dir)
         if noted is None:
             noted = _begin_note(rec_dir, wav, clips)
-        clips = clips or ()
         _drop_leftovers((rec_dir, here), (evalset, clips_there), (runs, runs_there))
-        segments = _segments(rec_dir)
         segment = _segment_of(segments, wav)
-        carried = _CarriedText(_indexed(rec_dir), segments, wav, segment)
+        carried = _CarriedText(indexed, segments, wav, segment)
         if segment is not None and not carried.silent:
             _deleted_segments.setdefault((os.path.abspath(rec_dir), segment[0]), set()).add(segment[1])
         for folder, sounds in (('', [wav]), (LABELED_DIR, [wav]), (EVAL_SUBDIR, sorted(clips))):
@@ -600,12 +602,11 @@ def delete_record(rec_dir, wav, noted=None):
         # only these rows say which clip and which lines are the record's
         if not errors and step('evalset', _scrub_eval_rows, evalset, clips_there, wav, ids):
             gone.add('evalset/evalset.jsonl')
-        for name in WAV_KEYED_JSONL:
-            done[name] = 0
-            for path in _with_backups(rec_dir, here, name):
-                if step(name, _rewrite, path, _without_jsonl_rows(lambda obj: obj.get('wav') == wav, wav)) \
-                        and os.path.basename(path) == name:
-                    gone.add(name)
+        done.update(dict.fromkeys(WAV_KEYED_JSONL, 0))
+        for name, path in labels:
+            if step(name, _rewrite, path, _without_jsonl_rows(lambda obj: obj.get('wav') == wav, wav)) \
+                    and os.path.basename(path) == name:
+                gone.add(name)
         step('decode', decode_log.prune, rec_dir, [wav])
         step('sessions', _scrub_sessions, rec_dir, wav, carried)
         if errors:
