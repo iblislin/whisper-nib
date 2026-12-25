@@ -294,11 +294,12 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
     app.state.decode_queue = queue     # tests watch it; nothing else reads it
     app.state.telemetry = tel
 
-    async def authenticate(request):
+    async def authenticate(request, fresh=False):
         """The request's Principal, or None for a missing, wrong, revoked or expired key. The
-        store is SQLite: a cache miss blocks, so the lookup runs off the event loop."""
+        store is SQLite: a cache miss (always one with `fresh`) blocks, so the lookup runs off
+        the event loop."""
         return await asyncio.to_thread(authenticator.authenticate,
-                                       request.headers.get('authorization'))
+                                       request.headers.get('authorization'), fresh)
 
     def unauthorised():
         return error(401, _STATUS_MESSAGES[401], type_='authentication_error',
@@ -503,7 +504,13 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
             wait_span = trace.begin('queue')      # ends when a slot is taken, or the wait fails
             try:
                 queued = time.monotonic()
+                waited = queue.must_wait
                 async with queue:    # only the decode holds a slot; post-processing does not
+                    # a key may have been revoked while the request waited: ask again, past
+                    # the cache. Nothing was forwarded yet, so the quota is refunded.
+                    if waited and await authenticate(request, fresh=True) is None:
+                        status = 401
+                        return unauthorised()
                     forwarded = True
                     decode_started = time.monotonic()
                     usage.queue_s = decode_started - queued

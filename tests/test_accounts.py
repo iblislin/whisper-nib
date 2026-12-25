@@ -1150,6 +1150,40 @@ class ConfigTest(AccountsCase):
         self.assertEqual(len(providers['gitlab'].gates), 1)
         self.assertEqual(providers['entra'].client_secret, self.idps['entra'].client_secret)
 
+    def move_gitlab(self, **extra):
+        """The `gitlab` id now names another address."""
+        self.write_providers(
+            lambda e: e[2].update(issuer_url='https://elsewhere.idp.test', **extra))
+
+    def test_an_id_pointed_at_another_sign_in_service_is_refused_at_the_start(self):
+        # #355: its keys and rights would go to whoever has the same ids there
+        self.make_app()
+        self.move_gitlab()
+        for attempt in ('first', 'again: the refusal recorded nothing'):
+            with self.subTest(attempt), self.assertRaises(config.KeyConfigError) as ctx:
+                self.make_app()
+            self.assertIn('gitlab', str(ctx.exception))
+            self.assertIn('https://gitlab.idp.test', str(ctx.exception))
+            self.assertNotIn(SECRET, str(ctx.exception))
+
+    def test_an_id_that_left_the_list_is_still_remembered(self):
+        self.make_app()
+        self.write_providers(lambda e: e.pop(2))
+        self.make_app()
+        self.move_gitlab()
+        with self.assertRaises(config.KeyConfigError):
+            self.make_app()
+
+    def test_the_same_service_at_a_new_address_is_confirmed_with_the_old_one(self):
+        self.make_app()
+        self.move_gitlab(previous_issuer_url='https://not-the-old-one.idp.test')
+        with self.assertRaises(config.KeyConfigError):
+            self.make_app()
+        self.move_gitlab(previous_issuer_url='https://gitlab.idp.test')
+        self.make_app()
+        self.move_gitlab()                      # recorded: the line is not needed any more
+        self.make_app()
+
     def test_provider_without_gate_refused(self):
         self.refused(lambda e: e[0].pop('gate'), 'gate')
         self.refused(lambda e: e[0].update(gate=[]), 'gate')

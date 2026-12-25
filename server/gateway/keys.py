@@ -142,6 +142,12 @@ def _owner_access(db, owner):
     return (0, None) if row is None else (row[0], row[1])
 
 
+def owner_generation(db, owner):
+    """The owner's generation as `db` sees it: for a caller that compares it inside the
+    transaction that writes what must not outlive the owner's access."""
+    return _owner_access(db, owner)[0]
+
+
 def _hash(key):
     return hashlib.sha256(key.encode('ascii')).hexdigest()
 
@@ -295,6 +301,33 @@ class KeyStore:
         self.forget_cached()    # this process stops accepting it at once; others after the TTL
         return exists is not None
 
+    def revoke_owner(self, owner):
+        """Revoke every unrevoked, unexpired key of `owner` (provider, subject) and return their
+        records as they were.
+
+        It also ends the owner's web sessions and voids their app sign-in codes that have no key
+        yet, all in one transaction: whoever is about to make a key for them compares the
+        generation (issue(generation=...)) and finds it changed, so none can appear afterwards
+        from a request that was already let in."""
+        owner = tuple(owner)
+        now = int(self._clock())
+        live = ('owner_provider = ? AND owner_subject = ? AND revoked IS NULL AND '
+                '(expires IS NULL OR expires > ?)')
+        with closing(self._connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            records = [_record(row) for row in db.execute(
+                'SELECT %s FROM keys WHERE %s ORDER BY id' % (_COLUMNS, live), owner + (now,))]
+            db.execute('UPDATE keys SET revoked = ? WHERE ' + live, (now,) + owner + (now,))
+            db.execute('INSERT INTO owner_access (provider, subject, generation) VALUES (?, ?, 1) '
+                       'ON CONFLICT (provider, subject) DO UPDATE SET '
+                       'generation = generation + 1', owner)
+            # the table is the account service's: a store that never ran one has none
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'app_codes'").fetchone():
+                db.execute('DELETE FROM app_codes WHERE owner_provider = ? AND owner_subject = ? '
+                           'AND key_id IS NULL', owner)
+        self.forget_cached()
+        return records
+
     def resume(self, owner, until):
         """Give a suspended owner (provider, subject) access again until the time `until`, by an
         administrator's decision. Always for a limited time: only a sign-in that passes the
@@ -342,6 +375,13 @@ class KeyStore:
         with closing(self._connect()) as db:
             return _owner_access(db, owner)
 
+    def generations(self, provider):
+        """{subject: generation} of everybody of `provider` something was recorded about (who is
+        not listed is at 0)."""
+        with closing(self._connect()) as db:
+            return dict(db.execute('SELECT subject, generation FROM owner_access WHERE '
+                                   'provider = ?', (provider,)))
+
     def sign_in_by(self, owner):
         """The time this owner's access ends unless they sign in again, or None when nothing is
         asked of them."""
@@ -375,7 +415,7 @@ class KeyStore:
         with closing(self._connect()) as db:
             return db.execute('SELECT COUNT(*) FROM keys').fetchone()[0]
 
-    def lookup(self, presented, include_suspended=False):
+    def lookup(self, presented, include_suspended=False, fresh=False):
         """The KeyRecord of a valid, unrevoked, unexpired key whose owner is not suspended
         (`include_suspended`: or is; for revoking it), else None.
 
@@ -385,7 +425,7 @@ class KeyStore:
             return None
         digest = _hash(presented)
         now = self._clock()
-        hit = self._cache.get(digest)
+        hit = None if fresh else self._cache.get(digest)     # fresh: ask the database
         if hit is not None and now - hit[1] < self._ttl:
             record = hit[0]
         else:
@@ -460,14 +500,14 @@ class Authenticator:
     def enabled(self):
         return self.store is not None or bool(self.file_keys)
 
-    def authenticate(self, authorization):
+    def authenticate(self, authorization, fresh=False):
         """A Principal for `Authorization: Bearer <key>`, OPEN when authentication is off,
         else None. Blocking (SQLite) on a cache miss: call it off the event loop."""
         if not self.enabled:
             return OPEN
         if self.store is not None and isinstance(authorization, str) \
                 and authorization.startswith('Bearer '):
-            record = self.store.lookup(authorization[len('Bearer '):])
+            record = self.store.lookup(authorization[len('Bearer '):], fresh=fresh)
             if record is not None:
                 return Principal(record.id, record.name, record.role, record.allowed_models,
                                  'store', record.sign_in_by)

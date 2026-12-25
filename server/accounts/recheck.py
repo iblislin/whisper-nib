@@ -160,11 +160,15 @@ class Rechecks:
 
     # ---- what the web pages do -------------------------------------------------------------
 
-    def signed_in(self, owner, refresh_token, nonce, session_until):
+    def signed_in(self, owner, refresh_token, nonce, session_until, expected):
         """A sign-in that passed the gate: access is confirmed as of now. The generation the new
-        session belongs to is returned."""
+        session belongs to is returned.
+
+        `expected` is the owner's generation from before the provider was asked. Another one now
+        means that their access was ended meanwhile, and what the provider said is older than
+        that: keys.OwnerChangedError, and nothing is written."""
         if not self.covers(owner[0]):
-            return self._signed_in_uncovered(owner)
+            return self._signed_in_uncovered(owner, expected)
         now = self._now()
         sealed = None
         if refresh_token is None:
@@ -174,6 +178,7 @@ class Rechecks:
             sealed = self._box.seal(owner, refresh_token, nonce)
         with closing(self._connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
+            self._unchanged(db, owner, expected)
             self._resumed(db, owner)
             db.execute(
                 'INSERT INTO owner_rechecks (provider, subject, token, gate, next_check, '
@@ -189,14 +194,22 @@ class Rechecks:
         self._store.forget_cached()
         return generation
 
-    def _signed_in_uncovered(self, owner):
+    @staticmethod
+    def _unchanged(db, owner, expected):
+        if keys.owner_generation(db, owner) != expected:
+            raise keys.OwnerChangedError('the sessions of the owner were ended')
+
+    def _signed_in_uncovered(self, owner, expected):
         """The provider is not re-checked (any more): a time limit from when it was goes away,
         because the person has just passed the gate."""
         generation, valid_until = self._store.owner_access(owner)
         if valid_until is None:
+            if generation != expected:
+                raise keys.OwnerChangedError('the sessions of the owner were ended')
             return generation
         with closing(self._connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
+            self._unchanged(db, owner, expected)
             if valid_until <= self._now():
                 self._event(db, 'access_resumed', self._label(*owner))
             generation = self._confirm(db, owner, None)

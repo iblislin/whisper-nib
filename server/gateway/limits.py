@@ -79,6 +79,11 @@ class DecodeQueue:
     def waiting(self):
         return self._waiting
 
+    @property
+    def must_wait(self):
+        """Whether entering now would wait (or be refused): every decode slot is taken."""
+        return self._slots.locked()
+
     async def __aenter__(self):
         if self._slots.locked():
             if self._waiting >= self.queue_max:

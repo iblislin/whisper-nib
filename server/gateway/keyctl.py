@@ -20,7 +20,10 @@ account service writes. It lives in the key database, or in --accounting-db / $W
 A revocation of a key that is already revoked, or of an unknown id, writes nothing.
 `revoke --owner` revokes every active or suspended key of that owner (one audit row per key): the
 way to cut off at once somebody who has left the group a sign-in gate checks. Without the account
-service's re-check (`recheck: true`, #29) the gate is evaluated only when they sign in.
+service's re-check (`recheck: true`, #29) the gate is evaluated only when they sign in. It also
+ends the owner's web sessions and voids their unredeemed app sign-in codes (also when they hold no
+key), so that no key appears from a sign-in that was under way. It does not bar them from signing
+in again: that is the gate's and the identity provider's job.
 
 `resume` gives an owner whose keys the re-check SUSPENDED (`list` shows it) access again for N days
 (14 by default), for somebody you know belongs here and who cannot sign in: the provider is down
@@ -151,13 +154,11 @@ def main(argv=None):
             owner = _owner(args.owner) if args.owner else None
             store = keys.KeyStore(args.db, create=False)
             if owner is not None:
-                now = time.time()
-                active = [r for r in store.list(owner=owner) if r.status(now) in ('active', 'suspended')]
+                active = store.revoke_owner(owner)
                 if not active:
                     sys.stderr.write('no active key for %s:%s\n' % owner)
                     return 1
                 for record in active:
-                    store.revoke(record.id)
                     _audit(args, 'key_revoked', record)
                 sys.stdout.write('revoked %d keys of %s:%s\n' % ((len(active),) + owner))
                 return 0

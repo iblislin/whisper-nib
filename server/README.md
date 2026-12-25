@@ -172,8 +172,16 @@ member". Sessions are stateless cookies, so signing out clears the browser's coo
 the cookie stays valid until it expires (`SESSION_HOURS`); a revoked key, by contrast, stops
 working at the gateway within 30 seconds. Without the re-check the gate is checked only at sign-in:
 to cut off someone who has left the group, run `python -m gateway.keyctl revoke --owner
-PROVIDER:SUBJECT` (every active key, one audit row each); otherwise their keys live out their expiry
+PROVIDER:SUBJECT` (every active key, one audit row each; it also ends their web sessions and voids
+their unredeemed app sign-in codes); otherwise their keys live out their expiry
 (`MAX_KEY_DAYS`, or `APP_KEY_DAYS` for a key the app obtained).
+
+**Never give a provider `id` to another sign-in service.** Keys, admin rights and suspensions belong
+to the pair (`id`, `sub`), and another service's `sub` values are other people, or the same values
+for other people. Give a new service a new `id`. The key database remembers the `issuer_url` of each
+`id` (from the first start with this check) and the account service refuses to start when it differs.
+If the same service only moved to a new address, with the same ids, add
+`previous_issuer_url: <the old issuer_url>` to the provider and start it.
 
 **The re-check** (#29; evidence, bounds, attack side and a live test script in
 [`docs/research/accounts-refresh-recheck.md`](../docs/research/accounts-refresh-recheck.md)). Tried

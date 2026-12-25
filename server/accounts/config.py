@@ -16,6 +16,7 @@ The provider list is a mounted YAML file, a list of mappings:
       recheck: true                   # optional (#29): ask the provider again on a schedule and
                                       # end the access of who no longer passes the gate; needs
                                       # token_key_file
+      # previous_issuer_url: ...  # only after this same service moved (accounts/issuers.py)
 
     - id: gitlab
       issuer_url: https://<gitlab-host>
@@ -179,6 +180,9 @@ def load_providers(path):
                 raise KeyConfigError('%s: `%s` is required' % (where, name))
         if not entry['issuer_url'].startswith('https://'):
             raise KeyConfigError('%s: `issuer_url` must be https' % where)
+        previous = entry.get('previous_issuer_url')
+        if previous is not None and not isinstance(previous, str):
+            raise KeyConfigError('%s: `previous_issuer_url` must be a string' % where)
         scopes = entry.get('scopes') or ['openid']
         if not isinstance(scopes, list) or not all(isinstance(s, str) and s for s in scopes):
             raise KeyConfigError('%s: `scopes` must be a list of strings' % where)
@@ -196,5 +200,5 @@ def load_providers(path):
                                            entry['client_secret_file']),
                               '%s client secret file' % where)
         providers[ident] = Provider(ident, entry['issuer_url'], entry['client_id'], secret,
-                                    scopes, gates, recheck)
+                                    scopes, gates, recheck, previous)
     return providers

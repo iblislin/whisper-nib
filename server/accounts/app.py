@@ -64,6 +64,7 @@ from accounts import app_codes as app_codes_mod
 from accounts import chart as chart_mod
 from accounts import config as config_mod
 from accounts import i18n
+from accounts import issuers as issuers_mod
 from accounts import oidc as oidc_mod
 from accounts import recheck as recheck_mod
 from accounts import session as session_mod
@@ -362,6 +363,8 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         config_mod.load_providers(settings.providers_file)
     signer = _signer(settings)
     store = keys_mod.KeyStore(settings.key_db, clock=clock)
+    # before anything acts on an owner: the re-check would take stored tokens to the new address
+    issuers_mod.check(store.path, providers)
     ledger = accounting_mod.Accounting.from_settings(settings, clock=clock)
     admins = Admins(settings.key_db, clock=clock)
     codes = app_codes_mod.AppCodes(settings.key_db, clock=clock)
@@ -622,6 +625,8 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         code = params.get('code', '')
         if not code:
             return refuse(400)
+        # before the provider is asked: see Rechecks.signed_in
+        seen = store.generations(provider.id)
         try:
             tokens = client.exchange(provider, callback_uri(provider), code, txn['verifier'])
             claims = client.verify(provider, tokens.id_token, txn['nonce'])
@@ -642,8 +647,12 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         audit(actor, 'sign_in', provider.id, result='ok')
         log.info('sign-in provider=%s result=ok', provider.id)
         expires = clock() + session_s
-        generation = rechecks.signed_in((provider.id, claims['sub']), tokens.refresh_token,
-                                        txn['nonce'], expires)
+        try:
+            generation = rechecks.signed_in((provider.id, claims['sub']), tokens.refresh_token,
+                                            txn['nonce'], expires, seen.get(claims['sub'], 0))
+        except keys_mod.OwnerChangedError:      # their access ended while this request ran
+            log.info('sign-in provider=%s result=access_ended', provider.id)
+            return send(RedirectResponse('/', status_code=303), session)
         fresh = {'user': {'p': provider.id, 's': claims['sub'], 'g': generation},
                  'csrf': secrets.token_urlsafe(32), 'exp': expires}
         pending = app_txn(session)      # the app's sign-in is waiting for this person: on to consent
@@ -844,7 +853,11 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
                 _('Give the key a name of 1 to {max} printable characters.').format(
                     max=MAX_NAME)), 400)
         session.pop('app')                    # the transaction is good for one decision
-        code = codes.issue(user, txn['challenge'], txn['redirect_uri'], device)
+        try:
+            code = codes.issue(user, txn['challenge'], txn['redirect_uri'], device,
+                               generation=session['user'].get('g', 0))
+        except keys_mod.OwnerChangedError:      # their access ended while this request ran
+            raise HTTPException(status_code=303, headers={'Location': '/'})
         port = urlsplit(txn['redirect_uri']).port
         audit(_label(*user), 'app_code_issued', 'app', device=device, port=port)
         log.info('app sign-in code issued')
@@ -897,9 +910,10 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
             return invalid
         record = store.lookup(key, include_suspended=True)
         if record is None or not codes.attach_key(result.code_hash, record.id):
-            # the owner's access ended meanwhile, before or after the key was made. Nobody has
-            # seen the key: revoke it, also when the owner is only suspended
-            log.info('app token result=access_ended')
+            # the owner's access ended meanwhile, before or after the key was made, or the code
+            # was presented a second time. Nobody has seen the key: revoke it, also when the
+            # owner is only suspended
+            log.info('app token result=access_ended_or_reused')
             if record is not None:
                 store.revoke(record.id)
             return invalid
