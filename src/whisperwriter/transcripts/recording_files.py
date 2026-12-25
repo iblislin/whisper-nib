@@ -218,7 +218,7 @@ class FlacKeeper(QObject):
     def _pump(self):
         while self._current is None and self._waiting:
             tid = self._waiting.popleft()
-            transcript = self._load(tid)
+            transcript = self._head(tid)
             if transcript is None or transcript.audio_removed:
                 self.kept.emit(tid, False)
             elif transcript.audio == FLAC:
@@ -259,7 +259,7 @@ class FlacKeeper(QObject):
 
     def _record(self, tid):
         """Name the FLAC in the transcript, if that still wants one."""
-        transcript = self._load(tid)
+        transcript = self._head(tid)
         if transcript is None:
             return False
         if transcript.audio is None:
@@ -273,12 +273,12 @@ class FlacKeeper(QObject):
     def _drop_deleted(self, _tid=None):
         """The transcript that is converted, or its sound, was deleted: the work is for nothing."""
         if self._current is not None:
-            transcript = self._load(self._current.tid)
+            transcript = self._head(self._current.tid)
             if transcript is None or transcript.audio is None:
                 self._current.cancel.set()
 
-    def _load(self, tid):
+    def _head(self, tid):
         try:
-            return self._store.load(tid)
+            return self._store.head(tid)
         except (KeyError, OSError, ValueError):
             return None

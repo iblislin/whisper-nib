@@ -14,6 +14,7 @@ You can correct a wrong word in WhisperNib. The program pastes the right text an
 - Does Win+Q open the Windows search? Press **Ctrl+Alt+Q**, and see [below](#winq-and-the-windows-search).
 - You can also choose "Correct recent dictation" in the tray menu. The AppImage has no hotkey for this window.
 - After you move the cursor, the program cannot replace the text. It pastes the new text, and you delete the old text yourself.
+- A click on the taskbar or on the correction window does not count as a move, and Alt+Tab does not. A click on another window does. With a touch screen, use Win+Q.
 - On Windows, "Find the pasted text and replace it" in Settings › Correction also works after you move the cursor.
 
 | Key | What it does |
@@ -63,6 +64,8 @@ To label only what has no label:
 1. Switch on "Only entries without a label".
 2. Correct the text and press Enter. If nothing is wrong, click "Label".
 3. The row leaves the list, and the next older one is selected.
+
+A continuous recording is shown whole while one of its parts has no label.
 
 "No speech in this segment" and "Exclude from training" count as labels.
 Weak evidence (Enter without a change) does not.

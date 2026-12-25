@@ -35,6 +35,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from wait_support import wait_for  # noqa: E402
 from whisperwriter.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
 from whisperwriter.ui import transcript_source as tsource  # noqa: E402
 from whisperwriter.ui.transcript_source import TranscriptSource  # noqa: E402
@@ -168,10 +169,16 @@ class AJobKeepsNothing(Case):
             self.parent.deleteLater()
             APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.parent = None
-        gc.collect()
-        worker_relay._let_go()          # as the next relay would
+
+        def alive():
+            gc.collect()
+            worker_relay._let_go()      # as the next relay would
+            return [sum(ref() is not None for ref in refs) for refs in zip(*opened)]
+        # The pool's thread can still be inside the last job's run() when its answer is here (a busy
+        # machine, 2026-12-25: [1, 1, 1]). What a job really keeps stays for good.
+        wait_for(lambda: not any(alive()), timeout_s=5)
         self.assertEqual(len(jobs), self.OPENINGS * load, 'control: every job is still here')
-        return [sum(ref() is not None for ref in refs) for refs in zip(*opened)]
+        return alive()
 
     def test_a_job_that_stays_keeps_no_source_no_panel_and_no_relay(self):
         self.assertEqual(self.left(lambda *a: b''), [0, 0, 0])

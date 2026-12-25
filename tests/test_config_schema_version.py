@@ -68,11 +68,10 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'misc.transcripts_low_priority': True}   # #79
 
 # Issue #43: the two templates' vocabulary was made neutral after the golden file was generated.
-# #325: the templates switch the text before on. For the templates these four values must load exactly
-# as the file states them (checked separately); every other value is still compared with the golden file.
+# For the templates these three values must load exactly as the file states them (checked
+# separately); every other value is still compared with the golden file.
 NEUTRALISED_IN_TEMPLATES = (('model_options', 'common', 'hotwords'),
                             ('model_options', 'common', 'initial_prompt'),
-                            ('model_options', 'local', 'condition_on_previous_text'),
                             ('post_processing', 'replacements'))
 TEMPLATES = ('template_zh_tw', 'template_zh_tw_windows')
 
@@ -193,14 +192,6 @@ class NoEffectiveValueChanges(Case):
                         golden[key] = stated[key]
                 self.assertEqual(now, expected)
                 self.assertEqual([list(p) for p in cm.problems], self.golden[name]['problems'])
-
-    def test_the_text_before_is_on_for_new_installations_and_a_stored_off_stays(self):
-        for name in TEMPLATES:                                                          # #325
-            cm = self.load(self.copy_of(SOURCES[name]))
-            self.assertIs(cm.get_config_value('model_options', 'local', 'condition_on_previous_text'), True)
-        cm = self.load(self.write({'schema_version': 7, 'model_options': {
-            'local': {'condition_on_previous_text': False}}}))
-        self.assertIs(cm.get_config_value('model_options', 'local', 'condition_on_previous_text'), False)
 
     def test_the_migrations_really_ran_on_the_old_shapes(self):
         # the control for the parity above: the old keys were present in the source

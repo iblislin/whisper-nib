@@ -56,6 +56,8 @@ class RecordingClipboard:
     def free(self, seconds):
         return True
 
+    can_open = free
+
     def wait_read(self, seconds, sure=True):
         return self.verdict
 

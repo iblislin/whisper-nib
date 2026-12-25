@@ -37,6 +37,7 @@ from PySide6.QtCore import QMutex, QThread, Signal
 from whisperwriter import api_timing
 from whisperwriter import audio_stats
 from whisperwriter import error_log
+from whisperwriter import record_delete
 from whisperwriter import simulate
 from whisperwriter import streaming_partials
 from whisperwriter import transcription_timing
@@ -48,7 +49,7 @@ from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.preview_text import PreviewText
 from whisperwriter.sound_devices import original_rate, resolve_input_device
 from whisperwriter.transcribe_progress import Progress
-from whisperwriter.transcription import SessionSegment, transcribe
+from whisperwriter.transcription import SessionSegment, recordings_dir, transcribe
 from whisperwriter.utils import ConfigManager
 
 log = logging.getLogger('result_thread')
@@ -728,7 +729,7 @@ class ContinuousRecorder(QThread):
     # -- the workers ------------------------------------------------------------------------
 
     def _transcribe_jobs(self, use_context):
-        previous = None
+        previous, spoken = None, 0      # the last text, and the number of its segment
         while True:
             job = self._jobs.get()
             if job is None:
@@ -740,6 +741,8 @@ class ContinuousRecorder(QThread):
             text = None
             try:
                 started = time.time()
+                if previous and record_delete.was_deleted(recordings_dir(), self.session_id, spoken):
+                    previous = None             # #354: a deleted text is not sent any more
                 kept = {} if original is None else {'original': original}
                 text = transcribe(audio, self.local_model,
                                   context=previous if use_context else None,
@@ -750,7 +753,7 @@ class ContinuousRecorder(QThread):
                     f'Transcription completed in {elapsed:.2f} seconds. '
                     f'Post-processed line: {text}')
                 if text:
-                    previous = text
+                    previous, spoken = text, sequence + 1
                 # #26: this segment's own time and length for the status page, in the order
                 # the segments finish (the most recent one is the last transcription). A lambda
                 # as in ResultThread: the counting worker holds this recorder (#134).

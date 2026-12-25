@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
 import sys
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -41,8 +42,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import api_timing  # noqa: E402
+from whisperwriter import api_timing, record_delete  # noqa: E402
 from whisperwriter import result_thread as rt_mod  # noqa: E402
+from whisperwriter import transcription as tr  # noqa: E402
 from whisperwriter import transcription_timing  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -670,6 +672,35 @@ class E_Context_only_when_the_setting_is_on(Base):
         a, b, _c = (f'T{key(seg)}' for seg in self.segs)
         self.assertEqual(self.contexts(), [None, a, b])
         self.assertEqual(self.results, [f'T{key(seg)}' for seg in self.segs])
+
+    def test_the_text_of_a_deleted_segment_is_not_sent_with_the_next(self):         # #354
+        """The first is deleted while the second is on its way: it had the text already. The third gets
+        the second's. Then the third is deleted before the fourth starts, which gets none."""
+        self.cm.config['recording_options']['use_previous_context'] = True
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(record_delete._deleted_segments.clear)
+        s = Stream()
+        segs = [s.segment() for _ in range(4)]
+        real, seen = self.transcriber, {}
+
+        def transcribes(audio, model, context=None, session=None):
+            seen[session.number] = context
+            text = real(audio, model, context, session)
+            name = f'20261201-100000-00{session.number}.wav'
+            tr.log_session_segment(name, session.session_id, session.number, context)
+            tr.log_recording(name, 1.0, text)
+            if session.number in (2, 3):
+                record_delete.delete_record(tmp.name, f'20261201-100000-00{(1, 3)[session.number - 2]}.wav')
+            return text
+        with mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': tmp.name}), \
+                mock.patch.object(rt_mod, 'transcribe', transcribes):
+            recorder = self.start(sum(segs, []))
+            wait_until(lambda: recorder.segments_cut == 4, 'four segments')
+            recorder.stop_recording()
+            self.finish(recorder)
+        first, second = (f'T{key(seg)}' for seg in segs[:2])
+        self.assertEqual(seen, {1: None, 2: first, 3: second, 4: None})
 
     def test_an_empty_result_does_not_wipe_the_context(self):
         self.cm.config['recording_options']['use_previous_context'] = True

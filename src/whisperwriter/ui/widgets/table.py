@@ -23,9 +23,11 @@ layout), with what the app's pages add on top:
 - `enable_row_activation(inert_columns)`: a click on a row, or Up / Down / Enter / Space with the
   focus on the table, emits `rowActivated(row)`; `set_active_row(row)` shows it as
   `tr.active` (the 逐字稿 list, #122).
-- `grow_with_page()`: while a group slides, the page around the table takes each new height in
-  the same pass (`grow_at_once`), so nothing above the table moves either.
+- `grow_with_page()`: a group that opens or closes gives the page around the table its new height
+  once, in the same pass (`grow_at_once`), and pictures of the page slide over it (`fold_slide.py`,
+  #328). In a table that is not shown, or not in a scroll area, the slide is fomantic-qt's own.
 """
+import functools
 from dataclasses import replace
 
 from fomantic_qt import table as fomantic_table
@@ -33,7 +35,9 @@ from fomantic_qt.table import Block, RowSpec, Span
 from PySide6.QtCore import QCoreApplication, QEvent, QPointF, Qt, Signal
 from PySide6.QtWidgets import QLayout, QScrollArea, QToolTip, QWidget
 
+from whisperwriter.ui import motion
 from whisperwriter.ui.widgets import tooltip_popup
+from whisperwriter.ui.widgets.fold_slide import FoldSlide, prepare, settle
 
 # Block(widget): a widget cell that fills its cell and wraps with the column (a state text that
 # may break at a space); a plain widget cell keeps its size hint (a button)
@@ -57,7 +61,8 @@ def group(title, bold=True, collapsible=False, summary='', expanded=False):
 
 class Table(fomantic_table.Table):
     rowActivated = Signal(int)      # a row was clicked or chosen with the keys (row index)
-    _only_height = False            # in a resizeEvent of a slide, which changes only the height
+    _slide_shown = None             # the FoldSlide while a group slides
+    _prepared = None                # the size of the window that `_prepare` has run for
 
     def __init__(self, headers, collapsing=(), parent=None, overflow_wrap='normal'):
         # overflow_wrap='anywhere': a long path breaks in its cell instead of widening the page
@@ -87,6 +92,7 @@ class Table(fomantic_table.Table):
                 cells = tuple(row)
                 cells += ('',) * (n - len(cells))
                 specs.append(RowSpec(cells, None, level))
+        self.end_slide()
         self._tips, self._active = {}, None
         super().set_rows(specs)
         self._keep_focus_policy()
@@ -223,35 +229,91 @@ class Table(fomantic_table.Table):
         if self._asked_height != height:
             super().setFixedHeight(self._asked_height)
 
-    # -- growing with the page -----------------------------------------------------------------
+    # -- opening and closing with the page -----------------------------------------------------
     def grow_with_page(self):
-        """While a group slides, bring the page to each new height at once (`grow_at_once`)."""
+        """A group that opens or closes lays the page out once and slides in pictures (#328)."""
         self._grow = True
 
-    def updateGeometry(self):
-        # fomantic-qt calls this on every frame of a group's slide, from the animation's tick
-        # (fomantic-qt has already given the table its new fixed height, so the table's own size
-        # cannot tell; a slide that runs can)
-        super().updateGeometry()
-        if self._grow and self.isVisible() and self._slides():
-            grow_at_once(self)
+    def open_group(self, row, animate=True):
+        self._fold(row, True, animate)
 
-    def _slides(self):
-        return any(self.group_animation(t).state() != self.group_animation(t).State.Stopped
-                   for t in self.groups())
+    def close_group(self, row, animate=True):
+        self._fold(row, False, animate)
 
-    def resizeEvent(self, event):  # noqa: N802
-        """Each frame of a slide gives the table another height at the same width. fomantic-qt has
-        placed the rows for it already, and would measure every cell again here (#328)."""
-        self._only_height = (event.oldSize().width() == event.size().width() and self._slides())
-        try:
-            super().resizeEvent(event)
-        finally:
-            self._only_height = False
+    def _own_fold(self, row, opening, animate=False):
+        """fomantic-qt's way to that state."""
+        if opening:
+            super().open_group(row, animate)
+        else:
+            super().close_group(row, animate)
 
-    def relayout(self):
-        if not self._only_height:
-            super().relayout()
+    def _fold(self, row, opening, animate):
+        slide = self._slide_shown
+        if slide is not None and not (animate and slide.row == row):
+            self.end_slide()
+            slide = None
+        area = scroll_area_of(self) if self._grow and self.isVisible() else None
+        place = functools.partial(self._own_fold, row)
+        if not animate or area is None:
+            self._own_fold(row, opening, animate)
+        elif self.group_open(row) == opening:
+            return                          # there, or on the way there
+        elif slide is not None:
+            slide.turn(opening, place, grow_at_once)
+        elif motion.motion_reduced():
+            place(opening)
+            settle(self, grow_at_once)
+        else:
+            slide = FoldSlide.start(self, row, area, opening, place, grow_at_once)
+            self._slide_shown = slide if slide is not None and slide.runs() else None
+
+    def group_phase(self, row):
+        slide = self._slide_shown
+        if slide is not None and slide.row == row:
+            return 'opening' if slide.opening else 'closing'
+        return super().group_phase(row)
+
+    def slide(self):
+        """The FoldSlide that runs now, or None."""
+        return self._slide_shown
+
+    def end_slide(self):
+        """A group that slides is in its final state at once."""
+        if self._slide_shown is not None:
+            self._slide_shown.finish()
+
+    def slide_ended(self, slide):
+        """`slide` is over (it says so itself)."""
+        if self._slide_shown is slide:
+            self._slide_shown = None
+
+    def showEvent(self, event):  # noqa: N802
+        super().showEvent(event)
+        if self._grow:
+            motion.ask_for_reduced_motion()     # so that the first click has the answer
+
+    def mouseMoveEvent(self, event):  # noqa: N802
+        super().mouseMoveEvent(event)
+        if self._grow and self.row_at(event.position()) in self.groups():
+            self._prepare()
+
+    def _prepare(self):
+        """The pointer is on a title: what the first picture of a window costs is paid now, and not
+        between the click and the slide."""
+        area, size = scroll_area_of(self), self.window().size()
+        if area is not None and size != self._prepared and self._slide_shown is None:
+            self._prepared = size
+            prepare(area)
+
+
+def scroll_area_of(widget):
+    """The scroll area whose page `widget` is on, or None."""
+    while (parent := widget.parentWidget()) is not None and not widget.isWindow():
+        area = parent.parentWidget()
+        if isinstance(area, QScrollArea) and area.widget() is widget:
+            return area
+        widget = parent
+    return None
 
 
 def grow_at_once(widget):
@@ -259,9 +321,9 @@ def grow_at_once(widget):
     now, from the top down, before any layout on the way runs (#188).
 
     Qt climbs one level per pass of the event loop: each layout fits its content into the size it
-    still has, then asks its parent. The settings page is six widgets deep, so for several frames
-    of a 350 ms slide the layouts on the way fitted the taller table into their old height by
-    squeezing their other children. Without a scroll area above (a window of its own) nothing is
+    still has, then asks its parent. The settings page is six widgets deep, so for several passes
+    the layouts on the way would fit the taller table into their old height by squeezing their
+    other children. Without a scroll area above (a window of its own) nothing is
     done and Qt's own passes stand."""
     chain, w = [], widget
     while True:

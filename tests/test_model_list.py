@@ -1043,6 +1043,10 @@ class FoldRowInTheTable(ListCase):
     def setUp(self):
         super().setUp()
         self.show_list()
+        # the counts of the tokens come from a thread and make the page higher, which ends a slide
+        budget = self.window.token_budget
+        assert_within(self, lambda: 0 < budget.sequence == budget.applied and not budget.timer.isActive(),
+                      'the counts of the tokens')
         table, row = self.list.table, self.list.fold_row
         if table.group_phase(row) != 'closed':          # the fold starts closed in these tests
             table.close_group(row, animate=False)
@@ -1075,23 +1079,52 @@ class FoldRowInTheTable(ListCase):
                     self.list.title.geometry(), table.y())
         before = where()
         start_height = self.list.height()
-        table.open_group(row)                               # the user's click: a slide
-        slide = table.group_animation(row)
-        slide.pause()                                       # stepped by hand, frame by frame
-        heights = []
-        for t in range(0, slide.duration() + 1, 25):
-            slide.setCurrentTime(t)
+        table.open_group(row)                               # the user's click: a slide (#328)
+        slide = table.slide()
+        slide.animation.pause()                             # stepped by hand, frame by frame
+        bar, heights, ends = slide.area.verticalScrollBar(), [], []
+        for t in range(0, slide.animation.duration(), 25):
+            slide.animation.setCurrentTime(t)
             APP.processEvents()                             # one pass of the event loop
             heights.append((self.list.height(), table.height()))
+            ends.append(bar.maximum())
             self.assertEqual(where(), before, f'at {t} ms')
             # the page took the table's new height in the same pass: the list holds it whole
             self.assertGreaterEqual(self.list.height(),
                                     table.y() + table.height(), f'at {t} ms')
-        slide.setCurrentTime(slide.duration())
-        slide.stop()
-        # control: the slide ran and the list grew with it, step by step
-        self.assertGreater(heights[-1][0], start_height)
-        self.assertGreater(len(set(heights)), 5, heights)
+        self.assertEqual(self.list.fold_phase(), 'opening')
+        slide.animation.setCurrentTime(slide.animation.duration())
+        self.assertEqual(self.list.fold_phase(), 'open')
+        # one layout for the whole way, and what is shown grows step by step
+        self.assertGreater(heights[0][0], start_height)
+        self.assertEqual(len(set(heights)), 1, heights)
+        self.assertEqual(ends, sorted(ends))
+        self.assertGreater(len(set(ends)), 5, ends)
+
+    def test_a_line_that_comes_late_on_the_page_ends_the_slide_with_the_group_open(self):
+        """The counts of the tokens arrive while it slides: the pictures show a page that is gone."""
+        table, row, budget = self.list.table, self.list.fold_row, self.window.token_budget
+        table.open_group(row)
+        slide = table.slide()
+        slide.animation.pause()
+        slide.animation.setCurrentTime(75)
+        page, high = slide.area.widget(), slide.area.widget().height()
+        for note in budget.notes.values():
+            note.setText('one\ntwo\nthree\nfour\nfive')
+            note.show()
+        assert_within(self, lambda: page.height() > high, 'a higher page')
+        self.assertIsNone(table.slide())
+        self.assertEqual(self.list.fold_phase(), 'open')
+
+    def test_a_refresh_ends_the_slide_and_a_report_of_progress_does_not(self):
+        table, row, key = self.list.table, self.list.fold_row, 'q8_0'
+        for only_progress, phase in ((True, 'opening'), (False, 'open')):
+            table.close_group(row, animate=False)
+            table.open_group(row)
+            self.assertEqual(self.list.fold_phase(), 'opening')
+            with mock.patch.object(self.list, '_only_progress', lambda key: only_progress):
+                self.list._row_changed(key)
+            self.assertEqual(self.list.fold_phase(), phase)
 
 
 class Use(ListCase):

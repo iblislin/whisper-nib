@@ -47,7 +47,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 import fake_keyring  # noqa: E402
-from wait_support import wait_for  # noqa: E402
+from wait_support import assert_within, wait_for  # noqa: E402
 from whisperwriter import app_sign_in  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
@@ -372,8 +372,10 @@ class SigningOutTest(PanelCase):
         seen = self.run_dialog(True)
         panel = self.panel()
         with mock.patch.object(api_account.app_sign_in, 'sign_out',
-                               return_value=app_sign_in.SignOut(True, True)):
+                               return_value=app_sign_in.SignOut(True, True)) as sign_out:
             panel.sign_out_button.click()
+            # the worker thread looks the function up when it runs: not after the patch has gone
+            assert_within(self, lambda: sign_out.called, 'the worker to sign out')
         self.assertTrue(seen['revoke_default'])
         self.assertIn('同時在伺服器撤銷這把金鑰（建議）', seen['toggle'])
         self.assertIn('登出', seen['title'])
@@ -385,6 +387,7 @@ class SigningOutTest(PanelCase):
         with mock.patch.object(api_account.app_sign_in, 'sign_out',
                                return_value=app_sign_in.SignOut(False, False)) as sign_out:
             panel.sign_out_button.click()
+            assert_within(self, lambda: sign_out.called, 'the worker to sign out')
         sign_out.assert_called_once()
         self.assertEqual(sign_out.call_args.args[0], BASE)
         self.assertIs(sign_out.call_args.kwargs['revoke_on_server'], False)
@@ -461,6 +464,7 @@ class StorageTest(PanelCase):
         self.assertIn('已儲存', panel.findChild(QLabel, 'api_account_status').text())
         self.assertEqual(self.buttons(panel)['remove'], True)
         self.assertEqual(self.buttons(panel)['sign_out'], False)
+        self.assertEqual((panel.remove_button.kind, panel.sign_out_button.kind), ('red', 'default'))
         panel.remove_button.click()
         self.assertIsNone(credentials.get(self.base))
         self.assertEqual(panel.state, 'signed_out')

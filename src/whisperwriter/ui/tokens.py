@@ -115,6 +115,7 @@ SLIDER_MIN_WIDTH_EM = 8
 FIELD_MARGIN_EM = 1.0                    # .ui.form .field { margin: 0 0 1em }
 FIELD_LABEL_GAP_REM = 0.28571429         # .field > label { margin: 0 0 .28571429rem }
 FOCUS_FADE_MS = 100                      # transition: color .1s ease, border-color .1s ease
+FOLD_CHEVRON_MS = 100                    # accordion.css, .title .dropdown.icon: transition: transform .1s
 # .ui.form .field.error input / textarea / .ui.dropdown
 ERROR_BACKGROUND = '#FFF6F6'
 ERROR_BORDER = '#E0B4B4'
@@ -352,6 +353,12 @@ EASE_OUT = (0.0, 0.0, 0.58, 1.0)
 # into a jump.
 VTAB_GLIDE_MS = DURATION_FAST_MS
 SCROLL_GLIDE_MS = DURATION_BASE_MS
+# A deleted row of the correction list slides out and the gap closes (#346), with EASE_IN_OUT.
+# WhisperNib's own, and shorter than the scale's fast step (the maintainer: about 200 ms): it comes
+# after each deletion and must not hold anybody up. The other is the longest wait for the question
+# box to fade out before it (Fomantic's modal takes 500 ms).
+ROW_LEAVE_MS = 200
+ROW_LEAVE_WAIT_MS = 1000
 # How long a failure's toast stays up (#69, 0.3.0): WhisperNib's own. Fomantic's default
 # `displayTime` is 3000 ms, enough for a word and not for a reason and a link to read; hovering
 # the toast still pauses it (the module's `pauseOnHover`). 8 s, the time a sentence takes.
