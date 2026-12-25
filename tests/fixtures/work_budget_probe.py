@@ -444,7 +444,7 @@ def dictated(page):
         with open(os.path.join(rec_dir, 'index.tsv'), 'a', encoding='utf-8') as index:
             index.write(f'20261202-0000{dictated.number:02d}-000.wav\t1.50\t新的一句\n')
         dictated.number += 1
-        history.state.reload()      # what main.py asks the popup for
+        history.state.dictated()    # what main.py does through the popup (CorrectionPopup.refresh)
     go(page)
     work = counted(act)
     return work

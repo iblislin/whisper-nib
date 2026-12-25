@@ -34,7 +34,7 @@ PROBE = os.path.join(REPO, 'tests', 'fixtures', 'work_budget_probe.py')
 BUDGETS = {
     # another page and back; the marker of the tab column glides for about 20 frames
     'open 狀態': {'layouts': 7, 'painted_px': 9142868, 'paints': 226, 'refreshes': 1},
-    'open 修正': {'file_calls': 6, 'layouts': 11, 'painted_px': 9257826, 'paints': 250, 'refreshes': 1,
+    'open 修正': {'file_calls': 5, 'layouts': 11, 'painted_px': 9257826, 'paints': 250, 'refreshes': 1,
                 'resizes': 6},
     'open 詞庫': {'file_calls': 1, 'layouts': 7, 'painted_px': 11018536, 'paints': 230, 'refreshes': 1,
                 'resizes': 2},
@@ -67,9 +67,10 @@ BUDGETS = {
     # ten reports, a second
     'download_ticks': {'layouts': 6, 'painted_px': 382368, 'paints': 594},
     'transcript_ticks': {'layouts': 7, 'painted_px': 5053250, 'paints': 131, 'resizes': 2},
-    'dictation_ends_on_history': {'file_calls': 7, 'layouts': 7, 'list_layouts': 1, 'painted_px': 2606616,
+    # one of the file calls is the probe's own: it writes the dictation
+    'dictation_ends_on_history': {'file_calls': 6, 'layouts': 7, 'list_layouts': 1, 'painted_px': 2606616,
                                   'paints': 34, 'refreshes': 1, 'resizes': 4, 'rows_made': 1},
-    'dictation_ends_on_status': {'file_calls': 7, 'layouts': 2},
+    'dictation_ends_on_status': {'file_calls': 1},
     # 1800 levels, 3600 frames of the label
     'record_a_minute': {'painted_px': 41140800, 'paints': 3600},
     'typing_preview_runs': {},
@@ -80,7 +81,7 @@ BUDGETS = {
     'resize_history': {'painted_px': 45263040, 'paints': 310, 'resizes': 180},
     'resize_transcripts': {'painted_px': 57672806, 'paints': 387, 'resizes': 285, 'table_layouts': 5},
     # 13 frames of the row that leaves (#346); the file calls are the deletion itself
-    'delete_an_entry': {'file_calls': 25, 'layouts': 9, 'list_layouts': 1, 'painted_px': 6017510,
+    'delete_an_entry': {'file_calls': 24, 'layouts': 9, 'list_layouts': 1, 'painted_px': 6017510,
                         'paints': 53, 'refreshes': 1, 'resizes': 5, 'rows_made': 1},
 }
 SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'polishes': 3,
@@ -88,8 +89,6 @@ SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'pol
          'blurred_px': 100_000, 'list_layouts': 2, 'values_checked': 5}
 
 FINDINGS = {    # (interaction, kind): what is wrong
-    ('dictation_ends_on_status', 'file_calls'):
-        'the history is read on the GUI thread, although nobody sees it',
     ('open 模型', 'file_calls'): 'each row looks for its files again, and reads variant.txt again',
 }
 GROWS = {
