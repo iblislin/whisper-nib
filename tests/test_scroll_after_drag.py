@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#360: a drag out of the correction window's text boxes is not followed by a second one that nobody made.
+#360: a drag out of one of our text boxes is not followed by a second one that nobody made.
 
 The box makes the content of a drag right before Qt begins it, so that is what is counted. It gives none
 here, and then Qt does not begin: a real one would wait for a mouse that nobody has.
@@ -29,12 +29,13 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.ui.widgets import scroll_after_drag  # noqa: E402
 from whisperwriter.ui.widgets.diff_highlight import DiffPlainTextEdit  # noqa: E402
+from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
 
 SCROLL_MS = 100         # Qt's timer in QPlainTextEdit
 TEXT = '\n'.join(f'synthetic line {n}' for n in range(40))
 
 
-class Box(DiffPlainTextEdit):
+class Counting:
     drags = timers = 0
 
     def createMimeDataFromSelection(self):
@@ -45,10 +46,21 @@ class Box(DiffPlainTextEdit):
         super().timerEvent(event)
 
 
+class CorrectionBox(Counting, DiffPlainTextEdit):
+    pass
+
+
+class SettingsBox(Counting, TextArea):
+    pass
+
+
 class AfterADrag(unittest.TestCase):
+    """The two boxes of the correction window."""
+    kind = CorrectionBox
+
     def box(self, platform='win32'):
         with mock.patch.object(scroll_after_drag.sys, 'platform', platform):
-            box = Box()
+            box = self.kind()
         self.addCleanup(box.deleteLater)
         box.resize(300, 100)
         box.setPlainText(TEXT)
@@ -117,6 +129,11 @@ class AfterADrag(unittest.TestCase):
     @unittest.skipUnless(sys.platform == 'win32', 'the real mouse')
     def test_the_real_button_is_up(self):
         self.assertFalse(scroll_after_drag._left_is_down())
+
+
+class AfterADragOutOfASetting(AfterADrag):
+    """The settings' boxes of several lines."""
+    kind = SettingsBox
 
 
 if __name__ == '__main__':

@@ -5,6 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+### 修正
+
+- **在 Windows 把文字拖到別的程式後，視窗不再停住**（#360）。修正視窗和設定裡的多行文字框都一樣。以前要把滑鼠移回來，視窗才會動。
+
 ## 0.4.0-rc.11
 
 第十一個 0.4.0 候選版（測試版）：修正後的取代更可靠，刪除會刪乾淨，動畫在舊電腦上也順暢。
