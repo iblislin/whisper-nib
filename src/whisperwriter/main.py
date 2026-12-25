@@ -129,6 +129,7 @@ from whisperwriter.ui.status_page import ResourceSampler  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
+from whisperwriter.utils import sweep_settings_temp  # noqa: E402
 
 # A second activation this soon after an accepted one is a bouncing pedal, not a new request.
 ACTIVATION_GRACE_S = 0.5
@@ -496,6 +497,14 @@ def _sweep_transcript_temp():
         print(f'Startup: the transcript temp sweep failed: {error!r}')
 
 
+def _sweep_settings_temp():
+    """What a kill in the middle of a save left beside the settings file (#400). Never raises."""
+    try:
+        sweep_settings_temp()
+    except Exception as error:  # noqa: BLE001
+        print(f'Startup: the sweep beside the settings file failed: {type(error).__name__}')
+
+
 def _finish_deletions(host):
     """What the user deleted in an earlier run and what did not go then, recordings and transcripts
     (#358). On the sweep's worker; never raises."""
@@ -524,6 +533,7 @@ def _start_transcript_sweep(host=None):
     `_run_off_gui`, which has no result to deliver here). `host`: also finish the open deletions."""
     def work():
         _sweep_transcript_temp()
+        _sweep_settings_temp()
         if host is not None:
             _finish_deletions(host)
     threading.Thread(target=work, name='transcript-temp-sweep', daemon=True).start()
