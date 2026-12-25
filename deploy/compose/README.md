@@ -287,7 +287,8 @@ Who left the group, or whose account was disabled, is signed out and their keys 
 later at the latest. The keys are **revoked** only when the provider proves it (its answer lists the
 person's groups and yours is not among them); in every doubtful case (the account is disabled, the
 answer lists no groups at all, you changed the `gate`) they are **suspended**: refused just the same,
-but they work again when the person signs in and passes the gate. **This has not been tried against a real provider yet**: the live test script, the
+but they work again when the person signs in and passes the gate. Tried with Microsoft Entra ID on 2026-12-25: a person taken out of the group
+lost the key at the next check. **Not tried with GitLab, nor with a disabled account.** The live test script, the
 bounds and the threat notes are in
 [`docs/research/accounts-refresh-recheck.md`](../../docs/research/accounts-refresh-recheck.md). Do that
 test first.

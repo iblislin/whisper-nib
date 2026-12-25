@@ -176,8 +176,8 @@ PROVIDER:SUBJECT` (every active key, one audit row each); otherwise their keys l
 (`MAX_KEY_DAYS`, or `APP_KEY_DAYS` for a key the app obtained).
 
 **The re-check** (#29; evidence, bounds, attack side and a live test script in
-[`docs/research/accounts-refresh-recheck.md`](../docs/research/accounts-refresh-recheck.md)). **Not
-yet tried against a real provider.** With `recheck: true` the service also asks for
+[`docs/research/accounts-refresh-recheck.md`](../docs/research/accounts-refresh-recheck.md)). Tried
+with Microsoft Entra ID on 2026-12-25 (steps 1 to 4 of the script), not with GitLab. With `recheck: true` the service also asks for
 `offline_access` (where the provider lists that scope), keeps the refresh token encrypted, and uses
 it once an hour to get a new ID token. Proof that the gate is lost (its claim is there and does not
 fit, under the gate the person last passed): every key of the owner is revoked (audit: `key_revoked`

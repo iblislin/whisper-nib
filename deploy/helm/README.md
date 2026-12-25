@@ -160,8 +160,8 @@ should count clients and not the controller.
 ### Ending access when somebody leaves the group (optional)
 
 Off by default. What it does, whom to tell, and what to know about the 72 hours is in the
-[Compose README](../compose/README.md#ending-access-when-somebody-leaves-the-group-optional); it has
-**not been tried against a real provider yet**. Add `recheck: true` to the provider in
+[Compose README](../compose/README.md#ending-access-when-somebody-leaves-the-group-optional); it was
+tried with Microsoft Entra ID, not with GitLab. Add `recheck: true` to the provider in
 `providers.yaml`, replace the config Secret, and make the key:
 
 ```bash
