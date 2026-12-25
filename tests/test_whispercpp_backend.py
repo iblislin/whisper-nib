@@ -698,7 +698,7 @@ class PromptProbe(FakeServerCase):
     def test_server_flag_change_restarts(self):
         b = self.backend(prompt_tokens=12)
         old = b.server.proc
-        b.update_options(dict(b.opts, threads=2))
+        b.update_options(dict(b.opts, threads=b.opts['threads'] + 1))    # automatic: 2 with two cores
         self.assertIsNotNone(old.poll())
         self.assertTrue(b.server.alive())
 
