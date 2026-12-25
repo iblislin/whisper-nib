@@ -26,7 +26,7 @@ The record is marked excluded from training (training_exclusion), which stores i
 a copy that turns up again from elsewhere is still never a label.
 
 The order counts (#354): the audio goes first, the rows that say which clip is the record's after that
-clip, and the line in index.tsv last. So a record of which something is left, because the program was
+clip, and the exclusion and the line in index.tsv last. So a record of which something is left, because the program was
 ended or a file is held open, is still in the list, and deleting it again removes the rest. A step
 that fails does not stop the others.
 
@@ -106,6 +106,8 @@ def _rewrite(path, transform):
                 f.write(b'\n'.join(new_lines) + (b'\n' if new_lines and trailing else b''))
                 f.flush()
                 os.fsync(f.fileno())
+            if path.endswith(('.tmp', '.tmp-normalize')):
+                os.utime(tmp, ns=(before[1], before[1]))    # it stays a left-over (_is_left_over)
             if _read_stat(path) != before:
                 os.unlink(tmp)
                 continue        # someone appended: read again
@@ -140,10 +142,6 @@ def _without_jsonl_rows(match, *needles):
                 kept.append(raw)
         return kept, removed
     return transform
-
-
-def _flat(text):
-    return text.replace('\t', ' ').replace('\n', ' ')
 
 
 def _rows(path, columns):
@@ -202,10 +200,10 @@ class _CarriedText:
 
     The context of a segment is the END of the last text before it in its session, cut to what the
     prompt had room for. So every later segment up to and including the next one that has a text got the
-    deleted one's, and its context is blanked also when a comparison does not show that: the line in
-    index.tsv may never have been written, or the user has edited it. No other text can be there: the
-    recorder has only the last one. A deleted segment without a text handed on the one before it, so it
-    takes no context with it.
+    deleted one's, and no other text can be there: the recorder has only the last one. Texts are not
+    compared: the line in index.tsv may be missing or edited, and a short text (「好」) is easily a part of
+    what a neighbour said. A deleted segment without a text handed on the one before it, so it takes no
+    context with it.
 
     `segment` is (session id, number) of the deleted record, None for a single take, whose text is in
     no context."""
@@ -213,9 +211,8 @@ class _CarriedText:
     def __init__(self, rec_dir, wav, segment):
         indexed = _indexed(rec_dir)
         self.segment = segment
-        self._text = _flat(indexed.get(wav, '')).strip()
         # nothing was recognised: the text before it went on to the next segment
-        self.silent = wav in indexed and not self._text
+        self.silent = wav in indexed and not indexed[wav].strip()
         self._said = set()
         if segment is not None:
             self._said = {number for other, session_id, number, _context
@@ -228,8 +225,6 @@ class _CarriedText:
             return False
         if session_id != self.segment[0] or number <= self.segment[1]:
             return False
-        if self._text and (self._text.endswith(context) or self._text in context):
-            return True
         return not self.silent and not any(self.segment[1] < said < number for said in self._said)
 
 
@@ -286,12 +281,21 @@ def _listed(folder, wanted):
 
 def _with_backups(path):
     """`path`, every backup tools/normalize_labels.py made of it, and what a killed run of that
-    tool or of tools/refresh_drafts.py left."""
+    tool or of tools/refresh_drafts.py left: not the file that one of them is writing now."""
     folder, name = os.path.split(path)
     draft = f'.{os.path.splitext(name)[0]}-'
     return [path] + _listed(folder, lambda other: (
-        other.startswith((name + '.bak-', name + '.tmp-normalize'))
-        or other.startswith(draft) and other.endswith('.tmp')))
+        other.startswith(name + '.bak-')
+        or (other == name + '.tmp-normalize' or other.startswith(draft) and other.endswith('.tmp'))
+        and _is_left_over(os.path.join(folder, other))))
+
+
+def _is_left_over(path):
+    """Whether a temporary file is older than this run, so that nobody is writing it."""
+    try:
+        return os.stat(path).st_mtime < _STARTED
+    except OSError:
+        return False
 
 
 def _remove_file(path):
@@ -385,11 +389,6 @@ def delete_record(rec_dir, wav):
         except OSError as error:
             errors.append(error)
 
-    def exclude():
-        if not training_exclusion.is_excluded(rec_dir, wav):
-            training_exclusion.set_excluded(rec_dir, wav, True)
-        return 0
-
     with WRITE_LOCK:
         _drop_leftovers(rec_dir)
         segment = _segment_of(rec_dir, wav)
@@ -397,7 +396,6 @@ def delete_record(rec_dir, wav):
         carried = _CarriedText(rec_dir, wav, segment)
         if segment is not None and not carried.silent:
             _deleted_segments.setdefault((os.path.abspath(rec_dir), segment[0]), set()).add(segment[1])
-        step('excluded', exclude)
         for folder, name in ([('', wav), (LABELED_DIR, wav)]
                              + [(EVAL_SUBDIR, clip) for clip in sorted(clips)]):
             step('evalset' if folder == EVAL_SUBDIR else 'audio', _remove_file,
@@ -414,7 +412,17 @@ def delete_record(rec_dir, wav):
         step('sessions', _scrub_sessions, rec_dir, wav, carried)
         if errors:
             raise errors[0]
-        done['index'] = _scrub_index(rec_dir, wav)
+        # Only now: 「只看還沒標註的」 does not list what is excluded, and a record of which something is
+        # left has to be seen. Without its sound it was no label in the meantime.
+        mark = not training_exclusion.is_excluded(rec_dir, wav)
+        if mark:
+            training_exclusion.set_excluded(rec_dir, wav, True)
+        try:
+            done['index'] = _scrub_index(rec_dir, wav)
+        except OSError:
+            if mark:
+                training_exclusion.set_excluded(rec_dir, wav, False)
+            raise
     return done
 
 
@@ -426,7 +434,7 @@ def _drop_leftovers(rec_dir):
         for path in _listed(folder, lambda name: name.endswith(TMP_SUFFIX) or (
                 folder == rec_dir and name in decode_log.LEFTOVERS)):
             try:
-                if os.stat(path).st_mtime < _STARTED:
+                if _is_left_over(path):
                     _remove_file(path)
             except OSError:
                 pass

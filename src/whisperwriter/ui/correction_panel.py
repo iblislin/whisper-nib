@@ -1191,13 +1191,14 @@ class CorrectionState(CorrectionSource):
 
     def delete(self, key):
         """Delete the record's audio and every stored copy of its text (record_delete), forget
-        its draft, and re-read the history. May raise OSError (what was removed stays removed)."""
-        self.drafts.pop(key, None)
-        self.drafts_before_mark.discard(key)
-        self.picks.pop(key, None)
+        its draft, and re-read the history. May raise OSError (what was removed stays removed): the
+        row is still there then, and so is what was typed for it (#354)."""
         self.recordDeleting.emit(key)       # the views let go of its audio first
         try:
             record_delete.delete_record(recordings_dir(), key)
+            self.drafts.pop(key, None)
+            self.drafts_before_mark.discard(key)
+            self.picks.pop(key, None)
         finally:
             self.reload()
 
@@ -2310,6 +2311,7 @@ class CorrectionPanel(QWidget):
         """The record shown here is going: let go of its audio and its text box."""
         self._deleting = True
         if self._shown_wav == key:
+            self._keep_draft()          # it may not go (#354)
             self._leaving = key         # the rebuild to come hands the selection on from here
             self.player.clearSource()
             self._shown_wav = None

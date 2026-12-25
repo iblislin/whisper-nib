@@ -21,7 +21,6 @@ import sandboxed  # noqa: E402,F401
 import contextlib
 import io
 import json
-import re
 import shutil
 import subprocess
 import tempfile
@@ -48,7 +47,6 @@ D = '20261201-100015-004.wav'       # its context is C's text
 B = '20261202-090000-005.wav'       # of another session, with words of A's text
 TEXT = '貓頭鷹昨天把藍色的鑰匙放進抽屜 '
 END = '鑰匙放進抽屜'                    # what a cut context has of it
-TS = re.compile(rb'"ts": "[^"]*"')
 
 
 class Killed(BaseException):
@@ -101,7 +99,10 @@ class Folder(unittest.TestCase):
             for name in names:
                 path = os.path.join(folder, name)
                 with open(path, 'rb') as f:
-                    out[os.path.relpath(path, self.rec)] = TS.sub(b'"ts": 0', f.read())
+                    out[os.path.relpath(path, self.rec)] = f.read()
+        if training_exclusion.EXCLUSIONS_FILE in out:       # what it says, not how often and when
+            out[training_exclusion.EXCLUSIONS_FILE] = ' '.join(
+                sorted(training_exclusion.excluded_wavs(self.rec))).encode()
         return out
 
     def holding(self, needle):
@@ -129,6 +130,8 @@ class Folder(unittest.TestCase):
                      'corrections.jsonl.tmp-normalize'):
             self.write_rows(name, *({'wav': wav, 'draft': texts[wav], 'corrected': texts[wav],
                                      'action': 'edit'} for wav in (A, C)))
+        for name in ('.drafts-abc.tmp', 'corrections.jsonl.tmp-normalize'):     # of a run that was killed
+            os.utime(self.path(name), (record_delete._STARTED - 60,) * 2)
         for wav in (A, C):
             decode_log.record(self.rec, wav, {}, hotwords=f'詞 {wav}')
             store.save_clip(self.rec, kind='free', ref=texts[wav], source_wav=wav)
@@ -186,6 +189,16 @@ class WhatStays(Folder):
                                            f'{C}\t{SESSION}\t3\t{END}\n{D}\t{SESSION}\t4\t別的\n')
                 record_delete.delete_record(self.rec, A)
                 self.assertEqual(self.contexts(), {E: '', C: '', D: '別的'})
+
+    def test_a_neighbours_text_that_holds_the_same_word_stays(self):
+        """A short text is easily a part of what somebody said next, or its end."""
+        for said in ('我說好', '好', '好的'):
+            with self.subTest(said):
+                self.write('index.tsv', f'{A}\t1.00\t好\n{C}\t1.00\t{said}\n{D}\t1.00\t第四\n')
+                self.write('sessions.tsv', f'{A}\t{SESSION}\t1\t\n{C}\t{SESSION}\t2\t好\n'
+                                           f'{D}\t{SESSION}\t3\t{said}\n')
+                record_delete.delete_record(self.rec, A)
+                self.assertEqual(self.contexts(), {C: '', D: said})
 
     def test_the_line_of_the_session_is_missing(self):
         self.write('index.tsv', f'{A}\t1.00\t{TEXT}\n{C}\t1.00\t別的\n{D}\t1.00\t第四\n')
@@ -399,6 +412,25 @@ class HalfOfARewrite(Folder):
                                  sorted([*stays, 'notes.tmp', 'transcript.json.tmp']))
                 shutil.rmtree(self.rec)
                 os.makedirs(self.rec)
+
+
+class AToolThatIsWriting(Folder):
+    """The temporary file of tools/refresh_drafts.py or tools/normalize_labels.py while it runs."""
+
+    def test_it_is_left_alone_and_an_old_one_is_cleaned(self):
+        for name in ('.drafts-abc.tmp', 'corrections.jsonl.tmp-normalize'):
+            for age, cleaned in ((60, False), (-60, True)):
+                with self.subTest(name, age=age):
+                    shutil.rmtree(self.rec)
+                    os.makedirs(self.rec)
+                    self.fill()
+                    when = record_delete._STARTED + age
+                    os.utime(self.path(name), (when, when))
+                    before, inode = self.tree()[name], os.stat(self.path(name)).st_ino
+                    record_delete.delete_record(self.rec, A)
+                    self.assertEqual(self.tree()[name] != before, cleaned)
+                    if not cleaned:
+                        self.assertEqual(os.stat(self.path(name)).st_ino, inode)
 
 
 class TheNeighbours(Folder):
