@@ -1823,8 +1823,16 @@ class CorrectionPanel(QWidget):
             self.state.drafts[wav] = text
 
     def has_draft_in_view(self):
-        """Whether a correction is being typed here: on screen, and not submitted."""
-        return self.isVisible() and self._shown_wav in self.state.drafts
+        """Whether a correction is being typed here: on screen, and not submitted. The shown row's,
+        or that of another listed one (#355): a draft is in memory only, so the end of the program
+        loses it, whichever row is selected."""
+        if not self.isVisible():
+            return False
+        drafts = self.state.drafts
+        # for the others: a text that was sent since is no draft, though the box has not let go of it
+        return self._shown_wav in drafts or any(
+            key in drafts and drafts[key].strip() != (self._seed_text(key, indexed) or '').strip()
+            for key, indexed in self.state.entries)
 
     def _text_typed(self):
         """Every keystroke: the draft goes into the shared state and shows in the other view."""

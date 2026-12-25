@@ -978,6 +978,21 @@ class WhatCountsAsBusy(Case):
         panel.state.drafts.clear()
         self.assertEqual(self.found(), [])
 
+    def test_a_draft_of_another_row_than_the_shown_one(self):
+        # #355: typed, then another row chosen; the draft lives in memory only
+        self.window.show()
+        self.window.tabs.setCurrentIndex(self.window.correction_index)
+        panel = self.window.correction_page.panel
+        panel.state.entries = [('a.wav', 'one'), ('b.wav', 'two')]
+        panel._shown_wav = 'a.wav'
+        panel.state.drafts['b.wav'] = 'two, corrected'
+        self.assertEqual(self.found(), ['correction'])
+        panel.state.committed['b.wav'] = 'two, corrected'       # sent since: no draft any more
+        self.assertEqual(self.found(), [])
+        panel.state.committed.clear()
+        panel.state.drafts = {'gone.wav': 'x'}                  # a row no list can show
+        self.assertEqual(self.found(), [])
+
     def test_an_open_dialog(self):
         dialog = QDialog()
         dialog.setModal(True)
