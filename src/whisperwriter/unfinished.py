@@ -12,10 +12,12 @@ In it is the place in a continuous recording, `{"session": id, "number": n}`, be
 sessions.tsv is written only with the text; `{}` for a single dictation. One that cannot be read is a single
 dictation. The name does not end in .wav: it would count as a recording.
 
-Standard library only.
+No Qt: transcription.py, record_delete.py and the start use it.
 """
 import json
 import os
+
+from whisperwriter import audio_clip
 
 PREFIX, SUFFIX = '.transcribing-', '.open'
 
@@ -53,6 +55,34 @@ def read(folder, wav):
     if isinstance(place, dict) and isinstance(place.get('session'), str) and isinstance(place.get('number'), int):
         return {'session': place['session'], 'number': place['number']}
     return {}
+
+
+def has(folder, wav):
+    return os.path.isfile(path(folder, wav))
+
+
+def look(folder):
+    """At the start of the program, after the open deletions: {name: `read`} of the recordings that an earlier
+    run left without a text, the oldest first. A sign whose recording has its line, or is gone, is removed.
+    One of this run belongs to a dictation that is being worked on; one with an open deletion that could not
+    be finished waits for that. OSError when index.tsv cannot be read: then nothing is known, and all stays."""
+    from whisperwriter import record_delete     # not at the top: it asks `has`
+    left = [wav for wav in signs(folder)
+            if audio_clip.is_clip_name(wav) and record_delete._is_left_over(path(folder, wav))]
+    if not left:
+        return {}
+    try:
+        with open(os.path.join(folder, record_delete.INDEX_FILE), 'rb') as f:
+            listed = {line.split(b'\t', 1)[0] for line in f}
+    except FileNotFoundError:
+        listed = set()
+    waiting = {}
+    for wav in left:
+        if wav.encode('utf-8') in listed or not os.path.exists(os.path.join(folder, wav)):
+            remove(folder, wav)
+        elif not os.path.exists(os.path.join(folder, record_delete._note_name(wav))):
+            waiting[wav] = read(folder, wav)
+    return waiting
 
 
 def signs(folder):

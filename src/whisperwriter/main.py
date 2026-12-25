@@ -99,6 +99,7 @@ from whisperwriter import session_lock  # noqa: E402
 from whisperwriter import shipped_files  # noqa: E402
 from whisperwriter import signal_wakeup  # noqa: E402
 from whisperwriter import sigterm  # noqa: E402
+from whisperwriter import unfinished  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import win_cursor  # noqa: E402
 from whisperwriter import win_tray_select  # noqa: E402
@@ -492,6 +493,12 @@ def _finish_deletions(host):
             _run_on_gui(host, lambda: _reload_corrections(host))
     except Exception as error:  # noqa: BLE001
         print(f'Startup: the open deletions of recordings failed: {type(error).__name__}')
+    try:        # after them: what the user deleted is not offered again (#296)
+        cut_off = unfinished.look(app_paths.recordings_dir())
+        if cut_off:
+            _run_on_gui(host, lambda: _cut_off_found(host, cut_off))
+    except Exception as error:  # noqa: BLE001
+        print(f'Startup: the look for cut off dictations failed: {type(error).__name__}')
     try:
         from whisperwriter.transcripts import folders, unsaved_copies
         root = folders.transcripts_dir()
@@ -507,9 +514,25 @@ def _reload_corrections(host):
         reload_()
 
 
+def _cut_off_found(host, cut_off):
+    """GUI thread: the dictations that an earlier run was ended in (unfinished.look). For a window that is
+    not built yet, _attach_built_window() hands them over."""
+    host.cut_off = cut_off
+    _show_cut_off(host)
+
+
+def _show_cut_off(host):
+    cut_off = getattr(host, 'cut_off', None)
+    show = getattr(getattr(getattr(host, 'settings_window', None), 'correction_state', None), 'set_waiting', None)
+    if cut_off and callable(show):
+        host.cut_off = None
+        show(cut_off)
+
+
 def _start_transcript_sweep(host=None):
     """Once per run, after the first engine is ready: the sweep on a thread of its own (not
-    `_run_off_gui`, which has no result to deliver here). `host`: also finish the open deletions."""
+    `_run_off_gui`, which has no result to deliver here). `host`: also finish the open deletions, and look
+    for the dictations that were cut off."""
     def work():
         _sweep_transcript_temp()
         if host is not None:
@@ -1247,6 +1270,7 @@ class WhisperWriterApp(QObject):
         reloading = getattr(self, '_reloading_state', None)
         if reloading is not None:
             self._show_reloading(*reloading)
+        _show_cut_off(self)
         if not getattr(self, '_engine_loading', True):
             _run_logged('the model review notice', self.refresh_model_review)
 

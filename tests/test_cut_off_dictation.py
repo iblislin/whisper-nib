@@ -14,16 +14,18 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from test_kept_recordings import AUDIO, ORIGINAL, WAIT, Folder  # noqa: E402
-from whisperwriter import audio_clip, unfinished  # noqa: E402
+from whisperwriter import audio_clip, main, record_delete, unfinished  # noqa: E402
 from whisperwriter import transcription as tr  # noqa: E402
 
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'cut_off_kill_probe.py')
+DELETION_PROBE = os.path.join(REPO, 'tests', 'fixtures', 'deletion_kill_probe.py')
 SEGMENT = tr.SessionSegment('20261225-101112-000', 3)
 
 
@@ -191,6 +193,112 @@ class KilledAtEachStep(unittest.TestCase):
         self.assertTrue(killed)
         for clips, signs, rows in killed:
             self.assertEqual([wav for wav in clips if wav not in signs], [])
+
+
+class LeftBehind(Folder):
+    def cut_off(self, session=None, row=False):
+        """A recording as an earlier run left it: with its sign, and its line when `row`."""
+        wav = tr.hand_in_recording(AUDIO, 50, session=session).result(WAIT)
+        if row:
+            tr.log_recording(wav, 1.0, 'text ')
+        os.utime(unfinished.path(self.dir, wav), (1, 1))
+        return wav
+
+
+class TheStart(LeftBehind):
+    """What the next start of the program finds in the folder."""
+
+    def test_the_cut_off_ones_and_no_others(self):
+        tr.transcribe(AUDIO)
+        self.assertTrue(tr.finish_recordings(WAIT))
+        single, segment = self.cut_off(), self.cut_off(SEGMENT)
+        done = self.cut_off(row=True)
+        gone = self.cut_off()
+        os.remove(self.path(gone))
+        now = tr.hand_in_recording(AUDIO, 50).result(WAIT)
+        self.assertEqual(unfinished.look(self.dir),
+                         {single: {}, segment: {'session': SEGMENT.session_id, 'number': SEGMENT.number}})
+        # the two that say nothing any more are gone, and the one of this run is not touched
+        self.assertEqual(unfinished.signs(self.dir), [single, segment, now])
+        self.assertIn(done, self.clips())
+
+    def test_before_the_first_text_there_is_no_index(self):
+        wav = self.cut_off()
+        self.assertFalse(os.path.exists(self.path('index.tsv')))
+        self.assertEqual(unfinished.look(self.dir), {wav: {}})
+
+    def test_an_index_that_cannot_be_read_changes_nothing(self):
+        self.cut_off(), self.cut_off()
+        os.remove(self.path(self.clips()[0]))
+        os.mkdir(self.path('index.tsv'))
+        before = sorted(os.listdir(self.dir))
+        with self.assertRaises(OSError):
+            unfinished.look(self.dir)
+        self.assertEqual(sorted(os.listdir(self.dir)), before)
+
+    def test_a_folder_without_signs_is_listed_once_and_nothing_is_read(self):
+        tr.transcribe(AUDIO)
+        self.assertTrue(tr.finish_recordings(WAIT))
+        with mock.patch.object(unfinished, 'open', side_effect=AssertionError, create=True), \
+                mock.patch.object(os, 'listdir', wraps=os.listdir) as listdir:
+            self.assertEqual(unfinished.look(self.dir), {})
+        self.assertEqual(listdir.call_count, 1)
+
+    def test_a_deletion_that_is_not_finished_hides_it(self):
+        wav = self.cut_off()
+        self.assertEqual(list(unfinished.look(self.dir)), [wav])        # the control
+        record_delete._write_note(self.dir, wav)
+        self.assertEqual(unfinished.look(self.dir), {})
+        self.assertEqual(unfinished.signs(self.dir), [wav])
+
+    def test_what_a_kill_at_each_step_leaves(self):
+        """A real process, ended before each operation on a file, and then the start."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        done = subprocess.run([sys.executable, PROBE, folder.name, 'segment'], capture_output=True, text=True,
+                              timeout=200)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        found = []
+        for step in range(1, int(done.stdout) + 1):
+            path = os.path.join(folder.name, str(step))
+            for wav in unfinished.signs(path):
+                os.utime(unfinished.path(path, wav), (1, 1))
+            clips = [n for n in os.listdir(path) if audio_clip.is_clip_name(n)]
+            unlisted = [wav for wav in clips if wav not in [row[0] for row in rows_of(path)]]
+            waiting = unfinished.look(path)
+            self.assertEqual(list(waiting), unlisted)
+            self.assertEqual(unfinished.signs(path), unlisted)
+            found += waiting.values()
+        self.assertTrue(found)
+        self.assertEqual([place for place in found if place != {'session': '20261225-101112-000', 'number': 3}], [])
+
+
+class TheProgramStarts(LeftBehind):
+    """main.py hands them to the window, whether that is built already or later."""
+
+    def window(self):
+        shown = []
+        return SimpleNamespace(correction_state=SimpleNamespace(set_waiting=shown.append, reload=mock.Mock())), shown
+
+    def test_the_window_is_there(self):
+        wav = self.cut_off()
+        window, shown = self.window()
+        main._finish_deletions(SimpleNamespace(settings_window=window))
+        self.assertEqual(shown, [{wav: {}}])
+
+    def test_the_window_is_built_later(self):
+        wav = self.cut_off()
+        host = SimpleNamespace(settings_window=None)
+        main._finish_deletions(host)
+        host.settings_window, shown = self.window()
+        main._show_cut_off(host)
+        main._show_cut_off(host)        # once only
+        self.assertEqual(shown, [{wav: {}}])
+
+    def test_nothing_was_cut_off(self):
+        window, shown = self.window()
+        main._finish_deletions(SimpleNamespace(settings_window=window))
+        self.assertEqual(shown, [])
 
 
 if __name__ == '__main__':
