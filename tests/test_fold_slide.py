@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import json
 import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -23,17 +24,19 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QWheelEvent  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from fold_page import FoldPage, difference  # noqa: E402
+from subpixel_text import environment  # noqa: E402
 from whisperwriter.ui import motion  # noqa: E402
 from whisperwriter.ui.widgets import fold_slide  # noqa: E402
 from whisperwriter.ui.widgets import table as our_table  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'fold_slide_probe.py')
@@ -44,17 +47,32 @@ class WhatItShows(unittest.TestCase):
     def setUpClass(cls):
         cls.found = {}
         for scale in ('1', '1.25', '1.5'):
+            cls.found.update(cls.probe(scale, coloured=False))
+
+    @staticmethod
+    def probe(scale, coloured):
+        with tempfile.TemporaryDirectory() as folder:
             run = subprocess.run([sys.executable, PROBE], capture_output=True, text=True, timeout=240,
-                                 env=dict(os.environ, QT_SCALE_FACTOR=scale))
-            lines = [line for line in run.stdout.splitlines() if line.startswith('{')]
-            if run.returncode or not lines:
-                raise AssertionError(f'the probe failed at {scale}:\n{run.stderr[-4000:]}')
-            for case, slides in json.loads(lines[-1]).items():
-                for name, slide in slides.items():
-                    cls.found[f'{case}, {name}, scale {scale}'] = slide
+                                 env=environment(folder, coloured, QT_SCALE_FACTOR=scale))
+        lines = [line for line in run.stdout.splitlines() if line.startswith('{')]
+        if run.returncode or not lines:
+            raise AssertionError(f'the probe failed at {scale}:\n{run.stderr[-4000:]}')
+        return {f'{case}, {name}, scale {scale}': slide
+                for case, slides in json.loads(lines[-1]).items() for name, slide in slides.items()}
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'fontconfig decides this only on Linux')
+    def test_it_begins_and_ends_with_the_page_when_text_has_coloured_edges(self):
+        found = self.probe('1.5', True)
+        for which, slide in found.items():
+            self.assertGreater(slide['coloured'], self.found[which]['coloured'] + 1000,
+                               'control: the text has coloured edges')
+        self.assert_begins_and_ends_with_the_page(found)
 
     def test_it_begins_and_ends_with_the_page_itself(self):
-        for which, slide in self.found.items():
+        self.assert_begins_and_ends_with_the_page(self.found)
+
+    def assert_begins_and_ends_with_the_page(self, found):
+        for which, slide in found.items():
             with self.subTest(which):
                 self.assertEqual(slide['phase'], 'open' if ', open' in which else 'closed')
                 self.assertGreater(slide['apart'], slide['width'], 'control: the two pages differ')
@@ -243,6 +261,34 @@ class WhatEndsIt(Sliding):
         self.assert_ended(page)
         QTest.mouseClick(button, Qt.LeftButton)
         self.assertEqual(page.clicked, 1, 'control: the button does work')
+
+    def test_a_double_click_below_the_title_which_hits_nothing(self):
+        page = self.page(rows=3)
+        button = next(b for b in page.area.widget().findChildren(type(page.table.cell_widget(3, 1)))
+                      if b.text().startswith('Button 1 '))
+
+        def click(kind):
+            spot = QPointF(button.rect().center())
+            for one, held in ((kind, Qt.LeftButton), (QEvent.MouseButtonRelease, Qt.NoButton)):
+                QApplication.sendEvent(button, QMouseEvent(
+                    one, spot, button.mapToGlobal(spot), Qt.LeftButton, held, Qt.NoModifier))
+        self.halfway(page)
+        click(QEvent.MouseButtonPress)
+        click(QEvent.MouseButtonDblClick)
+        self.assertEqual(page.clicked, 0, 'the second half belongs to the first')
+        self.assert_ended(page)
+        click(QEvent.MouseButtonPress)
+        self.assertEqual(page.clicked, 1, 'a new click')
+        click(QEvent.MouseButtonDblClick)
+        self.assertEqual(page.clicked, 2, 'control: a double click presses the button twice')
+
+    def test_the_slide_goes_when_no_second_click_comes(self):
+        page = self.page(rows=3)
+        self.halfway(page)
+        QTest.mouseClick(page.edit, Qt.LeftButton)
+        self.assertIsNone(page.table.slide())
+        assert_within(self, lambda: not page.area.viewport().findChildren(fold_slide.FoldSlide),
+                      'the slide to be deleted')
 
     def test_the_page_dies(self):
         page = FoldPage()

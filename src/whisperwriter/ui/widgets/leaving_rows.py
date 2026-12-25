@@ -24,7 +24,7 @@ import math
 
 import shiboken6
 from PySide6.QtCore import QCoreApplication, QEvent, QModelIndex, QPoint, QPointF, Qt, QTimer
-from PySide6.QtGui import QContextMenuEvent, QPainter, QPixmap
+from PySide6.QtGui import QContextMenuEvent, QPainter, QPixmap, QRegion
 from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionViewItem, QWidget
 
 from whisperwriter.ui import motion, tokens
@@ -43,6 +43,31 @@ _ENDS_IT = frozenset(_INPUT + _VIEW_CHANGES)
 _PRESSES = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick)
 
 
+class _PaintedRows(QWidget):
+    """Never shown: the rows of a picture are painted in its paintEvent. On a system with subpixel text
+    (coloured edges) Qt gives that to what a widget paints, and not to a painter opened on a picture:
+    the text of the whole list turned grey for as long as the rows moved (measured with PySide 6.12.1).
+    A window of its own, so that render() has no other page to lay out."""
+
+    def __init__(self, parent):
+        super().__init__(parent, Qt.WindowType.Window)
+        self._paint = None
+
+    def draw_on(self, painter, size, paint):
+        self.resize(size)
+        self._paint = paint
+        try:
+            self.render(painter, QPoint(0, 0), QRegion(), QWidget.RenderFlag.DrawChildren)
+        finally:
+            self._paint = None
+
+    def paintEvent(self, _event):  # noqa: N802
+        if self._paint is not None:
+            painter = QPainter(self)
+            self._paint(painter)
+            painter.end()
+
+
 class LeavingRows(QWidget):
 
     def __init__(self, view, ground):
@@ -55,6 +80,7 @@ class LeavingRows(QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         self._ground = ground
+        self._painted_rows = _PaintedRows(self)
         self._top = self._bottom = 0        # where the rows stood
         self._gone = None                   # their picture
         self._above = self._below = None    # the list as it is now, cut at the gap
@@ -92,17 +118,23 @@ class LeavingRows(QWidget):
 
     def _render(self, top, bottom):
         """The rows from y `top` to `bottom` as they are now, in a picture of the whole viewport on the
-        device pixels of the window. The rows are painted as QListView does it. Not with
-        QWidget.render(): that first lays out every page of the window that was never shown (837
-        resizes in the main window)."""
-        view, viewport, ratio = self._view, self.parentWidget(), self.devicePixelRatioF()
-        phase = self._phase()
+        device pixels of the window. Not with the list's own render(): that first lays out every page of
+        the window that was never shown (837 resizes in the main window)."""
+        viewport, ratio, phase = self.parentWidget(), self.devicePixelRatioF(), self._phase()
         picture = QPixmap(math.ceil(viewport.width() * ratio + phase.x()),
                           math.ceil(viewport.height() * ratio + phase.y()))
         picture.setDevicePixelRatio(ratio)
         picture.fill(self._ground)
         painter = QPainter(picture)
         painter.translate(phase / ratio)
+        self._painted_rows.draw_on(painter, viewport.size(),
+                                   lambda rows: self._paint_rows(rows, top, bottom))
+        painter.end()
+        return picture
+
+    def _paint_rows(self, painter, top, bottom):
+        """The rows as QListView paints them."""
+        view = self._view
         option = QStyleOptionViewItem()
         view.initViewItemOption(option)
         state = option.state
@@ -120,8 +152,6 @@ class LeavingRows(QWidget):
             view.itemDelegateForIndex(index).paint(painter, option, index)
             painter.restore()
             index = index.siblingAtRow(index.row() + 1)
-        painter.end()
-        return picture
 
     def _device(self, y):
         """The device row in a picture where `y` of the viewport begins."""

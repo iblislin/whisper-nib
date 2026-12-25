@@ -2224,6 +2224,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>已取代 {count} 個字元；游標現在在修正後的文字後面</translation>
     </message>
     <message>
+        <source>deleted {count} chars but the paste failed; the corrected text is in the correction window</source>
+        <translation>已刪除 {count} 個字元，但貼上失敗；修正後的文字在修正視窗裡</translation>
+    </message>
+    <message>
         <source>deleted {count} chars but the paste failed; the corrected text is on the clipboard, press Ctrl+V</source>
         <translation>已刪除 {count} 個字元，但貼上失敗；修正後的文字在剪貼簿裡，請按 Ctrl+V</translation>
     </message>
@@ -3263,10 +3267,6 @@ This cannot be undone.</source>
         <translation>最前面是另一個視窗</translation>
     </message>
     <message>
-        <source>Another program was slow to release the clipboard, and then another window was in front, so the text was not pasted</source>
-        <translation>另一個程式很慢才交出剪貼簿，之後最前面是另一個視窗，所以沒有貼上文字</translation>
-    </message>
-    <message>
         <source>The clipboard was not restored</source>
         <translation>剪貼簿沒有還原</translation>
     </message>
@@ -3381,6 +3381,10 @@ This cannot be undone.</source>
     <message>
         <source>WhisperNib pressed Ctrl+V, but the program in front did not take the text</source>
         <translation>WhisperNib 按了 Ctrl+V，但前面的程式沒有取走文字</translation>
+    </message>
+    <message>
+        <source>Another window came to the front just before the paste, so the text was not pasted</source>
+        <translation>貼上之前，另一個視窗跑到最前面，所以沒有貼上文字</translation>
     </message>
     <message>
         <source>The text was pasted, but what you had copied before was too large, or too slow to read, or can only be read by its own program, so it is no longer on the clipboard</source>

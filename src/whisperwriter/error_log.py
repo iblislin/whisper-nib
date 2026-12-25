@@ -215,8 +215,7 @@ _SUMMARIES = {
     PASTE_NOT_READ: QT_TRANSLATE_NOOP(
         'error_log', 'WhisperNib pressed Ctrl+V, but the program in front did not take the text'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP(
-        'error_log', 'Another program was slow to release the clipboard, and then another window was in '
-        'front, so the text was not pasted'),
+        'error_log', 'Another window came to the front just before the paste, so the text was not pasted'),
     CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP(
         'error_log', 'The text was pasted, but what you had copied before was too large, or too slow '
         'to read, or can only be read by its own program, so it is no longer on the clipboard'),

@@ -133,6 +133,23 @@ def over_budget(interaction, found):
     return over
 
 
+def grew(few, many, kind):
+    """Whether the counts of the runs with many rows lie above those of all runs with few. Some work comes
+    in some runs only, whatever the rows (a page that is laid out twice: 7 or 14 layouts), so the least of
+    both sides can differ by chance: main was red for it on 2026-12-24."""
+    return min(many) > max(few) + slack(kind, max(few))
+
+
+class Grew(unittest.TestCase):
+    def test_a_second_layout_that_comes_and_goes_is_no_growth(self):
+        self.assertFalse(grew([7, 14, 7, 7], [14, 14, 14, 14], 'layouts'))
+        self.assertFalse(grew([7, 7, 7, 7], [14, 7, 14, 14], 'layouts'))
+
+    def test_work_for_each_row_is_growth(self):
+        self.assertTrue(grew([7, 14, 7, 7], [70, 77, 70, 70], 'layouts'))
+        self.assertTrue(grew([7, 7, 7, 7], [14, 14, 14, 14], 'layouts'))
+
+
 class WorkBudget(unittest.TestCase):
     maxDiff = None
 
@@ -178,8 +195,9 @@ class WorkBudget(unittest.TestCase):
         for rows in ('few', 'many'):
             for interaction in only:
                 found = [self.results[rows][interaction], *(again[rows, n][interaction] for n in range(3))]
-                least[rows, interaction] = {'totals': {}, 'biggest': {}}
+                least[rows, interaction] = {'totals': {}, 'biggest': {}, 'counts': {}}
                 for kind in SLACK:
+                    least[rows, interaction]['counts'][kind] = [one['totals'].get(kind, 0) for one in found]
                     run = min(found, key=lambda one: one['totals'].get(kind, 0))
                     least[rows, interaction]['totals'][kind] = run['totals'].get(kind, 0)
                     least[rows, interaction]['biggest'][kind] = run['biggest'].get(kind, [])
@@ -205,8 +223,8 @@ class WorkBudget(unittest.TestCase):
         if new:
             least = self.least_of_four({interaction for interaction, _kind in new})
             for interaction, kind in list(new):
-                few, many = (least[rows, interaction]['totals'][kind] for rows in ('few', 'many'))
-                if many <= few + slack(kind, few):
+                few, many = (least[rows, interaction]['counts'][kind] for rows in ('few', 'many'))
+                if not grew(few, many, kind):
                     del new[interaction, kind]
         self.assertEqual(new, {}, '(few rows, many rows, the widgets with the most)')
         self.assertEqual(set(GROWS) - set(grown), set(), 'grows no more: take it out of GROWS')

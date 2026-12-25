@@ -185,6 +185,8 @@ class Modal(fomantic_modal.Modal):
         if opens:
             self._drop_pictures()
             if self.phase() == 'in':
+                # the text has its height only now: without this a scroll bar shows until the end
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest.value)
                 self._box_picture = self._picture_of_the_box()
                 self._over_picture()
 
