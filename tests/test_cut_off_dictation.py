@@ -148,6 +148,16 @@ class TheSign(Folder):
                 self.assertTrue(tr.finish_recordings(WAIT))
             self.assertEqual(unfinished.read(self.dir, self.signs()[-1]), wanted)
 
+    def test_a_sign_does_not_grow_with_each_try_that_fails(self):
+        wav = tr.hand_in_recording(AUDIO, 5, original=ORIGINAL).result(WAIT)
+        unfinished.write(self.dir, wav, SEGMENT)
+        unfinished.mark_failed(self.dir, wav)
+        once = os.path.getsize(unfinished.path(self.dir, wav))
+        for _ in range(3):
+            unfinished.mark_failed(self.dir, wav)
+        self.assertEqual(os.path.getsize(unfinished.path(self.dir, wav)), once)
+        self.assertTrue(unfinished.read(self.dir, wav)['failed'])
+
     def test_no_reader_of_the_folder_takes_it_for_a_recording(self):
         wav = tr.hand_in_recording(AUDIO, 5, original=ORIGINAL).result(WAIT)
         [name] = [name for name in os.listdir(self.dir) if name != wav]

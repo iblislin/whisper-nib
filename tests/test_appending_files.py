@@ -34,12 +34,14 @@ LISTED = {
     ('cursor_trace.py', 1): 'cursor-trace.log: 1 MB and one old one',
     ('audio_stats.py', 2): 'audio-input.log: 512 KB and two old ones (the class and its use)',
     ('decode_log.py', 1): 'decode.jsonl: ' + WITH_RECORDINGS,
-    ('transcription.py', 2): 'index.tsv and sessions.tsv: ' + WITH_RECORDINGS,
+    ('transcription.py', 3): 'index.tsv and sessions.tsv, also the row of a late text: ' + WITH_RECORDINGS,
     ('training_exclusion.py', 1): USERS_OWN,
     ('evalset/store.py', 1): USERS_OWN,
     ('ui/correction_panel.py', 1): USERS_OWN,
     ('line_files.py', 1): 'what the ones above write through (#354); each caller is listed itself',
     ('evalset/score.py', 1): 'evalset/runs/: a new file for each scored profile, a line for each clip',
+    ('unfinished.py', 1): 'the sign of a recording without a text (#296): one short line, for the first '
+                          'failure only; it goes with its text or its recording',
 }
 
 HANDLERS = re.compile(r'(FileHandler|^RotatingTextLog)$')

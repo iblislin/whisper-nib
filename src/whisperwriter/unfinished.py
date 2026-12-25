@@ -48,14 +48,16 @@ def write(folder, wav, session=None):
 def mark_failed(folder, wav):
     """The recognition of the recording failed, which is another thing to tell the user than that the program
     ended. A line of its own behind the first: one that is cut off takes nothing away. Nothing while the
-    program ends: the engine is stopped under the last dictation then, and that is no failure of it."""
+    program ends: the engine is stopped under the last dictation then, and that is no failure of it. Only
+    the first failure is written: the button can be pressed again and again."""
     if program_ends or not has(folder, wav):
         return
-    try:
-        with open(path(folder, wav), 'a', encoding='utf-8') as f:
-            f.write(FAILED_LINE)
-    except OSError:
-        pass
+    if not read(folder, wav).get('failed'):
+        try:
+            with open(path(folder, wav), 'a', encoding='utf-8') as f:
+                f.write(FAILED_LINE)
+        except OSError:
+            pass
     tell(folder, wav, dict(read(folder, wav), failed=True))
 
 
