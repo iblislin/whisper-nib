@@ -383,13 +383,14 @@ class Modal(fomantic_modal.Modal):
 
     # helpers -------------------------------------------------------------------------------
     @classmethod
-    def confirm(cls, parent, title, text, yes=None, no=None):
-        """Ask; True when the primary action (`yes`, default OK) was chosen."""
+    def confirm(cls, parent, title, text, yes=None, no=None, *, variant=None):
+        """Ask; True when the primary action (`yes`, default OK) was chosen. `variant`: the look of
+        that button, 'red' when it deletes (ui-design.md)."""
         yes = yes if yes is not None else QCoreApplication.translate('widgets', 'OK')
         no = no if no is not None else QCoreApplication.translate('widgets', 'Cancel')
         m = cls(title, text, parent)
         m.add_action(no, REJECT)
-        m.add_action(yes, ACCEPT, primary=True)
+        m.add_action(yes, ACCEPT, primary=True, variant=variant)
         try:
             return m.exec() == cls.Accepted
         finally:

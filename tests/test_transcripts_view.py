@@ -1001,6 +1001,7 @@ class Lists(Case):
             self.assertFalse(window.delete_selected())
         ask.assert_called_once()
         self.assertIn('2', ask.call_args.args[2])
+        self.assertEqual((ask.call_args.kwargs['yes'], ask.call_args.kwargs['variant']), ('刪除', 'red'))
         self.assertEqual(len(self.store.list()), 3, 'declining deletes nothing')
         with mock.patch.object(tw.Modal, 'confirm', return_value=True) as ask:
             self.assertTrue(window.delete_selected())

@@ -854,7 +854,8 @@ class TranscriptsView(QWidget):
             return False
         text = translate(CONTEXT, DELETE_TEXT).format(count=len(ids))
         if not Modal.confirm(self, translate(CONTEXT, DELETE_TITLE), text,
-                             yes=translate(CONTEXT, DELETE), no=translate(CONTEXT, CANCEL)):
+                             yes=translate(CONTEXT, DELETE), no=translate(CONTEXT, CANCEL),
+                             variant='red'):
             return False
         # The program went on during the question: a recording can have ended and be in the queue.
         held = {self.queue.current_id(), *self.queue.queued_ids()}
