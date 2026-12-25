@@ -185,6 +185,17 @@ class FileFallbackTest(CredentialsCase):
             self.assertEqual(self.fake.reads, reads, 'the blocked store was asked again')
             self.assertLess(time.monotonic() - started, 1.5)
 
+    def test_a_key_behind_a_slow_store_is_found_once_the_store_answers(self):
+        # #355: asked again while the slow store is left alone, the program remembered "no key"
+        self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL
+        self.fake.read_delay = 3.0
+        with mock.patch.object(credentials, 'KEYRING_TIMEOUT_S', 0.2):
+            self.assertIsNone(credentials.get(SERVER))      # the read timed out
+            self.assertIsNone(credentials.get(SERVER))      # the store is left alone
+        self.fake.read_delay = 0
+        with mock.patch.object(credentials, '_blocked_until', 0.0):     # BLOCKED_RETRY_S later
+            self.assertEqual(credentials.get(SERVER), SENTINEL)
+
     def test_the_file_entry_wins_over_an_older_one_in_the_store(self):
         self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL
         self.fake.fail_set = keyring.errors.KeyringLocked('locked')

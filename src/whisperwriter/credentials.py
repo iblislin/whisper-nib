@@ -365,7 +365,11 @@ def _lookup(origin_):
         return entries[user], Backend('file', file_path())
     found = _system_store()
     if found is None:
-        return None, backend()
+        with _lock:
+            absent = _probed and _probe is None
+        # a store that was slow, or failed a moment ago, is asked again later (#355): "no key" is
+        # remembered only when there is no store to hold one
+        return None, (Backend('file', file_path()) if absent else None)
     store_, kind = found
     try:
         value = _call(store_.get_password, service(), user)
