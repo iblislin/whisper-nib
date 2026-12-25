@@ -36,6 +36,7 @@ import numpy as np
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+import tiny_model  # noqa: E402
 from wcpp_server import FIELDS, SAMPLE_RATE, Server, multipart, read_audio, tokens_of, wav_bytes  # noqa: E402
 
 from whisperwriter import whispercpp_tokens  # noqa: E402
@@ -72,7 +73,7 @@ STEPS = ['model', 'inference', 'adapter', 'stream', 'buffers', 'warmup']
 START = [f'{what} {step}' for step in STEPS for what in ('allocating', 'allocated')] + ['ready']
 ERR_MEMORY, ERR_ADAPTER = -4, -7
 MAX_FEED = 60 * SAMPLE_RATE * 2
-CASES = ('off', 'tokens', 'start_prompt', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
+CASES = ('off', 'tokens', 'start_prompt', 'detection', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
 NO_VAD = [(k, v) for k, v in FIELDS if not k.startswith('vad')] + [('vad', 'false')]
 
 # From the Nth on (counted from 1), fails every allocation of at least FAIL_MIN bytes that ggml's CPU backend makes
@@ -127,10 +128,10 @@ class Suite:
         self.cancel_ms = self.leave_ms = None
         self.alloc = {}
 
-    def server(self, name, adapter=None, extra=(), model=None, **kw):
+    def server(self, name, adapter=None, extra=(), model=None, vad=None, **kw):
         log = os.path.join(self.tmp, name + '.log')
         self.logs.append(log)
-        return Server(self.a.server, model or self.a.model, log, adapter, self.a.vad, [*extra, *self.a.extra], **kw)
+        return Server(self.a.server, model or self.a.model, log, adapter, vad or self.a.vad, [*extra, *self.a.extra], **kw)
 
     # -- helpers ------------------------------------------------------------------------------
 
@@ -268,6 +269,26 @@ class Suite:
             found = re.search(r'start prompt is cut to its last (\d+) of (\d+) tokens', s.log()[before:])
             c.same(found and (int(found[1]), int(found[2])), (223 - count(words), count(start * 60)),
                    'a long one keeps its end, in what the prompt leaves of 223 tokens')
+
+    def case_detection(self):
+        """The voice detection gives its model the 64 samples before each window (patch 0028, #306). The synthetic model
+        hears a window only by its first samples and those 64, and in this sound only the last 64 of a window are loud."""
+        c = self.check
+        vad = os.path.join(self.tmp, 'detection-vad.bin')
+        tiny_model.write_voice_detection(vad, always=False)
+        pcm = np.zeros(6 * SAMPLE_RATE, dtype=np.int16)
+        first, last = 50, 130
+        for window in range(first, last + 1):
+            pcm[512 * window + 448:512 * (window + 1)] = 16000
+        with self.server('detection', vad=vad) as s:
+            status, _ = s.infer(pcm, [('beam_size', '1'), ('best_of', '1'), ('temperature_inc', '0.00'), ('vad', 'true'),
+                                      ('vad_min_silence_duration_ms', '100'), ('vad_speech_pad_ms', '0')])
+            c.same(status, 200, '/inference with the voice detection')
+            kept = [(float(a), float(b)) for a, b in re.findall(r'Including segment \d+: ([\d.]+) - ([\d.]+)', s.log())]
+            c('detected' in s.log() or 'detecting speech' in s.log(), 'the server names what the detection does (control)')
+        want = [(512 * (first + 1) / SAMPLE_RATE, 512 * (last + 2) / SAMPLE_RATE)]
+        c(len(kept) == 1 and max(abs(x - y) for x, y in zip(kept[0], want[0])) < 0.05,
+          'the windows after a loud end are speech', (kept, want))
 
     def case_api(self):
         c = self.check
@@ -553,7 +574,7 @@ def main():
         p.add_argument(k, required=True)
     p.add_argument('--vad')
     p.add_argument('--alloc-failures', action='store_true')
-    p.add_argument('--only', choices=('off', 'tokens', 'start_prompt', 'kv_growth'), help='one case that needs no other case before it')
+    p.add_argument('--only', choices=('off', 'tokens', 'start_prompt', 'detection', 'kv_growth'), help='one case that needs no other case before it')
     p.add_argument('--settle', type=float, default=0.3, help='seconds until a feed is surely running (default 0.3)')
     p.add_argument('--slow', type=float, default=1.0, help='factor on the time limits, for a sanitizer build')
     p.add_argument('--kv-min', type=int, default=50000000, metavar='BYTES')
