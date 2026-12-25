@@ -172,13 +172,15 @@ class Recorders(unittest.TestCase):
         self.calls = []
         for patcher in (mock.patch.object(ConfigManager, '_instance', cm),
                         mock.patch.object(rt, 'transcribe', self.transcribe),
+                        # a segment is kept when it is cut (#296): what is kept is its original here
+                        mock.patch.object(rt, 'keep_recording', lambda audio, original, session: original),
                         mock.patch.object(rt, 'resolve_input_device', lambda value: None),
                         mock.patch.object(rt, 'webrtcvad', LoudIsSpeech())):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def transcribe(self, audio, model, context=None, session=None, original=None):
-        self.calls.append((audio, original))
+    def transcribe(self, audio, model, context=None, session=None, original=None, saved=None):
+        self.calls.append((audio, saved if session else original))
         return 'text'
 
     def record(self, mic, recorder=None):

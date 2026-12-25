@@ -63,6 +63,7 @@ def find(app):
     view = getattr(app, 'transcripts_view', None)
     recorder = getattr(app, 'result_thread', None)
     typist = getattr(app, 'typist', None)
+    late = getattr(app, 'late_transcriber', None)
     panels = [owner.panel for owner in (getattr(window, 'correction_page', None), popup)
               if owner is not None]
     unpasted = getattr(app, 'unpasted_text', None)
@@ -73,6 +74,8 @@ def find(app):
         or (recorder is not None and recorder.isRunning())
         or (typist is not None and not typist.drain(0))
         or (popup is not None and popup.pastes_pending > 0)
+        # an old recording that gets its text now (#296)
+        or (late is not None and late.running())
         # the kept recording of it on the disk (#247): the end of an update joins no thread
         or transcription.writing_recordings(),
         'clipboard': unpasted is not None and unpasted.waits(),

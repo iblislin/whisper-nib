@@ -100,6 +100,7 @@ from whisperwriter import session_lock  # noqa: E402
 from whisperwriter import shipped_files  # noqa: E402
 from whisperwriter import signal_wakeup  # noqa: E402
 from whisperwriter import sigterm  # noqa: E402
+from whisperwriter import unfinished  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import win_cursor  # noqa: E402
 from whisperwriter import win_tray_select  # noqa: E402
@@ -110,6 +111,7 @@ from whisperwriter.correction_paste import paste_correction  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from whisperwriter.continuous_session import OfSession, SessionBuffer  # noqa: E402
 from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TakeText, TargetWindowGone  # noqa: E402
+from whisperwriter.late_transcription import LateTranscriber  # noqa: E402
 from whisperwriter.key_listener import InputEvent, KeyCode, KeyListener, parse_key_names  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
 from whisperwriter.ui.widgets.modal import REJECT, Modal  # noqa: E402
@@ -153,6 +155,9 @@ RECORDINGS_EXIT_WAIT_S = 5.0
 # transcription ends when it is done, and nobody waits for a text that is dropped. With the wait above
 # below sigterm.LIMIT_S as long as the disk is not slow.
 DICTATION_EXIT_WAIT_S = 2.0
+# #296: the same for an old recording that is being transcribed. It has been told already, and is listed again
+# at the next start: only as long as a text that is there needs to be written.
+LATE_EXIT_WAIT_S = 0.3
 # #48 A6: how often a long-running app looks again at the app key's expiry (the reminder itself is
 # once a local day, key_health.remind_expiry)
 KEY_REMINDER_CHECK_MS = 6 * 60 * 60 * 1000
@@ -504,6 +509,12 @@ def _finish_deletions(host):
             _run_on_gui(host, lambda: _reload_corrections(host))
     except Exception as error:  # noqa: BLE001
         print(f'Startup: the open deletions of recordings failed: {type(error).__name__}')
+    try:        # after them: what the user deleted is not offered again (#296)
+        cut_off = unfinished.look(app_paths.recordings_dir())
+        if cut_off:
+            _run_on_gui(host, lambda: _waiting_changed(host, cut_off))
+    except Exception as error:  # noqa: BLE001
+        print(f'Startup: the look for cut off dictations failed: {type(error).__name__}')
     try:
         from whisperwriter.transcripts import folders, unsaved_copies
         root = folders.transcripts_dir()
@@ -519,13 +530,96 @@ def _reload_corrections(host):
         reload_()
 
 
+def _waiting_changed(host, waiting):
+    """GUI thread: the recordings without a text (#296) that an earlier run was ended in (unfinished.look), or
+    whose recognition has just failed: CorrectionState.update_waiting. For a window that is not built yet,
+    _attach_built_window() hands them over."""
+    host.waiting = {**(getattr(host, 'waiting', None) or {}), **waiting}
+    _show_waiting(host)
+
+
+def _correction_state(host):
+    return getattr(getattr(host, 'settings_window', None), 'correction_state', None)
+
+
+def _show_waiting(host):
+    waiting = getattr(host, 'waiting', None)
+    show = getattr(_correction_state(host), 'update_waiting', None)
+    if waiting and callable(show):
+        host.waiting = None
+        show(waiting)
+
+
+def _attach_late_transcriber(host):
+    """The button 「轉寫」 of a recording without a text: what it starts, and why it cannot."""
+    state = _correction_state(host)
+    if not isinstance(state, CorrectionState):
+        return
+    host.late_transcriber = LateTranscriber(lambda: host.local_model, lambda: _late_waits(host),
+                                            state.transcribed)
+    state.transcriber = host.late_transcriber.start
+    state.transcriber_refusal = lambda: _why_no_engine(host)
+    _show_waiting(host)
+
+
+def _why_no_engine(host):
+    """What an activation says instead of recording, '' when there is an engine."""
+    if getattr(host, '_engine_loading', False):
+        return tr(ENGINE_LOADING)
+    if getattr(host, '_backend_reloading', False):
+        return tr(ENGINE_RELOADING)
+    failure = getattr(host, '_engine_error', None)
+    if failure is not None:
+        return tr(ENGINE_FAILED).format(error=failure)
+    if host.local_model is None and models.model_missing(_model_options()):
+        return models.no_model_notice()
+    return ''
+
+
+def _late_waits(host):
+    """transcribe_waiting's `unavailable`, on its thread: whether the engine is on its way, or the user
+    dictates. The gate alone does not see the whole dictation: between a segment that failed and the next it
+    lets others in, and a text that comes late must not get among those of a running session."""
+    if any(getattr(host, flag, False) for flag in ('_engine_loading', '_backend_reloading',
+                                                   '_backend_reload_pending')) \
+            or _thread_running(getattr(host, 'result_thread', None)):
+        return True
+    if getattr(host, '_engine_error', None) is not None:
+        raise host._engine_error
+    if host.local_model is None and not (_model_options() or {}).get('use_api'):
+        raise models.NoModel(models.no_model_notice())
+    return False
+
+
+def _end_late_transcription(host, wait_s):
+    late = getattr(host, 'late_transcriber', None)
+    return late is None or late.end(wait_s)
+
+
+def _recognitions_are_cut_off():
+    """The program ends (#296): what fails from here on was cut off, and did not fail."""
+    if unfinished.listener is not None:
+        unfinished.program_ends = True
+
+
+def _waiting_may_differ(host):
+    """The engine has come, gone or failed: the button follows."""
+    state = _correction_state(host)
+    if isinstance(state, CorrectionState):
+        state.waitingChanged.emit()
+
+
 def _start_transcript_sweep(host=None):
     """Once per run, after the first engine is ready: the sweep on a thread of its own (not
-    `_run_off_gui`, which has no result to deliver here). `host`: also finish the open deletions."""
+    `_run_off_gui`, which has no result to deliver here). `host`: also finish the open deletions, and look
+    for the dictations that were cut off."""
     def work():
         _sweep_transcript_temp()
         if host is not None:
             _finish_deletions(host)
+    if host is not None:        # from now on one that fails is listed at once (any thread)
+        unfinished.listener = lambda _folder, wav, place: _run_on_gui(
+            host, lambda: _waiting_changed(host, {wav: place}))
     threading.Thread(target=work, name='transcript-temp-sweep', daemon=True).start()
 
 
@@ -1089,6 +1183,7 @@ def _tell_window_the_engine_changed(host):
     unused = getattr(host, 'unused_models', None)
     if unused is not None:
         unused.outdate()            # #309: the model that runs now is in use
+    _waiting_may_differ(host)
 
 
 def _remind_key_expiry():
@@ -1351,6 +1446,7 @@ class WhisperWriterApp(QObject):
         reloading = getattr(self, '_reloading_state', None)
         if reloading is not None:
             self._show_reloading(*reloading)
+        _attach_late_transcriber(self)
         if not getattr(self, '_engine_loading', True):
             _run_logged('the model review notice', self.refresh_model_review)
 
@@ -1921,6 +2017,7 @@ class WhisperWriterApp(QObject):
                 window.set_reloading(reloading, last_seconds, first=True)
             else:
                 window.set_reloading(reloading, last_seconds)
+            _waiting_may_differ(self)
 
     def _run_off_gui(self, work, done):
         """Run `work()` on a worker thread; `done(result, error)` then runs on the GUI thread."""
@@ -2666,6 +2763,8 @@ class WhisperWriterApp(QObject):
         lock = getattr(self, '_engine_lock', None) or threading.Lock()
         with lock:
             self._shutting_down = True
+            _recognitions_are_cut_off()
+            _end_late_transcription(self, 0)
             arriving, self._arriving_engine = getattr(self, '_arriving_engine', None), None
         # before anything else can fail (an update exits through here too, without the question of
         # exit_app)
@@ -2778,7 +2877,9 @@ class WhisperWriterApp(QObject):
         code = self.app.exec()
         if not getattr(self, '_shutting_down', False):
             _end_paste(self)        # cleanup() did it otherwise, before the loop ended
+            _recognitions_are_cut_off()     # before the next line, which ends the wait for a server (#357)
         dictation_ended = _end_dictation(getattr(self, 'result_thread', None))
+        dictation_ended = _end_late_transcription(self, LATE_EXIT_WAIT_S) and dictation_ended
         if not dictation_ended:
             print('Exit: a dictation was still being transcribed; its text is dropped')
         if sigterm.received() and not getattr(self, '_shutting_down', False):
@@ -3001,6 +3102,9 @@ class WhisperWriterApp(QObject):
                 thread.mark = functools.partial(TakeText, target=self.input_simulator.target_window_id)
             thread.finished.connect(functools.partial(self.end_take, take))
         thread.start()
+        late = getattr(self, 'late_transcriber', None)
+        if late is not None:
+            late.make_way()         # after the start: until then it would only try again (#296, #357)
 
     def end_take(self, take):
         """The recorder of take number `take` has finished, whatever it delivered (#180). Queued on

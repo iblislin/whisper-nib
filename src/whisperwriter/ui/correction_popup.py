@@ -574,6 +574,8 @@ class CorrectionPopup(QWidget):
         self.activateWindow()
         if self._empty:
             self.setFocus()
+        elif self.edit.isHidden():      # a recording without a text is shown (#296)
+            self.list.setFocus()
         else:
             self.edit.setFocus()
             self.edit.moveCursor(QTextCursor.End)
