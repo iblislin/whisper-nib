@@ -125,7 +125,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 - **有人離開群組後，他的金鑰會自動失效**（#29，預設關閉）。帳號服務每小時向身分提供者確認一次。[設定方法](deploy/compose/README.md#ending-access-when-somebody-leaves-the-group-optional)是英文的。
   - 打開之前就有金鑰的人，要在 14 天內重新登入一次。
   - 身分提供者連不上時，有 72 小時的寬限期。
-  - 還沒有在真正的 Microsoft Entra ID 或 GitLab 上試過。
+  - 在真正的 Microsoft Entra ID 上試過。每 5 分鐘檢查一次時，移出群組後約 3 分鐘，金鑰就失效了。GitLab 還沒有試過。
 - **帳號服務的網頁有繁體中文與英文**（#39）。在手機上，表格也看得懂欄位。
 - **可以設定模型閒置多久才卸載**（#41）。用 `MODEL_IDLE_TIMEOUT_S`，預設仍是 300 秒。
 - **新增 `GET /v1/capabilities`**（#181）。它回答伺服器的版本，以及這把金鑰可以用的模型。伺服器還不能做即時預覽。
