@@ -42,7 +42,6 @@ from whisperwriter.correction_paste import paste_correction  # noqa: E402
 from whisperwriter.last_paste import LastPaste  # noqa: E402
 from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui import correction_popup as cp  # noqa: E402
-from whisperwriter.ui import motion  # noqa: E402
 
 SID = '20261225-090000-000'
 WINDOW = '111'
@@ -78,8 +77,6 @@ class Case(unittest.TestCase):
                 mock.patch.object(cp, 'active_window_id', lambda: WINDOW),
                 mock.patch.object(cpn, 'history_length', lambda: self.limit),
                 mock.patch.object(input_simulation, 'window_exists', lambda window: True),
-                # the panel asks the desktop for less motion, with a program: the rig would record it
-                mock.patch.object(motion, 'client_animations_enabled', lambda: None),
                 mock.patch.object(error_log, 'report',
                                   lambda error, stage=None: self.reported.append((error, stage)))):
             patch.start()
