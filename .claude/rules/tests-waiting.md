@@ -34,3 +34,8 @@ program (a210aeb), so a failed test is never retried automatically.
 Check a changed module with `python tests/stall_helper.py --seed N --gap-min 0 --gap-max 0.25 --
 <test command>`: it stops the whole process tree for 150 to 400 ms at random moments, and prints
 how many processes it stopped (zero or one means the run proves nothing).
+
+**X11 tests that run beside each other, or beside somebody else's, go through `tools/isolated-x.sh <test
+command>`** whenever their result is counted ("red in 3 of 60"), above all those of the clipboard: they
+start more X servers, and two runs can meet on one (#380, #386: counts wrong in both directions). A
+display number of its own for each run is not enough. `tools/isolated-x.sh --check` is the control.
