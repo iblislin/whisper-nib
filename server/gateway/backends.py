@@ -11,6 +11,12 @@ lists in `capabilities` (`hotwords` str, `vad_filter` / `condition_on_previous_t
 its `capabilities`; the gateway drops it before the backend sees it, so a capability is never
 claimed silently.
 
+When the client hangs up during its decode (#357), `stops_on_hang_up` says what the gateway may do.
+True: the backend ends a decode whose caller is gone, so the gateway cancels `transcribe()`, which
+closes the connection. False: it decodes to the end whatever its caller does, so the gateway waits
+for that end. Its decode place must stay taken until then, or two decodes would run where one is
+allowed. A backend that does not say is taken as False.
+
 The gateway always asks the upstream for JSON and shapes the response itself (it needs the text
 to post-process it, and LocalAI has no `text` format: it calls it `txt`).
 
@@ -58,6 +64,7 @@ class BackendError(Exception):
 class Backend(Protocol):
     name: str
     capabilities: frozenset
+    stops_on_hang_up: bool
 
     async def models(self) -> list: ...
 
@@ -77,6 +84,7 @@ class _HttpBackend:
 
     name = 'http'
     capabilities = frozenset()
+    stops_on_hang_up = False
     ready_path = '/health'
 
     def __init__(self, base_url, api_key=None, default_model=None, transport=None,
@@ -180,6 +188,9 @@ class SpeachesBackend(_HttpBackend):
       has no vad_filter, while the contract (and the 0.2.x snapshot) say an absent field means
       off, so the gateway always sends vad_filter, `false` when the request has none.
     - `condition_on_previous_text` and `temperature_fallback` are ignored upstream: not listed.
+    - A decode goes on to its end when the caller hangs up (read in v0.8.3, routers/stt.py): the
+      endpoint is a plain function in a worker thread that reads all segments and never looks at
+      the connection.
     """
 
     name = 'speaches'
@@ -210,10 +221,16 @@ class LocalAIBackend(_HttpBackend):
     - none of the four extension fields is honoured (hotwords is not folded into `prompt`: that
       would be a different behaviour under the same name), so none is listed.
     - readiness is the public `/readyz`.
+    - A decode stops when the caller hangs up (read in v5.2.0, not measured): the request's context
+      reaches the whisper backend, which sets whisper.cpp's abort flag. whisper.cpp looks at it
+      after each run of the encoder and each token, so the end comes a moment after the hang-up.
+      A next request for the same model waits for that end inside LocalAI (its whisper backend
+      takes one request at a time); one for ANOTHER model may overlap with it for that moment.
     """
 
     name = 'localai'
     capabilities = frozenset()
+    stops_on_hang_up = True
     ready_path = '/readyz'
 
     def _upstream_fields(self, fields):
@@ -228,6 +245,7 @@ class FakeBackend:
     name = 'fake'
     capabilities = frozenset({'hotwords', 'vad_filter', 'condition_on_previous_text',
                               'temperature_fallback'})
+    stops_on_hang_up = False
 
     def __init__(self, text='And so, my fellow Americans, ask not what your country can do for '
                             'you, ask what you can do for your country.',

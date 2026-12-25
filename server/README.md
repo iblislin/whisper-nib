@@ -57,6 +57,18 @@ later version announces a live preview over a WebSocket; no version has one yet
 | `RATE_LIMIT_PER_MINUTE` | `0` (off) | per key: a burst of this many requests, refilled evenly over the minute; then `429` + `Retry-After` |
 | `DAILY_AUDIO_SECONDS` | `0` (off) | per key: audio seconds per UTC day; then `429` + `Retry-After` until 00:00 UTC |
 
+**When a client hangs up (#357).** A request that waits leaves the queue at once and is never
+decoded. For a request that is being decoded, it depends on the backend:
+
+| Backend | What it does | When the place is free |
+|---|---|---|
+| speaches (CUDA image) | decodes to the end, whoever listens | at that end: a place that was free earlier would let two decodes run where one is allowed |
+| LocalAI (Vulkan image) | stops after the current run of the encoder or the current token | at once. LocalAI takes one request at a time for a model, so the next one waits there for the rest; a request for another model may overlap with it for that moment |
+
+Both were read in the sources of the pinned versions (v0.8.3, v5.2.0); LocalAI's stop was not
+measured. A reverse proxy in front must close its own connection to the gateway when its client
+goes, or the gateway cannot know.
+
 `/health` is never limited. The rate limit and the quota are counted in memory per gateway process
 (a restart resets them) and per key id; every key of the static key file shares one bucket, as does
 a server run with `ALLOW_NO_AUTH=1`. The quota never trusts a header. An upload costs its size over
@@ -67,8 +79,8 @@ and the duration the format gives for every byte after the `data` header, whatev
 own byte rate or data size claim. So no header makes audio cheaper than its size implies, a denser
 format (stereo, 44.1 kHz, 24-bit) costs more than it lasts, and a compressed non-WAV upload counts
 for less than it lasts (an MP3 at 128 kbit/s at half). A request is
-refunded only when the work provably never reached the decoder: the queue refused it, it was
-cancelled while waiting, or the upstream failed in a way that shows nothing started (connection
+refunded only when the work provably never reached the decoder: the queue refused it, its
+client hung up while it waited, or the upstream failed in a way that shows nothing started (connection
 never made, the gateway's key, the model or the upload size refused). A timeout, a dropped
 connection, a 5xx or a malformed reply stays charged, because the decode may have finished.
 
@@ -76,7 +88,8 @@ connection, a 5xx or a malformed reply stays charged, because the decode may hav
 adds one increment to `usage_daily` (one row per key per UTC day) and to `usage_server_daily`
 (one row per UTC day, model and device). The counters: `requests`; `successes`; the failures by
 class, `refused` (401 bad key, 403 model not allowed), `limited` (429 rate or daily quota), `busy`
-(503 queue full or timed out), `upstream` (the backend failed or rejected the request) and
+(503 queue full or timed out, or the client hung up before its text was ready: status 499 in the
+log, with `audio_s` only when the recording was decoded to the end), `upstream` (the backend failed or rejected the request) and
 `invalid` (a malformed request), so requests = successes + the five classes; `audio_s` (only
 audio that was decoded); `decode_s`, the **processing time**: from forwarding the audio to the
 backend until its result returned, which with `max_concurrent=1` approximates the GPU (or CPU)
