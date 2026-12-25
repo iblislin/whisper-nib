@@ -1258,6 +1258,7 @@ class _RecordingWriter:
 _writer = _RecordingWriter()
 _swept = set()                  # folders whose left-over .part files were looked for
 _not_removed = set()            # old recordings that cannot be removed: the log says each once
+_rows_left = {}                 # folder -> old recordings that are gone, but not their decode rows (#358)
 
 
 def finish_recordings(timeout=None):
@@ -1339,9 +1340,11 @@ def save_recording(audio_data, keep, original=None, folder=None, name=None):
             continue
         _not_removed.discard(path)
         removed.append(stale)
+    removed += _rows_left.pop(folder, [])
     try:        # issue #46: a deleted WAV takes its decode.jsonl row with it
         decode_log.prune(folder, removed)
     except OSError as error:
+        _rows_left[folder] = removed        # tried again after the next recording
         _say(f'could not update recordings/{decode_log.DECODE_FILE} ({error}).')
     return name
 

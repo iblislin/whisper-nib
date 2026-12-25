@@ -11,7 +11,6 @@ A copy goes when its text is in its place, or when the user deletes the transcri
 that is nowhere else is never put back over a later transcript and never thrown away: `keep` gives it
 a name of its own, and it goes with the transcript.
 """
-import glob
 import json
 import os
 import re
@@ -42,10 +41,13 @@ def places(root, environ=None):
 
 
 def _is_ours(folder):
-    """A real folder of this user: in the temp folder another one could have put it there."""
+    """A real folder of this user: in the temp folder another one could have put it there. OSError when
+    nobody can say: then there may be a copy in it."""
     try:
         info = os.lstat(folder)
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    if os.path.isjunction(folder):      # Windows: lstat calls it a folder
         return False
     return stat.S_ISDIR(info.st_mode) and (not hasattr(os, 'getuid') or info.st_uid == os.getuid())
 
@@ -94,14 +96,32 @@ def write(where, tid, text):
     return None
 
 
+def _in_place(folder, tid):
+    """The paths of the copies of `tid` in the folder of one place, also of one that is half written and of
+    those that are kept. OSError when it cannot be looked at."""
+    if not _is_ours(folder):
+        return []
+    try:
+        names = os.listdir(folder)
+    except FileNotFoundError:
+        return []
+    return [os.path.join(folder, name) for name in sorted(names)
+            if name in (f'{tid}.json', f'{tid}.json.tmp') or name.startswith(f'{tid}.kept-')]
+
+
+def paths(where, tid):
+    """Every copy of `tid`. OSError when a place cannot be looked at."""
+    return [path for place in where for path in _in_place(place.folder, tid)]
+
+
 def found(where):
     """{id: path of its newest copy}."""
     newest = {}
     for place in where:
-        if not _is_ours(place.folder):
-            continue
-        _close_to_others(place.folder)
         try:
+            if not _is_ours(place.folder):
+                continue
+            _close_to_others(place.folder)
             for name in os.listdir(place.folder):
                 if name.endswith('.json.tmp'):
                     _finish_write(os.path.join(place.folder, name))
@@ -141,22 +161,33 @@ def keep(path):
 
 
 def remove(where, tid, kept=True):
-    """Every copy of `tid`: the user deleted it, or (not `kept`) it is in its place now."""
+    """Every copy of `tid`: the user deleted it, or (not `kept`) it is in its place now. The OSError of the
+    first one that stayed, or of a place that cannot be looked at; None when none is left."""
+    first = None
     for place in where:
-        if _is_ours(place.folder):
-            _remove(os.path.join(place.folder, f'{tid}.json'))
-            _remove(os.path.join(place.folder, f'{tid}.json.tmp'))
-            if kept:
-                for path in glob.glob(f'{glob.escape(os.path.join(place.folder, tid))}.kept-*.json'):
-                    _remove(path)
+        try:
+            copies = _in_place(place.folder, tid)
+        except OSError as error:
+            first = first or error
+            continue
+        for path in copies:
+            if kept or not os.path.basename(path).startswith(f'{tid}.kept-'):
+                error = _remove(path)
+                first = first or error
+        if copies:
             try:
                 os.rmdir(place.folder)      # only when nothing else is in it
             except OSError:
                 pass
+    return first
 
 
 def _remove(path):
+    """The OSError when it stays."""
     try:
         os.remove(path)
-    except OSError:
+    except FileNotFoundError:
         pass
+    except OSError as error:
+        return error
+    return None

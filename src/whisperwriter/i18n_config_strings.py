@@ -149,7 +149,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Noise on completion'),
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Play a short chime once the text has been typed.'),
     QT_TRANSLATE_NOOP('config:misc.save_recordings', 'Save recordings'),
-    QT_TRANSLATE_NOOP('config:misc.save_recordings', 'Keep this many of the latest recordings in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again.\n• 0: keeps none.\n• Unlimited (-1 in the configuration file): keeps all and never deletes one.\n\nHow much space a recording takes depends on Recording quality.'),
+    QT_TRANSLATE_NOOP('config:misc.save_recordings', 'Keep this many of the latest recordings in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again.\n• 0: keeps none.\n• Unlimited (-1 in the configuration file): keeps all and never deletes one.\n\nOnly the sound of old recordings goes; their text stays in the list.\n\nHow much space a recording takes depends on Recording quality.'),
     QT_TRANSLATE_NOOP('config:misc.recording_quality', 'Recording quality'),
     QT_TRANSLATE_NOOP('config:misc.recording_quality', 'How the kept recordings are stored. Recognition is as accurate either way.\n\nRecordings made before keep the quality they have. The next recording uses the new choice.'),
     QT_TRANSLATE_NOOP('config:misc.recordings_dir', 'Recordings folder'),

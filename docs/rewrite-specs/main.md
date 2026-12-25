@@ -847,6 +847,10 @@ offered to the status page as the fact `last_api_timing`.
   read directly (a missing attribute raises `AttributeError`; `key_listener` and
   `input_simulator` falsy → skipped); the others default to none. It does **not** stop a running
   recording thread and does not hide the tray.
+- After the first engine, the worker that sweeps temporary files also finishes the deletions that an earlier
+  run did not get to the end of (#358: `record_delete.finish_open_deletions`, `transcripts.folders.finish`),
+  only when `finishes_deletions` is set: by the `__main__` block, not for a guest. A failure is logged.
+  It leaves the transcripts alone when their store has looked at them already in this run.
 - `exit_app()` and `restart_app()` first ask `_confirm_transcripts_exit()` and `_confirm_unsaved_exit()`
   (#351) and do nothing when one says no. The second asks nothing when all is saved. Else the text goes
   to a lasting place (not the temporary folder) and the user is told where; without such a place the

@@ -27,6 +27,7 @@ import numpy as np
 from test_transcript_store import REPO, StoreCase, TranscriptCue, store
 from wait_support import LIMIT_S, assert_within
 from whisperwriter import audio_clip, gui_thread
+from whisperwriter.transcripts import folders
 from whisperwriter.transcripts import recording_files as rf
 from whisperwriter.transcripts import session_audio as sa
 
@@ -624,7 +625,7 @@ class Keeper(RecordingCase):
         self.assertFalse(self.keeper._current.cancel.is_set())
         self.store.set_draft(tid, 0, 'another change')
         self.assertFalse(self.keeper._current.cancel.is_set())
-        with mock.patch.object(shutil, 'rmtree', lambda *_a, **_k: None):
+        with mock.patch.object(folders, 'delete', return_value=PermissionError(13, 'in use')):
             self.store.delete([tid])
         self.assertFalse(self.keeper._current.cancel.is_set(), 'the deletion failed: it is still there')
         self.store.set_audio(tid, None, 1.0)

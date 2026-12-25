@@ -75,6 +75,7 @@ NO_LIMIT_NEEDED = {
             'transcription.py:_not_removed': 'the old recordings that cannot be removed now; a removed one leaves',
             'transcription.py:_swept': 'the recordings folders of one run',
             'transcription.py:_APP_VERSION': 'one value',
+            'transcripts/folders.py:_looked': 'the transcripts folders of a run: one in the program',
             'transcripts/session_audio.py:_syncs': 'the files being synced; its thread takes it out',
             'tray_icon.py:_source_cache': 'two keys: heavy or not',
             'ui/correction_panel.py:_active_hotkey': 'one value',
