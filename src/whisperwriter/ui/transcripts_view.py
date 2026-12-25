@@ -418,7 +418,9 @@ class TranscriptsView(QWidget):
         # no header over the list: the tab in the column on the left already says 「逐字稿」 (#103)
         self.past_table = Table(['', translate(CONTEXT, COL_FILE), translate(CONTEXT, COL_DATE),
                                  translate(CONTEXT, COL_LENGTH), translate(CONTEXT, COL_CUES),
-                                 ''], collapsing=(0, 2, 3, 4, 5))
+                                 ''], collapsing=(0, 2, 3, 4, 5), overflow_wrap='anywhere')
+        # a name breaks where it must: its longest word would otherwise set the width of the page,
+        # which has no horizontal scroll bar (#374)
         # (the tick box, the date, the length, the cue count and the buttons on one line each,
         # as wide as their text: only the file name gives way and wraps)
         # a click on a cell but the tick box's (and Up / Down, Enter, Space) opens the transcript

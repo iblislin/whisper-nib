@@ -579,7 +579,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   last, as most programs do) — then
   「設定」 over the settings tabs, and nothing after them. A new page takes an
   icon from `assets/phosphor/` (both weights, unmodified) and a place in a group; the window's
-  minimum width is the form's plus the column's.
+  minimum width is the form's plus the column's plus `MAIN_WINDOW_ROOM_EM` (#374), and no page asks for
+  more than its viewport there (`tests/test_window_min_width.py`).
   **The selected item's white box glides to the chosen item** (#147, maintainer 2026-12-17, who
   chose today's tab over a glass-like capsule): one highlight owned by the column, over the
   headers and under the items, `VTAB_GLIDE_MS`; the page itself changes at once, a click on the

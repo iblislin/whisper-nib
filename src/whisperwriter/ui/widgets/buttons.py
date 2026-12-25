@@ -34,6 +34,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
 
 from whisperwriter import app_paths
+from whisperwriter.ui.widgets.equal_columns_layout import RowOrStackLayout
 
 __all__ = ['Button', 'ButtonGroup', 'Buttons', 'LabeledButtonGroup', 'app_icon', 'is_loading',
            'set_loading']
@@ -217,7 +218,7 @@ class ButtonGroup(QWidget):
         self.setFocusPolicy(Qt.StrongFocus)
         self.setSizePolicy(QSizePolicy.Expanding if attached else QSizePolicy.Maximum,
                            QSizePolicy.Expanding if attached else QSizePolicy.Fixed)
-        layout = QHBoxLayout(self)
+        layout = self._make_layout()
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         self._values = []
@@ -226,7 +227,10 @@ class ButtonGroup(QWidget):
         for option_value, label in options:
             button = self._make_member(label)
             button.clicked.connect(lambda _checked=False, v=option_value: self._select(v, user=True))
-            layout.addWidget(button, 1 if attached else 0)
+            if attached:
+                layout.addWidget(button, 1)
+            else:
+                layout.addWidget(button)
             self._values.append(option_value)
             self.buttons.append(button)
         self._index = -1
@@ -234,6 +238,9 @@ class ButtonGroup(QWidget):
         self._hidden = set()         # options not offered now (set_option_visible)
         self._refresh_corners()
         self.set_value(value if value in self._values else (self._values[0] if self._values else None))
+
+    def _make_layout(self):
+        return QHBoxLayout(self)
 
     def _make_member(self, label):
         button = Button(label, 'default', self)
@@ -341,7 +348,8 @@ class ButtonGroup(QWidget):
 
 class LabeledButtonGroup(ButtonGroup):
     """`options`: (value, text, unit) triples. `gap` is the space between two pairs in px. The
-    pairs share the row in equal columns; a click on a button or on its label chooses it."""
+    pairs share the row in equal columns, or stand one under another where the row is too narrow
+    for them (#374); a click on a button or on its label chooses it."""
 
     def __init__(self, options, value=None, gap=0, parent=None):
         self.pairs = []
@@ -351,6 +359,8 @@ class LabeledButtonGroup(ButtonGroup):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         row = self.layout()
         row.setSpacing(gap)
+        while row.count():
+            row.takeAt(0)
         for index, (option_value, text, unit) in enumerate(options):
             pair = FomanticLabeledButton(text, unit, 'default', self)
             pair.button.setFocusPolicy(Qt.NoFocus)
@@ -358,14 +368,16 @@ class LabeledButtonGroup(ButtonGroup):
             pair.setCursor(Qt.PointingHandCursor)
             pair.clicked.connect(lambda v=option_value: self._select(v, user=True))
             old = self.buttons[index]
-            row.removeWidget(old)
             old.hide()
             old.deleteLater()
-            row.insertWidget(index, pair, 1)
+            row.addWidget(pair)
             self.buttons[index] = pair.button
             self.pairs.append(pair)
         self._index = -1
         self._select(value if value in self._values else self._values[0], user=False)
+
+    def _make_layout(self):
+        return RowOrStackLayout(self)
 
     def _make_member(self, label):
         # replaced by the pair's button once the pairs exist (see __init__)

@@ -117,3 +117,35 @@ class EqualColumnsLayout(QLayout):
         if not shown:
             return extra
         return QSize(self.column_width(), self._row_height()) + extra
+
+
+class RowOrStackLayout(EqualColumnsLayout):
+    """One row while every item fits it at its own minimum width, else one column (#374: the
+    three totals of the heatmap, whose numbers grow with use). In the row the columns are equal
+    while the widest item allows that; otherwise each gets its minimum and the same share of
+    what is left, as a row of stretched widgets does."""
+
+    def _minimums(self):
+        return [item.minimumSize().width() for item in self._shown()]
+
+    def columns_for(self, width):
+        minimums = self._minimums()
+        fits = sum(minimums) + self._gap * (len(minimums) - 1) <= width
+        return max(1, len(minimums)) if fits else 1
+
+    def setGeometry(self, rect):
+        margins = self.contentsMargins()
+        area = rect.adjusted(margins.left(), margins.top(), -margins.right(), -margins.bottom())
+        count = len(self._shown())
+        equal = count * self.column_width() + self._gap * (count - 1) <= area.width()
+        if equal or self.columns_for(area.width()) == 1:
+            super().setGeometry(rect)
+            return
+        QLayout.setGeometry(self, rect)
+        minimums = self._minimums()
+        share, rest = divmod(area.width() - sum(minimums) - self._gap * (count - 1), count)
+        left, height = area.left(), self._row_height()
+        for index, (item, minimum) in enumerate(zip(self._shown(), minimums)):
+            width = minimum + share + (1 if index < rest else 0)
+            item.setGeometry(QRect(left, area.top(), width, height))
+            left += width + self._gap

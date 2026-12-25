@@ -1,0 +1,276 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#374: at the main window's smallest width no page is wider than its viewport, in English and in
+Traditional Chinese. The pages have no horizontal scroll bar, so what is wider is cut off at the
+right. The smallest width is the form's, the column's and a room for file names
+(`MAIN_WINDOW_ROOM_EM`), and no wider than the screen allows: the pages are looked at with the
+room and on a screen that has none for it. `tests/test_settings_layout.py` measures the settings pages of the form; this one builds
+the whole `AppWindow` and looks at every tab of its column, with the pages that list data full
+and with long words in that data.
+
+The 逐字稿 page is also looked at in its states (empty, a message, a list, a queue, an open
+transcript), with the drop zone inside the viewport in each.
+
+Every name and text here is invented.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_window_min_width
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import shutil
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tools'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+import tab_switch_probe as probe  # noqa: E402  (the window with every page full)
+from theme_support import apply_theme_fresh  # noqa: E402
+
+from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402
+
+LONG_NAME = 'recording_2026-01-01_' + 'x' * 70 + '.mp4'     # one word, no place to break
+LONG_CJK = '這是一段很長而且沒有空白的錄音檔名' * 4 + '.m4a'
+SMALL_SCREEN = (853, 480)       # 1280 x 720 at 150 %, in logical pixels
+
+
+class EveryPageEnglish(unittest.TestCase):
+
+    language = 'en'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.saved_env = dict(os.environ)
+        cls.root = tempfile.mkdtemp(prefix='min-width-')
+        probe.shared.isolate_environment(cls.root)
+        os.environ['QT_SCALE_FACTOR'] = '1.0'
+        os.environ['QT_QPA_PLATFORM'] = probe.shared.offscreen_platform(1.0, cls.root)
+
+        import semantic_gap as gap
+        from whisperwriter import error_log, i18n
+        cls.app = QApplication.instance() or QApplication(sys.argv)
+        cls.saved_app = (cls.app.font(), cls.app.palette(), cls.app.styleSheet(),
+                         cls.app.style().objectName())
+        i18n.install(cls.language, cls.app, [os.path.join(REPO, 'translations')])
+        apply_theme_fresh(cls.app)
+        cls.scenes = gap.Scenes()
+        errors_path = os.path.join(cls.root, 'errors.json')
+        probe.place_errors('synthetic', errors_path)
+        cls.patches = [*cls.scenes.patches(), mock.patch.object(
+            error_log, '_default', error_log.ErrorLog(errors_path))]
+        for patch in cls.patches:
+            patch.start()
+        cls.window = probe.build_window(cls.app, cls.scenes)
+        cls.keep = probe.apply_full_data(cls.app, cls.window, cls.scenes, cls.root)
+
+    @classmethod
+    def tearDownClass(cls):
+        from whisperwriter import i18n
+        from whisperwriter.ui import theme
+        cls.window.hide()
+        for patch in cls.patches:
+            patch.stop()
+        cls.scenes.close()
+        cls.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        theme.remove_theme_helpers(cls.app)
+        font, palette, sheet, style = cls.saved_app
+        set_style_sheet(cls.app, sheet)
+        cls.app.setPalette(palette)
+        cls.app.setFont(font)
+        set_style(cls.app, style)
+        i18n.uninstall(cls.app)
+        os.environ.clear()
+        os.environ.update(cls.saved_env)
+        shutil.rmtree(cls.root, ignore_errors=True)
+
+    def settle(self):
+        for _ in range(20):
+            self.app.processEvents()
+        time.sleep(0.02)        # the heatmap's data comes from a worker thread
+        for _ in range(20):
+            self.app.processEvents()
+
+    def show_page(self, index):
+        self.window.tabs.setCurrentIndex(index)
+        self.settle()
+        self.window.resize(self.window.minimumSize())
+        self.settle()
+        return self.window.tabs.widget(index)
+
+    def assert_fits(self, area, where):
+        viewport = area.viewport().width()
+        body = area.widget()
+        self.assertGreater(viewport, 0, where)          # control: the page is laid out
+        self.assertEqual(self.window.width(), self.window.minimumWidth(), where)
+        ask = max(body.width(), body.minimumSizeHint().width())
+        self.assertLessEqual(ask, viewport,
+                             f'{where}: the page asks for {ask} px of a {viewport} px viewport')
+
+    def use_screen(self, width, height):
+        """Size the window as on a screen of this many logical pixels, until the test ends."""
+        from whisperwriter.ui import settings_window as sw
+        screen = mock.MagicMock()
+        screen.availableGeometry.return_value = QRect(0, 0, width, height)
+        with mock.patch.object(sw.QGuiApplication, 'primaryScreen', return_value=screen):
+            self.window.fit_to_screen()
+        self.addCleanup(self.window.fit_to_screen)
+
+    def base_width(self):
+        """The smallest width without the room: the form's and the column's."""
+        from whisperwriter.ui import settings_window as sw
+        return sw.MINIMUM_SIZE[0] + self.window.tabs.column_reserve()
+
+    def room(self):
+        from whisperwriter.ui import theme
+        return theme.px(theme.MAIN_WINDOW_ROOM_EM, self.window.fontInfo().pixelSize())
+
+    def test_the_smallest_width_has_room_for_the_names(self):
+        self.use_screen(1920, 1080)
+        self.assertGreater(self.room(), 0)
+        self.assertEqual(self.window.minimumWidth(), self.base_width() + self.room())
+        # a window that was narrower (saved so, or set so) is brought to it
+        self.window.resize(self.base_width(), 600)
+        self.assertEqual(self.window.width(), self.base_width() + self.room())
+
+    def test_a_small_screen_is_never_exceeded_and_the_pages_fit_there(self):
+        from whisperwriter.ui import settings_window as sw
+        width, height = SMALL_SCREEN
+        self.use_screen(width, height)
+        allowed = width - sw.FRAME_ALLOWANCE[0]
+        self.assertEqual(self.window.minimumWidth(),
+                         min(self.base_width() + self.room(), allowed))
+        self.assertLessEqual(self.window.width(), width)
+        self.check_every_page()
+
+    def test_every_page_fits_without_the_room(self):
+        """A screen with no room for it at all: the form's width and the column's."""
+        from whisperwriter.ui import settings_window as sw
+        self.use_screen(self.base_width() + sw.FRAME_ALLOWANCE[0], 1080)
+        self.assertEqual(self.window.minimumWidth(), self.base_width())     # control
+        self.check_every_page()
+        self.check_every_state()
+
+    def test_every_page_of_the_column_fits(self):
+        self.check_every_page()
+
+    def check_every_page(self):
+        count = self.window.tabs.count()
+        names = [self.window.tabs.tabText(i) for i in range(count)]
+        # control: the pages that are no settings, and the settings
+        self.assertGreaterEqual(count, 6 + len(self.window.tab_categories))
+        for index in range(count):
+            area = self.show_page(index)
+            with self.subTest(page=names[index]):
+                self.assert_fits(area, f'{self.language}/{names[index]}')
+        report = probe.full_data_report(self.window)
+        self.assertEqual([name for name, held in report.items() if not held], [], report)
+
+    def test_the_status_page_fits_long_names(self):
+        name = 'ggml_model_' + 'x' * 70          # one word, no place to break
+        self.window.set_status_provider(lambda: {
+            'activation_key': 'ctrl_right', 'mode': 'continuous', 'model': name, 'device': name,
+            'last_transcription_s': 1.0, 'reloading': False})
+        self.window.refresh_status()
+        self.window.set_model_review(name, 3)
+        try:
+            self.assert_fits(self.show_page(self.window.status_index), f'{self.language}/status')
+            table = self.window.status_page.table
+            self.assertTrue(any(name in str(cell) for row in table.rows for cell in row.cells),
+                            'control: the table holds the long name')
+        finally:
+            self.window.set_model_review('', 0)
+
+    def test_the_measure_sees_a_page_that_is_too_wide(self):
+        area = self.show_page(self.window.about_index)
+        wide = QLabel('x' * 400)
+        area.widget().layout().insertWidget(0, wide)
+        try:
+            self.settle()
+            with self.assertRaises(AssertionError):
+                self.assert_fits(area, 'control')
+        finally:
+            area.widget().layout().removeWidget(wide)
+            wide.hide()
+            wide.deleteLater()
+            self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    # -- the 逐字稿 page in its states ---------------------------------------------------------
+
+    def transcripts_view(self, past, queued, engine):
+        """A fresh view in the window's 逐字稿 page: `past` rows, `queued` files, `engine` as
+        `engine_status` says it; two of the past files have a long name."""
+        from whisperwriter.transcripts import store as tstore
+        from whisperwriter.ui.transcripts_view import TranscriptsView
+        folder = tempfile.mkdtemp(dir=self.root)
+        store = tstore.TranscriptStore(root=os.path.join(folder, 'store'))
+        queue = probe.FakeQueue(None, [])
+        if past or queued:
+            store, queue = probe.synthetic_transcripts(folder, past=past, queued=queued)
+            for name, status in ((LONG_NAME, tstore.INTERRUPTED), (LONG_CJK, tstore.DONE)):
+                source = os.path.join(folder, name)
+                with open(source, 'wb') as f:
+                    f.write(b'x')
+                made = store.create(source, 36000.0, 'model.bin', 'whisper.cpp')
+                store.append_cues(made.id, [tstore.TranscriptCue(0.0, 2.0, '字' * 200),
+                                            tstore.TranscriptCue(2.0, 4.0, 'y' * 200)], 4.0)
+                store.set_status(made.id, status)
+        view = TranscriptsView(queue, store, lambda: engine, lambda: None, lambda: None,
+                               ffmpeg=lambda: None)
+        page = self.window.transcripts_page
+        if page.view is not None:
+            page.view.hide()
+            page.layout().removeWidget(page.view)
+            page.view.deleteLater()
+            page.view = None
+        self.window.set_transcripts_view(view)
+        return view, store
+
+    def assert_transcripts_fit(self, view, state):
+        area = self.show_page(self.window.transcripts_index)
+        where = f'{self.language}/transcripts/{state}'
+        self.assert_fits(area, where)
+        zone = view.drop_zone
+        self.assertTrue(zone.isVisible(), where)
+        right = zone.mapTo(area.viewport(), QPoint(zone.width(), 0)).x()
+        self.assertLessEqual(right, area.viewport().width(), f'{where}: the drop zone is cut off')
+        self.assertLessEqual(zone.minimumSizeHint().width(), zone.width(), where)
+
+    def test_the_transcripts_page_fits_in_every_state(self):
+        self.check_every_state()
+
+    def check_every_state(self):
+        for state, past, queued, engine in (('empty', 0, 0, None),
+                                            ('message api', 0, 0, 'api'),
+                                            ('message no model', 0, 0, 'no_model'),
+                                            ('message cpu', 0, 0, 'cpu'),
+                                            ('list', 6, 0, None),
+                                            ('queue', 6, 3, None)):
+            with self.subTest(state=state):
+                view, _store = self.transcripts_view(past, queued, engine)
+                self.assert_transcripts_fit(view, state)
+        view, store = self.transcripts_view(6, 3, None)
+        opened = next(t for t in store.list() if t.source_name == LONG_CJK)
+        view.open_transcript(opened.id)
+        self.settle()
+        self.assertIsNotNone(view.source, 'control: a transcript is open')
+        self.assert_transcripts_fit(view, 'open')
+        view.toolbox.advanced_toggle.setChecked(True)
+        self.assert_transcripts_fit(view, 'open with the advanced export')
+
+
+class EveryPageTraditionalChinese(EveryPageEnglish):
+
+    language = 'zh_TW'
+
+
+if __name__ == '__main__':
+    unittest.main()
