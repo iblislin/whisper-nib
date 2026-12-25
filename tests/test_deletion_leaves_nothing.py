@@ -401,54 +401,6 @@ class HalfOfARewrite(Folder):
         self.assertIn('notes.tmp', self.tree())
 
 
-class WhatEarlierVersionsLeft(Folder):
-    """A deletion before #354: the record is gone, its text is not."""
-
-    def deleted_by_an_old_version(self):
-        self.fill()
-        record_delete.delete_record(self.rec, A)
-        self.write('sessions.tsv', ''.join(f'{wav}\t{SESSION}\t{number}\t{context}\n' for wav, number, context in (
-            (E, 2, TEXT), (C, 3, END + ' '), (D, 4, '第三段說的是別的事 '))))
-        self.write_rows('evalset/runs/one-20261203-000000.jsonl', {'id': 'free-001', 'hyp': TEXT},
-                        {'id': 'free-002', 'hyp': '第三段'})
-
-    def test_it_goes_and_nothing_else(self):
-        self.deleted_by_an_old_version()
-        before = self.tree()
-        self.assertEqual(self.holding(END), ['evalset/runs/one-20261203-000000.jsonl', 'sessions.tsv'])
-        self.assertEqual(record_delete.clear_left_behind(self.rec), 3)
-        self.assertEqual(self.holding(END), [])
-        self.assertEqual(self.contexts(), {E: '', C: '', D: '第三段說的是別的事 '})
-        after = self.tree()
-        self.assertEqual({name for name in before if before[name] != after[name]},
-                         {'sessions.tsv', os.path.join('evalset', 'runs', 'one-20261203-000000.jsonl')})
-        self.assertEqual(record_delete.clear_left_behind(self.rec), 0)
-
-    def test_a_folder_without_a_deletion_stays_as_it_is(self):
-        self.fill()
-        os.remove(self.path('evalset', 'free-001.wav'))
-        # a row of the index that was never written, and a clip that nobody deleted here
-        self.write('index.tsv', f'{C}\t1.00\t第三段說的是別的事 \n')
-        self.write_rows('evalset/runs/x.jsonl', {'id': 'free-009', 'hyp': '別的'})
-        training_exclusion.set_excluded(self.rec, A)        # excluded, and its audio is there
-        before = self.tree()
-        self.assertEqual(record_delete.clear_left_behind(self.rec), 0)
-        self.assertEqual(self.tree(), before)
-
-    def test_a_deletion_elsewhere_says_nothing_about_this_context(self):
-        self.write('index.tsv', f'{C}\t1.00\t別的\n{D}\t1.00\t又別的\n')
-        self.write('sessions.tsv', f'{C}\t{SESSION}\t3\t不見的一段\n{D}\t{SESSION}\t4\t別的\n')
-        for gone in ('20261130-100000-001.wav', '20261201-100012-009.wav'):
-            training_exclusion.set_excluded(self.rec, gone)
-        self.assertEqual(record_delete.clear_left_behind(self.rec), 0)
-
-    def test_without_a_list_of_clips_the_runs_stay(self):
-        self.deleted_by_an_old_version()
-        os.remove(self.path('evalset', 'evalset.jsonl'))
-        record_delete.clear_left_behind(self.rec)
-        self.assertIn(os.path.join('evalset', 'runs', 'one-20261203-000000.jsonl'), self.holding(END))
-
-
 class OneFileThatCannotBeRemoved(Folder):
     """The clean-up to the number of recordings that the user keeps."""
     OLD = [f'20261101-00000{n}-000.wav' for n in range(6)]

@@ -474,7 +474,6 @@ def _finish_deletions():
     from whisperwriter import record_delete
     from whisperwriter.transcripts import store as transcript_store
     for work in (lambda: record_delete.finish_open_deletions(app_paths.recordings_dir()),
-                 lambda: record_delete.clear_left_behind(app_paths.recordings_dir()),
                  lambda: transcript_store.finish_deletions(transcript_store.transcripts_dir())):
         try:
             work()
