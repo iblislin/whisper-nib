@@ -6453,10 +6453,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>{name}（沒下載完）</translation>
     </message>
     <message>
-        <source>Delete</source>
-        <translation>刪除</translation>
-    </message>
-    <message>
         <source>Keep</source>
         <translation>保留</translation>
     </message>
@@ -6478,6 +6474,22 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>, </source>
         <translation>、</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>刪除</translation>
+    </message>
+    <message numerus="yes">
+        <source>Delete %n file(s) ({size})</source>
+        <translation>
+            <numerusform>刪除 %n 個檔案（{size}）</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Delete %n model(s) ({size})</source>
+        <translation>
+            <numerusform>刪除 %n 個模型（{size}）</numerusform>
+        </translation>
     </message>
     <message>
         <source>Not every file could be deleted. {size} freed.</source>

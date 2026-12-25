@@ -5,9 +5,9 @@ The quiet line about model files that nobody uses any more (#309), on the 「狀
 model list:
 
     r6 的模型已經 30 天沒有使用，佔 874 MB。
-    [刪除] [保留]
+    [刪除] [保留]                         for several: [刪除 3 個模型（2.4 GB）]
 
-A grey message, no dialog; it takes no place while there is nothing to say. The files it speaks of are
+A grey message with grey buttons, no dialog; it takes no place while there is nothing to say. The files it speaks of are
 its tooltip. After 「刪除」 it says what was freed, until the page is left. The state, and everything
 that looks at the disk, is `unused_models.UnusedModels`; both pages show the same one.
 """
@@ -44,7 +44,8 @@ class UnusedLine(Message):
         self.setObjectName('unused_models_line')
         self.source = None
         self._said = None                       # (text, tooltip, variant) as last set
-        self.delete_button = Button(translate('unused_line', 'Delete'), 'red')
+        # grey, for a quiet line; red is for the trash buttons of the list. Its text: refresh
+        self.delete_button = Button('')
         self.delete_button.setObjectName('unused_models_delete')
         self.delete_button.clicked.connect(self._delete)
         self.keep_button = Button(translate('unused_line', 'Keep'))
@@ -93,6 +94,9 @@ class UnusedLine(Message):
         elif items:
             self._say(unused_models.line_text(items), '\n'.join(
                 f'• {file_name(item)}: {format_size(item.size)}' for item in items), None)
+            text = unused_models.delete_text(items)
+            if self.delete_button.text() != text:
+                self.delete_button.setText(text)
         else:
             self.hide()
             return

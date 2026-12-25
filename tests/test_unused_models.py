@@ -15,6 +15,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import shutil
 import threading
 import unittest
 from unittest import mock
@@ -22,7 +23,7 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-from i18n_support import zh_tw_module  # noqa: E402
+from i18n_support import use_language, zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -136,7 +137,48 @@ class TheLine(Case):
         self.assertEqual(line.text(), 'r6 的模型已經 30 天沒有使用，佔 1.0 MB。')
         self.assertIsNone(line.variant())
         self.assertEqual([(b.text(), b.variant) for b in (line.delete_button, line.keep_button)],
-                         [('刪除', 'red'), ('保留', 'default')])
+                         [('刪除', 'default'), ('保留', 'default')])
+
+    def part(self, spec):
+        for suffix in ('.part', '.part.json'):
+            self.put(spec.file + suffix, size=500_000)
+
+    def test_the_button_says_how_many_and_how_much_when_it_is_more_than_one(self):
+        spec = next(s for s in ct2_models.own_models() if s.key.endswith('r4'))
+
+        def ct2():
+            self.put('model.bin', os.path.join(self.dir, 'ct2', spec.key), size=1_000_000)
+        for what, make, text in (
+                ('one model', lambda: self.old(R6), '刪除'),
+                ('models of both lists', lambda: (ct2(), self.old(R6, R4)), '刪除 3 個模型（3.0 MB）'),
+                ('a preview file is no model', lambda: self.old(R6, R6_PREVIEW),
+                 '刪除 2 個檔案（2.0 MB）'),
+                ('what one download left', lambda: self.part(R4), '刪除'),
+                ('what two downloads left', lambda: (self.part(R4), self.part(R7)),
+                 '刪除 2 個檔案（2.0 MB）'),
+                ('a model and what a download left', lambda: (self.old(R6), self.part(R4)),
+                 '刪除 2 個檔案（2.0 MB）')):
+            with self.subTest(what):
+                shutil.rmtree(self.dir)
+                self.put(R7.file)
+                make()
+                if os.path.exists(self.record):
+                    os.remove(self.record)
+                self.start(0, self.new)
+                self.unused.outdate()
+                page = self.page()
+                self.assertEqual(page.unused_line.delete_button.text(), text)
+                page.hide()
+
+    def test_the_button_in_english(self):
+        self.addCleanup(use_language, 'zh_TW')
+        use_language('en')
+        self.old(R6, R4)
+        self.assertEqual(self.page().unused_line.delete_button.text(), 'Delete 2 models (2.0 MB)')
+        self.part(R7)
+        self.start(0, self.new)
+        self.unused.outdate()
+        self.assertEqual(self.page().unused_line.delete_button.text(), 'Delete 3 files (3.0 MB)')
 
     def test_a_page_that_was_in_view_before_it_got_its_source(self):
         self.old(R6)

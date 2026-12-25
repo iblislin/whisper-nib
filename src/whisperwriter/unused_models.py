@@ -29,6 +29,7 @@ from whisperwriter import ct2_models
 from whisperwriter import error_log
 from whisperwriter import model_delete
 from whisperwriter import model_use
+from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import translate
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
@@ -221,6 +222,19 @@ def line_text(items):
     keys = dict.fromkeys(model_use.round_of(item.spec).key for item in files)
     rounds = translate('unused_models', ', ').join(keys)
     return text.format(rounds=rounds, days=days, size=size_text(items))
+
+
+def delete_text(items):
+    """The button. For more than one it says how many and how much, so that nobody deletes several
+    without seeing it. A preview file, and what a download left, is a file and not a model."""
+    if len(items) == 1:
+        return translate('unused_models', 'Delete')
+    # literal texts with a count: what lupdate reads as plural texts
+    if any(item.kind == model_use.PART or models.is_adapter(item.spec) for item in items):
+        text = translate('unused_models', 'Delete %n file(s) ({size})', '', len(items))
+    else:
+        text = translate('unused_models', 'Delete %n model(s) ({size})', '', len(items))
+    return text.format(size=size_text(items))
 
 
 def done_text(done):
