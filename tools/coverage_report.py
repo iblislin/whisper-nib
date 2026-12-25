@@ -33,7 +33,8 @@ CONFIG = os.path.join(REPO, 'pyproject.toml')
 CONTROL = os.path.join(REPO, 'tests', 'fixtures', 'coverage_control', 'control.py')
 NEVER = 'never'         # the one function of the control that nobody calls
 DATA, PROCESSES = 'coverage.data', 'processes.json'
-PROCESS_LOG = 'processes.txt'       # written by coverage itself (COVERAGE_DEBUG=process)
+FAILED = 'failed.json'              # written by run_tests_parallel.py: the ids of its red tests
+PROCESS_LOG = 'processes.txt'      # written by coverage itself (COVERAGE_DEBUG=process)
 MEASURED = ('src', 'server')
 
 
@@ -184,7 +185,7 @@ def report(root, out, expect_jobs=None, partial=False):
         ok = False
         text.append('COVERAGE: ' + line)
 
-    paths, started, lost = [], 0, 0
+    paths, failed, started, lost = [], [], 0, 0
     for job in jobs:
         path = os.path.join(root, job, DATA)
         if not os.path.isfile(path):
@@ -196,6 +197,11 @@ def report(root, out, expect_jobs=None, partial=False):
         with open(os.path.join(root, job, PROCESSES), encoding='utf-8') as handle:
             counts = json.load(handle)
         started, lost = started + counts['started'], lost + counts['lost']
+        try:
+            with open(os.path.join(root, job, FAILED), encoding='utf-8') as handle:
+                failed += json.load(handle)
+        except OSError:
+            wrong(f'{job} does not say which tests failed')
     if expect_jobs is not None and len(jobs) != expect_jobs:
         wrong(f'{len(jobs)} jobs, expected {expect_jobs}')
     if not paths:
@@ -214,6 +220,9 @@ def report(root, out, expect_jobs=None, partial=False):
         if not faults:
             text.append('control: every line known to be run is shown as run, the one known not to be is not')
     text.append(f'{len(jobs)} jobs, {started} Python programs; {lost} ended without writing what they ran')
+    # A red test does not stop the report (the job that ran it is red), but it is named in it.
+    text.append(f'{len(failed)} tests failed; what they did not reach is missing here' if failed else 'no test failed')
+    text += [f'FAILED: {name}' for name in sorted(failed)]
     absent = sorted(os.path.relpath(name, REPO) for name in cov.get_data().measured_files() if not os.path.isfile(name))
     if absent:                      # its lines cannot be told: said, and left out
         text.append(f'{len(absent)} recorded files are not in this checkout: {", ".join(absent[:5])}')

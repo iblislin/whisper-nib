@@ -111,7 +111,7 @@ class TheRunner(Folder):
         done, *_ = self.run_it('on', '--coverage', self.path('cov'))
         self.assertIn('coverage: 1 shards, 4 Python programs, 1 of them ended without writing', done.stdout)
         self.assertEqual(done.stdout.rstrip().splitlines()[-1], 'OK')       # tools/remote_suite.sh reads it
-        self.assertEqual(sorted(os.listdir(self.path('cov'))), ['coverage.data', 'processes.json'])
+        self.assertEqual(sorted(os.listdir(self.path('cov'))), ['coverage.data', 'failed.json', 'processes.json'])
         from coverage import CoverageData
         data = CoverageData(basename=self.path('cov', 'coverage.data'))
         data.read()
@@ -199,7 +199,7 @@ class Joining(Folder):
 class TheReport(Folder):
     PROGRAM = os.path.join(REPO, 'src', 'whisperwriter', 'numerals.py')
 
-    def job(self, name, control=None, program=True, at=REPO):
+    def job(self, name, control=None, program=True, at=REPO, failed=()):
         """A job's data: the control as it must be, without the lines of `control[0]`, with those of `control[1]`."""
         from coverage import CoverageData
         without, with_too = control or ((), ())
@@ -215,6 +215,8 @@ class TheReport(Folder):
         data.close()
         with open(self.path('jobs', name, coverage_report.PROCESSES), 'w', encoding='utf-8') as f:
             json.dump({'shards': 1, 'started': 5, 'lost': 2}, f)
+        with open(self.path('jobs', name, coverage_report.FAILED), 'w', encoding='utf-8') as f:
+            json.dump(list(failed), f)
 
     def report(self, *options):
         return self.tool('report', self.path('jobs'), '--out', self.path('out'), *options)
@@ -231,6 +233,21 @@ class TheReport(Folder):
         self.assertEqual(summary.count('numerals.py'), 1)
         self.assertNotIn('coverage\\_control', summary)
         self.assertTrue(os.path.isfile(self.path('out', 'html', 'index.html')))
+
+    def test_a_red_test_is_named_and_does_not_stop_the_report(self):
+        self.job('one', failed=['test_x.T.test_red'])
+        self.job('two')
+        done = self.report()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        with open(self.path('out', 'summary.md'), encoding='utf-8') as f:
+            summary = f.read()
+        self.assertIn('- 1 tests failed', summary)
+        self.assertIn('- FAILED: test_x.T.test_red\n', summary)
+        self.assertIn('src/whisperwriter/numerals.py', summary)
+        os.remove(self.path('jobs', 'two', coverage_report.FAILED))
+        done = self.report()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn('two does not say which tests failed', done.stdout)
 
     def test_a_recorded_file_that_is_not_in_the_checkout_is_named_and_left_out(self):
         self.job('one')

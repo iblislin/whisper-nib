@@ -800,6 +800,10 @@ def run_parallel(modules, jobs, python, tests_dir, log_dir, timeout, durations_p
     if coverage_dir:
         text, joined = join_coverage(python, coverage_dir, len(procs))
         print(text, flush=True)
+        # for the report: what these did not reach is missing in it
+        with open(os.path.join(coverage_dir, 'failed.json'), 'w', encoding='utf-8') as handle:
+            json.dump([p['id'] for p in summary['problems']]
+                      + [f"{m['module']} (no result)" for m in summary['missing']], handle)
         summary['ok'] = summary['ok'] and joined
     print(format_summary(summary, wall), flush=True)
     return 0 if summary['ok'] else 1
