@@ -374,7 +374,9 @@ The observable sequence, in order:
      `replaced += n`. Non-zero → note `'the BackSpace burst failed part-way'`, no further one, and the
      burst is marked failed. After each: when `active_window_id()` is not `target`
      (`'another-window'`), or `last_paste.moves` has changed, which is a click or a key of the user
-     (`'interrupted'`; this bracket is `synthetic(guard, only=KeyCode.BACKSPACE)`: another key is not ours),
+     (`'interrupted'`; this bracket is `synthetic(guard, only=KeyCode.BACKSPACE)`: another key is not ours;
+     inside a piece it comes too late: Ctrl + A at a random moment still lost the whole text in 46 of 60 runs,
+     30 of 30 before),
      the replacement ends there, also when the window is back at once: the text goes to the clipboard, no
      key is sent, `PasteNotSent` of that reason, with `replaced`.
 9. `blocked_reason()` again (§4.7a; after a burst a reason also disarms `last_paste`). With a known target,
