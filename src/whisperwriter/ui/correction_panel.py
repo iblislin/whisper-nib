@@ -63,7 +63,7 @@ from shiboken6 import isValid
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths
 from whisperwriter import audio_clip
-from whisperwriter import error_log, line_files, record_delete, training_exclusion
+from whisperwriter import error_log, late_transcription, line_files, record_delete, training_exclusion
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.continuous_session import stitch
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -119,6 +119,7 @@ UNREADABLE_AUDIO = QT_TRANSLATE_NOOP('correction_popup',
 NO_AUDIO_OUTPUT = QT_TRANSLATE_NOOP('correction_popup', 'Cannot play: no audio output device')
 # A recording without a text (#296): its row in the list, and why its button waits (waiting_note.py)
 NO_TEXT_YET = QT_TRANSLATE_NOOP('correction_popup', 'not transcribed yet')
+NOT_TRANSCRIBED = QT_TRANSLATE_NOOP('correction_popup', 'could not be transcribed')
 ANOTHER_RUNS = QT_TRANSLATE_NOOP('correction_popup', 'Another recording is being transcribed.')
 VERIFY_TEXT = QT_TRANSLATE_NOOP('correction_popup', 'Label')
 # The right-click menu of a record (#186)
@@ -1176,10 +1177,21 @@ class CorrectionState(CorrectionSource):
         self.transcriber = None         # callable(wav): starts it; None: nothing can yet
         self.transcriber_refusal = lambda: ''       # why it cannot now, in the interface language
 
-    def set_waiting(self, waiting):
-        """The recordings that an earlier run left without a text (unfinished.look)."""
-        self.waiting = dict(waiting)
+    def update_waiting(self, waiting):
+        """{wav: its place (unfinished.read)}, or None for one that waits no more: from an earlier run
+        (unfinished.look), or a dictation whose recognition has just failed."""
+        for wav, place in waiting.items():
+            if place is None:
+                self._waits_no_more(wav)
+            else:
+                self.waiting[wav] = place
         self.dictated()
+        self.waitingChanged.emit()
+
+    def _waits_no_more(self, wav):
+        self.waiting.pop(wav, None)
+        if self.waiting_states.get(wav) != waiting_note.RUNNING:    # until the answer comes, no other can start
+            self.waiting_states.pop(wav, None)
 
     def is_waiting(self, key):
         return key in self.waiting
@@ -1189,20 +1201,35 @@ class CorrectionState(CorrectionSource):
         refusal = self.transcriber_refusal()
         if not refusal and waiting_note.RUNNING in self.waiting_states.values() and state != waiting_note.RUNNING:
             refusal = tr(ANOTHER_RUNS)
-        return waiting_note.Facts(state, refusal)
+        return waiting_note.Facts(state, refusal, bool(self.waiting.get(key, {}).get('failed')))
 
     def ask_transcribe(self, key):
-        if self.transcriber is not None and self.is_waiting(key) and not self.waiting_facts(key).refusal:
-            self.transcriber(key)
+        facts = self.waiting_facts(key)
+        if (self.transcriber is not None and self.is_waiting(key) and not facts.refusal
+                and facts.state != waiting_note.RUNNING and self.transcriber(key)):
+            self.set_waiting_state(key, waiting_note.RUNNING)
 
     def set_waiting_state(self, key, state):
         """`state`: one of waiting_note's."""
         self.waiting_states[key] = state
         self.waitingChanged.emit()
 
+    def transcribed(self, key, outcome):
+        """The answer of the transcriber (late_transcription)."""
+        self.waiting_states.pop(key, None)
+        if outcome in (late_transcription.DONE, late_transcription.GONE) or not self.is_waiting(key):
+            self.update_waiting({key: None})
+        else:
+            self.set_waiting_state(key, {late_transcription.SILENT: waiting_note.SILENT,
+                                         late_transcription.FAILED: waiting_note.FAILED,
+                                         late_transcription.LEFT: waiting_note.NOT_YET}[outcome])
+
     def _add_waiting(self):
         """Put the recordings without a text among the others, each at its time, also those that are older
         than the list goes back: nothing else would show them. Their names are times."""
+        for wav in [wav for wav, state in self.waiting_states.items() if state == waiting_note.SILENT]:
+            del self.waiting_states[wav]        # it has its line, an empty one: not listed any more
+            self.waiting.pop(wav, None)
         listed = {wav for wav, _text in self.entries}
         waiting = sorted((wav for wav in self.waiting if wav not in listed), reverse=True)
         entries = []
@@ -1214,7 +1241,7 @@ class CorrectionState(CorrectionSource):
         for wav, place in self.waiting.items():
             if wav not in listed:
                 self.statuses[wav] = WAITING_STATUS
-                if place:
+                if 'session' in place:
                     self.sessions[wav] = SessionInfo(place['session'], place['number'], '')
 
     def reload(self):
@@ -1290,8 +1317,7 @@ class CorrectionState(CorrectionSource):
             self.drafts.pop(key, None)
             self.drafts_before_mark.discard(key)
             self.picks.pop(key, None)
-            self.waiting.pop(key, None)
-            self.waiting_states.pop(key, None)
+            self._waits_no_more(key)
         finally:
             self.reload()
 
@@ -1302,7 +1328,9 @@ class CorrectionState(CorrectionSource):
         return display_text(original)
 
     def row_label(self, key, text):
-        return row_label(key, tr(NO_TEXT_YET) if self.is_waiting(key) else text)
+        if self.is_waiting(key):
+            text = tr(NOT_TRANSCRIBED if self.waiting[key].get('failed') else NO_TEXT_YET)
+        return row_label(key, text)
 
     def load_audio(self, key, done):
         """The file is the top-level wav, else its hard link in labeled/ (the 「儲存錄音」 cap

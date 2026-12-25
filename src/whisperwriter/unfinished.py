@@ -10,7 +10,7 @@ version, or somebody else put it there, or the disk refused the sign.
 
 In it is the place in a continuous recording, `{"session": id, "number": n}`, because the line in
 sessions.tsv is written only with the text; `{}` for a single dictation. One that cannot be read is a single
-dictation. The name does not end in .wav: it would count as a recording.
+dictation. A second line `failed` says that the recognition failed. The name does not end in .wav: it would count as a recording.
 
 No Qt: transcription.py, record_delete.py and the start use it.
 """
@@ -20,6 +20,13 @@ import os
 from whisperwriter import audio_clip
 
 PREFIX, SUFFIX = '.transcribing-', '.open'
+FAILED_LINE = '\nfailed'
+# The newest recordings with a sign that the limit of kept recordings leaves alone (transcription._prune):
+# with a server that is away for a day every dictation would leave one.
+PROTECTED = 50
+
+listener = None         # callable(folder, wav, place or None), on any thread: main.py shows it
+program_ends = False    # main.cleanup
 
 
 def path(folder, wav):
@@ -37,6 +44,26 @@ def write(folder, wav, session=None):
         pass
 
 
+def mark_failed(folder, wav):
+    """The recognition of the recording failed, which is another thing to tell the user than that the program
+    ended. A line of its own behind the first: one that is cut off takes nothing away. Nothing while the
+    program ends: the engine is stopped under the last dictation then, and that is no failure of it."""
+    if program_ends or not has(folder, wav):
+        return
+    try:
+        with open(path(folder, wav), 'a', encoding='utf-8') as f:
+            f.write(FAILED_LINE)
+    except OSError:
+        pass
+    tell(folder, wav, dict(read(folder, wav), failed=True))
+
+
+def tell(folder, wav, place):
+    """The list hears that `wav` waits for its text (`place`: what `read` gives), or None: that it is gone."""
+    if listener is not None:
+        listener(folder, wav, place)
+
+
 def remove(folder, wav):
     """A sign that stays although its line is written does no harm: the look at the start removes it."""
     try:
@@ -46,15 +73,21 @@ def remove(folder, wav):
 
 
 def read(folder, wav):
-    """{'session': id, 'number': n}, or {} for a single dictation."""
+    """{'session': id, 'number': n}, or {} for a single dictation; with 'failed': True when the recognition
+    failed (mark_failed)."""
     try:
         with open(path(folder, wav), encoding='utf-8') as f:
-            place = json.load(f)
+            first, _, rest = f.read().partition('\n')
     except (OSError, ValueError):
         return {}
+    found = {'failed': True} if rest.startswith(FAILED_LINE.strip()) else {}
+    try:
+        place = json.loads(first)
+    except ValueError:
+        return found
     if isinstance(place, dict) and isinstance(place.get('session'), str) and isinstance(place.get('number'), int):
-        return {'session': place['session'], 'number': place['number']}
-    return {}
+        found.update(session=place['session'], number=place['number'])
+    return found
 
 
 def has(folder, wav):

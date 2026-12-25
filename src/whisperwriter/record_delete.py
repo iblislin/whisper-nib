@@ -217,6 +217,9 @@ class _CarriedText:
     what a neighbour said. A deleted segment without a text handed on the one before it, so it takes no
     context with it.
 
+    A segment that got its text only later (#296) handed on nothing. Its line stands behind those of the
+    segments that were spoken after it (transcription._insert_line).
+
     `segment` is (session id, number) of the deleted record, None for a single take, whose text is in
     no context."""
 
@@ -225,7 +228,10 @@ class _CarriedText:
         # nothing was recognised: the text before it went on to the next segment
         self.silent = wav in indexed and not indexed[wav].strip()
         self._said = set()
+        self._line = {}         # number -> where its line stands
         if segment is not None:
+            self._line = {number: at for at, (_wav, session_id, number, _context) in enumerate(rows)
+                          if session_id == segment[0]}
             self._said = {number for other, session_id, number, _context
                           in rows if session_id == segment[0] and other != wav
                           and indexed.get(other, '').strip()}
@@ -236,7 +242,9 @@ class _CarriedText:
             return False
         if session_id != self.segment[0] or number <= self.segment[1]:
             return False
-        return not self.silent and not any(self.segment[1] < said < number for said in self._said)
+        return not self.silent and not any(
+            self.segment[1] < said < number and self._line[said] < self._line.get(number, -1)
+            for said in self._said)
 
 
 def _scrub_sessions(rec_dir, wav, carried):

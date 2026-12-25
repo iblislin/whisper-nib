@@ -19,6 +19,7 @@ from unittest import mock
 from test_correction_panel import APP, REPO, Case, cpn, write_wav, zh_tw_module  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
+from whisperwriter import late_transcription  # noqa: E402
 from whisperwriter.ui import waiting_note  # noqa: E402
 
 zh_tw_module(globals())
@@ -30,7 +31,8 @@ class Waiting(Case):
         self.times = [wav for wav, _text in cpn.read_recent()]      # newest first
         self.wav = self.name_between(self.times[3], self.times[2])
         self.asked = []
-        self.state.transcriber = self.asked.append
+        self.state.transcriber = lambda wav: self.asked.append(wav) or self.starts
+        self.starts = True
 
     def name_between(self, older, newer):
         """A recording of the time between two of the list, with its sound."""
@@ -44,7 +46,7 @@ class Waiting(Case):
 
     def show(self, waiting=None):
         self.open_both()
-        self.state.set_waiting({self.wav: {}} if waiting is None else waiting)
+        self.state.update_waiting({self.wav: {}} if waiting is None else waiting)
         APP.processEvents()
 
     def row_of(self, view, wav):
@@ -98,7 +100,7 @@ class TheRow(Waiting):
     def test_it_counts_as_unlabelled(self):
         self.open_both()
         before = self.panel.unlabelled_count()
-        self.state.set_waiting({self.wav: {}})
+        self.state.update_waiting({self.wav: {}})
         self.assertEqual(self.panel.unlabelled_count(), before + 1)
         self.panel.set_unlabelled_only(True)
         self.assertEqual(self.panel.list.item(self.row_of(self.panel, self.wav)).data(Qt.UserRole),
@@ -146,7 +148,7 @@ class TheMessage(Waiting):
         self.assertFalse(self.panel.waiting_note.button.isVisible())
         self.assertEqual(self.panel.waiting_note.text(), '程式結束時還在轉寫。')
         other = self.recording('20200101-000000-000.wav')
-        self.state.set_waiting({self.wav: {}, other: {}})
+        self.state.update_waiting({self.wav: {}, other: {}})
         self.select(other, self.panel)
         self.assertTrue(self.panel.waiting_note.button.isVisible())
 
@@ -212,7 +214,7 @@ class TheMessage(Waiting):
         os.remove(os.path.join(self.tmp, 'index.tsv'))
         self.open_both()
         self.assertTrue(self.panel.is_empty)
-        self.state.set_waiting({self.wav: {}})
+        self.state.update_waiting({self.wav: {}})
         APP.processEvents()
         self.assertFalse(self.panel.is_empty)
         self.assertTrue(self.panel.waiting_note.isVisible())
@@ -230,9 +232,17 @@ class TheButton(Waiting):
     def test_a_click_asks_for_the_text(self):
         self.show()
         self.select(self.wav)
+        self.starts = False         # it could not start: nothing shows that it runs
         for view in (self.panel, self.popup.panel):
             QTest.mouseClick(self.button(view), Qt.LeftButton)
         self.assertEqual(self.asked, [self.wav] * 2)
+        self.starts = True
+        for _twice in range(2):
+            for view in (self.panel, self.popup.panel):
+                QTest.mouseClick(self.button(view), Qt.LeftButton)
+                self.state.ask_transcribe(self.wav)
+        self.assertEqual(self.asked, [self.wav] * 3)
+        self.assertTrue(self.button()._loading and self.button(self.popup.panel)._loading)
 
     def test_while_the_engine_cannot(self):
         self.state.transcriber_refusal = lambda: '模型載入中，請稍候'
@@ -264,6 +274,75 @@ class TheButton(Waiting):
                          ('這次沒有成功，聲音還在。', True, True))
         self.state.set_waiting_state(self.wav, waiting_note.SILENT)
         self.assertEqual((message.text(), self.button().isVisible()), ('沒有聽到說話。', False))
+        self.state.reload()         # it has its line, an empty one
+        self.assertEqual([wav for wav, _text in self.state.entries], self.times)
+
+    def test_the_text_comes_into_the_row_that_is_shown(self):
+        self.show()
+        self.select(self.wav)
+        QTest.mouseClick(self.button(), Qt.LeftButton)
+        with open(os.path.join(self.tmp, 'index.tsv'), encoding='utf-8') as f:
+            lines = f.read().splitlines()
+        lines.insert(lines.index(next(line for line in lines if line.startswith(self.times[2]))),
+                     f'{self.wav}\t0.50\t終於有字了 ')
+        with open(os.path.join(self.tmp, 'index.tsv'), 'w', encoding='utf-8') as f:
+            f.write('\n'.join(lines) + '\n')
+        self.state.transcribed(self.wav, late_transcription.DONE)
+        for view in (self.panel, self.popup.panel):
+            self.assertEqual(view._entries_wav(view.list.currentRow()), self.wav)
+            self.assertTrue(view.edit.isVisible() and view.waiting_note.isHidden())
+            self.assertEqual((view.committed.toPlainText(), view.edit.toPlainText()), ('終於有字了',) * 2)
+            self.assertTrue(view.verify_button.isEnabled())
+            self.assertEqual(view.list.currentItem().text(), f'{self.wav[9:11]}:{self.wav[11:13]}  終於有字了')
+        self.assertEqual((self.state.drafts, self.state.waiting, self.state.waiting_states), ({}, {}, {}))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'corrections.jsonl')))
+
+    def test_a_row_deleted_while_it_runs(self):
+        other = self.recording('20200101-000000-000.wav')
+        self.show({self.wav: {}, other: {}})
+        self.select(self.wav)
+        self.state.ask_transcribe(self.wav)
+        self.state.delete(self.wav)
+        self.assertNotIn(self.wav, dict(self.state.entries))
+        self.select(other)
+        self.assertEqual((self.button().isEnabled(), self.button().toolTip()), (False, '正在轉寫另一段。'))
+        self.state.transcribed(self.wav, late_transcription.GONE)
+        self.assertTrue(self.button().isEnabled())
+        self.assertNotIn(self.wav, dict(self.state.entries))
+
+
+class AFailedOne(Waiting):
+    """Its recognition failed: another thing than a program that ended."""
+
+    def test_the_row_and_the_message_say_so(self):
+        other = self.recording('20200101-000000-000.wav')
+        self.show({self.wav: {'failed': True}, other: {}})
+        self.select(self.wav)
+        note = self.panel.waiting_note
+        self.assertEqual(self.panel.list.currentItem().text()[7:], '沒有轉寫成功')
+        self.assertEqual((note.message.header_text(), note.text(), note.button.text()),
+                         ('這段沒有轉寫成功', '聲音還在。', '轉寫'))
+        self.select(other)          # the control
+        self.assertEqual((self.panel.list.currentItem().text()[7:], note.message.header_text()),
+                         ('還沒轉寫完', '這段還沒轉寫完'))
+
+    def test_a_cut_off_one_that_fails_becomes_one(self):
+        self.show()
+        self.select(self.wav)
+        self.state.ask_transcribe(self.wav)
+        self.state.update_waiting({self.wav: {'failed': True}})
+        self.state.transcribed(self.wav, late_transcription.FAILED)
+        note = self.panel.waiting_note
+        self.assertEqual((note.message.header_text(), note.text()), ('這段沒有轉寫成功', '這次沒有成功，聲音還在。'))
+        self.assertTrue(note.button.isEnabled())
+        self.assertEqual(self.panel.list.currentItem().text()[7:], '沒有轉寫成功')
+
+    def test_without_its_audio(self):
+        self.show({self.wav: {'failed': True}})
+        os.remove(os.path.join(self.tmp, self.wav))
+        self.select(self.times[0], self.panel)
+        self.select(self.wav, self.panel)
+        self.assertEqual((self.panel.waiting_note.text(), self.panel.waiting_note.button.isVisible()), ('', False))
 
 
 ROOM = r"""
@@ -293,12 +372,13 @@ scroll.setFrameShape(QFrame.NoFrame)
 scroll.setWidget(page)
 scroll.resize(page.minimumSizeHint().width(), 400)
 scroll.show()
-state.set_waiting({wav: {}})
+state.update_waiting({wav: {}})
 popup.open_popup()
 popup._free = True
 popup._set_size(popup._smallest)
 out = []
 for name in (waiting_note.NOT_YET, waiting_note.FAILED, waiting_note.SILENT):
+    state.update_waiting({wav: {'failed': True} if name == waiting_note.FAILED else {}})
     state.set_waiting_state(wav, name)
     for kind, view in (('page', page.panel), ('popup', popup.panel)):
         view.list.setCurrentRow(next(r for r in range(view.list.count()) if view._entries_wav(r) == wav))

@@ -3,9 +3,9 @@
 """
 Dictates in many processes, each killed at another operation on a file (#296).
 
-    python tests/fixtures/cut_off_kill_probe.py <folder for the results> <single|segment|empty|fails>
+    python tests/fixtures/cut_off_kill_probe.py <folder for the results> <single|segment|empty|fails|late>
 
-For step 1, 2, ... a process of its own (a fork, so POSIX only) dictates once into `<results>/<step>`. Right
+`late`: not a dictation, but the text that a failed one gets later (transcribe_waiting) is killed. For step 1, 2, ... a process of its own (a fork, so POSIX only) dictates once into `<results>/<step>`. Right
 before its operation number <step> on a file it ends with os._exit, as a kill or a power cut does. The first
 one that gets to its end stops the probe; its folder is `<results>/whole`. Prints the number of kills. The
 engine waits until the sound is on the disk, so the operations always come in the same order.
@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 import numpy as np  # noqa: E402
 
 from whisperwriter import transcription as tr  # noqa: E402
+from whisperwriter import unfinished  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
 KILLED = 9
@@ -50,14 +51,27 @@ def dictate_until(folder, kind, step):
                     os._exit(KILLED)
             return real(path, *args, **kwargs)
         return call
+    def dictate(session=None):
+        try:
+            tr.transcribe(np.arange(1600, dtype=np.int16), session=session)
+        except RuntimeError:
+            pass
+        tr.finish_recordings(60)
+    segment = tr.SessionSegment('20261225-101112-000', 3)
+    late = kind == 'late'
+    if late:                # one that failed, between two others; what is killed is the text that it gets now
+        dictate(segment._replace(number=2))
+        kind = 'fails'
+        dictate(segment)
+        kind = 'single'
+        dictate()
     for module, name in ((builtins, 'open'), (os, 'open'), (os, 'replace'), (os, 'remove'), (os, 'unlink')):
         setattr(module, name, guard(getattr(module, name)))
-    session = tr.SessionSegment('20261225-101112-000', 3) if kind == 'segment' else None
-    try:
-        tr.transcribe(np.arange(1600, dtype=np.int16), session=session)
-    except RuntimeError:
-        pass
-    tr.finish_recordings(60)
+    if late:
+        [wav] = unfinished.signs(folder)
+        assert tr.transcribe_waiting(wav, lambda: None, lambda: False, lambda: False) == 'text'
+    else:
+        dictate(segment if kind == 'segment' else None)
     os._exit(0)
 
 

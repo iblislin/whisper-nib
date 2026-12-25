@@ -107,11 +107,45 @@ class TheSign(Folder):
             self.assertTrue(tr.finish_recordings(WAIT))
         self.assertEqual([row[0] for row in self.rows()], self.clips())
 
-    def test_the_limit_takes_the_sign_with_the_sound(self):
-        first = tr.hand_in_recording(AUDIO, 1).result(WAIT)
-        second = tr.hand_in_recording(AUDIO, 1).result(WAIT)
-        self.assertNotEqual(first, second)
-        self.assertEqual((self.clips(), self.signs()), ([second], [second]))
+    def test_the_limit_leaves_fifty_that_wait(self):
+        """And they take no place from the others: a failure costs the user no recording."""
+        self.misc['save_recordings'] = 1
+        told = []
+        with mock.patch.object(unfinished, 'listener', lambda _folder, wav, place: told.append((wav, place))), \
+                mock.patch.object(tr, 'transcribe_local', side_effect=RuntimeError('no engine')):
+            for _ in range(60):
+                with self.assertRaises(RuntimeError):
+                    tr.transcribe(AUDIO)
+            self.assertTrue(tr.finish_recordings(WAIT))
+        clips = self.clips()
+        self.assertEqual((len(clips), self.signs()), (50, clips))
+        gone = [wav for wav, place in told if place is None]
+        failed = [wav for wav, place in told if place == {'failed': True}]
+        self.assertEqual((len(gone), sorted(gone) + clips), (10, failed))
+        for _ in range(3):
+            tr.transcribe(AUDIO)
+        self.assertTrue(tr.finish_recordings(WAIT))
+        # the one that is being worked on is one of the fifty; three of them took one place
+        self.assertEqual(self.signs(), clips[1:])
+        self.assertEqual(self.clips(), clips[1:] + [self.rows()[-1][0]])
+        self.assertEqual(len(self.rows()), 3)
+
+    def test_the_limit_is_kept_as_before(self):
+        self.misc['save_recordings'] = 2
+        for _ in range(4):
+            tr.transcribe(AUDIO)
+        self.assertTrue(tr.finish_recordings(WAIT))
+        self.assertEqual(self.clips(), [row[0] for row in self.rows()][-2:])
+
+    def test_a_failure_is_noted_but_not_when_the_program_ends(self):
+        for ends, wanted in ((False, {'failed': True, 'session': SEGMENT.session_id, 'number': 3}),
+                             (True, {'session': SEGMENT.session_id, 'number': 3})):
+            with mock.patch.object(unfinished, 'program_ends', ends), \
+                    mock.patch.object(tr, 'transcribe_local', side_effect=RuntimeError('no engine')):
+                with self.assertRaises(RuntimeError):
+                    tr.transcribe(AUDIO, session=SEGMENT)
+                self.assertTrue(tr.finish_recordings(WAIT))
+            self.assertEqual(unfinished.read(self.dir, self.signs()[-1]), wanted)
 
     def test_no_reader_of_the_folder_takes_it_for_a_recording(self):
         wav = tr.hand_in_recording(AUDIO, 5, original=ORIGINAL).result(WAIT)
@@ -278,7 +312,7 @@ class TheProgramStarts(LeftBehind):
 
     def window(self):
         shown = []
-        return SimpleNamespace(correction_state=SimpleNamespace(set_waiting=shown.append, reload=mock.Mock())), shown
+        return SimpleNamespace(correction_state=SimpleNamespace(update_waiting=shown.append, reload=mock.Mock())), shown
 
     def test_the_window_is_there(self):
         wav = self.cut_off()
@@ -290,10 +324,11 @@ class TheProgramStarts(LeftBehind):
         wav = self.cut_off()
         host = SimpleNamespace(settings_window=None)
         main._finish_deletions(host)
+        self.assertEqual(host.waiting, {wav: {}})
         host.settings_window, shown = self.window()
-        main._show_cut_off(host)
-        main._show_cut_off(host)        # once only
-        self.assertEqual(shown, [{wav: {}}])
+        main._waiting_changed(host, {'b.wav': {'failed': True}})
+        main._show_waiting(host)        # once only
+        self.assertEqual(shown, [{wav: {}, 'b.wav': {'failed': True}}])
 
     def test_nothing_was_cut_off(self):
         window, shown = self.window()

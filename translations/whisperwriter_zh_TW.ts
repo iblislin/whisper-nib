@@ -2275,6 +2275,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>還沒轉寫完</translation>
     </message>
     <message>
+        <source>could not be transcribed</source>
+        <translation>沒有轉寫成功</translation>
+    </message>
+    <message>
         <source>Another recording is being transcribed.</source>
         <translation>正在轉寫另一段。</translation>
     </message>
@@ -2425,6 +2429,14 @@ This cannot be undone.</source>
     <message>
         <source>This recording has no text yet</source>
         <translation>這段還沒轉寫完</translation>
+    </message>
+    <message>
+        <source>This recording could not be transcribed</source>
+        <translation>這段沒有轉寫成功</translation>
+    </message>
+    <message>
+        <source>The audio is still here.</source>
+        <translation>聲音還在。</translation>
     </message>
     <message>
         <source>The program ended during the transcription. The audio is still here.</source>
