@@ -5851,6 +5851,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <source>Server decode {seconds:.2f} s</source>
         <translation>伺服器解碼 {seconds:.2f} 秒</translation>
     </message>
+    <message>
+        <source>OK</source>
+        <translation>確定</translation>
+    </message>
     <message numerus="yes">
         <source>%n recommended setting(s) for {model}</source>
         <translation>

@@ -189,13 +189,13 @@ class Icon(TrayCase):
     def test_show_message_is_information_for_ten_seconds_when_supported(self):
         with mock.patch.object(QSystemTrayIcon, 'supportsMessages', return_value=True), \
                 mock.patch.object(QSystemTrayIcon, 'showMessage') as show:
-            self.tray.show_message('WhisperNib', '你好')
+            self.assertIs(self.tray.show_message('WhisperNib', '你好'), True)
         show.assert_called_once_with('WhisperNib', '你好', QSystemTrayIcon.Information, 10000)
 
     def test_show_message_is_silent_when_the_platform_has_no_messages(self):
         with mock.patch.object(QSystemTrayIcon, 'supportsMessages', return_value=False), \
                 mock.patch.object(QSystemTrayIcon, 'showMessage') as show:
-            self.tray.show_message('WhisperNib', '你好')
+            self.assertIs(self.tray.show_message('WhisperNib', '你好'), False)
         show.assert_not_called()
 
 

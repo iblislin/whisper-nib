@@ -809,12 +809,24 @@ def _show_missing_files_notice(host):
         return
     from whisperwriter import engine_notice
     if engine_notice.pending():         # once (#272); it names what is missing as well
-        engine_notice.dismiss()
-        host.notify(TRAY_HINT_TITLE, engine_notice.text(_model_options()),
-                    lambda: host._ensure_settings_window().show_model_settings())
+        text = engine_notice.text(_model_options())
+        if host.notify(TRAY_HINT_TITLE, text, lambda: host._ensure_settings_window().show_model_settings()):
+            engine_notice.dismiss()
+        else:
+            host.engine_notice = text
+            _show_engine_notice_line(host)
     due = shipped_files.notice_due(_model_options())
     if due:
         _notify_missing_files(host, due)
+
+
+def _show_engine_notice_line(host):
+    """The notice about the new engine that no balloon could show, on the 「狀態」 page until it was read
+    there (the page records that). Again for a window that is built later."""
+    from whisperwriter import engine_notice
+    text, window = getattr(host, 'engine_notice', None), getattr(host, 'settings_window', None)
+    if text and window is not None and engine_notice.pending():
+        window.set_engine_notice(text)
 
 
 def _notify_missing_files(host, keys):
@@ -1446,6 +1458,7 @@ class WhisperWriterApp(QObject):
         reloading = getattr(self, '_reloading_state', None)
         if reloading is not None:
             self._show_reloading(*reloading)
+        _show_engine_notice_line(self)
         _attach_late_transcriber(self)
         if not getattr(self, '_engine_loading', True):
             _run_logged('the model review notice', self.refresh_model_review)
@@ -1500,13 +1513,14 @@ class WhisperWriterApp(QObject):
 
     def notify(self, title, message, on_click=None):
         """Log a notice and, when a tray exists, show it as a balloon (which can be missed), with
-        `on_click()` called when it is clicked.
+        `on_click()` called when it is clicked. False when there was no balloon to show.
         GUI thread only (#52): another thread goes through _on_gui(lambda: self.notify(...))."""
         gui_thread.assert_gui_thread('WhisperWriterApp.notify')
         print(f'{title}: {message}')
         tray = getattr(self, 'tray', None)
-        if tray is not None:
-            tray.show_message(title, message, *(() if on_click is None else (on_click,)))
+        if tray is None:
+            return False
+        return tray.show_message(title, message, *(() if on_click is None else (on_click,)))
 
     # ----------------------------------------------------------------------------------
     # failures (0.3.0 #69): the toast, the label's reason, the 診斷 page

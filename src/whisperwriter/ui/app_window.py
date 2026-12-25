@@ -760,6 +760,10 @@ class AppWindow(SettingsWindow):
         """The 「狀態」 page's notice of `count` recommended settings for `model` (#13)."""
         self.status_page.set_model_review(model, count)
 
+    def set_engine_notice(self, text):
+        """The notice about the new engine (#272), on the 「狀態」 page until it was read."""
+        self.status_page.set_engine_notice(text)
+
     def show_dictionary(self, tab):
         """The 「詞庫」 page on one of its tabs (dictionary_page.TABS)."""
         self.dictionary_page.show_tab(tab)

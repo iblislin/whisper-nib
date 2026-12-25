@@ -26,7 +26,12 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
 from whisperwriter import app_paths, engine_notice, main, models, shipped_files  # noqa: E402
+from whisperwriter.ui.status_page import StatusPage  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
 CHANGED = '辨識引擎已改成 whisper.cpp。從 0.5.0 起不再提供 faster-whisper。'
@@ -130,6 +135,51 @@ class WhoSeesIt(Case):
     def test_a_new_installation(self):
         self.everything_is_there()
         self.assertEqual(self.start_again(), [])
+
+
+class NoMessagesOnThisDesktop(Case):
+    """Without a tray, or with one that shows no messages, the 「狀態」 page says it until it was read."""
+
+    def setUp(self):
+        super().setUp()
+        self.host.notify.return_value = False
+        self.page = StatusPage()
+        self.addCleanup(self.page.deleteLater)
+        self.host.settings_window = SimpleNamespace(set_engine_notice=self.page.set_engine_notice)
+        self.everything_is_there()
+
+    def said(self):
+        message = self.page.engine_message
+        return None if message.isHidden() else message.text()
+
+    def test_the_line_stays_until_it_was_read(self):
+        self.assertIsNone(self.said())
+        for start in (lambda: self.start(OLD), self.start_again):
+            self.assertEqual(start(), [CHANGED + ' ' + USED])
+            self.assertEqual(self.said(), CHANGED + ' ' + USED)
+        self.page.engine_read_button.click()
+        self.assertIsNone(self.said())
+        self.assertEqual(self.start_again(), [])
+
+    def test_a_window_that_is_built_later_has_it(self):
+        self.host.settings_window = None
+        self.start(OLD)
+        self.host.settings_window = SimpleNamespace(set_engine_notice=self.page.set_engine_notice)
+        main._show_engine_notice_line(self.host)
+        self.assertEqual(self.said(), CHANGED + ' ' + USED)
+
+    def test_control_a_message_that_was_shown_needs_no_line(self):
+        self.host.notify.return_value = True
+        self.start(OLD)
+        self.assertIsNone(self.said())
+        main._show_engine_notice_line(self.host)
+        self.assertIsNone(self.said())
+
+    def test_notify_says_whether_a_message_was_shown(self):
+        app = main.WhisperWriterApp
+        for tray, shown in ((None, False), (mock.Mock(**{'show_message.return_value': False}), False),
+                            (mock.Mock(**{'show_message.return_value': True}), True)):
+            self.assertIs(app.notify(SimpleNamespace(tray=tray), 'T', 'M'), shown)
 
 
 class WhatIsMissing(Case):

@@ -199,8 +199,10 @@ class Tray(QObject):
 
     def show_message(self, title, message, on_click=None):
         """A notification; `on_click()` is called when it is clicked while it is the newest one
-        (Qt does not say which one was)."""
+        (Qt does not say which one was). False when this desktop shows none."""
         gui_thread.assert_gui_thread('Tray.show_message')
         self._on_message_click = on_click
-        if QSystemTrayIcon.supportsMessages():
-            self.icon.showMessage(title, message, QSystemTrayIcon.Information, MESSAGE_MS)
+        if not QSystemTrayIcon.supportsMessages():
+            return False
+        self.icon.showMessage(title, message, QSystemTrayIcon.Information, MESSAGE_MS)
+        return True
