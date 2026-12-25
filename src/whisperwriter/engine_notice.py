@@ -8,6 +8,8 @@ The configuration knows it (`ConfigManager.replaced_engine`, from the file as it
 upgrade steps). The file keeps its old version until the next save, so that the notice was shown is
 kept in ui-state.json, as for the new-model notice (model_notice.py).
 """
+import os
+
 from whisperwriter import model_notice
 from whisperwriter import models
 from whisperwriter import shipped_files
@@ -21,6 +23,7 @@ TEXT = QT_TRANSLATE_NOOP(
                      'longer available.')
 MODEL_MISSING = QT_TRANSLATE_NOOP(
     'engine_notice', 'Download a model in the model settings.')
+MODEL_NOW = QT_TRANSLATE_NOOP('engine_notice', 'The model in use now is {model}.')
 
 
 def pending(environ=None):
@@ -33,11 +36,15 @@ def dismiss(environ=None):
 
 
 def text(model_options, environ=None):
-    """The notice, with one sentence for each thing that keeps the engine from running."""
+    """The notice, with one sentence for each thing that keeps the engine from running, and the name of
+    the model: it is not the one that the user had, and nobody chose it."""
     from whisperwriter import diagnostics
     parts = [translate('engine_notice', TEXT)]
     if 'server_path' in shipped_files.missing(model_options):
         parts.append(diagnostics.server_missing())
-    if models.model_missing(model_options, environ):
+    model = models.resolve_model(models.configured_model_path(model_options), environ).path
+    if model is None:
         parts.append(translate('engine_notice', MODEL_MISSING))
+    else:
+        parts.append(translate('engine_notice', MODEL_NOW).format(model=os.path.basename(model)))
     return ' '.join(parts)

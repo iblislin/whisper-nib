@@ -3055,6 +3055,10 @@ This cannot be undone.</source>
         <source>Download a model in the model settings.</source>
         <translation>請在模型設定下載模型。</translation>
     </message>
+    <message>
+        <source>The model in use now is {model}.</source>
+        <translation>現在使用的模型是 {model}。</translation>
+    </message>
 </context>
 <context>
     <name>error_log</name>

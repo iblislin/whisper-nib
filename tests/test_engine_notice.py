@@ -32,6 +32,8 @@ from whisperwriter.utils import ConfigManager  # noqa: E402
 CHANGED = '辨識引擎已改成 whisper.cpp。從 0.5.0 起不再提供 faster-whisper。'
 SERVER = '找不到 whisper-server。請改用 AppImage，或執行一次 tools/build-whispercpp-fork.sh。'
 MODEL = '請在模型設定下載模型。'
+NEWEST_FILE = models.assets_of(models.NEWEST.key)[0].file
+USED = f'現在使用的模型是 {NEWEST_FILE}。'
 
 
 class Case(unittest.TestCase):
@@ -92,13 +94,28 @@ OLD = {'backend': 'ctranslate2', 'model': 'small', 'device': 'cuda'}
 class WhoSeesIt(Case):
     def test_once_and_never_again(self):
         self.everything_is_there()
-        self.assertEqual(self.start(OLD), [CHANGED])
+        self.assertEqual(self.start(OLD), [CHANGED + ' ' + USED])
         self.assertEqual(self.start_again(), [])            # the file is still the old one
+
+    def test_it_names_the_model_that_is_used_now(self):
+        """The old one is not taken over, so somebody with r4 gets another one without a choice of theirs."""
+        self.everything_is_there()
+        self.put('mine', 'ggml-mine.bin')
+        for path in (None, os.path.join(self.tmp, 'mine', 'ggml-mine.bin')):
+            with self.subTest(path=path):
+                state = os.path.join(self.tmp, 'ui-state.json')
+                if os.path.exists(state):
+                    os.remove(state)
+                told = self.start(dict(OLD, model_path='/models/ct2/whisper-turbo-zhtw-r4'),
+                                  whispercpp={'model_path': path})
+                name = 'ggml-mine.bin' if path else NEWEST_FILE
+                self.assertEqual(told, [f'{CHANGED} 現在使用的模型是 {name}。'])
 
     def test_a_file_that_names_no_engine(self):
         """config.zh-TW.yaml named none: faster-whisper was the default."""
         self.everything_is_there()
-        self.assertEqual(self.start({'model': 'large-v3-turbo', 'device': 'cuda'}), [CHANGED])
+        self.assertEqual(self.start({'model': 'large-v3-turbo', 'device': 'cuda'}),
+                         [CHANGED + ' ' + USED])
 
     def test_nobody_else(self):
         self.everything_is_there()
@@ -122,7 +139,8 @@ class WhatIsMissing(Case):
 
     def test_the_server_is_told_once_and_not_as_a_failure_too(self):
         self.put('models', models.assets_of(models.NEWEST.key)[0].file)
-        self.assertEqual(self.start(OLD, failure=OSError('cannot start')), [CHANGED + ' ' + SERVER])
+        self.assertEqual(self.start(OLD, failure=OSError('cannot start')),
+                         [' '.join((CHANGED, SERVER, USED))])
         # the next start tells the failure as always
         self.assertEqual(len(self.start_again(failure=OSError('cannot start'))), 1)
 
