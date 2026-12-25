@@ -70,6 +70,7 @@ class Folder(unittest.TestCase):
         """What a program that starts has in memory."""
         record_delete._deleted_segments.clear()
         tr._not_removed.clear()
+        tr._rows_left.clear()
 
     def path(self, *parts):
         return os.path.join(self.rec, *parts)
@@ -516,6 +517,29 @@ class OneFileThatCannotBeRemoved(Folder):
             self.save()
         self.assertFalse(os.path.exists(self.path(self.OLD[0])))
         self.assertEqual(len([n for n in os.listdir(self.rec) if n.endswith('.wav')]), 3)
+
+
+class RowsThatCannotBeRewritten(Folder):
+    """#358: the old recordings are gone, and decode.jsonl is held open in that moment."""
+    OLD = [f'20261101-00000{n}-000.wav' for n in range(4)]
+
+    def rows(self, name='decode.jsonl', key='wav'):
+        return [obj[key] for _line, obj in decode_log._read_jsonl(self.path(name))]
+
+    def test_the_next_recording_tries_again(self):
+        for wav in self.OLD:
+            self.write_wav(wav)
+            decode_log.record(self.rec, wav, {}, hotwords=f'詞 {wav}')
+        with mock.patch.object(tr, '_say') as said, \
+                mock.patch.object(decode_log, '_rewrite', side_effect=PermissionError(13, 'in use')):
+            tr.save_recording(np.zeros(160, np.int16), 3)
+            tr.save_recording(np.zeros(160, np.int16), 3)
+        self.assertEqual(said.call_count, 2)
+        self.assertEqual(self.rows(), self.OLD, 'the control: nothing was written')
+        tr.save_recording(np.zeros(160, np.int16), 3)
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.rows('prompts.jsonl', 'text'), [])
+        self.assertEqual(tr._rows_left, {})
 
 
 class TheRealFolders(Folder):
