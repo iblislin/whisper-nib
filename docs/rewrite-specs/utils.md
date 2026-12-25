@@ -360,11 +360,22 @@ current-version file with no profile prints nothing.
    version count as version 1, so the garbage is backed up before it is replaced. A declared
    version is valid only when it is an `int` that is not a `bool` and at least 1; anything else
    (a string, `true`, `0`, a negative, a float) means 1.
-5. **Write.** Open `config_path` for writing as UTF-8 (truncating; not atomic, the parent folder
-   is not created, a missing parent raises `FileNotFoundError`), write the first line
-   `schema_version: <program version>` and a newline, then the dictionary with `yaml.dump`
+5. **Write**, with `write_settings_file(path, data)`, which `change_list` uses too (#400). As UTF-8: the
+   first line `schema_version: <program version>` and a newline, then the dictionary with `yaml.dump`
    (not `safe_dump`): block style (`default_flow_style=False`), keys sorted at every level (the
-   dumper's default), PyYAML's default of not allowing unicode.
+   dumper's default), PyYAML's default of not allowing unicode. The parent folder is not created, a
+   missing parent raises `FileNotFoundError`.
+   **Changed by #400: the file is always a whole one.** Before, it was emptied and then written, so a
+   full disk left 24 bytes of it. Now the text goes to a new file `<name>.<8 characters>.tmp` in the
+   folder of the real file (a link stays a link), is flushed to the disk and takes the place of the
+   old file in one rename, with its owner, rights and further attributes. When anything fails, the
+   exception goes up, the old file is as it was and nothing lies beside it.
+   - Windows refuses the rename while another program has the file open: tried again for 0.75 s.
+   - A file without the right to write is refused (`PermissionError`), as before.
+   - Where the folder takes no new file but the file can be written (rights, a mount of its own), it is
+     written in place as before, and the log says that this is not safe.
+   - What a kill leaves is removed by the next start (`sweep_settings_temp`: our own names, older than
+     an hour). Pinned by `tests/test_settings_file_is_whole.py`.
    **[QUIRK]** that last default means non-ASCII text (Chinese) is written as `\uXXXX` escapes
    inside double-quoted scalars: the file is pure ASCII and reads back identical.
 
