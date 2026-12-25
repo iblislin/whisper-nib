@@ -188,6 +188,23 @@ class NotInTheList(TwoFiles):
         self.assertIn(missing, rows)
 
 
+class CancelledBeforeTheListCame(TwoFiles):
+    def test_it_is_not_downloaded_and_the_next_one_is(self):
+        """#378: 「取消」 while the list of the release is still on its way."""
+        with mock.patch.object(self.ctl, 'ensure_listing'):         # it is on its way
+            self.assertTrue(self.ctl.download('q8_0'))
+            self.assertTrue(self.ctl.download('f16'))
+            self.assertEqual(self.ctl.download_key, 'q8_0')
+            self.ctl.cancel('q8_0')
+            self.assertEqual(self.ctl.download_key, 'f16', 'the next one has its turn')
+        self.let_it_finish()
+        self.ctl.ensure_listing()
+        self.assertTrue(pump(lambda: self.files() == [F16] and self.ctl.download_key is None))
+        asked = [path for path, _auth in self.gh.seen]
+        self.assertIn('/blob/2', asked, 'control: this is where a file is fetched')
+        self.assertNotIn('/blob/1', asked)
+
+
 class List(TwoFiles):
     def setUp(self):
         super().setUp()

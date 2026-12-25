@@ -476,6 +476,22 @@ class Controller(Files):
             self.assertEqual(json.load(f)['failed'], 7)
         self.assertFalse(au.outcome(self.data, OLD, self.image)[0])
 
+    def test_a_new_version_that_cannot_be_started_is_taken_back_and_the_old_one_started(self):
+        """#378: the system refuses to run it, so there is no process whose end could be seen."""
+        starts, real = [], au.start
+
+        def refuses_the_first(image, *args, **kwargs):
+            starts.append(self.read(image))
+            if len(starts) == 1:
+                raise OSError(26, 'Text file busy')
+            return real(image, *args, **kwargs)
+        with mock.patch.object(au, 'start', refuses_the_first):
+            self.run_update('exit 0')
+        self.assertEqual(starts, [program(NEW, 'exit 0'), program(OLD)])
+        self.assertEqual(self.events, ['released', ['WhisperNib.AppImage', '--x'], 'exit 0'])
+        self.assertEqual(self.read(self.image), program(OLD))
+        self.assertFalse(au.outcome(self.data, OLD, self.image)[0], 'the old one tells the user')
+
     def test_one_that_found_another_whispernib_running_is_not_a_failure(self):
         self.run_update('exit 0')
         self.assertEqual(self.read(self.image), program(NEW, 'exit 0'))
