@@ -524,6 +524,27 @@ class TheNoteOfAnOpenDeletion(Folder):
         self.assertEqual(self.tree(), before)
         self.assertIn(note, before)
 
+    def test_without_readable_labels_nothing_happens(self):
+        """Nothing says then whether the user has worked on it since."""
+        import builtins
+        for name in ('corrections.jsonl', 'corrections-weak.jsonl', os.path.join('evalset', 'evalset.jsonl')):
+            with self.subTest(name):
+                note, real = self.open_deletion(), builtins.open
+
+                def held(path, *args, **kwargs):
+                    if path == self.path(name):
+                        raise PermissionError(13, 'in use', path)
+                    return real(path, *args, **kwargs)
+                before = self.tree()
+                with mock.patch.object(builtins, 'open', held):
+                    self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+                self.assertEqual(self.tree(), before)
+                self.assertIn(note, before)
+                os.remove(self.path(name))              # one that is not there says no
+                self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
+                shutil.rmtree(self.rec)
+                os.makedirs(self.rec)
+
     def test_names_that_are_no_recording_are_left_alone(self):
         self.fill()
         for name in ('.deleting-notes.txt.open', '.deleting-.open', '.deleting-..wav', '.deleting-x.wav'):

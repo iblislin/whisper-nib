@@ -404,11 +404,18 @@ def _remove_note(path):
 
 def _worked_on_since(rec_dir, wav, since):
     """Whether the user has labelled the record, or taken it into the evaluation set, after the time
-    `since`: what is made after a deletion that failed is not deleted by itself."""
-    evalset = os.path.join(rec_dir, EVAL_SUBDIR)
-    rows = [obj.get('created') for obj in _eval_rows(evalset, _names(evalset)) if obj.get('source_wav') == wav]
-    for name in ('corrections.jsonl', 'corrections-weak.jsonl'):
-        rows += [obj.get('ts') for obj in _jsonl_rows(os.path.join(rec_dir, name)) if obj.get('wav') == wav]
+    `since`: what is made after a deletion that failed is not deleted by itself. OSError when one of the
+    files that say so is there and cannot be read."""
+    rows = []
+    for name, key, time_key in ((os.path.join(EVAL_SUBDIR, 'evalset.jsonl'), 'source_wav', 'created'),
+                                ('corrections.jsonl', 'wav', 'ts'), ('corrections-weak.jsonl', 'wav', 'ts')):
+        path = os.path.join(rec_dir, name)
+        try:
+            with open(path, 'rb'):
+                pass
+        except FileNotFoundError:
+            continue
+        rows += [obj.get(time_key) for obj in _jsonl_rows(path) if obj.get(key) == wav]
     for when in rows:
         try:
             if datetime.fromisoformat(when).timestamp() > since:
@@ -437,9 +444,10 @@ def finish_open_deletions(rec_dir):
                 since = os.stat(note).st_mtime
                 with open(os.path.join(rec_dir, INDEX_FILE), 'rb'):
                     pass
-            except OSError:         # nothing says whether it is in the list
+                keep = wav not in _indexed(rec_dir) or _worked_on_since(rec_dir, wav, since)
+            except OSError:         # nothing says whether it is in the list, or labelled: the next start
                 continue
-            if wav not in _indexed(rec_dir) or _worked_on_since(rec_dir, wav, since):
+            if keep:
                 _remove_note(note)
                 continue
             try:

@@ -167,6 +167,20 @@ class TheNextStart(DeletionCase):
                     self.assertFalse(os.path.exists(mark))
                     self.assertTrue(os.path.exists(self.path(self.gone, 'audio.wav')))
 
+    def test_when_nothing_says_whether_it_was_written_it_waits(self):
+        self.fail()
+        real, path = os.stat, self.path(self.gone, 'transcript.json')
+
+        def held(target, *args, **kwargs):
+            if target == path:
+                raise PermissionError(13, 'in use', target)
+            return real(target, *args, **kwargs)
+        before = self.tree()
+        with mock.patch.object(folders.os, 'stat', held):
+            folders.finish(self.root, [])
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(self.start(), [self.keep])
+
     def test_an_edit_in_the_program_is_such_a_change(self):
         self.fail()
         mark = self.path(self.gone, folders.MARK)

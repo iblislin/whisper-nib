@@ -66,7 +66,11 @@ def finish(root, copy_places):
             if copies is None:
                 copies = unsaved_copies.found(copy_places)
             texts = [os.path.join(folder, FILE_NAME + end) for end in ('', '.tmp', '.tmp2')]
-            if any(_written(path) > since for path in (*texts, copies.get(tid)) if path):
+            try:
+                written = max(_written(path) for path in (*texts, copies.get(tid)) if path)
+            except OSError:         # nothing says whether the user has gone on with it: the next start
+                continue
+            if written > since:
                 _remove_file(os.path.join(folder, MARK))
                 continue
             error = _delete(folder, tid, copy_places)
@@ -96,7 +100,7 @@ def _mark(folder):
 def _written(path):
     try:
         return os.stat(path).st_mtime_ns
-    except OSError:
+    except FileNotFoundError:
         return 0
 
 
