@@ -26,6 +26,7 @@ import queue
 import threading
 import time
 import traceback
+import weakref
 from datetime import datetime
 from threading import Event
 from time import monotonic
@@ -72,6 +73,20 @@ class _LazySounddevice:
 
 
 sd = _LazySounddevice()
+
+
+def _waits_of(recorder):
+    """The api_watch.Waits of a recorder (#357), which announces a long wait. It does not hold the recorder:
+    the two would hold each other, and only the garbage collector would free the QThread, on whichever thread it
+    runs (#134). A wait goes on inside the recorder's own run(), which holds it."""
+    held = weakref.ref(recorder)
+
+    def on_long():
+        recorder = held()           # held until the emit is over
+        if recorder is not None:
+            recorder.longWaitSignal.emit()
+    return api_watch.Waits(on_long)
+
 
 IGNORED_START_MS = 150        # start of the take hidden from the detector
 VAD_AGGRESSIVENESS = 2
@@ -242,7 +257,7 @@ class ResultThread(QThread):
         self._released = None
         # #247: the take as the microphone gave it (capture.Original), None at 16 kHz
         self._original = None
-        self._waits = api_watch.Waits(lambda: self.longWaitSignal.emit())
+        self._waits = _waits_of(self)
         self.mutex = QMutex()
 
     def _set_flag(self, name, value):
@@ -597,7 +612,7 @@ class ContinuousRecorder(QThread):
         # to Transcribing only after the user ends it, so a segment error in between hands
         # the label back to 'recording' once the error is shown.
         self._listening = False
-        self._waits = api_watch.Waits(lambda: self.longWaitSignal.emit())
+        self._waits = _waits_of(self)
 
     # -- control (GUI thread) ---------------------------------------------------------------
 

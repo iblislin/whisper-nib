@@ -32,6 +32,9 @@ NO_LIMIT_NEEDED = {
             'gateway/telemetry.py:_ACTIVE': 'the telemetry objects alive: one in the server',
         }),
         ('src/whisperwriter/', {
+            'api_watch.py:_asking': 'the addresses being asked now; the ping takes its own out',
+            'api_watch.py:_quick': 'one for each server address that a dictation was sent to',
+            'api_watch.py:_unanswered': 'one for each server address that a dictation was sent to',
             'app_paths.py:_configured': 'two keys',
             'audio_stats.py:_counts': 'one for each flag name',
             'correction_ipc.py:_cache': 'two keys',

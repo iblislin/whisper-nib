@@ -74,6 +74,7 @@ class Host:
         self.on_transcription_complete = mock.Mock()
         self.on_session_ended = mock.Mock()         # #75
         self.on_take_recorded = mock.Mock()         # #150
+        self.tell_long_wait = mock.Mock()           # #357
         # #13: the recommended-settings notice and review (tests/test_review_dialog.py)
         self.refresh_model_review = mock.Mock()
         self.open_model_review = mock.Mock()

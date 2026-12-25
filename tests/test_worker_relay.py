@@ -496,6 +496,21 @@ class TheRecorderOutlivesItsCount(unittest.TestCase):
         self.assertEqual([timing['tokens'] for timing, _ in receiver.got], [7])
         self.assertEqual(gone, [1], 'and lets go of it')
 
+    def test_no_recorder_waits_for_the_garbage_collector(self):
+        # #357: the recorder held its Waits, whose callback held the recorder
+        gc.disable()
+        self.addCleanup(gc.enable)
+        with mock.patch.object(result_thread, 'ConfigManager'):
+            for kind in (result_thread.ResultThread, result_thread.ContinuousRecorder):
+                with self.subTest(kind.__name__):
+                    recorder, gone, told = kind(), [], []
+                    recorder.destroyed.connect(lambda *_, gone=gone: gone.append(1), Qt.DirectConnection)
+                    recorder.longWaitSignal.connect(lambda told=told: told.append(1), Qt.DirectConnection)
+                    recorder._waits.tell()
+                    self.assertEqual(told, [1], 'control: a long wait is announced')
+                    del recorder
+                    self.assertEqual(gone, [1])
+
 
 class Crash(unittest.TestCase):
     """#117 (after #116, core 2602666): SIGSEGV in QMetaObject::metacall on the worker thread.
