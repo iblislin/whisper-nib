@@ -789,6 +789,7 @@ class TranscriptsView(QWidget):
     def _resume(self, tid):
         if not self.queue.resume(tid):      # something went away since the list was built
             self._offered.pop(tid, None)
+            self.open_transcript(tid)       # which says what: the file, its source, its lines (#359)
             self.refresh_lists()
 
     def _sync_resume(self, tid, offered):

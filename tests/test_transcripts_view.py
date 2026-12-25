@@ -1429,6 +1429,34 @@ class Review(Case):
         self.assertFalse(message.isVisible())
         self.assertTrue(window.review_hint.isVisible())
 
+    def test_a_resume_that_cannot_be_says_why(self):                             # #359
+        def damage(path):
+            with open(path, encoding='utf-8') as f:
+                text = f.read()
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(text.replace('"第1句', '第1句'))
+        cases = {'damaged': (lambda t: damage(os.path.join(self.store.folder(t.id), 'transcript.json')),
+                             'unreadable_message', '無法讀取這份逐字稿'),
+                 'gone': (lambda t: shutil.rmtree(self.store.folder(t.id)),
+                          'unreadable_message', '這份逐字稿已經不在了'),
+                 'another source': (lambda t: os.utime(t.source_path, (1.0, 1.0)),
+                                    'missing_message', '原始檔已經不是同一個檔案')}
+        engine = dict(ffmpeg=lambda: self.ffmpeg, engine=lambda: None, unavailable=lambda: 'no_model')
+        self.queue = tqueue.TranscriptQueue(self.store, **engine)
+        for name, (change, message, header) in cases.items():
+            with self.subTest(name):
+                shown = self.transcript(name='shown.mp4').id
+                tid = self.transcript(name=f'{name}.mp4', status=tstore.INTERRUPTED).id
+                window = self.window(None)
+                window.open_transcript(shown)
+                cell = window.past_table.cell_widget(window._past_ids.index(tid), tw.RESUME_COLUMN)
+                change(self.store.head(tid))
+                self.buttons(cell)['繼續'].click()
+                self.assertFalse(self.queue.active())
+                said = getattr(window, message)
+                self.assertTrue(said.isVisible())
+                self.assertEqual(said.header_text(), header)
+
     def test_a_row_whose_file_somebody_else_deleted_does_not_show_the_one_before(self):       # #351
         for whole in (True, False):         # the folder too, or only the file
             with self.subTest(whole):
