@@ -74,7 +74,7 @@ def finish(root, copy_places, at_start=False):
             if _is_link(folder):
                 continue
             try:
-                since =os.stat(os.path.join(folder, MARK)).st_mtime_ns
+                since = os.stat(os.path.join(folder, MARK)).st_mtime_ns
             except OSError:
                 if _is_stray(folder):
                     print(f'transcripts: no transcript in {folder}; it is left as it is')
