@@ -39,6 +39,7 @@ from whisperwriter import config_models
 from whisperwriter import icons
 from whisperwriter import personal_dictionary as pd
 from whisperwriter import prompt_budget
+from whisperwriter import server_details
 from whisperwriter import word_lists
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import theme
@@ -84,10 +85,27 @@ USAGE_OVER = QT_TRANSLATE_NOOP(
 USAGE_UNKNOWN = QT_TRANSLATE_NOOP(
     'dictionary_page', 'How much room the words take cannot be counted. {reason}')
 USAGE_UNSENT = QT_TRANSLATE_NOOP(
-    'dictionary_page', 'api.openai.com takes no such words, so none are told to the model now')
+    'dictionary_page', 'The model in use takes no such words, so none are told to it now')
 USAGE_TIP = QT_TRANSLATE_NOOP(
     'dictionary_page', 'The model takes at most {cap} tokens of words. A Chinese character is about 1 '
                        'or 2 tokens, an English word about 1 to 4.')
+# The same for a model that counts characters (#383), in the order of USAGES.
+USAGE_CHARACTERS = QT_TRANSLATE_NOOP('dictionary_page', 'Told to the model: {used} / {cap} characters')
+USAGE_CHARACTERS_LITTLE = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'Told to the model: {used} / {cap} characters, nearly full: {left} left')
+USAGE_CHARACTERS_FULL = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'Told to the model: {used} / {cap} characters, full: switch off a few words you '
+                       'seldom use')
+USAGE_CHARACTERS_OVER = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'Told to the model: {used} / {cap} characters, {over} too many: the model does '
+                       'not get all of them. Switch off a few words')
+USAGE_CHARACTERS_TIP = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'The model takes at most {cap} characters of words, the marks between them '
+                       'included.')
+Usages = namedtuple('Usages', 'some little full over tip')
+USAGES = {False: Usages(USAGE, USAGE_LITTLE, USAGE_FULL, USAGE_OVER, USAGE_TIP),
+          True: Usages(USAGE_CHARACTERS, USAGE_CHARACTERS_LITTLE, USAGE_CHARACTERS_FULL,
+                       USAGE_CHARACTERS_OVER, USAGE_CHARACTERS_TIP)}
 SCOPE = QT_TRANSLATE_NOOP('dictionary_page', 'Only for the model in use')
 SCOPE_TIP = QT_TRANSLATE_NOOP(
     'dictionary_page', 'On: this model has a list of its own of the words it is told, and the other '
@@ -214,11 +232,14 @@ def tr(text):
     return translate(C, text)
 
 
-Answer = namedtuple('Answer', 'number entries problem tokenizer uncounted done failed leading_space',
-                    defaults=(True,))
+WHISPER_ROOM = prompt_budget.Room(prompt_budget.PROMPT_CAP, 'end')
+
+Answer = namedtuple('Answer', 'number entries problem tokenizer uncounted done failed leading_space room',
+                    defaults=(True, WHISPER_ROOM))
 # One pass of the worker. tokenizer: what counts the hotwords, or None with `uncounted`, the source
 # text of the reason. done: the Change it made, with the earlier Hand; failed: (the Change, why).
-# leading_space: how the engine counts (prompt_budget.count_tokens).
+# leading_space: how the engine counts. room: the prompt_budget.Room of the words, or None when the
+# model takes none.
 
 Change = namedtuple('Change', 'what word before taken')
 # what: 'add', 'keep' (add without a word about it), 'respell' (add, after the hotword got the new
@@ -306,8 +327,7 @@ class Strip(QWidget):
 
 class DictionaryPage(QWidget):
     """`dictionary`: a personal_dictionary.PersonalDictionary, or a callable that gives it (called on
-    the first show). `context()`: {'sent': whether the model gets the hotwords, 'model_dir',
-    'model_name': its tokenizer}."""
+    the first show). `context()`: prompt_budget.context() of the settings as they are saved."""
     listsChanged = Signal()         # the hotwords or the replacements are different now
 
     def __init__(self, dictionary, context, parent=None):
@@ -318,6 +338,9 @@ class DictionaryPage(QWidget):
         self.destroyed.connect(lambda *_: executor.shutdown(wait=False))
         self._relay = WorkerRelay()         # no parent; the worker holds it, never the page
         self._relay.ready.connect(self._apply)
+        self._server_relay = WorkerRelay()
+        self._server_relay.ready.connect(self._server_answered)
+        server_details.tell(self._server_relay)
         self._asked = 0             # the number of the newest request
         self.answer = None          # the last Answer
         self._order = []            # the words' keys in the order shown, kept while one changes
@@ -378,8 +401,7 @@ class DictionaryPage(QWidget):
         layout.addWidget(self.profile_words)
         self.bar = UsageBar()
         self.bar.setObjectName('dictionary_usage')
-        self.bar.setToolTip(tr(USAGE_TIP).format(cap=prompt_budget.PROMPT_CAP))
-        self.bar.setAccessibleDescription(self.bar.toolTip())
+        self._set_bar_tip(tr(USAGE_TIP).format(cap=prompt_budget.PROMPT_CAP))
         layout.addWidget(self.bar)
         self.scope = Toggle(tr(SCOPE))
         self.scope.setObjectName('dictionary_scope')
@@ -571,6 +593,12 @@ class DictionaryPage(QWidget):
         """Show another dictionary from the next `refresh` on (the page-switch probe and the tests)."""
         self._dictionary = dictionary
 
+    def _server_answered(self, _message):
+        """The server has said what its model takes (server_details.tell); a hidden page asks when it is
+        shown."""
+        if self.isVisible():
+            self.refresh()
+
     # -- asking the worker ------------------------------------------------------------------------
     def refresh(self, change=None):
         """Make `change` if one is given, then read the dictionary again."""
@@ -598,13 +626,16 @@ class DictionaryPage(QWidget):
                 except pd.HandFileError as error:
                     failed = change, error.reason
             entries = dictionary.entries()
+            room = prompt_budget.room_for('word_list', prompt_budget.details_for(**context['model']),
+                                          context['model']['use_api'])
             tokenizer, uncounted = None, ''
-            try:
-                tokenizer = prompt_budget.tokenizer_for(context['model_dir'], context['model_name'])
-            except prompt_budget.TokenizerUnavailable as problem:
-                uncounted = problem.reason
+            if room is None or not room.characters:
+                try:
+                    tokenizer = prompt_budget.tokenizer_for(context['model_dir'], context['model_name'])
+                except prompt_budget.TokenizerUnavailable as problem:
+                    uncounted = problem.reason
             relay.deliver(Answer(number, entries, dictionary.problem, tokenizer, uncounted, done,
-                                 failed, context.get('leading_space', True)))
+                                 failed, context['leading_space'], room))
         except Exception as error:
             # The type only: the text of an error could hold a word of the user
             log.error('the dictionary could not be read: %s', type(error).__name__)
@@ -689,34 +720,49 @@ class DictionaryPage(QWidget):
         self._show_table()
         self._show_suggestions()
 
+    def _limit_of_words(self):
+        """The prompt_budget.Room that the list is held to. A model that takes no words has none; the list is there for
+        the next model too, so it keeps Whisper's."""
+        return (self.answer.room if self.answer is not None else None) or WHISPER_ROOM
+
+    def _can_count(self):
+        return self.answer is not None and (
+            self._limit_of_words().characters or self.answer.tokenizer is not None)
+
     def _count(self, text):
-        """The tokens of the words joined as the engines get them; 0 when they cannot be counted (then
-        no limit is known either)."""
-        tokenizer = self.answer.tokenizer if self.answer is not None else None
-        if tokenizer is None:
+        """The length of the words joined as the engines get them, in the unit of `_limit_of_words`; 0
+        when they cannot be counted (then no limit is known either)."""
+        if not self._can_count():
             return 0
-        return prompt_budget.count_tokens(text, tokenizer, self.answer.leading_space)
+        return prompt_budget.length_in(self._limit_of_words(), text, self.answer.tokenizer,
+                                       self.answer.leading_space)
 
     def _show_usage(self):
         if self.answer is None:
             return
-        cap = prompt_budget.PROMPT_CAP
+        cap, texts = self._limit_of_words().cap, USAGES[self._limit_of_words().characters]
         used = self._count(config_models.items_text(hotwords()))
-        if not self._context()['sent']:
+        if self.answer.room is None:
             line = tr(USAGE_UNSENT)
-        elif self.answer.tokenizer is None:
+        elif not self._can_count():
             line = tr(USAGE_UNKNOWN).format(
                 reason=translate('prompt_budget', self.answer.uncounted) if self.answer.uncounted else '')
         else:
-            text = USAGE
+            text = texts.some
             if used > cap:
-                text = USAGE_OVER
+                text = texts.over
             elif used >= cap - 1:       # every word needs a separator and a token at least
-                text = USAGE_FULL
-            elif prompt_budget.level(used) == 'error':
-                text = USAGE_LITTLE
+                text = texts.full
+            elif prompt_budget.level(used, cap) == 'error':
+                text = texts.little
             line = tr(text).format(used=used, cap=cap, left=cap - used, over=used - cap)
         self.bar.set_usage(used, cap, line)
+        self._set_bar_tip(tr(texts.tip).format(cap=cap))
+
+    def _set_bar_tip(self, tip):
+        if tip != self.bar.toolTip():
+            self.bar.setToolTip(tip)
+            self.bar.setAccessibleDescription(tip)
 
     def _show_scope(self):
         source, _model, _profile = ConfigManager.get_scope(word_lists.HOTWORDS)
@@ -928,7 +974,7 @@ class DictionaryPage(QWidget):
         if not self._locked(word):
             try:
                 if self._store(functools.partial(word_lists.tell, word, self._count,
-                                                 prompt_budget.PROMPT_CAP)):
+                                                 self._limit_of_words().cap)):
                     self._touch(word)
                     if self._excluded(word):
                         self._include_told(word)
@@ -1018,7 +1064,7 @@ class DictionaryPage(QWidget):
         offers = []
         for old in sorted(words, key=lambda w: weights.get(pd.key_of(w), (0, 0.0))):
             rest = [w for w in words if w != old] + [word]
-            if self._count(config_models.items_text(rest)) <= prompt_budget.PROMPT_CAP:
+            if self._count(config_models.items_text(rest)) <= self._limit_of_words().cap:
                 offers.append(old)
             if len(offers) == SWAPS:
                 break
@@ -1035,7 +1081,7 @@ class DictionaryPage(QWidget):
             return
         try:
             stored = self._store(functools.partial(word_lists.tell, word, self._count,
-                                                   prompt_budget.PROMPT_CAP))
+                                                   self._limit_of_words().cap))
         except word_lists.NoRoomError:      # the list grew meanwhile
             stored = False
             self._no_room(word)
@@ -1117,7 +1163,7 @@ class DictionaryPage(QWidget):
         taken = []
         try:
             stored = self._store(lambda: taken.append(
-                word_lists.respell(word, self._count, prompt_budget.PROMPT_CAP)))
+                word_lists.respell(word, self._count, self._limit_of_words().cap)))
         except word_lists.NoRoomError:     # no swaps: the word itself would be among them
             self._say(tr(NO_ROOM_AT_ALL).format(word=word))
             return
@@ -1195,10 +1241,10 @@ class DictionaryPage(QWidget):
         if self.answer is None:
             return
         words = []
-        if self._context()['sent'] and self.answer.tokenizer is not None \
+        if self.answer.room is not None and self._can_count() \
                 and not ConfigManager.profile_setting(word_lists.HOTWORDS):
             words = [e.text for e in pd.suggest_vocabulary(
-                self.answer.entries, hotwords(), self._count, prompt_budget.PROMPT_CAP).entries]
+                self.answer.entries, hotwords(), self._count, self._limit_of_words().cap).entries]
         self._suggested = words[:SUGGESTED]
         for button, word in zip(self.suggestion_buttons, self._suggested):
             button.setText(word)

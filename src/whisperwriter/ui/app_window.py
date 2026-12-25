@@ -775,17 +775,11 @@ class AppWindow(SettingsWindow):
         self.token_budget.schedule()
 
     def hotwords_context(self):
-        """Whether the model gets the hotwords and which tokenizer counts them, for the settings as
-        they are saved."""
+        """What decides how many hotwords the model takes and which tokenizer counts them, for the
+        settings as they are saved."""
         value = ConfigManager.get_config_value
-        settings = {name: value(*path.split('.')) for name, path in
-                    prompt_budget.CONTEXT_SETTINGS.items()}
-        path = settings['whispercpp_model_path']
-        folder = os.path.dirname(path) if path else None
-        return {'sent': prompt_budget.hotwords_sent(bool(settings['use_api']), settings['base_url']),
-                'model_dir': folder, 'model_name': None,
-                'leading_space': prompt_budget.leading_space(bool(settings['use_api']),
-                                                             settings['backend'])}
+        return prompt_budget.context({name: value(*path.split('.')) for name, path in
+                                      prompt_budget.CONTEXT_SETTINGS.items()})
 
     def set_transcripts_view(self, view):
         """The 「逐字稿」 page's content (#80): main.py builds it on the first visit."""

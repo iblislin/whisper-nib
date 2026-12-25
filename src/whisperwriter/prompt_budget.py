@@ -63,6 +63,16 @@ class Room(NamedTuple):
     said: bool = False          # the model says it; else it is what the program always took for granted
 
 
+def context(settings):
+    """What a worker thread needs to count, from the values of CONTEXT_SETTINGS: `model`, the arguments
+    of `details_for`; `model_dir` and `model_name`, those of `tokenizer_for`; `leading_space`."""
+    use_api, model_path = bool(settings['use_api']), settings['whispercpp_model_path']
+    return {'model': {'use_api': use_api, 'base_url': settings['base_url'],
+                      'api_model': settings['api_model'], 'model_path': model_path},
+            'model_dir': os.path.dirname(model_path) if model_path else None, 'model_name': None,
+            'leading_space': leading_space(use_api, settings['backend'])}
+
+
 def details_for(use_api, base_url, api_model, model_path):
     """What the model of these settings says about itself (model_details, #383): the server's kept
     answer, or the header of the local file. Reads a file, so not on the GUI thread; asks no server."""
@@ -123,13 +133,15 @@ def level(tokens, cap=PROMPT_CAP):
     return 'warning' if 100 * tokens > ORANGE_ABOVE * cap else 'normal'
 
 
-def hotwords_sent(use_api, base_url):
-    """Whether the hotwords reach the model: always for the local one; in API mode for every
-    server except OpenAI's own (transcription._extension_fields: an empty address is OpenAI's
-    default), whose API has no such field."""
-    if not use_api:
-        return True
-    return bool(base_url) and 'api.openai.com' not in base_url
+def length_in(room, text, tokenizer, leading_space, follows=False):
+    """How much of `room` the text takes, in its unit. `tokenizer` is not used for characters. A limit
+    that the model says is one of the text as it is sent, so no space of the engine's counts there.
+    `follows`: the text comes behind another one, and every engine is sent a space between them."""
+    leading_space = follows or (leading_space and not room.said)
+    if room.characters:
+        text = (text or '').strip()
+        return len(text) + (1 if text and leading_space else 0)
+    return count_tokens(text, tokenizer, leading_space)
 
 
 def count_tokens(text, tokenizer, leading_space=True):

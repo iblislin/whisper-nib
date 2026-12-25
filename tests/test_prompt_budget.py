@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 from whisperwriter import model_details  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import prompt_budget  # noqa: E402
+from whisperwriter import transcription  # noqa: E402
 
 
 class FakeTokenizer:
@@ -127,17 +128,40 @@ class HowMuchTheModelTakes(unittest.TestCase):
             self.assertIsNone(prompt_budget.details_for(False, None, None, None).word_list)
 
 
-class HotwordsSent(unittest.TestCase):
-    def test_local_model_always_gets_them(self):
-        self.assertTrue(prompt_budget.hotwords_sent(False, 'https://api.openai.com/v1'))
+class WhoTakesTheHotwords(unittest.TestCase):
+    """The settings say it exactly when the request leaves the words out: one reading of the address."""
 
-    def test_api_mode_to_openai_does_not(self):
-        self.assertFalse(prompt_budget.hotwords_sent(True, 'https://api.openai.com/v1'))
-        self.assertFalse(prompt_budget.hotwords_sent(True, ''))      # the default address
-        self.assertFalse(prompt_budget.hotwords_sent(True, None))
+    def test_the_same_as_the_request(self):
+        for base_url in ('https://api.openai.com/v1', 'https://API.OpenAI.com./v1', '', None,
+                         'http://api.openai.com/v1', 'https://api.openai.com.example.org/v1',
+                         'https://example.org/api.openai.com/v1', 'http://10.0.0.5:9000/v1'):
+            with self.subTest(base_url):
+                room = prompt_budget.room_for(
+                    'word_list', prompt_budget.details_for(True, base_url, 'm', None), True)
+                sent = transcription._extension_fields(
+                    base_url or 'https://api.openai.com/v1',
+                    {'common': {'hotwords': ['a'], 'temperature': 0.0}, 'local': {}}) or {}
+                self.assertEqual(room is not None, 'hotwords' in sent)
 
-    def test_api_mode_to_another_server_does(self):
-        self.assertTrue(prompt_budget.hotwords_sent(True, 'http://10.0.0.5:9000/v1'))
+    def test_the_local_model_always_does(self):
+        details = prompt_budget.details_for(False, 'https://api.openai.com/v1', 'm', '/no/such/file.bin')
+        self.assertIsNotNone(prompt_budget.room_for('word_list', details, False))
+
+
+class LengthIn(unittest.TestCase):
+    def test_the_unit_and_the_space(self):
+        tokens = prompt_budget.Room(9, 'end')
+        characters = tokens._replace(characters=True)
+        tokenizer = FakeTokenizer()
+        self.assertEqual(prompt_budget.length_in(tokens, 'a b', tokenizer, True), 2)
+        self.assertEqual(tokenizer.seen[-1][0], ' a b')
+        prompt_budget.length_in(tokens._replace(said=True), 'a b', tokenizer, True)
+        self.assertEqual(tokenizer.seen[-1][0], 'a b', 'a limit that is said is of the text as sent')
+        prompt_budget.length_in(tokens._replace(said=True), 'a b', tokenizer, False, follows=True)
+        self.assertEqual(tokenizer.seen[-1][0], ' a b')
+        for text, length in ((' 四個字。 ', 4), ('', 0), (None, 0)):
+            self.assertEqual(prompt_budget.length_in(characters, text, None, False), length)
+        self.assertEqual(prompt_budget.length_in(characters, '四個字。', None, False, follows=True), 5)
 
 
 def write_tokenizer_json(folder):

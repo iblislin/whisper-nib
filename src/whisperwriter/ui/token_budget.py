@@ -11,7 +11,6 @@ the member of model_details.ModelDetails that says how much of the text the mode
 unit and which end of a longer one it keeps, or that it does not take it (#383). A model that does
 not say is held to be one of Whisper's (`prompt_budget.room_for`). The window never names a setting.
 """
-import os
 import threading
 import time
 
@@ -179,8 +178,8 @@ class TokenBudget(QObject):
     def snapshot(self):
         """What the worker needs, read on the GUI thread."""
         shown = self.window.shown_value
-        paths = prompt_budget.CONTEXT_SETTINGS
-        use_api, model_path = bool(shown(paths['use_api'])), shown(paths['whispercpp_model_path'])
+        context = prompt_budget.context({name: shown(path) for name, path in
+                                         prompt_budget.CONTEXT_SETTINGS.items()})
         metas = {**{s.path: s.meta for s in self.items}, **self.elsewhere}
         return {
             # a list setting (the hotwords) is counted as the string the model is given
@@ -189,12 +188,8 @@ class TokenBudget(QObject):
             'members': {path: meta['token_budget'] for path, meta in metas.items()},
             'after': {path: meta['budget_after'] for path, meta in metas.items()
                       if meta.get('budget_after')},
-            'model': {'use_api': use_api, 'base_url': shown(paths['base_url']),
-                      'api_model': shown(paths['api_model']), 'model_path': model_path},
-            'features': None if use_api else self.features,
-            'model_dir': os.path.dirname(model_path) if model_path else None,
-            'model_name': None,
-            'leading_space': prompt_budget.leading_space(use_api, shown(paths['backend'])),
+            'features': None if context['model']['use_api'] else self.features,
+            **context,
         }
 
     def count_if_shown(self):
@@ -243,16 +238,11 @@ class TokenBudget(QObject):
             for path, text in snapshot['texts'].items():
                 if path in unread:
                     continue
-                # a text behind another one gets a space from every engine; one whose limit is said is
-                # counted as it is sent
-                space = path in after or (snapshot['leading_space'] and not rooms[path].said)
-                if rooms[path].characters:
-                    text = (text or '').strip()
-                    result['counts'][path] = len(text) + (1 if text and space else 0)
-                    continue
-                if tokenizer is None:
+                room = rooms[path]
+                if tokenizer is None and not room.characters:
                     tokenizer = prompt_budget.tokenizer_for(snapshot['model_dir'], snapshot['model_name'])
-                result['counts'][path] = prompt_budget.count_tokens(text, tokenizer, space)
+                result['counts'][path] = prompt_budget.length_in(
+                    room, text, tokenizer, snapshot['leading_space'], follows=path in after)
         except prompt_budget.TokenizerUnavailable as problem:
             result['reason'] = problem.reason
         relay.send('computed', sequence, result)

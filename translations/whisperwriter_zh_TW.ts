@@ -2711,10 +2711,6 @@ This cannot be undone.</source>
         <translation>無法計算這些詞用了多少空間。{reason}</translation>
     </message>
     <message>
-        <source>api.openai.com takes no such words, so none are told to the model now</source>
-        <translation>api.openai.com 不接受提示的詞，所以現在沒有提示模型</translation>
-    </message>
-    <message>
         <source>The model takes at most {cap} tokens of words. A Chinese character is about 1 or 2 tokens, an English word about 1 to 4.</source>
         <translation>模型最多能收 {cap} 個 token 的提示詞。一個中文字大約 1 到 2 個，一個英文詞大約 1 到 4 個。</translation>
     </message>
@@ -2817,6 +2813,30 @@ This cannot be undone.</source>
     <message>
         <source>Exclude</source>
         <translation>不收錄</translation>
+    </message>
+    <message>
+        <source>The model in use takes no such words, so none are told to it now</source>
+        <translation>目前的模型不用這些詞，所以現在一個也沒有告訴它</translation>
+    </message>
+    <message>
+        <source>Told to the model: {used} / {cap} characters</source>
+        <translation>提示模型：{used} / {cap} 個字</translation>
+    </message>
+    <message>
+        <source>Told to the model: {used} / {cap} characters, nearly full: {left} left</source>
+        <translation>提示模型：{used} / {cap} 個字，快滿了，只剩 {left} 個</translation>
+    </message>
+    <message>
+        <source>Told to the model: {used} / {cap} characters, full: switch off a few words you seldom use</source>
+        <translation>提示模型：{used} / {cap} 個字，放不下了：先關掉幾個少用的詞</translation>
+    </message>
+    <message>
+        <source>Told to the model: {used} / {cap} characters, {over} too many: the model does not get all of them. Switch off a few words</source>
+        <translation>提示模型：{used} / {cap} 個字，超過 {over} 個，模型收不到全部：請關掉幾個詞</translation>
+    </message>
+    <message>
+        <source>The model takes at most {cap} characters of words, the marks between them included.</source>
+        <translation>模型最多能收 {cap} 個字的提示詞，詞和詞之間的符號也算。</translation>
     </message>
     <message>
         <source>Take it out of the dictionary; it does not come back by itself. The model can still write this word.</source>
