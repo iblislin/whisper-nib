@@ -15,10 +15,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import contextlib
+import gzip
 import io
 import json
 import logging
 import threading
+import tracemalloc
 import unittest
 from unittest import mock
 
@@ -282,6 +284,36 @@ class Faults(Case):
                 self.ask(base)
                 self.assertEqual(len(self.asked(server)), 1)
                 self.assertEqual(sd.details(base, MODEL), md.unknown(MODEL))
+
+    def test_an_answer_that_is_packed_is_not_unpacked(self):
+        """The limit counts bytes that were received: a packed answer of 50 kB can hold 50 MB."""
+        right = json.dumps({'model_details': [fake_bare_backend.DETAILS]}).encode()
+        large = b' ' * 50_000_000 + right
+        for name, encoding, body in (
+                ('small', 'gzip', gzip.compress(right)),
+                ('small, twice', 'gzip, gzip', gzip.compress(gzip.compress(right))),
+                ('large', 'gzip', gzip.compress(large)),
+                ('large, twice', 'gzip, gzip', gzip.compress(gzip.compress(large))),
+                ('large, not told', None, gzip.compress(large))):
+            self.assertLess(len(body), sd.LARGEST, 'the limit itself does not catch it')
+            with self.subTest(name):
+                headers = [('Content-Encoding', encoding)] if encoding else []
+                server, base = self.serve(answers={ROUTE: (200, headers, body)})
+                tracemalloc.start()
+                try:
+                    self.ask(base)
+                    peak = tracemalloc.get_traced_memory()[1]
+                finally:
+                    tracemalloc.stop()
+                self.assertEqual(self.asked(server)[0]['Accept-Encoding'], 'identity')
+                self.assertEqual(sd.details(base, MODEL), md.unknown(MODEL))
+                self.assertLess(peak, 10_000_000, 'it was unpacked')
+
+    def test_control_an_answer_that_says_it_is_not_packed(self):
+        right = json.dumps({'model_details': [fake_bare_backend.DETAILS]}).encode()
+        _, base = self.serve(answers={ROUTE: (200, [('Content-Encoding', 'Identity')], right)})
+        self.ask(base)
+        self.assertEqual(sd.details(base, MODEL), BARE)
 
     def test_a_server_that_is_gone(self):
         base = 'http://127.0.0.1:9/v1'
