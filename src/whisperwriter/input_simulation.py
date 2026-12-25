@@ -394,6 +394,13 @@ def read_clipboard_for_restore():
     return _read_x11_selection('clipboard')
 
 
+def _first_look_s():
+    """How long the first look at the clipboard may wait for an echo of our last text."""
+    if threading.current_thread() is threading.main_thread():
+        return x11_loan.ECHO_GUI_READ_S
+    return x11_loan.ECHO_FIRST_READ_S
+
+
 def _say_how_it_was_asked():
     """A line of its own when x11_clipboard.read() had to ask again: an owner that is still fetching may be
     taken for empty, and that must be found in the log later."""
@@ -718,7 +725,7 @@ class X11Route:
         self._since = _x11_clipboard.moment()       # (first: what is copied from now on is newer)
         self._lending, last = True, _x11_clipboard.last()
         ours = last is not None and (
-            last.ours() or _x11_clipboard.echo(last, x11_loan.ECHO_FIRST_READ_S) is not None)
+            last.ours() or _x11_clipboard.echo(last, _first_look_s()) is not None)
         if not ours:
             self._saved, self._why = read_clipboard_for_restore(), x11_clipboard.lost_because
             # an echo that needed longer than that first look at it
@@ -1650,7 +1657,7 @@ def _read_through_xwayland(which):
     """A content in data-control's form, None or LOST; what our own last paste kept, when that is there."""
     clipboard = _xwayland_clipboards[which]
     last = clipboard.last()
-    if last is not None and (last.ours() or clipboard.echo(last, x11_loan.ECHO_FIRST_READ_S) is not None):
+    if last is not None and (last.ours() or clipboard.echo(last, _first_look_s()) is not None):
         return None if last.told else _from_x11(last.saved)
     content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S, which.upper())
     _say_how_it_was_asked()

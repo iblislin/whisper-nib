@@ -421,9 +421,10 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
   paste, the same text (line ends aside) from a program that is neither the target nor this one is still
   ours: the old content goes back over it, the next paste does not keep it, and an echo that comes up to
   3 s after the old content went back is put right once.
-  Such a program has 2 s to hand the text over after a paste (`ECHO_READ_S`). Before the next one it has 1 s, and
-  then what step 2 reads is compared with our last text as well. Later than that, it is taken for a copy of the
-  user's. A user who copies the very same text in a third program within those 10 s gets the older content
+  Such a program has 2 s to hand the text over after a paste (`ECHO_READ_S`). Before the next one it has 1 s, on the
+  GUI thread (a correction) 0.5 s, and then what step 2 reads is compared with our last text as well. Later than that, it is taken for a copy of the
+  user's. It has that time only while it owns the clipboard (looked at every 30 ms): when nobody does any more,
+  the waiting ends and our text is put there again; when another program does, that one is asked. A user who copies the very same text in a third program within those 10 s gets the older content
   back instead: nobody can tell the two apart. In the target or in our own window it counts as a copy.
 - Before step 2, on any thread but the GUI's: when the program the last
   key went to has not read its text yet, wait until it has, or until its time is over; it would paste
@@ -461,10 +462,10 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
 - One log line a paste says who read the text and after how many ms, and when the old content went back
   or why not. No text is ever in it.
 - A text of more than 200,000 bytes goes in pieces (INCR); there is no limit to its length.
-- "Empty again" on X11: we stay the owner and offer no type (#298). Eight clipboard managers fill a clipboard that
+- "Empty again" on X11: we stay the owner and offer no type (#298). Seven clipboard managers fill a clipboard that
   nobody owns with the last text they have read, the dictation. It reads and pastes as an empty one, the next
-  paste finds nothing of the user's in it, and nothing is handed over at the end of the program; six of
-  those managers fill it then. Through XWayland nobody owns it, as before: a compositor hands an owner on.
+  paste finds nothing of the user's in it, and nothing is handed over at the end of the program; five of
+  the seven fill it then (Clipman both as a program and as a panel plugin). Through XWayland nobody owns it, as before: a compositor hands an owner on.
 - An old content that is plain text goes on to xclip, else xsel, as soon as it is back: the tool
   outlives this program, so a crash costs nothing. The next paste waits until the tool has the clipboard. We
   stay the owner of several types at once, which no tool holds, of a dictation that has to stay, and of a

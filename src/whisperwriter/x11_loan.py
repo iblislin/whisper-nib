@@ -63,9 +63,11 @@ ECHO_S = 10.0
 GUARD_S = 3.0
 # So long such a program may take to hand its text over. Later, it is taken for a copy of the user's, and what
 # the user had is lost. 0.5 s was too short on a busy computer. Nobody waits for it after the paste; before the
-# next one a dictation waits, and the clipboard is read once more anyway (X11Route.read_selections).
+# next one a dictation waits, and the clipboard is read once more anyway (X11Route.read_selections). The GUI
+# thread, which pastes a correction, gives it less: the window stands still meanwhile.
 ECHO_READ_S = 2.0
 ECHO_FIRST_READ_S = 1.0
+ECHO_GUI_READ_S = 0.5
 # So often a paste puts its text back while it waits, when somebody empties the clipboard (#301). A program
 # that empties it each time is not fought any longer.
 EMPTIED_TIMES = 3
@@ -369,18 +371,26 @@ class Clipboard:
     def echo(self, loan, seconds=None, found=None):
         """Has another program than the target taken the clipboard to offer the text of `loan`, the last one?
         The time (the server's) at which that was so, for _give_back(); else None. It has `seconds`
-        (ECHO_READ_S) to hand the text over; `found`: what somebody has read there already."""
-        if loan is not self._loan or time.monotonic() > (loan.key_at or loan.lent_at) + ECHO_S:
-            return None
-        try:
-            moment, owner = self._ask(lambda _given_up: (self._x.now(), self._x.owner()))
-        except Busy:
-            return None
-        if owner in (None, os.getpid()) or loan._target.has(owner):
-            return None                 # what is copied in the target or in our own window, the user copied
-        if found is None:
-            found = x11_clipboard.read_text(seconds or ECHO_READ_S, self._selection)
-        return moment if _same_text(found, loan.dictated) else None
+        (ECHO_READ_S) to hand the text over, and only while it has the clipboard: whoever empties it meanwhile
+        would else keep us waiting for nothing, and the program in front finds no text (#301). `found`: what
+        somebody has read there already."""
+        end = time.monotonic() + (seconds or ECHO_READ_S)
+        while loan is self._loan and time.monotonic() <= (loan.key_at or loan.lent_at) + ECHO_S:
+            try:
+                moment, owner = self._ask(lambda _given_up: (self._x.now(), self._x.owner()))
+            except Busy:
+                return None
+            if owner in (None, os.getpid()) or loan._target.has(owner):
+                return None             # what is copied in the target or in our own window, the user copied
+            if found is None:
+                try:
+                    found = x11_clipboard.read_text(end - time.monotonic(), self._selection)
+                except x11_clipboard.OwnerChanged:
+                    if time.monotonic() < end:
+                        continue        # the next owner may be an echo as well
+                    return None
+            return moment if _same_text(found, loan.dictated) else None
+        return None
 
     def text_to_leave(self):
         """The text that should be on the clipboard once this program has ended; None: it is not ours, or
@@ -509,7 +519,7 @@ class Clipboard:
             loan.back = self._x.let_go(moment)
             return loan.back
         if loan.saved is None:
-            # Empty, and we stay its owner: eight clipboard managers fill one that nobody owns, with the last text
+            # Empty, and we stay its owner: seven clipboard managers fill one that nobody owns, with the last text
             # they have read, which is the dictation (#298). Without a type there is nothing to read or to paste.
             content = {}
         else:

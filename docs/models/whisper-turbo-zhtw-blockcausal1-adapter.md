@@ -78,17 +78,23 @@ whisper-server -m ggml-whisper-turbo-zhtw-r7.1-q8_0.bin --stream-adapter whisper
 
 ## 評估
 
-串流時**最後文字**的 CER（%），越低越好。兩邊先做 OpenCC `s2twp`，只算字母與數字。區間是逐段配對 bootstrap（10,000 次）的 95 % 信賴區間，差是百分點。
+串流時**最後文字**的混合錯誤率（MER，%），越低越好。一個中文字算一個單位，一個英文單字也算一個單位。兩邊先做 OpenCC `s2twp`，標點不計。
+區間是逐段配對 bootstrap（10,000 次）的 95 % 信賴區間，差是百分點。
 這些數字是預覽自己的準確度；貼進視窗的文字來自原本的模型。
 
 | 評估集（段數） | r7.1 離線 | **r7.1 預覽** | 差 | r6 離線 | **r6 預覽** | 差 |
 |---|---|---|---|---|---|---|
-| 維護者聽寫（50，私人） | 3.59 | 4.19 | +0.60 [−0.29, +1.71] | 3.91 | 3.87 | −0.03 [−1.52, +1.36] |
+| 維護者聽寫（50，私人） | 4.92 | 5.46 | +0.54 [−0.66, +2.00] | 4.88 | 5.01 | +0.13 [−1.30, +1.62] |
 | Common Voice 17 zh-TW test（300） | 5.08 | 5.25 | +0.17 [−0.48, +0.79] | 5.33 | 5.33 | +0.00 [−0.59, +0.62] |
-| formosaspeech（前 20 段，30 秒以內） | 9.61 | 10.35 | +0.73 [+0.00, +1.66] | 8.54 | 10.81 | **+2.27 [+0.82, +3.88]** |
-| Common Voice 接成的長輸入（43） | 6.95 | 5.88 | −1.06 [−2.25, +0.00] | 7.12 | 6.11 | −1.02 [−2.14, +0.09] |
+| formosaspeech（前 20 段，30 秒以內） | 9.14 | 10.22 | **+1.08 [+0.21, +2.08]** | 8.40 | 10.69 | **+2.28 [+0.83, +3.92]** |
+| Common Voice 接成的長輸入（43） | 6.95 | 5.88 | −1.06 [−2.25, +0.00] | 7.04 | 6.11 | −0.93 [−2.04, +0.18] |
+
+formosaspeech 上，兩個 adapter 的預覽都比原本的模型差一些。這一組只有 20 段。其他三組看不出差異。
 
 兩個 adapter 互相比較，四組的區間都含 0，看不出差異。
+
+> **更正（2026-12-25）：** 這張表原本是字元錯誤率（CER）。現在用同一批輸出重算成 MER，和主模型的說明頁一致。兩種數字不能互相比較。
+> r7.1 在 formosaspeech 的差原本是 +0.73 [+0.00, +1.66]，區間剛好碰到 0。
 
 ## 訓練
 
@@ -132,9 +138,10 @@ live preview of WhisperNib 0.4.0 and later; 0.3.x does not use them. They need W
 (`packaging/whisper.cpp/`); stock whisper.cpp, faster-whisper and transformers cannot load them.
 
 The adapter is on while recording and off for the final pass, so the pasted text is exactly the base model's (checked: identical on 300
-Common Voice and 50 dictation clips for each round). Preview accuracy (CER of the last streamed text) against the base model offline: no
-measurable difference on dictation, Common Voice and long inputs; on formosaspeech the r6 preview is worse by 2.27 points
-[0.82, 3.88] and the r7.1 preview is at the edge (+0.73 [0.00, 1.66]).
+Common Voice and 50 dictation clips for each round). Preview accuracy (MER of the last streamed text: Chinese characters and
+Latin words count one each) against the base model offline: no measurable difference on dictation, Common Voice and long inputs; on
+formosaspeech (20 clips) both previews are worse, r6 by 2.28 points [0.83, 3.92] and r7.1 by 1.08 [0.21, 2.08]. Until 2026-12-25 this page
+gave the character error rate (CER) of the same outputs.
 
 Training: encoder-only LoRA (rank 32, alpha 64), 72,681 rows of real speech (Common Voice 17 and 25 zh-TW, NTUML2021), without the
 maintainer's own recordings. The labels of Common Voice 25 are model outputs, and the terms of that release and of NTUML2021 could not be
