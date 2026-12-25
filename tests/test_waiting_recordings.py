@@ -1,0 +1,339 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+A recording without a text in the correction view (#296): its row, the message in the place of the two text
+boxes, and the button, on the page and in the Win+Q window. Recordings and texts are made up.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_waiting_recordings
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import json
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from test_correction_panel import APP, REPO, Case, cpn, write_wav, zh_tw_module  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from whisperwriter.ui import waiting_note  # noqa: E402
+
+zh_tw_module(globals())
+
+
+class Waiting(Case):
+    def setUp(self):
+        super().setUp()
+        self.times = [wav for wav, _text in cpn.read_recent()]      # newest first
+        self.wav = self.name_between(self.times[3], self.times[2])
+        self.asked = []
+        self.state.transcriber = self.asked.append
+
+    def name_between(self, older, newer):
+        """A recording of the time between two of the list, with its sound."""
+        name = f'{older[:15]}-{int(older[16:19]) + 1:03d}.wav'
+        self.assertTrue(older < name < newer)
+        return self.recording(name)
+
+    def recording(self, name):
+        write_wav(os.path.join(self.tmp, name))
+        return name
+
+    def show(self, waiting=None):
+        self.open_both()
+        self.state.set_waiting({self.wav: {}} if waiting is None else waiting)
+        APP.processEvents()
+
+    def row_of(self, view, wav):
+        return next(row for row in range(view.list.count()) if view._entries_wav(row) == wav)
+
+    def select(self, wav, *views):
+        for view in views or (self.panel, self.popup.panel):
+            view.list.setCurrentRow(self.row_of(view, wav))
+        APP.processEvents()
+
+
+class TheRow(Waiting):
+    def test_it_stands_at_its_time_in_both_views(self):
+        self.show()
+        for view in (self.panel, self.popup.panel):
+            keys = [view._entries_wav(row) for row in range(view.list.count())]
+            self.assertEqual(keys, self.times[:3] + [self.wav] + self.times[3:])
+            item = view.list.item(3)
+            self.assertEqual(item.text(), f'{self.wav[9:11]}:{self.wav[11:13]}  還沒轉寫完')
+            self.assertEqual(item.data(Qt.UserRole), cpn.WAITING_STATUS)
+            self.assertFalse(item.icon().isNull())
+
+    def test_older_and_newer_than_everything(self):
+        old, new = self.recording('20200101-000000-000.wav'), self.recording('29991231-235959-999.wav')
+        with mock.patch.object(cpn, 'history_length', return_value=2):
+            self.show({old: {}, new: {}})
+        self.assertEqual([wav for wav, _text in self.state.entries], [new] + self.times[:2] + [old])
+
+    def test_it_joins_the_continuous_recording_it_is_a_part_of(self):
+        with open(os.path.join(self.tmp, cpn.SESSIONS_FILE), 'w', encoding='utf-8') as f:
+            f.write(f'{self.times[3]}\t{self.times[3][:-4]}\t1\t\n')
+        self.show({self.wav: {'session': self.times[3][:-4], 'number': 2}})
+        headers = [row for row in self.state.layout() if row[0] == 'header']
+        self.assertEqual(headers, [('header', self.times[3][:-4], 2)])
+        # one text and one without: nothing is sent as a whole
+        self.assertFalse(self.state.is_segment(self.times[3]))
+        self.assertFalse(self.state.is_segment(self.wav))
+
+    def test_a_reload_looks_for_no_file_of_it(self):
+        self.show()
+        with mock.patch.object(os, 'listdir', side_effect=AssertionError), \
+                mock.patch.object(os.path, 'exists', side_effect=AssertionError):
+            self.state.reload()
+        self.assertIn(self.wav, dict(self.state.entries))
+
+    def test_one_that_has_its_line_by_now_is_a_dictation(self):
+        self.show({self.times[1]: {}})
+        self.assertEqual([wav for wav, _text in self.state.entries], self.times)
+        self.assertNotEqual(self.state.statuses.get(self.times[1]), cpn.WAITING_STATUS)
+
+    def test_it_counts_as_unlabelled(self):
+        self.open_both()
+        before = self.panel.unlabelled_count()
+        self.state.set_waiting({self.wav: {}})
+        self.assertEqual(self.panel.unlabelled_count(), before + 1)
+        self.panel.set_unlabelled_only(True)
+        self.assertEqual(self.panel.list.item(self.row_of(self.panel, self.wav)).data(Qt.UserRole),
+                         cpn.WAITING_STATUS)
+
+
+class TheMessage(Waiting):
+    def test_it_takes_the_place_of_the_two_boxes_and_gives_it_back(self):
+        self.show()
+        size = self.panel.size()
+        for view in (self.panel, self.popup.panel):
+            self.select(self.times[0], view)
+            above, below = view.committed.geometry(), view.edit.geometry()
+            others = view.list.geometry(), view.timeline.geometry()
+            self.assertTrue(view.waiting_note.isHidden())
+            self.select(self.wav, view)
+            self.assertEqual((view.committed.isVisible(), view.edit.isVisible()), (False, False))
+            self.assertTrue(view.waiting_note.isVisible())
+            self.assertEqual(view.waiting_note.geometry(), above.united(below))
+            self.assertEqual((view.list.geometry(), view.timeline.geometry()), others)
+            self.select(self.times[0], view)
+            self.assertEqual((view.committed.geometry(), view.edit.geometry()), (above, below))
+            self.assertTrue(view.edit.isVisible() and view.waiting_note.isHidden())
+        self.assertEqual(self.panel.size(), size)
+
+    def test_the_words(self):
+        self.show()
+        self.select(self.wav)
+        note = self.panel.waiting_note
+        self.assertEqual((note.message.header_text(), note.text(), note.button.text()),
+                         ('這段還沒轉寫完', '程式結束時還在轉寫。聲音還在。', '轉寫'))
+
+    def test_its_audio_plays(self):
+        self.show()
+        self.select(self.wav, self.panel)
+        self.assertIsNotNone(self.panel.player.source())
+        self.panel.toggle_playback()
+        self.assertEqual(self.panel.player.playbackState(), self.panel.player.PlayingState)
+
+    def test_no_audio_no_button(self):
+        self.show()
+        with open(os.path.join(self.tmp, self.wav), 'wb') as f:
+            f.write(b'no sound')
+        self.select(self.wav, self.panel)
+        self.assertFalse(self.panel.waiting_note.button.isVisible())
+        self.assertEqual(self.panel.waiting_note.text(), '程式結束時還在轉寫。')
+        other = self.recording('20200101-000000-000.wav')
+        self.state.set_waiting({self.wav: {}, other: {}})
+        self.select(other, self.panel)
+        self.assertTrue(self.panel.waiting_note.button.isVisible())
+
+    def test_enter_does_nothing(self):
+        self.show()
+        self.select(self.wav)
+        closed, sent = [], []
+        self.popup.panel.closeRequested.connect(lambda: closed.append(1))
+        self.popup.panel.submitted.connect(lambda text, _submission: sent.append(text))
+        for modifier in (Qt.NoModifier, Qt.ShiftModifier):
+            self.popup.panel._last_submit = 0
+            QTest.keyClick(self.popup.list, Qt.Key_Return, modifier)
+            self.popup.panel._last_submit = 0
+            QTest.keyClick(self.popup.panel, Qt.Key_Return, modifier)
+        self.assertEqual((closed, sent, self.asked), ([], [], []))
+        self.assertTrue(self.popup.isVisible())
+        self.assertFalse(self.panel.verify_button.isEnabled())
+        self.panel.label_only()
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'corrections.jsonl')))
+        # the control: the same key on a dictation
+        self.select(self.times[0])
+        self.assertTrue(self.panel.verify_button.isEnabled())
+        self.popup.panel._last_submit = 0
+        QTest.keyClick(self.popup.list, Qt.Key_Return)
+        self.assertEqual(len(sent), 1)
+
+    def test_the_keyboard_goes_to_the_list(self):
+        self.show()
+        self.popup.edit.setFocus()
+        self.select(self.wav, self.popup.panel)
+        self.assertIs(self.popup.panel.focusWidget(), self.popup.list)
+        self.popup._take_focus()
+        self.assertIs(self.popup.panel.focusWidget(), self.popup.list)
+
+    def test_only_the_deletion_can_be_chosen(self):
+        self.show()
+        for wav, wanted in ((self.wav, (False, False, True)), (self.times[0], (True, True, True))):
+            self.panel._prepare_record_menu(wav)
+            self.assertEqual((self.panel.no_speech_action.isEnabled(), self.panel.exclude_action.isEnabled(),
+                              self.panel.delete_action.isEnabled()), wanted)
+
+    def test_deleting_it(self):
+        self.show()
+        self.select(self.wav)
+        with mock.patch.object(cpn.CorrectionPanel, 'ask_delete', return_value=True):
+            self.assertTrue(self.panel.delete_record(self.wav))
+        APP.processEvents()
+        self.assertEqual([wav for wav, _text in self.state.entries], self.times)
+        self.assertEqual((self.panel.edit.isVisible(), self.panel.waiting_note.isVisible()), (True, False))
+
+    def test_a_deletion_that_fails_leaves_it(self):
+        self.show()
+        self.select(self.wav)
+        with mock.patch.object(cpn.CorrectionPanel, 'ask_delete', return_value=True), \
+                mock.patch.object(cpn.record_delete, 'delete_record', side_effect=PermissionError(13, 'held')), \
+                mock.patch.object(cpn.error_log, 'report'):
+            self.assertFalse(self.panel.delete_record(self.wav))
+        APP.processEvents()
+        self.assertIn(self.wav, dict(self.state.entries))
+        self.assertTrue(self.panel.waiting_note.isVisible())
+
+    def test_it_is_the_only_row(self):
+        os.remove(os.path.join(self.tmp, 'index.tsv'))
+        self.open_both()
+        self.assertTrue(self.panel.is_empty)
+        self.state.set_waiting({self.wav: {}})
+        APP.processEvents()
+        self.assertFalse(self.panel.is_empty)
+        self.assertTrue(self.panel.waiting_note.isVisible())
+        self.assertFalse(self.panel.edit.isVisible())
+        with mock.patch.object(cpn.CorrectionPanel, 'ask_delete', return_value=True):
+            self.panel.delete_record(self.wav)
+        self.assertTrue(self.panel.is_empty)
+        self.assertFalse(self.panel.waiting_note.isVisible() or self.panel.edit.isVisible())
+
+
+class TheButton(Waiting):
+    def button(self, view=None):
+        return (view or self.panel).waiting_note.button
+
+    def test_a_click_asks_for_the_text(self):
+        self.show()
+        self.select(self.wav)
+        for view in (self.panel, self.popup.panel):
+            QTest.mouseClick(self.button(view), Qt.LeftButton)
+        self.assertEqual(self.asked, [self.wav] * 2)
+
+    def test_while_the_engine_cannot(self):
+        self.state.transcriber_refusal = lambda: '模型載入中，請稍候'
+        self.show()
+        self.select(self.wav)
+        self.assertEqual((self.button().isEnabled(), self.button().toolTip()), (False, '模型載入中，請稍候'))
+        self.state.transcriber_refusal = lambda: ''
+        self.state.waitingChanged.emit()
+        self.assertEqual((self.button().isEnabled(), self.button().toolTip()), (True, ''))
+
+    def test_one_at_a_time(self):
+        other = self.recording('20200101-000000-000.wav')
+        self.show({self.wav: {}, other: {}})
+        self.select(self.wav, self.panel)
+        self.select(other, self.popup.panel)
+        self.state.set_waiting_state(self.wav, waiting_note.RUNNING)
+        self.assertTrue(self.button()._loading and not self.button().isEnabled())
+        self.assertFalse(self.button(self.popup.panel).isEnabled())
+        self.assertEqual(self.button(self.popup.panel).toolTip(), '正在轉寫另一段。')
+        self.state.ask_transcribe(other)
+        self.assertEqual(self.asked, [])
+
+    def test_what_came_of_it(self):
+        self.show()
+        self.select(self.wav)
+        message = self.panel.waiting_note
+        self.state.set_waiting_state(self.wav, waiting_note.FAILED)
+        self.assertEqual((message.text(), self.button().isVisible(), self.button().isEnabled()),
+                         ('這次沒有成功，聲音還在。', True, True))
+        self.state.set_waiting_state(self.wav, waiting_note.SILENT)
+        self.assertEqual((message.text(), self.button().isVisible()), ('沒有聽到說話。', False))
+
+
+ROOM = r"""
+import json, os, sys, tempfile
+repo, language = sys.argv[1:]
+sys.path[:0] = [os.path.join(repo, 'src'), os.path.join(repo, 'tests')]
+from PySide6.QtWidgets import QApplication, QFrame, QScrollArea
+app = QApplication(sys.argv[:1])
+from whisperwriter.ui import theme
+theme.apply_theme(app)
+from i18n_support import use_language
+if language != 'en':
+    use_language(language)
+from whisperwriter.ui import correction_panel as cpn, correction_popup as cp, waiting_note
+from whisperwriter.ui.app_window import CorrectionPage
+from test_correction_popup import make_recordings, write_wav
+tmp = sys.stdin.readline().strip()
+os.environ[cpn.RECORDINGS_DIR_ENV], os.environ['APPDATA'] = tmp, os.path.join(tmp, 'appdata')
+cp.active_window_id = lambda: '0xACTIVE'
+make_recordings(tmp)
+wav = '20260101-101010-101.wav'
+write_wav(os.path.join(tmp, wav))
+state = cpn.CorrectionState()
+page, popup, scroll = CorrectionPage(state), cp.CorrectionPopup(state=state), QScrollArea()
+scroll.setWidgetResizable(True)
+scroll.setFrameShape(QFrame.NoFrame)
+scroll.setWidget(page)
+scroll.resize(page.minimumSizeHint().width(), 400)
+scroll.show()
+state.set_waiting({wav: {}})
+popup.open_popup()
+popup._free = True
+popup._set_size(popup._smallest)
+out = []
+for name in (waiting_note.NOT_YET, waiting_note.FAILED, waiting_note.SILENT):
+    state.set_waiting_state(wav, name)
+    for kind, view in (('page', page.panel), ('popup', popup.panel)):
+        view.list.setCurrentRow(next(r for r in range(view.list.count()) if view._entries_wav(r) == wav))
+        for _ in range(5):
+            app.processEvents()
+        note, message = view.waiting_note, view.waiting_note.message
+        out.append({'where': [language, name, kind], 'gap': view.layout().spacing(),
+                    'above': note.y() - view.list.geometry().bottom() - 1,
+                    'below': view.timeline.y() - note.geometry().bottom() - 1,
+                    'whole': note.rect().contains(message.geometry())
+                    and message.height() >= message.heightForWidth(message.width()),
+                    'label': note.label.height() >= note.label.heightForWidth(note.label.width())})
+print(json.dumps(out), flush=True)
+os._exit(0)
+"""
+
+
+class TheRoom(unittest.TestCase):
+    """The message is whole, and touches nothing, where the boxes are at their smallest: with the theme and
+    the fonts of the program, so in a process of its own."""
+
+    def test_on_the_smallest_page_and_in_the_smallest_window(self):
+        for language in ('zh_TW', 'en'):
+            with tempfile.TemporaryDirectory() as folder:
+                done = subprocess.run([sys.executable, '-c', ROOM, REPO, language], input=folder + '\n',
+                                      capture_output=True, text=True, timeout=120,
+                                      env=dict(os.environ, QT_QPA_PLATFORM='offscreen'))
+            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+            found = json.loads(done.stdout.splitlines()[-1])
+            self.assertEqual(len(found), 6)
+            for place in found:
+                with self.subTest(place['where']):
+                    self.assertEqual((place['above'], place['whole'], place['label']), (place['gap'], True, True))
+                    self.assertGreaterEqual(place['below'], place['gap'])
+
+
+if __name__ == '__main__':
+    unittest.main()

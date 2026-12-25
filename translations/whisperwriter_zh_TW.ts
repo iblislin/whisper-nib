@@ -2271,6 +2271,14 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>無法播放：沒有可用的音訊輸出裝置</translation>
     </message>
     <message>
+        <source>not transcribed yet</source>
+        <translation>還沒轉寫完</translation>
+    </message>
+    <message>
+        <source>Another recording is being transcribed.</source>
+        <translation>正在轉寫另一段。</translation>
+    </message>
+    <message>
         <source>Label</source>
         <translation>標註</translation>
     </message>
@@ -2413,6 +2421,30 @@ This cannot be undone.</source>
     <message>
         <source>everything here has a label</source>
         <translation>清單裡的都標註了</translation>
+    </message>
+    <message>
+        <source>This recording has no text yet</source>
+        <translation>這段還沒轉寫完</translation>
+    </message>
+    <message>
+        <source>The program ended during the transcription. The audio is still here.</source>
+        <translation>程式結束時還在轉寫。聲音還在。</translation>
+    </message>
+    <message>
+        <source>It did not work this time. The audio is still here.</source>
+        <translation>這次沒有成功，聲音還在。</translation>
+    </message>
+    <message>
+        <source>No speech was heard.</source>
+        <translation>沒有聽到說話。</translation>
+    </message>
+    <message>
+        <source>The program ended during the transcription.</source>
+        <translation>程式結束時還在轉寫。</translation>
+    </message>
+    <message>
+        <source>Transcribe</source>
+        <translation>轉寫</translation>
     </message>
 </context>
 <context>
