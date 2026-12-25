@@ -397,7 +397,7 @@ class TheSelectedOneGoes(Waiting):
         self.select(self.wav)
         self.state.set_waiting_state(self.wav, waiting_note.SILENT)
         self.state.dictated()
-        self.assertEqual(self.popup.panel._shown_wav, self.times[3], 'control: another took its place')
+        self.assertEqual(self.popup.panel._shown_wav, self.times[2], 'control: another took its place')
 
     def test_no_speech_was_heard(self):
         self.silent()
@@ -428,7 +428,7 @@ class TheSelectedOneGoes(Waiting):
 
     def test_only_this_one_from_the_menu(self):
         self.silent()
-        self.popup.panel._prepare_record_menu(self.times[3])
+        self.popup.panel._prepare_record_menu(self.times[2])
         self.popup.panel._last_submit = 0
         self.popup.panel._menu_only_this()
         self.assertEqual(len(self.sent), 1)

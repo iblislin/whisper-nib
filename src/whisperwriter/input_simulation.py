@@ -62,18 +62,18 @@ MODIFIER_POLL_S = 0.02
 BACKSPACE_DELAY_MS = 8
 # Pause (s) between writing the clipboard and sending the paste shortcut.
 CLIPBOARD_SETTLE_DELAY = 0.15
-# Pause (s) between the paste shortcut and putting the old clipboard back (on X11 and Windows: and
-# looking whether the text has been read).
+# Pause (s) between the paste shortcut and putting the old clipboard back (on X11: and looking whether the
+# text has been read; on Windows only the least time until the next text when nobody knows who has read, #387).
 CLIPBOARD_RESTORE_DELAY = 0.4
 # X11 (#263): how long after the shortcut the program in front may take to read the text before we say
-# that it was not pasted; as on Windows, where it is CLIPBOARD_RESTORE_DELAY + WINDOWS_READ_TIMEOUT_S.
+# that it was not pasted; as on Windows.
 X11_READ_TIMEOUT_S = 3.4
 # Windows (#256): the pause before the shortcut; how long somebody else may keep the clipboard open
-# before the paste fails; and how long after CLIPBOARD_RESTORE_DELAY the program in front may take to
+# before the paste fails; and how long after the shortcut the program in front may take to
 # read the text (Word took 1.7 s) before we say that it was not pasted.
 WINDOWS_SETTLE_DELAY = 0.05
 WINDOWS_FREE_TIMEOUT_S = 2.0
-WINDOWS_READ_TIMEOUT_S = 3.0
+WINDOWS_READ_TIMEOUT_S = 3.4
 WINDOWS_FREE_AT_KEY_S = 0.3         # the wait for a free clipboard again, with Ctrl already down
 # Windows, the paste into a remote viewer (win_clipboard.VIEWERS): how long the text is on the clipboard
 # before Ctrl goes down (0.3.6: 0.15 s; this is also past the visit of Windows' clipboard service), and how
@@ -86,7 +86,7 @@ WINDOWS_VIEWER_DELAY_S = 5.0
 # first. Longer than an ordinary program takes, and short enough for a window that stands still meanwhile.
 WINDOWS_OWN_COPY_WAITS_S = 0.5
 # Windows: how long the end of the program waits for a paste, so that the user's old content goes back by the
-# same rules as ever: CLIPBOARD_RESTORE_DELAY + WINDOWS_READ_TIMEOUT_S, and 0.4 s until the reader is through
+# same rules as ever: WINDOWS_READ_TIMEOUT_S, and 0.4 s until the reader is through
 # (win_clipboard.QUIET_S), with some room. Shorter than the 5 s after which Windows calls a window hung.
 WINDOWS_LEAVE_S = 4.0
 
@@ -1140,17 +1140,22 @@ class WindowsRoute(X11Route):
         What cannot be kept (#257) is not put back in part: the text stays, and `report` hears of it.
 
         After a paste into a remote viewer nobody can tell whether the text was read: the old content goes
-        back after WINDOWS_VIEWER_DELAY_S, behind the caller too, and no PasteNotRead comes."""
+        back after WINDOWS_VIEWER_DELAY_S, behind the caller too, and no PasteNotRead comes.
+
+        The typing worker sends the next text as soon as this returns. A page that has not pasted by then would paste
+        that one, and later once more, and this one would be missing (#387). So it returns not before
+        CLIPBOARD_RESTORE_DELAY, as in 0.4.0, unless the program in front is known to have read the text."""
         loan = self._loan
         if loan is None:
             return
+        begun = time.monotonic()
+        on_gui = threading.current_thread() is threading.main_thread()
         report = self.report
         ending = self.ending or Ending()
         self._waiting, later = loan, False      # (before `_loan` is cleared: see leave())
         self._loan = None
         try:
-            later = (threading.current_thread() is threading.main_thread() or loan.viewer
-                     or not self._take_back(loan, report, ending, sure=False))
+            later = on_gui or loan.viewer or not self._take_back(loan, report, ending, sure=False)
         finally:
             if not later:
                 self._waiting = None
@@ -1158,6 +1163,10 @@ class WindowsRoute(X11Route):
             ending.expected = True
             threading.Thread(target=self._take_back_later, args=(loan, report, ending),
                              name='clipboard-later', daemon=True).start()
+        # (after the start: that thread's own limit runs meanwhile. Not on the GUI thread, where the program pastes
+        # nothing on Windows. `lost`: _take_back() did not wait, there is nothing to give back.)
+        if (later or loan.lost) and not on_gui:
+            time.sleep(max(begun + CLIPBOARD_RESTORE_DELAY - time.monotonic(), 0))
 
     @staticmethod
     def _take_back(loan, report, ending, sure=True):
@@ -1167,26 +1176,43 @@ class WindowsRoute(X11Route):
             if loan.viewer:
                 time.sleep(max(loan.key_at + WINDOWS_VIEWER_DELAY_S - time.monotonic(), 0))
                 # lost: said once, by the last of several pastes, whose text stays
-                if loan.keep() if loan.lost else not loan.give_back() and loan.lost:
+                lost = loan.lost
+                back = not lost and loan.give_back()
+                stays = loan.keep() if lost else not back and loan.lost     # (it can get lost at that moment)
+                WindowsRoute._say(loan, back, stays)
+                if stays:
                     report(ClipboardNotKept())
                 return True
             verdict = loan.wait_read(WINDOWS_READ_TIMEOUT_S, sure)
             if verdict == win_clipboard.UNSURE and not sure and not loan.lost:
                 return False
             if verdict != win_clipboard.UNREAD:
-                if not loan.give_back() and loan.lost and loan.ours():
+                back = loan.give_back()
+                stays = not back and loan.lost and loan.ours()
+                WindowsRoute._say(loan, back, stays)
+                if stays:
                     report(ClipboardNotKept())
-            elif loan.keep():           # (not when somebody has copied something else meanwhile)
+                return True
+            stays = loan.keep()         # (not when somebody has copied something else meanwhile)
+            WindowsRoute._say(loan, False, stays)
+            if stays:
                 raise PasteNotRead
-            elif loan.crowded:          # that was no user: the text went before anybody could read it
+            if loan.crowded:            # that was no user: the text went before anybody could read it
                 error = ClipboardBusy('another program changes the clipboard all the time')
                 error.text_gone = True
                 raise error
-            else:                       # somebody has: no failure to report, but the text did not arrive (#353)
-                ending.settle(PasteOvertaken())
+            # somebody has: no failure to report, but the text did not arrive (#353)
+            ending.settle(PasteOvertaken())
         except win_clipboard.Busy as error:
             ConfigManager.console_print(f'{error}; the pasted text stays on the clipboard.')
         return True
+
+    @staticmethod
+    def _say(loan, back, stays):
+        """One line for each paste (#387): how long the text was on the clipboard, and for whom."""
+        there = ('the old content is back' if back else 'the text stays on the clipboard' if stays else
+                 'something newer is on the clipboard')
+        ConfigManager.console_print(loan.line(there, since_key=back))
 
     def _take_back_later(self, loan, report, ending):
         try:
@@ -1944,7 +1970,8 @@ class InputSimulator:
                 exact.forget()
 
         if saved is not None:
-            time.sleep(CLIPBOARD_RESTORE_DELAY)
+            if not isinstance(route, WindowsRoute):     # (there restore() counts from the reading itself, #387)
+                time.sleep(CLIPBOARD_RESTORE_DELAY)
             try:
                 route.restore(saved)
             except (PasteNotRead, ClipboardBusy):

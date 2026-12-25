@@ -61,6 +61,9 @@ class RecordingClipboard:
     def wait_read(self, seconds, sure=True):
         return self.verdict
 
+    def line(self, there, since_key=False):
+        return f'Clipboard: {there}.'
+
     def pause_before_key(self, hold):
         pass
 
@@ -81,6 +84,7 @@ class FakeWindows:
         self.over = False
         self.programs = dict(PROGRAMS)
         self.inside, self.parents = {}, {}      # window -> the windows in it; process -> who started it
+        self.classes, self.files = {}, set()    # window -> its class; the files that is_file() finds
         self.noticed = None         # tells the Clipboard of a change; None until it listens
         self.hang = None            # an Event: EmptyClipboard waits for it, as for an owner that hangs
         self.on_change = None       # called after every change of the clipboard
@@ -217,8 +221,10 @@ class FakeWindows:
     def owner(self):
         return self.owned_by
 
+    nameless = False            # has the one who has it open named no window
+
     def open_window(self):
-        return self.opened
+        return None if self.nameless else self.opened
 
     def process_of(self, window):
         return int(window) * 10
@@ -229,6 +235,12 @@ class FakeWindows:
 
     def processes_of(self, window):
         return {self.process_of(each) for each in (window, *self.inside.get(int(window), ()))}
+
+    def classes_of(self, window):
+        return {self.classes.get(int(each), '') for each in (window, *self.inside.get(int(window), ()))}
+
+    def is_file(self, name):
+        return name in self.files
 
     def parent_of(self, process):
         return self.parents.get(process)
@@ -241,7 +253,7 @@ class FakeWindows:
         with self.lock:
             if self.opened is not None:
                 return None
-            self.opened = window
+            self.opened, self.nameless = window, not named
             self.openings += 1
         try:
             if callable(self.formats.get(CF_UNICODETEXT)):
@@ -254,7 +266,7 @@ class FakeWindows:
             time.sleep(open_for)
             return self.text() or ''
         finally:
-            self.opened = None
+            self.opened, self.nameless = None, False
 
     def copy(self, text):
         """The user copies something in another program."""

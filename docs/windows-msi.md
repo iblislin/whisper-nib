@@ -416,6 +416,18 @@ CI 在 runner 的互動式桌面上用真的鍵盤操作每個對話框，截圖
 2. 執行 `tests/test_readme_downloads.py`。連結還是舊版本，或指到 `-rc` 版時，它會失敗。
 3. release 完成後，在瀏覽器按一次每個連結。在那之前，連結的回應是 404。
 
+**開始做下一版時要改版本號**（#394）。
+
+1. 把下面四個檔案的版本號改成下一版。數字要相同，不寫 `-rc.N`。
+   - `docs/api/openapi.yaml` 的 `info.version`
+   - `pyproject.toml` 的 `version`
+   - `deploy/helm/whisper-server/Chart.yaml` 的 `version` 和 `appVersion`
+   - `deploy/compose/.env.example` 的 `WHISPERNIB_VERSION`
+2. 執行 `tests/test_api_compat_gate.py`。版本號落後 CHANGELOG 時，它會失敗。
+3. 執行 `tests/test_openapi_spec.py`、`tests/test_helm_chart.py`、`tests/test_compose_static.py`。四個檔案不一致時，它們會失敗。
+
+API 的檢查用這個版本號決定能不能有不相容的改變。
+
 ### Python 版本檢查（#38）
 
 Python 3.12 在 3.12.10 之後只出原始碼、不再有 Windows 安裝檔，所以 MSI 曾經一路附著一個沒有後續安全修補的 Python，卻沒有任何東西警告。`tools/python_currency.py` 就是為了讓這件事不能再默默發生（只用標準函式庫，測試在 `tests/test_python_currency.py`，不連網）：

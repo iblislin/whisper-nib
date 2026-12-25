@@ -94,27 +94,32 @@ stable channel, so users are never offered an app newer than the server they use
 ### The oasdiff gate (`tools/api_compat_gate.py`)
 
 ```
-python tools/api_compat_gate.py [--release-version X.Y.Z] [--base-ref REF] [--head-spec PATH]
+python tools/api_compat_gate.py                          # a branch
+python tools/api_compat_gate.py --release-version X.Y.Z  # a release
+python tools/api_compat_gate.py --control                # is a breaking change caught at all?
 ```
 
-1. The base is the spec of the **previous release**: the highest `win-vX.Y.Z` tag strictly below
-   the release version among the tags reachable from `--base-ref` (default `HEAD`). `-rc.N` tags
-   never count. The release version defaults to `info.version` of the head spec; a `-rc.N`
-   suffix on it is ignored.
+1. The base is the spec of the **last release**: the highest `vX.Y.Z` (or `win-vX.Y.Z`) tag among those
+   reachable from `--base-ref` (default `HEAD`); for a release, the highest strictly below it. `-rc.N`
+   tags never count. On a branch `info.version` of the spec is the version of the **next** release, and
+   that number decides in step 3. It is an error when it is older than the last release, or when a
+   release has another number. `tests/test_api_compat_gate.py` compares it with the CHANGELOG, so
+   that it is not left behind (it stood at 0.3.0 until 0.4.1, and nothing was compared, #394).
 2. It runs `oasdiff breaking <old> <head> --fail-on ERR` on the base spec taken from
    `git show <tag>:docs/api/openapi.yaml`.
 3. Breaking changes fail a **patch** release (exit 1). They pass, with the list printed, in a
-   **minor** bump while 0.x and in a **major** bump (the rule from 1.0 on). With no previous
-   release tag, or no spec at that tag (the first release that has one), the gate prints
-   `no base spec at <tag>` and passes.
-4. Exit 2 means the gate itself could not run (oasdiff missing or failing, bad arguments); it
-   never passes silently.
+   **minor** bump while 0.x and in a **major** bump (the rule from 1.0 on).
+4. Exit 2 means the gate itself could not run (oasdiff missing or failing, bad arguments) or had
+   nothing to compare with: no release tag, as in a checkout without tags, or no spec at that tag. It
+   never passes silently. `--allow-no-base` lets the second case pass, for a repository without a release.
+5. `--control` takes the spec of the last release, takes a path away, and exits 2 unless the gate
+   refuses it. CI runs it before each real check.
 
 What oasdiff does **not** flag (measured with v1.42.0): removing an *optional* response
 property is not reported at any severity, although the rules above call removal breaking.
 Review such a diff by hand.
 
-**CI** (`.github/workflows/server.yml`, job `api-compat`, on pull requests and `win-v*` tags).
+**CI** (`.github/workflows/server.yml`, job `api-compat`, on branches, pull requests and release tags).
 oasdiff is pinned by version and by the sha256 of its release tarball, not installed from a
 moving tag; the unit tests need no binary, the integration test must run in CI
 (`REQUIRE_OASDIFF=1` turns "binary absent" from a skip into a failure):
@@ -144,12 +149,16 @@ moving tag; the unit tests need no binary, the integration test must run in CI
         run: oasdiff --version
       - name: Gate tests
         run: REQUIRE_OASDIFF=1 python -m unittest tests.test_api_compat_gate -v
-      - name: Breaking-change gate (pull request)
+      - name: Control - a change that breaks the API is caught
+        run: python tools/api_compat_gate.py --control
+      - name: Breaking-change gate (pull request or branch)
         if: github.ref_type != 'tag'
         run: python tools/api_compat_gate.py
       - name: Breaking-change gate (release tag)
         if: github.ref_type == 'tag'
-        run: python tools/api_compat_gate.py --release-version "${GITHUB_REF_NAME#win-v}"
+        run: |
+          version="${GITHUB_REF_NAME#win-}"
+          python tools/api_compat_gate.py --release-version "${version#v}"
 ```
 
 Bumping oasdiff: change `version` and `sha256` together (the digest is in the release's
