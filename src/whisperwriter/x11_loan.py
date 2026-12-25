@@ -337,6 +337,14 @@ class Clipboard:
         except Busy:
             return True
 
+    def owner_ended(self):
+        """Nobody owns the clipboard, because the program that did has ended or closed its window. False when
+        somebody emptied it, as a password manager does, and when the server does not say which."""
+        try:
+            return self._ask(lambda _given_up: self._x.owner() is None and self._x.owner_ended())
+        except Busy:
+            return False
+
     def echo(self, loan):
         """Has another program than the target taken the clipboard to offer the text of `loan`, the last one?
         The time (the server's) at which that was so, for _give_back(); else None."""
@@ -493,11 +501,15 @@ class X11(x11_clipboard.Selection):
         self._types, self._since = (), 0
         self._wakes, self._wake = os.pipe()
         self.changes, self._change = 0, None        # Clipboard.changes(); the number of its event
+        self._set, self._ended = None, False        # owner_ended()
         if self.display.has_extension('XFIXES'):
             self.display.xfixes_query_version()
-            self.display.xfixes_select_selection_input(self.window, self.clipboard,
-                                                       xfixes.XFixesSetSelectionOwnerNotifyMask)
-            self._change = self.display.extension_event.SetSelectionOwnerNotify[0]
+            self.display.xfixes_select_selection_input(
+                self.window, self.clipboard,
+                xfixes.XFixesSetSelectionOwnerNotifyMask | xfixes.XFixesSelectionWindowDestroyNotifyMask
+                | xfixes.XFixesSelectionClientCloseNotifyMask)
+            # one number for the three; the sub-code says which
+            self._change, self._set = self.display.extension_event.SetSelectionOwnerNotify
 
     def close(self):
         # (not the pipe: a wake() may be on its way, and would write into somebody else's file)
@@ -515,6 +527,12 @@ class X11(x11_clipboard.Selection):
         """The process that owns the clipboard, or None."""
         window = self.display.get_selection_owner(self.clipboard)
         return self.process_of(window.id) if window else None
+
+    def owner_ended(self):
+        """The last change of the clipboard was that its owner went away. (Asks for the time, for the notices
+        that are on their way.)"""
+        self.now()
+        return self._ended
 
     def now(self):
         """The server's time (ICCCM 2.1: a change of a property tells it)."""
@@ -572,7 +590,8 @@ class X11(x11_clipboard.Selection):
             if self.display.get_selection_owner(self.clipboard) != self.window:
                 self._lost()
         elif event.type == self._change:
-            self.changes += 1
+            self._ended = event.sub_code != self._set
+            self.changes += not self._ended
         elif event.type == self.X.SelectionRequest:
             self.answer(event)
         elif event.type == self.X.PropertyNotify and event.state == self.X.PropertyDelete:

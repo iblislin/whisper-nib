@@ -639,6 +639,48 @@ class TheOldContent(Case):
         self.join()
         self.assertEqual(self.on_the_clipboard(), OLD)
 
+    def our_text_goes_with(self, manager, how):
+        """A clipboard manager takes our text over before the key, and then nobody has the clipboard."""
+        program = Program(self, '0')
+
+        def settle(_route):
+            self.within(lambda: sim_mod._x11_clipboard.loan() is None, 'the manager to have our text')
+            how(manager)
+            self.within(sim_mod._x11_clipboard.is_empty, 'an empty clipboard')
+        with mock.patch.object(sim_mod.X11Route, 'settle', settle):
+            self.paste(program)
+        self.join()
+        self.assertEqual((program.pasted, self.reported), ([NEW], []))
+
+    def test_a_manager_that_ends_with_our_text_does_not_cost_the_old_content(self):
+        # (the test before this one met it by chance on a busy computer, and found nothing on the clipboard)
+        self.our_text_goes_with(Program(self, '--echo', '0'), Program.end)
+        self.assertEqual(self.on_the_clipboard(), OLD)
+
+    def test_what_somebody_emptied_on_purpose_does_not_come_back(self):
+        # as test_a_slow_program_gets_the_text_all_the_same, before the key: OLD may be the password (#301)
+        other = x11_loan.X11(lambda _target, _process: None, lambda: None)
+        self.addCleanup(other.close)
+        self.our_text_goes_with(Program(self, '--echo', '0'),
+                                lambda _manager: self.assertTrue(other.let_go(other.now())))
+        self.assertEqual(self.on_the_clipboard(), '')
+
+    def test_how_the_clipboard_became_empty(self):
+        clipboard = sim_mod._x11_clipboard
+        clipboard.lend(NEW, None)
+        other = x11_loan.X11(lambda _target, _process: None, lambda: None)
+        content = x11_loan.text_content('another')
+        for goes, ended in ((lambda: other.let_go(other.now()), False),
+                            (lambda: (other.window.destroy(), other.display.sync()), True)):
+            self.assertTrue(other.take(content, other.now()))
+            self.assertFalse(clipboard.owner_ended(), 'somebody has it')
+            goes()
+            self.assertTrue(clipboard.is_empty())
+            self.assertEqual(clipboard.owner_ended(), ended)
+        other.close()
+        self.copy('newer')
+        self.assertFalse(clipboard.owner_ended())
+
     def test_xclip_does_not_work(self):
         real = subprocess.run
 
