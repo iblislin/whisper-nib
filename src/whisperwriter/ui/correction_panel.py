@@ -2844,6 +2844,11 @@ class CorrectionPanel(QWidget):
             return
         if not only_this and self._sends_whole(wav) and self._submit_session(wav, new, verified):
             return
+        if new == original.strip() and self.state.is_silent(wav):
+            # As in _submit_session (#350): its right text is nothing, so the label stays and there
+            # is nothing to paste, as with an emptied box.
+            self.closeRequested.emit()
+            return
         try:
             action = self._record(wav, original, new, verified, False)
             if action is not None:

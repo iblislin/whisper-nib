@@ -248,6 +248,36 @@ class NoSpeech(Case):
         self.state.set_no_speech(NEWEST, 'x', True)    # even when asked directly
         self.assertEqual(read_jsonl(self.file('corrections.jsonl')), [])
 
+    def submit(self, view, verified):
+        view._last_submit = 0.0
+        view.submit(verified)
+
+    def test_enter_on_an_untouched_mark_keeps_it_and_pastes_nothing(self):
+        """#350: as for a segment of a continuous recording. The popup closes, as for an empty box."""
+        handed_on = []
+        self.popup.panel.submitted.connect(lambda text, _submission: handed_on.append(text))
+        self.mark(self.panel)
+        for excluded in (False, True):
+            if excluded:
+                self.state.set_excluded(NEWEST, True)
+            for verified in (False, True):
+                with self.subTest(excluded=excluded, verified=verified):
+                    self.popup.open_popup()
+                    self.popup.list.setCurrentRow(0)
+                    self.submit(self.popup.panel, verified)
+                    self.assertFalse(self.popup.isVisible())
+                    self.submit(self.panel, verified)       # the page, which never pastes
+                    self.assertEqual([row['action'] for row in self.labels()], ['silence'])
+                    self.assertEqual(handed_on, [])
+
+    def test_text_typed_over_the_mark_is_sent(self):
+        self.mark(self.panel)
+        self.popup.list.setCurrentRow(0)
+        self.popup.panel.edit.setPlainText('there was speech')
+        self.submit(self.popup.panel, True)
+        self.assertEqual(self.status(self.panel, NEWEST), 'edit')
+        assert_within(self, lambda: self.pasted == ['there was speech'], 'the paste')
+
     def test_an_emptied_box_is_still_not_a_label(self):
         self.panel.list.setCurrentRow(0)
         self.panel.edit.setPlainText('   ')
