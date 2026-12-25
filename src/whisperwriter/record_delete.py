@@ -29,8 +29,8 @@ The order counts (#354): the audio goes first, the rows that say which clip is t
 clip, and the exclusion and the line in index.tsv last. So a record of which something is left, because the program was
 ended or a file is held open, is still in the list, and deleting it again removes the rest. A step
 that fails does not stop the others. A file `.deleting-<wav>.open` says that a deletion has
-begun and which labels and sounds there were, so that the next start does that by itself
-(`finish_open_deletions`, #358).
+begun, which labels and sounds there were and what was chosen about training, so that the next start
+does that by itself (`finish_open_deletions`, #358).
 
 Not reachable from here, and so not removed: the application log (`whisperwriter.log` and its
 old copies `.1` and `.2`, the systemd journal), which carries the recognised text while
@@ -62,6 +62,9 @@ WAV_KEYED_JSONL = ('corrections.jsonl', 'corrections-weak.jsonl', 'drafts.jsonl'
 # Where the user's work on a record is: the file, the keys that name the record, the key of the time.
 WORK_FILES = (('evalset/evalset.jsonl', ('source_wav', 'skipped'), 'created'),
               ('corrections.jsonl', ('wav',), 'ts'), ('corrections-weak.jsonl', ('wav',), 'ts'))
+# Where the user says whether it may be used for training. Only appended to, so a choice that was taken
+# back shows too.
+CHOICE_FILES = ((training_exclusion.EXCLUSIONS_FILE, ('wav',), 'ts'),)
 REWRITE_ATTEMPTS = 5
 TMP_SUFFIX = '.tmp-delete'
 NOTE_PREFIX, NOTE_SUFFIX = '.deleting-', '.open'    # not .wav at the end: it would count as a recording
@@ -405,17 +408,18 @@ def _seconds(when):
     return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
 
 
-def _work_on(rec_dir, wav):
+def _work_on(rec_dir, wav, files=WORK_FILES):
     """What the user has made of the record: {file: the times of its rows there}, None for a file that is
     not there. A torn line that names the record counts. OSError when one of them cannot be read.
 
-    Who adds another file in which the user works on a record adds it to WORK_FILES.
+    Who adds another file in which the user works on a record adds it to WORK_FILES, or to CHOICE_FILES
+    when a deletion does not take its rows away.
 
     One case looks the same as before and is not: the program was killed after the old label had gone,
     the clock was set back, and the new label has the very second of the old one."""
     needles = {wav.encode('utf-8'), json.dumps(wav)[1:-1].encode('ascii')}
     work = {}
-    for name, keys, time_key in WORK_FILES:
+    for name, keys, time_key in files:
         try:
             with open(os.path.join(rec_dir, name), 'rb') as f:
                 lines = f.read().split(b'\n')
@@ -451,8 +455,41 @@ def _sounds_of(rec_dir, wav, clips):
     return sounds
 
 
+def _choices_on(rec_dir, wav):
+    """{file: the times of the user's choices about the record}, [] also for a file that is not there: the
+    first choice about any record makes it."""
+    return {name: times or [] for name, times in _work_on(rec_dir, wav, CHOICE_FILES).items()}
+
+
 def _look(rec_dir, wav, clips):
-    return {'work': _work_on(rec_dir, wav), 'sound': _sounds_of(rec_dir, wav, clips)}
+    return {'work': _work_on(rec_dir, wav), 'choice': _choices_on(rec_dir, wav),
+            'sound': _sounds_of(rec_dir, wav, clips)}
+
+
+def _same_choices(rec_dir, wav, before, now):
+    """Whether the user has chosen nothing about training since (#389). One more row can be the deletion's
+    own: it leaves the record out as its last step but one, when no label and no sound is left. (So a user
+    who leaves out what is only a text by then is not seen; it goes, as it was told to.)"""
+    if before['choice'] == now['choice']:
+        return True
+    name = training_exclusion.EXCLUSIONS_FILE
+    return (len(now['choice'][name]) == len(before['choice'][name]) + 1
+            and training_exclusion.is_excluded(rec_dir, wav)
+            and not any(now['work'].values()) and not any(now['sound'].values()))
+
+
+def _with_own_choices(rec_dir, wav, there):
+    """`there` after a deletion that left the record out of training and took that back: those two rows are
+    not the user's."""
+    if there is None:
+        return None
+    try:
+        now = _choices_on(rec_dir, wav)
+    except OSError:
+        return there                    # the next start keeps the record
+    name = training_exclusion.EXCLUSIONS_FILE
+    own = len(now[name]) == len(there['choice'][name]) + 2
+    return {**there, 'choice': now} if own else there
 
 
 def _begin_note(rec_dir, wav, clips):
@@ -503,6 +540,7 @@ def _still_as_noted(rec_dir, wav):
     try:
         if (all(before[part].keys() == now[part].keys() for part in now)
                 and all(rows in (before['work'][name], []) for name, rows in now['work'].items())
+                and _same_choices(rec_dir, wav, before, now)
                 and all(sound in before['sound'][folder] for folder, sounds in now['sound'].items()
                         for sound in sounds)):
             return before
@@ -528,8 +566,8 @@ def finish_open_deletions(rec_dir):
     (#358). Returns how many records went.
 
     **A start deletes a record only when the user has deleted it and nobody has worked on it since: the
-    note tells which labels and sounds it had then, and one more, or anything that cannot be compared,
-    keeps it.**
+    note tells which labels and sounds it had then, and what was chosen about training; one more, or
+    anything that cannot be compared, keeps it.**
 
     No clock decides. What belongs to the record is found out again by `delete_record`, so nothing that
     was remembered can be wrong by now, such as the number of a clip. The note goes when the record is
@@ -623,6 +661,7 @@ def delete_record(rec_dir, wav, noted=None):
         except OSError:
             if mark:
                 training_exclusion.set_excluded(rec_dir, wav, False)
+                noted = _with_own_choices(rec_dir, wav, noted)
             _write_note(rec_dir, wav, _less(noted, gone))
             raise
         _remove_note(note)
