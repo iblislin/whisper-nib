@@ -353,7 +353,6 @@ class TheXOfARow(unittest.TestCase):
     keyboard, where Delete removes the selected rows, theirs are red."""
 
     def setUp(self):
-        theme.apply_theme(APP)
         self.editor = widgets.make_list_editor('replacements', fill=True)
         self.addCleanup(self.editor.deleteLater)
         self.editor.set_value([f'錯{n} => right{n}' for n in range(6)])
