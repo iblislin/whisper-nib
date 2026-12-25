@@ -218,6 +218,49 @@ class WhatIsSent(Case):
         self.assertEqual(self.rig.sends(), [('copy', '改過的第二段 '), PASTE, ('copy', 'OLD')])
         self.assertEqual(self.labels(), {(wav(2), 'edit', '改過的第二段')})
 
+    def menu_of_the_first(self, excluded=False):
+        """The menu open on segment 1. Returns (panel, the texts it hands on from now)."""
+        self.open()
+        if excluded:
+            self.state.set_excluded(wav(1), True)
+        self.select(1)
+        panel, handed_on = self.popup.panel, []
+        panel.submitted.connect(lambda text, _submission: handed_on.append(text))
+        self.addCleanup(panel.record_menu.hide)
+        panel.open_record_menu(wav(1), panel.mapToGlobal(panel.rect().center()))
+        return panel, handed_on
+
+    def push_out_the_first(self):
+        self.limit = 3
+        self.record(('新的一句 ',), sid=None, minute=1)
+        self.state.reload()
+        self.assertNotIn(wav(1), [name for name, _text in self.state.entries])
+
+    def test_the_menu_pastes_nothing_when_its_segment_has_left_the_list(self):
+        panel, handed_on = self.menu_of_the_first()
+        self.push_out_the_first()
+        panel.only_this_action.trigger()
+        self.assertEqual(handed_on, [])
+        self.assertEqual(self.labels(), set())
+
+    def test_the_menu_pastes_its_segment_when_another_is_selected_meanwhile(self):
+        panel, handed_on = self.menu_of_the_first()
+        self.select(3, '打到一半')
+        panel.only_this_action.trigger()
+        assert_within(self, lambda: self.sent, 'the paste')     # not in the next test
+        self.assertEqual(handed_on, ['第一段話'])
+        self.assertEqual(self.labels(), {(wav(1), 'weak', '第一段話')})
+        self.assertEqual(self.state.drafts, {wav(3): '打到一半'})
+
+    def test_the_menu_does_not_exclude_what_it_offered_to_include(self):
+        """Of a record that has left the list the state no longer knows that it is excluded."""
+        panel, _handed_on = self.menu_of_the_first(excluded=True)
+        self.assertEqual(panel.exclude_action.text(), '用於訓練')
+        self.push_out_the_first()
+        with mock.patch.object(self.state, 'set_excluded') as asked:
+            panel.exclude_action.trigger()
+        asked.assert_not_called()
+
     def test_a_second_shift_enter_replaces_the_corrected_whole(self):
         self.open()
         self.select(1, '第一段化一')
@@ -327,6 +370,28 @@ class AMarkEndsTheOldDraft(Case):
         self.assertEqual(self.state.drafts[wav(2)], '打到一半')
         self.select(2)
         self.assertEqual(self.popup.edit.toPlainText(), '打到一半')
+
+    def test_the_recognised_text_typed_back_survives_the_mark_and_its_undo(self):
+        """The draft is then what an untouched box would show as long as the mark is there."""
+        for looks_away in (False, True):
+            with self.subTest(looks_away=looks_away):
+                self.doCleanups()
+                self.setUp()
+                self.open()
+                self.page.show()
+                self.select(2, self.CORRECTION)
+                self.popup.verify_button.click()
+                self.select(2, '第二段話')
+                self.state.set_no_speech(wav(2), '第二段話', True)
+                if looks_away:
+                    self.select(3)
+                    self.state.reload()
+                    self.select(2)
+                self.state.set_no_speech(wav(2), '第二段話', False)
+                self.assertEqual(self.popup.edit.toPlainText(), '第二段話')
+                self.assertEqual(self.state.drafts.get(wav(2)), '第二段話')
+                self.popup.verify_button.click()        # sent: no draft any more
+                self.assertNotIn(wav(2), self.state.drafts)
 
     def test_text_typed_after_the_mark_is_sent(self):
         self.open()

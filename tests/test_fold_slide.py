@@ -23,8 +23,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QWheelEvent  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -34,6 +34,7 @@ from fold_page import FoldPage, difference  # noqa: E402
 from whisperwriter.ui import motion  # noqa: E402
 from whisperwriter.ui.widgets import fold_slide  # noqa: E402
 from whisperwriter.ui.widgets import table as our_table  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'fold_slide_probe.py')
@@ -243,6 +244,34 @@ class WhatEndsIt(Sliding):
         self.assert_ended(page)
         QTest.mouseClick(button, Qt.LeftButton)
         self.assertEqual(page.clicked, 1, 'control: the button does work')
+
+    def test_a_double_click_below_the_title_which_hits_nothing(self):
+        page = self.page(rows=3)
+        button = next(b for b in page.area.widget().findChildren(type(page.table.cell_widget(3, 1)))
+                      if b.text().startswith('Button 1 '))
+
+        def click(kind):
+            spot = QPointF(button.rect().center())
+            for one, held in ((kind, Qt.LeftButton), (QEvent.MouseButtonRelease, Qt.NoButton)):
+                QApplication.sendEvent(button, QMouseEvent(
+                    one, spot, button.mapToGlobal(spot), Qt.LeftButton, held, Qt.NoModifier))
+        self.halfway(page)
+        click(QEvent.MouseButtonPress)
+        click(QEvent.MouseButtonDblClick)
+        self.assertEqual(page.clicked, 0, 'the second half belongs to the first')
+        self.assert_ended(page)
+        click(QEvent.MouseButtonPress)
+        self.assertEqual(page.clicked, 1, 'a new click')
+        click(QEvent.MouseButtonDblClick)
+        self.assertEqual(page.clicked, 2, 'control: a double click presses the button twice')
+
+    def test_the_slide_goes_when_no_second_click_comes(self):
+        page = self.page(rows=3)
+        self.halfway(page)
+        QTest.mouseClick(page.edit, Qt.LeftButton)
+        self.assertIsNone(page.table.slide())
+        assert_within(self, lambda: not page.area.viewport().findChildren(fold_slide.FoldSlide),
+                      'the slide to be deleted')
 
     def test_the_page_dies(self):
         page = FoldPage()

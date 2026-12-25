@@ -1087,6 +1087,10 @@ class CorrectionSource(QObject):
         raise OSError."""
         raise NotImplementedError
 
+    def is_silent(self, key):
+        """Whether the row is marked 「這段沒有說話」."""
+        return False
+
     def is_segment(self, key):
         """Whether the row is one of several segments that were pasted as one text (#321). A source
         that says so implements session_of and record_together."""
@@ -1740,6 +1744,8 @@ class CorrectionPanel(QWidget):
                 self._let_go()
             return
         if keep:
+            if self._shown_wav is None:     # its deletion failed (#354): show it again, with its draft
+                self._on_row_changed(current)
             self._show_what_is_sent()       # a segment may have come to the session
             self._close_gap(gap, listed_keys)
             return
@@ -1941,7 +1947,8 @@ class CorrectionPanel(QWidget):
         old, self._seed_shown = self._seed_shown, self._seed_text(wav, self.state.entries[row][1])
         text = self.edit.toPlainText().strip()
         if text != self._seed_shown.strip():
-            if old == self._seed_shown or text != old.strip():
+            if (old == self._seed_shown or text != old.strip()
+                    or wav in self.state.drafts):       # typed under a mark, see _draft_of_a_mark
                 return
             self._loading = True
             try:
@@ -1950,7 +1957,14 @@ class CorrectionPanel(QWidget):
                 self._loading = False
             self.edit.moveCursor(QTextCursor.End)
             self._show_recognised(row)
-        self.state.drafts.pop(wav, None)    # what was submitted is no draft any more
+        if not self._draft_of_a_mark(wav):
+            self.state.drafts.pop(wav, None)    # what was submitted is no draft any more
+
+    def _draft_of_a_mark(self, wav):
+        """Whether `wav` has a draft and is marked 「這段沒有說話」. Then the draft stays, also when it
+        is the recognised text: the mark hides the correction it differs from, and undoing the mark
+        brings that one back."""
+        return wav in self.state.drafts and self.state.is_silent(wav)
 
     def _keep_draft(self):
         """Remember the text box as the draft of the row it belongs to, unless it holds nothing
@@ -1963,7 +1977,10 @@ class CorrectionPanel(QWidget):
         seed = next((self._seed_text(w, t) for w, t in self.state.entries if w == wav), None)
         unchanged = {(seed or '').strip(), ''}
         if text.strip() in unchanged:
-            self.state.drafts.pop(wav, None)
+            if text.strip() and self._draft_of_a_mark(wav):
+                self.state.drafts[wav] = text
+            else:
+                self.state.drafts.pop(wav, None)
         else:
             self.state.drafts[wav] = text
 
@@ -2194,7 +2211,7 @@ class CorrectionPanel(QWidget):
         menu.addAction(self.delete_action)
         menu.set_danger(self.delete_action)     # it cannot be undone (#327)
         self.only_this_action = QAction(tr(MENU_ONLY_THIS), menu)       # #321
-        self.only_this_action.triggered.connect(lambda _checked=False: self.submit(only_this=True))
+        self.only_this_action.triggered.connect(lambda _checked=False: self._menu_only_this())
         self.only_this_separator = menu.insertSeparator(self.no_speech_action)
         menu.insertAction(self.only_this_separator, self.only_this_action)
         self.record_menu = menu
@@ -2213,6 +2230,7 @@ class CorrectionPanel(QWidget):
     def _prepare_record_menu(self, key):
         """Set the entries for `key`: undo instead of do for a record marked 「這段沒有說話」 or
         excluded; 「這段沒有說話」 is greyed for an excluded record (it would record no label)."""
+        self._menu_key = key
         excluded = self.state.is_excluded(key)
         silence = self.state.statuses.get(key) == SILENCE_ACTION
         kind = 'undo_no_speech' if silence else 'no_speech'
@@ -2247,7 +2265,6 @@ class CorrectionPanel(QWidget):
         """Open the menu for the record `key` at `global_pos` (without blocking)."""
         if self.record_menu is None:
             return
-        self._menu_key = key
         self._prepare_record_menu(key)
         self.record_menu.popup(global_pos)
 
@@ -2256,6 +2273,19 @@ class CorrectionPanel(QWidget):
             if wav == key:
                 return self.state.display_text(wav, indexed)
         return None
+
+    # A new dictation can push the menu's row past the list's limit while the menu is open. Then its
+    # entries do nothing; only the deletion, which asks first, still finds the record by its key.
+
+    def _menu_only_this(self):
+        """Send the segment the menu was opened on, which need not be the selected one any more."""
+        row = next((row for row in range(self.list.count())
+                    if self._entries_wav(row) == self._menu_key), None)
+        if self._menu_key is None or row is None:
+            return
+        if row != self.list.currentRow():
+            self.list.setCurrentRow(row)
+        self.submit(only_this=True)
 
     def _menu_no_speech(self):
         key = self._menu_key
@@ -2270,7 +2300,7 @@ class CorrectionPanel(QWidget):
 
     def _menu_exclude(self):
         key = self._menu_key
-        if key is None:
+        if self._original_of(key) is None:      # and is_excluded does not know it any more
             return
         try:
             self.state.set_excluded(key, not self.state.is_excluded(key))
@@ -2835,6 +2865,11 @@ class CorrectionPanel(QWidget):
             self.closeRequested.emit()
             return
         if not only_this and self._sends_whole(wav) and self._submit_session(wav, new, verified):
+            return
+        if new == original.strip() and self.state.is_silent(wav):
+            # As in _submit_session (#350): its right text is nothing, so the label stays and there
+            # is nothing to paste, as with an emptied box.
+            self.closeRequested.emit()
             return
         try:
             action = self._record(wav, original, new, verified, False)
