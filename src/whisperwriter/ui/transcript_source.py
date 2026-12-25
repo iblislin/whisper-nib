@@ -97,6 +97,7 @@ class TranscriptSource(CorrectionSource):
         super().__init__(parent)
         self._store = transcript_store
         self.tid = tid
+        self._open = transcript_store.load(tid)     # held: its lines stay in memory until close()
         self._ffmpeg = ffmpeg
         self._clip_loader = clip_loader
         self._closed = False
@@ -271,4 +272,5 @@ class TranscriptSource(CorrectionSource):
     def close(self):
         """Save what is typed and stop answering: the window is about to show another one."""
         self.flush_drafts()
+        self._open = None
         self._closed = True

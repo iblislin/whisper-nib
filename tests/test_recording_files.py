@@ -349,7 +349,8 @@ class Recover(RecordingCase):
         for status in (store.DONE, store.INTERRUPTED):
             with self.subTest(status=status):
                 tid = self.finished(status)
-                self.store.load(tid).audio_removed = True
+                transcript = self.store.load(tid)       # held until it is saved
+                transcript.audio_removed = True
                 self.store.set_status(tid, status)
                 with mock.patch.object(os, 'remove', side_effect=PermissionError(13, 'no')):
                     self.assertEqual(self.restart(), [])
@@ -749,8 +750,8 @@ class ChildProcesses(unittest.TestCase):
                 self.assertEqual(t.duration_s, len(got.samples) / RATE)
                 if number == last:
                     self.assertGreaterEqual(len(got.samples), accepted)
-                self.assertEqual([c.recognized for c in t.cues],
-                                 [f'line {i}' for i in range(len(t.cues))])
+                self.assertEqual([c.recognized for c in transcripts.load(t.id).cues],
+                                 [f'line {i}' for i in range(t.line_count)])
                 self.assertLessEqual(t.processed_s, t.duration_s)
             self.assertFalse([n for n in os.listdir(transcripts.folder(t.id)) if n.endswith('.part')])
             seen[kind] += 1

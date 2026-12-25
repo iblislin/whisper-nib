@@ -47,9 +47,13 @@ BUDGETS = {
     'open 後處理': {'layouts': 4, 'painted_px': 8604059, 'paints': 251},
     'open 其他': {'field_heights': 6, 'layouts': 11, 'painted_px': 7924881, 'paints': 224},
     'open 更新': {'layouts': 7, 'painted_px': 7715538, 'paints': 199},
-    # one opening or closing, 23 frames
-    'fold_older_rounds': {'field_heights': 701, 'layouts': 256, 'painted_px': 230664677, 'paints': 1391,
-                          'resizes': 1013, 'table_layouts': 2},
+    # one opening or closing, 23 frames; the resizes are those of the hidden pages, once in a window
+    'fold_older_rounds': {'field_heights': 65, 'layouts': 78, 'painted_px': 29952526, 'paints': 331,
+                          'polishes': 2, 'resizes': 811, 'table_layouts': 2},
+    # a question opens and closes, 72 frames: 803 million pixels until 0.4.0-rc.10 (#345). What is left is
+    # the picture of the page and the dimmer over it; the hidden pages when it is the first in a window
+    'ask_and_answer': {'blurred_px': 813208, 'field_heights': 17, 'layouts': 78, 'painted_px': 176762232,
+                       'paints': 634, 'polishes': 4, 'resizes': 851, 'table_layouts': 1},
     'unfold_an_error': {'layouts': 4, 'painted_px': 11581460, 'paints': 31, 'resizes': 15},
     # ten steps
     'scroll_model_page': {'painted_px': 102570519, 'paints': 636},
@@ -63,8 +67,8 @@ BUDGETS = {
     # ten reports, a second
     'download_ticks': {'layouts': 6, 'painted_px': 382368, 'paints': 594},
     'transcript_ticks': {'layouts': 7, 'painted_px': 5053250, 'paints': 131, 'resizes': 2},
-    'dictation_ends_on_history': {'file_calls': 7, 'layouts': 7, 'painted_px': 2606616, 'paints': 34,
-                                  'refreshes': 1, 'resizes': 4, 'rows_made': 1},
+    'dictation_ends_on_history': {'file_calls': 7, 'layouts': 7, 'list_layouts': 1, 'painted_px': 2606616,
+                                  'paints': 34, 'refreshes': 1, 'resizes': 4, 'rows_made': 1},
     'dictation_ends_on_status': {'file_calls': 7, 'layouts': 2},
     # 1800 levels, 3600 frames of the label
     'record_a_minute': {'painted_px': 41140800, 'paints': 3600},
@@ -75,16 +79,18 @@ BUDGETS = {
                           'painted_px': 61495163, 'paints': 422, 'resizes': 775, 'table_layouts': 5},
     'resize_history': {'painted_px': 45263040, 'paints': 310, 'resizes': 180},
     'resize_transcripts': {'painted_px': 57672806, 'paints': 387, 'resizes': 285, 'table_layouts': 5},
+    # 13 frames of the row that leaves (#346); the file calls are the deletion itself
+    'delete_an_entry': {'file_calls': 25, 'layouts': 9, 'list_layouts': 1, 'painted_px': 6017510,
+                        'paints': 53, 'refreshes': 1, 'resizes': 5, 'rows_made': 1},
 }
 SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'polishes': 3,
          'refreshes': 1, 'rows_made': 1, 'table_layouts': 2, 'field_heights': 5, 'file_calls': 2,
-         'blurred_px': 100_000}
+         'blurred_px': 100_000, 'list_layouts': 2}
 
 FINDINGS = {    # (interaction, kind): what is wrong
     ('type_in_a_setting', 'refreshes'): 'each character validates and compares every setting',
     ('dictation_ends_on_status', 'file_calls'):
         'the history is read on the GUI thread, although nobody sees it',
-    ('fold_older_rounds', 'field_heights'): 'each frame asks every field of the page for its height',
     ('open 模型', 'file_calls'): 'each row looks for its files again, and reads variant.txt again',
 }
 GROWS = {
@@ -95,12 +101,14 @@ GROWS = {
 
 FAULTS = {      # the name in the probe: (interaction, the kind that must go over its budget)
     'progress_refreshes': ('download_ticks', 'refreshes'),              # 0.3.6-rc.1
-    'page_shadow': ('fold_older_rounds', 'blurred_px'),                 # #328
-    'table_layout': ('fold_older_rounds', 'table_layouts'),             # #328
+    'page_shadow': ('resize_model_page', 'blurred_px'),                 # #328 (a fold has two heights now)
+    'fold_layouts': ('fold_older_rounds', 'field_heights'),             # #328
+    'question_over_the_page': ('ask_and_answer', 'painted_px'),         # #345
     'breath': ('record_a_minute', 'painted_px'),                        # #260
     'history_rows': ('dictation_ends_on_history', 'rows_made'),         # #320
     'typing_preview': ('typing_preview_runs', 'layouts'),               # 7c418bf2
     'diagnostics_rebuilt': ('open 診斷', 'rows_made'),                   # #88
+    'list_layout': ('delete_an_entry', 'list_layouts'),                 # #346, never shipped
 }
 
 

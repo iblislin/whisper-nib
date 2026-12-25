@@ -10,12 +10,16 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import collections
+import gc
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
+import tracemalloc
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -362,6 +366,151 @@ class Delete(StoreCase):
 
     def test_delete_of_an_unknown_id_is_harmless(self):
         self.store.delete(['0123abcd'])
+
+
+class LinesOnDemand(StoreCase):
+    """#324: the list has the heads; the lines are in memory only while somebody needs them, and
+    never go before they are on disk."""
+
+    def in_memory(self):
+        """The ids of the transcripts that are whole in memory."""
+        gc.collect()
+        return set(self.store._cache)
+
+    def finished(self, lines=2):
+        """The id of a transcript that is done and saved; nobody has it."""
+        t = self.create()
+        self.store.append_cues(t.id, [TranscriptCue(i, i + 1, f'line {i}') for i in range(lines)], lines)
+        self.store.set_status(t.id, store.DONE)
+        return t.id
+
+    def broken_disk(self):
+        return mock.patch.object(store.os, 'replace', side_effect=OSError(28, 'No space left'))
+
+    def test_the_list_does_not_load_the_lines(self):
+        first = self.finished(lines=300)
+        with open(os.path.join(self.root, first, 'transcript.json'), encoding='utf-8') as f:
+            data = json.load(f)
+        for n in range(1, 300):
+            data['id'] = f'{n:08x}'
+            os.mkdir(os.path.join(self.root, data['id']))
+            with open(os.path.join(self.root, data['id'], 'transcript.json'), 'w', encoding='utf-8') as f:
+                f.write(json.dumps(data, indent=1, ensure_ascii=False))
+        self.store = self.make_store()
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        with mock.patch.object(store, 'TranscriptCue', wraps=TranscriptCue) as made:
+            listed = self.store.list()
+            self.assertEqual(made.call_count, 0)
+            self.assertEqual(self.in_memory(), set())
+            kept = tracemalloc.get_traced_memory()[0]
+            self.assertEqual({t.line_count for t in listed}, {300})
+            self.assertEqual(len(listed), 300)
+            self.assertLess(kept / 300, 4000, 'bytes for each transcript')
+            self.store.load(first)
+            self.assertEqual(made.call_count, 300, 'the control: this counts the lines made')
+
+    def test_the_lines_go_with_their_last_user(self):
+        a, b = self.finished(), self.finished()
+        self.assertEqual(self.in_memory(), set())
+        reader = self.store.load(a)
+        self.assertIs(self.store.load(a), reader)       # never two of one transcript
+        self.store.set_status(b, store.FAILED, 'x')     # loaded, changed, saved, let go
+        self.assertEqual(self.in_memory(), {a})
+        del reader
+        self.assertEqual(self.in_memory(), set())
+        self.assertEqual([c.text for c in self.store.load(b).cues], ['line 0', 'line 1'])
+
+    def test_unsaved_changes_are_never_dropped(self):
+        changes = {'an edit': lambda tid: self.store.set_edit(tid, 0, 'EDITED'),
+                   'a draft': lambda tid: self.store.set_draft(tid, 1, 'typing'),
+                   'a line': lambda tid: self.store.append_cues(tid, [TranscriptCue(2, 3, 'new')], 3.0),
+                   'a review': lambda tid: self.store.review(tid, {0: 'reviewed'}, 1.0)}
+        for name, change in changes.items():
+            with self.subTest(name):
+                tid = self.finished()
+                before = self.on_disk(tid)
+                with self.broken_disk():
+                    change(tid)
+                self.assertEqual(self.on_disk(tid), before)
+                self.assertEqual(self.in_memory(), {tid})
+                self.store.list()
+                self.store.flush()                      # as at the end of the program
+                self.assertNotEqual(self.on_disk(tid), before)
+                self.assertEqual(self.on_disk(tid), self.store.load(tid).to_json())
+                self.assertEqual(self.in_memory(), set())
+
+    def test_a_text_that_cannot_be_written_stays_and_holds_up_no_other(self):
+        bad, good = self.finished(), self.finished()
+        self.store.set_edit(bad, 0, 'half \ud83d')      # half a character: UTF-8 has no form of it
+        with self.broken_disk():
+            self.store.set_edit(good, 0, 'EDITED')
+        self.store.flush()
+        self.assertEqual(self.on_disk(good)['cues'][0]['edited'], 'EDITED')
+        self.assertEqual(self.in_memory(), {bad})
+        self.assertEqual(self.store.load(bad).cues[0].text, 'half \ud83d')
+
+    def test_a_live_transcript_stays_until_it_ends(self):
+        t = self.create()
+        tid = t.id
+        del t
+        for status in (store.QUEUED, store.RUNNING):
+            self.store.set_status(tid, status)
+            self.assertEqual(self.in_memory(), {tid})
+        self.mono.now += 0.1
+        self.store.append_cues(tid, [TranscriptCue(0, 1, 'a')], 1.0)
+        self.assertEqual(self.on_disk(tid)['cues'], [])             # held back
+        self.assertEqual(self.store.head(tid).line_count, 1)        # the list shows what is true
+        self.assertEqual(self.in_memory(), {tid})
+        self.store.set_status(tid, store.DONE)
+        self.assertEqual(self.in_memory(), set())
+        self.assertEqual(self.store.load(tid).cues[0].text, 'a')
+
+    def test_a_deleted_transcript_is_not_written_again(self):
+        tid = self.finished()
+        with self.broken_disk():
+            self.store.set_edit(tid, 0, 'EDITED')
+        self.store.delete([tid])
+        self.store.flush()
+        self.assertFalse(os.path.exists(os.path.join(self.root, tid)))
+        for read in (self.store.load, self.store.head):
+            with self.assertRaises(KeyError):
+                read(tid)
+
+    def test_a_deletion_that_fails_keeps_the_lines(self):
+        tid = self.finished()
+        path = os.path.join(self.root, tid, 'transcript.json')
+        with mock.patch.object(shutil, 'rmtree', side_effect=lambda *_a, **_k: os.remove(path)):
+            self.assertEqual(self.store.delete([tid]), [tid])
+        self.assertEqual([c['recognized'] for c in self.on_disk(tid)['cues']], ['line 0', 'line 1'])
+
+    def test_the_head_says_what_the_whole_file_says(self):
+        tricky = '"cues": [\n ],\n  {\n "drafts": {} ]'
+        tid = self.finished(lines=3)
+        self.store.set_edit(tid, 1, tricky)
+        self.store.set_draft(tid, 2, tricky)
+        none = self.finished(lines=1)
+        self.store.load(none)
+        empty = self.create(duration_s=None).id
+        recording = self.store.create_recording(tricky, 'm', 'b').id
+        self.store.append_cues(recording, [TranscriptCue(0, 1, tricky)], 1.0, sentence=(0.0, 1.0))
+        self.store.set_audio(recording, 'audio.wav', 1.0)
+        layouts = {'as written': lambda text: text,
+                   'on Windows': lambda text: text.replace('\n', '\r\n'),
+                   'by another program': lambda text: json.dumps(json.loads(text))}
+        for t, lines in ((tid, 3), (none, 1), (empty, 0), (recording, 1)):
+            path = os.path.join(self.root, t, 'transcript.json')
+            with open(path, encoding='utf-8') as f:
+                written = f.read()
+            for name, layout in layouts.items():
+                with self.subTest(name, lines=lines), open(path, 'w', encoding='utf-8', newline='') as f:
+                    f.write(layout(written))
+                    f.flush()
+                    head = self.make_store().head(t)
+                    self.assertEqual(head, store.TranscriptHead.of(self.make_store().load(t)))
+                    self.assertEqual(head.line_count, lines)
+        with open(os.path.join(self.root, tid, 'transcript.json'), 'rb') as f:
+            self.assertEqual(store._without_lines(f.read()), None, 'the last layout was read whole')
 
 
 class NeverTouchesCorrections(StoreCase):

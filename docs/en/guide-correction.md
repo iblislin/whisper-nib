@@ -65,6 +65,8 @@ To label only what has no label:
 2. Correct the text and press Enter. If nothing is wrong, click "Label".
 3. The row leaves the list, and the next older one is selected.
 
+A continuous recording is shown whole while one of its parts has no label.
+
 "No speech in this segment" and "Exclude from training" count as labels.
 Weak evidence (Enter without a change) does not.
 The row that you are editing does not leave by itself.

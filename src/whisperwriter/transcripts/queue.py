@@ -182,7 +182,7 @@ class TranscriptQueue(QObject):
         """Whether the transcript was deleted. Asked before a write, and never guessed from a write
         that failed: another fault must show."""
         try:
-            self._store.load(tid)
+            self._store.head(tid)
         except KeyError:
             return True
         except (OSError, ValueError):       # it is there, and cannot be read
@@ -233,7 +233,7 @@ class TranscriptQueue(QObject):
 
     def _keep_sound(self, tid):
         """The text of `tid` has ended, and its status says so: the keeper asks for that order."""
-        if self._keeper is not None and self._store.load(tid).kind == store.KIND_RECORDING:
+        if self._keeper is not None and self._store.head(tid).kind == store.KIND_RECORDING:
             self._keeper.keep(tid)
 
     def cancel_all(self):

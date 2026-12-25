@@ -14,8 +14,7 @@ is not empty.
 Arms:
   app               whisper.cpp as the Windows build ships it: the app's own WhisperCppBackend with the
                     options of the shipped default config (tools/make_windows_default_config.py:
-                    language zh, temperature 0, beam 5, suppress_nst, condition_on_previous_text on
-                    (since 0.4.0, #325; it acts only on a clip of more than 30 s),
+                    language zh, temperature 0, beam 5, suppress_nst, condition_on_previous_text off,
                     VAD Silero v6.2.0 at threshold 0.5, min silence 2000 ms, pad 400 ms, no hotwords), and
                     the app's post-processing of the text. The recorder's own gate is not part of it.
   whispercpp-novad  the same server and request with VAD off: the model's raw behaviour on whisper.cpp

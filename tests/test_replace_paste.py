@@ -39,6 +39,7 @@ from PySide6.QtWidgets import QApplication
 from whisperwriter import error_log, input_simulation
 from whisperwriter import last_paste as lp
 from whisperwriter.ui import correction_popup as cp
+from whisperwriter.ui import motion
 from whisperwriter.click_place import OWN
 from whisperwriter.correction_paste import ReplaceRefused, paste_correction
 from whisperwriter.input_simulation import InputSimulator, PasteNotSent, ReplaceRequest
@@ -123,6 +124,8 @@ class Rig:
 
         patches = [
             mock.patch.object(input_simulation.subprocess, 'run', run),
+            # (a correction panel asks the desktop for less motion, with a program of its own)
+            mock.patch.object(motion, 'client_animations_enabled', lambda: None),
             mock.patch.object(input_simulation, '_xdotool', xdotool),
             mock.patch.object(input_simulation, 'active_window_id', lambda: self.active),
             mock.patch.object(input_simulation.pyperclip, 'paste', lambda: 'OLD'),

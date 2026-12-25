@@ -96,10 +96,10 @@ model_options:
     # recognition accuracy on this user's speech: that probe fed noise, so it proves
     # the path runs, nothing more. A/B it on recordings/ before switching.
     compute_type: float16
-    # Within one recording over 30 s, the next window sees the text before. Measured with
-    # whisper.cpp and r7.1 q8_0 (#325, 62 public recordings): +0.01 [-0.29, +0.40] points, no
-    # more repetitions, also after a wrong or a repeating text. Off here until 0.4.0-rc.9.
-    condition_on_previous_text: true
+    # Within one recording over 30 s, the next window sees the text before. Off (#325, 62 public
+    # recordings): r7.1 won nothing by it, and the stock turbo model fell into a repetition loop in a
+    # lecture (6 bad errors more). To be measured again with r8.1, which is trained to use it.
+    condition_on_previous_text: false
     # The large-v3 family hallucinates text over silence, so filter it out first.
     vad_filter: true
     model_path: null

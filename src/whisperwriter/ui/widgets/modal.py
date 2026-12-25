@@ -40,21 +40,28 @@ The options the program chose (the defaults of fomantic-qt are Fomantic's)
 - `selectable=True`: every text can be selected and copied (an error message), as before.
 - `width_follows_em=True`: the box grows with the program's larger text (3 actions fit).
 - The primary action takes the keyboard (`default_button`), so Enter chooses it.
+
+While the box scales and the dimmer fades, a picture of the page lies between them and the page
+(`page_picture.PageBackdrop`, #345): without it Qt paints the whole page again for each frame. What
+changes in the page during these 500 ms shows when they are over.
 """
 import math
 
 from fomantic_qt import modal as fomantic_modal
-from PySide6.QtCore import QCoreApplication, QEventLoop, QSize, Qt
-from PySide6.QtGui import QGuiApplication, QRegion
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QGuiApplication, QImage, QPainter, QRegion, QTransform
 from PySide6.QtGui import Qt as QtGuiNamespace      # `mightBeRichText` is in this one
 from PySide6.QtWidgets import QWidget
 from shiboken6 import isValid
 
 from whisperwriter.ui import motion
 from whisperwriter.ui.rec_indicator import needs_mask, x11_compositor_running
+from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.page_picture import WindowPicture, fade_over_picture, to_window_pixels
 
 ACCEPT = 'accept'
 REJECT = 'reject'
+PICTURE = QEvent.Type(QEvent.registerEventType())       # to itself: take the picture of the page now
 
 # A window of its own is as wide as modal.css's `computer` tier (from 992 px the box has a px
 # width, not a share of the window) and as tall as the box and its shadow.
@@ -85,6 +92,9 @@ class Modal(fomantic_modal.Modal):
         if window is not None and not (window.isVisible() and not window.isMinimized()):
             window = None
         self._standalone = StandaloneHost() if window is None else None
+        self._blocks = blocking         # it takes the input of its window, and dims it
+        # the picture of the box while it scales and fades (Qt may send a resize before the rest is there)
+        self._box_picture = None
         if self._standalone is not None:
             self._standalone.resize(STANDALONE_WINDOW_WIDTH, STANDALONE_WINDOW_WIDTH)
         super().__init__(
@@ -98,6 +108,7 @@ class Modal(fomantic_modal.Modal):
         self._role = None
         self._result = self.Rejected
         self._primary = None
+        self._backdrop = None           # and that of the page
         self.phaseChanged.connect(self._phase_changed)
 
     # actions -------------------------------------------------------------------------------
@@ -168,8 +179,109 @@ class Modal(fomantic_modal.Modal):
         if self._standalone is not None:
             self._place_standalone()
             self._standalone.show()    # a shown window is activated by the window system
+        opens = self.phase() in ('hidden', 'out')
         super().show_modal()
         self._cut_standalone()
+        if opens:
+            self._drop_pictures()
+            if self.phase() == 'in':
+                self._box_picture = self._picture_of_the_box()
+                self._over_picture()
+
+    def hide_modal(self):
+        if self.phase() == 'in':            # as fomantic-qt does: first it is wholly there
+            for animation in self.animations():
+                animation.setCurrentTime(animation.duration())
+        if self.phase() != 'shown':
+            return
+        box = self._picture_of_the_box()
+        super().hide_modal()
+        if self.phase() == 'out':
+            self._box_picture = box
+            if self not in Modal._running:      # (else when `exec` has returned)
+                self._picture_soon()
+
+    # scaling and fading (#345) -------------------------------------------------------------
+    def _picture_of_the_box(self):
+        """The box and its shadow in device pixels, or None in a window of its own."""
+        boxes = self.findChildren(QWidget, options=Qt.FindDirectChildrenOnly)
+        if self._standalone is not None or len(boxes) != 1:
+            return None
+        box = boxes[0]
+        return WindowPicture(self.window(), QRect(self.mapTo(self.window(), box.pos()), box.size()),
+                             lambda painter: box.render(painter, self.mapTo(self.window(), box.pos()),
+                                                        QRegion(), QWidget.RenderFlag.DrawChildren),
+                             see_through=True)
+
+    def _picture_soon(self):
+        """The picture of the page when who asked has acted on the answer: a row that is gone is not
+        shown again. An event and no timer: Qt paints after its events and before its timers, and one
+        frame without the picture costs the whole page."""
+        QCoreApplication.postEvent(self, QEvent(PICTURE))
+
+    def event(self, event):
+        if event.type() == PICTURE:
+            if self._backdrop is None:
+                # first the layouts that the answer has asked for
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest.value)
+                self._over_picture()
+            return True
+        return super().event(event)
+
+    def _over_picture(self):
+        """While it scales and fades, the page behind it is a picture."""
+        if self.phase() in ('in', 'out') and self._standalone is None and self.isVisible():
+            self._backdrop = fade_over_picture(self)
+
+    def _drop_pictures(self):
+        self._box_picture = None
+        backdrop, self._backdrop = self._backdrop, None
+        if backdrop is not None and isValid(backdrop):
+            backdrop.remove()
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        self._box_picture = None        # perhaps another width: fomantic-qt paints the rest of the way
+
+    def paintEvent(self, event):  # noqa: N802
+        """fomantic-qt paints a layer as large as the window for each frame, and scales it up to the
+        pixels of a screen with 150 %. The same colours come from a layer as large as the box."""
+        picture = self._box_picture
+        if picture is None or self.phase() not in ('in', 'out'):
+            super().paintEvent(event)
+            return
+        parts, box = self.frame_parts(), self.box_geometry()
+        dimmed = float(parts['dimmer']['opacity']) if self._blocks else 1.0
+        opacity = float(parts['modal']['opacity'])
+        scale = float(parts['modal']['transform'].partition('(')[2].partition(',')[0])
+        ratio, at = picture.ratio, self.mapTo(self.window(), QPoint(0, 0))
+        share = fomantic_modal.SETTINGS['origin']       # what stays in its place while the box scales
+        origin = QPointF((at.x() + box.x() + box.width() * share[0]) * ratio,
+                         (at.y() + box.y() + box.height() * share[1]) * ratio)
+        turn = QTransform().translate(origin.x(), origin.y()).scale(scale, scale).translate(
+            -origin.x(), -origin.y())
+        here = QRectF(at.x() * ratio, at.y() * ratio, self.width() * ratio, self.height() * ratio).toAlignedRect()
+        part = turn.mapRect(QRectF(picture.left, picture.top, picture.image.width(), picture.image.height())
+                            ).toAlignedRect().adjusted(-1, -1, 1, 1).intersected(here)
+        ground = qcolor(fomantic_modal.DIMMER['backgroundColor']) if self._blocks else Qt.GlobalColor.transparent
+
+        layer = QImage(part.size(), QImage.Format.Format_ARGB32_Premultiplied)
+        layer.fill(ground)
+        painter = QPainter(layer)
+        painter.translate(-part.left(), -part.top())
+        painter.setOpacity(opacity)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setTransform(turn, True)
+        painter.drawImage(QPoint(picture.left, picture.top), picture.image)
+        painter.end()
+
+        painter = QPainter(self)
+        to_window_pixels(painter, self, ratio)
+        painter.setOpacity(dimmed)
+        for rest in QRegion(here).subtracted(QRegion(part)):
+            painter.fillRect(rest, ground)
+        painter.drawImage(part.topLeft(), layer)
+        painter.end()
 
     @classmethod
     def running(cls):
@@ -205,9 +317,13 @@ class Modal(fomantic_modal.Modal):
             Modal._running.remove(self)
         if isValid(self):
             self.phaseChanged.disconnect(phase)
+            if self.phase() == 'out':
+                self._picture_soon()
         return self._result
 
     def _phase_changed(self, name):
+        if name in ('shown', 'hidden'):
+            self._drop_pictures()
         if name == 'hidden' and self._standalone is not None:
             self._standalone.hide()
 
@@ -236,6 +352,7 @@ class Modal(fomantic_modal.Modal):
 
     def _refit(self):
         """The text, the title or the actions changed in a modal that is open: the window follows."""
+        self._box_picture = None
         if self._standalone is not None and self.phase() != 'hidden':
             centre = self._standalone.geometry().center()
             size = self.box_size(self._context())
@@ -246,6 +363,7 @@ class Modal(fomantic_modal.Modal):
             self._cut_standalone()
 
     def deleteLater(self):
+        self._drop_pictures()
         standalone, self._standalone = self._standalone, None
         super().deleteLater()
         if standalone is not None:
