@@ -404,7 +404,8 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
   3 s after the old content went back is put right once.
   Such a program has 2 s to hand the text over after a paste (`ECHO_READ_S`). Before the next one it has 1 s, on the
   GUI thread (a correction) 0.5 s, and then what step 2 reads is compared with our last text as well. Later than that, it is taken for a copy of the
-  user's. A user who copies the very same text in a third program within those 10 s gets the older content
+  user's. It has that time only while it owns the clipboard (looked at every 30 ms): when nobody does any more,
+  the waiting ends and our text is put there again; when another program does, that one is asked. A user who copies the very same text in a third program within those 10 s gets the older content
   back instead: nobody can tell the two apart. In the target or in our own window it counts as a copy.
 - Before step 2, on any thread but the GUI's: when the program the last
   key went to has not read its text yet, wait until it has, or until its time is over; it would paste

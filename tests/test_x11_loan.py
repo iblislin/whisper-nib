@@ -43,7 +43,8 @@ LONG_S = 20             # a wait that ends by what it waits for, never by this
 # With --twice it also asks at once, each time. With --watch it has no window for keys: it reads after
 # every change, as a clipboard manager does. With --echo DELAY it also takes the clipboard so long after
 # each change to offer the same text, as a remote desktop client that syncs both ways does; --echo DELAY LATE:
-# and hands it over only LATE seconds after it was asked, as on a busy computer. With --refill it
+# and hands it over only LATE seconds after it was asked, as on a busy computer (a word after LATE is printed
+# when it is asked). With --refill it
 # only reads, and takes the clipboard with the last text when nobody owns it any more, as seven clipboard
 # managers do (#298). With --hang it owns the clipboard and answers nobody.
 PROGRAM = r'''
@@ -144,6 +145,8 @@ while True:
             w.set_selection_owner(clipboard, X.CurrentTime)
     elif event.type == X.SelectionRequest:
         if event.target == utf8 and len(sys.argv) > 3:
+            if len(sys.argv) > 4:
+                print(repr(sys.argv[4]), flush=True)
             time.sleep(float(sys.argv[3]))
         answer(event, held.encode())
     elif event.type == X.KeyPress and event.detail == v and event.state & X.ControlMask:
@@ -600,6 +603,21 @@ class SomebodyEmptiesTheClipboard(Case):
     def test_what_was_emptied_does_not_come_back_with_a_manager_either(self):
         self.a_manager_loses_our_text_after_the_key(lambda _manager: self.clear())
         self.assertEqual(self.on_the_clipboard(), '')
+
+    def test_nobody_waits_for_a_program_that_has_the_clipboard_no_more(self):
+        # it took our text over and stands still. While we wait for its answer somebody empties the clipboard:
+        # our text has to be there again before the program in front asks
+        clipboard = sim_mod._x11_clipboard
+        manager = Program(self, '--echo', '0.4', '30', 'asked')     # (0.4: after the key)
+        program = Program(self, '1.5')
+        self.paste(program)
+        self.within(lambda: 'asked' in manager.pasted, 'the manager to be asked')
+        self.assertIsNone(clipboard.loan(), 'control: it has the clipboard')
+        self.assertEqual(program.pasted, [], 'control: it has not read the text yet')
+        self.clear_and_wait(1)
+        self.within(lambda: program.pasted, 'the paste')
+        self.join()
+        self.assertEqual((program.pasted, self.reported), ([NEW], []))
 
     def test_what_was_deleted_before_a_key_that_failed_is_said(self):
         window = self.typist.target_window_id = Program(self, 'never').window
@@ -1175,6 +1193,52 @@ class AnEcho(Case):
         self.assertIsNone(sim_mod._x11_clipboard.echo(loan))
         loan._target = x11_loan.Target(loan._api, None)
         self.assertIsNotNone(sim_mod._x11_clipboard.echo(loan), 'control: another target')
+
+
+class TheReadingForAnEcho(Case):
+    """It lasts as long as the same program has the clipboard, and no longer."""
+
+    def standing_still(self):
+        owner = Program(self, '--echo', '0', '30')
+        self.loan = sim_mod._x11_clipboard.lend(NEW, OLD)
+        self.loan.key_is_next(None)
+        self.within(lambda: not self.loan.ours(), 'it to have our text')
+        return owner
+
+    def echo_while(self, change):
+        """(what echo() says, how long it took after `change`), which comes in the middle of it."""
+        changed = []
+
+        def later():
+            change()
+            changed.append(time.monotonic())
+        timer = threading.Timer(0.3, later)
+        timer.start()
+        self.addCleanup(timer.join)
+        found = sim_mod._x11_clipboard.echo(self.loan, LONG_S)
+        return found, time.monotonic() - changed[0]
+
+    def test_it_ends_when_nobody_has_it_any_more(self):
+        owner = self.standing_still()
+        found, seconds = self.echo_while(owner.process.kill)
+        self.assertIsNone(found)
+        self.assertLess(seconds, LONG_S / 4)
+
+    def test_it_looks_at_the_next_owner_too(self):
+        # a second program that offers our text is one like the first; and a copy of the user's is none
+        for text, is_one in ((NEW, True), ('newer', False)):
+            with self.subTest(text):
+                owner = self.standing_still()
+                found, seconds = self.echo_while(lambda text=text: self.copy(text))
+                self.assertEqual(found is not None, is_one)
+                self.assertLess(seconds, LONG_S / 4)
+                owner.end()
+
+    def test_control_the_same_program_gets_its_time(self):
+        self.standing_still()
+        started = time.monotonic()
+        self.assertIsNone(sim_mod._x11_clipboard.echo(self.loan, 1))
+        self.assertGreaterEqual(time.monotonic() - started, 1)
 
 
 class AnEmptyClipboard(Case):

@@ -358,18 +358,26 @@ class Clipboard:
     def echo(self, loan, seconds=None, found=None):
         """Has another program than the target taken the clipboard to offer the text of `loan`, the last one?
         The time (the server's) at which that was so, for _give_back(); else None. It has `seconds`
-        (ECHO_READ_S) to hand the text over; `found`: what somebody has read there already."""
-        if loan is not self._loan or time.monotonic() > (loan.key_at or loan.lent_at) + ECHO_S:
-            return None
-        try:
-            moment, owner = self._ask(lambda _given_up: (self._x.now(), self._x.owner()))
-        except Busy:
-            return None
-        if owner in (None, os.getpid()) or loan._target.has(owner):
-            return None                 # what is copied in the target or in our own window, the user copied
-        if found is None:
-            found = x11_clipboard.read_text(seconds or ECHO_READ_S, self._selection)
-        return moment if _same_text(found, loan.dictated) else None
+        (ECHO_READ_S) to hand the text over, and only while it has the clipboard: whoever empties it meanwhile
+        would else keep us waiting for nothing, and the program in front finds no text (#301). `found`: what
+        somebody has read there already."""
+        end = time.monotonic() + (seconds or ECHO_READ_S)
+        while loan is self._loan and time.monotonic() <= (loan.key_at or loan.lent_at) + ECHO_S:
+            try:
+                moment, owner = self._ask(lambda _given_up: (self._x.now(), self._x.owner()))
+            except Busy:
+                return None
+            if owner in (None, os.getpid()) or loan._target.has(owner):
+                return None             # what is copied in the target or in our own window, the user copied
+            if found is None:
+                try:
+                    found = x11_clipboard.read_text(end - time.monotonic(), self._selection)
+                except x11_clipboard.OwnerChanged:
+                    if time.monotonic() < end:
+                        continue        # the next owner may be an echo as well
+                    return None
+            return moment if _same_text(found, loan.dictated) else None
+        return None
 
     def text_to_leave(self):
         """The text that should be on the clipboard once this program has ended; None: it is not ours, or
