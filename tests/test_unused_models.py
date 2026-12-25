@@ -137,7 +137,7 @@ class TheLine(Case):
         self.assertEqual(line.text(), 'r6 的模型已經 30 天沒有使用，佔 1.0 MB。')
         self.assertIsNone(line.variant())
         self.assertEqual([(b.text(), b.variant) for b in (line.delete_button, line.keep_button)],
-                         [('刪除', 'default'), ('保留', 'default')])
+                         [('刪除', 'red'), ('保留', 'default')])
 
     def part(self, spec):
         for suffix in ('.part', '.part.json'):
@@ -167,7 +167,8 @@ class TheLine(Case):
                 self.start(0, self.new)
                 self.unused.outdate()
                 page = self.page()
-                self.assertEqual(page.unused_line.delete_button.text(), text)
+                button = page.unused_line.delete_button
+                self.assertEqual((button.text(), button.variant), (text, 'red'))
                 page.hide()
 
     def test_the_button_in_english(self):

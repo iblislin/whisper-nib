@@ -7,7 +7,7 @@ model list:
     r6 的模型已經 30 天沒有使用，佔 874 MB。
     [刪除] [保留]                         for several: [刪除 3 個模型（2.4 GB）]
 
-A grey message with grey buttons, no dialog; it takes no place while there is nothing to say. The files it speaks of are
+A grey message, no dialog; 「刪除」 is red, as every button that deletes; it takes no place while there is nothing to say. The files it speaks of are
 its tooltip. After 「刪除」 it says what was freed, until the page is left. The state, and everything
 that looks at the disk, is `unused_models.UnusedModels`; both pages show the same one.
 """
@@ -44,8 +44,7 @@ class UnusedLine(Message):
         self.setObjectName('unused_models_line')
         self.source = None
         self._said = None                       # (text, tooltip, variant) as last set
-        # grey, for a quiet line; red is for the trash buttons of the list. Its text: refresh
-        self.delete_button = Button('')
+        self.delete_button = Button('', 'red')          # its text: refresh
         self.delete_button.setObjectName('unused_models_delete')
         self.delete_button.clicked.connect(self._delete)
         self.keep_button = Button(translate('unused_line', 'Keep'))
