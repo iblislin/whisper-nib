@@ -320,11 +320,11 @@ def _remove_file(path):
 # -- the evaluation set -------------------------------------------------------------------------
 
 def _jsonl_rows(path):
-    """The JSON objects of the file, none when it cannot be read."""
+    """The JSON objects of the file, none when it is not there."""
     try:
         with open(path, encoding='utf-8', errors='replace') as f:
             lines = f.readlines()
-    except OSError:
+    except FileNotFoundError:
         return
     for line in lines:
         try:
@@ -376,7 +376,8 @@ def _scrub_eval_rows(folder, names, wav, ids):
     removed = 0
     # evalset.jsonl itself last: as long as the row is in it, the number is not given again
     # (store._next_number). When a backup is held open, the deletion goes on another time (#358).
-    for path in reversed(_with_backups(folder, names, 'evalset.jsonl')):
+    paths = _with_backups(folder, names, 'evalset.jsonl')
+    for path in sorted(paths, key=lambda path: os.path.basename(path) == 'evalset.jsonl'):
         removed += _rewrite(path, _without_jsonl_rows(match, wav))
     for path in _with_backups(folder, names, 'drafts.jsonl'):
         removed += _rewrite(path, _without_jsonl_rows(lambda obj: obj.get('wav') == wav, wav))
@@ -534,7 +535,11 @@ def delete_record(rec_dir, wav):
         _drop_leftovers((rec_dir, here), (evalset, clips_there), (runs, runs_there))
         segments = _segments(rec_dir)
         segment = _segment_of(segments, wav)
-        ids, clips = _eval_clips(evalset, clips_there, wav)
+        try:
+            ids, clips = _eval_clips(evalset, clips_there, wav)
+        except OSError as error:        # the rows stay then: they say which clips are left
+            errors.append(error)
+            ids, clips = set(), set()
         carried = _CarriedText(_indexed(rec_dir), segments, wav, segment)
         if segment is not None and not carried.silent:
             _deleted_segments.setdefault((os.path.abspath(rec_dir), segment[0]), set()).add(segment[1])

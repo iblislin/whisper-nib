@@ -721,6 +721,43 @@ class TheNumberOfAClip(Folder):
         clip = store.save_clip(self.rec, kind='free', ref='別的', source_wav=D)
         self.assertNotEqual(clip['id'], 'free-001')
 
+    def test_the_file_itself_is_the_last_one_that_is_rewritten(self):
+        """Also after what a killed tool has left, whose name sorts before it."""
+        self.fill()
+        others = ('.evalset-abc.tmp', 'evalset.jsonl.bak-1', 'evalset.jsonl.tmp-normalize')
+        for name in others:
+            shutil.copy2(self.path('evalset', 'evalset.jsonl'), self.path('evalset', name))
+            os.utime(self.path('evalset', name), (1, 1))
+        real, order = record_delete._rewrite, []
+
+        def rewrite(path, transform):
+            order.append(os.path.basename(path))
+            return real(path, transform)
+        with mock.patch.object(record_delete, '_rewrite', rewrite):
+            record_delete.delete_record(self.rec, A)
+        order = [name for name in order if 'evalset' in name]
+        self.assertEqual(sorted(order[:-1]), sorted(others))
+        self.assertEqual(order[-1], 'evalset.jsonl')
+
+    def test_rows_that_cannot_be_read_stay_with_their_clip(self):
+        """Without them nothing says which clip is the recording's: it would lie there for ever."""
+        import builtins
+        self.fill()
+        real, looks = builtins.open, []
+
+        def held(path, *args, **kwargs):
+            if path == self.path('evalset', 'evalset.jsonl') and 'b' not in ''.join(map(str, args)):
+                looks.append(path)
+                raise PermissionError(13, 'in use', path)
+            return real(path, *args, **kwargs)
+        with mock.patch.object(builtins, 'open', held), self.assertRaises(PermissionError):
+            record_delete.delete_record(self.rec, A)
+        self.assertEqual(len(looks), 1, 'the control')
+        self.assertIn(os.path.join('evalset', 'evalset.jsonl'), self.holding(A))
+        self.new_run()
+        self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
+        self.assertEqual(self.holding(END) + self.holding(self.sound(A)), [])
+
     def test_a_clip_that_has_it_all_the_same_stays_byte_for_byte(self):
         self.half_deleted()
         self.write_rows('evalset/evalset.jsonl', {'id': 'free-001', 'wav': 'free-001.wav', 'source_wav': D,
