@@ -371,7 +371,7 @@ class Clipboard:
                 return None             # what is copied in the target or in our own window, the user copied
             if found is None:
                 try:
-                    found = x11_clipboard.read_text(end - time.monotonic(), self._selection)
+                    found = x11_clipboard.read_text(end - time.monotonic(), self._selection, self.changes)
                 except x11_clipboard.OwnerChanged:
                     if time.monotonic() < end:
                         continue        # the next owner may be an echo as well
