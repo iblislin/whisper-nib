@@ -532,9 +532,9 @@ class Suite:
         return lib
 
     def case_threads(self):
-        """Patch 0031 (#402). Each request on another thread of httplib made one more team of OpenMP threads, until the
-        system gave no more; and a std::thread that could not be made ended the server. A build without OpenMP has no
-        teams, so the first half can only fail with a build as the releases are."""
+        """#402. Each request on another thread of httplib made one more team of OpenMP threads, until the system gave no
+        more (patch 0032; a build without OpenMP has no teams, so this can only fail with a build as the releases are).
+        And a std::thread that could not be made ended the server (patch 0031)."""
         c = self.check
         with self.server('threads', self.a.adapter) as s:
             def threads():
@@ -546,6 +546,7 @@ class Suite:
                 c.same((status, bool(r['steps']), s.infer(self.clip, NO_VAD)[0]), (200, True, 200), 'a feed and /inference')
                 seen.append(threads())
             c(max(seen) == seen[0], 'the number of threads does not grow with the requests', seen)
+            self.queue(s)
         if not self.a.alloc_failures:
             return
         no_threads = os.path.join(self.tmp, 'no-threads')
@@ -564,6 +565,31 @@ class Suite:
             c(re.search(r'whisper_run_parallel: \d of 4 threads', s.log()[before:]), 'threads were missing (control)')
         os.remove(no_threads)
         c.same(s.stop(), 0, 'exit code after SIGTERM')
+
+    def queue(self, s):
+        """Requests are answered in the order they came, and one whose client has left is given up, also when it
+        was still waiting."""
+        c, gone, answered = self.check, 'client disconnected, aborted processing', []
+        body, ctype = multipart(NO_VAD, wav_bytes(np.tile(self.long, 5)))
+        before, left = s.log().count(gone), [s.connect(), s.connect()]
+        for client in left:                             # one that runs, and one that waits behind it
+            client.request('POST', '/inference', body=body, headers={'Content-Type': ctype})
+            time.sleep(self.a.settle)
+
+        def ask(name):
+            answered.append((name, s.infer(self.clip, NO_VAD)[0]))
+        threads = [threading.Thread(target=ask, args=(name,)) for name in 'abc']
+        for t in threads:
+            t.start()
+            time.sleep(self.a.settle)
+        c.same(answered, [], 'all of them wait (else the case proves nothing)')
+        c.same(s.request('GET', '/health')[0], 200, '/health is answered while they wait')
+        for client in left:
+            client.close()
+        for t in threads:
+            t.join()
+        c.same(answered, [('a', 200), ('b', 200), ('c', 200)], 'first come, first served')
+        c.same(s.log().count(gone) - before, 2, 'the requests of the clients that left are given up')
 
     def failing(self, name, adapter, at, times=0, at_least=None):
         """A server whose allocations of `at_least` bytes or more fail from number `at` on (`times` of them, 0: all),

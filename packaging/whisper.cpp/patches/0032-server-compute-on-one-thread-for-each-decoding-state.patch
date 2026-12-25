@@ -1,0 +1,252 @@
+From 5d08a16b249aee886562d645727afd00eb194e38 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 06:59:43 +0800
+Subject: [PATCH 32/32] server : compute on one thread for each decoding state
+
+httplib answers on cores - 1 threads, at least 8, and OpenMP keeps a team
+for each thread that has ever computed. So the process grew by
+(cores - 1)*(threads - 1) threads: with 80 cores and 16 threads from 81 to
+1266 in 79 requests, and ended when the system gave no more.
+
+compute_pool runs /inference and /load, first come, first served, on as many
+threads as there are states: one today. The feeds of the streaming preview
+have a pool of their own, because they run beside /inference. The httplib
+threads stay as many: a request that waits holds one, and /health has to be
+answered. A client that has left is noticed as before.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/CMakeLists.txt  |  2 +-
+ examples/server/compute-pool.h  | 75 +++++++++++++++++++++++++++++++++
+ examples/server/server.cpp      | 14 +++++-
+ examples/server/stream-routes.h | 52 +++++++++++++----------
+ 4 files changed, 118 insertions(+), 25 deletions(-)
+ create mode 100644 examples/server/compute-pool.h
+
+diff --git a/examples/server/CMakeLists.txt b/examples/server/CMakeLists.txt
+index 2eec6ea..f84b5fa 100644
+--- a/examples/server/CMakeLists.txt
++++ b/examples/server/CMakeLists.txt
+@@ -2,7 +2,7 @@ set(CMAKE_CXX_STANDARD 17)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+ 
+ set(TARGET whisper-server)
+-add_executable(${TARGET} server.cpp httplib.h stream-routes.h)
++add_executable(${TARGET} server.cpp compute-pool.h httplib.h stream-routes.h)
+ 
+ include(DefaultTargetOptions)
+ 
+diff --git a/examples/server/compute-pool.h b/examples/server/compute-pool.h
+new file mode 100644
+index 0000000..65a5831
+--- /dev/null
++++ b/examples/server/compute-pool.h
+@@ -0,0 +1,75 @@
++#pragma once
++
++// The threads that compute: one for each decoding state. The thread that calls run() waits for its work.
++//
++// httplib answers a request on any of its threads, one less than the machine has cores (at least 8). OpenMP
++// keeps a team of threads for each thread that has ever computed, and never lets go of it. So with every
++// request on another thread the process grew by (cores - 1)*(--threads - 1) threads (80 cores, 16 threads: from
++// 81 to 1266), until the system gave no more and the server ended. Fewer httplib threads would be no way
++// out: a request that waits for its turn holds one, and /health has to be answered meanwhile.
++
++#include <condition_variable>
++#include <deque>
++#include <functional>
++#include <future>
++#include <mutex>
++#include <thread>
++#include <vector>
++
++class compute_pool {
++public:
++    explicit compute_pool(int n_states) {
++        for (int i = 0; i < n_states; ++i) {
++            threads.emplace_back([this] { loop(); });
++        }
++    }
++
++    compute_pool(const compute_pool &) = delete;
++    compute_pool & operator=(const compute_pool &) = delete;
++
++    ~compute_pool() {
++        {
++            std::lock_guard<std::mutex> lock(mutex);
++            ending = true;
++        }
++        wake.notify_all();
++        for (auto & t : threads) {
++            t.join();
++        }
++    }
++
++    // runs work() on the next free thread, first come, first served; throws what it throws
++    void run(const std::function<void()> & work) {
++        std::packaged_task<void()> task(work);
++        std::future<void> done = task.get_future();
++        {
++            std::lock_guard<std::mutex> lock(mutex);
++            tasks.push_back(std::move(task));
++        }
++        wake.notify_one();
++        done.get();
++    }
++
++private:
++    void loop() {
++        for (;;) {
++            std::packaged_task<void()> task;
++            {
++                std::unique_lock<std::mutex> lock(mutex);
++                wake.wait(lock, [this] { return ending || !tasks.empty(); });
++                if (tasks.empty()) {
++                    return;
++                }
++                task = std::move(tasks.front());
++                tasks.pop_front();
++            }
++            task();
++        }
++    }
++
++    std::mutex mutex;
++    std::condition_variable wake;
++    std::deque<std::packaged_task<void()>> tasks;
++    bool ending = false;
++    std::vector<std::thread> threads;
++};
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index d3aae9a..0e577b2 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -2,6 +2,7 @@
+ #include "common-whisper.h"
+ 
+ #include "whisper.h"
++#include "compute-pool.h"
+ #include "httplib.h"
+ #include "json.hpp"
+ #include "stream-routes.h"
+@@ -851,6 +852,9 @@ int main(int argc, char ** argv) {
+     </html>
+     )";
+ 
++    // all that computes for /inference and /load runs here, whichever thread took the request
++    compute_pool compute(1); // whisper_context has one state
++
+     // store default params so we can reset after each inference request
+     whisper_params default_params = params;
+ 
+@@ -863,7 +867,7 @@ int main(int argc, char ** argv) {
+     svr->Options(sparams.request_path + sparams.inference_path, [&](const Request &, Response &){
+     });
+ 
+-    svr->Post(sparams.request_path + sparams.inference_path, [&](const Request &req, Response &res){
++    const auto inference = [&](const Request &req, Response &res){
+         // acquire whisper model mutex lock
+         std::lock_guard<std::mutex> lock(whisper_mutex);
+ 
+@@ -1218,8 +1222,11 @@ int main(int argc, char ** argv) {
+             res.set_content(jres.dump(-1, ' ', false, json::error_handler_t::replace),
+                             "application/json");
+         }
++    };
++    svr->Post(sparams.request_path + sparams.inference_path, [&](const Request &req, Response &res){
++        compute.run([&] { inference(req, res); });
+     });
+-    svr->Post(sparams.request_path + "/load", [&](const Request &req, Response &res){
++    const auto load = [&](const Request &req, Response &res){
+         std::lock_guard<std::mutex> lock(whisper_mutex);
+         state.store(SERVER_STATE_LOADING_MODEL);
+         if (!req.has_file("model"))
+@@ -1266,6 +1273,9 @@ int main(int argc, char ** argv) {
+         res.set_content(success, "application/text");
+ 
+         // check if the model is in the file system
++    };
++    svr->Post(sparams.request_path + "/load", [&](const Request &req, Response &res){
++        compute.run([&] { load(req, res); });
+     });
+ 
+     stream.add(*svr, sparams.request_path);
+diff --git a/examples/server/stream-routes.h b/examples/server/stream-routes.h
+index 01faaba..447a9df 100644
+--- a/examples/server/stream-routes.h
++++ b/examples/server/stream-routes.h
+@@ -34,6 +34,7 @@
+ //   take, cancelled             atomics, so that cancel and the decoder's abort callback need no lock.
+ // The model's weights are shared and only read after loading.
+ 
++#include "compute-pool.h"
+ #include "httplib.h"
+ #include "json.hpp"
+ 
+@@ -458,6 +459,33 @@ private:
+ 
+         json steps = json::array();
+         int rc = WHISPER_STREAM_OK;
++        compute.run([&] { take_steps(pcm, current, steps, rc); });
++        if (rc == WHISPER_STREAM_OK && is_cancelled(current)) {
++            rc = WHISPER_STREAM_ERR_ABORTED; // during the last step: its text is not wanted any more
++        }
++        if (rc != WHISPER_STREAM_OK) {
++            cancel_up_to(current); // the take is over in every case; begin or reset starts the next
++            if (rc == WHISPER_STREAM_ERR_ABORTED) {
++                refuse(res, 409, "cancelled", "the take was cancelled");
++            } else {
++                fprintf(stderr, "whispernib-stream: step failed %d: %s\n", rc, whisper_stream_status_str(rc));
++                refuse_failed(res, rc);
++            }
++            return;
++        }
++        whisper_stream_text t;
++        whisper_stream_get_text(stream, &t); // cannot fail: the stream decodes
++        answer(res, 200, json{
++            {"status",      "ok"},
++            {"take",        current},
++            {"committed",   t.committed},
++            {"provisional", t.provisional},
++            {"steps",       steps},
++        });
++    }
++
++    // on `compute`, while feed holds stream_mutex
++    void take_steps(const std::vector<float> & pcm, int64_t current, json & steps, int & rc) {
+         if (!is_cancelled(current)) {
+             rc = whisper_stream_feed(stream, pcm.data(), (int) pcm.size());
+         }
+@@ -485,27 +513,7 @@ private:
+                 {"passes",     t.n_passes},
+             });
+         }
+-        if (rc == WHISPER_STREAM_OK && is_cancelled(current)) {
+-            rc = WHISPER_STREAM_ERR_ABORTED; // during the last step: its text is not wanted any more
+-        }
+-        if (rc != WHISPER_STREAM_OK) {
+-            cancel_up_to(current); // the take is over in every case; begin or reset starts the next
+-            if (rc == WHISPER_STREAM_ERR_ABORTED) {
+-                refuse(res, 409, "cancelled", "the take was cancelled");
+-            } else {
+-                fprintf(stderr, "whispernib-stream: step failed %d: %s\n", rc, whisper_stream_status_str(rc));
+-                refuse_failed(res, rc);
+-            }
+-            return;
+-        }
+-        whisper_stream_text t;
+-        whisper_stream_get_text(stream, &t); // cannot fail: the stream decodes
+-        answer(res, 200, json{
+-            {"status",      "ok"},
+-            {"take",        current},
+-            {"committed",   t.committed},
+-            {"provisional", t.provisional},
+-            {"steps",       steps},
+-        });
+     }
++
++    compute_pool compute{1}; // its own: a feed runs beside /inference and never waits behind it
+ };
+-- 
+2.56.1
+
