@@ -621,8 +621,11 @@ class TempSweep(HostCase):
         host._gui_job_connected = False
         host._connect_gui_jobs()
         host.settings_window = window = mock.Mock(name='window')
-        for ours in (False, True):
-            with self.subTest(ours):
+        self.addCleanup(folders._looked.discard, root)
+        for ours, page_was_first in ((False, False), (True, True), (True, False)):
+            with self.subTest(ours, page_was_first=page_was_first):
+                window.reset_mock()
+                (folders._looked.add if page_was_first else folders._looked.discard)(root)
                 os.makedirs(rec, exist_ok=True)
                 os.makedirs(os.path.join(root, tid), exist_ok=True)
                 for path, text in ((os.path.join(rec, 'index.tsv'), f'{wav}\t1.00\tsecret\n'),
@@ -643,7 +646,7 @@ class TempSweep(HostCase):
                 APP.processEvents()
                 with open(os.path.join(rec, 'index.tsv'), encoding='utf-8') as f:
                     self.assertEqual('secret' in f.read(), not ours)
-                self.assertEqual(os.path.exists(os.path.join(root, tid)), not ours)
+                self.assertEqual(os.path.exists(os.path.join(root, tid)), not ours or page_was_first)
                 self.assertEqual(window.correction_state.reload.call_count, int(ours))
 
     def test_a_failing_sweep_never_reaches_the_user(self):

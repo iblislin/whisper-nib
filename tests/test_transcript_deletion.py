@@ -160,13 +160,15 @@ class TheNextStart(DeletionCase):
 
     def test_one_that_was_written_since_is_kept(self):
         """The clock may have gone back since: only that the file is not the one of then counts."""
-        edits = {'in its place': 'transcript.json', 'beside it': 'transcript.json.tmp', 'elsewhere': None}
-        for where, name in edits.items():
+        copy = os.path.join(self.elsewhere, f'{self.gone}.json')
+        edits = {'in its place': self.path(self.gone, 'transcript.json'),
+                 'beside it': self.path(self.gone, 'transcript.json.tmp'),
+                 'elsewhere': copy, 'elsewhere, without its name yet': copy + '.tmp'}
+        for where, path in edits.items():
             for later in (5, -3600):
                 with self.subTest(where, later=later):
                     self.fail()
                     then = os.stat(self.path(self.gone, folders.MARK)).st_mtime + later
-                    path = self.path(self.gone, name) if name else os.path.join(self.elsewhere, f'{self.gone}.json')
                     os.makedirs(os.path.dirname(path), exist_ok=True)
                     if not os.path.exists(path):
                         shutil.copy2(self.path(self.gone, 'transcript.json'), path)
@@ -214,7 +216,9 @@ class TheNextStart(DeletionCase):
         with mock.patch('builtins.open', side_effect=OSError(28, 'No space left on device')):
             page.set_edit(self.gone, 0, 'EDITED')
         self.assertEqual((page.unsaved(), opened.cues[0].edited), ([self.gone], 'EDITED'))
+        before = self.tree()
         self.assertEqual(folders.finish(self.root, page._copy_places, at_start=True), [])
+        self.assertEqual(self.tree(), before, 'the sound as well')
         page.retry()
         self.assertIn(self.gone, self.start())
         self.assertEqual(self.on_disk(self.gone)['cues'][0]['edited'], 'EDITED')

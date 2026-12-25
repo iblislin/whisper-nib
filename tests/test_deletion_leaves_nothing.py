@@ -500,7 +500,8 @@ class TheNoteOfAnOpenDeletion(Folder):
         work = {'a correction': lambda: cpn.record_edit(A, TEXT, '改過的'),
                 'verified': lambda: cpn.record_verified(A, TEXT),
                 'used again': lambda: cpn.record_weak(A, TEXT),
-                'a clip': lambda: store.save_clip(self.rec, kind='free', ref='x', source_wav=A)}
+                'a clip': lambda: store.save_clip(self.rec, kind='free', ref='x', source_wav=A),
+                'no clip': lambda: store.skip_clip(self.rec, A)}
         for name, does in work.items():
             with self.subTest(name):
                 self.open_deletion()
@@ -541,6 +542,30 @@ class TheNoteOfAnOpenDeletion(Folder):
                     shutil.rmtree(self.rec)
                     os.makedirs(self.rec)
 
+    def test_a_label_of_the_same_second_as_the_one_that_has_gone(self):
+        """After a deletion that failed, the note tells what is left, so that this can be told apart."""
+        ts, real = '2026-12-25T10:00:00+00:00', os.replace
+        for held in ('sessions.tsv', 'index.tsv'):
+            with self.subTest(held):
+                self.fill()
+                self.write_rows('corrections.jsonl')
+                self.label(A, ts)
+
+                def replace(src, dst):
+                    if os.path.basename(dst) == held:
+                        raise PermissionError(13, 'in use', dst)
+                    return real(src, dst)
+                with mock.patch.object(os, 'replace', replace), self.assertRaises(PermissionError):
+                    record_delete.delete_record(self.rec, A)
+                self.assertNotIn('corrections.jsonl', self.holding(A), 'the control: it has gone')
+                self.label(A, ts)
+                self.assert_kept()
+
+    def test_the_time_of_a_label_is_the_same_number_in_every_time_zone(self):
+        """A computer that travels between the deletion and the next start."""
+        self.assertEqual([record_delete._seconds(when) for when in (
+            '2026-01-01T00:00:00', '2026-01-01T08:00:00+0800', 'x', None, 5)], [1767225600] * 2 + [None] * 3)
+
     def test_labels_that_were_there_when_it_was_deleted_do_not_keep_it(self):
         """Whatever their time says, and those of others say nothing."""
         for op, name in (('remove', A), ('replace', 'decode.jsonl')):
@@ -566,16 +591,21 @@ class TheNoteOfAnOpenDeletion(Folder):
 
     def test_it_is_kept_when_the_labels_could_not_be_read_as_it_was_deleted(self):
         import builtins
-        self.fill()
         real = builtins.open
 
         def held(path, *args, **kwargs):
             if path == self.path('corrections.jsonl'):
                 raise PermissionError(13, 'in use', path)
             return real(path, *args, **kwargs)
-        with mock.patch.object(builtins, 'open', held), self.assertRaises(PermissionError):
-            record_delete.delete_record(self.rec, A)
-        self.assert_kept()
+        for labelled in (True, False):
+            with self.subTest(labelled=labelled):
+                self.fill()
+                if not labelled:
+                    for name in ('corrections.jsonl', 'corrections-weak.jsonl', 'evalset/evalset.jsonl'):
+                        self.write_rows(name)
+                with mock.patch.object(builtins, 'open', held), self.assertRaises(PermissionError):
+                    record_delete.delete_record(self.rec, A)
+                self.assert_kept()
 
     def test_a_label_file_that_is_torn_or_gone(self):
         def torn():
