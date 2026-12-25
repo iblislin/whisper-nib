@@ -105,6 +105,16 @@ class Append(Case):
         line_files.append(self.path('x'), 'next\n')
         self.assertEqual(self.lines('x'), [TORN, b'next', b''])
 
+    def test_a_file_that_never_looks_the_same_does_not_hang(self):
+        """A file system whose numbers of files change at every look: the line is written all the same."""
+        self.put('x', TORN)
+        with mock.patch.object(line_files.os.path, 'samestat', return_value=False) as look, \
+                mock.patch.object(line_files, 'LOCKS', line_files.fcntl is not None):
+            line_files.append(self.path('x'), 'next\n')
+        self.assertEqual(self.lines('x'), [TORN, b'next', b''])
+        if line_files.LOCKS:
+            self.assertEqual(look.call_count, line_files.ATTEMPTS)
+
     def test_a_text_that_utf8_cannot_hold_writes_nothing(self):
         self.put('x', b'one\n')
         with self.assertRaises(UnicodeEncodeError):

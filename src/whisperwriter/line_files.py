@@ -19,6 +19,7 @@ except ImportError:         # Windows
     fcntl = None
 
 LOCKS = fcntl is not None
+ATTEMPTS = 5
 
 
 def hold(f, path):
@@ -40,9 +41,10 @@ def append(path, text, fsync=False):
     """Append `text`, whole lines that end in '\\n', on a line of its own whatever the file ends
     with. All of it in one write, and nothing when UTF-8 cannot hold it. Raises OSError."""
     data = text.encode('utf-8')
-    while True:
+    for attempt in range(1, ATTEMPTS + 1):
         with open(path, 'ab+') as f:
-            if not hold(f, path):
+            # the last time in any case: a file system can number a file anew at every look
+            if not hold(f, path) and attempt < ATTEMPTS:
                 continue
             if f.seek(0, os.SEEK_END):
                 f.seek(-1, os.SEEK_END)
