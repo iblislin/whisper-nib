@@ -479,10 +479,15 @@ class TheNoteOfAnOpenDeletion(Folder):
     def test_it_holds_a_name_and_numbers_and_no_text(self):
         note = self.open_deletion()
         self.assertEqual(note, f'.deleting-{A}.open')
-        for file, times in json.loads(self.tree()[note]).items():
-            self.assertIn(file, ('evalset/evalset.jsonl', 'corrections.jsonl', 'corrections-weak.jsonl'))
-            for number in times:
-                self.assertIsInstance(number, (int, float, type(None)))
+        there = json.loads(self.tree()[note])
+        self.assertEqual({part: sorted(names) for part, names in there.items()}, {
+            'work': ['corrections-weak.jsonl', 'corrections.jsonl', 'evalset/evalset.jsonl'],
+            'sound': ['', 'evalset', 'labeled']})
+        numbers = [n for times in there['work'].values() for n in times] + [
+            n for sounds in there['sound'].values() for sound in sounds for n in sound]
+        self.assertEqual(len(there['sound']['']), 1, 'the one that was held')
+        for number in numbers:
+            self.assertIsInstance(number, (int, float, type(None)))
         for told in (A, TEXT.strip(), 'free-001'):
             self.assertNotIn(told.encode(), self.tree()[note])
 
@@ -561,6 +566,48 @@ class TheNoteOfAnOpenDeletion(Folder):
                 self.label(A, ts)
                 self.assert_kept()
 
+    def test_a_label_that_comes_while_the_deletion_fails_is_no_old_one(self):
+        """bin/whisper-review saves one after its file was rewritten and before the deletion gives up: the
+        note that is written again must not take it for one that was there."""
+        ts = '2026-12-25T10:00:00+00:00'
+        for start, where, last in ((start, *step) for step in ((decode_log, 'prune'), (record_delete, '_scrub_index'))
+                                   for start in (False, True)):     # the user's deletion, and that of a start
+            with self.subTest(last, start=start):
+                self.fill()
+                self.label(A, ts)
+                if start:
+                    self.killed('remove', A)
+
+                def fails(*_args):
+                    self.label(A, '2026-12-25T10:00:07+00:00')
+                    raise PermissionError(13, 'in use')
+                with mock.patch.object(where, last, fails):
+                    if start:
+                        self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+                    else:
+                        with self.assertRaises(PermissionError):
+                            record_delete.delete_record(self.rec, A)
+                self.assertIn('corrections.jsonl', self.holding(A), 'the control')
+                self.assert_kept()
+
+    def test_a_label_that_comes_between_the_look_and_the_deletion_of_a_start(self):
+        """The note says what was there when the user deleted, not when a start tried again."""
+        self.fill()
+        self.killed('remove', A)
+        real = record_delete.delete_record
+
+        def late(*args, **kwargs):
+            self.label(A, '2026-12-25T10:00:07+00:00')
+            return real(*args, **kwargs)
+
+        def replace(src, dst, real=os.replace):
+            if os.path.basename(dst) == 'corrections.jsonl':
+                raise PermissionError(13, 'in use', dst)
+            return real(src, dst)
+        with mock.patch.object(record_delete, 'delete_record', late), mock.patch.object(os, 'replace', replace):
+            self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+        self.assert_kept()
+
     def test_the_time_of_a_label_is_the_same_number_in_every_time_zone(self):
         """A computer that travels between the deletion and the next start."""
         self.assertEqual([record_delete._seconds(when) for when in (
@@ -578,6 +625,58 @@ class TheNoteOfAnOpenDeletion(Folder):
                 self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
                 self.assertEqual(self.holding(END) + self.holding(record_delete.NOTE_PREFIX), [])
                 self.assertFalse(os.path.exists(self.path(record_delete._note_name(A))))
+
+    def test_a_sound_that_was_put_back_is_kept(self):
+        """From a backup, after a deletion that was cut short: with a time of its own, and, when the deletion
+        had failed and not been killed, also with the very bytes and time that it had."""
+        clip = os.path.join('evalset', 'free-001.wav')      # its row stays as long as a sound is there
+        for name in (A, os.path.join('labeled', A), clip):
+            for same in (False, True):
+                with self.subTest(name, same=same):
+                    self.fill()
+                    path, kept = self.path(name), os.path.join(self.tmp, 'backup.wav')
+                    shutil.copy2(path, kept)
+
+                    def replace(src, dst, real=os.replace):
+                        if os.path.basename(dst) == 'sessions.tsv':
+                            raise PermissionError(13, 'in use', dst)
+                        return real(src, dst)
+                    with self.held(A) if name == clip else mock.patch.object(os, 'replace', replace), \
+                            self.assertRaises(PermissionError):
+                        record_delete.delete_record(self.rec, A)
+                    self.assertFalse(os.path.exists(path), 'the control')
+                    shutil.copy2(kept, path)
+                    if not same:
+                        os.utime(path, (1, 1))
+                    self.assert_kept()
+
+    def test_another_sound_in_the_place_of_the_old_one_is_kept(self):
+        """The program was killed before the sound went; one as long as it, with another time, is there now."""
+        for name in (A, os.path.join('labeled', A), os.path.join('evalset', 'free-001.wav')):
+            with self.subTest(name):
+                self.fill()
+                self.killed('remove', A)
+                os.remove(self.path(name))          # it can be a hard link of the others
+                with open(self.path(name), 'wb') as f:
+                    f.write(b'\0' * os.path.getsize(self.path(C)))
+                os.utime(self.path(name), (1, 1))
+                self.assert_kept()
+
+    def test_a_note_that_cannot_be_read_now_waits(self):
+        """Held for a moment is not empty: the deletion was forgotten without a word."""
+        import builtins
+        note, real = self.open_deletion(), builtins.open
+
+        def held(path, *args, **kwargs):
+            if path == self.path(note):
+                raise PermissionError(13, 'in use', path)
+            return real(path, *args, **kwargs)
+        before = self.tree()
+        with mock.patch.object(builtins, 'open', held):
+            self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
+        self.assertEqual(self.holding(END), [])
 
     def test_when_it_cannot_be_decided_the_recording_is_kept(self):
         """An empty note is one of an earlier version, or of a kill in the middle of writing it."""
@@ -693,17 +792,28 @@ class TheNoteOfAnOpenDeletion(Folder):
                     os.makedirs(self.rec)
 
     def test_one_that_breaks_does_not_stop_the_others(self):
-        """A name in a damaged row that no file can have is a ValueError of the system, not an OSError."""
         self.open_deletion()
         with self.held(B), self.assertRaises(PermissionError):
             record_delete.delete_record(self.rec, B)
-        with open(self.path('evalset', 'evalset.jsonl'), 'a', encoding='utf-8') as f:
-            f.write(json.dumps({'id': 'free-009', 'wav': 'a\0b.wav', 'source_wav': A, 'created': None}) + '\n')
-        record_delete._write_note(self.rec, A)          # the row was there when it was deleted
-        self.assertLess(A, B, 'the damaged one is the first')
-        self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
+        self.assertLess(A, B, 'the one that breaks is the first')
+        real = record_delete.delete_record
+
+        def breaks(rec_dir, wav, *args):
+            if wav == A:
+                raise ValueError('something else')
+            return real(rec_dir, wav, *args)
+        with mock.patch.object(record_delete, 'delete_record', breaks):
+            self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
         indexed = record_delete._indexed(self.rec)
         self.assertEqual((A in indexed, B in indexed), (True, False))
+
+    def test_a_damaged_row_with_a_name_that_no_file_can_have(self):
+        self.fill()
+        with open(self.path('evalset', 'evalset.jsonl'), 'a', encoding='utf-8') as f:
+            f.write(json.dumps({'id': 'free-009', 'wav': 'a\0b.wav', 'source_wav': A, 'created': None}) + '\n')
+        record_delete.delete_record(self.rec, A)
+        self.assertEqual(self.holding(END) + self.holding(self.sound(A)), [])
+        self.assertNotIn(os.path.join('evalset', 'evalset.jsonl'), self.holding(A))
 
     def test_names_that_are_no_recording_are_left_alone(self):
         self.fill()
@@ -730,6 +840,63 @@ class TheNoteOfAnOpenDeletion(Folder):
         self.open_deletion()
         tr.save_recording(np.ones(160, np.int16), 6)
         self.assertTrue(all(os.path.exists(self.path(wav)) for wav in (A, B, C, D, E)))
+
+
+class WhatCannotBeLookedAt(Folder):
+    """#358: "it could not be read" is not "there is nothing". Each file and folder that the deletion looks at
+    is held for one look, at any of its looks: then the deletion says that it failed, or nothing is left."""
+
+    def once(self, name, look):
+        """The file or folder `name` cannot be read at look number `look`, and can be before and after."""
+        import builtins
+        path, looks = self.path(name) if name else self.rec, [0]
+
+        def guard(real):
+            def call(target, *args, **kwargs):
+                if os.path.abspath(str(target)) == path and 'w' not in ''.join(a for a in args if isinstance(a, str)):
+                    looks[0] += 1
+                    if looks[0] == look:
+                        raise PermissionError(13, 'in use', target)
+                return real(target, *args, **kwargs)
+            return call
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(builtins, 'open', guard(builtins.open)))
+        stack.enter_context(mock.patch.object(os, 'listdir', guard(os.listdir)))
+        return stack, looks
+
+    def test_one_look_that_fails(self):
+        self.fill()
+        self.write_rows('drafts.jsonl.bak-20261201-000000', {'wav': A, 'draft': TEXT})
+        names = ['', 'evalset', os.path.join('evalset', 'runs')] + sorted(
+            name for name in self.tree() if name.endswith(('.jsonl', '.tsv')) or '.bak-' in name)
+        self.assertGreater(len(names), 10, 'the control')
+        failed = 0
+        for name in names:
+            look = 0
+            while True:
+                look += 1
+                shutil.rmtree(self.rec)
+                os.makedirs(self.rec)
+                self.new_run()
+                self.fill()
+                self.write_rows('drafts.jsonl.bak-20261201-000000', {'wav': A, 'draft': TEXT})
+                stack, looks = self.once(name, look)
+                with self.subTest(name or 'the folder', look=look):
+                    with stack:
+                        try:
+                            record_delete.delete_record(self.rec, A)
+                            told = False
+                        except PermissionError:
+                            told = True
+                    looked = looks[0]
+                    if told:
+                        failed += 1
+                        self.assertIn(A, record_delete._indexed(self.rec), 'still in the list')
+                        record_delete.delete_record(self.rec, A)
+                    self.assertEqual(self.holding(END) + self.holding(self.sound(A)), [])
+                if looked < look:
+                    break
+        self.assertGreater(failed, 10, 'the control')
 
 
 class TheNumberOfAClip(Folder):
@@ -798,7 +965,10 @@ class TheNumberOfAClip(Folder):
         self.assertEqual(len(looks), 1, 'the control')
         self.assertIn(os.path.join('evalset', 'evalset.jsonl'), self.holding(A))
         self.new_run()
-        self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
+        # nothing has happened: the user is told, and deletes it again
+        self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+        self.assertIn(os.path.join('evalset', 'free-001.wav'), self.holding(self.sound(A)))
+        record_delete.delete_record(self.rec, A)
         self.assertEqual(self.holding(END) + self.holding(self.sound(A)), [])
 
     def test_a_clip_that_has_it_all_the_same_stays_byte_for_byte(self):

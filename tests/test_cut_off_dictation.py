@@ -10,6 +10,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -281,7 +282,7 @@ class TheStart(LeftBehind):
     def test_a_deletion_that_is_not_finished_hides_it(self):
         wav = self.cut_off()
         self.assertEqual(list(unfinished.look(self.dir)), [wav])        # the control
-        record_delete._write_note(self.dir, wav)
+        record_delete._begin_note(self.dir, wav, ())
         self.assertEqual(unfinished.look(self.dir), {})
         self.assertEqual(unfinished.signs(self.dir), [wav])
 
@@ -386,6 +387,39 @@ class ADeletionWins(LeftBehind):
                     self.assertIn(kept, waiting)
                     self.assertTrue(os.path.exists(os.path.join(path, kept)))
                 self.assertTrue(half, 'the control: some kill leaves the sign and no sound')
+
+    @unittest.skipUnless(hasattr(os, 'fork'), 'the probe forks')
+    def test_a_sound_that_is_put_back_after_a_kill_is_listed_again(self):
+        """Somebody wants it: the sound is new, so the start keeps it. With the very size and time that the
+        note has it is the one that was deleted, and goes."""
+        wav, kept = self.cut_off(SEGMENT), self.cut_off()
+        with tempfile.TemporaryDirectory() as results, tempfile.TemporaryDirectory() as results_same:
+            for folder, same in ((results, False), (results_same, True)):
+                done = subprocess.run([sys.executable, DELETION_PROBE, self.dir, wav, folder],
+                                      capture_output=True, text=True, timeout=300)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                put_back = []
+                for step in range(1, int(done.stdout) + 1):
+                    path = os.path.join(folder, str(step))
+                    sound = os.path.join(path, wav)
+                    if os.path.exists(sound) or not unfinished.has(path, wav):
+                        continue
+                    shutil.copy2(self.path(wav), sound)
+                    if not same:
+                        os.utime(sound)
+                    noted = os.path.exists(os.path.join(path, record_delete._note_name(wav)))
+                    put_back.append(noted)
+                    os.utime(unfinished.path(path, wav), (1, 1))
+                    gone =record_delete.finish_open_deletions(path)
+                    waiting = unfinished.look(path)
+                    stays = not (same and noted)        # the last kill is after the note went: nothing is open
+                    with self.subTest(same=same, step=step):
+                        self.assertEqual((gone, wav in waiting, os.path.exists(sound)), (not stays, stays, stays))
+                        self.assertFalse(os.path.exists(os.path.join(path, record_delete._note_name(wav))))
+                        self.assertEqual(waiting.get(wav), {'session': SEGMENT.session_id, 'number': 3}
+                                         if stays else None)
+                        self.assertIn(kept, waiting)
+                self.assertEqual(set(put_back), {True, False}, 'with the note still there, and just after it')
 
 
 if __name__ == '__main__':
