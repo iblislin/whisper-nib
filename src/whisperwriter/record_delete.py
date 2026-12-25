@@ -28,7 +28,8 @@ a copy that turns up again from elsewhere is still never a label.
 The order counts (#354): the audio goes first, the rows that say which clip is the record's after that
 clip, and the exclusion and the line in index.tsv last. So a record of which something is left, because the program was
 ended or a file is held open, is still in the list, and deleting it again removes the rest. A step
-that fails does not stop the others.
+that fails does not stop the others. An empty file `.deleting-<wav>.open` says that a deletion has
+begun, so that the next start does that by itself (`finish_open_deletions`, #358).
 
 Not reachable from here, and so not removed: the application log (`whisperwriter.log` and its
 old copies `.1` and `.2`, the systemd journal), which carries the recognised text while
@@ -44,6 +45,7 @@ import json
 import os
 import threading
 import time
+from datetime import datetime
 
 from whisperwriter import audio_clip, decode_log, line_files, simulate, training_exclusion
 
@@ -58,6 +60,7 @@ RUNS_SUBDIR = 'runs'
 WAV_KEYED_JSONL = ('corrections.jsonl', 'corrections-weak.jsonl', 'drafts.jsonl')
 REWRITE_ATTEMPTS = 5
 TMP_SUFFIX = '.tmp-delete'
+NOTE_PREFIX, NOTE_SUFFIX = '.deleting-', '.open'    # not .wav at the end: it would count as a recording
 _STARTED = time.time()      # of this run: main.py loads this module with the program
 
 # (recordings folder, session id) -> the numbers of the segments deleted in this run. The recorder may
@@ -312,21 +315,26 @@ def _remove_file(path):
 
 # -- the evaluation set -------------------------------------------------------------------------
 
+def _jsonl_rows(path):
+    """The JSON objects of the file, none when it cannot be read."""
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            lines = f.readlines()
+    except OSError:
+        return
+    for line in lines:
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            yield obj
+
+
 def _eval_rows(folder, names):
     """The JSON objects of evalset.jsonl and its backups."""
     for path in _with_backups(folder, names, 'evalset.jsonl'):
-        try:
-            with open(path, encoding='utf-8', errors='replace') as f:
-                lines = f.readlines()
-        except OSError:
-            continue
-        for line in lines:
-            try:
-                obj = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(obj, dict):
-                yield obj
+        yield from _jsonl_rows(path)
 
 
 def _eval_clips(folder, names, wav):
@@ -371,13 +379,85 @@ def _scrub_eval_rows(folder, names, wav, ids):
     return removed
 
 
+# -- the note of an open deletion ---------------------------------------------------------------
+
+def _note_name(wav):
+    return NOTE_PREFIX + wav + NOTE_SUFFIX
+
+
+def _write_note(path):
+    """An empty file: its name says which record, its time since when. On a disk that does not take it
+    the deletion goes on; the record is then in the list until the end all the same."""
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
+        os.utime(path)          # a second try is a new decision of the user
+    except OSError:
+        pass
+
+
+def _remove_note(path):
+    try:
+        _remove_file(path)
+    except OSError:             # finish_open_deletions finds the record in no list, and takes it
+        pass
+
+
+def _worked_on_since(rec_dir, wav, since):
+    """Whether the user has labelled the record, or taken it into the evaluation set, after the time
+    `since`: what is made after a deletion that failed is not deleted by itself."""
+    evalset = os.path.join(rec_dir, EVAL_SUBDIR)
+    rows = [obj.get('created') for obj in _eval_rows(evalset, _names(evalset)) if obj.get('source_wav') == wav]
+    for name in ('corrections.jsonl', 'corrections-weak.jsonl'):
+        rows += [obj.get('ts') for obj in _jsonl_rows(os.path.join(rec_dir, name)) if obj.get('wav') == wav]
+    for when in rows:
+        try:
+            if datetime.fromisoformat(when).timestamp() > since:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
+def finish_open_deletions(rec_dir):
+    """At the start of the program: finish each deletion that an earlier run did not get to the end of
+    (#358). Returns how many records went.
+
+    It deletes only what the user has deleted, and what is still in the list: `delete_record` finds out
+    again what belongs to the record, so nothing that was remembered can be wrong by now, such as the
+    number of a clip. A record that the user has worked on since is kept. One of which something is
+    still held open waits for the next start."""
+    gone = 0
+    for name in _names(rec_dir):
+        wav = name[len(NOTE_PREFIX):-len(NOTE_SUFFIX)]
+        if not _is_bare_wav(wav) or name != _note_name(wav):
+            continue
+        note = os.path.join(rec_dir, name)
+        with WRITE_LOCK:
+            try:
+                since = os.stat(note).st_mtime
+                with open(os.path.join(rec_dir, INDEX_FILE), 'rb'):
+                    pass
+            except OSError:         # nothing says whether it is in the list
+                continue
+            if wav not in _indexed(rec_dir) or _worked_on_since(rec_dir, wav, since):
+                _remove_note(note)
+                continue
+            try:
+                delete_record(rec_dir, wav)
+                gone += 1
+            except OSError as error:
+                print(f'recordings: a deletion could not be finished: {type(error).__name__}')
+    return gone
+
+
 # -- deleting -----------------------------------------------------------------------------------
 
 def delete_record(rec_dir, wav):
     """Delete the record `wav` of the recordings folder `rec_dir` as the module docstring says.
     Returns {what: count} of what was removed (files, lines). Raises ValueError for a name that
     is not a bare wav name and OSError when a file cannot be removed or rewritten; what was
-    removed before stays removed, and running it again finishes the job."""
+    removed before stays removed, and running it again finishes the job, as the next start of the
+    program does (finish_open_deletions)."""
     if not _is_bare_wav(wav):
         raise ValueError(f'not a record name: {wav!r}')
     simulate.fire('record-delete')
@@ -390,7 +470,9 @@ def delete_record(rec_dir, wav):
         except OSError as error:
             errors.append(error)
 
+    note = os.path.join(rec_dir, _note_name(wav))
     with WRITE_LOCK:
+        _write_note(note)
         evalset = os.path.join(rec_dir, EVAL_SUBDIR)
         runs = os.path.join(evalset, RUNS_SUBDIR)
         here, clips_there = _names(rec_dir), _names(evalset)
@@ -429,6 +511,7 @@ def delete_record(rec_dir, wav):
             if mark:
                 training_exclusion.set_excluded(rec_dir, wav, False)
             raise
+        _remove_note(note)
     return done
 
 

@@ -338,8 +338,13 @@ class CutShort(Folder):
         self.assertGreater(step, 20, 'the control: there were steps')
 
     def again(self):
-        """What the user does who sees it in the list after the next start."""
-        if self.tree() != self.after:
+        """What the user does who sees it in the list after the next start. When nothing but the note is
+        left, it is in no list any more, and the start itself takes the note."""
+        tree = self.tree()
+        tree.pop(record_delete._note_name(A), None)
+        if tree == self.after:
+            record_delete.finish_open_deletions(self.rec)
+        else:
             self.assertIn(A, record_delete._indexed(self.rec), 'it is still in the list')
             self.new_run()
             record_delete.delete_record(self.rec, A)
@@ -376,6 +381,42 @@ class CutShort(Folder):
             with self.subTest(step=step):
                 self.again()
 
+    def next_start(self):
+        """What the program does by itself (#358). Before the first operation nothing is open."""
+        self.new_run()
+        record_delete.finish_open_deletions(self.rec)
+        self.assertEqual([name for name in self.tree() if name.startswith(record_delete.NOTE_PREFIX)], [])
+
+    def test_the_next_start_finishes_what_a_kill_or_a_failure_left(self):
+        for error in (Killed, PermissionError):
+            untouched = 0
+            for step in self.every_step(error):
+                with self.subTest(error=error, step=step):
+                    self.next_start()
+                    if self.tree() == self.before:
+                        untouched += 1
+                    else:
+                        self.assertEqual(self.tree(), self.after)
+            self.assertEqual(untouched, 1 if error is Killed else 0, 'only before the note is there')
+
+    @unittest.skipUnless(hasattr(os, 'fork'), 'the exception above stands for the kill there')
+    def test_the_next_start_after_processes_that_really_end_there(self):
+        results = os.path.join(self.tmp, 'killed')
+        os.makedirs(results)
+        probe = os.path.join(REPO, 'tests', 'fixtures', 'deletion_kill_probe.py')
+        run = subprocess.run([sys.executable, probe, self.kept, A, results],
+                             capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertGreater(int(run.stdout), 30, 'the control: that many were killed')
+        for step in sorted(os.listdir(results), key=int):
+            with self.subTest(step=step):
+                self.rec = os.path.join(results, step)
+                self.next_start()
+                # halves of rewrites go at a deletion that is later than they are (HalfOfARewrite)
+                left = {name: data for name, data in self.tree().items()
+                        if not name.endswith(('.tmp-delete', '.tmp')) or name in self.after}
+                self.assertEqual(left, self.before if step == '1' else self.after)
+
     def test_a_sound_that_is_held_open_keeps_what_says_whose_it_is(self):
         real = os.remove
 
@@ -390,6 +431,124 @@ class CutShort(Folder):
         self.assertEqual(self.holding(END), [os.path.join('evalset', 'drafts.jsonl'),
                                              os.path.join('evalset', 'evalset.jsonl'), 'index.tsv'])
         self.again()
+
+
+class TheNoteOfAnOpenDeletion(Folder):
+    """#358. What it must never do: delete something that the user has made since, or anybody else's."""
+
+    def held(self, name):
+        real = os.remove
+
+        def remove(path, *args, **kwargs):
+            if path == self.path(name):
+                raise PermissionError(13, 'in use', path)
+            return real(path, *args, **kwargs)
+        return mock.patch.object(os, 'remove', remove)
+
+    def open_deletion(self):
+        self.fill()
+        with open(self.path('evalset', 'evalset.jsonl'), encoding='utf-8') as f:
+            rows = [json.loads(line) for line in f]
+        self.write_rows('evalset/evalset.jsonl', *({**row, 'created': '2020-01-01T00:00:00+0800'} for row in rows))
+        with self.held(A), self.assertRaises(PermissionError):
+            record_delete.delete_record(self.rec, A)
+        note, = (name for name in self.tree() if name.startswith(record_delete.NOTE_PREFIX))
+        self.new_run()
+        return note
+
+    def test_it_holds_a_name_and_no_text(self):
+        note = self.open_deletion()
+        self.assertEqual((note, self.tree()[note]), (f'.deleting-{A}.open', b''))
+
+    def test_what_is_still_held_waits_for_the_start_after(self):
+        note = self.open_deletion()
+        with self.held(A):
+            self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+        self.assertIn(note, self.tree())
+        self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
+        self.assertEqual(self.holding(END) + self.holding(self.sound(A)), [])
+        self.assertNotIn(note, self.tree())
+
+    def later(self):
+        """A moment after the note."""
+        path = self.path(record_delete._note_name(A))
+        then = os.stat(path).st_mtime - 5
+        os.utime(path, (then, then))
+
+    def test_a_recording_that_the_user_worked_on_since_is_kept(self):
+        from whisperwriter.ui import correction_panel as cpn
+        work = {'a correction': lambda: cpn.record_edit(A, TEXT, '改過的'),
+                'verified': lambda: cpn.record_verified(A, TEXT),
+                'used again': lambda: cpn.record_weak(A, TEXT),
+                'a clip': lambda: store.save_clip(self.rec, kind='free', ref='x', source_wav=A)}
+        for name, does in work.items():
+            with self.subTest(name):
+                note = self.open_deletion()
+                self.later()
+                since = os.stat(self.path(note)).st_mtime
+                self.assertFalse(record_delete._worked_on_since(self.rec, A, since), 'the control')
+                does()
+                before = self.tree()
+                before.pop(note)
+                self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+                self.assertEqual(self.tree(), before)
+                self.assertEqual(record_delete.finish_open_deletions(self.rec), 0, 'nor at a later start')
+                self.assertEqual(self.tree(), before)
+                shutil.rmtree(self.rec)
+                os.makedirs(self.rec)
+
+    def test_work_that_is_older_than_the_deletion_does_not_keep_it(self):
+        note = self.open_deletion()
+        self.write_rows('corrections.jsonl', {'wav': A, 'corrected': TEXT, 'ts': '2020-01-01T00:00:00+00:00'},
+                        {'wav': C, 'corrected': 'x', 'ts': '2999-01-01T00:00:00+00:00'})
+        self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
+        self.assertNotIn(note, self.tree())
+        self.assertEqual(self.holding(END), [])
+
+    def test_a_note_of_a_recording_that_is_in_no_list_removes_nothing_but_itself(self):
+        self.fill()
+        for wav in (A, '20261201-100012-009.wav'):
+            with self.subTest(wav):
+                record_delete.delete_record(self.rec, A)
+                before = self.tree()
+                self.write(record_delete._note_name(wav), '')
+                self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+                self.assertEqual(self.tree(), before)
+
+    def test_without_a_readable_index_nothing_happens(self):
+        note = self.open_deletion()
+        os.rename(self.path('index.tsv'), self.path('kept'))
+        os.mkdir(self.path('index.tsv'))
+        before = self.tree()
+        self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+        self.assertEqual(self.tree(), before)
+        self.assertIn(note, before)
+
+    def test_names_that_are_no_recording_are_left_alone(self):
+        self.fill()
+        for name in ('.deleting-notes.txt.open', '.deleting-.open', '.deleting-..wav', '.deleting-x.wav'):
+            self.write(name, 'the user made it')
+        before = self.tree()
+        self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+        self.assertEqual(self.tree(), before)
+
+    def test_a_disk_that_takes_no_note_does_not_stop_the_deletion(self):
+        self.fill()
+        real = os.open
+
+        def full(path, *args, **kwargs):
+            if record_delete.NOTE_PREFIX in str(path):
+                raise OSError(28, 'No space left on device')
+            return real(path, *args, **kwargs)
+        with mock.patch.object(os, 'open', full):
+            record_delete.delete_record(self.rec, A)
+        self.assertEqual(self.holding(END), [])
+
+    def test_a_recording_is_not_counted_twice_by_the_clean_up(self):
+        """The clean-up to the number of recordings looks at the names that end in .wav."""
+        self.open_deletion()
+        tr.save_recording(np.ones(160, np.int16), 6)
+        self.assertTrue(all(os.path.exists(self.path(wav)) for wav in (A, B, C, D, E)))
 
 
 class TheNumberOfAClip(Folder):
