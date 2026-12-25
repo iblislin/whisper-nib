@@ -205,6 +205,10 @@ body, h1, h2, h3, h4, h5, input, textarea, button,
 .app-scroll > #usage-summary td:first-child,
 .app-scroll > #usage-mine td:first-child { white-space: nowrap; }
 
+/* a key's two buttons stand beside each other, and the day it ends is not cut at a hyphen */
+.app-actions > form { display: inline-block; }
+.app-day { white-space: nowrap; }
+
 /* the date of a key's end is asked for only when "On a date" is chosen (#342). A browser that does
    not know :has() drops the rule and shows the field always; the server ignores it then. */
 form:not(:has(option[value="date"]:checked)) > .app-end-date { display: none; }

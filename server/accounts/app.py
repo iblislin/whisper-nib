@@ -9,6 +9,8 @@ The account service's HTTP application (server plan Task 15; #20, server/DESIGN-
     GET  /keys                      your keys (prefixes, never the keys) and your usage
     POST /keys                      issue a key; the page that answers shows it, once
     POST /keys/{id}/revoke          revoke one of YOUR keys
+    GET  /keys/{id}/calendar        the end of one of YOUR keys as a calendar file (#342,
+                                    accounts/key_calendar.py)
     GET  /admin                     role admin: server usage (summary, chart, ranking), every
                                     key, recent audit events
     POST /admin/keys/{id}/revoke    role admin: revoke anybody's key
@@ -66,6 +68,7 @@ from accounts import app_codes as app_codes_mod
 from accounts import chart as chart_mod
 from accounts import config as config_mod
 from accounts import i18n
+from accounts import key_calendar
 from accounts import key_ends
 from accounts import oidc as oidc_mod
 from accounts import recheck as recheck_mod
@@ -1003,18 +1006,30 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
     def zone_of(request):
         return key_ends.zone_or_default(request.cookies.get(ZONE_COOKIE))
 
+    def has_calendar(record):
+        return record.expires is not None and record.status(clock()) in REVOCABLE
+
+    def calendar_button(record, style):
+        """The link that downloads the end of a key as a calendar file; nothing for a key that has
+        no end or works no more. `download` keeps the page where it is, whatever the answer is: the
+        page may be the one that shows a new key."""
+        return render('calendar_button.html', href='/keys/%d/calendar' % record.id,
+                      style=style) if has_calendar(record) else Raw('')
+
     def keys_page(session, user, zone, notice=Raw(''), status=200, switch=True, form=None):
         """`form` is what a refused form said (name, end, end_date): it is filled in again. The
         form is `novalidate`: a browser that judges the date field also does so while the field is
         hidden, and then sends nothing and says nothing. The server says what is wrong."""
         form = form or {}
         now = clock()
-        rows = []
+        rows, in_calendar = [], False
         for record in store.list(owner=user, limit=KEYS_SHOWN, newest_first=True):
-            action = Raw('')
+            action = calendar_button(record, 'ui compact button')
+            in_calendar = in_calendar or bool(action)
             if record.status(now) in REVOCABLE:
-                action = render('post_button.html', action='/keys/%d/revoke' % record.id,
-                                csrf=session['csrf'], label=_('Revoke'), style=REVOKE_BUTTON)
+                action = Raw(action + render(
+                    'post_button.html', action='/keys/%d/revoke' % record.id,
+                    csrf=session['csrf'], label=_('Revoke'), style=REVOKE_BUTTON))
             created = key_ends.local(record.created, zone).strftime('%Y-%m-%d %H:%M')
             expires = _('Never') if record.expires is None else \
                 key_ends.local(record.expires, zone).date().isoformat()
@@ -1038,6 +1053,8 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         # what the form offers is a help only: parse_end() decides
         body = render('keys.html', identity=_tag('code', _label(*user)), notice=notice,
                       csrf=session['csrf'], rows=Raw(''.join(rows)), usage=own_usage(user),
+                      calendar_note=_('After you renew or revoke a key, delete its events from your '
+                                      'calendar yourself.') if in_calendar else '',
                       limit_note=note, zone=key_ends.zone_label(zone, now),
                       ends=options(ends, chosen), name=form.get('name', '')[:MAX_NAME],
                       end_date=key_ends.parse_day(form.get('end_date', '')) or '',
@@ -1112,7 +1129,8 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         audit(_label(*user), 'key_issued', 'key:%d' % record.id, prefix=record.display_prefix)
         ends = _('It has no end.') if expires is None else _('Its last day is {day}.').format(
             day=key_ends.local(expires, shown).date())
-        notice = render('new_key.html', name=name, key=key, ends=ends)
+        notice = render('new_key.html', name=name, key=key, ends=ends,
+                        calendar=calendar_button(record, 'ui button'))
         # no language switch here: following it would lose the key that is shown only now
         response = keys_page(session, user, shown, notice, switch=False)
         response.set_cookie(ZONE_COOKIE, shown, max_age=LANG_COOKIE_AGE_S, httponly=True,
@@ -1130,6 +1148,23 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         if not text.isascii() or not text.isdigit() or len(text) > 18:
             return None
         return store.get(int(text))
+
+    @app.get('/keys/{key_id}/calendar')
+    def key_calendar_file(key_id: str, request: Request):
+        """The dates are those of the list: in the person's remembered time zone. Only the owner
+        gets the file, an administrator does not either: it is for the owner's calendar."""
+        session, user = need_user(request)
+        record = key_by_id(key_id)
+        if record is None or (record.owner_provider, record.owner_subject) != user \
+                or not has_calendar(record):
+            raise HTTPException(status_code=404)
+        zone, now = zone_of(request), clock()
+        last_day = key_ends.local(record.expires, zone).date()
+        # the file's name holds the date only: nothing a person typed goes into a header
+        return Response(
+            key_calendar.key_events(record, last_day, key_ends.local(now, zone).date(), now, public),
+            headers={'Content-Type': key_calendar.CONTENT_TYPE, 'Content-Disposition':
+                     'attachment; filename="whispernib-key-%s.ics"' % last_day.isoformat()})
 
     @app.post('/keys/{key_id}/revoke')
     def revoke_own_key(key_id: str, request: Request, csrf: str = Form('')):

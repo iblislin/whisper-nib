@@ -34,6 +34,10 @@ msgstr "動作"
 msgid "Actor"
 msgstr "操作者"
 
+#: accounts/templates/calendar_button.html
+msgid "Add to calendar"
+msgstr "加入行事曆"
+
 #: accounts/app.py
 msgid "Admin"
 msgstr "管理"
@@ -41,6 +45,10 @@ msgstr "管理"
 #: accounts/app.py accounts/templates/admin.html
 msgid "Administration"
 msgstr "系統管理"
+
+#: accounts/app.py
+msgid "After you renew or revoke a key, delete its events from your calendar yourself."
+msgstr "更新或撤銷金鑰之後，請自己刪除行事曆裡的舊事件。"
 
 #: accounts/templates/admin.html
 msgid "All keys"
@@ -216,6 +224,11 @@ msgstr "最近 7 天"
 msgid "Last day"
 msgstr "最後一天"
 
+#: accounts/key_calendar.py
+#, python-brace-format
+msgid "Last day of the WhisperNib key \"{name}\""
+msgstr "WhisperNib 金鑰「{name}」的最後一天"
+
 #: accounts/templates/key_policy.html
 msgid "Longest lifetime (days, 1–$most)"
 msgstr "最長有效期限（天，1–$most）"
@@ -295,6 +308,11 @@ msgstr "最近的稽核記錄"
 #: accounts/app.py
 msgid "Refused (401/403)"
 msgstr "拒絕（401/403）"
+
+#: accounts/key_calendar.py
+#, python-brace-format
+msgid "Renew the WhisperNib key \"{name}\": it ends on {day}"
+msgstr "請更新 WhisperNib 金鑰「{name}」：{day} 到期"
 
 #: accounts/app.py accounts/templates/admin.html accounts/templates/admin_row.html
 msgid "Requests"
@@ -416,6 +434,20 @@ msgid ""
 "The key goes only to the program on that computer that is waiting at $origin. It is never shown "
 "here and never put in a link."
 msgstr "金鑰只會交給那台電腦上正在 $origin 等待的程式，不會顯示在這裡，也不會放進任何連結。"
+
+#: accounts/key_calendar.py
+#, python-brace-format
+msgid ""
+"The key works until {day}. To renew it, create a new key on this page and put it into WhisperNib "
+"under Settings > API:\n"
+"{page}\n"
+"If the app got this key by signing in, press Sign in there again instead.\n"
+"After you renew or revoke the key, delete these events: they do not change by themselves."
+msgstr ""
+"金鑰可以用到 {day}。更新的方法：在這個網頁建立新的金鑰，再填到 WhisperNib 的「設定 › API」。\n"
+"{page}\n"
+"如果金鑰是程式登入時取得的，改在「設定 › API」再按一次「登入」。\n"
+"更新或撤銷金鑰之後，請刪除這些事件，它們不會自己改變。"
 
 #: accounts/app.py
 #, python-brace-format

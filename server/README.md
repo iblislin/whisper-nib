@@ -165,6 +165,15 @@ value). It counts for keys made from then on: a key that exists keeps its end, a
 one. To end those, revoke them. The setting does not touch app keys (`APP_KEY_DAYS`). The re-check
 below suspends and revokes a key without an end like any other.
 
+**The end of a key in a calendar** (#342, `accounts/key_calendar.py`). "Add to calendar" beside a key
+downloads an iCalendar file (`GET /keys/<id>/calendar`, the owner only). No mail is sent. The file has
+all-day events 30 and 14 days before the last day and on it, each with an alarm at 9 o'clock the day
+before. They are separate events because Outlook takes only the first alarm of one. A reminder whose
+day is past is left out. The file holds the key's name, its last day and the service's address, never
+the key, its prefix or its owner. The events do not follow the key: after a renewal or a revocation
+the person deletes them. The app's own notice comes later, 7 days before the end, and only for a key
+the app got by signing in.
+
 The provider list is a mounted YAML list; a provider without a `gate` is refused at start-up, and
 the client secret is a file, never a value:
 
