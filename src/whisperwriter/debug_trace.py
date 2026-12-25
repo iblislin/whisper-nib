@@ -790,7 +790,7 @@ class Replay:
         if self.exit_when_done:
             exit_app = getattr(self.host, 'exit_app', None)
             if exit_app is not None:
-                exit_app()
+                exit_app('the replay has finished')
 
     def restore(self):
         global _typing_mode

@@ -6,13 +6,15 @@ The system tray icon and its context menu.
 Written clean-room in rc.5 from a description of the behaviour (the rc.5 item 15 spec), not
 from the code it replaces in main.py. `Tray` owns one QSystemTrayIcon whose picture follows the
 recording state, a click that opens the window, and a menu of callbacks supplied by the
-application. Every menu item has a Phosphor icon (`icons.menu_icon`); the menu is a plain QMenu,
+application. Every menu item has a Phosphor icon (`icons.menu_icon`) but the last, a line with the
+program's name and version that cannot be chosen (#362); the menu is a plain QMenu,
 so the application's theme styles it like every other menu. The idle picture is the app logo
 (the 0.3.0 icon, #124); the recording and transcribing pictures are drawn by `tray_icon` (white
 line art on a solid rounded square, #77).
 """
 import logging
 import os
+import re
 
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
@@ -69,6 +71,17 @@ def loading_tooltip(stage_text):
     return message_tooltip(stage_text)
 
 
+def version_text():
+    """'WhisperNib 0.4.1', the version as 「關於」 has it but without the tag's 'v'; the name alone
+    when nothing knows the version."""
+    try:
+        from whisperwriter import app_info
+        version = app_info.current_build().get('version') or ''
+    except Exception:   # noqa: BLE001 - a missing build-info or git must not cost the tray
+        version = ''
+    return f'{PRODUCT_NAME} {re.sub(r"^(win-)?v(?=[0-9])", "", version)}'.strip()
+
+
 def _asset(name):
     return os.path.join(app_paths.bundle_dir(), 'assets', name)
 
@@ -120,6 +133,11 @@ class Tray(QObject):
         if add_update_actions is not None:
             add_update_actions(self.menu)
         self._add_item(EXIT_LABEL, 'power', on_exit, app)
+        # #362: the menu opens upwards with its lower edge at the pointer, on Windows, so its last item
+        # is what a second click of a hand that moved a little meets. This line does nothing.
+        self.version_line = QAction(version_text(), self.menu)
+        self.version_line.setEnabled(False)
+        self.menu.addAction(self.version_line)
         self.icon.setContextMenu(self.menu)
 
     def _add_item(self, label, icon_name, callback, parent):

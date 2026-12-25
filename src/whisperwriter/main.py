@@ -809,6 +809,20 @@ def _unless_held(start):
     return press
 
 
+def _say_ending(host, why):
+    """One line in the log that says why the program ends and when (#362), before the clean-up, which can
+    take seconds or never return. Only the first reason counts: an update that could not start its
+    installer ends through exit_app() as well. SIGTERM (sigterm.py) and what comes from outside
+    (_about_to_quit) say their own."""
+    if getattr(host, '_ending_said', False):
+        return
+    host._ending_said = True
+    try:
+        print(f'Ending at {time.strftime("%Y-%m-%d %H:%M:%S")}: {why}', flush=True)
+    except (OSError, ValueError):       # a full disk or a closed log does not keep the program from ending
+        pass
+
+
 def _end_paste(host):
     """After the event loop, when something else ended the program (an installer, SIGTERM): what
     begin_cleanup() does for a paste under way. Without it the program in front, which has the key
@@ -2103,6 +2117,7 @@ class WhisperWriterApp(QObject):
         take the tray icon away; the process then ends with updater.hard_exit, which runs no Qt
         teardown. Returns the rest of the release (begin_cleanup), which stops whisper-server and
         waits for it: the updater runs that on its worker, so the window goes on moving (#250)."""
+        _say_ending(self, 'an update is being installed')
         finish = self.begin_cleanup()
         tray_icon = getattr(self, 'tray_icon', None)
         if tray_icon is not None:
@@ -2613,9 +2628,10 @@ class WhisperWriterApp(QObject):
 
         return finish
 
-    def exit_app(self):
+    def exit_app(self, why='Exit was chosen in the tray menu'):
         if not self._confirm_transcripts_exit() or not self._confirm_unsaved_exit(tr(UNSAVED_EXIT)):
             return
+        _say_ending(self, why)
         self.cleanup()
         QApplication.quit()
 
@@ -2623,6 +2639,7 @@ class WhisperWriterApp(QObject):
         if (not self._confirm_transcripts_exit()
                 or not self._confirm_unsaved_exit(tr(UNSAVED_RESTART))):
             return
+        _say_ending(self, 'a restart was chosen')
         self.cleanup()
         QApplication.quit()
         # A frozen executable is its own interpreter; from source the package is started again

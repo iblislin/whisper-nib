@@ -851,8 +851,13 @@ offered to the status page as the fact `last_api_timing`.
   (#351) and do nothing when one says no. The second asks nothing when all is saved. Else the text goes
   to a lasting place (not the temporary folder) and the user is told where; without such a place the
   user chooses: try again, cancel, or lose the changes.
-- `exit_app()`: `cleanup()` then `QApplication.quit()` (the class-level call).
-- `restart_app()`: `cleanup()`, `QApplication.quit()`, then
+- The program says once why it ends (#362): `Ending at <YYYY-MM-DD HH:MM:SS>: <why>` on stdout, flushed,
+  after the questions and before the clean-up begins; only the first reason is printed, and a failed write
+  is ignored. The reasons: `Exit was chosen in the tray menu`, `a restart was chosen`, `an update is being installed`
+  (`prepare_update_exit()`), `the replay has finished`. SIGTERM and an end from outside keep their own lines.
+- `exit_app(why='Exit was chosen in the tray menu')`: that line, `cleanup()`, then `QApplication.quit()`
+  (the class-level call).
+- `restart_app()`: that line, `cleanup()`, `QApplication.quit()`, then
   `QProcess.startDetached(sys.executable, args)` with `args = sys.argv[1:]` when `sys.frozen` is
   truthy (a frozen executable is its own interpreter), else `['-m', 'whisperwriter']` followed by
   `sys.argv[1:]` (changed in #18: from source `sys.argv[0]` is the path of
