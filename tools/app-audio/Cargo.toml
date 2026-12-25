@@ -1,0 +1,36 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "app-audio-helper"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+description = "The sound of one program on Windows (process loopback) as 48 kHz stereo s16le PCM"
+publish = false
+
+[[bin]]
+name = "app-audio-helper"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+# MIT. Version 0.28.0 has AudioClient::new_application_loopback_client (checked in its source).
+wasapi = "=0.28.0"
+# MIT OR Apache-2.0 (Microsoft). The same version wasapi uses, so Cargo builds one copy.
+windows = { version = "0.62.2", features = [
+    "Wdk_System_SystemServices",
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+# No unwinding: a panic ends the helper at once, and the exe needs no gcc unwinder DLL.
+panic = "abort"

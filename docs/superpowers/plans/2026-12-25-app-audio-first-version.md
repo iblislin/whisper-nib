@@ -136,6 +136,12 @@ Each step can be joined alone. Until step 6 (Windows) or 5 (Linux) is in, `avail
 - Not in the list: WhisperNib, the system sounds.
 - Version resource and manifest for the exe itself: name, version, publisher as the program's.
 - [ ] The Rust tests on Linux, `error-paths.ps1` on the CI's Windows. Two builds give the same bytes (the spike did [measured]).
+- As built: `tools/app-audio/README.md` is the interface that step 6 uses. Its own workflow is `.github/workflows/app-audio.yml`; it has not run yet.
+- WhisperNib leaves itself out with `--without <its own pid>`: the helper does not guess who started it.
+- Windows itself makes 48 kHz stereo 16 bit; no sample is converted in the helper.
+- `--no-tree` of the spike is gone: it recorded all OTHER programs (`PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE`) [read in the crate, not measured].
+- A web view inside a program counts as that program [guess: from documentation, to be tried with a call program].
+- For step 6: no line from `--list --watch` for 3 s means that the list cannot be read. Then show no program, do not keep the old ones.
 
 ### Step 5: Linux capture
 
