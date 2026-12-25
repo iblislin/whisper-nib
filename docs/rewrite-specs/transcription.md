@@ -502,9 +502,10 @@ last updates of the longest take need 11 ms.
    or cookie; two in a row without a health answer end the wait and close the connection. Both raise
    `APIConnectionError('The server does not answer: ...')`, with no further try. Only a server
    whose `/health` says `"quick": true` (our gateway from 0.4.1) is judged so: known from
-   `server_version`, or found out by the first ping. Any other answer (404, 401, a redirect, 5xx,
+   `server_version`, or found out by the first ping. Any other answer (404, 401, a redirect,
    another health, an older gateway's) means that it is never pinged again
-   in this process; a first ping without any answer is repeated by the next requests, 3 in all. The
+   in this process; a first ping without any answer is repeated by the next requests, 3 in all; one
+   that got a server error (5xx) is repeated by each request until there is an answer (#389). The
    OpenAI API is never pinged.
    **A server that promises to be quick and answers its pings is waited for**: `read` and the waits
    above do not count, and the recording is sent once. That wait ends after 300 s from the first

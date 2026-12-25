@@ -25,9 +25,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import contextlib
+import http.server
 import io
+import logging
 import tempfile
 import threading
+import traceback
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -111,6 +114,87 @@ class Case(unittest.TestCase):
 
     def stored_anything(self):
         return bool(self.fake.data) or os.path.exists(self.file)
+
+
+class AKeyThatNoHeaderHolds(Case):
+    """A stored key with a line break: the HTTP library refused the header and wrote it, key and all, into
+    its exception (past the filter of #389, which looks for the key as it is) and into its debug log.
+    Real requests to a server on this computer, through the real openai library."""
+
+    KEY = 'sk-SENTINEL-with-a-line-break'
+
+    def setUp(self):
+        super().setUp()
+        self.authorization = []
+        case = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def answer(self):
+                self.rfile.read(int(self.headers.get('Content-Length') or 0))
+                if self.path != '/health':
+                    case.authorization.append(self.headers.get('Authorization'))
+                self.send_response(200 if self.path == '/health' else 401)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', '2')
+                self.end_headers()
+                self.wfile.write(b'{}')
+            do_GET = do_POST = answer
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 30)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.base = f'http://127.0.0.1:{server.server_address[1]}/v1'
+        self.use(self.base)
+        self.said = io.StringIO()
+        handler, root = logging.StreamHandler(self.said), logging.getLogger()
+        self.addCleanup(root.setLevel, root.level)
+        self.addCleanup(root.removeHandler, handler)
+        root.addHandler(handler)
+        root.setLevel(logging.DEBUG)
+
+    def stored(self, key):
+        """An earlier version put `key` into the credential store."""
+        self.fake.data[(credentials.service(), 'api:' + credentials.origin(self.base))] = key
+        credentials.reset_cache()
+        self.authorization.clear()
+
+    def told(self, error):
+        entry = error_log.ErrorLog(os.devnull).make_entry(error, 'transcribe')
+        return ''.join(traceback.format_exception(error)) + repr(entry) + self.said.getvalue()
+
+    # (as it was stored, what the server is sent)
+    KEYS = ((KEY + '\n', KEY), (KEY + '\r\n', KEY), (KEY + ' ', KEY),
+            (KEY + '\nx', tr.NO_KEY_PLACEHOLDER), (KEY + '字', tr.NO_KEY_PLACEHOLDER))
+
+    def test_a_dictation(self):
+        for key, sent in self.KEYS:
+            with self.subTest(key=ascii(key[len(self.KEY):])):
+                self.stored(key)
+                with mock.patch.object(key_health, 'report_unauthorized'), \
+                        self.assertRaises(openai.OpenAIError) as caught:
+                    tr.transcribe_api(AUDIO)
+                told = self.told(caught.exception)
+                # assertNotIn would print the text with the key
+                self.assertFalse(self.KEY in told, 'the key is in the traceback, the error log or a log')
+                self.assertTrue('401' in told, 'the control: the answer of the server is')
+                self.assertTrue(self.authorization == ['Bearer ' + sent], 'another key was sent')
+
+    def test_the_check_of_a_refused_key(self):
+        for key, sent in self.KEYS:
+            with self.subTest(key=ascii(key[len(self.KEY):])):
+                self.stored(key)
+                with mock.patch.object(app_sign_in, 'mark_invalid'), \
+                        mock.patch.object(app_sign_in, 'is_invalid', lambda base_url: False):
+                    refused = key_health.check_unauthorized(self.base)
+                self.assertFalse(self.KEY in self.said.getvalue(), 'the key is in a log')
+                self.assertEqual(refused, sent == self.KEY, 'without a key there is nothing to check')
+                self.assertTrue(self.authorization == (['Bearer ' + sent] if refused else []))
+        self.assertTrue('send_request_headers' in self.said.getvalue(), "the control: the library's log is read")
 
 
 class PlaceholderForAServerOfOnesOwn(Case):

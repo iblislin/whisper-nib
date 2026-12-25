@@ -39,6 +39,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import threading
 import time
 from urllib.parse import urlsplit
@@ -57,6 +58,7 @@ ENV_VAR = 'OPENAI_API_KEY'
 EMPTY_MEANS = 'https://api.openai.com'       # the address an empty Base URL stands for
 KEYRING_TIMEOUT_S = 5.0
 BLOCKED_RETRY_S = 60.0
+_SENDABLE = re.compile(r'[!-~]+')            # visible ASCII
 
 # name: 'windows' | 'secret_service' | 'file' | 'other' (a store keyring found that is neither);
 # path: the file, set for 'file' only
@@ -232,9 +234,15 @@ def _block(reason):
         _blocked_until = time.monotonic() + BLOCKED_RETRY_S
 
 
-def _write_and_read(store, user, key):
-    """(what the store held before, what it holds after writing `key`)."""
+def _write_and_read(store, user, key, seen=None):
+    """(what the store held before, what it holds after writing `key`). `seen`, a dict: gets
+    'previous' right before the write, for a caller that this never returns to; and no write is made
+    any more once the caller has set 'given up' in it."""
+    seen = {} if seen is None else seen
     previous = store.get_password(service(), user)
+    if seen.get('given up'):
+        return previous, None
+    seen['previous'] = previous
     store.set_password(service(), user, key)
     return previous, store.get_password(service(), user)
 
@@ -352,17 +360,41 @@ def known_backend():
     return Backend(found[1], None) if found else Backend('file', file_path())
 
 
+def sendable(key):
+    """`key` without the white space around it, or None when there is none or an HTTP header cannot hold
+    it (a line break, a space or a character that is not ASCII inside).
+
+    Every key that this module takes in or hands out goes through here (#383): the HTTP library refuses
+    such a header and repeats it, with the key, in its exception and in its debug log."""
+    key = key.strip() if isinstance(key, str) else ''
+    return key if _SENDABLE.fullmatch(key) else None
+
+
+def _read_key(key):
+    """A key as it was read, as sendable() gives it; one that cannot be sent is told, not shown."""
+    clean = sendable(key)
+    if key and clean is None:
+        _log.warning('the stored API key has a character that cannot be sent; it is not used')
+    return clean
+
+
 def store(base_url, key):
     """Keep `key` for the server at `base_url`; returns the Backend that holds it. Raises
-    CredentialWriteError when it could not be stored or did not read back the same."""
+    CredentialWriteError when it cannot be sent (sendable), could not be stored or did not read back
+    the same."""
+    key = sendable(key)
+    if key is None:
+        raise CredentialWriteError('the key is empty or has a character that cannot be sent '
+                                   '(a space, a line break, or one that is not ASCII)')
     origin_ = origin(base_url)
     user = _user(origin_)
-    found = _system_store()
+    found, seen = _system_store(), {}
     if found is not None:
         store_, kind = found
         try:
-            previous, stored = _call(_write_and_read, store_, user, key)
+            previous, stored = _call(_write_and_read, store_, user, key, seen)
         except _Timeout:
+            seen['given up'] = True
             _block('timeout')
         except Exception as exc:
             _block(type(exc).__name__)
@@ -370,11 +402,21 @@ def store(base_url, key):
             if not _same(stored, key):
                 _set_back(store_, user, previous)
                 raise CredentialWriteError('the credential store did not return what was written')
-            _drop_file_entry(user)
+            try:
+                _drop_file_entry(user)
+            except OSError as exc:      # the old key stays in the file, and that one is used (#389)
+                _set_back(store_, user, previous)
+                raise CredentialWriteError(
+                    f'cannot write the credentials file ({type(exc).__name__})') from None
             with _lock:
                 _cache[origin_] = (key, Backend(kind, None))
             return Backend(kind, None)
-    _store_in_file(user, key)
+    try:
+        _store_in_file(user, key)
+    except CredentialWriteError:
+        if 'previous' in seen:          # the store may have the new key although it failed (#389)
+            _set_back(found[0], user, seen['previous'])
+        raise
     used = Backend('file', file_path())
     with _lock:
         _cache[origin_] = (key, used)
@@ -386,7 +428,7 @@ def _lookup(origin_):
     user = _user(origin_)
     entries = _read_file() or {}
     if entries.get(user):
-        return entries[user], Backend('file', file_path())
+        return _read_key(entries[user]), Backend('file', file_path())
     found = _system_store()
     if found is None:
         # a store that was slow, or failed a moment ago, is asked again later (#355): "no key" is
@@ -401,7 +443,7 @@ def _lookup(origin_):
     except Exception as exc:
         _log.info('credential store read failed (%s)', type(exc).__name__)
         return None, None
-    return (value or None), Backend(kind, None)
+    return _read_key(value), Backend(kind, None)
 
 
 def _get(base_url):
@@ -464,9 +506,12 @@ def _remove_from_store(store, origin_):
 def delete(base_url):
     """Remove the key for `base_url` from the store and the file. A key that is not there is not
     an error; a store that cannot be reached is (CredentialError, also while a slow or failing
-    one is left alone, #355): the key is still there, and nothing here has let go of it."""
+    one is left alone, #355), and so is a file that cannot be read or written (#389): the key is
+    still there, and nothing here has let go of it."""
     origin_ = origin(base_url)
     user = _user(origin_)
+    if _read_file() is None:        # looked at first, so that the store keeps its key too
+        raise CredentialError('the credentials file exists but cannot be read')
     found = _system_store()
     if found is None:
         if not _no_store():
@@ -474,15 +519,21 @@ def delete(base_url):
     else:
         _remove_from_store(found[0], origin_)
     with _lock:
-        entries = _read_file()
-        if entries and user in entries:
-            del entries[user]
-            _write_file(entries)
         _forget(origin_)        # also: a read that began before the removal has the old key
+        entries = _read_file()
+        if entries is None:
+            raise CredentialError('the credentials file exists but cannot be read')
+        if user in entries:
+            del entries[user]
+            try:
+                _write_file(entries)
+            except OSError as exc:
+                raise CredentialError(
+                    f'cannot write the credentials file ({type(exc).__name__})') from None
 
 
 def _env_key(environ):
-    return (os.environ if environ is None else environ).get(ENV_VAR) or None
+    return sendable((os.environ if environ is None else environ).get(ENV_VAR))
 
 
 def env_key_applies(base_url, environ=None):

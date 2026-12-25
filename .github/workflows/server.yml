@@ -146,6 +146,10 @@ jobs:
       - name: Gate tests
         run: REQUIRE_OASDIFF=1 python -m unittest tests.test_api_compat_gate -v
 
+      # #394: until 0.4.1 the next step compared nothing on a branch, and was green
+      - name: Control - a change that breaks the API is caught
+        run: python tools/api_compat_gate.py --control
+
       - name: Breaking-change gate (pull request or branch)
         if: github.ref_type != 'tag'
         run: python tools/api_compat_gate.py

@@ -44,12 +44,12 @@ small window/clipboard helpers that other modules use directly.
 | `MODIFIER_POLL_S` | `0.02` | Poll interval while waiting for modifiers. |
 | `BACKSPACE_DELAY_MS` | `8` | Delay between BackSpaces of a replace burst (milliseconds). |
 | `CLIPBOARD_SETTLE_DELAY` | `0.15` | Sleep after putting text on the clipboard, before the paste keystroke. |
-| `CLIPBOARD_RESTORE_DELAY` | `0.4` | Sleep after the paste keystroke, before restoring the old clipboard. |
+| `CLIPBOARD_RESTORE_DELAY` | `0.4` | Sleep after the paste keystroke, before restoring the old clipboard. On Windows only the least time before the next text, when nobody knows who has read (#387, §7). |
 | `X11_READ_TIMEOUT_S` | `3.4` | X11 (#263): how long after the paste key a program may take to read the text. |
 | `WINDOWS_SETTLE_DELAY` | `0.05` | Windows (#256): sleep after putting text on the clipboard, in place of `CLIPBOARD_SETTLE_DELAY`. |
 | `WINDOWS_FREE_TIMEOUT_S` | `2.0` | Windows (#256): how long another program may keep the clipboard open before the paste fails. |
 | `WINDOWS_FREE_AT_KEY_S` | `0.3` | Windows (#256): the same with Ctrl already down, right before V. |
-| `WINDOWS_READ_TIMEOUT_S` | `3.0` | Windows (#256): how long after `CLIPBOARD_RESTORE_DELAY` a program may take to read the text. |
+| `WINDOWS_READ_TIMEOUT_S` | `3.4` | Windows (#256): how long after the paste key a program may take to read the text. |
 | `WINDOWS_VIEWER_SETTLE_S` | `0.25` | Windows, remote viewers (#256): how long the text is on the clipboard before Ctrl goes down. |
 | `WINDOWS_VIEWER_DELAY_S` | `5.0` | Windows, remote viewers (#256): how long after V the old content goes back. |
 | `WINDOWS_OWN_COPY_WAITS_S` | `0.5` | Windows (#278): how long after V a copy in our own window waits for the program in front to read the text first (`let_the_paste_arrive()`). |
@@ -619,13 +619,40 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     every change and paste nothing). The proof that it was read is a request of the target only: a
     process of its window or of a window inside it, one of the same program file, or one it started
     (not for Explorer, which starts every program). An asker without a window counts as another program:
-    Chromium and Electron never name one, and read again when the page pastes, seconds later if it is
-    held up.
-  - Step 10: after `CLIPBOARD_RESTORE_DELAY`, wait up to `WINDOWS_READ_TIMEOUT_S` for that proof,
-    then until nobody has had the clipboard open for 0.4 s (at most 1.5 s; Word reads twice), then put
-    the old content back, unless somebody has copied something else meanwhile. If another clipboard
-    manager was refused before the key, it gets the text for 0.3 s first.
-  - Another program read it: Windows then tells of no other reader. The paste returns at once, and the
+    browsers built on Chromium 147 or later never name one, and read at the key and again when the page
+    pastes, seconds later if it is held up. Once such an asker was served, no name that shows itself later
+    is the proof (#387): Chromium opens the clipboard once more with its name, only to ask where the text
+    came from.
+  - Step 10 (#387; no fixed wait comes first): wait up to `WINDOWS_READ_TIMEOUT_S`
+    for that proof, then put the old content back so long after the last moment at which somebody was seen
+    with the clipboard open (at most 1.5 s more), unless somebody has copied something else meanwhile:
+
+    | The key went to | Old content back |
+    |---|---|
+    | a program that gives its name | 0.4 s after its last reading (`QUIET_S`) |
+    | Word, Outlook, or a Chromium window (class `Chrome_WidgetWin_*`), giving its name: they read twice | 0.8 s after it (`QUIET_LONG_S`), counted from when V and Ctrl are up if that is later: never sooner than in 0.4.0 |
+    | an Electron app (`resources\app.asar` beside its program file), when the reader gave no name | 1.0 s after its last known reading (`ELECTRON_S`) |
+    | anybody else, when the reader gave no name or was another program | after `WINDOWS_READ_TIMEOUT_S` and 0.4 s of quiet, as in 0.4.0 |
+
+    If another clipboard manager was refused before the key, it gets the text for 0.3 s first.
+  - Electron has no reading at the key: that is Chrome's own search for passwords that are used twice. The file
+    is looked for once for each program file, on the thread `clipboard-later`, never on the GUI thread; not
+    there, not readable, or not beside every program of the window: the last row. So is an asker without a name
+    that asked before the key already, because it asks for every new text. Limits: an app that asks
+    once more by itself, later than 1.0 s, gets the old content. And a clipboard manager that gives no name and
+    asks only after our key looks like the app: a page held up for more than 1.0 s can then paste the old
+    content, where 0.4.0 waited 3.8 s.
+  - A program that gives its name, is not in the second row, and reads again between 0.4 and 0.8 s after its first
+    reading gets the old content then; in 0.4.0 it did not. None is known.
+  - One log line for each paste (#387): the program files that the key went to, who read the text and how long after
+    the key, who asked before it, and after how long the old content was back or what is there instead. A
+    reader without a name is `a program without a name`. No text, no window title.
+  - The typing worker sends the next text as soon as the paste returns (#387). So when nobody can tell whether the
+    program in front has read (a reader without a name, another program, a remote viewer, an old content that is
+    lost), the paste returns not before `CLIPBOARD_RESTORE_DELAY` after its keys, as in 0.4.0. That is enough for a page
+    of Chrome or Edge that is free (its second reading came 10 to 16 ms after V) or held up for 0.3 s (at most
+    284 ms; 25 December 2026), and not for one held up for longer than about 0.45 s: no better than 0.4.0 there.
+  - Another program read it: Windows then tells of no other reader. The paste returns after that time, and the
     thread `clipboard-later` waits until the target is seen with the clipboard open, or up to
     `WINDOWS_READ_TIMEOUT_S`, and puts the old content back. Nothing is reported. Two limits, accepted
     because the next dictation is never held up: a Chromium page held up for more than about 3.8 s
@@ -646,7 +673,7 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     the text, when that could not be kept) is really put there. After it no window of ours owns the clipboard (#278).
   - A correction is pasted by the typing worker, in its turn behind the dictations
     (`waits_for_the_clipboard()`, main.md `paste_correction`). A paste on the GUI thread would still do all of
-    step 10 after `CLIPBOARD_RESTORE_DELAY` on a thread `clipboard-later`, which reports a `PasteNotRead` itself;
+    step 10 on a thread `clipboard-later`, which reports a `PasteNotRead` itself;
     the program makes none here.
 - **A remote viewer or the console of a virtual machine gets the real text before the key (#256,
   `win_clipboard.VIEWERS`).** Such a program (VNC, AnyDesk, ...) reads the local clipboard when it changes and
@@ -715,8 +742,8 @@ Pinned by `tests/test_exact_replace.py` and `tests/test_accessibility.py`.
 - Modifier wait: up to 1.5 s, polling every 20 ms.
 - Clipboard read: at most ~1 s (xclip timeout).
 - After activation: 50 ms. After `copy`: 150 ms (Windows: 50 ms). After the paste key: 400 ms before
-  restore (X11 and Windows: and until the text has been read, at most 3 s more; on X11 nobody waits for
-  that but the next paste). A remote viewer on Windows: 250 ms more before Ctrl, and 5 s after V, for which
+  restore (X11: and until the text has been read, at most 3 s more, for which nobody waits but the next
+  paste). Windows: until 0.4, 0.8 or 1.0 s after the reading, or 3.8 s when nobody can tell (§7). A remote viewer on Windows: 250 ms more before Ctrl, and 5 s after V, for which
   nobody waits.
 - xdotool helper calls (§4.4, §4.5a, §4.6): 3 s timeout each.
 - BackSpace burst: 8 ms between keys.

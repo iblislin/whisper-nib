@@ -46,6 +46,7 @@ def reply(status, body, extra=''):
 
 
 OURS = reply(200, HEALTH)
+TEXT = reply(200, {'text': 'the text'})
 SILENCE = None
 
 
@@ -106,7 +107,7 @@ class Server:
             self.posts += 1
             if self._hold(sock, self.text_ready):
                 sock.settimeout(WAIT)
-                sock.sendall(reply(200, {'text': 'the text'}))
+                sock.sendall(TEXT)
             elif not self._closing.is_set():
                 self.hung_up.set()
 
@@ -325,6 +326,55 @@ class ServerIsSilentTest(WatchCase):
             self.assertEqual(outcome, {'text': 'the text'})
 
 
+    def test_a_server_error_says_nothing_about_an_unknown_server(self):
+        # #389: a proxy whose server was just starting said 502, and a server that promises a quick
+        # /health was taken for an old one until the program was started again
+        for status in (500, 502, 503):
+            with self.subTest(status):
+                broken = reply(status, {})
+                server = self.server(broken, broken, broken, broken, OURS)
+                self.seconds(PING_S=5.0, PING_EVERY_S=0.05)
+                for asked in (1, 2, 3, 4):      # one ping a request, also after UNKNOWN_PINGS of them
+                    server.text_ready.clear()
+                    thread, outcome = self.start(server.url)
+                    self.until(lambda: len(server.pings) == asked, 'the ping')
+                    time.sleep(0.5)             # ten pauses; the control is the end of this test
+                    self.assertEqual((outcome, len(server.pings)), ({}, asked))
+                    server.text_ready.set()
+                    thread.join(WAIT)
+                    self.assertEqual(outcome, {'text': 'the text'})
+                server.text_ready.clear()
+                thread, outcome = self.start(server.url)
+                self.until(lambda: len(server.pings) >= 7, 'the pings of a server that is known now')
+                self.assertIs(api_watch._known(server.url), True)
+                server.text_ready.set()
+                thread.join(WAIT)
+                self.assertEqual(outcome, {'text': 'the text'})
+
+
+class TheKeyStaysHereTest(WatchCase):
+    def test_a_server_that_repeats_the_key_does_not_get_it_into_a_log(self):
+        # #389: the error's text goes to the errors of 「診斷」, to the log file and to a transcript's row
+        import traceback
+        for status in (400, 401, 500):
+            with self.subTest(status):
+                server = self.server(OURS)
+                server.text_ready.set()
+                answer = reply(status, {'error': {'message': f'no such key: {KEY}', 'got': [f'Bearer {KEY}']}})
+                with mock.patch.object(tr, 'API_MAX_RETRIES', 0), \
+                        mock.patch(f'{__name__}.TEXT', answer), \
+                        mock.patch.object(tr.key_health, 'report_unauthorized'), \
+                        self.assertRaises(openai.APIStatusError) as caught:
+                    self.dictate(server.url)
+                error = caught.exception
+                self.assertIn('no such key', str(error), 'control: what else it says stays')
+                self.assertEqual(error.status_code, status)
+                entry = error_log.ErrorLog(os.devnull).make_entry(error, 'transcribe')
+                for told in (str(error), repr(error), repr(error.body), error.message, repr(entry),
+                             ''.join(traceback.format_exception(error))):
+                    self.assertNotIn(KEY, told)
+
+
 class ServerIsSlowTest(WatchCase):
     def slow(self, *health, pings):
         """A decode that lasts until `pings` pings were answered."""
@@ -371,7 +421,7 @@ class NoHealthAddressTest(WatchCase):
                              ('another health', reply(200, {'status': 'ok'})),
                              ('an older gateway of ours', reply(200, OLD_GATEWAY)),
                              ('quick, but not true', reply(200, {**HEALTH, 'quick': 'no'})),
-                             ('not json', reply(200, 'hello')), ('500', reply(500, {}))):
+                             ('not json', reply(200, 'hello'))):
             with self.subTest(name):
                 server = self.server(answer)
                 self.seconds(PING_S=5.0, PING_EVERY_S=0.05)

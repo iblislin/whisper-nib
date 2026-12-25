@@ -63,7 +63,7 @@ To label only what has no label:
 
 1. Switch on "Only entries without a label".
 2. Correct the text and press Enter. If nothing is wrong, click "Label".
-3. The row leaves the list, and the next older one is selected.
+3. The row leaves the list, and the one above it is selected. When nothing is left above, it goes down.
 
 A continuous recording is shown whole while one of its parts has no label.
 

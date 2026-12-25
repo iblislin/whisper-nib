@@ -240,7 +240,7 @@ class ConstantsSpec(unittest.TestCase):
         self.assertEqual(sim_mod.WINDOWS_SETTLE_DELAY, 0.05)
         self.assertEqual(sim_mod.WINDOWS_FREE_TIMEOUT_S, 2.0)
         self.assertEqual(sim_mod.WINDOWS_FREE_AT_KEY_S, 0.3)
-        self.assertEqual(sim_mod.WINDOWS_READ_TIMEOUT_S, 3.0)
+        self.assertEqual(sim_mod.WINDOWS_READ_TIMEOUT_S, 3.4)
         self.assertEqual(sim_mod.WINDOWS_LEAVE_S, 4.0)
         self.assertEqual(sim_mod.X11_GUI_WAITS_S, 0.5)
         self.assertEqual(sim_mod.X11_LOOK_S, 0.5)
@@ -1026,7 +1026,7 @@ class ClipboardWindowsSpec(Base):
             ('sleep', 0.05), ('synthetic-enter', False, None),
             ('ctrl-down',), ('press', 'v'), ('release', 'v'), ('ctrl-up',),
             ('arm', '中文', '42'), ('synthetic-exit',),
-            ('sleep', 0.4), ('copy', 'OLD')])
+            ('copy', 'OLD')])                # (win_clipboard.py waits for the reader, #387)
         self.assertEqual(self.controller.pressed.call_args, mock.call(sim_mod.Key.ctrl))
         self.assertIn(('SetForegroundWindow', 42), self.user32.calls)
 
@@ -1116,7 +1116,7 @@ class ClipboardWindowsSpec(Base):
         self.user32.class_name = 'URxvt'
         self.sim.target_window_id = '42'
         self.sim.typewrite('x')
-        self.assertEqual(self.console, ['Pasting into window 42 (class urxvt) with ctrl+Meta_L+v.'])
+        self.assertEqual(self.console[0], 'Pasting into window 42 (class urxvt) with ctrl+Meta_L+v.')
         self.assertIn(('press', 'v'), self.events)
 
 

@@ -2006,25 +2006,33 @@ class SettingsWindow(Window):
             capture = getattr(setting.widget, 'capture', None)
             if capture is not None and capture.is_recording():
                 capture.stop(cancel=True)
+        if not self.settle_unapplied():
+            event.ignore()
+            return
+        self.settings_closed.emit()
+        super().closeEvent(event)
+
+    def settle_unapplied(self, program_ends=False):
+        """Ask about the edits that are not applied; False when the user stays with them. Without edits
+        it asks nothing, so a second call (the close of the window at the end of the program) is silent.
+        `program_ends`: settings that need a restart are saved like any other then; without it the window
+        stays, because its message about the restart has to be seen."""
         if self.is_read_only() and self.has_unsaved_changes():
             # nothing can be saved to a newer file: the edits are dropped, not offered
             self.update_widgets_from_config()
             self.mark_clean()
-        if self.has_unsaved_changes():
-            answer = ask_unapplied(self)
-            if answer == 'apply':
-                if self.apply_settings() in (None, 'restart'):
-                    event.ignore()
-                    return
-            elif answer == 'discard':
-                ConfigManager.reload_config()
-                self.update_widgets_from_config()
-                self.mark_clean()
-            else:
-                event.ignore()
-                return
-        self.settings_closed.emit()
-        super().closeEvent(event)
+        if not self.has_unsaved_changes():
+            return True
+        answer = ask_unapplied(self)
+        if answer == 'apply':
+            level = self.apply_settings()
+            return level is not None and (program_ends or level != 'restart')
+        if answer == 'discard':
+            ConfigManager.reload_config()
+            self.update_widgets_from_config()
+            self.mark_clean()
+            return True
+        return False
 
     # size and position -----------------------------------------------------------------------
     def fit_to_screen(self):
