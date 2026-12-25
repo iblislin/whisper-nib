@@ -40,6 +40,14 @@ The model cards have all numbers, the training data and the licences. They are i
 When a newer round comes out, the program tells you once. **It does not change your model.**
 There is one exception: with no "Model path" set, it uses the newest file in the models folder.
 
+When you have not used an older round for 30 days, a line on the Status page and in the list says so.
+It also counts unfinished downloads that are 30 days old.
+
+- **Delete** frees the space. You can download the model again from the list.
+- **Keep** leaves the files. The program does not ask about them again.
+
+The program never deletes a model by itself.
+
 To use a ggml model of your own, choose the file in "Model path".
 
 ## Settings of the local model

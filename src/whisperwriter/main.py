@@ -932,6 +932,9 @@ def _tell_window_the_engine_changed(host):
     changed = getattr(getattr(host, 'settings_window', None), 'engine_changed', None)
     if callable(changed):
         changed()
+    unused = getattr(host, 'unused_models', None)
+    if unused is not None:
+        unused.outdate()            # #309: the model that runs now is in use
 
 
 def _remind_key_expiry():
@@ -1209,6 +1212,8 @@ class WhisperWriterApp(QObject):
         if hasattr(window, 'set_engine_provider'):
             window.set_engine_provider(lambda: getattr(self, 'local_model', None))      # #235
         window.set_ct2_model_controller(getattr(self, 'ct2_model_controller', None))
+        if hasattr(window, 'set_unused_models'):
+            window.set_unused_models(getattr(self, 'unused_models', None))      # #309
         view = getattr(self, 'transcripts_view', None)
         if view is not None:
             window.set_transcripts_view(view)
@@ -1655,9 +1660,13 @@ class WhisperWriterApp(QObject):
             with engine_gate.GATE.exclusive():
                 close()
         _warm_opencc_in_background()
-        if ConfigManager.get_config_value('model_options', 'use_api'):
-            return None
-        return create_local_model()
+        engine = None
+        if not ConfigManager.get_config_value('model_options', 'use_api'):
+            engine = create_local_model()       # notes the day of its files itself (#309)
+        if engine is None:
+            from whisperwriter import model_use
+            model_use.note_no_engine()
+        return engine
 
     def _engine_rebuilt(self, model, error):
         self._backend_reloading = False
@@ -2046,13 +2055,27 @@ class WhisperWriterApp(QObject):
             queue=self.download_queue)
         # #232: what the program is using, which the lists do not delete
         self.model_controller.held = self.ct2_model_controller.held = self.held_model_files
+        # #309: what nobody has used for a long time; it looks when a page that says so is shown
+        from whisperwriter import unused_models
+        self.unused_models = unused_models.UnusedModels(
+            self.model_controller, self.ct2_model_controller, self.unused_model_facts, parent=self)
+
+    def _models_in_use(self):
+        """What model_delete.in_use goes by."""
+        return (_model_options(),
+                ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True,
+                getattr(self, 'local_model', None))
 
     def held_model_files(self):
         from whisperwriter import model_delete
-        return model_delete.in_use(
-            _model_options(),
-            ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True,
-            getattr(self, 'local_model', None))
+        return model_delete.in_use(*self._models_in_use())
+
+    def unused_model_facts(self):
+        """None while an engine is being built: what is in use is not settled, and the load needs
+        the computer for itself (#309)."""
+        if getattr(self, '_engine_loading', False) or getattr(self, '_backend_reloading', False):
+            return None
+        return self._models_in_use()
 
     def on_model_installed(self, path):
         """A verified download arrived. The engine is rebuilt only when that file is now the

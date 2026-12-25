@@ -44,6 +44,7 @@ from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui import theme
 from whisperwriter.ui.activity_heatmap import ActivityHeatmap
 from whisperwriter.ui.token_rate_chart import TokenRateChart
+from whisperwriter.ui.unused_line import UnusedLine
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 # The refresh interval: decided with the user (rc.5 item 21), not a Fomantic animation.
@@ -417,6 +418,9 @@ class StatusPage(QWidget):
         self.preview_message.setObjectName('status_preview_hint')
         self.preview_message.hide()
         layout.addWidget(self.preview_message)
+        # #309: models that nobody has used for a long time; the last one, for nothing is wrong
+        self.unused_line = UnusedLine()
+        layout.addWidget(self.unused_line)
 
         # #53: the facts table has no use for a share column; the memory section (its own
         # heading and table) does. The item column takes only the width its labels need, the
@@ -490,6 +494,10 @@ class StatusPage(QWidget):
         for the chart (#27); it is read on the GUI thread, only while the page is visible."""
         self.token_rate_chart.set_source(source)
         self.token_rate_chart.refresh()
+
+    def set_unused_models(self, unused):
+        """The unused_models.UnusedModels behind the line about them (#309)."""
+        self.unused_line.set_source(unused)
 
     def set_listening_keys(self, activation_key):
         self.keys.set_chords(activation_key)
@@ -708,7 +716,9 @@ class StatusPage(QWidget):
         if self._sampler is not None:
             self._sampler.request()
         self.timer.start()
+        self.unused_line.shown()
 
     def hideEvent(self, event):
         self.timer.stop()
+        self.unused_line.left()
         super().hideEvent(event)

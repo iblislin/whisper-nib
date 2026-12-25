@@ -224,6 +224,16 @@ def model_digests_path(environ=None):
     return os.path.join(user_data_dir(environ), MODEL_DIGESTS_FILE)
 
 
+MODEL_USE_FILE = 'model-use.json'
+
+
+def model_use_path(environ=None):
+    """The day on which an engine was last started with each model file, and which files the user
+    keeps (model_use.py, #309): a small JSON in the per-user data dir. It has the names of our own
+    models only, never a path."""
+    return os.path.join(user_data_dir(environ), MODEL_USE_FILE)
+
+
 RELEASE_CACHE_FILE = 'release-cache.json'
 
 

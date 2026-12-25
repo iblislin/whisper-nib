@@ -511,6 +511,8 @@ def _load_faster_whisper_model():
         model = _build_cpu_whisper_model()
     _say(_engine_line(model, device, configured_type, runs_on, compute_type))
     _say('Local model created.')
+    from whisperwriter import model_use
+    model_use.note_ct2_start(model_path, local.get('model'))    # the day (#309)
     return model
 
 

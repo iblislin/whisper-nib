@@ -12,6 +12,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import datetime
 import socket
 import threading
 import unittest
@@ -25,7 +26,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import test_whispercpp_backend as twb  # noqa: E402
 from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
-from whisperwriter import main, model_delete, models, shipped_files  # noqa: E402
+from whisperwriter import app_paths, main, model_delete, model_use, models  # noqa: E402
+from whisperwriter import shipped_files  # noqa: E402
 from whisperwriter import transcription, whisper_stream  # noqa: E402
 from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
 from whisperwriter import whispercpp_preview as wp  # noqa: E402
@@ -384,6 +386,19 @@ class Start(Files):
                          'the choice stays stored')
         self.assertOneAtATime()
         self.assertDictates(b)
+
+    def test_the_day_is_noted_for_the_files_that_run(self):
+        """#309: the q8_0 file that took the place of the f16 one, and the adapter; not the f16."""
+        record = app_paths.model_use_path()
+        if os.path.exists(record):
+            os.remove(record)
+        with mock.patch.object(model_use, 'FIRST_DAY', datetime.date(2000, 1, 1)):
+            self.start(precision='f16', stream={F16: {'fail': [-4, 'buffers']}})
+        found = models.read_json_dict(record)
+        self.assertEqual([name for name, _day in found['turns']], [Q8])
+        started = {name for name, entry in found['files'].items() if 'started' in entry}
+        self.assertEqual(started, {Q8, ADAPTER})
+        self.assertIn(F16, found['files'])
 
     def test_both_precisions_fail_and_the_running_server_is_kept(self):
         b = self.start(precision='f16', stream={'*': {'fail': [-4, 'stream']}})
