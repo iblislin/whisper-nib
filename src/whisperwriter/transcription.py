@@ -1441,15 +1441,17 @@ def save_recording(audio_data, keep, original=None, folder=None, name=None, wait
 
 def _prune(folder, keep):
     """Keep the latest `keep` recordings, and beside them the latest unfinished.PROTECTED of those that have
-    no text yet (#296): the next dictation must not take away what the user has not even seen."""
+    no text yet (#296): the next dictation must not take away what the user has not even seen. That is a
+    protection, not a limit: older ones without a text count for `keep` like all others."""
     names = os.listdir(folder)
     wavs = sorted(entry for entry in names if (entry.endswith('.wav') or _OWN_FLAC.fullmatch(entry))
                   and os.path.isfile(os.path.join(folder, entry)))
     signs = {name for name in names if name.startswith(unfinished.PREFIX)}
     waiting = [wav for wav in wavs if signs and unfinished.PREFIX + wav + unfinished.SUFFIX in signs]
-    done = [wav for wav in wavs if wav not in waiting]
+    protected = set(waiting[-unfinished.PROTECTED:])
+    counted = [wav for wav in wavs if wav not in protected]
     removed = []
-    for stale in waiting[:max(len(waiting) - unfinished.PROTECTED, 0)] + done[:max(len(done) - keep, 0)]:
+    for stale in counted[:max(len(counted) - keep, 0)]:
         path = os.path.join(folder, stale)
         try:
             os.remove(path)

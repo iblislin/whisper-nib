@@ -619,6 +619,10 @@ if set and non-empty, else the configured `misc.recordings_dir` (as given to
   recording just written can be deleted at once — its name is still returned and logged.
 - **Changed in 0.4.0 (#354)**: a file that cannot be removed does not stop the pruning of the others.
   It is logged once per run and tried again after each recording; its decode row stays with it.
+- **Changed in 0.5.0 (#296)**: the newest 50 recordings without a text yet (those with a sign,
+  `unfinished.py`) do not count for `keep` and are never deleted by it. All others, with a text or
+  without, count together in the order of their names. So 50 is no limit: with a large `keep` nothing
+  goes, however many wait. A sign goes with its recording.
 
 `log_recording(name, seconds, text)` — append one line to `<recordings_dir>/index.tsv`, UTF-8,
 `\n` line ending on every platform: `<name>\t<seconds with 2 decimals>\t<text>\n`, where tabs and

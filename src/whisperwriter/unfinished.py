@@ -22,8 +22,9 @@ from whisperwriter import audio_clip
 
 PREFIX, SUFFIX = '.transcribing-', '.open'
 FAILED_LINE = '\nfailed'
-# The newest recordings with a sign that the limit of kept recordings leaves alone (transcription._prune):
-# with a server that is away for a day every dictation would leave one.
+# So many of the newest recordings with a sign do not count for the limit of kept recordings
+# (transcription._prune). Older ones count like all others: with a server that is away for a day every
+# dictation leaves one, and a small limit would mean nothing.
 PROTECTED = 50
 
 listener = None         # callable(folder, wav, place or None), on any thread: main.py shows it
