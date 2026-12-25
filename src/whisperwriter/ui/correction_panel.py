@@ -407,17 +407,32 @@ def filtered_layout(layout, unlabelled, listed):
     return rows
 
 
-def next_listed(order, gone, listed):
+def next_listed(order, gone, listed, sessions):
     """Which entry is next when `gone` leaves the list: of `order` (the keys as listed before,
-    newest first) the next older one that is in `listed`, else the nearest one above; None when
-    `gone` was not listed or nothing is left (#322, #327)."""
+    newest first) the nearest newer one that is in `listed`, the one above, else the nearest older
+    one; None when `gone` was not listed or nothing is left (#322, #327).
+
+    Upwards, because new dictations come in there, and a recording is heard in the order in which it
+    was said (maintainer, 2026-12-25, #392). For the same reason a continuous recording that is
+    entered from above begins at its bottom, its first sentence. `sessions`: {key: session id}."""
     if gone not in order:
         return None
     at = order.index(gone)
-    for key in order[at + 1:] + order[:at][::-1]:
+    for key in reversed(order[:at]):
         if key in listed:
             return key
-    return None
+    older = order[at + 1:]
+    start = next((i for i, key in enumerate(older) if key in listed), None)
+    if start is None:
+        return None
+    found, session = older[start], sessions.get(older[start])
+    if session is not None and session != sessions.get(gone):
+        for key in older[start:]:
+            if sessions.get(key) != session:
+                break
+            if key in listed:
+                found = key
+    return found
 
 
 def session_header(session_id, count):
@@ -1663,10 +1678,11 @@ class CorrectionPanel(QWidget):
         overwritten; only if nothing was selected, or `select_newest`, is the newest selected.
         A selected entry that leaves the list (deleted, labelled with only the unlabelled listed,
         pushed out by the limit) hands the selection on (next_listed), and the list stays where it
-        stands (#327). `labelled_now`: the entry whose label has just been written. With only the
-        unlabelled listed, a selection handed on goes to an entry without a label, and the one
-        just labelled hands on also when its session keeps its row (#344). `switched`: 「只看還沒
-        標註的」 was just turned."""
+        stands (#327), or moves as little as shows the new one and the one above it (#392).
+        `labelled_now`: the entry whose label has just been written. With only the unlabelled
+        listed, a selection handed on goes to an entry without a label, and the one just labelled
+        hands on also when its session keeps its row (#344). `switched`: 「只看還沒標註的」 was just
+        turned."""
         self._stale = False     # so that showEvent does not fill the list a second time
         self._follow_seed()     # before the selection moves and keeps the box as a draft
         self.leaving_rows.finish()
@@ -1679,7 +1695,8 @@ class CorrectionPanel(QWidget):
             self._shown_wav if 0 <= row or self._unlabelled_only else None)
         self._leaving = None
         was_empty = self._empty
-        old_specs, top = self._row_specs, self.list.verticalScrollBar().value()
+        old_layout, old_specs = self._layout_rows, self._row_specs
+        top = self.list.verticalScrollBar().value()
         in_view = self.list.currentItem() is not None and self.list.viewport().rect().contains(
             self.list.visualItemRect(self.list.currentItem()).center())
         layout = self.state.layout()
@@ -1723,8 +1740,9 @@ class CorrectionPanel(QWidget):
         after = None
         if follow and not keep:
             order = [s[1] for s in old_specs if s[0] == 'entry']
-            after = (next_listed(order, selected, wanted)
-                     or next_listed(order, selected, listed_keys))
+            sessions = self._sessions_of(old_layout, old_specs)
+            after = (next_listed(order, selected, wanted, sessions)
+                     or next_listed(order, selected, listed_keys, sessions))
         if keep or after is not None:
             self._stay_at(old_specs, top)
         if keep:
@@ -1751,11 +1769,26 @@ class CorrectionPanel(QWidget):
         self.list.setCurrentRow(target)     # fires _on_row_changed to fill the box
         if after is None:
             self.list.scrollToTop()         # the newest, with its session's header in sight
+        else:                               # what comes after it is in sight too (#392)
+            above = next((r for r in range(target - 1, -1, -1) if layout[r][0] == 'entry'), None)
+            if above is not None and target - above < self._visible_rows:
+                self.list.scrollToItem(self.list.item(above))
         self.list.scrollToItem(self.list.item(target))
         # the signal fires only on a change: fill by hand when that row was already current
         if self._shown_wav != wavs[entry] or select_newest:
             self._on_row_changed(target)
         self._close_gap(gap, listed_keys)
+
+    @staticmethod
+    def _sessions_of(layout, specs):
+        """{key: session id} of the entries in continuous recordings, from the rows of a list."""
+        sessions, session = {}, None
+        for row, spec in zip(layout, specs):
+            if row[0] == 'header':
+                session = row[1]
+            elif spec[4]:
+                sessions[spec[1]] = session
+        return sessions
 
     # Rows that leave go visibly (#346). The list is always in its final state first; what moves is a
     # picture over it (LeavingRows).

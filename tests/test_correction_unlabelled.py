@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #322: 「只看還沒標註的」 on the 「修正」 page. The list holds what has no label (weak evidence is
-none); a row that gets one leaves and hands the selection to the next older; a row being edited
+none); a row that gets one leaves and hands the selection to the next newer (#392); a row being edited
 stays; session headers count what is shown; the Win+Q popup has no switch.
 #344: a continuous recording is listed whole while one of its segments has no label.
 
@@ -84,15 +84,15 @@ class WhatIsListed(Filtered):
 
 
 class ALabelGiven(Filtered):
-    def test_the_next_older_one_is_selected_and_the_keyboard_stays(self):
+    def test_the_next_newer_one_is_selected_and_the_keyboard_stays(self):
         panel = self.ten()
         self.choose(panel, 6)
         panel.edit.setFocus()
         panel.edit.setPlainText('改過的')
         panel.submit()
         self.assertEqual(self.keys(panel), [9, 8, 7, 5, 4, 3, 2, 1, 0])
-        self.assertEqual(self.chosen(panel), 5)
-        self.assertEqual(panel.edit.toPlainText(), '句子5')
+        self.assertEqual(self.chosen(panel), 7)
+        self.assertEqual(panel.edit.toPlainText(), '句子7')
         self.assertIs(panel.window().focusWidget(), panel.edit)
 
     def test_enter_on_the_list_goes_on_from_the_list(self):
@@ -103,7 +103,7 @@ class ALabelGiven(Filtered):
         # a plain Enter is weak evidence only: the row stays
         self.assertIn(6, self.keys(panel))
         panel.label_only()
-        self.assertEqual(self.chosen(panel), 5)
+        self.assertEqual(self.chosen(panel), 7)
 
     def test_a_plain_enter_on_an_unchanged_row_keeps_it(self):
         panel = self.ten()
@@ -112,13 +112,11 @@ class ALabelGiven(Filtered):
         self.assertEqual(cpn.label_statuses([wav_name(6)]), {wav_name(6): 'weak'})
         self.assertEqual(self.chosen(panel), 6)
 
-    def test_at_the_end_the_one_above_and_with_none_left_a_text(self):
+    def test_from_the_bottom_to_the_top_and_with_none_left_a_text(self):
         panel = self.ten()
         self.choose(panel, 0)
-        panel.label_only()
-        self.assertEqual(self.chosen(panel), 1)
-        for i in range(1, 10):
-            self.choose(panel, i)
+        for i in range(10):
+            self.assertEqual(self.chosen(panel), i)
             panel.label_only()
         self.assertTrue(panel.is_empty)
         self.assertTrue(panel.empty_label.isVisible())
@@ -138,10 +136,36 @@ class ALabelGiven(Filtered):
         self.choose(panel, 6)
         panel.edit.setPlainText('打到一半')       # the menu says what the row is: the draft waits
         panel.state.set_no_speech(wav_name(6), '句子6', True)
-        self.assertEqual(self.chosen(panel), 5)
+        self.assertEqual(self.chosen(panel), 7)
         self.assertEqual(panel.state.drafts[wav_name(6)], '打到一半')
-        panel.state.set_excluded(wav_name(5), True)
-        self.assertEqual(self.chosen(panel), 4)
+        panel.state.set_excluded(wav_name(7), True)
+        self.assertEqual(self.chosen(panel), 8)
+
+    def test_from_the_top_with_nothing_newer_it_goes_down(self):
+        panel = self.ten()
+        self.choose(panel, 9)
+        for i in range(9, -1, -1):
+            self.assertEqual(self.chosen(panel), i)
+            panel.label_only()
+
+    def test_from_the_middle_up_first_and_then_what_is_left_below(self):
+        panel = self.ten()
+        self.choose(panel, 6)
+        seen = []
+        while not panel.is_empty:
+            seen.append(self.chosen(panel))
+            panel.label_only()
+        self.assertEqual(seen, [6, 7, 8, 9, 5, 4, 3, 2, 1, 0])
+
+    def test_a_dictation_that_comes_in_waits_for_its_turn(self):
+        panel = self.ten()
+        self.choose(panel, 8)
+        self.append(10, '新的')
+        panel.state.reload()
+        self.assertEqual(self.chosen(panel), 8)
+        for expected in (9, 10, 7):
+            panel.label_only()
+            self.assertEqual(self.chosen(panel), expected)
 
     def test_alt_down_steps_over_what_is_not_listed(self):
         self.write_index(10)
@@ -174,24 +198,37 @@ class AContinuousRecording(Filtered):
 
     def test_a_labelled_segment_stays_marked_and_the_selection_goes_to_one_that_waits(self):
         panel = self.session([3, 4, 5, 6], labelled=[5])
-        self.choose(panel, 6)
+        self.choose(panel, 4)
         panel.label_only()
         self.assertEqual(self.keys(panel), list(range(9, -1, -1)))
         self.assertEqual(self.headers(panel), [self.header(3, 4)])
-        self.assertEqual(self.chosen(panel), 4)                  # not 5, which has its label
-        self.assertEqual(panel.edit.toPlainText(), '句子4')
-        row = panel._row_of_entry([wav for wav, _ in panel.entries].index(wav_name(6)))
+        self.assertEqual(self.chosen(panel), 6)                  # not 5, which has its label
+        self.assertEqual(panel.edit.toPlainText(), '句子6')
+        row = panel._row_of_entry([wav for wav, _ in panel.entries].index(wav_name(4)))
         self.assertEqual(panel._row_specs[row][3], 'accept')     # the mark
         self.assertEqual(panel.unlabelled_count(), 8)
 
-    def test_with_none_older_in_the_recording_it_goes_beyond_it_else_above(self):
-        panel = self.session([3, 4, 5], labelled=[4, 2])
-        self.choose(panel, 3)
-        panel.label_only()
-        self.assertEqual(self.chosen(panel), 1)                  # 2 is labelled and not listed
-        for i in (1, 0):
+    def order(self, panel, first):
+        """The entries in the order in which they get their label, from `first` on."""
+        self.choose(panel, first)
+        seen = []
+        while not panel.is_empty:
+            seen.append(self.chosen(panel))
             panel.label_only()
-        self.assertEqual(self.chosen(panel), 5)                  # above, over 4 and 3
+        return seen
+
+    def test_it_is_heard_as_it_was_said_and_left_upwards(self):
+        # #392: after sentence 3 of 5 it went down, over 2 and 1, to another recording
+        panel = self.session([1, 2], [3, 4, 5], labelled=[4])
+        self.assertEqual(self.order(panel, 0), [0, 1, 2, 3, 5, 6, 7, 8, 9])
+
+    def test_one_that_is_entered_from_above_begins_at_its_first_sentence(self):
+        panel = self.session([1, 2], [3, 4, 5, 6], labelled=[3, 7])
+        self.assertEqual(self.order(panel, 8), [8, 9, 4, 5, 6, 1, 2, 0])
+
+    def test_from_its_top_down_when_nothing_newer_is_left(self):
+        panel = self.session([7, 8, 9])
+        self.assertEqual(self.order(panel, 9), list(range(9, -1, -1)))
 
     def test_the_last_label_takes_all_rows_and_the_header_and_the_place_holds(self):
         panel = self.session(list(range(20, 30)), labelled=range(21, 30), count=40)
@@ -205,9 +242,10 @@ class AContinuousRecording(Filtered):
         panel.label_only()
         self.assertEqual(self.headers(panel), [])
         self.assertEqual(panel.list.count(), 30)
-        self.assertEqual(self.chosen(panel), 19)
+        self.assertEqual(self.chosen(panel), 30)
+        # that one was above the view: it is in sight now, with the one after it, and no more
         top = panel.list.itemAt(QPoint(panel.list.viewport().width() // 2, panel.row_px() // 2))
-        self.assertEqual(panel._entries_wav(panel.list.row(top)), wav_name(19))
+        self.assertEqual(panel._entries_wav(panel.list.row(top)), wav_name(31))
 
     def test_the_place_holds_when_the_recording_leaves_around_the_top_of_the_view(self):
         panel = self.session(list(range(20, 30)), labelled=range(21, 30), count=40)
@@ -231,7 +269,7 @@ class AContinuousRecording(Filtered):
         panel.state.set_no_speech(wav_name(4), '句子4', False)
         self.assertEqual(self.headers(panel), [self.header(3, 2)])
         self.assertEqual(self.keys(panel), list(range(9, -1, -1)))
-        self.assertEqual(self.chosen(panel), 2)                  # the selection does not jump back
+        self.assertEqual(self.chosen(panel), 5)                  # the selection does not jump back
 
     def test_a_labelled_segment_that_the_user_selects_stays_selected(self):
         panel = self.session([3, 4, 5], labelled=[4])
@@ -247,11 +285,11 @@ class AContinuousRecording(Filtered):
 
     def test_a_deletion_inside_a_recording_goes_to_one_that_waits(self):
         panel = self.session([3, 4, 5, 6], labelled=[4])
-        self.choose(panel, 5)
+        self.choose(panel, 3)
         panel.ask_delete = lambda: True
-        panel.delete_record(wav_name(5))
+        panel.delete_record(wav_name(3))
         self.assertEqual(self.headers(panel), [self.header(3, 3)])
-        self.assertEqual(self.chosen(panel), 3)
+        self.assertEqual(self.chosen(panel), 5)                  # not 4, which has its label
 
     @contextlib.contextmanager
     def held(self, held_name):
@@ -369,7 +407,7 @@ class TheRowBeingEdited(Filtered):
         panel = self.panel(10)
         self.choose(panel, 6)
         panel.set_unlabelled_only(True)
-        self.assertEqual(self.chosen(panel), 5)
+        self.assertEqual(self.chosen(panel), 7)
 
 
 class TheSwitchOnThePage(Shown):
