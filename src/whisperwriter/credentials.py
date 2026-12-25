@@ -226,8 +226,24 @@ def _block(reason):
 
 
 def _write_and_read(store, user, key):
+    """(what the store held before, what it holds after writing `key`)."""
+    previous = store.get_password(service(), user)
     store.set_password(service(), user, key)
-    return store.get_password(service(), user)
+    return previous, store.get_password(service(), user)
+
+
+def _set_back(store, user, previous):
+    """Put back what a write that did not read back had replaced (#355): its caller reports a
+    failure and goes on with the old key. Best effort, behind the same timeout."""
+    try:
+        if previous:
+            _call(store.set_password, service(), user, previous)
+        else:
+            _call(store.delete_password, service(), user)
+    except _Timeout:
+        _block('timeout')
+    except Exception as exc:        # the failure to report is the write's
+        _log.warning('the credential store could not be set back (%s)', type(exc).__name__)
 
 
 # --- the file fallback -------------------------------------------------------------------------
@@ -338,13 +354,14 @@ def store(base_url, key):
     if found is not None:
         store_, kind = found
         try:
-            stored = _call(_write_and_read, store_, user, key)
+            previous, stored = _call(_write_and_read, store_, user, key)
         except _Timeout:
             _block('timeout')
         except Exception as exc:
             _block(type(exc).__name__)
         else:
             if not _same(stored, key):
+                _set_back(store_, user, previous)
                 raise CredentialWriteError('the credential store did not return what was written')
             _drop_file_entry(user)
             with _lock:
@@ -597,7 +614,7 @@ def adopt_file_entries():
         moved = 0
         for user, key in list(entries.items()):
             try:
-                stored = _call(_write_and_read, store_, user, key)
+                _previous, stored = _call(_write_and_read, store_, user, key)
             except _Timeout:
                 _block('timeout')
                 break

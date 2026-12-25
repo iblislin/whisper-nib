@@ -242,6 +242,36 @@ class ReadBackTest(CredentialsCase):
         self.fake.data.clear()
         self.assertIsNone(credentials.get(SERVER))
 
+    def garble_the_read_after_the_next_write(self):
+        """The store takes the next value but cannot give it back; what follows works again."""
+        real_set, real_get = self.fake.set_password, self.fake.get_password
+
+        def set_password(service, username, password):
+            real_set(service, username, password)
+            self.fake.set_password = real_set
+            self.fake.get_password = get_password
+
+        def get_password(service, username):
+            self.fake.get_password = real_get
+            return 'garbled'
+
+        self.fake.set_password = set_password
+
+    def test_a_new_key_that_cannot_be_read_back_leaves_the_old_one(self):
+        # #355: a second sign-in; the old key had been written over before the comparison
+        credentials.store(SERVER, SENTINEL)
+        self.garble_the_read_after_the_next_write()
+        with self.assertRaises(credentials.CredentialWriteError):
+            credentials.store(SERVER, SENTINEL_2)
+        credentials.reset_cache()                       # as after a restart
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+
+    def test_a_first_key_that_cannot_be_read_back_is_not_left_in_the_store(self):
+        self.garble_the_read_after_the_next_write()
+        with self.assertRaises(credentials.CredentialWriteError):
+            credentials.store(SERVER, SENTINEL)
+        self.assertEqual(self.fake.data, {})
+
     def test_the_comparison_is_by_sha256_digest(self):
         calls = []
         real = hashlib.sha256
