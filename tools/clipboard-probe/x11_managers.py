@@ -502,20 +502,6 @@ class Probe:
         self.program, self.mark, self.others, self.far = program, mark, [], None
         self.window = None
 
-    def hold_the_empty_clipboard(self):
-        give_back = self.loans.Clipboard._give_back
-
-        def held(clipboard, given_up, loan, moment):
-            if loan.saved is not None:
-                return give_back(clipboard, given_up, loan, moment)
-            if given_up() or loan is not clipboard._loan or moment is None and not clipboard._owner:
-                return False
-            clipboard._owner = loan.back = clipboard._x.take({}, moment)
-            if loan.back:
-                loan.content = {}
-            return loan.back
-        self.loans.Clipboard._give_back = held
-
     def mark_the_dictation(self):
         """As if WhisperNib offered it with KDE's mark for secrets."""
         loans, begin, asked = self.loans, self.loans.Loan.__init__, self.loans.Clipboard._asked
@@ -882,8 +868,6 @@ def main():
                         help='as if WhisperNib waited so long before the key (CLIPBOARD_SETTLE_DELAY)')
     parser.add_argument('--copied', type=float, metavar='SECONDS', default=SETTLE_S,
                         help='how long before the dictation the user copied something')
-    parser.add_argument('--hold-empty', action='store_true',
-                        help='a proposal: instead of nobody, we own the empty clipboard and offer nothing')
     parser.add_argument('--mark', action='store_true', help=f'offer the dictation with {MARK}')
     parser.add_argument('--list', action='store_true')
     options = parser.parse_args()
@@ -899,8 +883,6 @@ def main():
     try:
         probe.start(here=options.beside)
         probe.copied = options.copied
-        if options.hold_empty:
-            probe.hold_the_empty_clipboard()
         if options.settle:
             probe.sim.CLIPBOARD_SETTLE_DELAY = options.settle
         for number in range(options.rounds):

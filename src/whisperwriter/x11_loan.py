@@ -32,7 +32,8 @@ the old content goes back all the same.
 What is lent or given back is served until somebody else copies; after that nobody asks us. It would end
 with this program, so an old content that is plain text goes on to a tool that stays (xclip, xsel) as soon
 as it is back: `Clipboard.hand_over()`. We stay the owner only of what such a tool cannot hold, several
-types at once, and of a dictation that has to stay; `text_to_leave()` is for the end of the program.
+types at once, of a dictation that has to stay, and of an empty clipboard, which others would fill with the
+dictation (`_give_back()`); `text_to_leave()` is for the end of the program.
 
 The rules of #197: every wait has a limit, and a call that gets no answer raises Busy. A large content goes
 in pieces (INCR), ICCCM 2.7.2. No text ever gets into a message, a log line or an exception.
@@ -60,7 +61,11 @@ QUIET_TIMEOUT_S = 1.5
 # user's. guard() looks out for one that comes after the old content has gone back.
 ECHO_S = 10.0
 GUARD_S = 3.0
-ECHO_READ_S = 0.5
+# So long such a program may take to hand its text over. Later, it is taken for a copy of the user's, and what
+# the user had is lost. 0.5 s was too short on a busy computer. Nobody waits for it after the paste; before the
+# next one a dictation waits, and the clipboard is read once more anyway (X11Route.read_selections).
+ECHO_READ_S = 2.0
+ECHO_FIRST_READ_S = 1.0
 # So often a paste puts its text back while it waits, when somebody empties the clipboard (#301). A program
 # that empties it each time is not fought any longer.
 EMPTIED_TIMES = 3
@@ -361,9 +366,10 @@ class Clipboard:
         except Busy:
             return False
 
-    def echo(self, loan):
+    def echo(self, loan, seconds=None, found=None):
         """Has another program than the target taken the clipboard to offer the text of `loan`, the last one?
-        The time (the server's) at which that was so, for _give_back(); else None."""
+        The time (the server's) at which that was so, for _give_back(); else None. It has `seconds`
+        (ECHO_READ_S) to hand the text over; `found`: what somebody has read there already."""
         if loan is not self._loan or time.monotonic() > (loan.key_at or loan.lent_at) + ECHO_S:
             return None
         try:
@@ -372,7 +378,9 @@ class Clipboard:
             return None
         if owner in (None, os.getpid()) or loan._target.has(owner):
             return None                 # what is copied in the target or in our own window, the user copied
-        return moment if _same_text(x11_clipboard.read_text(ECHO_READ_S, self._selection), loan.dictated) else None
+        if found is None:
+            found = x11_clipboard.read_text(seconds or ECHO_READ_S, self._selection)
+        return moment if _same_text(found, loan.dictated) else None
 
     def text_to_leave(self):
         """The text that should be on the clipboard once this program has ended; None: it is not ours, or
@@ -496,11 +504,16 @@ class Clipboard:
         refuses when anybody has copied since."""
         if given_up() or loan is not self._loan or moment is None and not self._owner:
             return False
-        if loan.saved is None:
+        if loan.saved is None and self.anybody:     # (a compositor hands on what has an owner, types or not)
             self._owner = False
             loan.back = self._x.let_go(moment)
             return loan.back
-        content = text_content(loan.saved) if isinstance(loan.saved, str) else loan.saved
+        if loan.saved is None:
+            # Empty, and we stay its owner: eight clipboard managers fill one that nobody owns, with the last text
+            # they have read, which is the dictation (#298). Without a type there is nothing to read or to paste.
+            content = {}
+        else:
+            content = text_content(loan.saved) if isinstance(loan.saved, str) else loan.saved
         self._owner = self._x.take(content, moment)
         if self._owner:
             loan.back, loan.content = True, content
