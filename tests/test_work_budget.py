@@ -47,9 +47,9 @@ BUDGETS = {
     'open 後處理': {'layouts': 4, 'painted_px': 8604059, 'paints': 251},
     'open 其他': {'field_heights': 6, 'layouts': 11, 'painted_px': 7924881, 'paints': 224},
     'open 更新': {'layouts': 7, 'painted_px': 7715538, 'paints': 199},
-    # one opening or closing, 23 frames
-    'fold_older_rounds': {'field_heights': 701, 'layouts': 256, 'painted_px': 230664677, 'paints': 1391,
-                          'resizes': 1013, 'table_layouts': 2},
+    # one opening or closing, 23 frames; the resizes are those of the hidden pages, once in a window
+    'fold_older_rounds': {'field_heights': 65, 'layouts': 78, 'painted_px': 29952526, 'paints': 331,
+                          'polishes': 2, 'resizes': 811, 'table_layouts': 2},
     'unfold_an_error': {'layouts': 4, 'painted_px': 11581460, 'paints': 31, 'resizes': 15},
     # ten steps
     'scroll_model_page': {'painted_px': 102570519, 'paints': 636},
@@ -84,7 +84,6 @@ FINDINGS = {    # (interaction, kind): what is wrong
     ('type_in_a_setting', 'refreshes'): 'each character validates and compares every setting',
     ('dictation_ends_on_status', 'file_calls'):
         'the history is read on the GUI thread, although nobody sees it',
-    ('fold_older_rounds', 'field_heights'): 'each frame asks every field of the page for its height',
     ('open 模型', 'file_calls'): 'each row looks for its files again, and reads variant.txt again',
 }
 GROWS = {
@@ -95,8 +94,8 @@ GROWS = {
 
 FAULTS = {      # the name in the probe: (interaction, the kind that must go over its budget)
     'progress_refreshes': ('download_ticks', 'refreshes'),              # 0.3.6-rc.1
-    'page_shadow': ('fold_older_rounds', 'blurred_px'),                 # #328
-    'table_layout': ('fold_older_rounds', 'table_layouts'),             # #328
+    'page_shadow': ('resize_model_page', 'blurred_px'),                 # #328 (a fold has two heights now)
+    'fold_layouts': ('fold_older_rounds', 'field_heights'),             # #328
     'breath': ('record_a_minute', 'painted_px'),                        # #260
     'history_rows': ('dictation_ends_on_history', 'rows_made'),         # #320
     'typing_preview': ('typing_preview_runs', 'layouts'),               # 7c418bf2

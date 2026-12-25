@@ -31,12 +31,14 @@ faulthandler.enable()
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src'))
 
 from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLineEdit, QScrollBar, QWidget  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QApplication, QLineEdit, QScrollArea, QScrollBar, QVBoxLayout, QWidget,
+)
 
 app = QApplication([])
 
 from whisperwriter.ui import app_window, motion, ratio_bar, rec_indicator, theme  # noqa: E402
-from whisperwriter.ui.widgets import form_state, scrollbar, vertical_tabs  # noqa: E402
+from whisperwriter.ui.widgets import fold_slide, form_state, scrollbar, table, vertical_tabs  # noqa: E402
 
 DURATION_MS = 40
 LIMIT_MS = 1000             # for one window; 50 of them stay below the 240 s of the test
@@ -109,6 +111,22 @@ def pulse(window):
     return window.badge.pulse
 
 
+def fold(window):
+    area = QScrollArea(window)
+    area.setWidgetResizable(True)
+    page = QWidget()
+    lines = table.Table(('Name', 'State'), parent=page)
+    lines.set_rows([table.group('Older', collapsible=True), ('one', '1'), ('two', '2')])
+    column = QVBoxLayout(page)
+    column.addWidget(lines)
+    column.addStretch()
+    area.setWidget(page)
+    area.resize(400, 400)
+    area.grab()                 # (it lays the page of a window out that is not shown)
+    return fold_slide.FoldSlide.start(lines, 0, area, True, lambda opening: lines.open_group(0, False),
+                                      table.grow_at_once).animation
+
+
 class Ticking(QWidget):
     """The control for a QTimer: a child of its widget, deleted inside its own timeout."""
 
@@ -127,7 +145,7 @@ def timer(window):
 
 
 ARMS = {'glide': glide, 'logo': logo, 'light': light, 'ratio': ratio, 'tab': tab, 'scroll': scroll, 'focus': focus,
-        'morph': morph, 'pulse': pulse, 'timer': timer}
+        'morph': morph, 'pulse': pulse, 'fold': fold, 'timer': timer}
 SLOTS = {'_tick', '_set_nib_angle', '_eased', '_fade_tick', '_apply', '_morph_frame', '_breathe',
          '_timer_slot', 'slot'}
 

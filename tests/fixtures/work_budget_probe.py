@@ -53,7 +53,7 @@ from whisperwriter.ui import model_list, motion, rec_indicator  # noqa: E402
 from whisperwriter.ui import recent_errors, settings_window, status_page, transcripts_view  # noqa: E402
 from whisperwriter.ui import typing_preview  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
-from whisperwriter.ui.widgets import attached_segment, table as our_table  # noqa: E402
+from whisperwriter.ui.widgets import attached_segment, fold_slide, table as our_table  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 
@@ -71,13 +71,19 @@ def fault_progress_refreshes():
 
 
 def fault_page_shadow():
-    """#328: each frame of the fold blurred the shadow of the whole page."""
+    """#328: each new height of the page blurred its whole shadow."""
     attached_segment.AttachedSegment.paintEvent = Segment.paintEvent
 
 
-def fault_table_layout():
-    """#328: each frame of the fold measured the whole table again."""
-    our_table.Table.relayout = fomantic_table.Table.relayout
+def fault_fold_layouts():
+    """#328: each frame of the fold laid out the table and the page round it."""
+    step = fold_slide.FoldSlide._step
+
+    def laid_out(self, value):
+        step(self, value)
+        self.table.relayout()
+        our_table.grow_at_once(self.table)
+    fold_slide.FoldSlide._step = laid_out
 
 
 def fault_breath():

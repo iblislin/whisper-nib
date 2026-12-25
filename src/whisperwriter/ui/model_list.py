@@ -62,9 +62,9 @@ It opens by itself, with no slide while the list is built and with one after tha
 user works with comes into it (the model in use, which is also what a row picked with 「使用」 or a
 path typed into the field becomes, or a download in progress); nothing closes it but the user, a
 row that stays under work does not reopen what the user closed, and its row takes the keyboard
-focus (Tab; Enter or Space toggles it). While it slides, the rows above it never move (one painted
-table), and the page around the table grows or shrinks with it in the same pass
-(`Table.grow_with_page`), so nothing above the table moves either.
+focus (Tab; Enter or Space toggles it). The page takes its new height
+at once and what the user sees slide are pictures of it (`Table.grow_with_page`, #328), so nothing
+above the group moves; a refresh ends the slide, a report of progress does not.
 
 The rows read update_ui.ModelController, which does every slow thing on a worker thread (the
 listing, hashing, the download); the list only looks at the disk with cheap stat calls.
@@ -384,7 +384,7 @@ class ModelList(QWidget):
             self.table.set_column_width(column, 1)
         layout.addWidget(self.table)
         # the folded group (#188): closed until something the user works with is inside
-        # (_show_fold); while it slides the page grows with the table in the same pass
+        # (_show_fold); the page gets its new height at once, and pictures of it slide
         self._working = set()       # the folded keys the user was working with at the last refresh
         self._settled = False       # False until the first refresh has run (it opens with no slide)
         if self.fold_row is not None:
@@ -862,6 +862,7 @@ class ModelList(QWidget):
 
     # -- showing -----------------------------------------------------------------------------
     def refresh(self):
+        self.table.end_slide()          # its pictures show the rows as they were
         controller = self.controller
         in_use = self.in_use_key()
         self._recommended = self._recommended_key()
