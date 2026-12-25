@@ -61,7 +61,11 @@ QUIET_TIMEOUT_S = 1.5
 # user's. guard() looks out for one that comes after the old content has gone back.
 ECHO_S = 10.0
 GUARD_S = 3.0
-ECHO_READ_S = 0.5
+# So long such a program may take to hand its text over. Later, it is taken for a copy of the user's, and what
+# the user had is lost. 0.5 s was too short on a busy computer. Nobody waits for it after the paste; before the
+# next one a dictation waits, and the clipboard is read once more anyway (X11Route.read_selections).
+ECHO_READ_S = 2.0
+ECHO_FIRST_READ_S = 1.0
 # So often a paste puts its text back while it waits, when somebody empties the clipboard (#301). A program
 # that empties it each time is not fought any longer.
 EMPTIED_TIMES = 3
@@ -349,9 +353,10 @@ class Clipboard:
         except Busy:
             return False
 
-    def echo(self, loan):
+    def echo(self, loan, seconds=None, found=None):
         """Has another program than the target taken the clipboard to offer the text of `loan`, the last one?
-        The time (the server's) at which that was so, for _give_back(); else None."""
+        The time (the server's) at which that was so, for _give_back(); else None. It has `seconds`
+        (ECHO_READ_S) to hand the text over; `found`: what somebody has read there already."""
         if loan is not self._loan or time.monotonic() > (loan.key_at or loan.lent_at) + ECHO_S:
             return None
         try:
@@ -360,7 +365,9 @@ class Clipboard:
             return None
         if owner in (None, os.getpid()) or loan._target.has(owner):
             return None                 # what is copied in the target or in our own window, the user copied
-        return moment if _same_text(x11_clipboard.read_text(ECHO_READ_S, self._selection), loan.dictated) else None
+        if found is None:
+            found = x11_clipboard.read_text(seconds or ECHO_READ_S, self._selection)
+        return moment if _same_text(found, loan.dictated) else None
 
     def text_to_leave(self):
         """The text that should be on the clipboard once this program has ended; None: it is not ours, or
