@@ -427,7 +427,6 @@ class LiveSession(QObject):
         second_pass: correct the live text in whole windows.
         context_window: returns the window of the model in seconds or raises ContextWindowError;
             then, or without it, there is no second pass and no catching up in whole windows.
-        busy: the indexes of the lines that the user is editing: the second pass leaves them.
         max_s: the longest recording in seconds; None: until something else ends it.
         engine_info: the (model, backend) labels of the transcript.
         low_priority: whether the text thread runs at low CPU priority.
@@ -440,7 +439,7 @@ class LiveSession(QObject):
     def __init__(self, transcript_store, capture, *, source=None, name, queue=None,
                  live_text=False, second_pass=False, max_s=MAX_SESSION_S, engine=None,
                  unavailable=None, engine_info=None, context_window=None, transcribe=None,
-                 gate=None, keeper=None, busy=None, low_priority=None,
+                 gate=None, keeper=None, low_priority=None,
                  open_writer=session_audio.SessionWriter, clock=time.monotonic,
                  clock_every_s=CLOCK_EVERY_S, log=None, parent=None):
         super().__init__(parent)
@@ -454,7 +453,6 @@ class LiveSession(QObject):
         self._engine_info = engine_info or (lambda: ('', 'whisper.cpp'))
         self._context_window = context_window
         self._transcribe, self._gate = transcribe, gate
-        self._busy = busy or (lambda: ())
         self._low_priority = low_priority or (lambda: True)
         self._open_writer, self._clock, self._clock_every_s = open_writer, clock, clock_every_s
         self._log = log or _console
@@ -714,7 +712,7 @@ class LiveSession(QObject):
 
     def _on_reviewed(self, texts, reviewed_s):
         if self._text_running and self._transcript() is not None:
-            self._store.review(self.tid, texts, reviewed_s, busy=self._busy())
+            self._store.review(self.tid, texts, reviewed_s)
 
     def _on_lag(self, seconds):
         self._lag = seconds

@@ -520,10 +520,10 @@ class TranscriptStore(QObject):
         self._save(transcript)
         self.transcriptChanged.emit(tid)
 
-    def review(self, tid, texts, reviewed_s, busy=()):
+    def review(self, tid, texts, reviewed_s):
         """The second pass: `texts` {cue index: text} replaces `recognized` only, and not of a
-        line the user edited, has a draft for or is busy with (`busy`: indexes), nor with an empty
-        text. The count and the times of the cues never change. In the same write `reviewed_s`
+        line the user edited or has a draft for, nor with an empty text. A line that is only looked at
+        gets its better text: a sentence is reviewed once, so to skip it would be for good. The count and the times of the cues never change. In the same write `reviewed_s`
         moves forward and the pending sentences that end at or before it are dropped. Returns the
         indexes changed."""
         gui_thread.assert_gui_thread('TranscriptStore.review')
@@ -533,7 +533,7 @@ class TranscriptStore(QObject):
             if not 0 <= index < len(transcript.cues) or not text.strip():
                 continue
             cue = transcript.cues[index]
-            if cue.edited is not None or index in transcript.drafts or index in busy:
+            if cue.edited is not None or index in transcript.drafts:
                 continue
             if cue.recognized != text:
                 cue.recognized = text
