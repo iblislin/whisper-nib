@@ -95,6 +95,7 @@ from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import pause_watch  # noqa: E402
 from whisperwriter import record_delete  # noqa: E402
+from whisperwriter import server_details  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
 from whisperwriter import shipped_files  # noqa: E402
@@ -958,11 +959,11 @@ def _warm_opencc_in_background():
 
 def _prefetch_server_version():
     """Start the /health probe of the configured API server (#22) on a daemon thread, so that
-    the dictation path finds the server's capabilities in the cache and never waits for them.
-    Nothing for a local engine or for the OpenAI API (server_version skips it). A module
-    function, so the stub hosts that borrow _engine_loaded need nothing new."""
+    the dictation path finds the server's capabilities in the cache and never waits for them; then
+    what its models can do (server_details, #383). Nothing for a local engine or for the OpenAI API
+    (both skip it). A module function, so the stub hosts that borrow _engine_loaded need nothing new."""
     if ConfigManager.get_config_value('model_options', 'use_api'):
-        server_version.prefetch(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
+        server_details.prefetch(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
 
 
 def _preload_whisper_stream(engine):

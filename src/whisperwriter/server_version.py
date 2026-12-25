@@ -43,10 +43,12 @@ OLDER_SERVER = QT_TRANSLATE_NOOP(
     'server_version', 'The server is older than this app; please update the server.')
 
 _VERSION = re.compile(r'^(?:win-)?v?(\d+)\.(\d+)\.(\d+)')
+CAPABILITIES_SINCE = (0, 4, 0)      # the first server with GET /v1/capabilities
 
 _lock = threading.Lock()
 _cache = {}          # base_url -> (health dict or None, time it was recorded)
 _inflight = set()    # base URLs a prefetch thread is working on
+_then = {}           # base_url -> what the thread that asks it does next
 _warned = set()      # base URLs the warning was already raised for
 _pending = []        # warnings raised while no notifier was set
 _notifier = None
@@ -312,22 +314,47 @@ def in_flight(base_url):
         return base_url in _inflight
 
 
-def prefetch(base_url):
+def health_with_capabilities(base_url):
+    """The /health of a WhisperNib server that has `GET /v1/capabilities` (0.4.0 on), from the cache
+    only; else None."""
+    if is_openai(base_url):
+        return None
+    with _lock:
+        known, health = _fresh(base_url)
+    version = _parse(health.get('version')) if known and _is_ours(health) else None
+    return health if version is not None and version >= CAPABILITIES_SINCE else None
+
+
+def prefetch(base_url, then=None):
     """Start probing `base_url` on a daemon thread unless it is known, being probed already, or
-    the OpenAI API. Returns at once."""
+    the OpenAI API. Returns at once.
+
+    `then(base_url)` runs on such a thread once /health is known or has failed, after `in_flight` says
+    that the probe is over (server_details asks the next question there). Several wait as one."""
     if is_openai(base_url):
         return
     with _lock:
-        if base_url in _inflight or _fresh(base_url)[0]:
+        if then is not None:
+            _then[base_url] = then
+        if base_url in _inflight:
+            return                  # that thread runs `then`
+        known = _fresh(base_url)[0]
+        if known and then is None:
             return
-        _inflight.add(base_url)
+        if not known:
+            _inflight.add(base_url)
 
     def run():
         try:
-            probe(base_url)
+            if not known:
+                probe(base_url)
         finally:
             with _lock:
-                _inflight.discard(base_url)
+                if not known:
+                    _inflight.discard(base_url)
+                later = _then.pop(base_url, None)
+        if later is not None:
+            later(base_url)
 
     threading.Thread(target=run, name='server-health', daemon=True).start()
 
@@ -338,6 +365,7 @@ def reset():
     with _lock:
         _cache.clear()
         _inflight.clear()
+        _then.clear()
         _warned.clear()
         _pending.clear()
         _notifier = None

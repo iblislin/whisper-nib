@@ -39,6 +39,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
+from whisperwriter import server_details  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
 from whisperwriter import transcription as tr  # noqa: E402
 from whisperwriter import whispercpp_backend as wb  # noqa: E402
@@ -246,6 +247,32 @@ class TheRequestsOf041(Requests):
         for name in was:
             with self.subTest(name):
                 self.assertEqual(now[name], was[name])
+
+
+class WhatAModelSaysChangesNothingYet(Requests):
+    """Step 5 of the design makes the program follow it; until then the requests are those of the table,
+    whatever the server says. That step replaces this class."""
+
+    ENTRIES = {
+        'it can do nothing': {'id': 'whisper-1', 'languages': ['en'], 'punctuation': False,
+                              'word_list': False, 'prompt': False, 'request_fields': [], 'window_s': False,
+                              'max_audio_s': 0.1, 'timestamps': False, 'corrections': False},
+        'it has little room': {'id': 'whisper-1', 'word_list': {'limit': 5, 'unit': 'characters'},
+                               'prompt': {'limit': 5, 'unit': 'characters',
+                                          'shared_with_word_list': True}},
+    }
+
+    def test_the_requests_are_those_of_the_table(self):
+        for name, entry in self.ENTRIES.items():
+            with self.subTest(name):
+                body = {'model_details': [entry]}
+                kept = server_details._Kept(None, body)
+                with mock.patch.dict(server_details._kept, {OWN: kept}), \
+                        mock.patch.object(server_details, '_key_now', lambda base_url: None):
+                    server_version.record(OWN, SERVERS['our server 0.4.x'][1])
+                    self.assertIsNotNone(server_details.details(OWN, 'whisper-1').word_list,
+                                         'the control: it is said, and can be read')
+                    self.assertEqual(self.changed(), [])
 
 
 class TheTableSeesOneField(Requests):
