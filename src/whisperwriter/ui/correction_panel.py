@@ -2204,7 +2204,7 @@ class CorrectionPanel(QWidget):
         menu.addAction(self.delete_action)
         menu.set_danger(self.delete_action)     # it cannot be undone (#327)
         self.only_this_action = QAction(tr(MENU_ONLY_THIS), menu)       # #321
-        self.only_this_action.triggered.connect(lambda _checked=False: self.submit(only_this=True))
+        self.only_this_action.triggered.connect(lambda _checked=False: self._menu_only_this())
         self.only_this_separator = menu.insertSeparator(self.no_speech_action)
         menu.insertAction(self.only_this_separator, self.only_this_action)
         self.record_menu = menu
@@ -2223,6 +2223,7 @@ class CorrectionPanel(QWidget):
     def _prepare_record_menu(self, key):
         """Set the entries for `key`: undo instead of do for a record marked 「這段沒有說話」 or
         excluded; 「這段沒有說話」 is greyed for an excluded record (it would record no label)."""
+        self._menu_key = key
         excluded = self.state.is_excluded(key)
         silence = self.state.statuses.get(key) == SILENCE_ACTION
         kind = 'undo_no_speech' if silence else 'no_speech'
@@ -2257,7 +2258,6 @@ class CorrectionPanel(QWidget):
         """Open the menu for the record `key` at `global_pos` (without blocking)."""
         if self.record_menu is None:
             return
-        self._menu_key = key
         self._prepare_record_menu(key)
         self.record_menu.popup(global_pos)
 
@@ -2266,6 +2266,19 @@ class CorrectionPanel(QWidget):
             if wav == key:
                 return self.state.display_text(wav, indexed)
         return None
+
+    # A new dictation can push the menu's row past the list's limit while the menu is open. Then its
+    # entries do nothing; only the deletion, which asks first, still finds the record by its key.
+
+    def _menu_only_this(self):
+        """Send the segment the menu was opened on, which need not be the selected one any more."""
+        row = next((row for row in range(self.list.count())
+                    if self._entries_wav(row) == self._menu_key), None)
+        if self._menu_key is None or row is None:
+            return
+        if row != self.list.currentRow():
+            self.list.setCurrentRow(row)
+        self.submit(only_this=True)
 
     def _menu_no_speech(self):
         key = self._menu_key
@@ -2280,7 +2293,7 @@ class CorrectionPanel(QWidget):
 
     def _menu_exclude(self):
         key = self._menu_key
-        if key is None:
+        if self._original_of(key) is None:      # and is_excluded does not know it any more
             return
         try:
             self.state.set_excluded(key, not self.state.is_excluded(key))
