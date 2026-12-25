@@ -92,7 +92,7 @@ env:
   WHISPER_CPP_SHA: 96ec4d9823e9d0211944172da35f9f29134af990
   # the tree of v1.9.6 plus packaging/whisper.cpp/patches (build-whispercpp.ps1 asserts it; same
   # value as packaging/linux/pins.env, which tests/test_linux_packaging.py compares)
-  WHISPER_CPP_PATCHED_TREE: b34b21adeded32237abc9cdc16e2198b014a7146
+  WHISPER_CPP_PATCHED_TREE: 3c6b519384cc053bca4a7b822dd58357b6c01197
   VULKAN_SDK_VERSION: 1.4.341.1
   SPIRV_HEADERS_TAG: vulkan-sdk-1.4.341.0
   PYTHON_VERSION: 3.14.11
