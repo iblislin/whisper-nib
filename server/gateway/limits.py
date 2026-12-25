@@ -9,6 +9,8 @@ starving the decoder.
                    that is refused at once. Both refusals raise QueueFull, which the endpoint
                    answers with 503 + Retry-After: a client is told to come back, never left to
                    time out on a connection nobody will serve.
+    Caller         watches the client while its request waits and is decoded: when it hangs up, the
+                   request leaves the queue (#357).
     RateLimiter    a token bucket per key: a burst of `per_minute` requests, refilled evenly.
     Quota          audio seconds per key per UTC day, reset at 00:00 UTC. A request is charged
                    when it is admitted and refunded if it never produced a transcript.
@@ -28,8 +30,8 @@ import math
 import struct
 import time
 
-__all__ = ['BodyTooLarge', 'DecodeQueue', 'QueueFull', 'Quota', 'RateLimiter', 'audio_seconds',
-           'capped_receive', 'limit_key']
+__all__ = ['BodyTooLarge', 'Caller', 'ClientGone', 'DecodeQueue', 'QueueFull', 'Quota', 'RateLimiter',
+           'audio_seconds', 'capped_receive', 'limit_key']
 
 DAY_S = 86400
 # Bytes per second of the audio the app records (16 kHz, 16-bit, mono). Used to price an upload
@@ -50,8 +52,10 @@ class QueueFull(Exception):
 class DecodeQueue:
     """An async context manager around one decode: `async with queue: ...`.
 
-    Admitted in arrival order. A waiter that times out or is cancelled (its client hung up)
-    leaves the queue without taking a slot. `on_wait`, when set, is called (in the event loop)
+    Admitted in arrival order. A waiter that times out or is cancelled leaves the queue without
+    taking a slot. The queue does not know the client: `Caller` around it cancels a waiter whose
+    client hung up. A slot is free when the block ends, so the block must last as long as the
+    decode really runs. `on_wait`, when set, is called (in the event loop)
     each time a request starts waiting: tests use it to know a waiter is parked.
     """
 
@@ -107,6 +111,63 @@ class DecodeQueue:
     async def __aexit__(self, exc_type, exc, tb):
         self._running -= 1
         self._slots.release()
+
+
+class ClientGone(Exception):
+    """The client hung up before its answer."""
+
+
+class Caller:
+    """The client of a request whose body has been read, watched for as long as the block lasts:
+
+        async with Caller(request.receive) as caller:
+            async with queue:
+                caller.hold()       # only when what follows cannot be stopped
+                ...
+
+    When the client hangs up, the block is cancelled where it stands (what it holds is given back on
+    the way out) and ClientGone is raised, the way asyncio.timeout() raises TimeoutError. After
+    `hold()` the block goes on to its end instead, and only `gone` says that nobody listens.
+    A cancellation from outside stays a cancellation. `receive` is the ASGI one: after the body, the
+    only thing it can bring is `http.disconnect`."""
+
+    def __init__(self, receive):
+        self.gone = False
+        self._receive = receive
+        self._cancels = False           # a hang-up cancels the block
+        self._cancelled = False         # ... and has done so
+
+    def hold(self):
+        self._cancels = False
+
+    async def _listen(self):
+        while (await self._receive())['type'] != 'http.disconnect':
+            pass
+        self.gone = True
+        if self._cancels:
+            self._cancelled = True
+            self._task.cancel()
+
+    async def __aenter__(self):
+        self._task = asyncio.current_task()
+        self._before = self._task.cancelling()
+        self._watch = asyncio.create_task(self._listen())
+        try:
+            await asyncio.sleep(0)      # the watch looks once: is the client gone already?
+        except BaseException:
+            self._watch.cancel()
+            raise
+        if self.gone:
+            raise ClientGone()
+        self._cancels = True
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        self._cancels = False
+        self._watch.cancel()
+        if (self._cancelled and self._task.uncancel() <= self._before
+                and exc_type is asyncio.CancelledError):
+            raise ClientGone() from None
 
 
 class RateLimiter:

@@ -175,6 +175,10 @@ ENGINE_RELOADING = QT_TRANSLATE_NOOP(
     'main', 'The transcription engine is reloading; try again in a moment.')
 # The activation chord was pressed while the first engine of this run is still being built (#50).
 ENGINE_LOADING = QT_TRANSLATE_NOOP('main', 'The model is loading; please wait.')
+# A slow server is still transcribing (#357, `tell_long_wait`).
+LONG_WAIT = QT_TRANSLATE_NOOP(
+    'main', 'The server is slow, but it is still working. WhisperNib goes on waiting for the text. To '
+            'stop waiting, press the recording hotkey once the recording is over.')
 NEW_MODEL_NOT_STARTED = QT_TRANSLATE_NOOP(
     'main', 'The new model was not downloaded (this build cannot download models). Use the model '
             'list in Settings.')
@@ -862,10 +866,17 @@ def _end_paste(host):
         _run_logged('the paste', simulator.cleanup)
 
 
+def _end_long_wait(thread):
+    """#357: the hotkey during a wait for a slow server that has gone past the usual limit ends that
+    wait, in every recording mode. False when there is none: the key means what it always does."""
+    end = getattr(thread, 'end_long_wait', None)
+    return end is not None and end() is True
+
+
 def _end_dictation(thread):
     """After the event loop (#285): cancel the dictation that still runs, if any, and wait
-    DICTATION_EXIT_WAIT_S for its thread. False when it runs on: a transcription cannot be broken
-    off. The process must not end in the usual way then, where Qt destroys the thread: that aborts
+    DICTATION_EXIT_WAIT_S for its thread. False when it runs on: the wait for a server ends at once
+    (#357), but a transcription on this computer cannot be broken off. The process must not end in the usual way then, where Qt destroys the thread: that aborts
     it, and systemd (Restart=on-failure) starts the program again after an Exit."""
     if not _thread_running(thread):
         return True
@@ -2772,6 +2783,8 @@ class WhisperWriterApp(QObject):
         if _thread_running(self.result_thread):
             # Toggle and continuous modes end the take or segment; others ignore the press.
             # Either way a second recording is never started.
+            if _end_long_wait(self.result_thread):
+                return
             if _recording_mode() in ('press_to_toggle', 'continuous'):
                 self.result_thread.stop_recording()
             return
@@ -2825,7 +2838,8 @@ class WhisperWriterApp(QObject):
                     hook(key, event)
             return
         if _recording_mode() == 'hold_to_record' and _thread_running(self.result_thread):
-            self.result_thread.stop_recording()
+            if not _end_long_wait(self.result_thread):
+                self.result_thread.stop_recording()
         else:
             self.on_activation()
 
@@ -2850,7 +2864,8 @@ class WhisperWriterApp(QObject):
                 and time.monotonic() - self._last_activation < ACTIVATION_GRACE_S):
             return          # the same key is the program's own hotkey too, and that was faster
         if running and request in (RECORD_TOGGLE, RECORD_STOP):
-            self.result_thread.stop_recording()
+            if not _end_long_wait(self.result_thread):
+                self.result_thread.stop_recording()
         elif not running and request in (RECORD_TOGGLE, RECORD_START):
             if session_lock.is_locked():
                 ConfigManager.console_print(f'{request} ignored: the screen is locked.')
@@ -2918,6 +2933,8 @@ class WhisperWriterApp(QObject):
                 thread.recognisingSignal.connect(self.on_recognising)
         # #26: both recorders time each transcription with the length of the audio it was given
         thread.timingSignal.connect(self.note_transcription_timing)
+        if hasattr(thread, 'longWaitSignal'):
+            thread.longWaitSignal.connect(self.tell_long_wait)
         # A rebuild asked for during the recording happens once it is over.
         thread.finished.connect(self.reload_backend_if_pending)
         # #180: also a take that pasted nothing (cancelled, too short, a session that heard
@@ -2940,6 +2957,10 @@ class WhisperWriterApp(QObject):
         typist = getattr(self, 'typist', None)
         if simulator is not None and typist is not None:
             typist.submit(simulator.take_over, take)
+
+    def tell_long_wait(self):
+        """#357: the wait for a slow server goes on, for minutes if need be; say so, and how to end it."""
+        self.notify(TRAY_HINT_TITLE, tr(LONG_WAIT))
 
     def stop_result_thread(self):
         if _thread_running(self.result_thread):

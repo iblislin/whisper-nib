@@ -931,7 +931,10 @@ In this order; the first rule that applies ends the call:
 5. **No model**: if `local_model is None` **and** `models.model_missing(<model_options section>)`
    → `notify(TRAY_HINT_TITLE, models.no_model_notice())`, return. With an engine the file check
    is not made at all; in API mode `local_model` is none and `model_missing` answers false.
-6. **A recording is running** (`result_thread` set and `isRunning()`): in `press_to_toggle` and
+6. **A recording is running** (`result_thread` set and `isRunning()`): first
+   `result_thread.end_long_wait()` (#357): `True` means that this press ended the wait for a slow
+   server, return. The same goes before each `stop_recording()` of the desktop's shortcut and of
+   `--record`. Then in `press_to_toggle` and
    in `continuous` mode call `result_thread.stop_recording()` (continuous: finish the segment
    being said and transcribe what is queued — not a cancel); in every other mode do nothing.
    Return in all cases: a second recording is never started.

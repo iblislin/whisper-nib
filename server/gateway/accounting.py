@@ -12,7 +12,7 @@ same file) or in a file of their own (settings.accounting_db):
 
 The counters (#46) are the same in both usage tables: `requests`; `successes`; the failures
 split by class (`refused` = 401/403, `limited` = 429 rate or quota, `busy` = 503 queue full or
-timed out, `upstream` = the backend failed or rejected the request, `invalid` = the request was
+timed out, or the client hung up before its text was ready (#357), `upstream` = the backend failed or rejected the request, `invalid` = the request was
 malformed), so requests = successes + the five classes; `audio_s` (audio decoded);
 `decode_s` = PROCESSING seconds: the time from forwarding the audio to the backend until its
 result returned, which with max_concurrent=1 approximates the GPU (or CPU) time the request

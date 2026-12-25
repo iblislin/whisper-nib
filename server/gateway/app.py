@@ -53,6 +53,9 @@ KeyConfigError = keyauth.KeyConfigError
 log = logging.getLogger('whispernib.gateway')
 
 RETRY_AFTER_S = 5
+# The status that a request whose client hung up is booked and logged under (nginx's number for the
+# same thing). Nobody receives it.
+CLIENT_GONE = 499
 # The multipart framing and the form's other parts (hotwords, post_processing rules, ...) ride in
 # the same body as the file; this is what a body may exceed max_upload_bytes by before the
 # stream is cut off. The file's own size is still checked against max_upload_bytes exactly.
@@ -112,6 +115,7 @@ FAILURE_CLASS = {
     'invalid_api_key': 'refused', 'model_not_allowed': 'refused',
     'rate_limited': 'limited', 'quota_exceeded': 'limited',
     'queue_full': 'busy', 'queue_timeout': 'busy',
+    'client_gone': 'busy',      # it did not wait for its turn or its text (#357)
     'backend_unavailable': 'upstream', 'backend_rejected': 'upstream',
 }
 
@@ -143,6 +147,10 @@ def queue_full(full):
     return error(503, 'the server is busy; retry later', type_='server_error',
                  code='queue_timeout' if timed_out else 'queue_full',
                  headers={'Retry-After': limits.retry_after_header(full.retry_after_s)})
+
+
+def client_gone():
+    return error(CLIENT_GONE, 'the client hung up', code='client_gone')
 
 
 def upload_too_large():
@@ -336,7 +344,11 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
     @app.get('/health')
     async def health():
         body = {'status': 'ok', 'version': VERSION, 'ready': await backend.ready(),
-                'capabilities': capabilities}
+                'capabilities': capabilities,
+                # Always answered well within 2 s, also while a decode runs or the backend is stuck
+                # (READY_TIMEOUT_S). Only then does the app take silence here for a server that is
+                # gone (#357); a gateway that cannot promise it must not say so.
+                'quick': True}
         if settings.default_model:
             body['model'] = settings.default_model
         if accounts_origin:
@@ -402,7 +414,8 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
             response.background = BackgroundTask(
                 record_usage, usage.key_id, usage.audio_s, usage.decode_s,
                 response.status_code, outcome_of(response), usage.queue_s or 0.0, usage.tokens,
-                usage.model if response.status_code == 200 else '')
+                # a decode that went to its end for a client that was gone has a model too
+                usage.model if response.status_code in (200, CLIENT_GONE) else '')
         return response
 
     def outcome_of(response):
@@ -486,7 +499,7 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
                 fields.pop(name, None)
 
         # The daily quota is charged on admission and refunded only for work that provably never
-        # reached the decoder: a refusal by the queue, a request cancelled while it waited, or an
+        # reached the decoder: a refusal by the queue, a client that hung up while it waited, or an
         # upstream failure that says nothing was started (BackendError.processed False). A
         # timeout, a dropped connection or a malformed reply may follow a finished decode, so
         # those stay charged: a client must not be able to get audio decoded and the seconds back.
@@ -505,21 +518,31 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
             try:
                 queued = time.monotonic()
                 waited = queue.must_wait
-                async with queue:    # only the decode holds a slot; post-processing does not
-                    # a key may have been revoked while the request waited: ask again, past
-                    # the cache. Nothing was forwarded yet, so the quota is refunded.
-                    if waited and await authenticate(request, fresh=True) is None:
-                        status = 401
-                        return unauthorised()
-                    forwarded = True
-                    decode_started = time.monotonic()
-                    usage.queue_s = decode_started - queued
-                    wait_span.end()
-                    try:
-                        with trace.stage('decode'):     # current: the backend call carries it
-                            raw = await backend.transcribe(audio, filename, fields)
-                    finally:
-                        usage.decode_s = time.monotonic() - decode_started
+                # A client that hangs up ends this block at whatever it waits for (ClientGone).
+                async with limits.Caller(request.receive) as caller:
+                    async with queue:    # only the decode holds a slot; post-processing does not
+                        # Its turn has come. Until hold(), a hang-up still gives the slot back.
+                        # A key may have been revoked while the request waited: ask again, past
+                        # the cache. Nothing was forwarded yet, so the quota is refunded.
+                        if waited and await authenticate(request, fresh=True) is None:
+                            status = 401
+                            return unauthorised()
+                        if not getattr(backend, 'stops_on_hang_up', False):
+                            # The backend would go on for a client that is gone: wait for its end,
+                            # because the slot is free only then (gateway/backends.py).
+                            caller.hold()
+                        forwarded = True
+                        decode_started = time.monotonic()
+                        usage.queue_s = decode_started - queued
+                        wait_span.end()
+                        try:
+                            with trace.stage('decode'):     # current: the backend call carries it
+                                raw = await backend.transcribe(audio, filename, fields)
+                        finally:
+                            usage.decode_s = time.monotonic() - decode_started
+            except limits.ClientGone:
+                status = CLIENT_GONE
+                return client_gone()
             except limits.QueueFull as full:
                 status = 503
                 return queue_full(full)
@@ -541,6 +564,9 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
             # What the decoder wrote, counted as tokens (an estimate; the text itself is not kept)
             usage.tokens = accounting_mod.estimate_tokens(raw)
             usage.model = fields.get('model') or settings.default_model or ''
+            if caller.gone:         # decoded to the end for nobody: the audio counts, no text goes
+                status = CLIENT_GONE
+                return client_gone()
             if options is None:
                 text, body = raw, {'text': raw}
             else:
