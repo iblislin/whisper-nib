@@ -14,8 +14,8 @@ and the whole module is built around one-sided errors:
 - a wrong "stay armed" costs the user's text.
 
 Every doubtful case is therefore resolved toward disarming, and the exceptions that keep
-the paste armed (see `on_activity`) are the short, explicit list of events that provably
-do not move the caret.
+the paste armed (see `_on_key`) are the short, explicit list of events that provably
+do not move the caret. Where a click went is asked of click_place.py (#343); no answer disarms.
 
 State is touched from three places -- the GUI thread (arm, replace), and the pynput
 keyboard and mouse listener threads (disarm) -- so every access is under one lock.
@@ -25,6 +25,7 @@ import time
 import unicodedata
 from contextlib import contextmanager
 
+from whisperwriter.click_place import OWN, TASKBAR, UnknownDesktop
 from whisperwriter.key_listener import KeyCode
 
 # How long after one of OUR OWN xdotool sends (paste key, BackSpace burst) keystrokes are
@@ -46,6 +47,12 @@ SUPPRESS_MARGIN = 0.10
 # forever, which would make every later keystroke an exemption.
 META_HOLD_TTL = 3.0
 
+# After Alt has been let go, another window must be in front within this time (seconds), or the Alt+Tab went
+# to the target window itself (a remote desktop, a window manager that has no Alt+Tab). Short, because a
+# pointer that wanders gives the focus away too where the focus follows it.
+SWITCH_LIMIT = 0.3
+SWITCH_POLL = 0.02
+
 # Refuse to BackSpace over more than this many characters; a dictation is a sentence or two.
 MAX_REPLACE_CHARS = 1000
 
@@ -61,6 +68,10 @@ MODIFIER_KEYS = frozenset({
     KeyCode.ALT_LEFT, KeyCode.ALT_RIGHT, KeyCode.META_LEFT, KeyCode.META_RIGHT,
 })
 META_KEYS = frozenset({KeyCode.META_LEFT, KeyCode.META_RIGHT})
+ALT_KEYS = frozenset({KeyCode.ALT_LEFT, KeyCode.ALT_RIGHT})
+CTRL_KEYS = frozenset({KeyCode.CTRL_LEFT, KeyCode.CTRL_RIGHT})
+SWITCH_KEYS = frozenset({KeyCode.TAB, KeyCode.ESC})      # with Alt: to another window
+TASKBAR_BUTTONS = frozenset({KeyCode.MOUSE_LEFT, KeyCode.MOUSE_RIGHT})
 
 # Code points that combine with a neighbour into ONE grapheme cluster, which a single
 # BackSpace removes whole in most editors: len(text) would then over-count the BackSpaces
@@ -86,7 +97,8 @@ def backspace_unsafe(text):
 
 
 class LastPaste:
-    def __init__(self, popup_active=None, monitor_ok=None, clock=time.monotonic):
+    def __init__(self, popup_active=None, monitor_ok=None, clock=time.monotonic, desktop=None,
+                 sleep=time.sleep):
         # popup_active() -> bool: the correction popup is open (or only just closed), so
         # keys and clicks belong to it. Wired by main.py; default "no popup".
         self.popup_active = popup_active or (lambda: False)
@@ -94,6 +106,10 @@ class LastPaste:
         # on_activity(). Default False: without a monitor "armed" proves nothing.
         self.monitor_ok = monitor_ok or (lambda: False)
         self._clock = clock
+        self._sleep = sleep
+        # Whose window a click landed on, and which one is in front (click_place.py). Wired by main.py;
+        # by default nobody can tell, and every click counts.
+        self.desktop = desktop or UnknownDesktop()
         self._lock = threading.RLock()
         self.text = None
         self.target = None
@@ -109,6 +125,11 @@ class LastPaste:
         self._depth = 0
         self._quiet_until = 0.0
         self._meta_down = {}
+        self._held = {}             # Alt and Ctrl keys that are down -> since when
+        self._pressed = {}          # mouse buttons whose press was excused -> where that was
+        # An Alt+Tab that has not been seen to change the window yet: a number of its own, else None.
+        self._switch = None
+        self._switches = 0
         # Counts what may have moved the caret, armed or not: the exact replacement (#85) looks whether
         # it changed between its selection and its paste.
         self.moves = 0
@@ -121,6 +142,7 @@ class LastPaste:
             # A fresh paste is a correction of nothing until mark_correction_of() says so.
             self.correction_of = None
             self.session_segments, self.session_id = 1, None
+            self._switch = None
 
     def replaced_in_place(self, text, target):
         """`text` was put in the place of the last paste (#85), wherever that is: it is the last paste
@@ -201,52 +223,128 @@ class LastPaste:
 
     # -- the user's activity ---------------------------------------------------
 
-    def on_activity(self, kind, key_code, is_press, activation_active=False):
+    def on_activity(self, kind, key_code, is_press, activation_active=False, point=None):
         """Fail closed: if the handling below ever raises, the paste is disarmed first."""
         try:
-            self._on_activity(kind, key_code, is_press, activation_active)
+            if kind == 'mouse':
+                self._on_mouse(key_code, is_press, point)
+            else:
+                self._on_key(key_code, is_press, activation_active)
         except Exception:
             self.disarm('the activity handler failed')
             raise
 
-    def _on_activity(self, kind, key_code, is_press, activation_active):
-        """
-        Called for EVERY key and mouse-button event the X server shows pynput.
+    # Called for EVERY key and mouse-button event the system shows pynput. key_code: a KeyCode, or None for
+    # a key or button we do not map. Anything not excused below disarms. The excuses, and why each is safe:
+    # - a release never moves the caret (one exception: what was dragged out of an excused press);
+    # - our own synthetic sends and the echo window after them;
+    # - the correction popup has the keyboard: the keys are for its text box;
+    # - a bare modifier, and any key while Super/Meta is held: those are window-manager chords (Mod4+q
+    #   opens the popup; awesome grabs it, but XRecord still sees it);
+    # - the dictation chord: a new dictation overwrites the last paste anyway;
+    # - Alt+Tab and Alt+Esc that did change the window: the system took them, not the target;
+    # - a click on a window of ours, or a left or right click on the taskbar: another program gets it. (A
+    #   menu that this opens is a window of its own, and a click in it is judged by whose it is.)
 
-        kind: 'key' or 'mouse'. key_code: a KeyCode, or None for a key we do not map.
-        activation_active: the dictation chord (F13 / ctrl+shift+space) is complete.
-
-        Anything not excused below disarms. The excuses, and why each is safe:
-        - a release never moves the caret;
-        - our own synthetic sends and the echo window after them;
-        - the correction popup is open: the keys and clicks are for its text box;
-        - a bare modifier, and any key while Super/Meta is held: those are window-manager
-          chords (Mod4+q opens the popup; awesome grabs it, but XRecord still sees it);
-        - the dictation chord: a new dictation overwrites the last paste anyway.
-        """
+    def _on_key(self, key_code, is_press, activation_active):
+        """activation_active: the dictation chord (F13 / ctrl+shift+space) is complete."""
         now = self._clock()
         with self._lock:
-            if kind == 'key' and key_code in META_KEYS:
-                if is_press:
-                    self._meta_down[key_code] = now
-                else:
-                    self._meta_down.pop(key_code, None)
+            for keys, down in ((META_KEYS, self._meta_down), (ALT_KEYS | CTRL_KEYS, self._held)):
+                if key_code in keys:
+                    if is_press:
+                        down[key_code] = now
+                    else:
+                        down.pop(key_code, None)
             if not is_press:
+                if key_code in ALT_KEYS and not self._alt_held() and self._switch is not None:
+                    self._start_watch(self._switch)
                 return
             if self._depth > 0 or now < self._quiet_until:
                 return
             if self.popup_active():
                 return
-            if kind == 'key':
-                if key_code in MODIFIER_KEYS or activation_active:
-                    return
-                if any(now - t < META_HOLD_TTL for t in self._meta_down.values()):
-                    return
+            switching = key_code in SWITCH_KEYS and self._alt_held(now)
+            if switching:
+                # for the exact replacement (#85) the window must stay the same, so this counts
+                self.moves += 1
+                for key in ALT_KEYS & self._held.keys():
+                    self._held[key] = now           # Alt stays down for as long as one looks for a window
+            elif key_code in MODIFIER_KEYS or activation_active:
+                pass
+            elif not any(now - t < META_HOLD_TTL for t in self._meta_down.values()):
                 self.moves += 1
                 self._disarm_locked('a key was pressed after the paste')
-            elif kind == 'mouse':
-                self.moves += 1
-                self._disarm_locked('the mouse was clicked after the paste')
+            if not self.armed or not (switching or self._switch is not None):
+                return
+            target = self.target
+        # (outside the lock: on X11 this is a question to the server)
+        front = self.desktop.foreground()
+        unseen = switching and self.desktop.unseen_input()
+        with self._lock:
+            if front is None or unseen:
+                self._disarm_locked('a key was pressed after the paste')
+            elif front == target:
+                if switching:
+                    self._switches += 1
+                    self._switch = self._switches
+                elif key_code not in MODIFIER_KEYS - META_KEYS:
+                    self._disarm_locked('Alt+Tab did not change the window')
+
+    def _alt_held(self, now=None):
+        """Alt alone, without Ctrl (AltGr is both). With `now`: a key that is down for so long that its
+        release must have been lost does not count."""
+        down = {key for key, t in self._held.items() if now is None or now - t < META_HOLD_TTL}
+        return bool(ALT_KEYS & down) and not CTRL_KEYS & down
+
+    def _start_watch(self, switch):
+        threading.Thread(target=self._watch_switch, args=(switch,), name='alt-tab', daemon=True).start()
+
+    def _watch_switch(self, switch):
+        """Look whether the Alt+Tab `switch` brings another window to the front; if not, the target window
+        may have got the keys."""
+        limit = self._clock() + SWITCH_LIMIT
+        while self._switch == switch:
+            try:
+                front = self.desktop.foreground()
+            except Exception:
+                front = None
+            left = front is not None and front != self.target
+            if left or self._clock() >= limit:
+                with self._lock:
+                    if self._switch == switch:
+                        self._switch = None
+                        if not left:
+                            self._disarm_locked('Alt+Tab did not change the window')
+                return
+            self._sleep(SWITCH_POLL)
+
+    def _on_mouse(self, button, is_press, point):
+        """point: where it was, on the screen; None when nobody said."""
+        if not is_press and button not in self._pressed:
+            return
+        place = None if point is None else self.desktop.at(*point, self.target)
+        with self._lock:
+            if not is_press:
+                pressed = self._pressed.pop(button, None)
+                if place is None and (pressed != OWN or self.desktop.dragging()):
+                    self.moves += 1
+                    self._disarm_locked('something was dragged to another window after the paste')
+                return
+            if self._depth > 0 or self._clock() < self._quiet_until:
+                return
+            # The popup having the keyboard says nothing about where a click goes: one into the target's
+            # text moves the caret and takes the keyboard back there.
+            if self.popup_active():
+                excused = place is not None
+            else:
+                excused = ((place == OWN or place == TASKBAR and button in TASKBAR_BUTTONS)
+                           and not self.desktop.unseen_input())
+            if excused:
+                self._pressed[button] = place
+                return
+            self.moves += 1
+            self._disarm_locked('the mouse was clicked after the paste')
 
     # -- the decision ----------------------------------------------------------
 
@@ -304,6 +402,8 @@ class LastPaste:
                 return wrong_kind
             if not self.armed:
                 return f'disarmed ({self.disarm_reason})'
+            if self._switch is not None:
+                return 'disarmed (Alt+Tab was not seen to change the window)'
             if expected_text != self.text:
                 return f'{TEXT_MISMATCH} (the newest entry is not what was last pasted)'
             if not target or target != self.target:

@@ -5,6 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+### 修正
+
+- **用滑鼠把修正視窗叫到前面，也能取代貼上的文字**（#343）：以前貼上之後按過任何地方，Shift+Enter 就不取代。現在按工作列、WhisperNib 的視窗，或用 Alt+Tab 換視窗，都不影響。按過貼上文字的視窗，還是不會取代。有觸控螢幕的電腦維持以前的做法，因為程式看不到手指點了哪裡。
+
 ## 0.4.0-rc.10
 
 第十個 0.4.0 候選版（測試版）：多了找出畫面卡頓的工具，長錄音會參考前面的文字。

@@ -39,6 +39,7 @@ from PySide6.QtWidgets import QApplication
 from whisperwriter import error_log, input_simulation
 from whisperwriter import last_paste as lp
 from whisperwriter.ui import correction_popup as cp
+from whisperwriter.click_place import OWN
 from whisperwriter.correction_paste import ReplaceRefused, paste_correction
 from whisperwriter.input_simulation import InputSimulator, ReplaceRequest
 from whisperwriter.key_listener import AnyKeyChord, KeyChord, KeyCode, KeyListener, PynputBackend
@@ -58,6 +59,25 @@ NEWEST = '測試句子編號11 hello 11 '
 BACKSPACE = ['xdotool', 'key', '--clearmodifiers', '--repeat', str(len(NEWEST)),
              '--delay', '8', 'BackSpace']
 PASTE = ['xdotool', 'key', '--clearmodifiers', 'ctrl+v']
+
+
+class Desktop:
+    """What click_place.py would answer."""
+
+    def __init__(self, at=None, front='111', drag=False, touch=False):
+        self.place, self.front, self.drag, self.touch = at, front, drag, touch
+
+    def at(self, x, y, target):
+        return self.place
+
+    def foreground(self):
+        return self.front
+
+    def dragging(self):
+        return self.drag
+
+    def unseen_input(self):
+        return self.touch
 
 
 class FakeClock:
@@ -138,7 +158,7 @@ class Rig:
         self.sim.last_paste.on_activity('key', code, press, activation)
 
     def click(self, press=True):
-        self.sim.last_paste.on_activity('mouse', KeyCode.MOUSE_LEFT, press)
+        self.sim.last_paste.on_activity('mouse', KeyCode.MOUSE_LEFT, press, point=(5, 5))
 
     def dictate(self, text=NEWEST):
         self.sim.typewrite(text)
@@ -236,7 +256,8 @@ class LastPasteStateTests(unittest.TestCase):
 
     def test_a_click_while_the_popup_is_in_use_does_not_disarm(self):
         self.popup_open = True
-        self.lp.on_activity('mouse', KeyCode.MOUSE_LEFT, True)
+        self.lp.desktop = Desktop(at=OWN)
+        self.lp.on_activity('mouse', KeyCode.MOUSE_LEFT, True, point=(5, 5))
         self.assertTrue(self.lp.armed)
 
     def test_a_click_with_the_popup_closed_disarms(self):
@@ -588,6 +609,7 @@ class PopupIntegrationTests(unittest.TestCase):
     def test_keys_for_the_popup_do_not_disarm_but_keys_elsewhere_do(self):
         self.popup.open_popup()
         self.set_keyboard(True)
+        self.rig.sim.last_paste.desktop = Desktop(at=OWN)
         self.rig.key(KeyCode.A)
         self.rig.click()
         self.assertTrue(self.rig.sim.last_paste.armed)
@@ -619,7 +641,7 @@ class BackendTests(unittest.TestCase):
         backend.key_map = {'a': KeyCode.A, 'shift': KeyCode.SHIFT_LEFT, 'f13': KeyCode.F13,
                            'left': KeyCode.MOUSE_LEFT}
         self.reports = []
-        backend.on_activity = lambda *args: self.reports.append(args)
+        backend.on_activity = lambda *args, **where: self.reports.append((*args, *where.values()))
         backend.on_input_event = lambda event: None
         return backend
 
@@ -633,12 +655,12 @@ class BackendTests(unittest.TestCase):
 
     def test_mouse_presses_are_reported_including_unmapped_buttons(self):
         backend = self.make_backend()
-        backend._on_mouse_click(0, 0, 'left', True)
-        backend._on_mouse_click(0, 0, 'side-button', True)
-        backend._on_mouse_click(0, 0, 'left', False)
+        backend._on_mouse_click(3, 4, 'left', True)
+        backend._on_mouse_click(3, 4, 'side-button', True)
+        backend._on_mouse_click(3, 4, 'left', False)
         self.assertEqual(self.reports, [
-            ('mouse', KeyCode.MOUSE_LEFT, True), ('mouse', None, True),
-            ('mouse', KeyCode.MOUSE_LEFT, False)])
+            ('mouse', KeyCode.MOUSE_LEFT, True, (3, 4)), ('mouse', None, True, (3, 4)),
+            ('mouse', KeyCode.MOUSE_LEFT, False, (3, 4))])
 
     def test_the_chord_sees_the_event_before_the_activity_callback(self):
         listener = KeyListener.__new__(KeyListener)
