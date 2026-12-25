@@ -11,9 +11,9 @@ Each must be made red: `Button(text, 'red')`, `add_action(..., variant='red')`, 
 red. EXCEPTIONS has the reason for each that is not.
 
 What the scan cannot see: a cell that a delegate paints. The one there is, the x of a rule in
-`ui/widgets/list_editor.py` (the 「詞庫」 page's 固定替換), is OPEN: it waits for the maintainer. It is
-grey at rest and red under the mouse (tests/test_settings_widgets.py, TheXOfARow). Menus are
-`DangerMenu`'s (#327).
+`ui/widgets/list_editor.py` (the 「詞庫」 page's 固定替換), has a form of its own: grey at rest, red under
+the mouse and in the rows that the keyboard has selected. tests/test_settings_widgets.py holds it to
+that (TheXOfARow). Menus are `DangerMenu`'s (#327).
 
 Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_delete_buttons_are_red
 """
