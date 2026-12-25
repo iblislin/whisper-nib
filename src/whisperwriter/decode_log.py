@@ -33,6 +33,7 @@ DECODE_FILE = 'decode.jsonl'
 PROMPTS_FILE = 'prompts.jsonl'
 LABELED_DIR = 'labeled'     # where correction_panel.protect_labeled_wav links labelled WAVs
 TMP_SUFFIX = '.tmp'
+LEFTOVERS = (DECODE_FILE + TMP_SUFFIX, PROMPTS_FILE + TMP_SUFFIX)   # of a killed rewrite (#354)
 SHA_SHORT = 16
 SCHEMA = 1
 
@@ -177,13 +178,3 @@ def prune(folder, deleted):
             _rewrite(prompts_path, kept_prompts)
         _rewrite(decode_path, [line for line, _obj in keep])
     return removed
-
-
-def drop_leftovers(folder):
-    """Remove what a killed rewrite left (#354): a copy of the prompts nobody would clean."""
-    with _LOCK:
-        for name in (DECODE_FILE, PROMPTS_FILE):
-            try:
-                os.remove(os.path.join(folder, name + TMP_SUFFIX))
-            except OSError:
-                pass

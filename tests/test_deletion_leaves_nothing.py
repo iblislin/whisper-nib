@@ -35,7 +35,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.dont_write_bytecode = True
 
-from whisperwriter import app_paths, decode_log, main, record_delete, training_exclusion  # noqa: E402
+from whisperwriter import app_paths, decode_log, record_delete, training_exclusion  # noqa: E402
 from whisperwriter import transcription as tr  # noqa: E402
 from whisperwriter.evalset import score, store  # noqa: E402
 
@@ -186,6 +186,12 @@ class WhatStays(Folder):
                 record_delete.delete_record(self.rec, A)
                 self.assertEqual(self.contexts(), {E: '', C: '', D: '別的'})
 
+    def test_the_line_of_the_session_is_missing(self):
+        self.write('index.tsv', f'{A}\t1.00\t{TEXT}\n{C}\t1.00\t別的\n{D}\t1.00\t第四\n')
+        self.write('sessions.tsv', f'{C}\t{SESSION}\t3\t{END}\n{D}\t{SESSION}\t4\t別的\n')
+        record_delete.delete_record(self.rec, A)
+        self.assertEqual(self.contexts(), {C: '', D: '別的'})
+
     def test_a_single_dictation_leaves_the_sessions_alone(self):
         self.write('index.tsv', f'{B}\t1.00\t我說抽屜在這裡\n{C}\t1.00\t別的\n')
         self.write('sessions.tsv', f'{C}\t{SESSION}\t2\t抽屜\n')
@@ -316,44 +322,26 @@ class CutShort(Folder):
             yield step
         self.assertGreater(step, 20, 'the control: there were steps')
 
-    def finish(self, how):
-        self.new_run()
-        how()
-        return self.tree()
+    def again(self):
+        """What the user does who sees it in the list after the next start."""
+        if self.tree() != self.after:
+            self.assertIn(A, record_delete._indexed(self.rec), 'it is still in the list')
+            self.new_run()
+            record_delete.delete_record(self.rec, A)
+        self.assertEqual(self.tree(), self.after)
 
-    def test_a_killed_program_finishes_at_its_next_start(self):
+    def test_deleting_again_after_the_program_was_killed_leaves_nothing(self):
+        self.assertEqual([name for name, data in self.after.items() if END.encode() in data], [])
         for step in self.every_step(Killed):
             with self.subTest(step=step):
-                begun = os.path.exists(record_delete._note_path(self.rec, A))
-                if not begun and self.tree() == self.after:
-                    continue                    # the note was the last thing to go
-                left = self.finish(lambda: record_delete.finish_open_deletions(self.rec))
-                self.assertEqual(left, self.after if begun else self.before)
+                self.again()
 
-    def test_or_at_the_next_deletion(self):
-        record_delete.delete_record(self.rec, A)
-        record_delete.delete_record(self.rec, D)
-        both = self.tree()
-        for step in self.every_step(Killed):
-            if os.path.exists(record_delete._note_path(self.rec, A)):
-                with self.subTest(step=step):
-                    left = self.finish(lambda: record_delete.delete_record(self.rec, D))
-                    # the two names can stand in the other order there
-                    self.assertEqual(training_exclusion.excluded_wavs(self.rec), {A, D})
-                    left[training_exclusion.EXCLUSIONS_FILE] = both[training_exclusion.EXCLUSIONS_FILE]
-                    self.assertEqual(left, both)
-
-    def test_a_step_that_fails_is_tried_again(self):
+    def test_the_same_after_a_step_that_failed(self):
         for step in self.every_step(PermissionError):
             with self.subTest(step=step):
-                left = self.tree()
-                left.pop(os.path.basename(record_delete._note_path(self.rec, A)), None)
-                if left != self.after:
-                    self.assertIn(A, record_delete._indexed(self.rec), 'it is still in the list')
-                left = self.finish(lambda: record_delete.finish_open_deletions(self.rec))
-                self.assertEqual(left, self.after)
+                self.again()
 
-    def test_a_sound_that_is_held_open_does_not_keep_the_texts(self):
+    def test_a_sound_that_is_held_open_keeps_what_says_whose_it_is(self):
         real = os.remove
 
         def held(path, *args, **kwargs):
@@ -361,44 +349,85 @@ class CutShort(Folder):
                 raise PermissionError(13, 'in use', path)
             return real(path, *args, **kwargs)
         with mock.patch.object(os, 'remove', held):
-            for _ in range(2):          # the second time the rows that named the clip are gone
+            for _ in range(2):
                 with self.assertRaises(PermissionError):
                     record_delete.delete_record(self.rec, A)
-            self.assertEqual(self.holding(END), ['index.tsv'])
-            self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
-        self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
-        self.assertEqual(self.tree(), self.after)
-
-    def test_a_note_holds_no_text(self):
-        with self.ends_at(6, Killed), contextlib.suppress(Killed):
-            record_delete.delete_record(self.rec, A)
-        with open(record_delete._note_path(self.rec, A), encoding='utf-8') as f:
-            self.assertEqual(json.load(f), {'segment': [SESSION, 1], 'ids': ['free-001'],
-                                            'clips': ['free-001.wav']})
-
-    def test_a_strange_note_reaches_nothing_else(self):
-        outside = os.path.join(self.tmp, 'outside.wav')
-        shutil.copy(self.path(B), outside)
-        self.write_rows('.deleting-..json', {})
-        self.write_rows('.deleting-notes.txt.json', {})
-        self.write('.deleting-' + A + '.json', json.dumps(
-            {'segment': 5, 'ids': [1, None], 'clips': ['../../outside.wav', '..', 7]}))
-        record_delete.finish_open_deletions(self.rec)
-        self.assertTrue(os.path.exists(outside))
-        self.assertTrue(os.path.exists(self.path(B)))
-        self.assertEqual(self.holding(END), [])
+        self.assertEqual(self.holding(END), [os.path.join('evalset', 'drafts.jsonl'),
+                                             os.path.join('evalset', 'evalset.jsonl'), 'index.tsv'])
+        self.again()
 
 
 class HalfOfARewrite(Folder):
-    def test_what_a_killed_rewrite_left_goes(self):
+    """The temporary file of a rewrite that was killed holds the text of the other records."""
+    NAMES = ('index.tsv.tmp-delete', 'evalset/evalset.jsonl.tmp-delete',
+             'evalset/runs/one.jsonl.tmp-delete', 'decode.jsonl.tmp', 'prompts.jsonl.tmp')
+
+    def test_that_of_an_earlier_run_goes_and_a_newer_one_stays(self):
+        for age, stays in ((-60, []), (60, sorted(map(os.path.normpath, self.NAMES)))):
+            with self.subTest(age):
+                self.fill()
+                for name in (*self.NAMES, 'notes.tmp', 'transcript.json.tmp'):
+                    self.write(name, 'half of it')
+                    when = record_delete._STARTED + age
+                    os.utime(self.path(name), (when, when))
+                # one of ours that this deletion writes is used up by it
+                with mock.patch.object(record_delete, '_rewrite', return_value=0), \
+                        mock.patch.object(decode_log, 'prune', return_value=0):
+                    record_delete.delete_record(self.rec, A)
+                self.assertEqual(self.holding('half of it'),
+                                 sorted([*stays, 'notes.tmp', 'transcript.json.tmp']))
+                shutil.rmtree(self.rec)
+                os.makedirs(self.rec)
+
+
+class TheNeighbours(Folder):
+    """#354: never more than what belongs to the deleted recording."""
+
+    def check(self, *gone):
+        before = self.tree()
+        for wav in gone:
+            record_delete.delete_record(self.rec, wav)
+        after = self.tree()
+        ids = {A: 'free-001', C: 'free-002'}
+        mine = [*(wav.encode() for wav in gone), *(f'"{ids[wav]}"'.encode() for wav in gone if wav in ids)]
+        for name, data in before.items():
+            if name.endswith('.wav'):
+                if os.path.basename(name) in (*gone, *(ids.get(wav, '') + '.wav' for wav in gone)):
+                    self.assertNotIn(name, after)
+                else:
+                    self.assertEqual(after[name], data, name)
+            elif name not in ('sessions.tsv', 'prompts.jsonl'):     # `contexts` and the test above
+                kept = [line for line in data.split(b'\n') if not any(one in line for one in mine)]
+                self.assertEqual(after[name].split(b'\n'), kept or [b''], name)
+        self.assertEqual(set(after) - set(before), {training_exclusion.EXCLUSIONS_FILE})
+
+    def test_one_recording(self):
         self.fill()
-        for name in ('index.tsv.tmp-delete', 'evalset/evalset.jsonl.tmp-delete',
-                     'evalset/runs/one.jsonl.tmp-delete', 'decode.jsonl.tmp', 'prompts.jsonl.tmp'):
-            self.write(name, TEXT)
-        self.write('notes.tmp', 'of the user')
-        record_delete.delete_record(self.rec, A)
-        self.assertEqual(self.holding(END), [])
-        self.assertIn('notes.tmp', self.tree())
+        self.check(A)
+        self.assertEqual(self.contexts(), {E: '', C: '', D: '第三段說的是別的事 ', B: '抽屜 '})
+
+    def test_a_group_one_after_the_other(self):
+        for order in ((A, E, C), (C, E, A)):
+            with self.subTest(order):
+                self.fill()
+                self.check(*order)
+                self.assertEqual(self.contexts(), {D: '', B: '抽屜 '})
+                self.assertEqual(self.holding(END) + self.holding('第三段') + self.holding(self.sound(C)), [])
+                shutil.rmtree(self.rec)
+                os.makedirs(self.rec)
+                self.new_run()
+
+    def test_by_age(self):
+        """The oldest go when there are more than the user keeps: the sound and its decode row. The text
+        stays in the list, and a clip that was labelled or taken into the evaluation set too."""
+        self.fill()
+        before = self.tree()
+        new = tr.save_recording(np.ones(160, np.int16), 4)      # five are there: A and E go
+        after = self.tree()
+        self.assertEqual(self.holding(self.sound(E)), [])
+        self.assertEqual({n for n in before if n not in after}, {A, E})
+        self.assertEqual({n for n in after if n not in before}, {new})
+        self.assertEqual({n for n in after if n in before and after[n] != before[n]}, set())
 
 
 class OneFileThatCannotBeRemoved(Folder):
@@ -441,31 +470,6 @@ class TheRealFolders(Folder):
         self.assertEqual(app_paths.recordings_dir(), self.rec)
         self.assertTrue(os.path.realpath(self.rec).startswith(os.path.realpath(tempfile.gettempdir())))
         self.assertTrue(os.environ['HOME'].startswith(os.environ['WW_TEST_SANDBOX']))
-
-    def test_only_the_program_itself_finishes_deletions_at_its_start(self):
-        self.assertIs(main.WhisperWriterApp.finishes_deletions, False)
-        with mock.patch.object(main, '_sweep_transcript_temp'), \
-                mock.patch.object(main, '_finish_deletions') as finish, \
-                mock.patch.object(main.threading, 'Thread', _AtOnce):
-            main._start_transcript_sweep()
-            finish.assert_not_called()
-            main._start_transcript_sweep(True)
-            finish.assert_called_once_with()
-
-    def test_the_start_finishes_all_of_it(self):
-        self.fill()
-        os.makedirs(os.path.join(self.tmp, 'transcripts', '.deleting-0a-1b'))
-        self.write_rows('.deleting-' + A + '.json', {})
-        with mock.patch('whisperwriter.transcripts.store.transcripts_dir',
-                        return_value=os.path.join(self.tmp, 'transcripts')):
-            main._finish_deletions()
-        self.assertEqual(self.holding(END), [])
-        self.assertEqual(os.listdir(os.path.join(self.tmp, 'transcripts')), [])
-
-
-class _AtOnce:
-    def __init__(self, target, **_kwargs):
-        self.start = target
 
 
 if __name__ == '__main__':

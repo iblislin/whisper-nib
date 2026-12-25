@@ -25,11 +25,10 @@ A line that is not JSON is kept unless it names the record (a torn line of the r
 The record is marked excluded from training (training_exclusion), which stores its name only, so
 a copy that turns up again from elsewhere is still never a label.
 
-A deletion that is cut short is finished (#354). Before anything goes, `.deleting-<wav>.json` says
-what belongs to the record: names and numbers, never text. The audio goes first and the line in
-index.tsv last, so a record of which something is left is still in the list. A step that fails does
-not stop the others; the note then stays, and the next deletion and the next start of the program
-(`finish_open_deletions`) try again.
+The order counts (#354): the audio goes first, the rows that say which clip is the record's after that
+clip, and the line in index.tsv last. So a record of which something is left, because the program was
+ended or a file is held open, is still in the list, and deleting it again removes the rest. A step
+that fails does not stop the others.
 
 Not reachable from here, and so not removed: the application log (`whisperwriter.log` and its
 old copies `.1` and `.2`, the systemd journal), which carries the recognised text while
@@ -44,6 +43,7 @@ changed it.
 import json
 import os
 import threading
+import time
 
 from whisperwriter import audio_clip, decode_log, training_exclusion
 
@@ -58,10 +58,11 @@ RUNS_SUBDIR = 'runs'
 WAV_KEYED_JSONL = ('corrections.jsonl', 'corrections-weak.jsonl', 'drafts.jsonl')
 REWRITE_ATTEMPTS = 5
 TMP_SUFFIX = '.tmp-delete'
-NOTE_PREFIX, NOTE_SUFFIX = '.deleting-', '.json'
+_STARTED = time.time()      # of this run: main.py loads this module with the program
 
-# (recordings folder, session id) -> the numbers of the segments deleted in this run: a segment that
-# was being transcribed meanwhile writes its context afterwards (context_to_log).
+# (recordings folder, session id) -> the numbers of the segments deleted in this run. The recorder may
+# still have the text of one for the next segment (was_deleted), or be transcribing with it, and the
+# context is written afterwards (context_to_log).
 _deleted_segments = {}
 
 
@@ -178,6 +179,24 @@ def _scrub_index(rec_dir, wav):
     return _rewrite(os.path.join(rec_dir, INDEX_FILE), transform)
 
 
+def _segment_of(rec_dir, wav):
+    """(session id, number) of the record, None for a single take.
+
+    Its line can be gone, from a deletion that was cut short, or never have been written. Then it is the
+    missing number before the first later segment of the session that was running (names are times)."""
+    rows = _segments(rec_dir)
+    for name, session_id, number, _context in reversed(rows):
+        if name == wav:
+            return session_id, number
+    later = min(((name, sid, number) for name, sid, number, _context in rows if sid < wav < name),
+                default=None)
+    if later is None:
+        return None
+    _name, session_id, number = later
+    there = any(sid == session_id and n == number - 1 for _wav, sid, n, _context in rows)
+    return None if there or number < 2 else (session_id, number - 1)
+
+
 class _CarriedText:
     """Which contexts in sessions.tsv may hold the text of a deleted segment.
 
@@ -186,8 +205,8 @@ class _CarriedText:
     including the next one that has a text got the deleted one's. A context blanked without need
     costs nothing, one that stays is the text of a deleted record.
 
-    `segment` is (session id, number) of the deleted record, None when it was no segment or its line
-    is not there. Then only the text is left to compare: a context that is its end."""
+    `segment` is (session id, number) of the deleted record, None for a single take, whose text is in
+    no context."""
 
     def __init__(self, rec_dir, wav, segment):
         indexed = _indexed(rec_dir)
@@ -203,10 +222,8 @@ class _CarriedText:
 
     def in_context(self, session_id, number, context):
         context = context.strip()
-        if not context:
+        if not context or self.segment is None:
             return False
-        if self.segment is None:
-            return self._text.endswith(context)
         if session_id != self.segment[0] or number <= self.segment[1]:
             return False
         if self._text and (self._text.endswith(context) or self._text in context):
@@ -233,6 +250,12 @@ def _scrub_sessions(rec_dir, wav, carried):
             kept.append(raw)
         return kept, changed
     return _rewrite(os.path.join(rec_dir, SESSIONS_FILE), transform)
+
+
+def was_deleted(rec_dir, session_id, number):
+    """Whether the segment `number` of the continuous session was deleted in this run."""
+    with WRITE_LOCK:
+        return number in _deleted_segments.get((os.path.abspath(rec_dir), session_id), ())
 
 
 def context_to_log(rec_dir, session_id, number, context):
@@ -341,56 +364,15 @@ def _scrub_eval_rows(rec_dir, wav, ids):
     return removed
 
 
-# -- the note of an open deletion ---------------------------------------------------------------
-
-def _note_path(rec_dir, wav):
-    return os.path.join(rec_dir, NOTE_PREFIX + wav + NOTE_SUFFIX)
-
-
-def _read_note(path):
-    try:
-        with open(path, encoding='utf-8') as f:
-            note = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return note if isinstance(note, dict) else {}
-
-
-def _names(note, key):
-    values = note.get(key)
-    return {v for v in values if isinstance(v, str) and v and v not in ('.', '..')
-            and os.path.basename(v) == v} if isinstance(values, list) else set()
-
-
-def _segment_of(rec_dir, wav, note):
-    found = [(sid, number) for name, sid, number, _context in _segments(rec_dir) if name == wav]
-    if found:
-        return found[-1]
-    segment = note.get('segment')
-    if isinstance(segment, list) and len(segment) == 2 and isinstance(segment[0], str) \
-            and isinstance(segment[1], int):
-        return segment[0], segment[1]
-    return None
-
-
-def _write_note(path, segment, ids, clips):
-    """Whole or not at all. On a full disk the deletion goes on without it: it frees space."""
-    tmp = path + TMP_SUFFIX
-    try:
-        with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
-            json.dump({'segment': segment, 'ids': sorted(ids), 'clips': sorted(clips)}, f)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except OSError:
-        pass
-
-
 # -- deleting -----------------------------------------------------------------------------------
 
-def _delete(rec_dir, wav):
-    """`delete_record` for one record, without looking at the others."""
-    note_path = _note_path(rec_dir, wav)
+def delete_record(rec_dir, wav):
+    """Delete the record `wav` of the recordings folder `rec_dir` as the module docstring says.
+    Returns {what: count} of what was removed (files, lines). Raises ValueError for a name that
+    is not a bare wav name and OSError when a file cannot be removed or rewritten; what was
+    removed before stays removed, and running it again finishes the job."""
+    if not _is_bare_wav(wav):
+        raise ValueError(f'not a record name: {wav!r}')
     done, errors = {}, []
 
     def step(name, work, *args):
@@ -406,12 +388,10 @@ def _delete(rec_dir, wav):
         return 0
 
     with WRITE_LOCK:
-        note = _read_note(note_path)
-        segment = _segment_of(rec_dir, wav, note)
+        _drop_leftovers(rec_dir)
+        segment = _segment_of(rec_dir, wav)
         ids, clips = _eval_clips(rec_dir, wav)
-        ids, clips = ids | _names(note, 'ids'), clips | _names(note, 'clips')
         carried = _CarriedText(rec_dir, wav, segment)
-        _write_note(note_path, segment, ids, clips)
         if segment is not None and not carried.silent:
             _deleted_segments.setdefault((os.path.abspath(rec_dir), segment[0]), set()).add(segment[1])
         step('excluded', exclude)
@@ -420,7 +400,8 @@ def _delete(rec_dir, wav):
             step('evalset' if folder == EVAL_SUBDIR else 'audio', _remove_file,
                  os.path.join(rec_dir, folder, name))
         step('runs', _scrub_runs, rec_dir, ids)
-        step('evalset', _scrub_eval_rows, rec_dir, wav, ids)
+        if not errors:      # only these rows say which clip and which lines are the record's
+            step('evalset', _scrub_eval_rows, rec_dir, wav, ids)
         for name in WAV_KEYED_JSONL:
             done[name] = 0
             for path in _with_backups(os.path.join(rec_dir, name)):
@@ -431,49 +412,18 @@ def _delete(rec_dir, wav):
         if errors:
             raise errors[0]
         done['index'] = _scrub_index(rec_dir, wav)
-        try:
-            _remove_file(note_path)
-        except OSError:             # nothing is left but the note; the next one takes it
-            pass
     return done
 
 
-def delete_record(rec_dir, wav):
-    """Delete the record `wav` of the recordings folder `rec_dir` as the module docstring says.
-    Returns {what: count} of what was removed (files, lines). Raises ValueError for a name that
-    is not a bare wav name and OSError when a file cannot be removed or rewritten; what was
-    removed before stays removed, and the next deletion or the next start finishes the job.
-    Deletions left open by an earlier run are finished as well; those that fail again only wait."""
-    if not _is_bare_wav(wav):
-        raise ValueError(f'not a record name: {wav!r}')
-    try:
-        return _delete(rec_dir, wav)
-    finally:
-        finish_open_deletions(rec_dir, but=wav)
-
-
-def finish_open_deletions(rec_dir, but=None):
-    """Finish what a killed run or a step that failed left open; returns how many still are."""
-    waiting = 0
-    with WRITE_LOCK:
-        ours = _listed(rec_dir, lambda name: name.startswith(NOTE_PREFIX) or name.endswith(TMP_SUFFIX))
-        evalset = os.path.join(rec_dir, EVAL_SUBDIR)
-        for folder in (evalset, os.path.join(evalset, RUNS_SUBDIR)):
-            ours += _listed(folder, lambda name: name.endswith(TMP_SUFFIX))
-        for path in ours:
-            if path.endswith(TMP_SUFFIX):
-                try:        # half of a rewrite, with the text of other records
-                    _remove_file(path)
-                except OSError:
-                    pass
-        decode_log.drop_leftovers(rec_dir)
-        for path in ours:
-            wav = os.path.basename(path)[len(NOTE_PREFIX):-len(NOTE_SUFFIX)]
-            if path.endswith(TMP_SUFFIX) or wav == but or not _is_bare_wav(wav) \
-                    or path != _note_path(rec_dir, wav):
-                continue
+def _drop_leftovers(rec_dir):
+    """Remove the halves of rewrites that an earlier run was killed in: they hold the text of other
+    records. Only files older than this run, so none that somebody is writing now."""
+    evalset = os.path.join(rec_dir, EVAL_SUBDIR)
+    for folder in (rec_dir, evalset, os.path.join(evalset, RUNS_SUBDIR)):
+        for path in _listed(folder, lambda name: name.endswith(TMP_SUFFIX) or (
+                folder == rec_dir and name in decode_log.LEFTOVERS)):
             try:
-                _delete(rec_dir, wav)
+                if os.stat(path).st_mtime < _STARTED:
+                    _remove_file(path)
             except OSError:
-                waiting += 1
-    return waiting
+                pass
