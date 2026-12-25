@@ -263,7 +263,8 @@ window along with each text. Then the route hears that a recording began; on Win
 ### 5.3 `typewrite(text, replace=None, target=REMEMBERED) -> PasteResult`
 
 `target` is the window this text is for (the clipboard method, §6 step 3): that of its own recording, or the
-correction's; `None` is the window in front. Without it, `target_window_id`.
+correction's; `None` is the window in front. Without it, `target_window_id`. `NO_WINDOW` (#296): nobody knows
+the window, so before anything below the text goes to the clipboard and `PasteNotSent('another-window')` is raised.
 
 The single entry point for inserting text. Callers: `main.py` (`on_transcription_complete`, return
 value ignored) and `correction_paste.py` (uses the result and passes `ReplaceRequest`).

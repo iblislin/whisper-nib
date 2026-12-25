@@ -58,6 +58,9 @@ names the session's buffer (#287). Never for a cancelled session (`stop()`), whi
 the segments of the session and pastes them once when this arrives (main.md §17.5a). `note_session_id`,
 another attribute main.py may set, is called with the session's id at its start, before any report (#321).
 
+Both recorders have `window` (class attribute, default `None`), which main.py may set before the start: the
+window that was in front. Only when it is not `None`, `transcribe()` gets it as `window=` (#296).
+
 Constructor `ResultThread(local_model=None)`; after construction:
 
 | attribute | value |

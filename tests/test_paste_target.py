@@ -400,7 +400,7 @@ class TheCorrectionWindowFromTheTray(Case):
     def setUp(self):
         super().setUp()
         self.opened = []
-        self.app.open_correction_popup = self.opened.append
+        self.app.open_correction_popup = lambda window, from_tray: self.opened.append(window)
 
     def from_the_tray(self):
         self.app.open_correction_popup_from_tray()

@@ -788,9 +788,12 @@ offered to the status page as the fact `last_api_timing`.
   return; then `QDesktopServices.openUrl(QUrl.fromLocalFile(path))`; a falsy result →
   `notify(tr(OPEN_LOGS_LABEL), <"Cannot open {path}" translated>)`. (Title = the translated tray
   item label "Open log folder".)
-- `open_correction_popup(prev=None)`: `correction_popup.open_popup(prev)` (`prev` = the window the
-  result will be pasted into).
-- `open_correction_popup_from_tray()`: `self.open_correction_popup(<the window of the newest entry>)`: the
+- `open_correction_popup(prev=None, **how)`: `correction_popup.open_popup(prev, **how)` (`prev` = the window
+  the result will be pasted into).
+- `open_correction_popup_from_tray()`:
+  `self.open_correction_popup(<the window of the newest entry>, from_tray=True)` (#296: opened this way, a text
+  that came late goes to the window of its own recording instead, or, when that is not known, to the clipboard
+  only: the target is `input_simulation.NO_WINDOW`). The window of the newest entry is the
   window the last text with words was spoken for, kept as it arrives (§17.5 step 2; a segment's is its
   session's), or `input_simulator.target_window_id` while there was none. Not the active one (the tray click has
   just moved focus), nor that of a recording that is still going on (#287).
@@ -980,7 +983,8 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for
   during the recording happens when it is over); then, when `_take` is not None and no session is made, the
   recorder's `mark` becomes `partial(TakeText, target=input_simulator.target_window_id)`, so that the window this
-  recording began in arrives with its text (§17.5); then (#180) when `_take` is not None, `finished` →
+  recording began in arrives with its text (§17.5). Where `mark` is set, `window` is set to the same window
+  (#296: a recording that fails is listed with it). Then (#180) when `_take` is not None, `finished` →
   `functools.partial(end_take, take)` and `_take` is set back to None. The tray connection is
   unconditional: with the label off the tray icon is the only status feedback.
 - `end_take(take)` (#180): `typist.submit(input_simulator.take_over, take)` when both exist, so the

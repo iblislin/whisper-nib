@@ -216,6 +216,9 @@ class ResultThread(QThread):
     # the start: when the text arrives, a newer take may have begun, and nothing else tells which take it is of.
     resultSignal = Signal(object)
     mark = staticmethod(lambda text: text)
+    # The window that was in front when the recording began, set by main.py before the start when there is one:
+    # a recording that fails is listed with it, for the text that it may get later (#296)
+    window = None
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     # #255: how loud each band of the voice is in each 30 ms frame (voice_spectrum.BandMeter), only
     # with `wants_bands`, which main.py sets before the start when the label shows the spectrum
@@ -324,6 +327,8 @@ class ResultThread(QThread):
             started = time.time()
             with Progress(self.audio_seconds, lambda value: self.progressSignal.emit(value)), self._waits:
                 kept = {} if self._original is None else {'original': self._original}
+                if self.window is not None:
+                    kept['window'] = self.window
                 text = transcribe(audio, self.local_model, **kept)
             api = api_timing.take()     # what transcribe_api noted on this thread (#47)
             elapsed = time.time() - started
@@ -566,6 +571,7 @@ class ContinuousRecorder(QThread):
     # One segment's text, as `mark` made it; see ResultThread. main.py's mark names the session (#287).
     resultSignal = Signal(object)
     mark = staticmethod(lambda report: report)
+    window = None                    # as ResultThread's
     # Told the session's id once, on this thread, before anything is reported (#321).
     note_session_id = staticmethod(lambda session_id: None)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
@@ -784,6 +790,8 @@ class ContinuousRecorder(QThread):
                 if previous and record_delete.was_deleted(recordings_dir(), self.session_id, spoken):
                     previous = None             # #354: a deleted text is not sent any more
                 kept = {} if saved is None else {'saved': saved}
+                if self.window is not None:
+                    kept['window'] = self.window
                 with self._waits:
                     text = transcribe(audio, self.local_model,
                                       context=previous if use_context else None,

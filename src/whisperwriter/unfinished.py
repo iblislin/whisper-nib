@@ -46,11 +46,14 @@ def write(folder, wav, session=None):
         pass
 
 
-def mark_failed(folder, wav):
+def mark_failed(folder, wav, window=None):
     """The recognition of the recording failed, which is another thing to tell the user than that the program
     ended. A line of its own behind the first: one that is cut off takes nothing away. Nothing while the
     program ends: the engine is stopped under the last dictation then, and that is no failure of it. Only
-    the first failure is written: the button can be pressed again and again."""
+    the first failure is written: the button can be pressed again and again.
+
+    `window`: the one it was dictated in. It is only told, as 'window' in the place, never written: after the
+    next start the number may be that of another window."""
     if program_ends or not has(folder, wav):
         return
     if not read(folder, wav).get('failed'):
@@ -59,11 +62,15 @@ def mark_failed(folder, wav):
                 f.write(FAILED_LINE)
         except OSError:
             pass
-    tell(folder, wav, dict(read(folder, wav), failed=True))
+    place = dict(read(folder, wav), failed=True)
+    if window is not None:
+        place['window'] = window
+    tell(folder, wav, place)
 
 
 def tell(folder, wav, place):
-    """The list hears that `wav` waits for its text (`place`: what `read` gives), or None: that it is gone."""
+    """The list hears that `wav` waits for its text (`place`: what `read` gives, with the window of mark_failed
+    when it is known), or None: that it is gone."""
     if listener is not None:
         listener(folder, wav, place)
 

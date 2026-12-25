@@ -1171,17 +1171,23 @@ class CorrectionState(CorrectionSource):
         # without a text, and what the button does with them. In memory: no reload looks for them.
         self.waiting = {}
         self.waiting_states = {}        # wav -> waiting_note.RUNNING, FAILED or SILENT
+        # wav -> its place, for those that got their text in this run. They stay in the list until the program
+        # ends, however old they are: nothing else shows that text, and a row must not go while somebody reads
+        # or edits it.
+        self.late = {}
         self.transcriber = None         # callable(wav): starts it; None: nothing can yet
         self.transcriber_refusal = lambda: ''       # why it cannot now, in the interface language
 
     def update_waiting(self, waiting):
         """{wav: its place (unfinished.read)}, or None for one that waits no more: from an earlier run
-        (unfinished.look), or a dictation whose recognition has just failed."""
+        (unfinished.look), or a dictation whose recognition has just failed. Only the first failure tells the
+        'window' (unfinished.mark_failed), so it is kept."""
         for wav, place in waiting.items():
             if place is None:
                 self._waits_no_more(wav)
             else:
-                self.waiting[wav] = place
+                known = self.waiting.get(wav, {})
+                self.waiting[wav] = dict(place, window=known['window']) if 'window' in known else place
         self.dictated()
         self.waitingChanged.emit()
 
@@ -1214,12 +1220,21 @@ class CorrectionState(CorrectionSource):
     def transcribed(self, key, outcome):
         """The answer of the transcriber (late_transcription)."""
         self.waiting_states.pop(key, None)
+        if outcome == late_transcription.DONE and self.is_waiting(key):
+            self.late[key] = self.waiting[key]
         if outcome in (late_transcription.DONE, late_transcription.GONE) or not self.is_waiting(key):
             self.update_waiting({key: None})
         else:
             self.set_waiting_state(key, {late_transcription.SILENT: waiting_note.SILENT,
                                          late_transcription.FAILED: waiting_note.FAILED,
                                          late_transcription.LEFT: waiting_note.NOT_YET}[outcome])
+
+    def late_place(self, key, session_id=None):
+        """The place of `key` when its text came late, or of such a segment of the continuous recording
+        `session_id`; else None."""
+        if session_id is not None:
+            return next((place for place in self.late.values() if place.get('session') == session_id), None)
+        return self.late.get(key)
 
     def _add_waiting(self):
         """Put the recordings without a text among the others, each at its time, also those that are older
@@ -1313,6 +1328,7 @@ class CorrectionState(CorrectionSource):
             self.drafts_before_mark.pop(key, None)
             self.picks.pop(key, None)
             self._waits_no_more(key)
+            self.late.pop(key, None)
         finally:
             self.reload()
 
