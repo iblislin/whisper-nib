@@ -1032,6 +1032,40 @@ class Lists(Case):
         report.assert_not_called()
         self.assertEqual(os.listdir(self.store.root), [])
 
+    def recording(self, status=tstore.DONE):
+        """A transcript of a recording, its sound in its folder."""
+        made = self.store.create_recording('Finch Player', 'model.bin', 'whisper.cpp')
+        with open(os.path.join(self.store.folder(made.id), 'audio.wav'), 'wb') as f:
+            f.write(b'x' * 100)
+        self.store.set_audio(made.id, 'audio.wav', 10.0)
+        self.store.set_status(made.id, status)
+        return made
+
+    def test_the_sound_is_let_go_before_its_folder_is_deleted(self):       # #376
+        # Windows removes no file that is open, and the keeper may be reading this one
+        gone, stays = self.recording(), self.recording()
+        order, window = [], self.window(None)
+        window.keeper = mock.Mock(release=lambda tid: order.append(('release', tid)),
+                                  keep=lambda tid: order.append(('keep', tid)))
+        for tid in (gone.id, stays.id):
+            window.set_checked(tid)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
+                mock.patch.object(tw.error_log, 'report'), \
+                mock.patch.object(self.store, 'delete', side_effect=lambda ids: (
+                    order.append(('delete', *ids)), [stays.id])[1]):
+            window.delete_selected()
+        ids = sorted((gone.id, stays.id))
+        self.assertEqual(order, [('release', ids[0]), ('release', ids[1]), ('delete', *ids),
+                                 ('keep', stays.id)])
+
+    def test_what_is_being_recorded_is_not_deleted(self):                  # #376
+        runs, plain = self.recording(tstore.RECORDING), self.transcript()
+        window = self.window(None)
+        window._checked = {runs.id, plain.id}
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True):
+            self.assertTrue(window.delete_selected())
+        self.assertEqual([t.id for t in self.store.list()], [runs.id])
+
     def test_the_words_of_a_deletion_that_failed(self):
         self.assertEqual(tw.error_log.classify(PermissionError(13, 'x'), tw.error_log.TRANSCRIPT_DELETE),
                          ('export', 'transcript-not-deleted'))

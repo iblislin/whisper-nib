@@ -118,6 +118,8 @@ BLOCKERS = {
     'clipboard': QT_TRANSLATE_NOOP(
         'update_ui', 'the screen is unlocked and you have had two minutes to paste the text that '
                      'was left on the clipboard'),
+    'recording': QT_TRANSLATE_NOOP(
+        'update_ui', 'the recording of a window\'s sound, on the Transcripts page, has been stopped'),
     'transcripts': QT_TRANSLATE_NOOP(
         'update_ui', 'the files on the Transcripts page have been transcribed'),
     'unsaved': QT_TRANSLATE_NOOP(

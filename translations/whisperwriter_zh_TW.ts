@@ -3934,6 +3934,26 @@ This cannot be undone.</source>
         <translation>繼續轉寫</translation>
     </message>
     <message>
+        <source>Recording in progress</source>
+        <translation>正在錄製</translation>
+    </message>
+    <message>
+        <source>The sound of a program is being recorded. Stop and exit?
+
+What has been recorded is kept. After the next start, Resume on the Transcripts page makes its text.</source>
+        <translation>正在錄製程式的聲音，要停止並結束嗎？
+
+已經錄到的聲音會留著。下次啟動後，在「逐字稿」頁按「繼續」，就會轉成文字。</translation>
+    </message>
+    <message>
+        <source>Stop recording and exit</source>
+        <translation>停止錄製並結束</translation>
+    </message>
+    <message>
+        <source>Keep recording</source>
+        <translation>繼續錄製</translation>
+    </message>
+    <message>
         <source>A transcript is not saved</source>
         <translation>有逐字稿還沒有存檔</translation>
     </message>
@@ -6671,6 +6691,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>the screen is unlocked and you have had two minutes to paste the text that was left on the clipboard</source>
         <translation>螢幕解鎖，再過兩分鐘（讓你貼上留在剪貼簿的文字）</translation>
+    </message>
+    <message>
+        <source>the recording of a window&apos;s sound, on the Transcripts page, has been stopped</source>
+        <translation>「逐字稿」頁的錄製已經停止</translation>
     </message>
     <message>
         <source>the files on the Transcripts page have been transcribed</source>

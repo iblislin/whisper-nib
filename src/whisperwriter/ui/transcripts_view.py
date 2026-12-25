@@ -312,13 +312,15 @@ class TranscriptsView(QWidget):
     `on_download_model()` are the actions of the two messages. `ffmpeg` (keyword) returns the
     FFmpeg path or None, `player_factory` (keyword) the AudioPlayer of a review panel,
     `open_folder` (keyword) what the export's folder button calls with the last file written, and the
-    message about a damaged transcript with its file (the file manager by default)."""
+    message about a damaged transcript with its file (the file manager by default), `keeper` (keyword)
+    the recording_files.FlacKeeper, which may be reading the sound of a transcript that is deleted."""
 
     def __init__(self, queue, store, engine_status, on_switch_to_local, on_download_model,
-                 parent=None, *, ffmpeg=None, player_factory=None, open_folder=None):
+                 parent=None, *, ffmpeg=None, player_factory=None, open_folder=None, keeper=None):
         super().__init__(parent)
         self.queue = queue
         self.store = store
+        self.keeper = keeper
         self.engine_status = engine_status
         self._on_switch_to_local = on_switch_to_local
         self._on_download_model = on_download_model
@@ -918,13 +920,20 @@ class TranscriptsView(QWidget):
             return False
         # The program went on during the question: a recording can have ended and be in the queue.
         held = {self.queue.current_id(), *self.queue.queued_ids()}
+        held.update(t.id for t in self.store.list() if t.status == transcript_store.RECORDING)
         ids = [tid for tid in ids if tid not in held]
         if not ids:
             return False
         if self.source is not None and self.source.tid in ids:
             self._show_review(None)     # saves its drafts BEFORE the folder goes
         self._checked -= set(ids)
+        if self.keeper is not None:
+            for tid in ids:
+                self.keeper.release(tid)        # Windows removes no file that is open
         failed = self.store.delete(ids)
+        if self.keeper is not None:
+            for tid in failed:
+                self.keeper.keep(tid)
         for tid in set(ids) - set(failed):
             self._exports.pop(tid, None)
         if failed:
