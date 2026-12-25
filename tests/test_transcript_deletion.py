@@ -114,6 +114,51 @@ class Deleted(DeletionCase):
         self.assertEqual(self.store.delete([self.gone]), [])
         self.assertEqual(self.left(), [])
 
+    def copies_held(self):
+        """The copy elsewhere cannot be removed."""
+        real, copy = os.remove, os.path.join(self.elsewhere, f'{self.gone}.json')
+
+        def remove(target, *args, **kwargs):
+            if target == copy:
+                raise PermissionError(13, 'in use', target)
+            return real(target, *args, **kwargs)
+        return mock.patch.object(os, 'remove', remove)
+
+    def test_a_copy_elsewhere_that_stays_keeps_it_in_the_list(self):
+        """It was said to be deleted, and its text came back at the next start."""
+        for newer in (0, 5):            # the copy is as old as the text, or newer than it
+            with self.subTest(newer=newer):
+                copy = os.path.join(self.elsewhere, f'{self.gone}.json')
+                when = os.stat(self.path(self.gone, 'transcript.json')).st_mtime + newer
+                os.utime(copy, (when, when))
+                with self.copies_held():
+                    self.assertEqual(self.store.delete([self.gone]), [self.gone])
+                    self.assertIsInstance(self.store.delete_error, PermissionError)
+                    # a start while it is still held: in the list, and nobody takes the copy for new work
+                    self.assertIn(self.gone, [t.id for t in self.make_store().list()])
+                    self.assertTrue(os.path.exists(self.path(self.gone, folders.MARK)))
+                self.assertEqual([t.id for t in self.make_store().list()], [self.keep])
+                self.assertEqual(self.left(), [])
+                self.check_the_neighbour()
+                self.gone = self.recording(TEXT)
+                os.makedirs(self.elsewhere, exist_ok=True)
+                shutil.copy2(self.path(self.gone, 'transcript.json'),
+                             os.path.join(self.elsewhere, f'{self.gone}.json'))
+                for path in self.left()[:-1]:
+                    os.utime(path, (os.stat(path).st_mtime - 60,) * 2)
+
+    def test_a_place_that_cannot_be_looked_at_counts_as_one_with_a_copy(self):
+        real = os.lstat
+
+        def lstat(path, *args, **kwargs):
+            if path == self.elsewhere:
+                raise PermissionError(13, 'denied', path)
+            return real(path, *args, **kwargs)
+        with mock.patch.object(unsaved_copies.os, 'lstat', lstat):
+            self.assertEqual(self.store.delete([self.gone]), [self.gone])
+        self.assertTrue(os.path.exists(os.path.join(self.elsewhere, f'{self.gone}.json')))
+        self.assertIn(self.gone, [t.id for t in self.make_store().list()])
+
     def test_a_link_is_not_followed(self):
         theirs = os.path.join(self.tmp, 'theirs')
         os.mkdir(theirs)

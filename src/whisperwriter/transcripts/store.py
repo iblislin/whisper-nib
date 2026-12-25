@@ -412,6 +412,8 @@ class TranscriptStore(QObject):
         self._copies = set()
         folders.finish(self.root, self._copy_places)
         for tid, copy in unsaved_copies.found(self._copy_places).items():
+            if folders.is_open(self.root, tid):
+                continue            # it could not be removed: no work of the user, which would be kept
             try:
                 try:
                     with open(copy, 'rb') as f:

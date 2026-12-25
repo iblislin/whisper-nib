@@ -86,6 +86,11 @@ def finish(root, copy_places, at_start=False):
     return strays
 
 
+def is_open(root, tid):
+    """Whether the user has deleted `tid` and something is still there, after `finish`."""
+    return os.path.lexists(os.path.join(root, tid, MARK))
+
+
 def _is_stray(folder):
     """Whether something is in it that no list shows. An empty one is what a kill in the very last step
     leaves."""
@@ -189,7 +194,7 @@ def _remove_folders(folder):
 def _delete(folder, tid, copy_places, there):
     """Delete what is `there` (_look), and nothing that came since: then something is left, and the
     transcript stays in the list. The OSError of the first thing that stayed, else None."""
-    unsaved_copies.remove(copy_places, tid)         # first: else a kill brings the text back
+    copy_left = unsaved_copies.remove(copy_places, tid)     # first: else a kill brings the text back
     if os.path.islink(folder):          # what it points to is not ours
         return OSError(errno.ENOTDIR, 'the folder is a link', folder)
     text = os.path.join(folder, FILE_NAME)
@@ -197,7 +202,7 @@ def _delete(folder, tid, copy_places, there):
         paths = _walk(folder) if there is None else [path for path in there if path.startswith(folder + os.sep)]
     except OSError as error:
         return error
-    errors = [_remove_file(path) for path in paths if path != text]
+    errors = [copy_left] + [_remove_file(path) for path in paths if path != text]
     errors.append(_remove_folders(folder))
     first = next((error for error in errors if error is not None), None) or _remove_file(text)
     if first is not None:
