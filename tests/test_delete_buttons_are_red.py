@@ -47,15 +47,6 @@ MARKS = {
 }
 
 
-# (file, name of the variable): not red yet, and red in 0.4.0-rc.11 (#354). When that is merged, a test
-# fails until the entry is taken out.
-WAITING = {
-    ('ui/transcripts_view.py', ''),                 # the yes of the question
-    ('ui/setting_actions.py', ''),                  # the same, for a skill
-    ('ui/api_account.py', 'remove_button'),
-    ('ui/recent_errors.py', 'clear_button'),
-}
-
 
 class Found(NamedTuple):
     file: str
@@ -148,7 +139,7 @@ class DeleteIsRed(unittest.TestCase):
 
     def test_every_one_is_red(self):
         grey = [f'{b.file}:{b.line} {b.name} {b.texts}' for b in self.found
-                if not b.red and (b.file, b.name) not in MARKS.keys() | WAITING]
+                if not b.red and (b.file, b.name) not in MARKS]
         self.assertEqual(grey, [], 'a button that deletes and is not red (#309)')
 
     def test_the_scan_finds_the_ones_there_are(self):
@@ -206,8 +197,6 @@ class Cross(QPushButton):
                 self.assertIn(wanted, classes, path)
 
     def test_no_name_is_stale(self):
-        grey = {(b.file, b.name) for b in self.found if not b.red}
-        self.assertLessEqual(WAITING, grey, 'red by now: take it out of WAITING')
         texts = {(b.file, t) for b in self.found for t in b.texts}
         self.assertLessEqual(NAMED, texts)
 

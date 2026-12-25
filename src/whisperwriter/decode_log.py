@@ -27,9 +27,13 @@ import json
 import os
 import threading
 
+from whisperwriter import line_files
+
 DECODE_FILE = 'decode.jsonl'
 PROMPTS_FILE = 'prompts.jsonl'
 LABELED_DIR = 'labeled'     # where correction_panel.protect_labeled_wav links labelled WAVs
+TMP_SUFFIX = '.tmp'
+LEFTOVERS = (DECODE_FILE + TMP_SUFFIX, PROMPTS_FILE + TMP_SUFFIX)   # of a killed rewrite (#354)
 SHA_SHORT = 16
 SCHEMA = 1
 
@@ -68,9 +72,10 @@ def _sha(text):
 
 
 def _read_jsonl(path):
-    """[(raw line, parsed object or None)] of a JSONL file; [] when there is none."""
+    """[(raw line, parsed object or None)] of a JSONL file; [] when there is none. A line that was
+    cut off inside a character stays what it is: _rewrite gives its bytes back."""
     try:
-        with open(path, encoding='utf-8') as f:
+        with open(path, encoding='utf-8', errors='surrogateescape') as f:
             lines = f.read().split('\n')
     except FileNotFoundError:
         return []
@@ -87,15 +92,14 @@ def _read_jsonl(path):
 
 
 def _append(path, obj):
-    with open(path, 'a', encoding='utf-8', newline='\n') as f:
-        f.write(json.dumps(obj, ensure_ascii=False) + '\n')
+    line_files.append(path, json.dumps(obj, ensure_ascii=False) + '\n')
 
 
 def _rewrite(path, lines):
     """Replace `path` with `lines` through a sibling temporary file (same default mode as an
     appended file, atomic replace)."""
-    tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
+    tmp = path + TMP_SUFFIX
+    with open(tmp, 'w', encoding='utf-8', errors='surrogateescape', newline='\n') as f:
         for line in lines:
             f.write(line + '\n')
     os.replace(tmp, path)
@@ -163,7 +167,8 @@ def prune(folder, deleted):
                 keep.append((line, obj))
         if not removed:
             return 0
-        _rewrite(decode_path, [line for line, _obj in keep])
+        # The texts first (#354): cut short in between, the row is still there and brings the next
+        # call here again. The other way round a text without a row would stay.
         used = {obj.get(key) for _line, obj in keep if obj
                 for key in ('initial_prompt_sha', 'hotwords_sha')}
         prompts_path = os.path.join(folder, PROMPTS_FILE)
@@ -171,4 +176,5 @@ def prune(folder, deleted):
         kept_prompts = [line for line, obj in prompts if not obj or obj.get('sha') in used]
         if len(kept_prompts) != len(prompts):
             _rewrite(prompts_path, kept_prompts)
+        _rewrite(decode_path, [line for line, _obj in keep])
     return removed

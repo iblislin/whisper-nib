@@ -185,6 +185,8 @@ class Modal(fomantic_modal.Modal):
         if opens:
             self._drop_pictures()
             if self.phase() == 'in':
+                # the text has its height only now: without this a scroll bar shows until the end
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest.value)
                 self._box_picture = self._picture_of_the_box()
                 self._over_picture()
 
@@ -263,7 +265,7 @@ class Modal(fomantic_modal.Modal):
         here = QRectF(at.x() * ratio, at.y() * ratio, self.width() * ratio, self.height() * ratio).toAlignedRect()
         part = turn.mapRect(QRectF(picture.left, picture.top, picture.image.width(), picture.image.height())
                             ).toAlignedRect().adjusted(-1, -1, 1, 1).intersected(here)
-        ground = qcolor(fomantic_modal.DIMMER['backgroundColor'] if self._blocks else 'rgba(0, 0, 0, 0)')
+        ground = qcolor(fomantic_modal.DIMMER['backgroundColor']) if self._blocks else Qt.GlobalColor.transparent
 
         layer = QImage(part.size(), QImage.Format.Format_ARGB32_Premultiplied)
         layer.fill(ground)
@@ -383,13 +385,14 @@ class Modal(fomantic_modal.Modal):
 
     # helpers -------------------------------------------------------------------------------
     @classmethod
-    def confirm(cls, parent, title, text, yes=None, no=None):
-        """Ask; True when the primary action (`yes`, default OK) was chosen."""
+    def confirm(cls, parent, title, text, yes=None, no=None, *, variant=None):
+        """Ask; True when the primary action (`yes`, default OK) was chosen. `variant`: the look of
+        that button, 'red' when it deletes (ui-design.md)."""
         yes = yes if yes is not None else QCoreApplication.translate('widgets', 'OK')
         no = no if no is not None else QCoreApplication.translate('widgets', 'Cancel')
         m = cls(title, text, parent)
         m.add_action(no, REJECT)
-        m.add_action(yes, ACCEPT, primary=True)
+        m.add_action(yes, ACCEPT, primary=True, variant=variant)
         try:
             return m.exec() == cls.Accepted
         finally:

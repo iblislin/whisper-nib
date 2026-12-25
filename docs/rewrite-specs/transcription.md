@@ -592,11 +592,14 @@ if set and non-empty, else the configured `misc.recordings_dir` (as given to
 - **[QUIRK]** pruning is by name, over every `*.wav` in the folder: a file whose name sorts after
   the timestamp names (e.g. `zz.wav`) outlives newer recordings, and with a small `keep` the
   recording just written can be deleted at once — its name is still returned and logged.
+- **Changed in 0.4.0 (#354)**: a file that cannot be removed does not stop the pruning of the others.
+  It is logged once per run and tried again after each recording; its decode row stays with it.
 
 `log_recording(name, seconds, text)` — append one line to `<recordings_dir>/index.tsv`, UTF-8,
 `\n` line ending on every platform: `<name>\t<seconds with 2 decimals>\t<text>\n`, where tabs and
 `\n` inside the text are replaced by spaces (a `\r` is not replaced). The file is created if
-missing; the directory is not.
+missing; the directory is not. When the file ends in a line that was cut off, that line is ended first
+(`line_files.append`, #354; also for sessions.tsv, decode.jsonl and prompts.jsonl).
 
 **Added in rc.5 (item 26)**: `transcribe(audio, local_model=None, context=None, session=None)`.
 `session` is a `SessionSegment(session_id, number)` given only by the continuous recorder; when a
@@ -604,7 +607,8 @@ recording was saved, `log_session_segment(name, session_id, number, context)` fi
 `<name>\t<session id>\t<number>\t<context>\n` to `<recordings_dir>/sessions.tsv` (same flattening
 as index.tsv; `context` is the end of the text before that was really sent to the model
 (`context_to_send`, #283; the engine's note carries it as `_context_sent`, which is not written
-to decode.jsonl), `''` when none), then the index line is written as above, unchanged. An `OSError` there is
+to decode.jsonl), `''` when none, and when that text is of a segment that was deleted meanwhile
+(`record_delete.context_to_log`, #354)), then the index line is written as above, unchanged. An `OSError` there is
 logged as `could not update recordings/sessions.tsv (<error>).` and ignored. A WAV absent from
 sessions.tsv is a single take.
 
@@ -640,7 +644,7 @@ sessions.tsv is a single take.
 - `save_recording`, after deleting WAVs for the cap, calls `decode_log.prune(folder, deleted)`:
   the rows of the deleted WAVs are dropped (except a WAV that still exists under `labeled/`),
   the file rewritten through `decode.jsonl.tmp` and an atomic replace, and prompts.jsonl loses the
-  texts no row refers to. Nothing is created or touched when there is no decode.jsonl.
+  texts no row refers to (before the rows go, so that a run cut short is repeated, #354). Nothing is created or touched when there is no decode.jsonl.
 - index.tsv and sessions.tsv are unchanged. Why a new file and not an index.tsv column: see the
   `src/whisperwriter/decode_log.py` docstring (index.tsv readers split a row on tabs into a fixed column set).
 

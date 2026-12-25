@@ -10,6 +10,8 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -26,12 +28,14 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QListWidget  # noqa: E402
 from shiboken6 import isValid  # noqa: E402
 
+from subpixel_text import coloured_pixels, environment  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 from whisperwriter.ui import motion, tokens  # noqa: E402
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 
 CORNER = 5      # the list's round corners, which the pictures do not have
+TEXT_EDGES = 'WW_TEST_TEXT_EDGES'       # set for a child process: 'coloured' or 'grey'
 
 
 class Leaving(Scrolled):
@@ -221,6 +225,33 @@ class WhatIsSeen(Leaving):
         self.assertEqual(work.total('layouts'), 0, work.message('layouts'))
         self.assertEqual(work.total('rows_painted'), 0)
         self.assertGreater(work.total('paints'), 5)         # control: it did move
+
+
+    def test_the_text_keeps_the_kind_of_its_edges(self):
+        """Coloured or grey, in the list and in the pictures over it."""
+        panel = self.shown()
+        self.stand(panel, 100, 95)
+        part = (0, 0, 300, 2 * panel.row_px())      # two rows without the selection
+        before = coloured_pixels(self.picture(panel).copy(*part))
+        self.gone(panel, 100, 95)
+        self.assertEqual(coloured_pixels(self.picture(panel).copy(*part)), before)
+        asked = os.environ.get(TEXT_EDGES)          # (by WithBothKindsOfText)
+        if asked is not None:
+            self.assertEqual(before > 100, asked == 'coloured', f'control: {before} coloured pixels')
+
+
+@unittest.skipUnless(sys.platform.startswith('linux'), 'fontconfig decides this only on Linux')
+class WithBothKindsOfText(unittest.TestCase):
+    def test_what_is_seen(self):
+        """With coloured edges the text of the whole list was grey while the rows moved."""
+        for edges in ('coloured', 'grey'):
+            with self.subTest(edges), tempfile.TemporaryDirectory() as folder:
+                run = subprocess.run(
+                    [sys.executable, '-m', 'unittest', 'test_leaving_rows.WhatIsSeen'],
+                    cwd=os.path.join(REPO, 'tests'), capture_output=True, text=True, timeout=240,
+                    env=environment(folder, edges == 'coloured', **{TEXT_EDGES: edges}))
+                self.assertEqual(run.returncode, 0, run.stderr[-6000:])
+                self.assertRegex(run.stderr, r'Ran [1-9]\d* tests')
 
 
 class OneBlock(Leaving):

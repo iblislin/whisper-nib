@@ -27,6 +27,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -288,6 +289,48 @@ class Decode(FakeFfmpegCase):
             self.assertEqual(cm.exception.kind, 'no_ffmpeg')
 
 
+@unittest.skipUnless(os.name == 'posix', 'the temporary folder of Windows is the user\'s own')
+class OnlyTheOwnerReadsIt(FakeFfmpegCase):
+    """#354: the decoded sound stands in a folder that all users of the computer share."""
+
+    def modes(self, **control):
+        """The mode of the file before FFmpeg starts, while it runs, and at the end."""
+        old = os.umask(0o000)
+        self.addCleanup(os.umask, old)
+        seen, spawn = [], media._spawn
+
+        def look():
+            seen.append(stat.S_IMODE(os.stat(self.out).st_mode))
+            return False
+
+        def start(*args, **kwargs):
+            look()
+            return spawn(*args, **kwargs)
+        with mock.patch.object(media, '_spawn', start):
+            self.decode(self.fake(write_bytes=64, progress_us=[1, 2], progress_delay_s=0.05, **control),
+                        cancelled=look)
+        look()
+        self.assertEqual(os.path.getsize(self.out), 64)
+        return seen
+
+    def test_from_the_moment_that_it_exists(self):
+        seen = self.modes()
+        self.assertGreater(len(seen), 2)
+        self.assertEqual(set(seen), {0o600})
+
+    def test_also_one_that_was_there(self):
+        with open(self.out, 'wb') as f:
+            f.write(b'old' * 100)
+        os.chmod(self.out, 0o644)
+        self.assertEqual(set(self.modes()), {0o600})
+
+    def test_nothing_stays_when_ffmpeg_does_not_start(self):
+        with self.assertRaises(media.MediaError) as cm:
+            self.decode(None)
+        self.assertEqual(cm.exception.kind, 'no_ffmpeg')
+        self.assertFalse(os.path.exists(self.out))
+
+
 class Clip(FakeFfmpegCase):
     def test_command_line_and_bytes(self):
         ffmpeg = self.fake(write_bytes=3200)
@@ -353,6 +396,14 @@ class TempFiles(unittest.TestCase):
         self.assertFalse(os.path.exists(dead))
         for kept in (mine, other, similar):
             self.assertTrue(os.path.exists(kept), kept)
+
+    @unittest.skipUnless(os.name == 'posix', 'the temporary folder of Windows is the user\'s own')
+    def test_the_file_of_another_user_is_left_alone(self):                      # #354
+        theirs = self.touch('whispernib-transcript-999999-abc123.pcm')
+        with mock.patch.object(media.os, 'getuid', return_value=os.getuid() + 1):
+            self.assertEqual(media.sweep_stale_temp(alive=lambda pid: False, directory=self.dir), 0)
+        self.assertTrue(os.path.exists(theirs))
+        self.assertEqual(media.sweep_stale_temp(alive=lambda pid: False, directory=self.dir), 1)
 
     def test_pid_alive_knows_this_process_and_a_dead_one(self):
         self.assertTrue(media.pid_alive(os.getpid()))
