@@ -38,8 +38,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_theme import themed  # noqa: E402
+from test_transcript_unsaved import REAL_OPEN, FullDisk  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import models  # noqa: E402
+from whisperwriter.transcripts import folders  # noqa: E402
 from whisperwriter.transcripts import store as tstore  # noqa: E402
 
 
@@ -380,6 +382,7 @@ class Exit(HostCase):
         self.queue = FakeQueue(active=True)
         self.host.transcripts_queue = self.queue
         self.host.transcripts_store = mock.Mock(name='store')
+        self.host.transcripts_store.unsaved.return_value = []
 
     def test_exit_with_active_queue_asks(self):
         self.modal.confirm.return_value = True
@@ -429,7 +432,7 @@ class Exit(HostCase):
         self.host.cleanup.side_effect = lambda: order.append(('cleanup', self.queue.active()))
         self.host.transcripts_store.flush.side_effect = lambda: order.append(('flush',))
         self.host.exit_app()
-        self.assertEqual(order, [('flush',), ('cleanup', False)])
+        self.assertEqual((order[0], order[-1]), (('flush',), ('cleanup', False)))
 
     def test_a_job_that_will_not_stop_does_not_hold_the_exit_forever(self):
         self.queue._stops = False
@@ -444,11 +447,141 @@ class Exit(HostCase):
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         main.QObject.__init__(host)
         host.transcripts_store = mock.Mock(name='store')
+        host.transcripts_store.unsaved.return_value = []
         host.key_listener = None
         host.input_simulator = None
         with mock.patch.object(main.single_instance, 'release'):
             host.cleanup()
         host.transcripts_store.flush.assert_called_once_with()
+        host.transcripts_store.save_copies.assert_not_called()
+
+
+class ExitUnsaved(HostCase):
+    """#351: the end of the program with a transcript that cannot be saved; the store is real."""
+
+    def setUp(self):
+        super().setUp()
+        self.host.cleanup = mock.Mock(name='cleanup')
+        for p in (mock.patch.object(main.QApplication, 'quit'),
+                  mock.patch.object(main.QProcess, 'startDetached')):
+            p.start()
+            self.addCleanup(p.stop)
+        self.root = os.path.join(self.dir.name, 'transcripts')
+        self.asked = []
+        self.answers = []
+        modal = self.modal = mock.patch.object(main, 'Modal').start()
+        self.addCleanup(mock.patch.stopall)
+        modal.confirm.side_effect = lambda _parent, *said, **words: (
+            self.asked.append((*said, words)), self.answers.pop(0))[1]
+        modal.return_value.clicked_role.side_effect = lambda: self.answers.pop(0)
+        view = self.host._ensure_transcripts_view()
+        self.store = self.host.transcripts_store
+        self.store._copy_places = [tstore.unsaved_copies.beside(self.root),
+                                   tstore.unsaved_copies.Place(os.path.join(self.dir.name, 'temp', 'u'), False)]
+        self.tid = self.new_transcript().id
+        self.store.append_cues(self.tid, [tstore.TranscriptCue(0, 1, 'one')], 1.0)
+        self.store.set_status(self.tid, tstore.DONE)
+        view.open_transcript(self.tid)
+        # before the view is deleted, which holds the GIL while its pool waits for a clip
+        self.addCleanup(lambda: view.source is None or view.source.wait_for_clips())
+
+    def disk(self, folder):
+        return mock.patch('builtins.open', FullDisk(folder))
+
+    def type(self, text):
+        """Typed a moment ago: only the page has it."""
+        source = self.host.transcripts_view.source
+        source.drafts['0'] = text
+        source.draftTyped.emit('0', text, None)
+
+    def draft_at_the_next_start(self):
+        return tstore.TranscriptStore(self.root).load(self.tid).drafts
+
+    def test_nothing_unsaved_asks_nothing(self):
+        self.type('typed')
+        self.host.exit_app()
+        self.host.cleanup.assert_called_once_with()
+        self.assertEqual((self.asked, self.modal.call_count), ([], 0))
+        self.assertEqual(self.draft_at_the_next_start(), {0: 'typed'})
+
+    def test_a_copy_and_where_it_is(self):
+        self.answers = [True]
+        with self.disk(self.root):
+            self.type('typed')
+            self.host.exit_app()
+        self.host.cleanup.assert_called_once_with()
+        (title, text, words), = self.asked
+        self.assertEqual(title, '有逐字稿還沒有存檔')
+        self.assertIn('會議 錄影.mp4', text)
+        self.assertIn(os.path.join(self.dir.name, 'transcripts-unsaved'), text)
+        self.assertEqual((words['yes'], words['no']), ('結束', '取消'))
+        self.assertEqual(self.draft_at_the_next_start(), {0: 'typed'})
+
+    def test_to_stay_is_possible_and_the_copy_goes_with_the_next_save(self):
+        self.answers = [False]
+        with self.disk(self.root):
+            self.type('typed')
+            self.host.restart_app()
+        self.assertEqual(self.asked[0][2]['yes'], '重新啟動')
+        self.host.cleanup.assert_not_called()
+        main.QProcess.startDetached.assert_not_called()
+        self.assertEqual(self.store.unsaved(), [self.tid], 'it is tried again')
+        self.assertTrue(self.store._retry_timer.isActive())
+        self.store.retry()
+        self.assertFalse(os.path.exists(os.path.join(self.dir.name, 'transcripts-unsaved')))
+
+    def test_without_any_place_the_user_decides(self):
+        for answer in ('cancel', None):         # None: Esc, or the session ended under the question
+            with self.subTest(answer), self.disk(self.dir.name):
+                self.type(f'typed {answer}')
+                self.answers = [answer]
+                self.host.exit_app()
+                self.host.cleanup.assert_not_called()
+        text = self.modal.call_args.args[1]
+        self.assertIn('會議 錄影.mp4', text)
+        self.assertIn('消失', text)
+        actions = self.modal.return_value.add_action.call_args_list
+        self.assertEqual([(c.args[0], c.kwargs) for c in actions[:3]],
+                         [('放棄這些修改', {'variant': 'red'}), ('取消', {}), ('重試', {'primary': True})])
+        self.assertEqual(self.asked, [])
+        self.assertFalse(os.path.exists(os.path.join(self.dir.name, 'temp', 'u', f'{self.tid}.json')),
+                         'the temporary folder is no promise')
+
+    def test_try_again_until_it_works(self):
+        disk = self.disk(self.dir.name)
+        disk.start()
+        self.type('typed')
+
+        def answer():
+            if len(self.answers) == 1:
+                disk.stop()             # the user has made room
+            return self.answers.pop()
+        self.answers = ['retry', 'retry']
+        self.modal.return_value.clicked_role.side_effect = answer
+        self.host.exit_app()
+        self.host.cleanup.assert_called_once_with()
+        self.assertEqual(self.modal.call_count, 2)
+        self.assertEqual(self.draft_at_the_next_start(), {0: 'typed'})
+
+    def test_the_changes_are_given_up(self):
+        self.answers = ['discard']
+        with self.disk(self.dir.name):
+            self.type('typed')
+            self.host.exit_app()
+            self.host.cleanup.assert_called_once_with()
+            main._save_open_text(self.host)         # what cleanup() does
+        self.assertEqual(self.draft_at_the_next_start(), {})
+
+    def test_an_end_that_asks_nobody_uses_the_temporary_folder_too(self):
+        real = FullDisk(self.dir.name)
+
+        def only_temp(path, *args, **kwargs):
+            return (REAL_OPEN if os.path.join('temp', 'u') in str(path) else real)(path, *args, **kwargs)
+        with mock.patch('builtins.open', only_temp):
+            self.type('typed')
+            main._save_open_text(self.host)
+        with open(os.path.join(self.dir.name, 'temp', 'u', f'{self.tid}.json'), encoding='utf-8') as f:
+            self.assertEqual(json.load(f)['drafts'], {'0': 'typed'})
 
 
 class TempSweep(HostCase):
@@ -474,6 +607,47 @@ class TempSweep(HostCase):
             host._engine_loaded(FakeEngine(), None)
             self.assertTrue(done.wait(5.0), 'the sweep never ran')
         self.assertEqual(calls, [False], 'ran once, on a worker thread')
+
+    def test_open_deletions_are_finished_by_the_program_itself_only(self):            # #358
+        rec = os.path.join(self.dir.name, 'recordings')
+        root = os.path.join(self.dir.name, 'transcripts')
+        wav, tid = '20261201-100000-001.wav', '1a2b-3c'
+        host = self.host
+        host._engine_lock = threading.Lock()
+        host._arriving_engine = None
+        for name in ('_show_reloading', 'refresh_model_review', 'attach_backend_notices',
+                     'reload_backend_if_pending'):
+            setattr(host, name, mock.Mock())
+        host._gui_job_connected = False
+        host._connect_gui_jobs()
+        host.settings_window = window = mock.Mock(name='window')
+        self.addCleanup(folders._looked.discard, root)
+        for ours, page_was_first in ((False, False), (True, True), (True, False)):
+            with self.subTest(ours, page_was_first=page_was_first):
+                window.reset_mock()
+                (folders._looked.add if page_was_first else folders._looked.discard)(root)
+                os.makedirs(rec, exist_ok=True)
+                os.makedirs(os.path.join(root, tid), exist_ok=True)
+                for path, text in ((os.path.join(rec, 'index.tsv'), f'{wav}\t1.00\tsecret\n'),
+                                   (os.path.join(root, tid, folders.FILE_NAME), 'secret')):
+                    with open(path, 'w', encoding='utf-8') as f:
+                        f.write(text)
+                    os.utime(path, (1, 1))
+                main.record_delete._write_note(rec, wav)
+                folders._mark(os.path.join(root, tid), tid, [])
+                host._engine_ready_callbacks = []
+                host.finishes_deletions = ours
+                with mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': rec}), \
+                        mock.patch.object(folders, 'transcripts_dir', return_value=root):
+                    host._engine_loaded(FakeEngine(), None)
+                    for thread in threading.enumerate():
+                        if thread.name == 'transcript-temp-sweep':
+                            thread.join(20)
+                APP.processEvents()
+                with open(os.path.join(rec, 'index.tsv'), encoding='utf-8') as f:
+                    self.assertEqual('secret' in f.read(), not ours)
+                self.assertEqual(os.path.exists(os.path.join(root, tid)), not ours or page_was_first)
+                self.assertEqual(window.correction_state.reload.call_count, int(ours))
 
     def test_a_failing_sweep_never_reaches_the_user(self):
         from whisperwriter.transcripts import media

@@ -16,6 +16,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -1428,6 +1429,104 @@ class Review(Case):
         self.assertFalse(message.isVisible())
         self.assertTrue(window.review_hint.isVisible())
 
+    def test_a_resume_that_cannot_be_says_why(self):                             # #359
+        def damage(path):
+            with open(path, encoding='utf-8') as f:
+                text = f.read()
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(text.replace('"第1句', '第1句'))
+        cases = {'damaged': (lambda t: damage(os.path.join(self.store.folder(t.id), 'transcript.json')),
+                             'unreadable_message', '無法讀取這份逐字稿'),
+                 'gone': (lambda t: shutil.rmtree(self.store.folder(t.id)),
+                          'unreadable_message', '這份逐字稿已經不在了'),
+                 'another source': (lambda t: os.utime(t.source_path, (1.0, 1.0)),
+                                    'missing_message', '原始檔已經不是同一個檔案')}
+        engine = dict(ffmpeg=lambda: self.ffmpeg, engine=lambda: None, unavailable=lambda: 'no_model')
+        self.queue = tqueue.TranscriptQueue(self.store, **engine)
+        for name, (change, message, header) in cases.items():
+            with self.subTest(name):
+                shown = self.transcript(name='shown.mp4').id
+                tid = self.transcript(name=f'{name}.mp4', status=tstore.INTERRUPTED).id
+                window = self.window(None)
+                window.open_transcript(shown)
+                cell = window.past_table.cell_widget(window._past_ids.index(tid), tw.RESUME_COLUMN)
+                change(self.store.head(tid))
+                self.buttons(cell)['繼續'].click()
+                self.assertFalse(self.queue.active())
+                said = getattr(window, message)
+                self.assertTrue(said.isVisible())
+                self.assertEqual(said.header_text(), header)
+
+    def test_a_row_whose_file_somebody_else_deleted_does_not_show_the_one_before(self):       # #351
+        for whole in (True, False):         # the folder too, or only the file
+            with self.subTest(whole):
+                gone, before = (self.transcript(name=name).id for name in ('gone.mp4', 'before.mp4'))
+                window = self.window(None)
+                window.open_transcript(before)
+                folder = self.store.folder(gone)
+                shutil.rmtree(folder)
+                if not whole:
+                    os.mkdir(folder)
+                row = window._past_ids.index(gone)
+                window.past_table.setFocus()
+                window._past_row_activated(row)             # what Up / Down ends in
+                self.assertIsNone(window.source)
+                self.assertEqual(window.past_table.active_row(), row)
+                message = window.unreadable_message
+                self.assertTrue(message.isVisible())
+                self.assertEqual(message.header_text(), '這份逐字稿已經不在了')
+                self.assertIn(folder, message.text().replace('\u200b', ''))
+                self.assertEqual(window.unreadable_button.isVisible(), not whole)
+                window.open_transcript(before)
+                self.assertFalse(message.isVisible())
+                self.assertIsNotNone(window.source)
+
+    def test_a_transcript_that_cannot_be_saved_is_said_once_and_until_it_is(self):       # #351
+        first, second = (self.transcript(name=name).id for name in ('a.mp4', 'b.mp4'))
+        window = self.window(None)
+        window._open_folder = opened = mock.Mock()
+        message = window.unsaved_message
+        self.assertFalse(message.isVisible())
+        with mock.patch.object(tw.error_log, 'report') as report:
+            with mock.patch.object(tstore.os, 'replace', side_effect=OSError(28, 'No space left')):
+                for text in ('x', 'y', 'z'):
+                    self.store.set_edit(first, 0, text)
+                self.assertEqual(report.call_count, 1)
+                (error,), words = report.call_args
+                self.assertEqual((error.transcript_name, words), ('a.mp4', {'stage': 'transcript-save'}))
+                self.assertTrue(message.isVisible())
+                self.assertEqual(message.header_text(), '還沒有存檔：a.mp4')
+                for text in ('x', 'y', 'z'):
+                    self.store.set_edit(second, 0, text)
+                self.assertEqual(report.call_count, 2)
+                self.assertEqual(message.header_text(), '還沒有存檔：a.mp4、b.mp4')
+                window.retry_button.click()
+                self.assertTrue(message.isVisible())
+                window.unsaved_folder_button.click()
+                self.assertEqual(os.path.dirname(opened.call_args.args[0]), self.store.folder(first))
+            window.retry_button.click()
+            self.assertFalse(message.isVisible())
+            self.assertEqual(report.call_count, 2)
+
+    def test_the_switch_for_a_save_that_fails(self):              # #351
+        tid = self.transcript().id
+        window = self.window(None)
+        simulate.arm('transcript-save')
+        self.addCleanup(simulate.disarm)
+        with mock.patch.object(tw.error_log, 'report') as report:
+            self.store.set_edit(tid, 0, 'x')
+            self.store.retry()
+        self.assertTrue(window.unsaved_message.isVisible())
+        entry = tw.error_log.ErrorLog(os.path.join(self.tmp, 'errors.json')).report(
+            *report.call_args.args, **report.call_args.kwargs)
+        self.assertEqual((entry['category'], entry['code']), ('export', 'transcript-not-saved'))
+        self.assertEqual(tw.error_log.entry_title(entry), '逐字稿還沒有存檔')
+        self.assertIn(SOURCE_NAME, tw.error_log.entry_hint(entry))
+        self.assertIn(SOURCE_NAME, tw.error_log.entry_summary(entry))
+        self.store.retry()
+        self.assertFalse(window.unsaved_message.isVisible())
+        self.assertEqual(simulate.armed(), [])
+
     def test_range_selection_survives_a_live_append(self):
         record = self.transcript(n=6, status=tstore.RUNNING)
         self.queue.current = record.id
@@ -1524,6 +1623,36 @@ class Review(Case):
         window.open_transcript(record.id)
         self.assertTrue(window.missing_message.isVisible())
         self.assertIsNone(window.panel.player.source())
+
+    def test_another_file_in_the_place_of_the_source_is_called_that(self):       # #359
+        other = self.transcript(name='other.mp4', n=2, status=tstore.INTERRUPTED)
+        gone = self.transcript(name='gone.mp4', n=2, status=tstore.INTERRUPTED)
+        window = self.window(None)
+        window.open_transcript(other.id)
+        self.assertIn('按「繼續」', window.review_status.text())
+        os.utime(other.source_path, (1.0, 1.0))
+        os.remove(gone.source_path)
+        window.open_transcript(gone.id)
+        self.assertEqual(window.missing_message.header_text(), '找不到原始檔')
+        window.open_transcript(other.id)
+        message = window.missing_message
+        self.assertTrue(message.isVisible())
+        self.assertEqual(message.header_text(), '原始檔已經不是同一個檔案')
+        window.panel.list.setCurrentRow(1)
+        self.assertEqual(window.panel.timeline.message(), message.header_text(), 'one reason')
+        window.toolbox.set_whole(True)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=False) as confirm:
+            self.assertIsNone(window.export_audio())
+        self.assertEqual(confirm.call_args.args[1:3], (message.header_text(), message.text()))
+        self.assertIn('不能繼續', message.text())
+        self.assertNotIn('按「繼續」', window.review_status.text())
+        cell = window.past_table.cell_widget(window._past_ids.index(other.id), tw.RESUME_COLUMN)
+        self.assertIsNone(cell)
+        # the same recording with another time: the user points at it, and it goes on
+        with mock.patch.object(QFileDialog, 'getOpenFileName', return_value=(other.source_path, '')):
+            self.assertTrue(window.relocate())
+        self.assertFalse(message.isVisible())
+        self.assertIn('按「繼續」', window.review_status.text())
 
 
 class Exporting(Case):
@@ -2664,7 +2793,7 @@ class TheClipIsNotHereYet(Case):
         self.choose_and_press(1)
         self.gate.set()
         wait_until(lambda: self.panel.timeline.message(), what='the message')
-        self.assertIn('decode_failed', self.panel.timeline.message())
+        self.assertEqual(self.panel.timeline.message(), '無法讀取原始檔的這一段')
         self.assertFalse(self.panel.timeline.isPlaying())
         self.assertFalse(self.panel._clip_awaited)
         self.panel.list.setCurrentRow(2)            # and the next line is as usual
@@ -2816,7 +2945,7 @@ class Source(Case):
         source.load_audio('0', lambda key, data, message: answers.append((data, message)))
         wait_until(lambda: answers, what='the failure')
         self.assertIsNone(answers[0][0])
-        self.assertIn('decode_failed', answers[0][1])
+        self.assertEqual(answers[0][1], '無法讀取原始檔的這一段', 'no word of the program')
 
     def test_a_request_the_user_has_left_is_not_decoded(self):
         record = self.transcript()

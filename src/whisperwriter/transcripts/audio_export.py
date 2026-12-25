@@ -20,7 +20,8 @@ range, so a file name still points at the same sentence after an export of a sel
 in a name is the cue's start in the SOURCE, `HH-MM-SS.mmm` (a colon is not allowed in a Windows
 file name).
 
-Failure and cancel leave nothing half done. A single file is cut to `<name>.part` and renamed over
+Failure and cancel leave nothing half done. A single file is cut to `<name>.part` (another name when
+there is a file of that one) and renamed over
 the target only when FFmpeg finished (a file of that name the user agreed to replace stays until
 then); a folder that was started is emptied of what this run wrote and removed again. Nothing here
 touches Qt, the transcript store or the correction files.
@@ -106,6 +107,28 @@ def unique_folder(parent, name):
         return path
 
 
+def free_name(path):
+    """`path`, or `name (2).ext`, `name (3).ext` ... when there is something of that name."""
+    stem, ext = os.path.splitext(path)
+    candidate, attempt = path, 1
+    while os.path.lexists(candidate):
+        attempt += 1
+        candidate = f'{stem} ({attempt}){ext}'
+    return candidate
+
+
+def _new_part(target):
+    """An empty file of ours beside `target`, for FFmpeg to write over: the user can have a file of the
+    name `<target>.part`, a download for one (#359)."""
+    while True:
+        part = free_name(target + PART_SUFFIX)
+        try:
+            os.close(os.open(part, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666))
+        except FileExistsError:
+            continue            # somebody was faster
+        return part
+
+
 def write_segments_csv(path, rows):
     """`rows`: (file name, Clip) each. UTF-8 with a BOM, which is what makes Excel read the
     Chinese text right; columns `CSV_COLUMNS`, times as `HH:MM:SS.mmm`."""
@@ -126,11 +149,11 @@ def _remove(path):
 def export_single(clip, source, ffmpeg, fmt, target, cancelled=lambda: False, low_priority=True):
     """Cut `clip` of `source` to `target`; returns [target]. The file appears only when it is
     whole. Raises media.MediaError ('cancelled', 'decode_failed', ...) or OSError."""
-    part = target + PART_SUFFIX
-    media.cut_clip(source, ffmpeg, clip.start, clip.duration, part, fmt, cancelled, low_priority)
+    part = _new_part(target)
     try:
+        media.cut_clip(source, ffmpeg, clip.start, clip.duration, part, fmt, cancelled, low_priority)
         os.replace(part, target)
-    except OSError:
+    except BaseException:
         _remove(part)
         raise
     return [target]

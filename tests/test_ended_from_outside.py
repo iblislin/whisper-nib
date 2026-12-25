@@ -122,6 +122,8 @@ PROGRAM = textwrap.dedent('''
         view.source.draftTyped.emit('1', 'typed', None)
         said('the page holds', sorted(view.source._pending_drafts), store.load(running.id).drafts)
         transcription._writer.submit(write_sound)
+        if way == 'term-unsaved':
+            os.chmod(store.folder(running.id), 0o500)
         said('ends by', way)
         if way == 'exit':
             app.exit_app()
@@ -204,6 +206,18 @@ class EndedFromOutside(unittest.TestCase):
                 status, cleaned, found, sound = self.end(way)
                 self.check_text(found)
                 self.assertEqual((status, cleaned, sound), (0, [], 5))
+
+    def test_what_cannot_be_saved_in_its_place_is_saved_in_another(self):       # #351
+        done, folder = self.run_program('term-unsaved')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn('Traceback', done.stderr)
+        copies = os.path.join(folder.name, 'transcripts-unsaved')
+        name, = os.listdir(copies)
+        self.assertIn(os.path.join(copies, name), done.stdout, 'the log says where')
+        with open(os.path.join(copies, name), encoding='utf-8') as f:
+            copy = json.load(f)
+        self.assertEqual([cue['recognized'] for cue in copy['cues']], ['written', 'held back'])
+        self.assertEqual(copy['drafts'], {'0': 'draft', '1': 'typed'})
 
     def test_the_session_ends_and_windows_stops_it_at_once(self):
         status, cleaned, found, sound = self.end('session')

@@ -119,6 +119,9 @@ BLOCKERS = {
                      'was left on the clipboard'),
     'transcripts': QT_TRANSLATE_NOOP(
         'update_ui', 'the files on the Transcripts page have been transcribed'),
+    'unsaved': QT_TRANSLATE_NOOP(
+        'update_ui', 'the transcript that could not be saved has been saved; the Transcripts page says '
+                     'which one'),
     'export': QT_TRANSLATE_NOOP('update_ui', 'the audio export has finished'),
     'model': QT_TRANSLATE_NOOP('update_ui', 'the model download has finished'),
     'engine': QT_TRANSLATE_NOOP('update_ui', 'the model has been loaded'),

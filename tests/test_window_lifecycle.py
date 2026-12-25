@@ -170,7 +170,16 @@ def build_app(testcase, window=None):
         time.sleep(0.005)
     testcase.addCleanup(setattr, host, '_shutting_down', True)
     testcase.addCleanup(drop_error_toaster, host)
+    testcase.addCleanup(stop_pause_watch, host)
     return host
+
+
+def stop_pause_watch(host):
+    """The watch for pauses (#332) that the end of the start has made. Left behind, it goes on watching
+    the windows of the tests after this one, and asks a window that is gone for its page."""
+    watch = getattr(host, 'pause_watch', None)
+    if watch is not None:
+        watch.stop()
 
 
 def drop_error_toaster(host):

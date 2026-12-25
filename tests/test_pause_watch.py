@@ -25,6 +25,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+import shiboken6  # noqa: E402
 from PySide6.QtCore import QEvent, QObject, Qt, Signal  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
@@ -333,6 +334,28 @@ class InTheProgram(unittest.TestCase):
         self.assertEqual(watch._page(), 'page 3')
         window.isVisible.return_value = False       # the correction popup alone
         self.assertEqual(watch._page(), '-')
+
+    def test_a_window_that_has_been_deleted_has_no_page(self):
+        """The watch notes a pause inside an event filter, which must not raise. The program never deletes
+        its window; a watch that a test had left behind made a test of another module fail."""
+        window = QWidget()
+        window.show()
+        handler, clock = Lines(), [100.0, 500.0]
+        host = mock.MagicMock(app=FakeApp(ACTIVE), settings_window=window)
+        watch = main._watch_pauses(host)
+        self.addCleanup(watch.stop)
+        watch._log = logging.Logger('test')
+        watch._log.addHandler(handler)
+        watch._read = lambda: tuple(clock)
+        watch._timer.stop()
+        watch._wake()
+        shiboken6.delete(window)
+        with self.assertRaises(RuntimeError):       # the control
+            watch._page()
+        clock[:] = [101.0, 501.0]
+        self.assertFalse(watch.eventFilter(None, QEvent(QEvent.Type.Resize)))
+        line, = handler.lines
+        self.assertIn("page '-'", line)
 
 
 if __name__ == '__main__':

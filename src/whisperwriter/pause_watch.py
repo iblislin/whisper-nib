@@ -188,7 +188,15 @@ class PauseWatch(QObject):
         self._written += 1
         at = time.strftime('%H:%M:%S', time.localtime(self._wall() - pause / 1000.0))
         self._log.info("ui: the window stood still for at least %d ms at %s (page '%s', computing %d ms)",
-                       round(pause), at, self._page(), round(busy))
+                       round(pause), at, self._page_name(), round(busy))
+
+    def _page_name(self):
+        """'-' when the window cannot be asked, such as one that has been deleted: this can run inside an
+        event filter, which must not raise."""
+        try:
+            return self._page()
+        except Exception:  # noqa: BLE001
+            return '-'
 
     def _write_sum(self):
         if self._more:

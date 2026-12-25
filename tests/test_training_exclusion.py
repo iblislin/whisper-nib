@@ -25,6 +25,7 @@ import json
 import tempfile
 import unittest
 import wave
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -285,6 +286,25 @@ class ReviewTools(Case):
         self.assertEqual([d['wav'] for d in cli.pending_drafts(drafts)], [A, B])   # control
         training_exclusion.set_excluded(self.rec, A, True)
         self.assertEqual([d['wav'] for d in cli.pending_drafts(drafts)], [B])
+
+    def test_the_terminal_review_does_not_write_back_what_was_deleted_meanwhile(self):       # #358
+        cli = load_path('whisper_review_358', os.path.join(REPO, 'bin', 'whisper-review'))
+        for answer in ('', 's', 'x', 'e'):
+            with self.subTest(answer):
+                training_exclusion.set_excluded(self.rec, A, False)
+                if os.path.exists(self.corrections):
+                    os.remove(self.corrections)
+                answers = iter([answer, ''])
+
+                def ask(_prompt):
+                    training_exclusion.set_excluded(self.rec, A, True)      # the last step of a deletion
+                    return next(answers)
+                with mock.patch('builtins.input', ask), mock.patch.object(cli, 'play_wav'), \
+                        mock.patch.object(cli, 'edit_text', side_effect=lambda text: text + ' edited'), \
+                        contextlib.redirect_stdout(io.StringIO()) as said:
+                    cli.run_review()
+                self.assertEqual([row['wav'] for row in read_jsonl(self.corrections)], [B])
+                self.assertIn('not saved', said.getvalue())
 
     def test_the_web_review_neither_offers_nor_records_an_excluded_record(self):
         web = load_path('whisper_review_web_186', os.path.join(REPO, 'bin', 'whisper-review-web'))

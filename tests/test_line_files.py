@@ -16,6 +16,7 @@ import sandboxed  # noqa: E402,F401
 import importlib.machinery
 import importlib.util
 import json
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -24,7 +25,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.dont_write_bytecode = True
 
-from whisperwriter import decode_log, line_files, training_exclusion, transcription  # noqa: E402
+from whisperwriter import decode_log, line_files, record_delete, training_exclusion, transcription  # noqa: E402
 from whisperwriter.evalset import store  # noqa: E402
 
 A, B = '20261201-100000-001.wav', '20261201-100001-002.wav'
@@ -65,6 +66,34 @@ class Case(unittest.TestCase):
             return f.read().split(b'\n')
 
 
+@unittest.skipIf(sys.platform == 'win32', 'the program is alone there: the tools that append are scripts for Linux')
+class AnotherProcess(Case):
+    """#358: bin/whisper-review appends while the program rewrites the file for a deletion."""
+
+    def test_a_line_that_comes_between_the_last_look_and_the_replacement_is_not_lost(self):
+        self.put('corrections.jsonl', b'{"wav": "a"}\n{"wav": "b"}\n')
+        real, started = os.replace, []
+
+        def replace(src, dst):
+            code = (f'import sys; sys.path.insert(0, {os.path.join(REPO, "src")!r})\n'
+                    'from whisperwriter import line_files\n'
+                    'print("here", flush=True)\n'
+                    f'line_files.append({dst!r}, "new\\n")')
+            started.append(subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE, text=True))
+            self.assertEqual(started[0].stdout.readline(), 'here\n')
+            try:
+                started[0].wait(1)          # without the lock it is done long before
+            except subprocess.TimeoutExpired:
+                pass
+            real(src, dst)
+        with mock.patch.object(os, 'replace', replace):
+            record_delete._rewrite(self.path('corrections.jsonl'),
+                                   lambda lines: ([line for line in lines if b'"a"' not in line], 1))
+        self.assertEqual(started[0].wait(30), 0)
+        started[0].stdout.close()
+        self.assertEqual(self.lines('corrections.jsonl'), [b'{"wav": "b"}', b'new', b''])
+
+
 class Append(Case):
     def test_whole_lines_follow_each_other(self):
         line_files.append(self.path('x'), '一\n')
@@ -75,6 +104,16 @@ class Append(Case):
         self.put('x', TORN)
         line_files.append(self.path('x'), 'next\n')
         self.assertEqual(self.lines('x'), [TORN, b'next', b''])
+
+    def test_a_file_that_never_looks_the_same_does_not_hang(self):
+        """A file system whose numbers of files change at every look: the line is written all the same."""
+        self.put('x', TORN)
+        with mock.patch.object(line_files.os.path, 'samestat', return_value=False) as look, \
+                mock.patch.object(line_files, 'LOCKS', line_files.fcntl is not None):
+            line_files.append(self.path('x'), 'next\n')
+        self.assertEqual(self.lines('x'), [TORN, b'next', b''])
+        if line_files.LOCKS:
+            self.assertEqual(look.call_count, line_files.ATTEMPTS)
 
     def test_a_text_that_utf8_cannot_hold_writes_nothing(self):
         self.put('x', b'one\n')

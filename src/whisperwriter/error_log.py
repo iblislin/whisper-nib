@@ -71,6 +71,9 @@ LABEL = 'label'
 # Another stage (#354): the folder of a transcript could not be deleted. Likewise.
 TRANSCRIPT_DELETE = 'transcript-delete'
 RECORD_DELETE = 'record-delete'         # the same for a dictation
+# Another stage (#351): a transcript could not be saved, twice in a row. Likewise. The exception's
+# `transcript_name` is the name that the list shows.
+TRANSCRIPT_SAVE = 'transcript-save'
 CATEGORIES = (GPU, MODEL_LOAD, TRANSCRIBE, PASTE, NETWORK, MICROPHONE, FONT, EXPORT)
 # Stages whose failure is not followed by the recorder's own 'error' status: main.py shows the
 # label's error itself for them.
@@ -100,7 +103,8 @@ MODEL_NOT_DELETED = 'model-not-deleted'     # a downloaded model's file stayed (
 LABELS_NOT_SAVED = 'labels-not-saved'       # of a whole continuous recording (#321)
 TRANSCRIPT_NOT_DELETED = 'transcript-not-deleted'   # its text, and a recording's sound, stayed (#354)
 RECORD_NOT_DELETED = 'record-not-deleted'           # nor all of a dictation (#354)
-CODES = (LABELS_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
+TRANSCRIPT_NOT_SAVED = 'transcript-not-saved'       # it is in memory, and is tried again (#351)
+CODES = (TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED,MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
          NO_PASTE_KEY, PASTE_NOT_SET_UP, PASTE_NOT_READ, ANOTHER_WINDOW, CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
 # A transcript that failed (#271, `report_transcript`). Not in CODES: it has no sentences in the
@@ -174,6 +178,7 @@ _TITLES = {
     MODEL_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'The model was not deleted'),
     TRANSCRIPT_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'The transcript was not deleted'),
     RECORD_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'The dictation was not fully deleted'),
+    TRANSCRIPT_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'The transcript is not saved yet'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'The corrections were not saved'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'The old text was not replaced'),
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'No API key'),
@@ -229,6 +234,8 @@ _SUMMARIES = {
         'error_log', 'A transcript could not be deleted, and is still in the list'),
     RECORD_NOT_DELETED: QT_TRANSLATE_NOOP(
         'error_log', 'A part of a dictation could not be deleted, and it is still in the list'),
+    TRANSCRIPT_NOT_SAVED: QT_TRANSLATE_NOOP(
+        'error_log', 'The transcript "{name}" could not be saved'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP(
         'error_log', 'Not all labels of this continuous recording could be saved'),
     NO_KEY: QT_TRANSLATE_NOOP(
@@ -302,6 +309,10 @@ _ADVICE = {
     RECORD_NOT_DELETED: QT_TRANSLATE_NOOP(
         'error_log', 'Another program may have its sound open: close it and delete the dictation '
         'again; the details say which file'),
+    TRANSCRIPT_NOT_SAVED: QT_TRANSLATE_NOOP(
+        'error_log', 'Its text is still there while WhisperNib runs, and saving is tried again by '
+        'itself. Check that the disk has room and that you may write to the folder; the details say '
+        'which one'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP(
         'error_log', 'The text is pasted all the same. Check the space on the disk, then label '
         'the segments again; the details say which file'),
@@ -348,6 +359,8 @@ _HINTS = {
     TRANSCRIPT_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use its files'),
     RECORD_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use its files'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'Check the space on the disk'),
+    TRANSCRIPT_NOT_SAVED: QT_TRANSLATE_NOOP(
+        'error_log', '{name}: the text is still there; check the disk'),
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter an API key in the settings'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter its key in the settings'),
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
@@ -380,12 +393,14 @@ def category_name(category):
     return tr(_NAMES[category])
 
 
-def _say(table, code, device=None):
+def _say(table, code, device=None, name=None):
     """The sentence of `code` from `table`, with `{device}` (only the no-audio code has one)
-    filled in: the device's name, or UNKNOWN_DEVICE."""
+    filled in: the device's name, or UNKNOWN_DEVICE; and `{name}` (a transcript's, #351)."""
     text = tr(table[code])
     if '{device}' in text:
         text = text.replace('{device}', device or tr(UNKNOWN_DEVICE))
+    if '{name}' in text:
+        text = text.replace('{name}', name or '?')
     return text
 
 
@@ -393,16 +408,16 @@ def code_title(code, device=None):
     return _say(_TITLES, code, device)
 
 
-def code_summary(code, device=None):
-    return _say(_SUMMARIES, code, device)
+def code_summary(code, device=None, name=None):
+    return _say(_SUMMARIES, code, device, name)
 
 
 def code_advice(code, device=None):
     return _say(_ADVICE, code, device)
 
 
-def code_hint(code, device=None):
-    return _say(_HINTS, code, device)
+def code_hint(code, device=None, name=None):
+    return _say(_HINTS, code, device, name)
 
 
 def entry_title(entry):
@@ -413,7 +428,7 @@ def entry_summary(entry):
     if entry['code'] == TRANSCRIPT:
         from whisperwriter.ui.failure_words import failure_text    # it imports this module
         return failure_text(entry.get('message'))
-    return code_summary(entry['code'], entry.get('device'))
+    return code_summary(entry['code'], entry.get('device'), entry.get('name'))
 
 
 def entry_advice(entry):
@@ -427,7 +442,7 @@ def entry_hint(entry):
     """The toast's one line: the retry on the CPU when there was one, else what to do."""
     if entry.get('fallback') == FALLBACK_CPU and entry['code'] in _FALLBACK_HINTS:
         return tr(_FALLBACK_HINTS[entry['code']])
-    return code_hint(entry['code'], entry.get('device'))
+    return code_hint(entry['code'], entry.get('device'), entry.get('name'))
 
 
 def entry_fallback_note(entry):
@@ -515,6 +530,8 @@ def classify(exc, stage=None):
         return EXPORT, TRANSCRIPT_NOT_DELETED
     if stage == RECORD_DELETE:
         return EXPORT, RECORD_NOT_DELETED
+    if stage == TRANSCRIPT_SAVE:
+        return EXPORT, TRANSCRIPT_NOT_SAVED
     if stage == 'recording':
         return MICROPHONE, MICROPHONE
     return TRANSCRIBE, 'transcribe'
@@ -620,6 +637,8 @@ class ErrorLog:
         device = getattr(exc, 'device', None)       # the no-audio code names its microphone (#76)
         if code == NO_AUDIO and device:
             entry['device'] = _cut(device, MESSAGE_LIMIT)
+        if code == TRANSCRIPT_NOT_SAVED:
+            entry['name'] = _cut(getattr(exc, 'transcript_name', ''), MESSAGE_LIMIT)
         return entry
 
     def report(self, exc, stage=None, fallback=None):

@@ -104,6 +104,8 @@ class Base(unittest.TestCase):
         self.host = host
         # a deferred build still queued when the test ends must not run in the next test
         self.addCleanup(setattr, host, '_shutting_down', True)
+        from test_window_lifecycle import stop_pause_watch
+        self.addCleanup(stop_pause_watch, host)
         if settle:
             self.assertTrue(pump(lambda: not host._engine_loading), 'the engine never arrived')
             self.assertTrue(pump(lambda: host.correction_popup is not None))
