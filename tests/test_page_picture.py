@@ -23,7 +23,7 @@ import numpy  # noqa: E402
 from fomantic_qt import dimmer as fomantic_dimmer, modal as fomantic_modal  # noqa: E402
 from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QImage  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QScrollArea, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -110,6 +110,8 @@ class Question(Base):
         one, other = self.window(), self.window()
         for options in ({}, {'blocking': False}):
             ours, model = self.question(one, **options), self.question(other, **options)
+            # its picture of the box has a scroll bar that ours has not (test_nothing_jumps_when_it_is_open)
+            model.findChild(QScrollArea).setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             for act in ('show_modal', 'hide_modal'):
                 getattr(ours, act)()
                 getattr(fomantic_modal.Modal, act)(model)
@@ -127,6 +129,19 @@ class Question(Base):
                     apart = max(apart, abs(now - self.picture_of_rest(one, act)).max())
                     self.clock.frame()
                 self.assertGreater(apart, 20, 'control: the pictures do change')
+
+    def test_nothing_jumps_when_it_is_open(self):
+        """fomantic-qt's picture of the box is older than the height of its text: a scroll bar showed
+        all the way and went at the end."""
+        window = self.window()
+        modal = self.question(window)
+        modal.show_modal()
+        self.clock.frame(496)
+        self.assertEqual(modal.phase(), 'in')
+        nearly = self.picture(window)
+        self.clock.run()
+        self.assertEqual(modal.phase(), 'shown')
+        self.assertLessEqual(abs(nearly - self.picture(window)).max(), 40)      # (a bar: 80 and more)
 
     def picture_of_rest(self, window, act, kept={}):  # noqa: B006
         """The first picture of this window in this act, to compare the later ones with."""
