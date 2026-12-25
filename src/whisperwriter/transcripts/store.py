@@ -660,6 +660,19 @@ class TranscriptStore(QObject):
         self.listChanged.emit()
         return failed
 
+    def copy_places(self):
+        """Where copies of transcripts can be (unsaved_copies), for a look on another thread."""
+        return list(self._copy_places)
+
+    def delete_copies(self, paths):
+        """Delete these of `unsaved_copies.kept` (#369). The OSError of the first one that stayed, or None."""
+        gui_thread.assert_gui_thread('TranscriptStore.delete_copies')       # `save_copies` writes there
+        try:
+            simulate.fire('copy-delete')
+        except OSError as error:
+            return error
+        return unsaved_copies.remove_kept(paths)
+
     def delete_audio(self, tid):
         """Remove the sound of a recording and keep its text. False when sound is left: a file
         that cannot be removed, a recording still running, or the transcript of a file, whose

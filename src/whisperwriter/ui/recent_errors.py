@@ -78,6 +78,8 @@ _KIND_TITLES = {
         'recent_errors', 'record-delete: a dictation cannot be deleted'),
     'transcript-save': QT_TRANSLATE_NOOP(
         'recent_errors', 'transcript-save: a transcript cannot be saved'),
+    'copy-delete': QT_TRANSLATE_NOOP(
+        'recent_errors', 'copy-delete: a kept copy of a transcript cannot be deleted'),
 }
 _KIND_NOTES = {
     'cuda-oom': QT_TRANSLATE_NOOP(
@@ -130,6 +132,9 @@ _KIND_NOTES = {
     'transcript-save': QT_TRANSLATE_NOOP(
         'recent_errors',
         'The next two times a transcript is saved fail as a full disk does. It is saved 30 seconds later.'),
+    'copy-delete': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'The next deletion of the kept copies fails as a file that is in use does, and removes nothing.'),
 }
 
 
