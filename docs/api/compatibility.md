@@ -25,6 +25,27 @@ its reported version and tells the user to update the server.
 - Tightening a constraint, or adding an enum value to a **response** field (strict clients may
   reject it; adding one to a request field is compatible).
 
+## What a model says about itself (`model_details`)
+
+`model_details` of `GET /v1/capabilities` (#383) has one entry for each model. A server need not have it.
+Each member of an entry has three states:
+
+| In the entry | It means | What a client does |
+|---|---|---|
+| not there | the server does not say | what it did before the member existed |
+| `false` | the model cannot | does not count on it |
+| a value | the model can, up to the limit given | uses it |
+
+- **"Not there" never means "cannot".** Older servers and servers of other people say nothing, and they go
+  on working as they do.
+- A member of the wrong type, or with a word that the client does not know, counts as not there. The
+  other members of the entry still count.
+- So adding a member is a compatible change, and so is a new word in `unit`, `keeps`, `timestamps`,
+  `format` or `request_fields`. For that reason they are plain strings and no enums.
+- What "not there" means is part of the contract. Changing it is a breaking change.
+- `version` in `/health` and here is the version of this contract. A server of somebody else that speaks
+  it reports the version it was written for.
+
 ## The streaming preview (`asyncapi.yaml`)
 
 The messages of the preview stream have a version of their own, the protocol id in

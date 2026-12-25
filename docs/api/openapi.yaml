@@ -107,6 +107,11 @@ paths:
         and other programs), any other status, an answer that is not JSON, a missing or malformed
         object, a `protocol` the client does not know, no model for the person's language. Text
         then comes from `POST /v1/audio/transcriptions` alone, as always.
+
+        **`model_details` says what each model can do.** Every member has three states: not there
+        (the server does not say: a client does what it did before the member existed), `false`
+        (the model cannot do it), or a value. So a server without it goes on working as it is.
+        No release fills it in yet.
       responses:
         "200":
           description: What the key can use.
@@ -132,6 +137,41 @@ paths:
                         - id: example-model
                           languages: [zh]
                       max_streams_per_key: 2
+                withDetails:
+                  summary: A later server that says what its model can do
+                  value:
+                    version: 0.5.0
+                    transcription_models: [example-model]
+                    model_details:
+                      - id: example-model
+                        aliases: [example/old-name]
+                        punctuation: true
+                        word_list: {limit: 223, unit: whisper_tokens, keeps: end}
+                        prompt: {limit: 223, unit: whisper_tokens, shared_with_word_list: true}
+                        request_fields:
+                          - temperature
+                          - temperature_fallback
+                          - vad_filter
+                          - condition_on_previous_text
+                        window_s: 30
+                        max_audio_s: 819
+                        timestamps: false
+                        corrections: false
+                bareModel:
+                  summary: A model without punctuation, word list, prompt or time stamps
+                  value:
+                    version: 0.6.0
+                    transcription_models: [bare-model]
+                    model_details:
+                      - id: bare-model
+                        languages: [zh]
+                        punctuation: false
+                        word_list: false
+                        prompt: false
+                        request_fields: []
+                        window_s: false
+                        timestamps: false
+                        corrections: false
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
@@ -393,6 +433,137 @@ components:
             type: string
         streaming_preview:
           $ref: "#/components/schemas/StreamingPreview"
+        model_details:
+          type: array
+          description: |
+            What the models can do, at most one entry for each id in `transcription_models` and none
+            for another model. A model without an entry is one the server says nothing about.
+          items:
+            $ref: "#/components/schemas/ModelDetails"
+        parallel_transcriptions:
+          type: integer
+          minimum: 1
+          description: |
+            How many transcriptions the server decodes at the same time. For a gateway in front of
+            it, which sets its queue by it. Absent: one.
+    ModelDetails:
+      type: object
+      description: |
+        What one model can do. **A member that is not there means that the server does not say**, and
+        never that the model cannot: a client then does what it did before the member existed.
+        `false` means that the model cannot do it. A client takes a member it cannot read, and a
+        word it does not know (`unit`, `keeps`, `timestamps`, `format`), for one that is not there; the
+        other members still count. New words may be added in a patch release.
+      required: [id]
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+          description: The id in `transcription_models`.
+        aliases:
+          type: array
+          description: Other names that a request may send for this model, for example its earlier ones.
+          items:
+            type: string
+        languages:
+          type: array
+          minItems: 1
+          description: |
+            The languages the model was made for: ISO 639-1 codes, ISO 639-3 where that has none.
+            Absent: every language of Whisper.
+          items:
+            type: string
+        punctuation:
+          type: boolean
+          description: Whether the text has punctuation. Absent, it is taken to have it.
+        word_list:
+          description: |
+            The `hotwords` field: how long the list may be, and which end of a longer one is kept
+            (`keeps`: `start` or `end`). `false`: the model takes no such list.
+          oneOf:
+            - const: false
+            - type: object
+              required: [limit, unit]
+              additionalProperties: true
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                unit:
+                  $ref: "#/components/schemas/TextUnit"
+                keeps:
+                  type: string
+                  description: "Known values: `start`, `end`."
+        prompt:
+          description: |
+            The `prompt` field: how long it may be. The end of a longer one is kept. `false`: the
+            model takes no prompt.
+          oneOf:
+            - const: false
+            - type: object
+              required: [limit, unit]
+              additionalProperties: true
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                unit:
+                  $ref: "#/components/schemas/TextUnit"
+                shared_with_word_list:
+                  type: boolean
+                  description: |
+                    True: `hotwords` and `prompt` have this one limit together, and the list goes
+                    first. Absent: each has its own.
+        request_fields:
+          type: array
+          description: |
+            Which of `temperature`, `temperature_fallback`, `vad_filter` and
+            `condition_on_previous_text` change what this model does. One that is not listed changes
+            nothing. Absent: the `capabilities` of `GET /health` say it for the whole server.
+          items:
+            type: string
+        window_s:
+          description: |
+            How many seconds of sound the model hears at once. `false`: it has no such window.
+            Absent: 30, as Whisper.
+          oneOf:
+            - const: false
+            - type: number
+              exclusiveMinimum: 0
+        max_audio_s:
+          type: number
+          exclusiveMinimum: 0
+          description: |
+            The longest recording the server takes, in seconds of 16 kHz mono 16-bit WAV. A longer one
+            is answered with `413`.
+        timestamps:
+          description: |
+            `segment`: with `response_format=verbose_json` the answer has `segments`. `false`: it has
+            none. Absent: a client does not count on them.
+          oneOf:
+            - const: false
+            - type: string
+        corrections:
+          description: |
+            Whether a request may carry what the user's corrections have taught: the id of its form,
+            and the number of entries. Not defined yet; no release has it. It says what the model
+            can use, not that the user allows it to be sent. Absent is the same as `false`.
+          oneOf:
+            - const: false
+            - type: object
+              required: [format, limit]
+              additionalProperties: true
+              properties:
+                format:
+                  type: string
+                limit:
+                  type: integer
+                  minimum: 1
+    TextUnit:
+      type: string
+      description: |
+        What a length of text is counted in. `whisper_tokens`: tokens of Whisper's multilingual
+        tokenizer, of the text as it is sent. `characters`: Unicode code points.
     StreamingPreview:
       type: object
       description: |
@@ -570,6 +741,23 @@ components:
         raw_text:
           type: string
           description: The text as recognised, before post-processing. Present only when the request carried `post_processing`.
+        segments:
+          type: array
+          description: |
+            The parts of the text with their times. Only with `response_format=verbose_json`, and only
+            from a model whose `timestamps` say `segment`. No release sends it yet.
+          items:
+            type: object
+            required: [start, end, text]
+            additionalProperties: true
+            properties:
+              start:
+                type: number
+                description: Seconds from the start of the recording.
+              end:
+                type: number
+              text:
+                type: string
     Error:
       type: object
       description: OpenAI's error shape. The message never contains a request field's value.

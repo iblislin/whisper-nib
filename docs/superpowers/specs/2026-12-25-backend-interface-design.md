@@ -292,7 +292,7 @@ The program sends its key and gets this:
 ```
 
 `819`: 25 MiB are 26,214,400 bytes, a second is 32,000. `languages` is not there, because the model knows all of Whisper's.
-`keeps` depends on question 2. `corrections` gets a value when #224 is in the server.
+`keeps` is `end` since question 2 is settled. `corrections` gets a value when #224 is in the server.
 
 ### The local whisper.cpp with r7.1
 
@@ -440,11 +440,13 @@ For 0.6.0:
 | A server says something false about its model | the suite asks for what is claimed; section 6 has the controls |
 | "Not there" and `false` are mixed up in the code | one function reads the entry; the tests have a row for each state of each member |
 | The model behind a name changes while the program runs | the old entry is used until the next start. The worst case is a list that is cut, as today |
-| oasdiff calls the new `oneOf` breaking | step 1 runs the gate. New optional members in an answer should pass [guess] |
+| oasdiff calls the new `oneOf` breaking | step 1 runs the gate. It does not: three members added, 0 errors, 0 warnings [measured, oasdiff 1.42.0 against v0.4.0] |
 | A server of somebody else speaks our API but has its own version number | `/health` must report the version of the contract; the program compares it with its own. Said in step 1 |
 | The key travels in one more request | only to the address it is stored for, without redirects, never to OpenAI's address or a server without `version` |
 
 ### Questions for the maintainer
+
+Settled on 2026-12-25: question 1 yes, question 2 the end, everywhere. Question 3 is open, and nothing is built for it.
 
 1. **May instruction, draft to correct and memory stay out of the contract for now?** #383 lists all three. Nobody would read them in 0.5.0, and in 0.6.0 only if the
    full BlackBear-ASR is ported. *Recommendation:* yes. The names `instruction` and `draft` are reserved here, and memory goes into the list of models.
