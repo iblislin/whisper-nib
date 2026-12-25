@@ -23,6 +23,7 @@ import io
 import json
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -335,6 +336,26 @@ class CutShort(Folder):
         for step in self.every_step(Killed):
             with self.subTest(step=step):
                 self.again()
+
+    @unittest.skipUnless(hasattr(os, 'fork'), 'the exception above stands for the kill there')
+    def test_the_same_with_processes_that_really_end_there(self):
+        """An exception still runs `finally`, and a kill does not (os._exit in the probe)."""
+        results = os.path.join(self.tmp, 'killed')
+        os.makedirs(results)
+        probe = os.path.join(REPO, 'tests', 'fixtures', 'deletion_kill_probe.py')
+        run = subprocess.run([sys.executable, probe, self.kept, A, results],
+                             capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertGreater(int(run.stdout), 30, 'the control: that many were killed')
+        self.assertEqual(len(os.listdir(results)), int(run.stdout))
+        halves = 0
+        for step in sorted(os.listdir(results), key=int):
+            with self.subTest(step=step):
+                self.rec = os.path.join(results, step)
+                halves += any(name.endswith(('.tmp', '.tmp-delete')) for name in self.tree()
+                              if name not in self.before)
+                self.again()
+        self.assertGreater(halves, 5, 'the control: what `finally` would have removed was there')
 
     def test_the_same_after_a_step_that_failed(self):
         for step in self.every_step(PermissionError):
