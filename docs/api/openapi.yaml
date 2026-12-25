@@ -323,6 +323,12 @@ components:
         ready:
           type: boolean
           description: False while the model is loading.
+        quick:
+          type: boolean
+          description: |
+            True: this server answers `/health` well within 2 seconds, also while it decodes. A
+            client that waits for a transcription may then ask `/health` beside it and take silence
+            for a server that is gone. Absent (servers before 0.4.1): it must not.
         model:
           type: string
           description: The default model id, if the server has one.

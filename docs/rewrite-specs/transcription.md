@@ -479,7 +479,7 @@ last updates of the longest take need 11 ms.
    `OPENAI_API_KEY` of the environment, else the key stored for that server (#132: for any other
    server the stored key only), or, if there is neither, the placeholder or an error (#129, see the
    end of this section)>, base_url=<api.base_url, or
-   'https://api.openai.com/v1' if empty or null>, timeout=15.0, max_retries=3)`. A new client per
+   'https://api.openai.com/v1' if empty or null>, timeout=httpx.Timeout(15.0, connect=2.0), max_retries=3)`. A new client per
    call. (#86: null is the default of `api.base_url`; the settings window shows OpenAI's address
    as the empty field's placeholder.) **(0.3.2, #132)** For a server that is not the OpenAI API the
    client also gets `default_headers` that cancel what the openai library would read from the
@@ -490,7 +490,30 @@ last updates of the longest take need 11 ms.
    `OPENAI_WEBHOOK_SECRET` are read by the library but never become part of a transcription
    request (`tests/test_env_key_scope.py` records the request a local server receives).
    The short timeout plus retries is deliberate: a request stuck in a stalled ssh tunnel is
-   resent instead of hanging for the SDK's 600 s default.
+   resent instead of hanging for the SDK's 600 s default. **(0.4.1, #357)** A server that is only
+   slow must not get the same recording again at once: after a TIMEOUT the client waits 5 s, then
+   10 s, and then raises the timeout; a recording above 30 s is sent again only once. For a
+   recording above 15 s, the timeout's `read` is its length in seconds, at most 120. Every other
+   retry stays with the SDK (a 503 waits for its `Retry-After`).
+   **Whether the server is there** is decided beside the request (`api_watch.Watch`, which runs the
+   SDK call on a thread of its own; the caller waits). Connecting takes at most 2 s for each address
+   of the name (they are tried one after the other) and 4 s in all, the name lookup and TLS
+   included; a ping connects within the same limits. While the answer is awaited, `GET /health` is asked every 3 s, with 2 s for the reply, without key
+   or cookie; two in a row without a health answer end the wait and close the connection. Both raise
+   `APIConnectionError('The server does not answer: ...')`, with no further try. Only a server
+   whose `/health` says `"quick": true` (our gateway from 0.4.1) is judged so: known from
+   `server_version`, or found out by the first ping. Any other answer (404, 401, a redirect, 5xx,
+   another health, an older gateway's) means that it is never pinged again
+   in this process; a first ping without any answer is repeated by the next requests, 3 in all. The
+   OpenAI API is never pinged.
+   **A server that promises to be quick and answers its pings is waited for**: `read` and the waits
+   above do not count, and the recording is sent once. That wait ends after 300 s from the first
+   sending, or after the recording's length when that is longer: an `APIConnectionError` with
+   `server_too_slow`. A 504 or 524 that comes 15 s or more after the sending is not tried again, a
+   502, 520 or lost connection then only once more: `server_cut_off`. `error_log` has words of
+   their own for both. The caller's `api_watch.Waits` is told once that the wait goes past `read`,
+   and can end it (`WaitEnded`, which nobody reports). The recording is kept or not as in every
+   failure: `misc.save_recordings` decides, and it has no row in index.tsv.
 2. Body: the samples (after `levelled`, #83: peak-normalised to -1 dBFS unless
    `recording_options.normalise_audio` is off) written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile
    default for int16 data), uploaded as `file=('audio.wav', <bytes stream>, 'audio/wav')`.
@@ -677,7 +700,7 @@ visible to the user.
 
 - `transcribe` runs on the `ResultThread`; `create_local_model` runs on the GUI thread at start-up
   (`main.py`) or in `selftest` / `evalset.score` workers. No locking in this module.
-- Blocking calls: OpenCC CLI (≤10 s timeout), the HTTP request (15 s per attempt, up to 3 retries),
+- Blocking calls: OpenCC CLI (≤10 s timeout), the HTTP request (up to minutes, §5; its owner can end it),
   the local model.
 
 ## 8. Platform differences

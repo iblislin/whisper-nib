@@ -636,6 +636,41 @@ class QueueEndpointTest(LimitsCase):
         self.assertEqual((outcome['first'].status_code, outcome['second'].status_code), (200, 401))
         self.assertEqual(len(backend.calls), 1, 'the revoked key reached the backend')
 
+    def test_nor_when_the_slot_is_taken_while_the_gateway_looks_whether_the_client_is_there(self):
+        # #357: that look (limits.Caller) lets another request run; the slot was still free before it
+        gate, started, looking = threading.Event(), threading.Event(), threading.Event()
+        backend = backends.FakeBackend(gate=gate, started=started)
+        db = os.path.join(self.tmp, 'keys.db')
+        elsewhere = keys.KeyStore(db)
+        revoked = elsewhere.issue(('corp', 'alice'), 'laptop')
+
+        class SlowLook(limits.Caller):
+            async def __aenter__(self):
+                if not looking.is_set():            # the first request that comes: the revoked one
+                    looking.set()
+                    await asyncio.to_thread(started.wait, WAIT)
+                return await super().__aenter__()
+        original, limits.Caller = limits.Caller, SlowLook
+        self.addCleanup(setattr, limits, 'Caller', original)
+        client = self.client(backend, key_db=db, queue_max=2, queue_timeout_s=60)
+        self.hold(gate)
+        parked = self.parked(client)
+        outcome = {}
+        second = threading.Thread(
+            target=lambda: outcome.__setitem__('second', post(client, key=revoked)), daemon=True)
+        self.threads.append(second)
+        second.start()
+        self.assertTrue(looking.wait(WAIT), 'the request never came so far')
+        first = self.start(client, outcome, 'first')
+        self.assertTrue(parked.wait(WAIT), 'the second request never queued')
+
+        self.assertEqual(len(elsewhere.revoke_owner(('corp', 'alice'))), 1)
+        gate.set()
+        first.join(WAIT)
+        second.join(WAIT)
+        self.assertEqual((outcome['first'].status_code, outcome['second'].status_code), (200, 401))
+        self.assertEqual(len(backend.calls), 1, 'the revoked key reached the backend')
+
     def test_a_queued_request_reports_its_wait_and_a_held_one_its_decode(self):
         # #47: Server-Timing splits the server's time into the wait for a slot and the decode
         gate, started = threading.Event(), threading.Event()

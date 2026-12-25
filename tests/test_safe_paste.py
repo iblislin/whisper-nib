@@ -47,6 +47,7 @@ from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from wait_support import assert_within, sleep_pump, wait_out_timers  # noqa: E402
 from fake_windows_clipboard import RecordingClipboard  # noqa: E402
+import fake_x11_keys  # noqa: E402
 from fake_loan import FakeLoan, no_threads  # noqa: E402
 from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 import test_correction_popup  # noqa: E402
@@ -383,6 +384,8 @@ class PasteCase(unittest.TestCase):
                 (sim_mod, 'own_window_has_focus', answer('own')),
                 (sim_mod.wayland_session, 'is_wayland', lambda: self.wayland),
                 (sim_mod.subprocess, 'run', run),
+                (sim_mod.x11_keys, 'backspaces', fake_x11_keys.keyboard(
+                    lambda number: number > 1 or self.events.append(fake_x11_keys.deleted(1)), lambda: '111')),
                 (sim_mod, '_xdotool', lambda *a: ''),
                 (sim_mod, 'window_class', lambda w: ''),
                 (sim_mod, 'active_window_id', lambda: '111'),
@@ -482,7 +485,8 @@ class TheLockedScreen(PasteCase):
         self.sim = self.make('pynput')
         self.locked = [False, False, True]
         clock = iter(range(1000))       # a second per look
-        with mock.patch.object(sim_mod.time, 'monotonic', lambda: next(clock)):
+        with mock.patch.object(sim_mod.time, 'monotonic', lambda: next(clock)), \
+                mock.patch.object(sim_mod, 'X11_LOOK_S', 2):        # (one of them is not about typing)
             self.refused('screen-locked', 'abcdef')
         self.assertEqual([c.args[0] for c in self.sim.keyboard.press.call_args_list], ['a'])
 
@@ -726,7 +730,8 @@ class TheUserIsTold(PasteCase):
         self.assertEqual(self.entry(), ('paste', 'target-gone', 'paste'))
 
     def test_the_words(self):
-        for code in ('screen-locked', 'own-window', 'no-paste-key', 'not-typed', 'paste-not-set-up', 'another-window'):
+        for code in ('screen-locked', 'own-window', 'no-paste-key', 'not-typed', 'paste-not-set-up', 'another-window',
+                     'interrupted', 'program-busy'):
             self.assertIn(code, error_log.CODES)
             self.assertEqual(error_log.classify(PasteNotSent(code)), ('paste', code))
             self.assertIn(code, update_blockers.LEFT_ON_THE_CLIPBOARD)

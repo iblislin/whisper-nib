@@ -109,6 +109,29 @@ class TheClipboard(WaylandCase):
         ours.restore(old, loan)
         self.assertEqual((self.server.paste(), self.server.paste('primary')), (b'newer', b'marked'))
 
+    def test_copied_after_the_reading_and_before_our_text(self):
+        # #353: what is kept is what is replaced, not what was there when it was read
+        ours = self.fake()
+        self.server.user_copies('clipboard', text_content('old'))
+        self.server.user_copies('primary', text_content('marked'))
+        old = ours.read_selections()
+        self.server.user_copies('clipboard', text_content('newer'))
+        ours.once(lambda desk: desk.client.sync())      # (the news of it has arrived)
+        loan = ours.lend('dictated', old)
+        ours.restore(old, loan)
+        self.assertEqual((self.server.paste(), self.server.paste('primary')), (b'newer', b'marked'))
+
+    def test_a_text_under_another_spelling_of_its_type(self):
+        for name in ('text/plain;charset=UTF-8', 'text/plain;charset=Utf-8'):
+            with self.subTest(name):
+                ours = self.fake()
+                self.server.user_copies('clipboard', {name: 'the only one'.encode()})
+                old = ours.read_selections()
+                self.assertIsNotNone(old['clipboard'], 'it was read as empty')
+                loan = ours.lend('dictated', old)
+                ours.restore(old, loan)
+                self.assertEqual(self.server.paste(name=name), b'the only one')
+
     def test_copied_files_formatting_and_a_password_mark_come_back_too(self):
         ours = self.fake()
         copied = {'text/plain': b'secret', 'text/html': b'<b>x</b>', 'image/png': b'PNG',

@@ -893,8 +893,12 @@ class ReplayThroughTheApplication(Isolated):
         delay.start()
         self.addCleanup(delay.stop)
 
-    def replay(self, *extra):
-        options = debug_trace.parse_options(['--replay', self.wav, *extra], {})
+    def replay(self, *extra, ring_ms=600_000):
+        """`ring_ms`: how long the device keeps sound that nobody fetched. Longer than the whole run here,
+        because with the 100 ms of a real one a process that stands still loses a part of the speech, and
+        rightly: one burst of the two was not there any more to be cut."""
+        options = debug_trace.parse_options(
+            ['--replay', self.wav, '--replay-ring-ms', str(ring_ms), *extra], {})
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             session = debug_trace.attach(self.host, options)
@@ -979,7 +983,7 @@ class ReplayThroughTheApplication(Isolated):
                 time.sleep(0.45)
             return original(status)
         with mock.patch.object(audio_stats, 'note_callback', held):
-            session, output = self.replay('--replay-ring-ms', '100')
+            session, output = self.replay(ring_ms=100)
         feed = session.replay.feed
         self.assertGreaterEqual(feed.flags_sent, 1)
         self.assertGreater(feed.dropped, 3)

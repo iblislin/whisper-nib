@@ -97,6 +97,10 @@ BROWSERS = frozenset({'chromium', 'chrome', 'brave', 'msedge', 'vivaldi-bin', 'o
 LOOKED = 'looked'
 
 
+class Newer(Busy):
+    """Somebody has copied since the old content was read (Clipboard.lend)."""
+
+
 def text_content(text):
     """{target: (type, format, bytes)} of a plain text."""
     data = text.encode('utf-8', 'surrogatepass')
@@ -300,10 +304,19 @@ class Clipboard:
     def holds(self, loan):
         return self.loan() is loan
 
-    def lend(self, text, saved, why=''):
-        """Offer `text`; the Loan. Raises Busy when the clipboard cannot be had."""
+    def moment(self):
+        """The server's time now, for lend(); None when it cannot be had."""
+        try:
+            return self._ask(lambda _given_up: self._x.now())
+        except Busy:
+            return None
+
+    def lend(self, text, saved, why='', since=None):
+        """Offer `text`; the Loan. Raises Busy when the clipboard cannot be had. `since`: a moment() from
+        before `saved` was read. When somebody has copied after it, Newer: read again (#353). It is the
+        server that refuses, so nothing gets lost in between."""
         with self._handing:
-            return self._ask(self._lend, text, saved, why)
+            return self._ask(self._lend, text, saved, why, since)
 
     def hand_over(self, loan, start):
         """`loan` has given back a plain text: start(text) starts a tool that offers it from now on, and gives
@@ -392,10 +405,15 @@ class Clipboard:
     def wait_for_the_last(self, seconds):
         """Until the program the last key went to has read its text, or the wait for it is over (at most
         `seconds` after that key): it would paste the next text twice."""
-        while ((loan := self._loan) is not None and loan.key_at is not None and loan.sent
-               and not loan.over and loan.verdict() in (UNREAD, LOOKED)
-               and time.monotonic() < loan.key_at + seconds):
+        while self.not_read_yet(seconds):
             time.sleep(POLL_S)
+
+    def not_read_yet(self, seconds=ECHO_S):
+        """Is the last key (not older than `seconds`) still on its way to a program that will read its text?"""
+        loan = self._loan
+        return (loan is not None and loan.key_at is not None and loan.sent
+                and not loan.over and loan.verdict() in (UNREAD, LOOKED)
+                and time.monotonic() < loan.key_at + seconds)
 
     # -- the thread ------------------------------------------------------------------------------
 
@@ -466,12 +484,12 @@ class Clipboard:
     def _lost(self):
         self._owner = False
 
-    def _lend(self, given_up, text, saved, why):
+    def _lend(self, given_up, text, saved, why, since):
         loan = Loan(self, text, saved, why)
         if given_up():
             return None
-        if not self._x.take(loan.content, self._x.now()):
-            raise Busy('another program keeps the clipboard')
+        if not self._x.take(loan.content, self._x.now() if since is None else since):
+            raise Busy('another program keeps the clipboard') if since is None else Newer('something was copied')
         self._loan, self._owner = loan, True
         return loan
 

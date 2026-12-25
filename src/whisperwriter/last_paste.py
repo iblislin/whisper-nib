@@ -81,6 +81,13 @@ _COMPOSING_RANGES = (
     (0x1F3FB, 0x1F3FF),  # emoji skin-tone modifiers
     (0x1F1E6, 0x1F1FF),  # regional indicators (flags are pairs)
     (0x1100, 0x11FF), (0xA960, 0xA97F), (0xD7B0, 0xD7FF),  # Hangul conjoining jamo
+    # Letters by category that join a neighbour all the same (#353; found by asking Qt for all of Unicode, as
+    # tests/test_replace_paste.py does):
+    (0xFF9E, 0xFF9F),  # the voiced marks of halfwidth katakana
+    (0x0E33, 0x0E33), (0x0EB3, 0x0EB3),  # Thai and Lao "am"
+    (0x0D4E, 0x0D4E), (0x111C2, 0x111C3), (0x113D1, 0x113D1), (0x1193F, 0x1193F), (0x11941, 0x11941),
+    (0x11A84, 0x11A89), (0x11D46, 0x11D46), (0x11F02, 0x11F02),  # Indic letters that lean on the next one
+    (0x16D63, 0x16D63), (0x16D67, 0x16D6A),  # Kirat Rai vowels
 )
 
 
@@ -124,6 +131,7 @@ class LastPaste:
         self.session_id = None
         self._depth = 0
         self._quiet_until = 0.0
+        self._only = None           # the one key that the last burst of ours sends, see synthetic()
         self._meta_down = {}
         self._held = {}             # Alt and Ctrl keys that are down -> since when
         self._pressed = {}          # mouse buttons whose press was excused -> where that was
@@ -147,7 +155,7 @@ class LastPaste:
             self.session_segments, self.session_id = 1, None
             self._switch = None
             if self._depth and self.moves != self._moves_before:
-                self._disarm_locked('the mouse was clicked while the text was pasted')
+                self._disarm_locked('a click or a key came while the text was pasted')
 
     def replaced_in_place(self, text, target):
         """`text` was put in the place of the last paste (#85), wherever that is: it is the last paste
@@ -204,9 +212,13 @@ class LastPaste:
             self.armed, self.disarm_reason = False, reason
 
     @contextmanager
-    def synthetic(self, guard=None):
+    def synthetic(self, guard=None, only=None):
         """
         Bracket a burst of our own xdotool keystrokes so their echo does not disarm.
+
+        `only`: the one key the burst sends. Then any other key is the user's, and counts as ever (#353:
+        Ctrl + A between two BackSpaces selects everything, and the next one deletes it). None: a burst whose
+        keys are not told apart.
 
         Yields None when the burst may proceed. If `guard` is given it is evaluated
         atomically with entering the bracket and returns None (go) or a reason (refuse);
@@ -218,7 +230,7 @@ class LastPaste:
             reason = guard() if guard else None
             if reason is None:
                 self._depth += 1
-                self._moves_before = self.moves
+                self._moves_before, self._only = self.moves, only
         try:
             yield reason
         finally:
@@ -244,17 +256,19 @@ class LastPaste:
     # Called for EVERY key and mouse-button event the system shows pynput. key_code: a KeyCode, or None for
     # a key or button we do not map. Anything not excused below disarms. The excuses, and why each is safe:
     # - a release never moves the caret (one exception: what was dragged out of an excused press);
-    # - our own synthetic sends and the echo window after them (keys only: we never click);
+    # - our own synthetic sends and the echo window after them (keys only: we never click; and only BackSpace
+    #   while that is all we send);
     # - the correction popup has the keyboard: the keys are for its text box;
     # - a bare modifier, and any key while Super/Meta is held: those are window-manager chords (Mod4+q
     #   opens the popup; awesome grabs it, but XRecord still sees it);
-    # - the dictation chord: a new dictation overwrites the last paste anyway;
+    # - the keys of the dictation chord, and no other key while it is held (#353): a new dictation overwrites
+    #   the last paste anyway;
     # - Alt+Tab and Alt+Esc that did change the window: the system took them, not the target;
     # - a click on a window of ours, or a left or right click on the taskbar: another program gets it. (A
     #   menu that this opens is a window of its own, and a click in it is judged by whose it is.)
 
     def _on_key(self, key_code, is_press, activation_active):
-        """activation_active: the dictation chord (F13 / ctrl+shift+space) is complete."""
+        """activation_active: this is a key of the dictation chord (F13 / ctrl+shift+space), which is complete."""
         now = self._clock()
         with self._lock:
             for keys, down in ((META_KEYS, self._meta_down), (ALT_KEYS | CTRL_KEYS, self._held)):
@@ -267,7 +281,7 @@ class LastPaste:
                 if key_code in ALT_KEYS and not self._alt_held() and self._switch is not None:
                     self._start_watch(self._switch)
                 return
-            if self._depth > 0 or now < self._quiet_until:
+            if (self._depth > 0 or now < self._quiet_until) and self._only in (None, key_code):
                 return
             switching = key_code in SWITCH_KEYS and self._alt_held(now)
             target = self.target

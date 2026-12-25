@@ -10,7 +10,7 @@ import functools
 
 from whisperwriter.i18n import translate
 from whisperwriter.input_simulation import (EXACT_CARET_BEHIND, EXACT_DONE, EXACT_UNKNOWN,
-                                            PasteOvertaken, ReplaceRequest)
+                                            INTERRUPTED, PasteOvertaken, ReplaceRequest)
 from whisperwriter.last_paste import NOT_SUPPORTED, SESSION_MISMATCH, TEXT_MISMATCH
 
 
@@ -157,6 +157,11 @@ def _deleted_only(count, error):
         return translate(
             'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
                                 'is in the correction window').format(count=count)
+    if getattr(error, 'paste_blocked', None) == INTERRUPTED:
+        # (#353) no number: the user's own key may have deleted or brought back some, Ctrl+Z for example
+        return translate(
+            'correction_paste', 'stopped while the old text was being deleted; look how much of it is left. The '
+                                'corrected text is on the clipboard, press Ctrl+V')
     return translate(
         'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
                             'is on the clipboard, press Ctrl+V').format(count=count)

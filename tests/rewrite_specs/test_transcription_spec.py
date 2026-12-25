@@ -32,6 +32,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+import httpx
 import numpy as np
 import soundfile as sf
 
@@ -707,7 +708,9 @@ class ApiSpec(Base):
         rec = self.call('https://api.openai.com/v1')
         self.assertEqual(rec['client'], {'api_key': 'dummy-key-for-tests',
                                          'base_url': 'https://api.openai.com/v1',
-                                         'timeout': 15.0, 'max_retries': 3})
+                                         # #357 (was 15.0 for everything): 2 s to connect
+                                         'timeout': httpx.Timeout(15.0, connect=2.0),
+                                         'max_retries': 3})
 
     def test_an_empty_or_null_url_goes_to_openais_address_and_a_custom_one_is_unchanged(self):
         # #86: null is the default; an emptied field and an old file's '' mean the same
