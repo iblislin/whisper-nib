@@ -283,6 +283,17 @@ class Loan:
                 return False
             time.sleep(POLL_S)
 
+    def can_open(self, seconds):
+        """Really open the clipboard, and close it again: the only way to notice a program that keeps it
+        open without having named a window (free() takes that for nobody). False when it did not work
+        within `seconds`."""
+        end = time.monotonic() + seconds
+        while not self._clipboard._ask(self._clipboard._try_open):
+            if time.monotonic() >= end:
+                return False
+            time.sleep(POLL_S)
+        return True
+
     def key_is_next(self, target=None):
         """The paste key goes out now, to the window `target`."""
         self._target = Target(self._api, target)
@@ -497,6 +508,12 @@ class Clipboard:
             self._api.rest(OPEN_POLL_S)
         self._opening, self._writer = object(), window
         return self._opening
+
+    def _try_open(self, _given_up):
+        if not self._api.open(None):
+            return False
+        self._api.close()
+        return True
 
     def _close(self, opening):
         if opening is not self._opening:    # _interrupt() has closed it

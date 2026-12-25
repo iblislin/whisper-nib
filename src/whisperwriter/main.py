@@ -75,6 +75,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from whisperwriter import app_logging  # noqa: E402
 from whisperwriter import app_paths  # noqa: E402
+from whisperwriter import click_place  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
 from whisperwriter import daily_stats  # noqa: E402
@@ -1387,6 +1388,7 @@ class WhisperWriterApp(QObject):
         self.key_listener.add_callback('on_deactivate', self.on_deactivation)
         last_paste = self.input_simulator.last_paste
         last_paste.monitor_ok = lambda: _backend_reports_activity(self.key_listener)
+        last_paste.desktop = click_place.this_desktop()
         self.key_listener.add_callback('on_activity', last_paste.on_activity)
         # (the window's recording buttons get the listener in _attach_built_window, #69)
         # Listening before the engine exists is deliberate: a chord pressed while it loads gets
@@ -2138,7 +2140,10 @@ class WhisperWriterApp(QObject):
                 self._paste_correction, text, target, submission, trailing_space,
                 lambda kind, message: self._on_gui(lambda: self.announce_paste(kind, message)))
         else:
-            self._paste_correction(text, target, submission, trailing_space, self.announce_paste)
+            # (from any thread too: how a replacement ended may be known only after a while, #352)
+            self._paste_correction(
+                text, target, submission, trailing_space,
+                lambda kind, message: _run_on_gui(self, lambda: self.announce_paste(kind, message)))
 
     def _paste_correction(self, text, target, submission, trailing_space, announce):
         """On the typing worker on Windows: nothing of Qt is touched here."""

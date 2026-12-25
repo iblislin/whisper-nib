@@ -231,6 +231,7 @@ class Delete(RecordingCase):
 
         with mock.patch.object(store.shutil, 'rmtree', rmtree):
             self.assertEqual(self.store.delete([stays.id, goes.id]), [stays.id])
+        self.assertEqual(self.store.delete_error.filename, os.path.join(self.root, stays.id))
         self.assertEqual([t.id for t in self.store.list()], [stays.id])
         self.assertEqual([t.id for t in self.make_store().list()], [stays.id])      # next start
         self.assertEqual(self.store.delete([stays.id]), [])

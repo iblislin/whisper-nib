@@ -246,9 +246,12 @@ def main():
             print(f"[{i + 1}/{len(new_wavs)}] {wav} dur={info.duration:.2f}s "
                   f"decode={time.time() - t1:.2f}s avg_logprob={avg_logprob:.3f}", flush=True)
 
-        atomic_write_jsonl(DRAFTS, kept_rows + decoded_rows)
+        # A recording that the user deleted during the decoding: its text must not come back (#354).
+        rows = [r for r in kept_rows + decoded_rows
+                if os.path.exists(os.path.join(AUDIO_DIR, r['wav']))]
+        atomic_write_jsonl(DRAFTS, rows)
         print(f"decoded={len(decoded_rows)} dropped_stale={dropped} device={device} "
-              f"drafts_total={len(kept_rows) + len(decoded_rows)}", flush=True)
+              f"drafts_total={len(rows)}", flush=True)
     finally:
         try:
             fcntl.flock(lf, fcntl.LOCK_UN)

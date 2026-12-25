@@ -14,6 +14,7 @@ You can correct a wrong word in WhisperNib. The program pastes the right text an
 - Does Win+Q open the Windows search? Press **Ctrl+Alt+Q**, and see [below](#winq-and-the-windows-search).
 - You can also choose "Correct recent dictation" in the tray menu. The AppImage has no hotkey for this window.
 - After you move the cursor, the program cannot replace the text. It pastes the new text, and you delete the old text yourself.
+- A click on the taskbar or on the correction window does not count as a move, and Alt+Tab does not. A click on another window does. With a touch screen, use Win+Q.
 - On Windows, "Find the pasted text and replace it" in Settings › Correction also works after you move the cursor.
 
 | Key | What it does |

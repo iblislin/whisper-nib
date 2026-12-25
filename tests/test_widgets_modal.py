@@ -117,6 +117,14 @@ class Answers(Base):
         Modal.confirm(self.window(), 't', 'x')
         self.assertEqual(seen, [['Cancel', 'OK']])
 
+    def test_a_question_can_have_a_red_button_for_what_deletes(self):
+        seen = []
+        when_shown(lambda m: (seen.append([b.variant for b in m.actions()]), m.primary_button().click()))
+        self.assertTrue(Modal.confirm(self.window(), 't', 'x', yes='刪除', variant='red'))
+        when_shown(lambda m: (seen.append([b.variant for b in m.actions()]), m.primary_button().click()))
+        Modal.confirm(self.window(), 't', 'x')
+        self.assertEqual(seen, [['default', 'red'], ['default', 'primary']])
+
     def test_message_has_one_primary_action_and_waits_for_it(self):
         seen = []
         when_shown(lambda m: (seen.append((m.title(), m.text(), [b.text() for b in m.actions()])),

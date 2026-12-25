@@ -232,8 +232,9 @@ class ConstantsSpec(unittest.TestCase):
 
     def test_record_types_are_named_tuples_with_these_fields(self):
         r = PasteResult(True, 3, None)
-        self.assertEqual(r._fields, ('pasted', 'replaced', 'note', 'exact'))        # exact, old: #85
-        self.assertEqual(tuple(r), (True, 3, None, None))
+        # exact, old: #85; ending: #352
+        self.assertEqual(r._fields, ('pasted', 'replaced', 'note', 'exact', 'ending'))
+        self.assertEqual(tuple(r), (True, 3, None, None, None))
         q = ReplaceRequest(4, None)
         self.assertEqual(q._fields, ('chars', 'guard', 'old'))
         self.assertEqual((q.chars, q.guard, q.old), (4, None, None))
@@ -880,16 +881,18 @@ class ClipboardX11Spec(Base):
         sim = self.make(target='111')
         guard = mock.Mock(return_value=None)
         result = sim.typewrite('new', replace=ReplaceRequest(4, guard))
-        self.assertEqual(result, PasteResult(True, 4, None))
+        self.assertEqual(result._replace(ending=None), PasteResult(True, 4, None))
         guard.assert_called_once_with()
         self.assertEqual(self.effects(), [
             ('run', ['xclip', '-selection', 'clipboard', '-o']),
             ('run', ['xdotool', 'windowactivate', '--sync', '111']),
             ('run', ['xdotool', 'getactivewindow']),     # focus read back after activation
             ('copy', 'new'),
+            ('run', ['xdotool', 'getactivewindow']),     # #343: still in front (part of the guard)
             ('synthetic-enter', True, None),
             ('run', backspaces(4)),
             ('synthetic-exit',),
+            ('run', ['xdotool', 'getactivewindow']),     # and before the paste key
             ('synthetic-enter', False, None),
             ('run', PASTE),
             ('arm', 'new', '111'),
@@ -1011,7 +1014,7 @@ class ClipboardWindowsSpec(Base):
         self.sim.target_window_id = '42'
         guard = mock.Mock(return_value=None)
         result = self.sim.typewrite('new', replace=ReplaceRequest(2, guard))
-        self.assertEqual(result, PasteResult(True, 2, None))
+        self.assertEqual(result._replace(ending=None), PasteResult(True, 2, None))
         guard.assert_called_once_with()
         backspace = sim_mod.Key.backspace
         self.assertEqual(self.paste_effects(), [
@@ -1041,12 +1044,12 @@ class ClipboardWindowsSpec(Base):
             return None
 
         guard = mock.Mock(side_effect=other_window_took_the_focus)
-        result = self.sim.typewrite('new', replace=ReplaceRequest(2, guard))
-        self.assertEqual(result, PasteResult(
-            True, 0, 'the guard changed before the first BackSpace: '
-                     'the target window lost the focus'))
+        # #343: nor the paste, which would go to the other window (before: a plain paste into it)
+        with self.assertRaises(sim_mod.PasteNotSent) as raised:
+            self.sim.typewrite('new', replace=ReplaceRequest(2, guard))
+        self.assertEqual(raised.exception.paste_blocked, sim_mod.ANOTHER_WINDOW)
         self.assertNotIn(('press', sim_mod.Key.backspace), self.events)
-        self.assertIn(('press', 'v'), self.events)
+        self.assertNotIn(('press', 'v'), self.events)
 
     def test_windows_replace_refused_by_the_guard_degrades_to_a_plain_paste(self):
         self.sim.target_window_id = '42'

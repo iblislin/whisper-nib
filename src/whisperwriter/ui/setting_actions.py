@@ -711,7 +711,7 @@ def run_remove_server_skill(field, kit=None):
     parts += _keeping_lines(now, dest, REMOVE_LINK, REMOVE_KEPT_AT)
     parts.append(kit.tr(kit.remove_scope))
     if not Modal.confirm(host, _install_tr(REMOVE_TITLE), '\n\n'.join(parts),
-                         yes=_install_tr(REMOVE_YES), no=_install_tr(INSTALL_CANCEL)):
+                         yes=_install_tr(REMOVE_YES), no=_install_tr(INSTALL_CANCEL), variant='red'):
         print(f'settings: {kit.log_name}: remove cancelled, nothing changed')
         return
     try:

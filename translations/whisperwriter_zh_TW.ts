@@ -2224,6 +2224,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>已取代 {count} 個字元；游標現在在修正後的文字後面</translation>
     </message>
     <message>
+        <source>deleted {count} chars but the paste failed; the corrected text is in the correction window</source>
+        <translation>已刪除 {count} 個字元，但貼上失敗；修正後的文字在修正視窗裡</translation>
+    </message>
+    <message>
         <source>deleted {count} chars but the paste failed; the corrected text is on the clipboard, press Ctrl+V</source>
         <translation>已刪除 {count} 個字元，但貼上失敗；修正後的文字在剪貼簿裡，請按 Ctrl+V</translation>
     </message>
@@ -3263,10 +3267,6 @@ This cannot be undone.</source>
         <translation>最前面是另一個視窗</translation>
     </message>
     <message>
-        <source>Another program was slow to release the clipboard, and then another window was in front, so the text was not pasted</source>
-        <translation>另一個程式很慢才交出剪貼簿，之後最前面是另一個視窗，所以沒有貼上文字</translation>
-    </message>
-    <message>
         <source>The clipboard was not restored</source>
         <translation>剪貼簿沒有還原</translation>
     </message>
@@ -3289,6 +3289,14 @@ This cannot be undone.</source>
     <message>
         <source>The model was not deleted</source>
         <translation>模型沒有刪除</translation>
+    </message>
+    <message>
+        <source>The transcript was not deleted</source>
+        <translation>逐字稿沒有刪除</translation>
+    </message>
+    <message>
+        <source>The dictation was not fully deleted</source>
+        <translation>口述沒有完全刪除</translation>
     </message>
     <message>
         <source>The corrections were not saved</source>
@@ -3371,6 +3379,10 @@ This cannot be undone.</source>
         <translation>WhisperNib 按了 Ctrl+V，但前面的程式沒有取走文字</translation>
     </message>
     <message>
+        <source>Another window came to the front just before the paste, so the text was not pasted</source>
+        <translation>貼上之前，另一個視窗跑到最前面，所以沒有貼上文字</translation>
+    </message>
+    <message>
         <source>The text was pasted, but what you had copied before was too large, or too slow to read, or can only be read by its own program, so it is no longer on the clipboard</source>
         <translation>文字已經貼上，但你先前複製的內容太大、讀取太慢，或只有原本的程式能讀，所以已經不在剪貼簿裡了</translation>
     </message>
@@ -3397,6 +3409,14 @@ This cannot be undone.</source>
     <message>
         <source>A model file could not be deleted</source>
         <translation>有模型檔案無法刪除</translation>
+    </message>
+    <message>
+        <source>A transcript could not be deleted, and is still in the list</source>
+        <translation>有一份逐字稿無法刪除，還在清單裡</translation>
+    </message>
+    <message>
+        <source>A part of a dictation could not be deleted, and it is still in the list</source>
+        <translation>有一筆口述的一部分無法刪除，它還在清單裡</translation>
     </message>
     <message>
         <source>Not all labels of this continuous recording could be saved</source>
@@ -3495,6 +3515,14 @@ This cannot be undone.</source>
         <translation>可能有其他程式開著這個檔案：關閉後再試一次；是哪個檔案請看詳細內容</translation>
     </message>
     <message>
+        <source>Another program may have a file of it open: close it and delete the transcript again; the details say where the files are</source>
+        <translation>可能有別的程式開著它的檔案：關掉那個程式，再刪除一次。檔案的位置寫在詳細資料裡</translation>
+    </message>
+    <message>
+        <source>Another program may have its sound open: close it and delete the dictation again; the details say which file</source>
+        <translation>可能有別的程式開著它的聲音：關掉那個程式，再刪除一次。是哪個檔案寫在詳細資料裡</translation>
+    </message>
+    <message>
         <source>The text is pasted all the same. Check the space on the disk, then label the segments again; the details say which file</source>
         <translation>文字照常貼上。請檢查磁碟空間，再標註一次；詳細資料寫著是哪個檔案</translation>
     </message>
@@ -3577,6 +3605,10 @@ This cannot be undone.</source>
     <message>
         <source>Close the programs that use the file</source>
         <translation>請關閉使用這個檔案的程式</translation>
+    </message>
+    <message>
+        <source>Close the programs that use its files</source>
+        <translation>關掉使用這些檔案的程式</translation>
     </message>
     <message>
         <source>Check the space on the disk</source>
@@ -4456,8 +4488,24 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>another-window：另一個視窗跑到最前面（Windows）</translation>
     </message>
     <message>
+        <source>transcript-delete: a transcript cannot be deleted</source>
+        <translation>transcript-delete：無法刪除逐字稿</translation>
+    </message>
+    <message>
+        <source>record-delete: a dictation cannot be deleted</source>
+        <translation>record-delete：無法刪除口述</translation>
+    </message>
+    <message>
         <source>On Windows the next paste finds another window in front and leaves the text on the clipboard.</source>
         <translation>在 Windows 上，下一次貼上會發現最前面是另一個視窗，文字留在剪貼簿。</translation>
+    </message>
+    <message>
+        <source>The next deletion of a transcript fails as a folder that is in use does, and removes nothing.</source>
+        <translation>下次刪除逐字稿時會失敗，像資料夾正在使用中一樣，什麼都不會刪除。</translation>
+    </message>
+    <message>
+        <source>The next deletion on the corrections page fails as a file that is in use does, and removes nothing.</source>
+        <translation>下次在「修正」頁刪除時會失敗，像檔案正在使用中一樣，什麼都不會刪除。</translation>
     </message>
     <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>

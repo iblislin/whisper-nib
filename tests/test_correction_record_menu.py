@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -34,7 +35,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import training_exclusion  # noqa: E402
+from whisperwriter import simulate, training_exclusion  # noqa: E402
 from whisperwriter.audio_player import AudioPlayer  # noqa: E402
 from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui import correction_popup as cp  # noqa: E402
@@ -308,6 +309,37 @@ class Delete(Case):
     def test_the_confirmation_says_it_cannot_be_undone(self):
         self.assertIn('無法復原', cpn.tr(cpn.DELETE_TEXT))
         self.assertEqual(cpn.tr(cpn.DELETE_TITLE), '刪除這筆紀錄')
+
+    def test_a_sound_that_is_held_open_is_said_and_the_row_stays(self):          # #354
+        real, rows = os.remove, self.panel.list.count()
+
+        def held(path, *args, **kwargs):
+            if os.path.basename(path) == NEWEST:
+                raise PermissionError(13, 'in use', path)
+            return real(path, *args, **kwargs)
+        self.panel.ask_delete = lambda: True
+        with mock.patch.object(cpn.error_log, 'report') as report:
+            with mock.patch.object(os, 'remove', held):
+                self.assertFalse(self.panel.delete_record(NEWEST))
+            report.assert_called_once()
+            self.assertEqual((type(report.call_args.args[0]), report.call_args.kwargs),
+                             (PermissionError, {'stage': 'record-delete'}))
+            self.assertEqual(self.panel.list.count(), rows)
+            self.assertEqual(self.panel._entries_wav(0), NEWEST)
+            self.assertTrue(self.panel.delete_record(NEWEST), 'deleted again by hand')
+            report.assert_called_once()
+        self.assertFalse(os.path.exists(self.file(NEWEST)))
+        self.assertEqual(self.panel.list.count(), rows - 1)
+
+    def test_the_words_of_a_deletion_that_failed(self):
+        simulate.arm('record-delete')
+        self.addCleanup(simulate.disarm)
+        self.panel.ask_delete = lambda: True
+        with mock.patch.object(cpn.error_log, 'report') as report:
+            self.assertFalse(self.panel.delete_record(NEWEST))
+        self.assertTrue(os.path.exists(self.file(NEWEST)))
+        category, code = cpn.error_log.classify(report.call_args.args[0], report.call_args.kwargs['stage'])
+        self.assertEqual((category, cpn.error_log.code_title(code)), ('export', '口述沒有完全刪除'))
 
     def test_a_draft_of_it_is_forgotten(self):
         self.panel.list.setCurrentRow(0)

@@ -19,6 +19,7 @@ sound in its own folder; `source_path` of one is computed from the folder and `a
 never stored.
 """
 import dataclasses
+import errno
 import json
 import os
 import re
@@ -30,7 +31,7 @@ from dataclasses import dataclass, field
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from whisperwriter import gui_thread
+from whisperwriter import gui_thread, simulate
 
 FORMAT = 1                      # a file transcript: written as before format 2 existed
 RECORDING_FORMAT = 2
@@ -245,6 +246,7 @@ class TranscriptStore(QObject):
         self._heads = {}              # id -> TranscriptHead, as on disk
         self._dirty = set()           # ids whose latest state is not on disk yet
         self._last_write = {}         # id -> monotonic time of the last write
+        self.delete_error = None      # why the last delete() left something
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._write_running)
@@ -492,9 +494,11 @@ class TranscriptStore(QObject):
         self.transcriptChanged.emit(tid)
 
     def delete(self, ids):
-        """Returns the ids whose folder could not be removed: those stay in the list."""
+        """Returns the ids whose folder could not be removed: those stay in the list, and
+        `delete_error` is the OSError to report (#354)."""
         gui_thread.assert_gui_thread('TranscriptStore.delete')
         failed = []
+        self.delete_error = None
         for tid in ids:
             if not _ID_PATTERN.match(str(tid)):
                 continue            # never build a path from something that is not an id
@@ -503,9 +507,16 @@ class TranscriptStore(QObject):
             except (KeyError, OSError, ValueError):
                 transcript = None
             folder = os.path.join(self.root, tid)
-            shutil.rmtree(folder, ignore_errors=True)
+            error = None
+            try:
+                simulate.fire('transcript-delete')
+                shutil.rmtree(folder, ignore_errors=True)
+            except OSError as e:
+                error = e
             if os.path.lexists(folder):
                 failed.append(tid)
+                self.delete_error = self.delete_error or error or OSError(
+                    errno.ENOTEMPTY, 'the folder could not be removed', folder)
                 if transcript is not None:
                     self._write(transcript)
                 continue

@@ -158,7 +158,7 @@ class InputBackend(ABC):
 
     ``on_input_event`` receives ``(KeyCode, InputEvent)`` for every mapped key or button; the
     listener replaces it per instance. ``on_activity``, when set, receives
-    ``(kind, key_code, is_press)`` for events. ``reports_activity`` says whether that happens
+    ``(kind, key_code, is_press)`` for events, a mouse button also ``point=(x, y)`` on the screen. ``reports_activity`` says whether that happens
     for every key and mouse-button event.
     """
     reports_activity = False
@@ -323,11 +323,13 @@ class KeyListener:
         elif was_active and not now_active:
             self._fire('on_deactivate')
 
-    def on_activity(self, kind, key_code, is_press):
-        """Forward raw activity, adding whether the activation chord is currently held."""
+    def on_activity(self, kind, key_code, is_press, point=None):
+        """Forward raw activity, adding whether the activation chord is currently held. `point`: where a
+        mouse button was used, passed on when there is one."""
+        where = {} if point is None else {'point': point}
         activation_active = self.key_chord.is_active() if self.key_chord is not None else False
         for callback in self.callbacks['on_activity']:
-            callback(kind, key_code, is_press, activation_active)
+            callback(kind, key_code, is_press, activation_active, **where)
 
     def _fire(self, name):
         for callback in self.callbacks[name]:
@@ -719,12 +721,12 @@ class PynputBackend(InputBackend):
         key_code = self.key_map.get(button)
         self.on_input_event((key_code, InputEvent.KEY_PRESS if pressed
                              else InputEvent.KEY_RELEASE))
-        self._report_activity('mouse', key_code, pressed)
+        self._report_activity('mouse', key_code, pressed, point=(x, y))
 
-    def _report_activity(self, kind, key_code, is_press):
+    def _report_activity(self, kind, key_code, is_press, **where):
         if self.on_activity is None:
             return
         try:
-            self.on_activity(kind, key_code, is_press)
+            self.on_activity(kind, key_code, is_press, **where)
         except Exception as error:
             print(f'activity callback failed: {error!r}')
