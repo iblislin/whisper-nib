@@ -195,25 +195,74 @@ class WatchCase(unittest.TestCase):
         self.assertEqual(error_log.classify(error), ('network', 'network'))
 
 
-class ServerIsGoneTest(WatchCase):
-    @unittest.skipUnless(sys.platform.startswith('linux'), 'a full backlog is refused elsewhere')
-    def test_no_connection_in_time_and_no_further_try(self):
-        # A listener that never accepts and whose queue is full: the kernel drops the next SYN.
+@unittest.skipUnless(sys.platform.startswith('linux'), 'a full backlog is refused elsewhere')
+class DeadAddressTest(WatchCase):
+    def dead(self):
+        """The port of an address that never reacts: a listener that does not accept and whose
+        queue is full, so the kernel drops the next SYN."""
         listener = socket.socket()
         self.addCleanup(listener.close)
         listener.bind(('127.0.0.1', 0))
         listener.listen(0)
-        address = listener.getsockname()
         for _ in range(4):
             filler = socket.socket()
             self.addCleanup(filler.close)
             filler.setblocking(False)
-            filler.connect_ex(address)
-        self.seconds(CONNECT_S=0.3)
+            filler.connect_ex(listener.getsockname())
+        return listener.getsockname()[1]
+
+    def name_with(self, *ports):
+        """The URL of a name that resolves to these addresses, in this order."""
+        real = socket.getaddrinfo
+
+        def lookup(host, *args, **kwargs):
+            if host not in ('localhost', b'localhost'):
+                return real(host, *args, **kwargs)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('127.0.0.1', port))
+                    for port in ports]
+        patch = mock.patch('socket.getaddrinfo', lookup)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return 'http://localhost:%d/v1' % ports[-1]
+
+    def assert_gone(self, url, at_least):
+        started = time.monotonic()
         with mock.patch('time.sleep', side_effect=AssertionError('it tried again')):
             with self.assertRaises(openai.APIConnectionError) as caught:
-                self.dictate('http://127.0.0.1:%d/v1' % address[1])
+                self.dictate(url)
         self.assert_does_not_answer(caught.exception, 'no connection')
+        self.assertGreaterEqual(time.monotonic() - started, at_least)
+
+    def test_one_dead_address_ends_after_its_time_and_there_is_no_further_try(self):
+        self.seconds(CONNECT_S=0.3)
+        self.assert_gone('http://127.0.0.1:%d/v1' % self.dead(), 0.3)
+
+    def test_two_dead_addresses_get_their_time_each_and_no_further_try(self):
+        self.seconds(CONNECT_S=0.3)
+        self.assert_gone(self.name_with(self.dead(), self.dead()), 0.6)
+
+    def test_a_dead_address_and_one_that_refuses_are_not_tried_again_either(self):
+        # The socket module reports only the last one: "refused", which alone is tried 4 times.
+        with socket.socket() as closed:
+            closed.bind(('127.0.0.1', 0))
+            port = closed.getsockname()[1]
+        self.seconds(CONNECT_S=0.3)
+        self.assert_gone(self.name_with(self.dead(), port), 0.3)
+
+    def test_a_living_address_behind_a_dead_one_is_reached_and_its_long_decode_not_cut(self):
+        server = self.server(OURS)
+        url = self.name_with(self.dead(), int(server.url.split(':')[2].split('/')[0]))
+        self.seconds(CONNECT_S=1.0, PING_S=0.9, PING_EVERY_S=0.05)
+        thread, outcome = self.start(url)
+        # Each ping loses 1 s at the dead address too, more than PING_S: it must not count as lost.
+        self.until(lambda: len(server.pings) >= 4 or not thread.is_alive(), 'the pings')
+        self.assertEqual(outcome, {})
+        server.text_ready.set()
+        thread.join(WAIT)
+        self.assertEqual((outcome, server.posts), ({'text': 'the text'}, 1))
+
+
+class ServerIsGoneTest(WatchCase):
 
     def test_a_name_that_is_not_resolved_counts_too_and_nothing_is_sent_later(self):
         # The library has no limit for the name; the thread that asks for it cannot be stopped.

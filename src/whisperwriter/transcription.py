@@ -105,9 +105,9 @@ def _patient_client_class(client_class):
         def _sleep_for_retry(self, **kwargs):
             import httpx
             error = sys.exc_info()[1]       # called from the library's `except`
-            if isinstance(error, httpx.ConnectTimeout) and self.watch is not None:
-                raise self.watch.no_answer(
-                    f'no connection within {api_watch.CONNECT_S:g} s') from error
+            gone = self.watch and self.watch.no_connection(error)
+            if gone:
+                raise gone from error
             if not isinstance(error, httpx.TimeoutException):
                 return super()._sleep_for_retry(**kwargs)
             if self.timeouts >= len(self.timeout_waits):
@@ -185,14 +185,18 @@ def _authentication_error():
 # tunnel; sent again, it goes over a new connection. But a server that is only slow must not get the
 # same recording again and again, so:
 # - whether the server is THERE is asked beside the request and decided in seconds (api_watch):
-#   connecting takes at most 2 s, and two health checks in a row without a reply end the wait;
+#   connecting takes at most 2 s for each address of its name, 4 s in all, and two health checks in
+#   a row without a reply end the wait;
 # - the limit is 15 s, or the length of the recording when that is longer: a server that decodes in
 #   real time still answers in time. At most 120 s. It is the last net, and the only one for a
 #   server that does not promise a quick /health (another service, our gateway before 0.4.1);
 # - after a timeout the app waits 5 s, then 10 s. A recording above 30 s is sent again only once.
 # The longest wait before an error, sending not counted (at most 15 s without progress):
-#     the server is gone: no connection       2 s (refused at once: tried 4 times within 3.5 s)
-#     it connects and then says nothing       8 s (checks at 3 s and 6 s, 2 s each)
+#     the server is gone: no connection       2 s with one address, 4 s with two or more, 4 s when
+#                                             the name is not resolved (refused at once: tried 4
+#                                             times within 3.5 s)
+#     it connects and then says nothing       8 s (checks at 3 s and 6 s, 2 s each); 13 s when its
+#                                             first address is dead (2 s more for each connection)
 #     it is slow, or silent and no promise    to 15 s of recording   15+5+15+10+15 = 60 s
 #                                             30 s                   30+5+30+10+30 = 105 s
 #                                             60 s                   60+5+60       = 125 s

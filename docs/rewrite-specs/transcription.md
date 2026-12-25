@@ -496,8 +496,9 @@ last updates of the longest take need 11 ms.
    recording above 15 s, the timeout's `read` is its length in seconds, at most 120. Every other
    retry stays with the SDK (a 503 waits for its `Retry-After`).
    **Whether the server is there** is decided beside the request (`api_watch.Watch`, which runs the
-   SDK call on a thread of its own; the caller waits). Connecting (name, TCP and TLS together) takes
-   at most 2 s. While the answer is awaited, `GET /health` is asked every 3 s, 2 s each, without key
+   SDK call on a thread of its own; the caller waits). Connecting takes at most 2 s for each address
+   of the name (they are tried one after the other) and 4 s in all, the name lookup and TLS
+   included; a ping connects within the same limits. While the answer is awaited, `GET /health` is asked every 3 s, with 2 s for the reply, without key
    or cookie; two in a row without a health answer end the wait and close the connection. Both raise
    `APIConnectionError('The server does not answer: ...')`, with no further try. Only a server
    whose `/health` says `"quick": true` (our gateway from 0.4.1) is judged so: known from

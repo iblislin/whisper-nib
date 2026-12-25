@@ -5,11 +5,17 @@ Is the server THERE while an API-mode dictation waits for its text? (#357)
 
 Two seconds decide whether a server answers at all, not how long it may decode:
 
-* connecting (the name, TCP, TLS) takes at most CONNECT_S together. The library's own limit counts
-  each address and TLS anew and does not cover the name, so the clock is kept here;
+* connecting takes at most CONNECT_S for EACH address of the name, and at most ADDRESSES times that
+  in all, the name lookup and TLS included. A name can have an IPv6 address that is dead and an
+  IPv4 address that lives. socket.create_connection, which httpcore calls, tries them one after the
+  other and gives each the whole limit, so the library does the first part; it has no limit for the
+  lookup and none for the sum, so that clock is kept here. (Trying both addresses beside each other
+  would save the 2 s, but httpx has no public way to do it: it would take a network backend of our
+  own, with the user's proxies built anew on it.)
 * while the answer is awaited, `GET /health` of the same server is asked beside it every
-  PING_EVERY_S, over a connection of its own, for at most PING_S. Two pings in a row without an
-  answer end the wait at once. One lost ping is no failure.
+  PING_EVERY_S, over a connection of its own. It has PING_S for its answer, and to connect the same
+  time as the request: with a dead first address each ping loses CONNECT_S there too. Two pings in
+  a row without an answer end the wait at once. One lost ping is no failure.
 
 Only a server that PROMISES a quick /health (`"quick": true`, our gateway from 0.4.1) is judged by its
 pings. Another service, and an older gateway of ours, may be slow to answer while it decodes, and
@@ -36,13 +42,15 @@ import httpx
 from whisperwriter import local_http
 from whisperwriter import server_version
 
-CONNECT_S = 2.0
+CONNECT_S = 2.0             # for one address of the server's name
+ADDRESSES = 2               # so many are waited for
 PING_S = 2.0
-PING_EVERY_S = 3.0          # from the start of one ping to the start of the next
+PING_EVERY_S = 3.0          # from the start of one ping to the start of the next, or its end
 PINGS_LOST = 2              # in a row: the server is not there
 UNKNOWN_PINGS = 3           # first pings without any answer, then no more to that server
 SLICE_S = 0.25
 MAX_HEALTH_BYTES = 65536
+NO_CONNECTION = 'no connection in time'
 
 QUICK, OTHER, BROKEN, SILENT = 'quick', 'other', 'broken', 'silent'
 
@@ -91,12 +99,22 @@ def _remember(base_url, answer):
             _quick[base_url] = answer == QUICK
 
 
+def _connect_limit():
+    return ADDRESSES * CONNECT_S
+
+
+def _ping_limit():
+    """The most that one ping may take in all. A server that connects and says nothing is found
+    out after PING_S, by the ping's own limit; this one is for a name that does not resolve."""
+    return _connect_limit() + PING_S
+
+
 def _ask(url):
     """One ping: QUICK, OTHER (somebody answers, but without that promise), BROKEN (a server error: a
     proxy whose server is gone answers 502) or SILENT (nobody). Never raises."""
-    end = time.monotonic() + PING_S
+    end = time.monotonic() + _ping_limit()
     try:
-        with httpx.Client(timeout=PING_S, follow_redirects=False,
+        with httpx.Client(timeout=httpx.Timeout(PING_S, connect=CONNECT_S), follow_redirects=False,
                           trust_env=local_http.trust_env(url)) as client, \
                 client.stream('GET', url) as reply:
             if reply.status_code >= 500:
@@ -132,6 +150,7 @@ class Watch:
         self._changed = threading.Condition()   # guards everything below
         self._request = None                    # of the try that runs
         self._connecting_since = None
+        self._connect_took = 0.0                # the last one that failed
         self._awaiting = False                  # sent whole, no answer yet
         self._next_ping = 0.0
         self._ping = None
@@ -158,6 +177,17 @@ class Watch:
         return APIConnectionError(message='The server does not answer: ' + why,
                                   request=self._request)
 
+    def no_connection(self, error):
+        """The error to raise instead of another try when `error` (httpx's) says that connecting
+        took the whole time of an address; None for anything else. A refusal counts too when an
+        address before it did not react: the socket module reports only the last one."""
+        with self._changed:
+            slow = self._connect_took >= CONNECT_S
+        if isinstance(error, httpx.ConnectTimeout) or (
+                isinstance(error, httpx.ConnectError) and slow):
+            return self.no_answer(NO_CONNECTION)
+        return None
+
     def check(self):
         """Raise when the wait was given up."""
         with self._changed:
@@ -175,8 +205,11 @@ class Watch:
             told = True
             if name == 'connect_tcp.started':
                 self._connecting_since = time.monotonic()
-            elif name in ('connect_tcp.failed', 'start_tls.failed',
-                          'send_request_headers.started'):
+            elif name in ('connect_tcp.failed', 'start_tls.failed'):
+                if self._connecting_since is not None:
+                    self._connect_took = time.monotonic() - self._connecting_since
+                self._connecting_since = None
+            elif name == 'send_request_headers.started':
                 self._connecting_since = None
             elif name == 'send_request_body.complete' and self._connecting_since is None:
                 self._awaiting = True
@@ -252,15 +285,15 @@ class Watch:
         nothing is, 0 when the wait has just been given up."""
         now = time.monotonic()
         if self._connecting_since is not None:
-            left = self._connecting_since + CONNECT_S - now
+            left = self._connecting_since + _connect_limit() - now
             if left <= 0:
-                self._gave_up = f'no connection within {CONNECT_S:g} s'
+                self._gave_up = NO_CONNECTION
             return max(left, 0)
         if not self._awaiting:
             return None
         ping = self._ping
         if ping is not None:
-            left = ping.started + PING_S - now
+            left = ping.started + _ping_limit() - now
             if ping.answer is None and left > 0:
                 return left
             self._ping = None
@@ -281,7 +314,7 @@ class Watch:
             return PING_EVERY_S             # another request is finding out
         self._ping = ping = _Ping(first=known is None)
         threading.Thread(target=self._run_ping, args=(ping,), name='api-ping', daemon=True).start()
-        return PING_S
+        return _ping_limit()
 
     def _run_ping(self, ping):
         answer = _ask(server_version.health_url(self._base_url))
