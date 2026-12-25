@@ -477,6 +477,7 @@ class RecIndicator(QWidget):
         self._position_source = position_source or self._configured_position
         self._playful_source = playful_source or self._configured_playful
         self._opacity_source = opacity_source or self._configured_opacity
+        self._opacity_seen = None       # the opacity the last _tick_opacity saw
         self._cursor_source = cursor_source or QCursor.pos
         self._clock = clock or time.monotonic
         self._style_source = style_source or configured_style
@@ -935,10 +936,21 @@ class RecIndicator(QWidget):
         the fade under it (#11), the progress fill's step (0.3.0) and a round label's change of
         colour (#297), which need no timer of their own."""
         self._tick_hover()
+        self._tick_opacity()
         self._tick_progress()
         self._tick_morph()
         self._set_pace()
         self._repaint_moved()
+
+    def _tick_opacity(self):
+        """A new opacity setting repaints all of the label and its box (#356). Each paint reads the
+        setting, but a label at rest asks for none, and a step of the icon's breath paints only
+        the icon."""
+        percent = self.opacity_percent()
+        if percent != self._opacity_seen:
+            self._opacity_seen = percent
+            self.update()
+            self._box.update()
 
     def _moves(self):
         """Whether something moves that the eye follows, so that the timer keeps the screen's pace:
@@ -1850,5 +1862,6 @@ class RecIndicator(QWidget):
     def _appear(self):
         self.show()
         self.raise_()
+        self._tick_opacity()        # the box may be up already
         self._set_pace()
         self._level_timer.start()   # the pointer check of every state needs the tick, not only the wave's
