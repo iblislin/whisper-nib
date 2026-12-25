@@ -170,10 +170,18 @@ Each step can be joined alone. Until step 6 (Windows) or 5 (Linux) is in, `avail
 
 ### Step 8: the sign outside the page
 
-**Files:** `tray.py`, `tray_icon.py`, `main.py`; the floating label is new: `ui/capture_label.py`. `ui/rec_indicator.py` is not changed.
+Part of the first version (maintainer, 2026-12-25), with the status label's own code. Pictures: `tools/capture_label_sketches.py`. **The form waits for the maintainer; what follows is the proposal** (a second small label).
+
+**Files:** `tray.py`, `tray_icon.py`, `main.py`, new `ui/capture_label.py` (a small subclass of `RecIndicator`, as `style_cards.PaintedLabel` is one), a few hooks in `ui/rec_indicator.py`.
 
 - Tray: 「停止錄製」 in the menu and 「正在錄製 …  0:12:31」 in the tooltip while it records.
-- The window may be closed while it records, and GNOME has no tray. So the design wants a small label that stays on top and cannot be turned off (sections 4.2, 10). It was not in the pictures: **pictures first**, together with the dictation's label, which can be there at the same time.
+- **Reused as it is:** the window that takes no focus, the notice look (`show_notice`: blue, orange when no sound arrives), the size by the screen, the edge of `misc.status_position`, the opacity, the mask without a compositor.
+- **Not reused:** the end of a notice after 3.5 s; the fade under the pointer and the window that lets clicks through (this label takes a click); the choice of the screen, which is made once for a recording; the round styles, whose logo is a microphone; the word font, too thin at this size.
+- There is no dragging and no remembered place today: the label lets every click through. #254 (its branch is not joined) places it in the settings; the small label then stands beside that place.
+- It stands beside the status label at a fixed distance, so it never moves. At 1920 x 1080 the status label reaches 184 px from its middle (bar) and 106 px (round) [measured by the tool]. A long notice can reach further: then the small label gives way for as long [guess: rare].
+- `misc.status_indicator` off: the small label is shown all the same. It is about other people's voices, not about the dictation.
+- A click opens the 「逐字稿」 page, where 「停止錄製」 is at the top. It does not stop by itself: one click by mistake would end a meeting's recording.
+- It must take no focus. The list of candidates (#242) takes clicks in a window that is never activated, so it can be done; hovering it with focus-follows-mouse has to be tried with `tools/wm-test/` [guess].
 - A notice at the start and at the end. No name of a program in a log.
 
 ### Step 9: guide, rules, trial
@@ -227,8 +235,7 @@ An old Windows (before 10 2004) or a stopped sound service: greyed too, by the a
 
 ## 9. For the maintainer
 
-1. Decision 1 of 2026-12-22 says that nothing is built before a call program and a game were recorded on Windows. Steps 1 to 3 do not depend on it. May they begin?
-2. Is the small label that stays on top (step 8) part of the first version? Without it nothing shows the recording when the window is closed on a desktop without a tray.
-3. Is the helper unsigned, like the rest?
-4. May the first version go out for one system if the other is not ready?
-5. The title says 視窗, the entries are programs. In the guide too?
+Answered 2026-12-25: steps 1 to 3 begin before the trials with a call program and a game; the small label is in the first version. Set by the lead session: the helper is not signed, like the rest; the guide says 程式 and explains the title once.
+
+1. The small label: one for both, or a second one beside it (step 8)?
+2. May the first version go out for one system if the other is not ready? (decided later)
