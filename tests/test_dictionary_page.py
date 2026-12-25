@@ -36,7 +36,7 @@ from shiboken6 import isValid  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from test_model_overrides import CT2_R32, HOTWORDS, R32, Case as ConfigCase, at, deep  # noqa: E402
+from test_model_overrides import HOTWORDS, MODEL_PATH, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import config_models, i18n  # noqa: E402
 from whisperwriter import personal_dictionary as pd  # noqa: E402
@@ -76,7 +76,7 @@ class Case(ConfigCase):
         self.addCleanup(patch.stop)
 
     def start(self, *data, profile=''):
-        self.data = deep(CT2_R32, lists(self.HOTWORDS, self.RULES), *data)
+        self.data = deep(WITH_R32,lists(self.HOTWORDS, self.RULES), *data)
         return self.load(self.data, profile)
 
     def corrections(self, *pairs, times=1):
@@ -1213,8 +1213,7 @@ class UndoAfterAnotherModel(Case):
         return self.switched_off(model_overrides={R32: lists(self.OWN)})
 
     def other_model(self):
-        ConfigManager.set_config_value('/models/some-other-model',
-                                       'model_options', 'local', 'model_path')
+        ConfigManager.set_config_value('/models/ggml-some-other-model.bin', *MODEL_PATH)
         ConfigManager.save_config()
 
     def test_it_is_gone_when_the_page_comes_back(self):

@@ -1,8 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The settings window shows the whispercpp section only for backend 'whispercpp', and hides
-faster-whisper's CUDA-centric local options while it is selected.
+The settings window shows the settings of the local model or the ones of the API, never both, and
+offers no choice of the engine (#272).
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_settings_visibility
 """
@@ -34,18 +34,12 @@ class Rule(unittest.TestCase):
         self.assertTrue(v('api', 'base_url', True, 'whispercpp'))
         self.assertFalse(v('local', 'vad_filter', True, 'whispercpp'))
         self.assertFalse(v('whispercpp', 'server_path', True, 'whispercpp'))
-        # faster-whisper: local all, whispercpp none
-        self.assertTrue(v('local', 'compute_type', False, 'ctranslate2'))
-        self.assertFalse(v('whispercpp', 'server_path', False, 'ctranslate2'))
-        self.assertFalse(v('api', 'base_url', False, 'ctranslate2'))
-        # whisper.cpp: its section, plus local.backend and local.vad_filter only
+        # the local model: both local sections, nothing of the API
+        self.assertFalse(v('api', 'base_url', False, 'whispercpp'))
         self.assertTrue(v('whispercpp', 'model_path', False, 'whispercpp'))
-        self.assertTrue(v('local', 'backend', False, 'whispercpp'))
         self.assertTrue(v('local', 'vad_filter', False, 'whispercpp'))
         # it chooses whisper.cpp's max_context (0.3.0)
         self.assertTrue(v('local', 'condition_on_previous_text', False, 'whispercpp'))
-        for key in ('model', 'device', 'compute_type', 'without_timestamps', 'model_path'):
-            self.assertFalse(v('local', key, False, 'whispercpp'), key)
         self.assertTrue(v('common', 'hotwords', False, 'whispercpp'))
 
 
@@ -65,7 +59,6 @@ class Window(unittest.TestCase):
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
-        cm.config['model_options']['local']['backend'] = 'whispercpp'
         p = mock.patch.object(ConfigManager, '_instance', cm)
         p.start()
         self.addCleanup(p.stop)
@@ -84,27 +77,26 @@ class Window(unittest.TestCase):
             self.assertTrue(field.isAncestorOf(label), f'{name}: label inside its field')
         return field.isHidden()
 
-    def test_whispercpp_selected(self):
+    def test_the_local_model_is_selected(self):
         self.assertFalse(self.hidden('whispercpp_model_path'))    # (0.2.1 #59: no server path)
         self.assertFalse(self.hidden('whispercpp_device'))
-        self.assertFalse(self.hidden('local_backend'))
         self.assertFalse(self.hidden('local_vad_filter'))
-        self.assertTrue(self.hidden('local_compute_type'))
-        self.assertTrue(self.hidden('local_device'))
         self.assertTrue(self.hidden('api_base_url'))
 
-    def test_switching_backend_and_api_updates_the_view(self):
-        group = self.w.findChild(sw.ButtonGroup, 'model_options_local_backend_input')
-        group.set_value('ctranslate2')
-        self.assertTrue(self.hidden('whispercpp_model_path'))
-        self.assertFalse(self.hidden('local_compute_type'))
-        group.set_value('whispercpp')
-        self.assertFalse(self.hidden('whispercpp_model_path'))
+    def test_there_is_no_choice_of_the_engine(self):
+        self.assertIsNone(self.w.findChild(QWidget, 'model_options_local_backend_input'))   # #272
+
+    def test_switching_to_the_api_and_back_updates_the_view(self):
         # 0.2.1 #59: use_api is the 「本機模型｜API」 buttons
-        self.w.findChild(sw.ButtonGroup, 'model_options_use_api_input').set_value(True)
+        group = self.w.findChild(sw.ButtonGroup, 'model_options_use_api_input')
+        group.set_value(True)
         self.assertTrue(self.hidden('whispercpp_model_path'))
-        self.assertTrue(self.hidden('local_backend'))
+        self.assertTrue(self.hidden('local_vad_filter'))
         self.assertFalse(self.hidden('api_base_url'))
+        group.set_value(False)
+        self.assertFalse(self.hidden('whispercpp_model_path'))
+        self.assertFalse(self.hidden('local_vad_filter'))
+        self.assertTrue(self.hidden('api_base_url'))
 
 
 if __name__ == '__main__':

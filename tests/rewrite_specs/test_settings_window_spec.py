@@ -75,11 +75,10 @@ from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
-LINUX = config_models.Environment('linux', frozenset({'ctranslate2'}))
-LINUX_NOTHING = config_models.Environment('linux', frozenset())
-LINUX_TOOLS = config_models.Environment('linux', frozenset({'ctranslate2', 'ydotool', 'dotool'}))
-WIN = config_models.Environment('win32', frozenset({'updater', 'ctranslate2'}))
-WIN_NO_UPDATER = config_models.Environment('win32', frozenset({'ctranslate2'}))
+LINUX = LINUX_NOTHING = config_models.Environment('linux', frozenset())
+LINUX_TOOLS = config_models.Environment('linux', frozenset({'ydotool', 'dotool'}))
+WIN = config_models.Environment('win32', frozenset({'updater'}))
+WIN_NO_UPDATER = config_models.Environment('win32', frozenset())
 DEVICES = (['Mic A', 'Mic B'], 'Mic A')
 
 # settings of the real schema the tests drive (all in the real rules)
@@ -401,17 +400,16 @@ class TextHelpers(unittest.TestCase):
     def test_model_option_visible_is_the_mode_part_of_the_rules(self):
         visible = sw.model_option_visible
         # API-only settings
-        self.assertTrue(visible('api', 'model', True, 'ctranslate2'))
-        self.assertFalse(visible('api', 'model', False, 'ctranslate2'))
-        # local-only settings, and the ones of one backend
-        self.assertFalse(visible('local', 'device', True, 'ctranslate2'))
-        self.assertTrue(visible('local', 'device', False, 'ctranslate2'))
-        self.assertFalse(visible('local', 'device', False, 'whispercpp'))
+        self.assertTrue(visible('api', 'model', True, 'whispercpp'))
+        self.assertFalse(visible('api', 'model', False, 'whispercpp'))
+        # local-only settings, in either section
+        self.assertFalse(visible('local', 'vad_filter', True, 'whispercpp'))
+        self.assertTrue(visible('local', 'vad_filter', False, 'whispercpp'))
+        self.assertFalse(visible('whispercpp', 'device', True, 'whispercpp'))
         self.assertTrue(visible('whispercpp', 'device', False, 'whispercpp'))
-        self.assertFalse(visible('whispercpp', 'device', False, 'ctranslate2'))
         # a setting of a section without a sub-category, and one that always shows
-        self.assertTrue(visible(None, 'use_api', True, 'ctranslate2'))
-        self.assertTrue(visible('common', 'language', True, 'ctranslate2'))
+        self.assertTrue(visible(None, 'use_api', True, 'whispercpp'))
+        self.assertTrue(visible('common', 'language', True, 'whispercpp'))
 
     def test_the_constants(self):
         self.assertEqual(sw.PREFERRED_SIZE, (700, 820))
@@ -1002,14 +1000,6 @@ class SettingOptions(Case):
 
     def test_an_option_whose_requirement_is_missing_is_greyed_with_the_reason_and_still_counts(self):
         w = self.make(LINUX_NOTHING)
-        s = w.settings['model_options.local.backend']
-        self.assertEqual(s.kind, 'button_group')
-        self.assertEqual(s.widget.options(), ['ctranslate2', 'whispercpp'])
-        self.assertEqual(s.value(), 'ctranslate2')              # the stored choice stays selected
-        reason = sw.reason_text(config_models.CAPABILITIES['ctranslate2'])
-        self.assertFalse(s.widget.buttons[0].isEnabled())
-        self.assertEqual(s.widget.buttons[0].toolTip(), reason)
-        self.assertTrue(s.widget.buttons[1].isEnabled())
         # four options of the input method: ydotool and dotool are greyed, both still there
         method = w.settings['post_processing.input_method']
         self.assertEqual(method.kind, 'button_group' if method.kind == 'button_group' else 'dropdown')
@@ -1278,7 +1268,7 @@ class Structure(Case):
             self.assertIsInstance(header, DividingHeader)
             self.assertTrue(members)
             tab = tabs[header.text()]
-            layout = (w.mode_segments['model_options.local.backend'].content_layout
+            layout = (w.mode_segments['model_options.use_api'].content_layout
                       if tab == 'model_options' else w.tab_pages[tab].widget().layout())
             index = layout.indexOf(header)
             self.assertGreaterEqual(index, 0)
@@ -1494,19 +1484,15 @@ class Applicability(Case):
         shown = lambda path: not w.settings[path].field.isHidden()    # noqa: E731
         self.assertFalse(shown('model_options.api.model'))
         self.assertFalse(shown(BASE_URL))
-        # (`local.model` has no widget since #54: the model list replaces it; the device is
-        # another ctranslate2-only setting)
-        self.assertTrue(shown('model_options.local.device'))
-        self.assertFalse(shown('model_options.whispercpp.threads'))
+        self.assertTrue(shown('model_options.whispercpp.threads'))
+        self.assertTrue(shown('model_options.local.vad_filter'))
         toggle_widget(w.settings[RELOAD])                              # Use API on
         self.assertTrue(shown('model_options.api.model'))
         self.assertTrue(shown(BASE_URL))
-        self.assertFalse(shown('model_options.local.device'))
+        self.assertFalse(shown('model_options.whispercpp.threads'))
+        self.assertFalse(shown('model_options.local.vad_filter'))
         toggle_widget(w.settings[RELOAD])
-        w.settings['model_options.local.backend'].set_value('whispercpp')
         self.assertTrue(shown('model_options.whispercpp.threads'))
-        self.assertFalse(shown('model_options.local.device'))
-        self.assertFalse(shown('model_options.local.device'))
 
     def test_hidden_settings_are_not_greyed_out_and_keep_their_value(self):
         w = self.make(overrides={'model_options.api.model': 'gpt-4o-transcribe'})
@@ -2240,7 +2226,7 @@ class Reset(Case):
         self.assertFalse(w.settings[BASE_URL].field.isHidden())
         w.reset_settings()
         self.assertTrue(w.settings[BASE_URL].field.isHidden())
-        self.assertFalse(w.settings['model_options.local.device'].field.isHidden())
+        self.assertFalse(w.settings['model_options.whispercpp.device'].field.isHidden())
 
     def test_reset_clears_the_errors_it_fixes(self):
         w = self.make()

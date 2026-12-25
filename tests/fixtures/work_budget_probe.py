@@ -490,8 +490,7 @@ def first_dictation_is_counted():
     found = []
 
     def count():
-        for options in ({'local': {'backend': 'ctranslate2'}}, {'local': {'backend': 'whispercpp'}},
-                        {'use_api': True}):
+        for options in ({'local': {'backend': 'whispercpp'}}, {'use_api': True}):
             transcription_timing.output_tokens('今天開會', options)
             found.append(daily_stats.count_text('今天開會', daily_stats.tokenizer_source()())['whisper_tokens'])
 
@@ -500,7 +499,7 @@ def first_dictation_is_counted():
         worker.start()
         worker.join(60)
     work = counted(act)
-    assert len(found) == 3 and min(found) > 2, found
+    assert len(found) == 2 and min(found) > 2, found
     return work
 
 

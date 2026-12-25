@@ -29,7 +29,6 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import ct2_models  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import packed_model  # noqa: E402
 from whisperwriter import resumable  # noqa: E402
@@ -163,18 +162,11 @@ class ThePackedOne(PackedCase):
         self.whole()
 
     def test_the_listing_is_the_same_but_for_the_packed_asset(self):
-        """What is offered, the CT2 rows' assets, and the names of the checksums."""
         with_it = models.list_models(self.gh.release)
         self.assertEqual([m.packed and m.packed['name'] for m in with_it.models], [PACKED, None])
-        own = ct2_models.own_models()[0]
-        files = [{'id': n, 'name': own.prefix + name, 'state': 'uploaded'}
-                 for n, name in enumerate(('model.bin', 'config.json'))]
-        rows = ct2_models.own_assets({'assets': [*files, *self.gh.release['assets']]}, own)
         self.gh.serve_packed(None)
         without = models.list_models(self.gh.release)
         self.assertEqual([m._replace(packed=None) for m in with_it.models], without.models)
-        self.assertEqual(rows, ct2_models.own_assets(
-            {'assets': [*files, *self.gh.release['assets']]}, own))
 
 
 class TakenUpAgain(PackedCase):

@@ -812,14 +812,6 @@ class EngineCase(unittest.TestCase):
 
 
 class I_Context_per_engine(EngineCase):
-    def test_faster_whisper_gets_it_in_initial_prompt(self):
-        self.cm.config['model_options']['local']['backend'] = 'ctranslate2'
-        model = mock.Mock()
-        model.transcribe.return_value = ([], None)
-        tr.transcribe_local(self.AUDIO, model, context='上一句')
-        self.assertEqual(model.transcribe.call_args.kwargs['initial_prompt'], '提示 上一句')
-        tr.transcribe_local(self.AUDIO, model)
-        self.assertEqual(model.transcribe.call_args.kwargs['initial_prompt'], '提示')
 
     def test_the_api_gets_it_in_prompt(self):
         record = {}

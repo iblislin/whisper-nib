@@ -27,16 +27,12 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SCALES = (1.0, 1.5)
-CASES = ('line_breaks', 'bullet_list', 'option_list_recording_mode', 'option_list_compute_type',
-         'description_bullets_hotwords', 'description_bullets_max_duration')
+CASES = ('line_breaks', 'bullet_list', 'option_list_recording_mode', 'option_list_recording_quality',
+         'description_bullets_flash_attn', 'description_bullets_max_duration')
 # Painted text is a little narrower than the hinted advances the popup lays out with (up to 3 %
 # measured by tests/test_tooltip_wrap.py); glyph ink overhangs its advance box by a pixel or two.
 HINTING = 0.03
 OVERHANG = 2.0
-# The one tooltip that has no room: the hotwords' (three paragraphs and two bullets, about 550 px
-# tall in the 250 px popup) in a window that is 580 px high. No position fits it, so it is the
-# themed QToolTip, as every tooltip that does not fit has always been (tests/test_tooltip_popup.py).
-NO_ROOM = {('description_bullets_hotwords', 'en', 'narrow')}
 
 
 def render(scale):
@@ -61,9 +57,6 @@ class StructuredTooltipsFit(unittest.TestCase):
     def each(self):
         for scale, records in self.records.items():
             for record in records:
-                key = (record['case'], record['language'], record['window_kind'])
-                if key in NO_ROOM:
-                    continue
                 yield f"{record['case']} / {record['language']} / {record['window_kind']} / x{scale}", \
                     scale, record
 
@@ -77,11 +70,10 @@ class StructuredTooltipsFit(unittest.TestCase):
                        for kind in ('wide', 'narrow')))
             for record in records:
                 key = (record['case'], record['language'], record['window_kind'])
-                self.assertEqual(record['popups'], 0 if key in NO_ROOM else 1, key)
-                if record['popups']:
-                    self.assertEqual(record['dpr'], scale, key)
-                    self.assertIsNotNone(record['ink'], f'control: ink found in {key}')
-                    self.assertGreater(len(record['blocks']), 1, key)
+                self.assertEqual(record['popups'], 1, key)
+                self.assertEqual(record['dpr'], scale, key)
+                self.assertIsNotNone(record['ink'], f'control: ink found in {key}')
+                self.assertGreater(len(record['blocks']), 1, key)
 
     def test_a_list_is_drawn_by_the_cases_that_have_one(self):
         # control: the list cases really hold a fomantic-qt List (and the line-break case none)

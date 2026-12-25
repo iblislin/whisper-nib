@@ -447,7 +447,7 @@ class Start(Files):
         b = self.start(stream={}, using='Vulkan0', device_lines=VULKAN)
         self.assertTrue(b.preview.ready)
         b.cpu_fallback = True
-        b.update_options(dict(b.opts, threads=2))
+        b.update_options(dict(b.opts, threads=b.opts['threads'] + 1))
         self.assertEqual(self.started(), [(Q8, ADAPTER), (Q8, None)])
         self.assertEqual(b.preview.reason, wp.NO_GPU)
 
@@ -533,7 +533,7 @@ class DamagedModelFile(Files):
         b = self.take()
         transcription.transcribe_local(twb.SILENCE, b)
         self.assertEqual(len(self.started()), 3, 'a take starts nothing')
-        b.update_options(dict(b.opts, threads=2))
+        b.update_options(dict(b.opts, threads=b.opts['threads'] + 1))
         self.assertEqual(self.started()[3:], [(F16, None)])
         self.assertEqual((b.failed_model[0], b.preview.reason), (self.path(Q8), wp.FAILED))
         b.server.proc.kill()

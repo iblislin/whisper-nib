@@ -15,7 +15,6 @@ import os
 import sys
 import threading
 import unittest
-from types import SimpleNamespace
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -76,29 +75,8 @@ class TokenRate(unittest.TestCase):
         self.assertEqual(tt.token_rate(0, 2.0), 0.0)
 
 
-class FakeTokenizer:
-    def __init__(self):
-        self.seen = []
-
-    def encode(self, text, add_special_tokens=True):
-        self.seen.append((text, add_special_tokens))
-        return SimpleNamespace(ids=list(range(len(text.split()))))
-
-
 class OutputTokens(unittest.TestCase):
-    """#26: the output is counted with the tokenizer the app counts its prompts with, chosen
-    by the active engine; no tokenizer for the active model means no count."""
-
-    def test_faster_whisper_counts_with_the_prompt_budget_tokenizer_of_the_model(self):
-        tokenizer = FakeTokenizer()
-        with mock.patch.object(prompt_budget, 'tokenizer_for', return_value=tokenizer) as found:
-            count = tt.output_tokens('  hello big world ', {
-                'use_api': False,
-                'local': {'backend': 'ctranslate2', 'model': 'large-v3',
-                          'model_path': '/models/x/model.bin'}})
-        self.assertEqual(count, 3)
-        found.assert_called_once_with('/models/x', 'large-v3')
-        self.assertEqual(tokenizer.seen, [(' hello big world', False)])
+    """#26: the output is counted with the vocabulary of the engine's model file; none, no count."""
 
     def test_whisper_cpp_counts_with_the_vocabulary_of_its_model_file(self):
         vocabulary = object()
@@ -118,28 +96,22 @@ class OutputTokens(unittest.TestCase):
             self.assertIsNone(tt.output_tokens('text', {
                 'local': {'backend': 'whispercpp'}, 'whispercpp': {'model_path': '/x.bin'}}))
 
-    def test_no_tokenizer_on_this_machine_gives_no_count(self):
-        unavailable = prompt_budget.TokenizerUnavailable(prompt_budget.REASON_NO_FILE)
-        with mock.patch.object(prompt_budget, 'tokenizer_for', side_effect=unavailable):
-            self.assertIsNone(tt.output_tokens('text', {'local': {'model': 'small'}}))
-
     def test_the_api_model_is_unknown_so_nothing_is_counted(self):
         with mock.patch.object(prompt_budget, 'tokenizer_for') as hf, \
                 mock.patch.object(whispercpp_tokens, 'vocabulary_for') as v:
             self.assertIsNone(tt.output_tokens('text', {'use_api': True,
-                                                        'local': {'model': 'small'}}))
+                                                        'whispercpp': {'model_path': '/x.bin'}}))
         hf.assert_not_called()
         v.assert_not_called()
 
     def test_empty_output_is_zero_tokens(self):
-        with mock.patch.object(prompt_budget, 'tokenizer_for', return_value=FakeTokenizer()):
-            self.assertEqual(tt.output_tokens('  ', {'local': {'model': 'small'}}), 0)
+        with mock.patch.object(whispercpp_tokens, 'vocabulary_for', return_value=object()):
+            self.assertEqual(tt.output_tokens('  ', {'whispercpp': {'model_path': '/x.bin'}}), 0)
 
-    def test_a_tokenizer_that_fails_gives_no_count_not_an_error(self):
-        broken = mock.Mock()
-        broken.encode.side_effect = RuntimeError('boom')
-        with mock.patch.object(prompt_budget, 'tokenizer_for', return_value=broken):
-            self.assertIsNone(tt.output_tokens('text', {'local': {'model': 'small'}}))
+    def test_a_vocabulary_that_fails_gives_no_count_not_an_error(self):
+        with mock.patch.object(whispercpp_tokens, 'vocabulary_for', return_value=object()), \
+                mock.patch.object(whispercpp_tokens, 'count_tokens', side_effect=RuntimeError('boom')):
+            self.assertIsNone(tt.output_tokens('text', {'whispercpp': {'model_path': '/x.bin'}}))
 
 
 class ReportAsync(unittest.TestCase):

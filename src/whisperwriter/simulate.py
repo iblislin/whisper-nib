@@ -11,9 +11,9 @@ the clipboard.
 An armed kind fires ONCE, at the one place of the program that kind belongs to (the sites call
 `fire()`):
 
-- `cuda-oom`, `cuda-device`: the faster-whisper decode of a take (transcription.transcribe_local),
-  raised as the CUDA runtime raises it, so the CPU retry takes over;
-- `model-load`: the next build of the local engine (transcription._load_faster_whisper_model);
+- `cuda-oom`, `cuda-device`: a take of the local engine (transcription.transcribe_local), with the
+  words of a CUDA runtime, so that the way a graphics card's failure is told can be seen;
+- `model-load`: the next build of the local engine (transcription._start_whispercpp_server);
 - `paste`: the next typing / pasting of a non-empty text (input_simulation);
 - `network`: the next take, where the engine is chosen (transcription.transcribe), in either mode:
   a local engine has no connection to lose, but the path can then be shown without a server;

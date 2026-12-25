@@ -1,11 +1,11 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#246: one queue of model downloads for the whisper.cpp list, the CT2 list and the preview files.
-The queue itself, and the whisper.cpp controller and list over it (the CT2 ones in
-tests/test_ct2_model_list.py, the preview's button in tests/test_preview_needs.py): order, cancel
+#246: one queue of model downloads for the model list and the preview files.
+The queue itself, and the controller and list over it (the preview's button in
+tests/test_preview_needs.py): order, cancel
 of a waiting and of the running one, a failure or a full disk that does not stop the next, the same
-file asked twice, both lists together, quitting.
+file asked twice, quitting.
 
 The release is test_models.FakeModelsRelease on 127.0.0.1; temporary folders only. Run:
   QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_download_queue
@@ -228,11 +228,11 @@ class List(TwoFiles):
 
 
 class Wiring(unittest.TestCase):
-    def test_main_shares_one_queue_and_closes_it_on_the_way_out(self):
+    def test_main_gives_the_queue_and_closes_it_on_the_way_out(self):
         import inspect
         from whisperwriter import main
         setup = inspect.getsource(main.WhisperWriterApp.setup_model_download)
-        self.assertEqual(setup.count('queue=self.download_queue'), 2)
+        self.assertEqual(setup.count('queue=self.download_queue'), 1)
         self.assertIn('queue.close()', inspect.getsource(main.WhisperWriterApp.begin_cleanup))
 
 

@@ -325,6 +325,8 @@ class ConfigManager:
         self._migrations_unsaved = False
         # #224: (file, _list_layers()) as last read or written; None before the first load
         self._lists_on_disk = None
+        # #272: the file, as it was read, ran the engine that went in 0.5.0 (engine_notice.py)
+        self._replaced_engine = False
 
     # Which whisper.cpp model is in use, given the configured path (models.resolve_model when
     # None). A class attribute so that a test can put a resolver that never reads the disk.
@@ -451,6 +453,7 @@ class ConfigManager:
         self.default_migrations = []
         self._migrations_unsaved = False
         self._lists_on_disk = None
+        self._replaced_engine = False
 
         if config_path and os.path.isfile(config_path):
             try:
@@ -461,7 +464,9 @@ class ConfigManager:
             else:
                 if not isinstance(parsed, dict):
                     parsed = {}
+                replaced = config_upgrade.loses_its_engine(parsed)
                 outcome = config_upgrade.upgrade(parsed, self.upgrade_answers)
+                self._replaced_engine = replaced
                 self.file_version = outcome.from_version
                 self.read_only = outcome.newer
                 self.pending_questions = config_upgrade.unanswered(outcome, self.upgrade_answers)
@@ -1029,6 +1034,11 @@ class ConfigManager:
         instance = cls._require()
         return UpgradeState(instance.file_version, config_models.SCHEMA_VERSION,
                             instance.read_only, list(instance.pending_questions))
+
+    @classmethod
+    def replaced_engine(cls):
+        """Whether the file, as it was read, ran faster-whisper (#272)."""
+        return cls._require()._replaced_engine
 
     @classmethod
     def get_default_migrations(cls):

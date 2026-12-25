@@ -6,13 +6,13 @@ the user what to click.
 
 ## Which file for which app
 
-| WhisperNib | Engine | File |
-|---|---|---|
-| Windows installer, Linux AppImage, with a graphics card | whisper.cpp | `ggml-<run>-q8_0.bin` (one file, about 0.9 GB) |
-| Windows installer, Linux AppImage, without a graphics card | whisper.cpp | `ggml-<run>-q6_k.bin` (one file, about 0.7 GB): faster on the processor, accuracy as good as far as the project could measure |
-| Linux source checkout with faster-whisper (goes away in 0.5.0) | CTranslate2 | the folder `<run>-ct2/` (holds `model.bin`) |
+| The user's computer | File |
+|---|---|
+| with a graphics card | `ggml-<run>-q8_0.bin` (one file, about 0.9 GB) |
+| without a graphics card | `ggml-<run>-q6_k.bin` (one file, about 0.7 GB): faster on the processor, accuracy as good as far as the project could measure |
 
-A `ggml-<run>-f16.bin` (about 1.6 GB, more precise) works like the other ggml files.
+A `ggml-<run>-f16.bin` (about 1.6 GB, more precise) works like the others. The folder `<run>-ct2/` is
+only for the comparison of step 6: WhisperNib cannot run it.
 
 ## Where to put it
 
@@ -29,7 +29,7 @@ From a remote host, copy the files back with `rsync -a` or `scp` over ssh.
 
 1. Before switching, have the user note the current value of **Settings > Model > Model path**
    (「設定 › 模型 › 模型路徑」). Empty means the default model.
-2. To switch: in the same field, **Browse** (「瀏覽」) to the ggml file or the `-ct2` folder, then
+2. To switch: in the same field, **Browse** (「瀏覽」) to the ggml file, then
    **Apply** (「套用」). The engine reloads; the Status page shows the model in use.
 3. To switch back: browse to the noted path again, or **Clear** (「清除」) when it was empty, then
    Apply.
@@ -39,9 +39,10 @@ write `${XDG_CONFIG_HOME:-~/.config}/whisperwriter/profiles/<run>.yaml`
 
 ```yaml
 # <run>: personal LoRA model trained with the whisper-personal-training skill
+schema_version: 9
 model_options:
-  local:
-    model_path: /absolute/path/to/<run>-ct2
+  whispercpp:
+    model_path: /absolute/path/to/ggml-<run>-q8_0.bin
 ```
 
 then `whisper-profile <run>` switches to it and `whisper-profile none` back. Creating the file does

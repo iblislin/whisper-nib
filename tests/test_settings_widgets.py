@@ -165,8 +165,8 @@ class WidgetByRule(unittest.TestCase):
         self.assertEqual(kinds['recording_options.activation_key'], 'hotkey_list')
         self.assertEqual(kinds['correction_popup.hotkey'], 'hotkey')
         self.assertEqual(kinds['recording_options.sound_device'], 'sound_device')
-        for path in ('model_options.whispercpp.flash_attn', 'model_options.local.backend',
-                     'updates.channel', 'model_options.local.device'):
+        for path in ('model_options.whispercpp.flash_attn', 'updates.channel',
+                     'model_options.whispercpp.device'):
             self.assertEqual(kinds[path], 'button_group', path)
         numbers = [p for p, k in kinds.items() if k in ('number', 'decimal')]
         # 7 until sample_rate left (rc.4 wave D); rc.5 item 25 added one, 0.2.1 #60 max_duration,
@@ -227,7 +227,7 @@ class WidgetByRule(unittest.TestCase):
         APP.processEvents()
         self.addCleanup(w.hide)
         minimum = theme.row_min_height()
-        for path in ('model_options.use_api', 'model_options.local.device'):
+        for path in ('model_options.use_api', 'model_options.whispercpp.device'):
             self.assertGreaterEqual(w.settings[path].field.body.height(), minimum, path)
         self.assertEqual(theme.LABEL_FONT_PT, theme.BASE_FONT_PT + 1)
 
@@ -673,35 +673,6 @@ class ConditionalDisable(unittest.TestCase):
         lang.set_value(None)                  # auto-detect: unknowable, keep enabled
         for path in opencc + (cjk,):
             self.assertTrue(self.state(w, path), path)
-
-    def test_model_size_has_no_widget_since_the_model_list_but_is_kept_while_the_path_is_set(self):
-        # #54: the size dropdown is gone (the model list under Model path replaces it); the
-        # setting is still read, saved and conditional: faster-whisper loads Model path when it
-        # is set, and the size in `local.model` is then ignored.
-        model, model_path = 'model_options.local.model', 'model_options.local.model_path'
-        w = window(self, **{model: 'large-v3-turbo', model_path: '/models/r3.2'})
-        self.assertNotIn(model, w.settings)
-        self.assertTrue(w.settings[model_path].field.control.isEnabled())
-        self.assertEqual(w.shown_value(model), 'large-v3-turbo')        # never cleared
-        picker = w.settings[model_path].widget
-        picker.set_value(None, user=True)                               # 「清除」
-        self.assertEqual(w.shown_value(model), 'large-v3-turbo')
-        from whisperwriter.config_models import applicability
-        config = {'model_options': {'use_api': False, 'local': {
-            'backend': 'ctranslate2', 'model_path': '/models/r3.2'}}}
-        verdict = applicability(['model_options', 'local', 'model'], config)
-        self.assertFalse(verdict.applies)
-        self.assertIn('Model path', verdict.reason)     # the English source of the reason
-
-    def test_model_size_applies_when_model_path_is_empty(self):
-        model, model_path = 'model_options.local.model', 'model_options.local.model_path'
-        for unset in (None, ''):
-            w = window(self, **{model: 'small', model_path: unset})
-            self.assertEqual(w.shown_value(model), 'small', repr(unset))
-        from whisperwriter.config_models import applicability
-        config = {'model_options': {'use_api': False, 'local': {
-            'backend': 'ctranslate2', 'model_path': ''}}}
-        self.assertTrue(applicability(['model_options', 'local', 'model'], config).applies)
 
 
 # -- validation -------------------------------------------------------------------------------

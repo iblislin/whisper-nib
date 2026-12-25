@@ -435,9 +435,9 @@ class TabSwitchWhileReloading(WiringBase):
         w.settings_applied.connect(self.host.on_settings_applied)   # what connect_window does
         w.tabs.setCurrentIndex(w.tabs.indexOf(w.tab_pages['model_options']))
         APP.processEvents()
-        setting = w.settings['model_options.local.compute_type']
+        setting = w.settings['model_options.whispercpp.device']
         self.assertEqual(w.level_of(setting.path), 'reload_backend')
-        setting.set_value('int8' if setting.value() != 'int8' else 'float16')
+        setting.set_value('cpu' if setting.value() != 'cpu' else 'gpu')
         w.refresh_validation()
         # nothing may be written: not the .env of the working directory, not a configuration file
         with mock.patch.object(sw, 'credentials'), mock.patch.object(sw.ConfigManager, 'save_config'):

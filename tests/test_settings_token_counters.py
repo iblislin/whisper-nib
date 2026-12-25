@@ -91,7 +91,7 @@ class WhichFieldsGetACounter(CounterCase):
         self.assertEqual(schema['model_options']['common']['initial_prompt']['token_budget'], 'end')
         # the hotwords' end depends on the backend (#73), so it is data: a mapping
         self.assertEqual(schema['model_options']['common']['hotwords']['token_budget'],
-                         {'ctranslate2': 'start', 'whispercpp': 'end'})
+                         {'whispercpp': 'end'})
 
     def test_the_prompt_has_a_note_and_the_hotwords_count_on_their_own_page(self):     # #224
         w = self.counters()
@@ -216,14 +216,12 @@ class Combined(CounterCase):
         self.assertIn('兩者合計 223 token', self.total().text())      # 3 + the 220 they leave, not 303
 
     def test_the_initial_prompt_gets_what_the_words_leave(self):         # #315
-        for backend in ('whispercpp', 'ctranslate2'):
-            with self.subTest(backend=backend):
-                self.counters(**{HOTWORDS: 'a, b, c', 'model_options.local.backend': backend})
-                self.type_prompt(words(10))
-                self.assertEqual(self.note(PROMPT).text(), '已用 10 / 220 token，剩 210')
-                self.type_prompt(words(221))
-                self.assertIn('最後 220', self.note(PROMPT).text())
-                self.assertEqual(self.note(PROMPT).property('semanticLevel'), 'error')
+        self.counters(**{HOTWORDS: 'a, b, c'})
+        self.type_prompt(words(10))
+        self.assertEqual(self.note(PROMPT).text(), '已用 10 / 220 token，剩 210')
+        self.type_prompt(words(221))
+        self.assertIn('最後 220', self.note(PROMPT).text())
+        self.assertEqual(self.note(PROMPT).property('semanticLevel'), 'error')
 
     def test_words_that_fill_the_prompt_leave_it_nothing(self):
         self.counters(**{HOTWORDS: ', '.join(['a'] * 230)})

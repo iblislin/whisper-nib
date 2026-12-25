@@ -36,7 +36,7 @@ USE_API = 'model_options.use_api'
 ACTIVATION = 'recording_options.activation_key'
 POPUP = 'correction_popup.hotkey'
 LOW, HIGH = 'recording_options.min_duration', 'recording_options.max_duration'
-LINUX = config_models.Environment('linux', frozenset({'ctranslate2'}))
+LINUX = config_models.Environment('linux', frozenset())
 
 
 def shown(w):

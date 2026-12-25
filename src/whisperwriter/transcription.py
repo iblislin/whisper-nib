@@ -3,9 +3,8 @@
 """
 From one recording (16 kHz mono int16 samples) to the text that gets typed.
 
-The module saves the recording when asked to, hands the audio to one of three engines
-(faster-whisper in process, a resident whisper.cpp server, or an OpenAI-compatible HTTP API)
-and runs the post-processing pipeline over the raw text. The individual passes are public
+The module saves the recording when asked to, hands the audio to one of two engines
+(a resident whisper.cpp server, or an OpenAI-compatible HTTP API) and runs the post-processing pipeline over the raw text. The individual passes are public
 because other modules (selftest, evalset, the settings window, config validation) call them
 directly.
 
@@ -13,9 +12,8 @@ Specification: docs/rewrite-specs/transcription.md; the replacements DSL is spec
 docs/replacements-dsl.md and tests/replacements_dsl_cases.json. Behaviour marked
 "(spec quirk, kept)" is reproduced on purpose and pinned by a test.
 
-Heavy or optional dependencies (faster_whisper, whispercpp_backend, the opencc package,
-app_paths) are imported inside the functions that need them, so that importing this module
-never requires faster-whisper (the Windows MSI does not ship it).
+Heavy or optional dependencies (whispercpp_backend, the opencc package, app_paths) are imported
+inside the functions that need them.
 """
 import functools
 import io
@@ -270,9 +268,10 @@ def _say(message):
 # ---------------------------------------------------------------------------------------------
 
 def temperature_ladder(base_temperature):
-    """Temperatures to decode a segment at, from base_temperature up to 1.0 in 0.2 steps.
+    """Temperatures to decode a segment at, from base_temperature up to 1.0 in 0.2 steps, for a server
+    that takes them.
 
-    faster-whisper's repetition and silence guards only act by retrying at a higher
+    Whisper's repetition and silence guards (faster-whisper has them) only act by retrying at a higher
     temperature, so they need a sequence; a single value silently turns them off.
     A base above the maximum yields just (base_temperature,).
     """
@@ -386,25 +385,18 @@ def typing_steps(text, options):
 
 
 # ---------------------------------------------------------------------------------------------
-# Local engines: faster-whisper (ctranslate2) and whisper.cpp
+# The local engine: whisper.cpp
 # ---------------------------------------------------------------------------------------------
 
-BACKEND_CTRANSLATE2 = 'ctranslate2'
 BACKEND_WHISPERCPP = 'whispercpp'
 
 
-def local_backend():
-    """The configured local engine: 'whispercpp' or 'ctranslate2' (the default)."""
-    return ConfigManager.get_config_value('model_options', 'local', 'backend') or \
-        BACKEND_CTRANSLATE2
-
-
 def engine_key():
-    """Which engine transcribes now: 'api', or the local backend's name. What the progress bar's
+    """Which engine transcribes now: 'api', or the local engine's name. What the progress bar's
     estimate remembers a window's cost by."""
     if ConfigManager.get_config_value('model_options', 'use_api'):
         return 'api'
-    return local_backend()
+    return BACKEND_WHISPERCPP
 
 
 # What the live preview (#208) adds to the options: the model file the user selected, where
@@ -472,283 +464,25 @@ def _start_whispercpp_server():
     # server opens it, showing the percentage (#51). It never stops the engine being built.
     from whisperwriter import load_progress
     load_progress.preread(opts.get('model_path'))
+    simulate.fire('model-load')         # #69: the dev switch
     return whispercpp_backend.WhisperCppBackend(opts, log=ConfigManager.console_print)
 
 
-def _cuda_device_count():
-    """How many CUDA devices CTranslate2 sees (0 when it cannot be asked)."""
-    try:
-        import ctranslate2
-        return int(ctranslate2.get_cuda_device_count())
-    except Exception:
-        return 0
-
-
-def faster_whisper_device(device):
-    """Where CTranslate2 runs a configured device: 'cuda' or 'cpu' ('auto' takes the card when
-    one is visible, as CTranslate2 itself does)."""
-    if device in ('cuda', 'cpu'):
-        return device
-    return 'cuda' if _cuda_device_count() > 0 else 'cpu'
-
-
-def effective_compute_type(compute_type, device):
-    """The compute type passed to CTranslate2 for `device` ('cuda' or 'cpu'): on CUDA an old
-    configuration's plain int8 is int8_float16 (#51, config_models.CUDA_COMPUTE_TYPES); every
-    other value, and every value on the CPU, is passed through unchanged."""
-    if device == 'cuda':
-        return config_models.CUDA_COMPUTE_TYPES.get(compute_type, compute_type)
-    return compute_type
-
-
-def _engine_line(model, configured_device, configured_type, device, compute_type):
-    """One startup line naming the device and compute type the engine really runs with (as the
-    server's backend logs, #30), and what was configured when that differs."""
-    engine = getattr(model, 'model', None)
-    device = getattr(engine, 'device', None) or device
-    compute_type = getattr(engine, 'compute_type', None) or compute_type
-    configured = []
-    if configured_device not in (None, device):
-        configured.append(f'device={configured_device}')
-    if configured_type not in (None, compute_type):
-        configured.append(f'compute_type={configured_type}')
-    line = f'Local model: device={device} compute_type={compute_type}'
-    return f"{line} (configured: {' '.join(configured)})" if configured else line
-
-
-# A window's prompt budget, the same in both engines: Whisper's 448-token context over two,
-# less one (faster-whisper's max_length // 2 - 1; whisper.cpp's n_text_ctx / 2 - 1).
+# A window's prompt budget: Whisper's 448-token context over two, less one (whisper.cpp's
+# n_text_ctx / 2 - 1; faster-whisper on a server has the same).
 PROMPT_TOKEN_CAP = 223
 
 
-def previous_text_budget(hotword_tokens):
-    """How many tokens of previous text a faster-whisper window may carry next to hotwords of
-    `hotword_tokens` tokens (#51): what the hotwords leave of the 223, none once they fill it."""
-    return max(0, PROMPT_TOKEN_CAP - min(hotword_tokens, PROMPT_TOKEN_CAP))
-
-
-_CAPPED_MODELS = {}
-
-
-def capped_prompt_model(base):
-    """`base` (faster_whisper.WhisperModel) with hotwords + previous text capped at 223 tokens
-    together, as whisper.cpp does (#51, maintainer 2026-12-10).
-
-    faster-whisper 1.2.1 prepends the hotwords (at most 223 tokens) and then up to 223 tokens of
-    previous text, so a long hotword list plus a dense previous window can take most of the
-    448-token context and truncate the output (temperature fallback, up to 2x slower). The
-    override keeps the hotwords whole and gives the previous text what is left. Everything
-    else is faster-whisper's own get_prompt; tests/test_ct2_prompt_cap.py pins its shape.
-    """
-    if not isinstance(base, type):
-        return base         # a stand-in that is no class (a test double) is used as it is
-    if base not in _CAPPED_MODELS:
-        class CappedPromptWhisperModel(base):
-            def get_prompt(self, tokenizer, previous_tokens, without_timestamps=False,
-                           prefix=None, hotwords=None):
-                if previous_tokens and hotwords and not prefix:
-                    used = len(tokenizer.encode(' ' + hotwords.strip()))
-                    budget = previous_text_budget(used)
-                    previous_tokens = previous_tokens[-budget:] if budget else []
-                return super().get_prompt(tokenizer, previous_tokens,
-                                          without_timestamps=without_timestamps, prefix=prefix,
-                                          hotwords=hotwords)
-
-        _CAPPED_MODELS[base] = CappedPromptWhisperModel
-    return _CAPPED_MODELS[base]
-
-
-def _previous_text_budget_of(local_model, hotwords, condition_on_previous_text):
-    """The decode note's previous-text budget (tokens): 0 while previous text is off; with the
-    model's own tokenizer when it has one, else None (unknown)."""
-    if not condition_on_previous_text:
-        return 0
-    if not hotwords:
-        return PROMPT_TOKEN_CAP
-    tokenizer = getattr(local_model, 'hf_tokenizer', None)
-    if tokenizer is None:
-        return None
-    try:
-        ids = tokenizer.encode(' ' + hotwords.strip(), add_special_tokens=False).ids
-        return previous_text_budget(len(ids))
-    except (AttributeError, TypeError):     # not a `tokenizers` tokenizer: unknown
-        return None
-
-
-_removal_said = False       # the line of _say_removal was written in this run
-
-
-def _say_removal():
-    """One line in the log, once in a run of the program: this engine goes in 0.5.0 (#272)."""
-    global _removal_said
-    if not _removal_said:
-        _removal_said = True
-        _say('Warning: the faster-whisper (CTranslate2) engine will be removed in 0.5.0; '
-             'whispercpp takes its place (docs/whispercpp-backend.md).')
-
-
-def _load_faster_whisper_model():
-    from faster_whisper import WhisperModel
-    WhisperModel = capped_prompt_model(WhisperModel)     # #51: hotwords + previous text <= 223
-    local = ConfigManager.get_config_section('model_options', 'local')
-    _say_removal()
-    _say('Creating local model...')
-    configured_type = local.get('compute_type')
-    device = local.get('device')
-    # #51: int8 no longer forces the CPU (legacy upstream logic); on CUDA it is int8_float16
-    runs_on = faster_whisper_device(device)
-    compute_type = effective_compute_type(configured_type, runs_on)
-    model_path = local.get('model_path')
-    # The first load only (a reporter is set): read the model into the OS cache first (#51).
-    from whisperwriter import load_progress
-    load_progress.preread(model_path)
-    load_progress.report(load_progress.STAGE_START)
-    # #69: the dev switch's `model-load` failure: before the try, so it is not swallowed by the
-    # CPU fallback below (that one is for a card that cannot hold the model, this one is the
-    # model not loading at all)
-    simulate.fire('model-load')
-    try:
-        if model_path:
-            _say(f'Loading model from: {model_path}')
-            model = WhisperModel(model_path, device=device, compute_type=compute_type,
-                                 download_root=None)
-        else:
-            model = WhisperModel(local.get('model'), device=device, compute_type=compute_type)
-    except Exception as error:
-        _say(f'Error initializing WhisperModel: {error}')
-        _say('Falling back to CPU.')
-        runs_on = 'cpu'
-        compute_type = effective_compute_type(configured_type, runs_on)
-        model = _build_cpu_whisper_model()
-    _say(_engine_line(model, device, configured_type, runs_on, compute_type))
-    _say('Local model created.')
-    from whisperwriter import model_use
-    model_use.note_ct2_start(model_path, local.get('model'))    # the day (#309)
-    return model
-
-
-def _build_cpu_whisper_model():
-    """The configured faster-whisper model, built on the CPU: the engine a failed load falls back
-    to, and the one a take is retried on when the card fails while decoding (#69)."""
-    from faster_whisper import WhisperModel
-    WhisperModel = capped_prompt_model(WhisperModel)
-    local = ConfigManager.get_config_section('model_options', 'local')
-    compute_type = effective_compute_type(local.get('compute_type'), 'cpu')
-    return WhisperModel(local.get('model_path') or local.get('model'), device='cpu',
-                        compute_type=compute_type, download_root=None)
-
-
-# ---------------------------------------------------------------------------------------------
-# The CPU retry (#69)
-# ---------------------------------------------------------------------------------------------
-
-GPU_RETRY_S = 300       # while on the CPU, the card is tried again by a take this often
-_fallback_clock = time.monotonic        # looked up at call time: the tests' seam
-
-
-class CpuRetryFailed(RuntimeError):
-    """The take failed on the card and again on the CPU: the one case a CUDA failure is given up
-    on. error_log.classify reads `cpu_retry_failed` and calls it a transcription failure, not a
-    GPU one (the CPU failed too, so the card is not the whole story)."""
-    cpu_retry_failed = True
-
-
-class _CpuFallback:
-    """The CPU engine the dictation uses after the card failed, and when to try the card again.
-
-    Bound to the engine that failed (`primary`): a different engine object (the model was
-    reloaded) is a fresh start, so the fallback never outlives the engine it stands in for."""
-
-    def __init__(self):
-        self.lock = threading.Lock()
-        self.build_lock = threading.Lock()      # one CPU engine is built, however many workers
-        self.engine = None
-        self.primary = None
-        self.next_try = 0.0
-
-    def active(self):
-        with self.lock:
-            return self.engine is not None
-
-    def clear(self):
-        with self.lock:
-            self.engine = self.primary = None
-
-    def engine_for(self, primary):
-        """(engine to decode on, whether this take is the card's retry). The card (`primary`)
-        unless the fallback is on for it and the retry interval has not run out."""
-        with self.lock:
-            if self.engine is None or self.primary is not primary:
-                self.engine = self.primary = None
-                return primary, False
-            if _fallback_clock() >= self.next_try:
-                return primary, True
-            return self.engine, False
-
-    def probe_failed(self):
-        with self.lock:
-            self.next_try = _fallback_clock() + GPU_RETRY_S
-
-    def set(self, primary, engine):
-        with self.lock:
-            self.primary, self.engine = primary, engine
-            self.next_try = _fallback_clock() + GPU_RETRY_S
-
-
-_CPU = _CpuFallback()
-
-
-def reset_cpu_fallback():
-    """The model was reloaded (or a test starts over): decode on the configured device again."""
-    _CPU.clear()
-
-
-def cpu_fallback_active():
-    """Whether takes are being decoded on the CPU because the card failed (#69)."""
-    return _CPU.active()
-
-
-def _engine_device(engine):
-    """'cuda' / 'cpu' as the engine says it (CTranslate2's `model.device`); None when unknown."""
-    return getattr(getattr(engine, 'model', None), 'device', None)
-
-
-def _cpu_engine_for(primary):
-    """The engine a take that failed on `primary` is retried on: `primary` itself when it already
-    runs on the CPU (the dev switch on a machine with no card), else the one CPU engine built for
-    it (and kept: the next takes use it, see _CpuFallback)."""
-    if _engine_device(primary) == 'cpu':
-        return primary
-    with _CPU.build_lock:
-        with _CPU.lock:
-            if _CPU.engine is not None and _CPU.primary is primary:
-                return _CPU.engine
-        _say('Building the CPU engine for the retry...')
-        engine = _build_cpu_whisper_model()
-        _CPU.set(primary, engine)
-        return engine
-
-
 def create_local_model():
-    """Create the resident local engine for the configured backend.
-
-    whisper.cpp: a WhisperCppBackend (it starts and supervises the server itself), or None when
-    there is no model to load (an app-only install before the first download, rc.5 item 22):
-    no server is started and nothing is raised.
-    faster-whisper: a WhisperModel; if building it fails it is retried once on the CPU and
-    an error from that second attempt propagates.
-
-    A new engine ends the CPU retry mode (#69): takes are decoded on the configured device again.
-    """
-    reset_cpu_fallback()
-    if local_backend() == BACKEND_WHISPERCPP:
-        from whisperwriter import models
-        try:
-            return _start_whispercpp_server()
-        except models.NoModel:
-            _say('No whisper.cpp model yet: the local engine is not started.')
-            return None
-    return _load_faster_whisper_model()
+    """Create the resident local engine: a WhisperCppBackend (it starts and supervises the server
+    itself), or None when there is no model to load (an app-only install before the first download,
+    rc.5 item 22): no server is started and nothing is raised."""
+    from whisperwriter import models
+    try:
+        return _start_whispercpp_server()
+    except models.NoModel:
+        _say('No whisper.cpp model yet: the local engine is not started.')
+        return None
 
 
 def prompt_with_context(prompt, context):
@@ -809,23 +543,6 @@ def _whispercpp_token_counter(model, bpe=True):
         vocabulary, text.encode('utf-8', 'replace'), bpe)
 
 
-def _faster_whisper_context(engine, prompt, hotwords, context):
-    """context_to_send() for faster-whisper: the initial prompt and the text before are one run of
-    previous tokens, which gets what the hotwords (a field of their own) leave of the 223 (#51).
-    Without an initial prompt the model's own cap already drops the old end of the text."""
-    if prompt and context:
-        from whisperwriter import prompt_budget
-        tokenizer = getattr(engine, 'hf_tokenizer', None)
-        try:
-            limit = previous_text_budget(prompt_budget.count_tokens(hotwords, tokenizer))
-            return context_to_send(
-                prompt, context,
-                lambda text: prompt_budget.count_tokens(text, tokenizer), limit)
-        except (AttributeError, TypeError):     # not a `tokenizers` tokenizer: nobody can count
-            pass
-    return context_to_send(prompt, context)
-
-
 def _server_context(prompt, context):
     """context_to_send() for a server (or OpenAI): `prompt` is the initial prompt and the text
     before; the hotwords go in a field of their own. Counted with the tokeniser shipped with the
@@ -862,89 +579,22 @@ def transcribe_local(audio_data, local_model=None, context=None):
 
     `context` is the text of the segment before (continuous mode, opt-in): its end, as far as the
     configured prompt leaves room for it (context_to_send), is appended to
-    the prompt of this one request. For whisper.cpp the prompt is the hotwords string, so the
-    backend adopts the changed hotwords (its token count is recomputed locally) and the next call without a context
-    adopts the configured ones again.
+    the prompt of this one request, which is the hotwords string: the backend adopts the changed
+    hotwords (its token count is recomputed locally) and the next call without a context adopts the
+    configured ones again.
 
     The engine hears the audio after `levelled` (#83).
     """
     if local_model is None:
         local_model = create_local_model()
-        if local_model is None:      # whisper.cpp with no model on disk
+        if local_model is None:      # no model on disk
             from whisperwriter import models
             raise models.NoModel(models.no_model_notice())
     model_options = ConfigManager.get_config_section('model_options')
     audio_data = levelled(audio_data)
-
-    if local_backend() == BACKEND_WHISPERCPP:
-        _adopt_whispercpp_options(local_model, model_options, context)
-        return local_model.transcribe(audio_data, SAMPLE_RATE)
-
-    return _faster_whisper_text(audio_data, local_model, model_options, context)
-
-
-def _decode_faster_whisper(engine, local_model, audio_data, model_options, context):
-    """One take decoded on `engine`, as text. `local_model` is the engine the configuration
-    built (the card, normally): only a decode on that one is where the dev switch's CUDA errors
-    are raised, as the runtime raises them from the encoder."""
-    if engine is local_model:
-        simulate.fire('cuda-oom', 'cuda-device')
-    segments = _faster_whisper_segments(
-        audio_data, engine, model_options, context,
-        without_timestamps=bool(model_options['local'].get('without_timestamps')))
-    # Segment texts carry their own leading spaces; post-processing strips the ends. The segments
-    # arrive one by one as the decoder gets through the recording: each one's end is the progress
-    # a long take's bar shows (0.3.0).
-    progress = transcribe_progress.current()
-    reporting = progress is not None and progress.active     # only a take longer than one window
-    texts = []
-    for segment in segments:
-        texts.append(segment.text)
-        if reporting:
-            progress.report_position(segment.end)
-    return ''.join(texts)
-
-
-def _faster_whisper_text(audio_data, local_model, model_options, context):
-    """A take's text from the faster-whisper engine, retried on the CPU when the card fails.
-
-    A CUDA runtime failure (out of memory, invalid device ordinal, a driver that does not match:
-    error_log.is_cuda_error) while decoding is not the end of the take: it is decoded again on a
-    CPU engine, which the next takes keep using until the model is reloaded
-    (`reset_cpu_fallback`, called by create_local_model) or the card answers again (one take
-    every GPU_RETRY_S is tried on it, quietly). The retry is reported (error_log, so the user's
-    toast says 「已改用 CPU」); a failure on the CPU too is CpuRetryFailed. Any other error goes
-    up untouched."""
-    engine, probing = _CPU.engine_for(local_model)
-    try:
-        text = _decode_faster_whisper(engine, local_model, audio_data, model_options, context)
-    except Exception as error:
-        if engine is not local_model or not error_log.is_cuda_error(error):
-            raise
-        return _retry_on_cpu(error, probing, local_model, audio_data, model_options, context)
-    if probing:
-        _say('The GPU answers again; back on it.')
-        _CPU.clear()
-    return text
-
-
-def _retry_on_cpu(gpu_error, probing, local_model, audio_data, model_options, context):
-    if probing:     # the periodic try on the card failed again: stay on the CPU, say nothing new
-        _CPU.probe_failed()
-        _say(f'The GPU still fails ({gpu_error}); staying on the CPU.')
-        return _decode_faster_whisper(_CPU.engine_for(local_model)[0], local_model, audio_data,
-                                      model_options, context)
-    _say(f'The GPU failed ({gpu_error}); retrying this take on the CPU.')
-    try:
-        engine = _cpu_engine_for(local_model)
-        text = _decode_faster_whisper(engine, local_model, audio_data, model_options, context)
-    except Exception as cpu_error:
-        _CPU.clear()        # a CPU engine that cannot decode is not kept
-        raise CpuRetryFailed(
-            f'The take failed on the GPU ({gpu_error}) and again on the CPU ({cpu_error})'
-        ) from cpu_error
-    error_log.report(gpu_error, stage='transcribe', fallback=error_log.FALLBACK_CPU)
-    return text
+    _adopt_whispercpp_options(local_model, model_options, context)
+    simulate.fire('cuda-oom', 'cuda-device')        # #69: the dev switch
+    return local_model.transcribe(audio_data, SAMPLE_RATE)
 
 
 def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_context=False):
@@ -999,37 +649,6 @@ def _prompt_needs_the_server(local_model, opts):
             or whispercpp_tokens.vocabulary_for(opts.get('model_path')) is None)
 
 
-def _faster_whisper_segments(audio_data, local_model, model_options, context, without_timestamps):
-    """Start one faster-whisper decode of int16 audio; the (lazy) segment iterator."""
-    common = model_options['common']
-    local = model_options['local']
-    samples = audio_data.astype(np.float32) / 32768.0
-    hotwords = config_models.items_text(common.get('hotwords')) or None
-    prompt = common.get('initial_prompt')
-    sent = _faster_whisper_context(local_model, prompt, hotwords, context)
-    decode_log.note_decode(
-        backend=BACKEND_CTRANSLATE2, model=local.get('model_path') or local.get('model'),
-        language=common.get('language'),
-        temperature=list(temperature_ladder(common.get('temperature'))),
-        condition_on_previous_text=local.get('condition_on_previous_text'),
-        # #51: tokens of previous text a window may carry next to the hotwords (capped model)
-        previous_text_budget_tokens=_previous_text_budget_of(
-            local_model, hotwords, local.get('condition_on_previous_text')),
-        vad=bool(local.get('vad_filter')), **_context_note(sent),
-        _initial_prompt=common.get('initial_prompt'), _hotwords=hotwords)
-    segments, _info = local_model.transcribe(
-        audio=samples,
-        language=common.get('language'),
-        initial_prompt=prompt_with_context(prompt, sent),
-        hotwords=hotwords,
-        condition_on_previous_text=local.get('condition_on_previous_text'),
-        temperature=temperature_ladder(common.get('temperature')),
-        vad_filter=local.get('vad_filter'),
-        without_timestamps=without_timestamps,
-    )
-    return segments
-
-
 TimedText = namedtuple('TimedText', 'start end text')
 
 
@@ -1042,11 +661,11 @@ def transcribe_timed(audio_data, local_model, context=None):
 
     Args:
         audio_data (np.ndarray): int16 mono audio at SAMPLE_RATE.
-        local_model: the running engine (WhisperCppBackend or a faster-whisper model); never
-            created here, so a transcript cannot start a second engine beside the dictation one.
+        local_model: the running engine (WhisperCppBackend); never created here, so a transcript
+            cannot start a second engine beside the dictation one.
         context (str | None): the text before, as a prompt; only its end that the configured
-            prompt leaves room for is sent (context_to_send). whisper.cpp drops it when the
-            backend cannot count prompt tokens itself (see _adopt_whispercpp_options).
+            prompt leaves room for is sent (context_to_send), and none when the backend cannot
+            count prompt tokens itself (see _adopt_whispercpp_options).
 
     Returns:
         list[TimedText]: start / end in seconds from the start of `audio_data`; the text through
@@ -1066,15 +685,9 @@ def transcribe_timed(audio_data, local_model, context=None):
     model_options = ConfigManager.get_config_section('model_options')
     decode_log.take_note()            # a note a failed earlier call on this thread left
     try:
-        if local_backend() == BACKEND_WHISPERCPP:
-            _adopt_whispercpp_options(local_model, model_options, context,
-                                      drop_costly_context=True)
-            raw = [(start, end, text) for start, end, text in
-                   local_model.transcribe_segments(audio_data, SAMPLE_RATE)]
-        else:
-            segments = _faster_whisper_segments(audio_data, local_model, model_options, context,
-                                                without_timestamps=False)
-            raw = [(segment.start, segment.end, segment.text) for segment in segments]
+        _adopt_whispercpp_options(local_model, model_options, context, drop_costly_context=True)
+        raw = [(start, end, text) for start, end, text in
+               local_model.transcribe_segments(audio_data, SAMPLE_RATE)]
     finally:
         decode_log.take_note()        # this decode is not a dictation: nothing may log it
     sentences = []

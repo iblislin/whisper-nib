@@ -70,7 +70,7 @@ _AUDIO_NAMES = (*_WHOLE_AUDIO, 'audio.flac.part')
 
 
 def _model_label(model):
-    """The model file's basename (whisper.cpp) or the model name (faster-whisper), never a
+    """The model file's basename (whisper.cpp) or the model name (a server's), never a
     full path (plan open question 12). Both path separators: a Windows path may be read on
     Linux in a test, and the label only has to be stable."""
     return re.split(r'[\\/]', str(model or ''))[-1]

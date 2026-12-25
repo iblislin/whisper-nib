@@ -534,8 +534,8 @@ class TranscriptsPage(QWidget):
 class ReloadOverlay(QObject):
     """A Fomantic `ui active inverted dimmer` with a `ui text loader` over the window's content
     area while the engine reloads: 「正在重新載入引擎…」, the seconds so far and, when this model's
-    previous load time is known, 「上次約 N 秒」. No percentage: neither whisper-server nor
-    faster-whisper reports load progress.
+    previous load time is known, 「上次約 N 秒」. No percentage: whisper-server
+    reports no load progress.
 
     The tab column stays usable (the dimmer covers the pages only); the pages are disabled so a
     key cannot edit what the dimmer hides, and the bottom action bar is disabled until it is
@@ -776,14 +776,10 @@ class AppWindow(SettingsWindow):
         value = ConfigManager.get_config_value
         settings = {name: value(*path.split('.')) for name, path in
                     prompt_budget.CONTEXT_SETTINGS.items()}
-        if settings['backend'] == 'whispercpp':
-            path, name = settings['whispercpp_model_path'], None
-            folder = os.path.dirname(path) if path else None
-        else:
-            name = settings['model']
-            folder = prompt_budget.ctranslate2_model_dir(settings['model_path'])
+        path = settings['whispercpp_model_path']
+        folder = os.path.dirname(path) if path else None
         return {'sent': prompt_budget.hotwords_sent(bool(settings['use_api']), settings['base_url']),
-                'model_dir': folder, 'model_name': name,
+                'model_dir': folder, 'model_name': None,
                 'leading_space': prompt_budget.leading_space(bool(settings['use_api']),
                                                              settings['backend'])}
 

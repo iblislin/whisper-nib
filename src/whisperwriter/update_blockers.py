@@ -67,7 +67,7 @@ def find(app):
     panels = [owner.panel for owner in (getattr(window, 'correction_page', None), popup)
               if owner is not None]
     unpasted = getattr(app, 'unpasted_text', None)
-    downloads = [getattr(app, name, None) for name in ('model_controller', 'ct2_model_controller')]
+    downloads = [getattr(app, 'model_controller', None)]
     blockers = {
         # recording or recognising, or what was recognised is still being typed or pasted
         'dictation': getattr(app, '_activating', False)     # the key is down, the recorder not yet there

@@ -4,10 +4,10 @@
 The Whisper prompt budget (rc.6 item 5): how many tokens the initial prompt and the hotwords
 take, against the cap the model puts on each.
 
-Whisper decodes in a window of `MAX_LENGTH` (448) tokens. faster-whisper's `get_prompt()` keeps
-at most `MAX_LENGTH // 2 - 1` (223) tokens of each of the two prompt fields: the LAST 223 of the
-initial prompt (`previous_tokens[-223:]`) and the FIRST 223 of the hotwords
-(`hotwords_tokens[:223]`). The prompt shares the 448 with the text the model writes, so the cap
+Whisper decodes in a window of `MAX_LENGTH` (448) tokens. The local whisper.cpp engine keeps the LAST
+`MAX_LENGTH // 2 - 1` (223) tokens of its prompt. faster-whisper, which many servers run, keeps at
+most 223 of each of its two prompt fields: the last of the initial prompt, the first of the
+hotwords. The prompt shares the 448 with the text the model writes, so the cap
 is a ceiling, not a spending target: `RECOMMENDED_TOTAL` is the amount worth staying within.
 
 `count_tokens` is the one counting function: the settings window and the vocabulary tool
@@ -44,8 +44,6 @@ CONTEXT_SETTINGS = {
     'use_api': 'model_options.use_api',
     'base_url': 'model_options.api.base_url',
     'backend': 'model_options.local.backend',
-    'model': 'model_options.local.model',
-    'model_path': 'model_options.local.model_path',
     'whispercpp_model_path': 'model_options.whispercpp.model_path',
 }
 
@@ -120,8 +118,8 @@ def token_length(text, tokenizer):
 
 
 def leading_space(use_api, backend):
-    """Whether the engine of these settings puts a space in front of a prompt: faster-whisper
-    does, the local whisper.cpp does not (a server's engine is not known: counted with one)."""
+    """Whether the engine of these settings puts a space in front of a prompt: the local whisper.cpp
+    does not (a server's engine is not known, and faster-whisper does: counted with one)."""
     return bool(use_api) or backend != 'whispercpp'
 
 
@@ -163,26 +161,13 @@ def bundled_tokenizer_file():
     return path if os.path.isfile(path) else None
 
 
-def ctranslate2_model_dir(model_path):
-    """The folder a configured CTranslate2 `model_path` keeps its tokenizer in, or None.
-
-    `model_path` is the model's folder, so that is where `tokenizer.json` is. A stale value
-    that names a file inside it (an old config) still means that file's folder."""
-    if not model_path:
-        return None
-    if os.path.isdir(model_path):
-        return model_path
-    return os.path.dirname(model_path)
-
-
 _UNSET = object()
 
 
 def find_tokenizer_file(model_dir=None, model_name=None, cache_dirs=None, bundled=_UNSET):
     """The `tokenizer.json` to count with, or None.
 
-    In this order: the folder of the configured model (a CTranslate2 model keeps its tokenizer
-    beside its weights); a cached model of the configured size (`model_name`, e.g. 'small');
+    In this order: the folder of the configured model; a cached model of the configured size (`model_name`, e.g. 'small');
     any cached multilingual Whisper model (an English-only one only when `model_name` is one);
     last the multilingual file bundled with the app (never for an English-only choice, whose
     vocabulary differs). A caller that names `cache_dirs` gets only those folders unless it

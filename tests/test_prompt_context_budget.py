@@ -289,37 +289,6 @@ class WhatIsWrittenDown(WhisperCppEnv):
         self.assertNotIn('_context_sent', row)
 
 
-class FasterWhisper(Env):
-    def setUp(self):
-        super().setUp()
-        from tokenizers import Tokenizer
-        self.mo['local'].update(backend='ctranslate2', model_path='/models/x')
-        self.tokenizer = Tokenizer.from_file(BUNDLED)       # what faster-whisper has
-
-    def tokens(self, text):
-        return prompt_budget.count_tokens(text, self.tokenizer)
-
-    def send(self, initial_prompt, hotwords, context):
-        self.mo['common'].update(initial_prompt=initial_prompt, hotwords=hotwords)
-        model = mock.Mock(hf_tokenizer=self.tokenizer)
-        model.transcribe.return_value = ([], None)
-        tr.transcribe_local(AUDIO, model, context=context)
-        return model.transcribe.call_args.kwargs['initial_prompt']
-
-    def test_the_initial_prompt_stays_next_to_the_hotwords(self):
-        prompt, hotwords = vocabulary_of(60), vocabulary_of(100)
-        sent = self.send(prompt, hotwords, CHINESE)
-        self.assertTrue(sent.startswith(prompt + ' ') and sent.endswith('尾'))
-        self.assertLessEqual(self.tokens(sent) + self.tokens(hotwords), CAP)
-        self.assertGreaterEqual(self.tokens(sent) + self.tokens(hotwords), CAP - 4)
-
-    def test_hotwords_that_fill_the_cap_leave_no_room_for_the_text(self):
-        self.assertEqual(self.send('提示', vocabulary_of(CAP + 40), CHINESE), '提示')
-
-    def test_without_an_initial_prompt_the_models_own_cap_cuts_the_text(self):
-        self.assertEqual(self.send('', vocabulary_of(100), CHINESE), CHINESE)
-
-
 class Server(Env):
     def setUp(self):
         super().setUp()

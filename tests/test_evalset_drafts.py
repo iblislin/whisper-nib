@@ -315,7 +315,7 @@ class StockConfigTest(unittest.TestCase):
             self.assertFalse(common['hotwords'])
             self.assertFalse(common['initial_prompt'])
             self.assertEqual(common['language'], 'zh')
-            self.assertEqual(transcription.local_backend(), transcription.BACKEND_WHISPERCPP)
+            self.assertFalse(ConfigManager.get_config_value('model_options', 'use_api'))
             self.assertEqual(ConfigManager.get_config_section('model_options', 'whispercpp')['model_path'],
                              '/nonexistent/stock.bin')
             self.assertEqual(post['replacements'], [])

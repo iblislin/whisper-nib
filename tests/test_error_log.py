@@ -62,10 +62,9 @@ class Classify(unittest.TestCase):
             with self.subTest(message=message):
                 self.assertEqual(error_log.classify(RuntimeError(message)), ('gpu', code))
 
-    def test_is_cuda_error_follows_the_category(self):
-        self.assertTrue(error_log.is_cuda_error(RuntimeError(REAL_OOM)))
-        self.assertFalse(error_log.is_cuda_error(RuntimeError('list index out of range')))
-        self.assertFalse(error_log.is_cuda_error(ConnectionError('no route to host')))
+    def test_another_error_is_no_cuda_error(self):
+        for error in (RuntimeError('list index out of range'), ConnectionError('no route to host')):
+            self.assertNotEqual(error_log.classify(error)[0], 'gpu')
 
     def test_a_cause_is_looked_at_too(self):
         try:

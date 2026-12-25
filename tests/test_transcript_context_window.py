@@ -11,7 +11,6 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
-import json
 import struct
 import tempfile
 import unittest
@@ -43,11 +42,6 @@ class Headers(unittest.TestCase):
             f.write(data)
         return path
 
-    def ct2(self, text):
-        with open(os.path.join(self.dir, 'preprocessor_config.json'), 'w', encoding='utf-8') as f:
-            f.write(text)
-        return self.dir
-
     def assert_unreadable(self, *args):
         with self.assertRaises(ContextWindowError):
             context_window_s(*args)
@@ -68,22 +62,6 @@ class Headers(unittest.TestCase):
         self.assert_unreadable(self.ggml(ggml_header(-1500)), 'whispercpp')
         self.assert_unreadable(os.path.join(self.dir, 'none.bin'), 'whispercpp')
         self.assert_unreadable(None, 'whispercpp')
-
-    def test_faster_whisper_reads_chunk_length(self):
-        folder = self.ct2(json.dumps({'chunk_length': 12, 'n_samples': 480000, 'hop_length': 160}))
-        self.assertEqual(context_window_s(folder, 'ctranslate2'), 12.0)
-
-    def test_a_broken_preprocessor_config_raises(self):
-        for text in ('{"chunk_length": 3', '[]', '{}', '{"chunk_length": null}',
-                     '{"chunk_length": 0}', '{"chunk_length": true}', '{"chunk_length": "30"}',
-                     '{"chunk_length": NaN}', '{"chunk_length": Infinity}'):
-            with self.subTest(text=text):
-                self.assert_unreadable(self.ct2(text), 'ctranslate2')
-        with open(os.path.join(self.dir, 'preprocessor_config.json'), 'wb') as f:
-            f.write(b'\xff\xfe\x00')
-        self.assert_unreadable(self.dir, 'ctranslate2')
-        self.assert_unreadable(os.path.join(self.dir, 'none'), 'ctranslate2')
-        self.assert_unreadable(None, 'ctranslate2')
 
     def test_a_catalogue_value_wins(self):
         self.assertEqual(context_window_s(self.ggml(ggml_header(1500)), 'whispercpp', 15), 15.0)

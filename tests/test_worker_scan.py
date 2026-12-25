@@ -492,7 +492,7 @@ class Workers(unittest.TestCase):
                       ('ui/transcripts_view.py', 'AudioExportJob'),
                       ('ui/transcript_source.py', '_ClipJob'),
                       ('ui/settings_widgets.py', 'begin'), ('update_ui.py', 'Worker'),
-                      ('update_ui.py', 'Thread'), ('ct2_controller.py', 'Worker'),
+                      ('update_ui.py', 'Thread'),
                       ('evalset/ui.py', 'Thread'), ('transcripts/queue.py', 'Thread'),
                       ('main.py', 'Thread'), ('result_thread.py', 'ResultThread.run'),
                       ('result_thread.py', 'report_async'), ('result_thread.py', 'Progress')]:

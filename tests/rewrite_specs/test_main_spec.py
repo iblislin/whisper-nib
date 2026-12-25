@@ -101,6 +101,8 @@ class Base(unittest.TestCase):
             mock.patch.object(main, 'time', SimpleNamespace(monotonic=lambda: self.now,
                                                             strftime=time.strftime)),
             mock.patch('sys.stdout', self.out),
+            # whisper-server is there, wherever this runs (what is said without it: #252, #272)
+            mock.patch.object(main.shipped_files, 'missing', return_value=[]),
         ]
         for p in patches:
             p.start()
@@ -253,40 +255,6 @@ class ImportTimeSpec(Base):
     def test_no_dump_handler_where_the_platform_has_no_usr1(self):
         register, _ = self.run_top_level(signal_module=SimpleNamespace())
         register.assert_not_called()
-
-    def test_windows_imports_ctranslate2_first_when_it_is_installed(self):
-        fake = SimpleNamespace(marker=True)
-        _, ns = self.run_top_level(os_name='nt', modules={'ctranslate2': fake})
-        self.assertIn('WhisperWriterApp', ns)       # the module still finished loading
-
-    def test_windows_without_ctranslate2_loads_fine(self):
-        _, ns = self.run_top_level(os_name='nt', modules={'ctranslate2': None})
-        self.assertIn('WhisperWriterApp', ns)
-
-    def test_windows_import_happens_before_any_qt_import(self):
-        order = []
-        real_import = __import__
-
-        def spy(name, *args, **kwargs):
-            if name in ('ctranslate2', 'PySide6.QtCore'):
-                order.append(name)
-            return real_import(name, *args, **kwargs)
-
-        with mock.patch('builtins.__import__', spy):
-            self.run_top_level(os_name='nt', modules={'ctranslate2': SimpleNamespace()})
-        self.assertEqual(order[:2], ['ctranslate2', 'PySide6.QtCore'])
-
-    def test_other_platforms_do_not_import_ctranslate2(self):
-        seen = []
-        real_import = __import__
-
-        def spy(name, *args, **kwargs):
-            seen.append(name)
-            return real_import(name, *args, **kwargs)
-
-        with mock.patch('builtins.__import__', spy):
-            self.run_top_level(os_name='posix', modules={'ctranslate2': SimpleNamespace()})
-        self.assertNotIn('ctranslate2', seen)
 
 
 # --------------------------------------------------------------------------------------------
@@ -1189,7 +1157,7 @@ class SettingsAppliedSpec(Base):
 
     def test_the_reload_level_rebuilds_the_engine(self):
         host = self.make()
-        host.on_settings_applied('reload_backend', ['model_options.local.model'])
+        host.on_settings_applied('reload_backend', ['model_options.whispercpp.model_path'])
         self.reload.assert_called_once_with()
 
     def test_the_level_and_the_paths_act_independently(self):
@@ -1564,31 +1532,15 @@ class StatusFactsSpec(Base):
             facts = self.host(local_model=mock.Mock(opts={'model_path': None})).status_facts()
         self.assertEqual(facts['model'], 'x.bin')
 
-    def test_ctranslate2_shows_the_configured_path_or_model_name_and_device(self):
+    def test_the_device_is_the_engines_device_name(self):
         self.set('model_options.use_api', False)
-        self.set('model_options.local.backend', 'ctranslate2')
-        self.set('model_options.local.model', 'large-v3')
-        self.set('model_options.local.model_path', None)
-        self.set('model_options.local.device', 'cuda')
-        facts = self.host(local_model=object()).status_facts()
-        self.assertEqual((facts['model'], facts['device'], facts['model_missing']),
-                         ('large-v3', 'cuda', False))
-        self.set('model_options.local.model_path', '/models/some/dir/fw-large')
-        self.assertEqual(self.host(local_model=object()).status_facts()['model'], 'fw-large')
-
-    def test_the_engines_device_name_beats_the_configured_device(self):
-        self.set('model_options.use_api', False)
-        self.set('model_options.local.backend', 'ctranslate2')
-        self.set('model_options.local.device', 'cuda')
         facts = self.host(local_model=mock.Mock(device_name='RTX')).status_facts()
         self.assertEqual(facts['device'], 'RTX')
 
     def test_a_missing_local_model_attribute_counts_as_no_engine(self):
         self.set('model_options.use_api', False)
-        self.set('model_options.local.backend', 'ctranslate2')
-        self.set('model_options.local.device', 'cpu')
         facts = self.host().status_facts()
-        self.assertEqual(facts['device'], 'cpu')
+        self.assertIsNone(facts['device'])
 
 
 class RuntimeFactsSpec(Base):
@@ -1960,14 +1912,10 @@ class ModelDownloadSpec(Base):
             host.on_model_installed(other)
         reload.assert_not_called()
 
-    def test_api_mode_or_another_engine_leaves_the_file_alone(self):
+    def test_api_mode_leaves_the_file_alone(self):
         host = self.host()
         reload = self.stub(host, 'reload_backend')
         self.set('model_options.use_api', True)
-        self.set('model_options.local.backend', 'whispercpp')
-        host.on_model_installed('p')
-        self.set('model_options.use_api', False)
-        self.set('model_options.local.backend', 'ctranslate2')
         host.on_model_installed('p')
         reload.assert_not_called()
 

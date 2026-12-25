@@ -3,9 +3,8 @@
 """
 whisper.cpp backend: a resident whisper-server child process on 127.0.0.1.
 
-Selected by `model_options.local.backend: whispercpp`. The point is GPU portability:
-faster-whisper (CTranslate2) only accelerates on NVIDIA CUDA, while whisper.cpp builds
-for Vulkan (AMD, Intel), Metal and CUDA from one source tree.
+The program's local engine. The point is GPU portability: whisper.cpp builds for Vulkan (AMD,
+Intel, NVIDIA), Metal and CUDA from one source tree.
 
 Decoding follows the settings measured on 249 labelled clips
 (whisper-dictate-ios docs/STEP1-EVAL.md, "建議的 iOS 解碼設定") and mirrors the iOS app's

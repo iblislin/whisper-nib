@@ -192,10 +192,6 @@ class EngineLabel(unittest.TestCase):
         self.assertEqual(chunk_timing.engine_label(FakeEngine(None)),
                          ('whispercpp', 'unknown'))
 
-    def test_a_ctranslate2_model_names_its_device_on_model(self):
-        engine = types.SimpleNamespace(model=types.SimpleNamespace(device='cuda'))
-        self.assertEqual(chunk_timing.engine_label(engine), ('ctranslate2', 'cuda'))
-
     def test_anything_else_is_unknown(self):
         self.assertEqual(chunk_timing.engine_label('model-a'), ('unknown', 'unknown'))
 

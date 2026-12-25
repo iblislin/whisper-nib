@@ -20,19 +20,19 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from whisperwriter import config_models  # noqa: E402
 
-THE_SIX = [
+# (a sixth, `without_timestamps`, went with faster-whisper, #272)
+THE_FIVE = [
     ('model_options', 'common', 'temperature'),
     ('model_options', 'common', 'initial_prompt'),
     ('model_options', 'common', 'hotwords'),
-    ('model_options', 'local', 'condition_on_previous_text'),
-    ('model_options', 'local', 'without_timestamps'),
     ('model_options', 'whispercpp', 'suppress_nst'),
+    ('model_options', 'local', 'condition_on_previous_text'),
 ]
 
 
 class WhichSettings(unittest.TestCase):
-    def test_exactly_the_six_of_answer_one_in_schema_order(self):
-        self.assertEqual(config_models.model_scoped_paths(), THE_SIX)
+    def test_exactly_the_ones_of_answer_one_in_schema_order(self):
+        self.assertEqual(config_models.model_scoped_paths(), THE_FIVE)
 
     def test_not_yet_the_ones_left_open(self):
         for keys in [('model_options', 'local', 'vad_filter'),
@@ -54,7 +54,7 @@ class WhichSettings(unittest.TestCase):
     def test_is_model_scoped_takes_a_dotted_path_or_keys(self):
         self.assertTrue(config_models.is_model_scoped('model_options.common.initial_prompt'))
         self.assertTrue(config_models.is_model_scoped(('model_options', 'common', 'hotwords')))
-        self.assertFalse(config_models.is_model_scoped('model_options.local.model_path'))
+        self.assertFalse(config_models.is_model_scoped('model_options.whispercpp.model_path'))
         self.assertFalse(config_models.is_model_scoped('no.such.setting'))
 
 

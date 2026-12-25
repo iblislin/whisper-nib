@@ -383,7 +383,7 @@ class AcceptanceList(unittest.TestCase):
 
     def test_each_item_is_in_the_guide_too(self):
         for w in ('Google 帳號', 'T4 GPU', '雲端硬碟', '斷線', 'ggml', 'CTranslate2', '無法連線到 GPU 後端',
-                  'GPU 用量上限', '雲端硬碟空間不足', 'Kaggle', 'whisper-profile', '%LOCALAPPDATA%'):
+                  'GPU 用量上限', '雲端硬碟空間不足', 'Kaggle', '%LOCALAPPDATA%'):
             self.assertIn(w, self.guide, w)
 
     def test_both_places_to_keep_progress_are_documented_in_the_notebook_and_the_guide(self):

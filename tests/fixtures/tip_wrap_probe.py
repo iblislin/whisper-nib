@@ -56,7 +56,7 @@ def cases():
         return settings_window.setting_text(f'model_options.{path[1]}.{field}', text)
     return [
         ('browse_button_whispercpp_model_path', described(('WhisperCpp', 'whispercpp'), 'model_path')),
-        ('path_input_ct2_model_path', PATH),
+        ('path_input_model_path', PATH),
         ('unbroken_string', UNBROKEN),
         ('multi_line_cjk_latin', MIXED),
     ]

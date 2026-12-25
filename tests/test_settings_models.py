@@ -104,9 +104,9 @@ class H1WidgetsByRule(unittest.TestCase):
         # every setting has a widget, except sample_rate (fixed at 16 kHz since rc.4 wave D);
         # the two folders were added in rc.4 wave D, the interface language in wave F
         # 0.2.1 #59: server_path and vad_model_path are kept out of the window (Diagnostics)
-        # #54: local.model has no widget either (the model list replaces the size dropdown)
+        # #272: nor has the engine, there is one
         self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate',
-                                                            'model_options.local.model',
+                                                            'model_options.local.backend',
                                                             'model_options.whispercpp.server_path',
                                                             'model_options.whispercpp.vad_model_path',
                                                             # #224: edited on the 「詞庫」 page
@@ -155,11 +155,7 @@ class H1WidgetsByRule(unittest.TestCase):
                 cls = 'ChipEditor'
             self.assertEqual(type(setting.widget).__name__, cls, path)
         # spelled out for a few, by hand from the rules table
-        self.assertEqual(w.settings['model_options.local.device'].kind, 'button_group')
-        # #51: compute_type's options follow Device (4 on CUDA, 3 on the CPU); whether the four
-        # fit one row depends on the theme's fonts, measured themed in test_settings_conformance
-        self.assertIn(w.settings['model_options.local.compute_type'].kind,
-                      ('button_group', 'dropdown'))
+        self.assertEqual(w.settings['model_options.whispercpp.device'].kind, 'button_group')
         self.assertEqual(w.settings['model_options.api.model'].kind, 'editable_dropdown')
         self.assertEqual(w.settings['recording_options.activation_key'].kind, 'hotkey_list')
 
@@ -193,20 +189,16 @@ class H3DisplayAfter(unittest.TestCase):
         w = window(self)
         # By hand: rc.3 put use_api after the hotwords (display_after); 0.2.1 #59 (user
         # 2026-12-08) puts the 「本機模型｜API」 switch first, its modes' settings in its
-        # attached segment and the backend's in the backend switch's segment inside it.
+        # attached segment.
         # (#224: the hotwords are a link to the 「詞庫」 page, not a setting of the form)
         common = [f'common.{k}' for k in ('language', 'temperature', 'initial_prompt')]
         api = [f'api.{k}' for k in ('model', 'base_url', 'api_key')]
-        # #53, #54: the backend segment holds the same four sections for both backends (Model,
-        # Run, Decoding, Advanced), a setting one backend lacks skipped; so the fields of both
-        # are in this order whatever the backend (the hidden ones are not shown)
-        in_segment = ['local.model_path', 'whispercpp.model_path',
-                      'local.device', 'local.compute_type',
-                      'whispercpp.device', 'whispercpp.flash_attn', 'whispercpp.threads',
-                      'whispercpp.stream_precision',    # #208
-                      'local.condition_on_previous_text', 'local.vad_filter',
-                      'local.without_timestamps', 'whispercpp.suppress_nst',
-                      'whispercpp.extra_args']
+        # #53: the local model's four sections (Model, Run, Decoding, Advanced)
+        local = ['whispercpp.model_path',
+                 'whispercpp.device', 'whispercpp.flash_attn', 'whispercpp.threads',
+                 'whispercpp.stream_precision',    # #208
+                 'local.condition_on_previous_text', 'local.vad_filter', 'whispercpp.suppress_nst',
+                 'whispercpp.extra_args']
         mo = 'model_options.'
         page = w.tab_pages['model_options'].widget().layout()
 
@@ -224,9 +216,7 @@ class H3DisplayAfter(unittest.TestCase):
 
         self.assertEqual(order(page), [mo + 'use_api'] + [mo + p for p in common])
         self.assertEqual(order(w.mode_segments[mo + 'use_api'].content_layout),
-                         [mo + p for p in api] + [mo + 'local.backend'])
-        self.assertEqual(order(w.mode_segments[mo + 'local.backend'].content_layout),
-                         [mo + p for p in in_segment])
+                         [mo + p for p in api + local])
 
 
 class H4ModelErrorsInTheWindow(unittest.TestCase):
@@ -250,14 +240,12 @@ class H4ModelErrorsInTheWindow(unittest.TestCase):
 # The settings applicability depends on, and values to drive each through (C8's review).
 CONTROLLERS = {
     'model_options.use_api': (False, True),
-    'model_options.local.backend': ('ctranslate2', 'whispercpp'),
     'model_options.common.language': ('zh', 'en'),
     'model_options.whispercpp.device': ('gpu', 'cpu'),
     'model_options.local.vad_filter': (True, False),
     'recording_options.recording_mode': ('continuous', 'press_to_toggle'),
     'post_processing.input_method': ('pynput', 'clipboard'),
     'misc.status_indicator': (True, False),      # rc.8 item 4: greys the status window position
-    'model_options.local.model_path': (None, '/models/r3.2'),   # greys the Model size
     'misc.whisper_stream_preview': (False, True),       # #208: hides the preview's model precision
     'misc.save_recordings': (0, 5),                     # #247: greys the recording quality
     'misc.status_style': ('bar', 'ring'),               # #255: which parts a style has
@@ -280,8 +268,7 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
         alone = [
             ({'misc.save_recordings'}, set()),
             ({'misc.whisper_stream_preview'},
-             {'misc.status_indicator', 'model_options.use_api', 'model_options.local.backend',
-              'model_options.whispercpp.device'}),
+             {'misc.status_indicator', 'model_options.use_api', 'model_options.whispercpp.device'}),
             ({'misc.status_style', 'misc.status_style_custom', 'misc.status_ripples'},
              {'misc.status_indicator'})]
 
@@ -301,7 +288,7 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
                 self.assertEqual(setting.field.isHidden(), expected.hidden, where)
                 if not expected.hidden:
                     self.assertEqual(setting.field.control.isEnabled(), expected.applies, where)
-        self.assertEqual(len(combos), 512 + 16 + 1 + 14)
+        self.assertEqual(len(combos), 128 + 8 + 1 + 14)
 
 
 def ui_error(w, path):
@@ -369,8 +356,8 @@ class I2UiAcceptsWhatTheModelAccepts(unittest.TestCase):
                 w.settings[path].set_value(entry['value'])   # back to valid for the next
             elif path in EXTRA_SAMPLES:
                 w.settings[path].set_value(entry['value'])
-        # control: the samples really ran (99 since #54: the size dropdown's samples are gone)
-        self.assertGreater(checked, 90)
+        # control: the samples really ran (77 since #272: five settings and the engine are gone)
+        self.assertGreater(checked, 70)
 
 
 class I3UiErrorsAreLoaderErrors(unittest.TestCase):
@@ -386,7 +373,6 @@ class I3UiErrorsAreLoaderErrors(unittest.TestCase):
         ('recording_options.activation_key', 'meta+q'),             # conflict on two fields
         ('correction_popup.hotkey', 'win+q'),
         ('correction_popup.hotkey', 'ctrl+alt+q'),
-        ('model_options.local.backend', 'whispercpp'),
         ('model_options.whispercpp.device', 'cpu'),
         ('model_options.common.language', 'en'),
         ('post_processing.input_method', 'clipboard'),
@@ -401,7 +387,7 @@ class I3UiErrorsAreLoaderErrors(unittest.TestCase):
         from whisperwriter.config_models import Environment, problems
         from test_settings_widgets import patched_config
         for environment in (Environment('win32', frozenset({'updater'})),
-                            Environment('linux', frozenset({'ctranslate2'}))):
+                            Environment('linux', frozenset())):
             patched_config(self)
             w = sw.SettingsWindow(environment=environment)
             self.addCleanup(w.deleteLater)

@@ -90,6 +90,9 @@ class Base(unittest.TestCase):
         patch = mock.patch.object(main, 'create_local_model')
         self.create = patch.start()
         self.addCleanup(patch.stop)
+        there = mock.patch.object(main.shipped_files, 'missing', return_value=[])
+        there.start()                   # whisper-server, wherever this runs
+        self.addCleanup(there.stop)
         self.new_model = self.create.return_value
 
     def set_use_api(self, value):
@@ -154,7 +157,7 @@ class Dispatch(Base):
         self.host.on_settings_applied('live', ['updates.auto_check'])
 
     def test_reload_backend_rebuilds_once(self):
-        self.host.on_settings_applied('reload_backend', ['model_options.local.model',
+        self.host.on_settings_applied('reload_backend', ['model_options.whispercpp.device',
                                                          'model_options.whispercpp.threads'])
         self.create.assert_called_once_with()
         self.assertIs(self.host.local_model, self.new_model)
@@ -163,7 +166,7 @@ class Dispatch(Base):
         with mock.patch.object(Host, 'reload_backend') as reload_backend, \
                 mock.patch.object(main.WhisperWriterApp, 'restart_app', create=True) as restart:
             self.host.on_settings_applied('restart', ['misc.ui_language',
-                                                      'model_options.local.model'])
+                                                      'model_options.whispercpp.device'])
         reload_backend.assert_not_called()
         restart.assert_not_called()
 

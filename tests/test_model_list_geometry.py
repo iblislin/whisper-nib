@@ -47,7 +47,7 @@ class EveryState(unittest.TestCase):
     def test_every_state_was_walked(self):
         for name, result in self.results.items():
             with self.subTest(run=name):
-                self.assertEqual(set(result), {'whispercpp', 'ctranslate2'})
+                self.assertEqual(set(result), {'whispercpp'})
                 for steps in result.values():
                     self.assertLessEqual({'downloading', 'waiting', 'checking', 'downloaded',
                                           'failed', 'deleted'}, set(steps))

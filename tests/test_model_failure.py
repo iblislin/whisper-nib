@@ -147,6 +147,9 @@ class HostScene(Scene):
                                   lambda *a, **k: (self.client, 'enabled'))
         patch.start()
         self.addCleanup(patch.stop)
+        there = mock.patch.object(main.shipped_files, 'missing', return_value=[])
+        there.start()                   # whisper-server, wherever this runs
+        self.addCleanup(there.stop)
 
     def configure(self, path):
         self.options['whispercpp']['model_path'] = path
@@ -273,12 +276,8 @@ class FailedLoad(HostScene):
         self.assertEqual(len(self.notes), 1)
         self.assertIsNone(self.host.status_facts().get('engine_failure'))
 
-    def test_api_mode_and_the_other_engine_are_not_checked(self):
+    def test_api_mode_is_not_checked(self):
         self.options['use_api'] = True
-        self.host._engine_loaded(None, ERROR)
-        self.assertEqual(self.runner.jobs, [])
-        self.options['use_api'] = False
-        self.options['local']['backend'] = 'ctranslate2'
         self.host._engine_loaded(None, ERROR)
         self.assertEqual(self.runner.jobs, [])
 

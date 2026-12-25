@@ -189,9 +189,10 @@ Found progress from last time: the checkpoint at step 36. Training will continue
 
 其他：
 
-* **Linux 原始碼安裝，用 faster-whisper**（CTranslate2；這個引擎將在 0.5.0 移除）：把 `outputs/<名字>-ct2/` 整個資料夾複製到 WhisperNib 資料夾底下的 `models/<名字>-ct2/`，建立
-  `~/.config/whisperwriter/profiles/<名字>.yaml`（第 12 步會印出內容，形狀與 [`profiles/whisper-turbo-zhtw-r3.2.yaml`](../profiles/whisper-turbo-zhtw-r3.2.yaml) 相同），再執行 `whisper-profile <名字>`。
-* 架構和起點那一輪相同（whisper-large-v3-turbo，4 層 decoder），檔案大小也一樣。要換回來：ggml 檔移出模型資料夾，或把「模型路徑」改回原本的值，再重新啟動。profile 就執行 `whisper-profile none`。
+* **Linux 原始碼安裝**：打開「設定 › 模型」，按「開啟資料夾」，就是模型資料夾。
+* `outputs/<名字>-ct2/` 是 CTranslate2 格式，只有第 11 步的比較會用到。
+* 架構和起點那一輪相同（whisper-large-v3-turbo，4 層 decoder），檔案大小也一樣。
+* 要換回來：把 ggml 檔移出模型資料夾，或把「模型路徑」改回原本的值，再重新啟動。
 
 **下載檔案：** 打開 <https://drive.google.com> →「我的雲端硬碟 → whisper-nib-train → 你的 `RUN_NAME` → outputs」，右鍵 →「下載」。
 一般只要下載一個 ggml 檔。

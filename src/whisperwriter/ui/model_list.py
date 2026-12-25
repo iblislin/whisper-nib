@@ -73,7 +73,6 @@ A setting gets this block by declaring `ui(panel='model_list')` (PANELS below); 
 window never names the setting.
 """
 import os
-import re
 
 from fomantic_qt.contrib.download import DownloadRow, format_size
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
@@ -81,7 +80,6 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
-from whisperwriter import ct2_models
 from whisperwriter import error_log
 from whisperwriter import model_delete
 from whisperwriter import models
@@ -220,31 +218,6 @@ class MiddleElidedLabel(QLabel):
 
     def _elide(self):
         self.setText(self.fontMetrics().elidedText(self._full, Qt.ElideMiddle, max(0, self.width())))
-
-
-BREAK_HERE = '\u200b'        # a zero width space: a line may break after it
-
-
-class NameLabel(QLabel):
-    """A model's name in a cell: on one line where there is room, else broken after a hyphen,
-    or before the 「en」 of 「medium.en」 (#251)."""
-
-    def __init__(self, name, tip, parent=None):
-        super().__init__(re.sub(r'\.(?=[a-z])', '.' + BREAK_HERE, name), parent)
-        self.setTextFormat(Qt.PlainText)
-        self.setWordWrap(True)
-        self.setToolTip(tip)
-
-    def sizeHint(self):
-        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 1,
-                     super().sizeHint().height())
-
-    def minimumSizeHint(self):
-        """The widest piece between two places it may break (Qt answers with a wider one)."""
-        width = self.fontMetrics().horizontalAdvance
-        pieces = re.split(rf'(?<=-)|{BREAK_HERE}| ', self.text())
-        return QSize(max(width(piece) for piece in pieces) + 1,
-                     super().minimumSizeHint().height())
 
 
 class StateCell(QWidget):
@@ -437,14 +410,13 @@ class ModelList(QWidget):
         self.refresh()
         self._settled = True
 
-    # -- what a list of another catalogue changes (Ct2ModelList) -------------------------------
-    # Both lists must fit the narrowest settings window with a long English state (#54, #56's
-    # test now covers both local backends: the whisper.cpp list asked 86 px too much in
-    # English), so a list is `compact`: a state wraps at a space, a name wraps at a space or a
-    # hyphen, and 「下載」 is the icon alone (its text is the tooltip and the accessible name).
+    # -- what a list of another catalogue would change -----------------------------------------
+    # The list must fit the narrowest settings window with a long English state (#54, #56), so it
+    # is `compact`: a state wraps at a space, a name wraps at a space, and 「下載」 is the icon
+    # alone (its text is the tooltip and the accessible name).
     compact = True
     # the groups (their untranslated titles) that sit under an accordion title, closed at first
-    # (#188); the CT2 list has none
+    # (#188)
     folded_groups = (GROUP_OLDER,)
 
     def catalogue(self):
@@ -476,7 +448,7 @@ class ModelList(QWidget):
         cell = self.cell(key, 0)
         if isinstance(cell, str):
             return cell
-        return getattr(cell, 'widget', cell).text().replace(BREAK_HERE, '')
+        return getattr(cell, 'widget', cell).text()
 
     def row_name(self, spec):
         if models.is_adapter(spec):
@@ -625,9 +597,8 @@ class ModelList(QWidget):
         self.table.set_text(self.row_of[key], column, text)
 
     def summary_text(self):
-        """「N 個模型，M 個已下載」 for the folded group, from the states last shown. A row in use
-        counts only with a copy on this computer: a CT2 stock size named by the settings file is
-        in use before it is downloaded (#205)."""
+        """「N 個模型，M 個已下載」 for the folded group, from the states last shown. A row counts
+        only with a copy on this computer (#205)."""
         specs = {s.key: s for s in self.specs}
         # a preview file (#235) is not a model
         keys = [key for key in self.fold_keys if not models.is_adapter(specs[key])]
@@ -1068,112 +1039,7 @@ class ModelList(QWidget):
         QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
 
-# short on purpose: a group's title sits in the name column, which must not widen the page
-GROUP_OWN = QT_TRANSLATE_NOOP('model_list', 'WhisperNib')
-GROUP_OWN_OLDER = QT_TRANSLATE_NOOP('model_list', 'WhisperNib, older')
-GROUP_OPENAI = QT_TRANSLATE_NOOP('model_list', 'OpenAI original')
-OWN_TIP = QT_TRANSLATE_NOOP('model_list', 'From the WhisperNib models release')
-STOCK_TIP = QT_TRANSLATE_NOOP('model_list', 'faster-whisper conversion of the OpenAI model: {repo}')
-
-
-class Ct2ModelList(ModelList):
-    """The same list for the CT2 (faster-whisper) backend (#54, ct2_models): one row per
-    catalogue model, in two groups, our own model and the original OpenAI sizes, each with its
-    name, size, state and action; the model path is a FOLDER, so 「使用」 puts the downloaded
-    folder into it. With no path the row 「使用中」 is the stock size the settings file names
-    (`local.model`, whose `large` and `turbo` are aliases); the old dropdown is gone, the file
-    still loads. `name_value()` is that stored name.
-
-    The original OpenAI sizes fold as the whisper.cpp list's older rounds do (#205, maintainer
-    2026-12-20): a collapsible row, closed at first, that opens by itself when the model in use or
-    a download is among them; our own groups stay in view."""
-
-    folded_groups = (GROUP_OPENAI,)
-
-    def name_cell(self, spec):
-        """#251: 「whisper-turbo-zhtw」 and 「large-v3-turbo」 are one word each for the table,
-        wider than the column in the narrowest window; a label breaks them after a hyphen."""
-        return Block(NameLabel(self.row_name(spec), self.row_tip(spec)))
-
-    def __init__(self, path_value=None, name_value=None, parent=None):
-        self.name_value = name_value or (lambda: None)
-        super().__init__(path_value, parent)
-
-    def catalogue(self):
-        return ct2_models.catalogue()
-
-    def is_recommended(self, spec):
-        return spec.recommended
-
-    def hint_text(self, in_use):
-        return ''               # #272 is about whisper.cpp files
-
-    def groups(self):
-        """Our recommended (newest) round, our older rounds (#154; only when there are any), then
-        the original sizes."""
-        own = [s for s in self.specs if s.origin == ct2_models.WHISPERNIB]
-        stock = [s for s in self.specs if s.origin == ct2_models.OPENAI]
-        groups = [(tr(GROUP_OWN), [s for s in own if s.recommended])]
-        older = [s for s in own if not s.recommended]
-        if older:
-            groups.append((tr(GROUP_OWN_OLDER), older))
-        return groups + [(tr(GROUP_OPENAI), stock)]
-
-    def row_name(self, spec):
-        return spec.name
-
-    def row_tip(self, spec):
-        return tr(STOCK_TIP).format(repo=spec.repo) if spec.repo else tr(OWN_TIP)
-
-    def look_for_files(self, spec):
-        return ct2_models.local_folders(spec)
-
-    def row_size(self, path):
-        return os.path.getsize(os.path.join(path, ct2_models.WEIGHTS))
-
-    def look_for_key_in_use(self):
-        return ct2_models.in_use_key(self.path_value(), self.name_value())
-
-    def can_download_row(self, spec):
-        controller = self.controller
-        return controller is not None and controller.can_download_key(spec.key)
-
-    def row_hidden(self, spec):
-        """One of our rounds is shown once its release carries it, or while a copy is on this
-        computer or a download of it runs, or when its release could not be asked (the row stays
-        and the message under the list says why it cannot be downloaded); a stock row always is."""
-        controller = self.controller
-        if spec.source != 'release':
-            return False
-        if self.local_files(spec):
-            return False
-        return controller is None or not (controller.published(spec.key)
-                                          or controller.unreadable(spec.key)
-                                          or self._busy_with(spec.key))
-
-    def folder(self):
-        controller = self.controller
-        root = controller.models_dir() if controller is not None else models.models_dir()
-        return os.path.join(root, ct2_models.SUBDIR)
-
-
 # -- the panels a setting may declare (`ui(panel=...)`) ------------------------------------------
-
-def attach_ct2_model_list(setting):
-    """`attach_model_list` for the CT2 model folder: the list reads the stored size name through
-    the window (`shown_value`), and the controller is the window's `ct2_model_controller`."""
-    window = setting.window
-    panel = Ct2ModelList(path_value=setting.peek,
-                         name_value=lambda: window.shown_value('model_options.local.model'))
-    panel.setObjectName(f'{setting.prefix}_model_list')
-    margins = setting.field.layout().contentsMargins()
-    panel.layout().setContentsMargins(margins.left(), 0, margins.right(), 0)
-    panel.useRequested.connect(lambda path: setting.widget.set_value(path, user=True))
-    for signal in setting.changed_signals():
-        signal.connect(panel.refresh)
-    panel.set_controller(getattr(window, 'ct2_model_controller', None))
-    return panel
-
 
 def attach_model_list(setting):
     """The model list for `setting` (a path setting): 「使用」 sets the field's value as a user
@@ -1209,9 +1075,8 @@ def attach_style_parts(setting):
     return style_parts.attach(setting)
 
 
-PANELS = {'model_list': attach_model_list, 'ct2_model_list': attach_ct2_model_list,
-          'api_account': attach_api_account, 'preview_needs': attach_preview_needs,
-          'style_parts': attach_style_parts}
+PANELS = {'model_list': attach_model_list, 'api_account': attach_api_account,
+          'preview_needs': attach_preview_needs, 'style_parts': attach_style_parts}
 
 
 def attach(name, setting):

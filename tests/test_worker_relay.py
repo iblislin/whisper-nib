@@ -536,7 +536,7 @@ class Crash(unittest.TestCase):
     after, 0 of 10 of 4000."""
 
     QUICK_SITES = ('token_budget', 'api_account', 'update_check', 'update_download', 'model_list',
-                   'ct2_list', 'audio_export', 'evalset_listen', 'transcript_queue')
+                   'audio_export', 'evalset_listen', 'transcript_queue')
     QUICK_ITERATIONS = 200
 
     def run_probe(self, site, iterations=PROBE_ITERATIONS):

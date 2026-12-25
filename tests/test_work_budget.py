@@ -39,7 +39,9 @@ BUDGETS = {
     'open 詞庫': {'file_calls': 1, 'layouts': 7, 'painted_px': 11018536, 'paints': 230, 'refreshes': 1,
                 'resizes': 2},
     'open 逐字稿': {'layouts': 9, 'painted_px': 11060678, 'paints': 239},
-    'open 診斷': {'file_calls': 12, 'layouts': 4, 'painted_px': 8779895, 'paints': 196, 'refreshes': 2},
+    # 19 file calls since #272: whisper.cpp is the engine of a new configuration, so the rows of its
+    # server and its VAD model are always there
+    'open 診斷': {'file_calls': 19,'layouts': 4, 'painted_px': 8779895, 'paints': 196, 'refreshes': 2},
     'open 關於': {'layouts': 6, 'painted_px': 9330395, 'paints': 207},
     'open 模型': {'field_heights': 18, 'file_calls': 25, 'layouts': 15, 'painted_px': 10988302,
                 'paints': 240, 'refreshes': 1},

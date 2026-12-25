@@ -202,8 +202,6 @@ class Building(HostCase):
     def test_new_transcripts_record_the_model_and_backend(self):
         with mock.patch.object(self.host, 'status_facts', return_value={'model': 'm.bin'}):
             self.assertEqual(self.host._transcripts_engine_info(), ('m.bin', 'whisper.cpp'))
-            self.options['local']['backend'] = 'ctranslate2'
-            self.assertEqual(self.host._transcripts_engine_info(), ('m.bin', 'faster-whisper'))
         with mock.patch.object(self.host, 'status_facts', return_value={'model': None}):
             self.assertEqual(self.host._transcripts_engine_info()[0], '')
 
@@ -246,11 +244,6 @@ class EngineStatus(HostCase):
 
     def test_a_cpu_engine_is_ready_but_slow(self):
         self.host.local_model.vendor = 'cpu'
-        self.assertEqual(self.host._transcripts_engine_status(), 'cpu')
-
-    def test_a_ctranslate2_engine_on_the_cpu(self):
-        self.host.local_model = object()
-        self.options['local'] = {'backend': 'ctranslate2', 'device': 'cpu'}
         self.assertEqual(self.host._transcripts_engine_status(), 'cpu')
 
     def test_an_engine_that_is_loading_is_not_a_blocker(self):

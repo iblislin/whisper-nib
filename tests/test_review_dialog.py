@@ -32,6 +32,7 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QDialog  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from test_model_overrides import MODEL_PATH, R3_FILE, R32_FILE, as_configured  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import config_review  # noqa: E402
@@ -223,7 +224,7 @@ class TheStatusNotice(unittest.TestCase):
 class TheSettingsWindow(unittest.TestCase):
     """A real ConfigManager over a temp file (the layers exist), a real save to that file."""
 
-    FILE = {'model_options': {'local': {'model_path': '/m/breeze-turbo-r32'},
+    FILE = {'model_options': {'local': {'backend': 'whispercpp'}, 'whispercpp': {'model_path': R32_FILE},
                               'common': {'initial_prompt': 'G'}},
             'model_overrides': {R32: {'model_options': {'common': {'temperature': 0.3}}}}}
 
@@ -239,7 +240,8 @@ class TheSettingsWindow(unittest.TestCase):
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
         ConfigManager._instance = cm
-        for patcher in (mock.patch('whisperwriter.app_paths.user_config_path', return_value=self.path),
+        for patcher in (mock.patch.object(ConfigManager, 'model_resolver', staticmethod(as_configured)),
+                        mock.patch('whisperwriter.app_paths.user_config_path', return_value=self.path),
                         mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': ''}),
                         mock.patch.object(sound_devices, 'list_input_devices',
                                           return_value=(['Mic'], 'Mic')),
@@ -260,7 +262,7 @@ class TheSettingsWindow(unittest.TestCase):
         scoped = {s.path for s in self.w.settings.values() if s.scope_toggle is not None}
         expected = {'.'.join(k) for k in config_models.model_scoped_paths()}
         self.assertEqual(scoped, expected & set(self.w.settings))
-        self.assertGreaterEqual(len(scoped), 5)
+        self.assertGreaterEqual(len(scoped), 4)
 
     def test_the_line_says_where_the_value_comes_from(self):
         self.assertIn(R32, self.setting(TEMPERATURE).scope_label.text())
@@ -315,7 +317,7 @@ class TheSettingsWindow(unittest.TestCase):
                          'M')
 
     def test_switching_the_model_in_the_form_shows_the_new_models_values(self):
-        self.setting(('model_options', 'local', 'model_path')).set_value('/m/breeze-turbo-r3')
+        self.setting(MODEL_PATH).set_value(R3_FILE)
         self.w.apply_settings()
         self.assertEqual(self.setting(TEMPERATURE).value(), 0.0)
         self.assertFalse(self.setting(TEMPERATURE).scope_toggle.isChecked())
@@ -366,12 +368,11 @@ class TheSettingsWindow(unittest.TestCase):
         other = os.path.join(self.tmp, 'other.yaml')
         with open(other, 'w', encoding='utf-8') as f:
             yaml.safe_dump({'misc': {'save_recordings': 77},
-                            'model_options': {'local': {'model_path': '/elsewhere'}}}, f)
+                            'model_options': {'whispercpp': {'model_path': '/elsewhere'}}}, f)
         with mock.patch.object(ReviewDialog, 'exec', return_value=QDialog.Accepted):
             self.w.import_settings(other)
         self.assertEqual(self.cm.config['misc']['save_recordings'], 77)
-        self.assertEqual(self.cm.config['model_options']['local']['model_path'],
-                         '/m/breeze-turbo-r32')
+        self.assertEqual(self.cm.config['model_options']['whispercpp']['model_path'], R32_FILE)
         self.assertEqual(self.w.settings['misc.save_recordings'].value(), 77)
 
     def test_import_later_changes_nothing(self):
@@ -415,12 +416,11 @@ class ReviewFindings(TheSettingsWindow):
     """The independent review of the branch (2026-12-08): stale form values after a model
     switched by a download, and scope changes that must not eat an unapplied edit."""
 
-    def switch_model_behind_the_window(self, path='/m/breeze-turbo-r3'):
+    def switch_model_behind_the_window(self, path=R3_FILE):
         # what a download does: the model in use changes and no model-scoped value is applied
-        # (here through the CT2 path, which the form then agrees with: only the model-scoped
-        # fields are stale)
-        self.cm.config['model_options']['local']['model_path'] = path
-        field = self.setting(('model_options', 'local', 'model_path'))
+        # (the form agrees with the path: only the model-scoped fields are stale)
+        self.cm.config['model_options']['whispercpp']['model_path'] = path
+        field = self.setting(MODEL_PATH)
         field.set_value(path)
         self.w._mark_setting_clean(field)
         return ConfigManager.refresh_model()

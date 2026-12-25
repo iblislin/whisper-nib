@@ -1,0 +1,141 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#272: somebody whose configuration ran faster-whisper starts 0.5.0. The configuration goes over to
+whisper.cpp by the step 8 to 9 (its own tests: test_config_upgrade.py), and one notification says so,
+with one sentence for each thing that is still missing. Nobody else sees it, and nobody sees it twice.
+
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_engine_notice
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import shutil
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import yaml
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from whisperwriter import app_paths, engine_notice, main, models, shipped_files  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
+
+CHANGED = '辨識引擎已改成 whisper.cpp。從 0.5.0 起不再提供 faster-whisper。'
+SERVER = '找不到 whisper-server。請改用 AppImage，或執行一次 tools/build-whispercpp-fork.sh。'
+MODEL = '請在模型設定下載模型。'
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.models = os.path.join(self.tmp, 'models')
+        self.config = os.path.join(self.tmp, 'config.yaml')
+        for target, name, value in (
+                (app_paths, 'install_dir', self.tmp), (app_paths, 'user_config_path', self.config),
+                (app_paths, 'ui_state_path', os.path.join(self.tmp, 'ui-state.json')),
+                (models, 'model_dirs', [self.models])):
+            patcher = mock.patch.object(target, name, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.dict(os.environ, XDG_DATA_HOME=os.path.join(self.tmp, 'data'))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        printing = mock.patch('builtins.print')
+        printing.start()
+        self.addCleanup(printing.stop)
+        self.addCleanup(setattr, ConfigManager, '_instance', ConfigManager._instance)
+        self.host = SimpleNamespace(notify=mock.Mock(), _shutting_down=False)
+
+    def put(self, *relative):
+        path = os.path.join(self.tmp, *relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f:
+            f.write(b'x')               # an empty file is no model
+        os.chmod(path, 0o755)
+
+    def start(self, local, version=8, failure=None, **options):
+        """One start of the program with this file; the texts of its notifications."""
+        with open(self.config, 'w', encoding='utf-8') as f:
+            yaml.safe_dump({'schema_version': version,
+                            'model_options': dict(options, local=local)}, f)
+        return self.start_again(failure)
+
+    def start_again(self, failure=None):
+        for store in (shipped_files._probes, shipped_files._answers, shipped_files._silent):
+            store.clear()
+        ConfigManager._instance = None
+        ConfigManager.initialize()
+        self.host.notify.reset_mock()
+        if failure is not None:
+            main._notify_engine_failure(self.host, failure)
+        main._show_missing_files_notice(self.host)
+        return [call.args[1] for call in self.host.notify.call_args_list]
+
+    def everything_is_there(self):
+        self.put('data', 'whispernib', 'whisper.cpp-fork', 'whisper.cpp', 'whisper-server')
+        self.put('models', models.assets_of(models.NEWEST.key)[0].file)
+
+
+OLD = {'backend': 'ctranslate2', 'model': 'small', 'device': 'cuda'}
+
+
+class WhoSeesIt(Case):
+    def test_once_and_never_again(self):
+        self.everything_is_there()
+        self.assertEqual(self.start(OLD), [CHANGED])
+        self.assertEqual(self.start_again(), [])            # the file is still the old one
+
+    def test_a_file_that_names_no_engine(self):
+        """config.zh-TW.yaml named none: faster-whisper was the default."""
+        self.everything_is_there()
+        self.assertEqual(self.start({'model': 'large-v3-turbo', 'device': 'cuda'}), [CHANGED])
+
+    def test_nobody_else(self):
+        self.everything_is_there()
+        for what, told in (
+                ('whisper.cpp', lambda: self.start({'backend': 'whispercpp', 'model': 'base'})),
+                ('an API', lambda: self.start(OLD, use_api=True)),
+                ('a file of this version', lambda: self.start({'backend': 'whispercpp'}, version=9)),
+                ('a file that says nothing', lambda: self.start({'vad_filter': False}))):
+            with self.subTest(what):
+                self.assertEqual(told(), [])
+
+    def test_a_new_installation(self):
+        self.everything_is_there()
+        self.assertEqual(self.start_again(), [])
+
+
+class WhatIsMissing(Case):
+    def test_a_model(self):
+        self.put('data', 'whispernib', 'whisper.cpp-fork', 'whisper.cpp', 'whisper-server')
+        self.assertEqual(self.start(OLD), [CHANGED + ' ' + MODEL])
+
+    def test_the_server_is_told_once_and_not_as_a_failure_too(self):
+        self.put('models', models.assets_of(models.NEWEST.key)[0].file)
+        self.assertEqual(self.start(OLD, failure=OSError('cannot start')), [CHANGED + ' ' + SERVER])
+        # the next start tells the failure as always
+        self.assertEqual(len(self.start_again(failure=OSError('cannot start'))), 1)
+
+    def test_both_one_step_in_a_sentence(self):
+        self.assertEqual(self.start(OLD), [' '.join((CHANGED, SERVER, MODEL))])
+
+    def test_a_click_opens_the_model_settings(self):
+        window = mock.Mock()
+        self.host._ensure_settings_window = lambda: window
+        self.start(OLD)
+        self.host.notify.call_args.args[2]()
+        window.show_model_settings.assert_called_once_with()
+
+
+if __name__ == '__main__':
+    unittest.main()

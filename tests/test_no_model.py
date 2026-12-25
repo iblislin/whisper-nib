@@ -128,14 +128,6 @@ class EngineIsNotStarted(unittest.TestCase):
         self.assertEqual(transcription.transcribe_local(None, running), ' x')
         running.update_options.assert_not_called()
 
-    def test_the_other_local_backend_never_asks_for_a_whispercpp_model(self):
-        whispercpp_config(self, backend='ctranslate2')
-        with mock.patch('faster_whisper.WhisperModel') as faster, \
-                mock.patch.object(wcpp, 'WhisperCppBackend') as backend:
-            transcription.create_local_model()
-        faster.assert_called_once()
-        backend.assert_not_called()
-
 
 class ApiModeNeedsNoModel(unittest.TestCase):
     def test_a_dictation_in_api_mode_runs_without_any_model(self):

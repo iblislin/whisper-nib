@@ -79,9 +79,9 @@ def cases():
         ('option_list_recording_mode', option_tooltip(
             'recording_options.recording_mode',
             ['continuous', 'voice_activity_detection', 'press_to_toggle', 'hold_to_record'])),
-        ('option_list_compute_type', option_tooltip(
-            'model_options.local.compute_type', ['default', 'float16', 'int8_float16', 'float32'])),
-        ('description_bullets_hotwords', described('model_options.common.hotwords')),
+        ('option_list_recording_quality', option_tooltip(
+            'misc.recording_quality', ['original', 'small'])),
+        ('description_bullets_flash_attn', described('model_options.whispercpp.flash_attn')),
         ('description_bullets_max_duration', described('recording_options.max_duration')),
     ]
 

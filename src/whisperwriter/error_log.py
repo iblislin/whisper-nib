@@ -14,13 +14,13 @@ This module is the one place that decides what a failure is called and remembers
 - `classify(exc, stage)` -> (category, code). The category is what the floating label, the toast
   title and the diagnostics table say (GPU, model load, transcription, paste, network); the code
   picks the plain-language sentences. The stage says what was being done ('recording',
-  'transcribe', 'model_load', 'paste'). A CUDA runtime failure is recognised by its message
-  (`is_cuda_error`), which is also what makes transcription.py retry the take on the CPU.
+  'transcribe', 'model_load', 'paste'). A CUDA runtime failure is recognised by its message.
 - `ErrorLog` keeps the last 50 failures in one small JSON file in the per-user data dir
   (`app_paths.error_log_path`), so they are still there after a restart: time, category, code,
   the exception's type and message, its traceback, and `fallback` ('cpu' when the take was
-  retried there and succeeded). Only the language-neutral facts are stored; the sentences are
-  made when they are shown, in the interface language (`code_title`, `entry_hint` ...).
+  retried there and succeeded, which the faster-whisper engine did up to 0.4). Only the
+  language-neutral facts are stored; the sentences are made when they are shown, in the interface
+  language (`code_title`, `entry_hint` ...).
 - `report()` records one failure and tells the listeners (main.py's: the toast and the label's
   reason). It never raises: a log that cannot be written must not turn one failure into two.
 - `ToastMerger` is the 60 s rule: the same category within a minute is one toast with a count.
@@ -84,7 +84,7 @@ CUDA_OOM = 'cuda-oom'
 CUDA_DEVICE = 'cuda-device'
 CUDA_OTHER = 'cuda-other'
 NO_AUDIO = 'no-audio'           # the stream opened and delivered nothing (result_thread.NoAudioError, #76)
-CPU_FAILED = 'cpu-failed'       # the CPU retry of a take failed too (transcription.CpuRetryFailed)
+CPU_FAILED = 'cpu-failed'       # up to 0.4: the CPU retry of a take failed too; the list may still have one
 TARGET_GONE = 'target-gone'     # a continuous session's window was closed before its paste (#75)
 SCREEN_LOCKED = 'screen-locked'     # no key is sent to a lock screen (#142)
 OWN_WINDOW = 'own-window'       # nor, in a Wayland session, into a window of this program (#141)
@@ -540,8 +540,6 @@ def classify(exc, stage=None):
     the caller was doing; a CUDA runtime failure and a connection failure are recognised by the
     exception itself and win over it."""
     chain = _chain(exc)
-    if any(getattr(error, 'cpu_retry_failed', False) for error in chain):
-        return TRANSCRIBE, CPU_FAILED       # the CUDA error in its chain is not the whole story
     if any(getattr(error, 'no_audio', False) for error in chain):
         return MICROPHONE, NO_AUDIO         # #76: the stream opened and never delivered; its
         # message holds a device name, which no pattern below may read as a CUDA or network error
@@ -602,12 +600,6 @@ def classify(exc, stage=None):
     if stage == 'recording':
         return MICROPHONE, MICROPHONE
     return TRANSCRIBE, 'transcribe'
-
-
-def is_cuda_error(exc):
-    """Whether `exc` is a CUDA runtime failure (out of memory, invalid device, driver mismatch,
-    ...): the case where the same take may well work on the CPU."""
-    return classify(exc)[0] == GPU
 
 
 # -- the persisted list -------------------------------------------------------------------------

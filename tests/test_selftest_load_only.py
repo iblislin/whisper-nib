@@ -49,7 +49,6 @@ class LoadOnly(unittest.TestCase):
         patches = [
             mock.patch.object(app_paths, 'user_config_path', lambda *a, **k: os.path.join(tmp.name, 'c.yaml')),
             mock.patch.object(selftest, 'model_state', lambda options: ('bundled', 'm.bin', False)),
-            mock.patch.object(transcription, 'local_backend', lambda: 'whispercpp'),
             mock.patch.object(transcription, 'create_local_model', self.create),
             mock.patch.object(transcription, 'transcribe_local', self.transcribe),
         ]

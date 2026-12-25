@@ -60,15 +60,11 @@ class LoadTimes:
 
 
 def model_key(model_options):
-    """What identifies the model the local engine would load now: the resolved model file for
-    whisper.cpp (models.resolve_model, as the backend does), the path or name for
-    faster-whisper; None in API mode or when there is no model."""
+    """What identifies the model the local engine would load now: the resolved model file
+    (models.resolve_model, as the backend does); None in API mode or when there is no model."""
     options = model_options or {}
     if options.get('use_api'):
         return None
-    local = options.get('local') or {}
-    if local.get('backend') == 'whispercpp':
-        from whisperwriter import models
-        configured = (options.get('whispercpp') or {}).get('model_path')
-        return models.resolve_model(configured).path
-    return local.get('model_path') or local.get('model') or None
+    from whisperwriter import models
+    configured = (options.get('whispercpp') or {}).get('model_path')
+    return models.resolve_model(configured).path

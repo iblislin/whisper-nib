@@ -16,6 +16,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from unittest import mock
 
 repo, present = os.path.abspath(sys.argv[1]), sys.argv[2]
@@ -67,7 +68,6 @@ for key in keys:
     controller._set_check(key, models.LocalCheck('verified', path))
     if key == IN_USE:
         ConfigManager.set_config_value(path, 'model_options', 'whispercpp', 'model_path')
-ConfigManager.set_config_value('whispercpp', 'model_options', 'local', 'backend')
 
 motion.motion_reduced = lambda: False      # else Linux asks the desktop
 clock = FrameClock(app)
@@ -78,8 +78,14 @@ window.show()
 window.resize(1100, 900)
 window.show_model_settings()
 clock.run()
-panel = next(p for p in window.findChildren(model_list.ModelList)
-             if type(p) is model_list.ModelList)
+# a thread counts the prompt's tokens and gives the page one line more: not in the middle of a slide
+note, until = window.token_budget.total_note, time.monotonic() + 30
+while not note.isVisibleTo(window):
+    assert time.monotonic() < until, 'the tokens were not counted'
+    app.processEvents()
+    time.sleep(0.01)
+clock.run()
+[panel] = window.findChildren(model_list.ModelList)
 area = panel
 while not isinstance(area, QScrollArea):
     area = area.parentWidget()

@@ -25,12 +25,12 @@ from whisperwriter.ui.widgets.message import Message
 def file_name(item):
     """The name that the model list shows for the file of `item`."""
     spec = item.spec
+    if spec is None:
+        return 'faster-whisper'
     if models.is_adapter(spec):
         name = translate('model_list', '{round} live preview').format(round=spec.round)
-    elif isinstance(spec, models.ModelAsset):
-        name = models.short_name(spec)
     else:
-        name = spec.name
+        name = models.short_name(spec)
     if item.kind == model_use.PART:
         return translate('unused_line', '{name} (not finished)').format(name=name)
     return name

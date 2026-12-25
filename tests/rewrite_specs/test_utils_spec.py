@@ -637,10 +637,10 @@ class LoadFileSpec(Case):
 class ProfileSpec(Case):
     def test_the_named_profile_is_laid_over_the_file_and_wins(self):
         self.write_profile('fast', {'model_options': {'whispercpp': {'threads': 2},
-                                                      'local': {'model': 'small'}}})
+                                                      'local': {'vad_filter': True}}})
         cm, lines = self.load({'model_options': {'whispercpp': {'threads': 8}}}, profile='fast')
         self.assertEqual(cm.config['model_options']['whispercpp']['threads'], 2)
-        self.assertEqual(cm.config['model_options']['local']['model'], 'small')
+        self.assertIs(cm.config['model_options']['local']['vad_filter'], True)
         self.assertEqual(cm.config['model_options']['whispercpp']['server_path'], None)   # untouched
 
     def test_it_applies_with_no_user_file_at_all(self):

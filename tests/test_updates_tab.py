@@ -1049,7 +1049,6 @@ class WhatCountsAsBusy(Case):
                 ('transcripts', {'transcripts_queue': SimpleNamespace(active=lambda: True)}),
                 ('export', {'transcripts_view': SimpleNamespace(audio_exporting=lambda: True)}),
                 ('model', {'model_controller': SimpleNamespace(downloading=True)}),
-                ('model', {'ct2_model_controller': SimpleNamespace(downloading=True)}),
                 ('engine', {'_backend_reloading': True}),
                 ('engine', {'_engine_loading': True}),
                 ('dictation', {'_activating': True})):      # #355: the key is down, no recorder yet

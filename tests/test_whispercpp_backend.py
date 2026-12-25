@@ -191,15 +191,13 @@ class ParseOptions(unittest.TestCase):
 
 
 class Schema(unittest.TestCase):
-    """The default must stay ctranslate2: the live service must not change backend."""
-
     def setUp(self):
         self.schema = ConfigManager.load_config_schema()
 
-    def test_backend_default_and_options(self):
+    def test_whispercpp_is_the_only_backend(self):      # #272
         backend = self.schema['model_options']['local']['backend']
-        self.assertEqual(backend['value'], 'ctranslate2')
-        self.assertEqual(backend['options'], ['ctranslate2', 'whispercpp'])
+        self.assertEqual(backend['value'], 'whispercpp')
+        self.assertEqual(backend['options'], ['whispercpp'])
 
     def test_whispercpp_section_defaults_parse(self):
         section = self.schema['model_options']['whispercpp']
@@ -210,17 +208,6 @@ class Schema(unittest.TestCase):
             self.assertIn('value', meta)
             self.assertIn(meta['type'], ('str', 'int', 'bool'))
             self.assertTrue(meta['description'])
-
-    def test_schema_defaults_select_ctranslate2(self):
-        cm = ConfigManager()
-        cm.schema = self.schema
-        config = cm.load_default_config()
-        self.assertEqual(config['model_options']['local']['backend'], 'ctranslate2')
-        with mock.patch.object(ConfigManager, '_instance', cm):
-            cm.config = config
-            self.assertEqual(transcription.local_backend(), 'ctranslate2')
-            del config['model_options']['local']['backend']     # an old config without the key
-            self.assertEqual(transcription.local_backend(), 'ctranslate2')
 
 
 class RequestBuilding(unittest.TestCase):
@@ -951,13 +938,12 @@ class TimedRequests(FakeServerCase):
 class TranscriptionWiring(unittest.TestCase):
     """transcribe_local / create_local_model dispatch on model_options.local.backend."""
 
-    def config(self, backend):
+    def config(self):
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
         cm.config['misc']['print_to_terminal'] = False
         mo = cm.config['model_options']
-        mo['local']['backend'] = backend
         # rc.5 item 22: the model must exist (a configured path that is missing falls through
         # to the models directory, and with none there is no engine)
         tmp = tempfile.TemporaryDirectory()
@@ -970,7 +956,7 @@ class TranscriptionWiring(unittest.TestCase):
         return mock.patch.object(ConfigManager, '_instance', cm)
 
     def test_whispercpp_backend_is_used(self):
-        with self.config('whispercpp'):
+        with self.config():
             fake = mock.Mock()
             fake.opts = wcpp.parse_options(ConfigManager.get_config_section('model_options'))
             fake.transcribe.return_value = ' 文字'
@@ -983,20 +969,10 @@ class TranscriptionWiring(unittest.TestCase):
             self.assertEqual(fake.update_options.call_args.args[0]['hotwords'], 'Kubernetes')
 
     def test_create_local_model_starts_the_backend(self):
-        with self.config('whispercpp'), \
-                mock.patch.object(wcpp, 'WhisperCppBackend') as backend, \
-                mock.patch('faster_whisper.WhisperModel') as faster:
+        with self.config(), \
+                mock.patch.object(wcpp, 'WhisperCppBackend') as backend:
             transcription.create_local_model()
         backend.assert_called_once()
-        faster.assert_not_called()
-
-    def test_default_backend_still_uses_faster_whisper(self):
-        with self.config('ctranslate2'), \
-                mock.patch.object(wcpp, 'WhisperCppBackend') as backend, \
-                mock.patch('faster_whisper.WhisperModel') as faster:
-            transcription.create_local_model()
-        faster.assert_called_once()
-        backend.assert_not_called()
 
 
 if __name__ == '__main__':

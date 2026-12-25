@@ -44,7 +44,7 @@ class TheShippedExample(unittest.TestCase):
         with open(path, encoding='utf-8') as f:
             text = f.read()
         self.assertNotIn('/home/', text)
-        model_path = yaml.safe_load(text)['model_options']['local']['model_path']
+        model_path = yaml.safe_load(text)['model_options']['whispercpp']['model_path']
         self.assertTrue(model_path)                          # control: the key was read
         self.assertFalse(os.path.isabs(model_path), model_path)
         self.assertFalse(model_path.startswith('~'), model_path)

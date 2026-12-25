@@ -199,20 +199,6 @@ def build_model_list():
     return controller, Threads()
 
 
-def build_ct2_list():
-    """#134: ct2_controller.Ct2ModelController, the same for the CT2 models."""
-    from whisperwriter import ct2_controller
-
-    class Client:
-        def release_by_tag(self, _tag):
-            read.set()
-            return {}
-
-    controller = ct2_controller.Ct2ModelController(lambda: (Client(), ''), nothing, nothing)
-    controller.ensure_listing()
-    return controller, Threads()
-
-
 def build_audio_export():
     """#134: ui/audio_export_job.py, whose worker runs FFmpeg."""
     from whisperwriter.ui import audio_export_job
@@ -299,7 +285,7 @@ BUILD = {'label_stats': build_label_stats, 'resource_sampler': build_resource_sa
          'token_budget': build_token_budget,
          'api_account': build_api_account, 'update_check': build_update_check,
          'update_download': build_update_download, 'model_list': build_model_list,
-         'ct2_list': build_ct2_list, 'audio_export': build_audio_export,
+         'audio_export': build_audio_export,
          'evalset_listen': build_evalset_listen,
          'transcript_queue': build_transcript_queue}[site]
 

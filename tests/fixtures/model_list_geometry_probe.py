@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 Child process of tests/test_model_list_geometry.py (#251): the settings window at its narrowest,
-in one language and at the screen scale of QT_SCALE_FACTOR, with each backend's model list walked
+in one language and at the screen scale of QT_SCALE_FACTOR, with the model list walked
 through every row state. Prints one JSON line: {list: {step: [fault, ...]}}; a step with no fault
 has an empty list.
 
@@ -36,7 +36,7 @@ from PySide6.QtCore import QPoint, QRect  # noqa: E402
 from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 
 app = QApplication(sys.argv)
-from whisperwriter import app_paths, ct2_controller, ct2_models, i18n, models  # noqa: E402
+from whisperwriter import app_paths, i18n, models  # noqa: E402
 from whisperwriter import update_ui  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -117,16 +117,14 @@ def faults(panel, area):
     return found
 
 
-def window_with(backend, setter, controller):
-    ConfigManager.set_config_value(backend, 'model_options', 'local', 'backend')
+def window_with(controller):
     window = AppWindow()
-    getattr(window, setter)(controller)
+    window.set_model_controller(controller)
     window.show()
     window.resize(window.minimumWidth(), 900)
     window.show_model_settings()
     wait()
-    kind = model_list.ModelList if backend == 'whispercpp' else model_list.Ct2ModelList
-    panel = next(p for p in window.findChildren(model_list.ModelList) if type(p) is kind)
+    [panel] = window.findChildren(model_list.ModelList)
     area = panel
     while not isinstance(area, QScrollArea):
         area = area.parentWidget()
@@ -184,7 +182,7 @@ whisper.held = lambda: {}
 whisper.can_download = lambda: True
 whisper.ensure_listing = whisper.start_checks = lambda: None
 in_use = put(models.asset_by_key('r7.1-q8_0').file, 874_000_000)
-window, panel, area = window_with('whispercpp', 'set_model_controller', whisper)
+window, panel, area = window_with(whisper)
 result['whispercpp'] = walk(
     panel, area, whisper, ('r7.1-f16', ['r6-q8_0', 'r7.1-preview'], 'r6-q8_0'),
     lambda: (put(models.asset_by_key('r6-preview').file, 47_000_000),
@@ -192,18 +190,6 @@ result['whispercpp'] = walk(
     lambda key, path: whisper._set_check(key, models.LocalCheck('verified', path)))
 window.close()
 
-ct2 = ct2_controller.Ct2ModelController(
-    lambda: (None, 'none'), lambda t, m: None, lambda p: None, models_dir=lambda: folder,
-    digests=models.DigestCache())
-ct2.held = lambda: {}
-ct2.can_download_key = lambda key: True
-ct2.ensure_listing = ct2.start_checks = lambda: None
-ConfigManager.set_config_value('base', 'model_options', 'local', 'model')
-window, panel, area = window_with('ctranslate2', 'set_ct2_model_controller', ct2)
-result['ctranslate2'] = walk(
-    panel, area, ct2, ('small', ['tiny', 'medium'], 'tiny'),
-    lambda: os.path.dirname(put(os.path.join(ct2_models.SUBDIR, 'tiny', 'model.bin'), 75_000_000)),
-    lambda key, path: ct2._set_check(key, models.LocalCheck('verified', path)))
 
 print(json.dumps(result), flush=True)
 shutil.rmtree(root, ignore_errors=True)

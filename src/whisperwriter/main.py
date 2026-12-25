@@ -59,14 +59,6 @@ if _CLAIM in (single_instance.WOKE, single_instance.WAITING):
 from whisperwriter import process_priority  # noqa: E402
 _PRIORITY_NOTE = process_priority.raise_startup_priority() if __name__ == '__main__' else None
 
-# On Windows the system's MSVC runtime has to be loaded before Qt brings its own, older copy,
-# or loading a CTranslate2 model crashes. The MSI ships without the package; that is fine.
-if os.name == 'nt':
-    try:
-        import ctranslate2  # noqa: F401
-    except ImportError:
-        pass
-
 from PySide6.QtCore import (  # noqa: E402
     QEventLoop, QObject, QProcess, Qt, QThread, QTimer, QUrl, Signal, Slot)
 from PySide6.QtGui import QDesktopServices, QIcon, QWindow  # noqa: E402
@@ -815,6 +807,11 @@ def _show_missing_files_notice(host):
     is missing with no shipped one to stand in is said once (shipped_files.notice_due)."""
     if getattr(host, '_shutting_down', False):
         return
+    from whisperwriter import engine_notice
+    if engine_notice.pending():         # once (#272); it names what is missing as well
+        engine_notice.dismiss()
+        host.notify(TRAY_HINT_TITLE, engine_notice.text(_model_options()),
+                    lambda: host._ensure_settings_window().show_model_settings())
     due = shipped_files.notice_due(_model_options())
     if due:
         _notify_missing_files(host, due)
@@ -831,14 +828,17 @@ def _notify_missing_files(host, keys):
 
 def _notify_engine_failure(host, error):
     """The one notification of a failed engine build. With whisper-server missing (#252) it
-    says that, which helps more than the error of trying to start it."""
+    says that, which helps more than the error of trying to start it; nothing when the notice about the
+    new engine (#272), which comes next, will say it."""
+    from whisperwriter import engine_notice
     try:
         keys = shipped_files.missing(_model_options())
     except Exception as problem:  # noqa: BLE001 -- the failure must still be said
         print(f'Looking for the whisper.cpp files failed: {problem!r}')
         keys = []
     if 'server_path' in keys:
-        _notify_missing_files(host, keys)
+        if not engine_notice.pending():
+            _notify_missing_files(host, keys)
     else:
         host.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
 
@@ -1477,7 +1477,6 @@ class WhisperWriterApp(QObject):
         window.set_model_controller(self.model_controller)
         if hasattr(window, 'set_engine_provider'):
             window.set_engine_provider(lambda: getattr(self, 'local_model', None))      # #235
-        window.set_ct2_model_controller(getattr(self, 'ct2_model_controller', None))
         if hasattr(window, 'set_unused_models'):
             window.set_unused_models(getattr(self, 'unused_models', None))      # #309
         view = getattr(self, 'transcripts_view', None)
@@ -2068,31 +2067,22 @@ class WhisperWriterApp(QObject):
         from whisperwriter import app_info
         from whisperwriter import diagnostics
         options = _model_options() or {}
-        local = options.get('local') or {}
         engine = getattr(self, 'local_model', None)
-        backend = local.get('backend')
         missing = False
         if options.get('use_api'):
             model = (options.get('api') or {}).get('model')
             device = tr(API_DEVICE)
         else:
-            if backend == 'whispercpp':
-                engine_opts = getattr(engine, 'opts', None)
-                path = engine_opts.get('model_path') if isinstance(engine_opts, Mapping) else None
-                running = getattr(engine, 'running_model', None)
-                if path and isinstance(running, str):
-                    path = running      # #208: q8_0 after an f16 preview did not fit
-                if not path:
-                    path = models.resolve_model(models.configured_model_path(options)).path
-                missing = path is None
-            else:
-                path = local.get('model_path')
-            if path:
-                model = re.split(r'[/\\]', path)[-1]
-            else:
-                model = None if missing else local.get('model')
-            device = getattr(engine, 'device_name', None) or (
-                None if backend == 'whispercpp' else local.get('device'))
+            engine_opts = getattr(engine, 'opts', None)
+            path = engine_opts.get('model_path') if isinstance(engine_opts, Mapping) else None
+            running = getattr(engine, 'running_model', None)
+            if path and isinstance(running, str):
+                path = running      # #208: q8_0 after an f16 preview did not fit
+            if not path:
+                path = models.resolve_model(models.configured_model_path(options)).path
+            missing = path is None
+            model = None if missing else re.split(r'[/\\]', path)[-1]
+            device = getattr(engine, 'device_name', None)
         # While the first engine loads: the stage and, in the read stage, its percent (#51).
         loading = bool(getattr(self, '_engine_loading', False))
         return {
@@ -2318,21 +2308,16 @@ class WhisperWriterApp(QObject):
         from whisperwriter import updater
         # The client factory is handed over uncalled; the controller calls it when needed.
         from whisperwriter.download_queue import DownloadQueue
-        self.download_queue = DownloadQueue()      # #246: one download at a time, of either list
+        self.download_queue = DownloadQueue()      # #246: one download at a time
         self.model_controller = update_ui.ModelController(
             updater.client_from_environment, self.notify, self.on_model_installed, parent=self,
             queue=self.download_queue)
-        # #54: the CT2 backend's model list; a download only waits for 「使用」 and 套用
-        from whisperwriter import ct2_controller
-        self.ct2_model_controller = ct2_controller.Ct2ModelController(
-            updater.client_from_environment, self.notify, lambda path: None, parent=self,
-            queue=self.download_queue)
-        # #232: what the program is using, which the lists do not delete
-        self.model_controller.held = self.ct2_model_controller.held = self.held_model_files
+        # #232: what the program is using, which the list does not delete
+        self.model_controller.held = self.held_model_files
         # #309: what nobody has used for a long time; it looks when a page that says so is shown
         from whisperwriter import unused_models
         self.unused_models = unused_models.UnusedModels(
-            self.model_controller, self.ct2_model_controller, self.unused_model_facts, parent=self)
+            self.model_controller, self.unused_model_facts, parent=self)
 
     def _models_in_use(self):
         """What model_delete.in_use goes by."""
@@ -2360,8 +2345,6 @@ class WhisperWriterApp(QObject):
         # the 「逐字稿」 page may have been waiting for a model (「下載模型」)
         _refresh_transcripts_engine(self)
         if ConfigManager.get_config_value('model_options', 'use_api'):
-            return
-        if ConfigManager.get_config_value('model_options', 'local', 'backend') != 'whispercpp':
             return
         configured = ConfigManager.get_config_value('model_options', 'whispercpp', 'model_path')
         in_use = models.resolve_model(configured).path
@@ -2626,18 +2609,13 @@ class WhisperWriterApp(QObject):
         if models.model_missing(options):
             return 'no_model'
         engine = getattr(self, 'local_model', None)
-        local = options.get('local') or {}
         if engine is not None and getattr(engine, 'vendor', None) == 'cpu':
-            return 'cpu'
-        if local.get('backend') != 'whispercpp' and local.get('device') == 'cpu':
             return 'cpu'
         return None
 
     def _transcripts_engine_info(self):
         """(model, backend) labels a new transcript records."""
-        local = (_model_options() or {}).get('local') or {}
-        backend = 'whisper.cpp' if local.get('backend') == 'whispercpp' else 'faster-whisper'
-        return (self.status_facts().get('model') or '', backend)
+        return (self.status_facts().get('model') or '', 'whisper.cpp')
 
     def _switch_transcripts_to_local(self):
         """「切換到本機模式」: the Model tab has the 「本機模型｜API」 switch; applying it there
@@ -3158,13 +3136,7 @@ class WhisperWriterApp(QObject):
         stats = getattr(self, 'daily_stats', None)
         if stats is None or not text:
             return
-        options = _model_options() or {}
-        local = options.get('local') or {}
-        from whisperwriter import prompt_budget
-        model_path = None if local.get('backend') == 'whispercpp' else local.get('model_path')
-        stats.record_async(text, daily_stats.tokenizer_source(
-            prompt_budget.ctranslate2_model_dir(model_path),
-            None if local.get('backend') == 'whispercpp' else local.get('model')))
+        stats.record_async(text, daily_stats.tokenizer_source())
 
     def on_transcription_complete(self, result):
         # The 「最近一次轉寫」 figures arrive separately, through note_transcription_timing (#26).

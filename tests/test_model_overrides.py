@@ -40,8 +40,16 @@ PROMPT = ('model_options', 'common', 'initial_prompt')
 HOTWORDS = ('model_options', 'common', 'hotwords')
 TEMPERATURE = ('model_options', 'common', 'temperature')
 SUPPRESS = ('model_options', 'whispercpp', 'suppress_nst')
-CT2_R32 = {'model_options': {'local': {'model_path': '/m/breeze-turbo-r32'}}}
-CT2_R3 = {'model_options': {'local': {'model_path': '/m/breeze-turbo-r3'}}}
+MODEL_PATH = ('model_options', 'whispercpp', 'model_path')
+R32_FILE = '/m/ggml-breeze-turbo-r32.bin'       # its name before #42, of no known precision
+R3_FILE = '/m/ggml-breeze-turbo-r3.bin'
+WITH_R32 = {'model_options': {'local': {'backend': 'whispercpp'}, 'whispercpp': {'model_path': R32_FILE}}}
+WITH_R3 = {'model_options': {'local': {'backend': 'whispercpp'}, 'whispercpp': {'model_path': R3_FILE}}}
+
+
+def as_configured(path):
+    """A `ConfigManager.model_resolver` for which every configured file exists."""
+    return models.ModelChoice(path, 'configured') if path else models.NO_MODEL
 
 
 def at(config, keys):
@@ -67,6 +75,9 @@ class Case(unittest.TestCase):
         prof = mock.patch.object(utils, 'PROFILES_DIR', self.profiles)
         prof.start()
         self.addCleanup(prof.stop)
+        resolver = mock.patch.object(ConfigManager, 'model_resolver', staticmethod(as_configured))
+        resolver.start()
+        self.addCleanup(resolver.stop)
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.addCleanup(setattr, ConfigManager, '_instance', self.saved_instance)
 
@@ -102,16 +113,16 @@ class Case(unittest.TestCase):
 
 class Resolution(Case):
     def test_without_overrides_the_global_value_is_used(self):
-        cm = self.load(deep(CT2_R32, {'model_options': {'common': {'initial_prompt': 'G'}}}))
+        cm = self.load(deep(WITH_R32, {'model_options': {'common': {'initial_prompt': 'G'}}}))
         self.assertEqual(at(cm.config, PROMPT), 'G')
         self.assertEqual(cm.value_source(PROMPT), 'global')
 
     def test_an_untouched_setting_comes_from_the_default(self):
-        cm = self.load(CT2_R32)
+        cm = self.load(WITH_R32)
         self.assertEqual(cm.value_source(TEMPERATURE), 'default')
 
     def test_the_override_of_the_model_in_use_wins_over_the_global_value(self):
-        cm = self.load(deep(CT2_R32, {'model_options': {'common': {'initial_prompt': 'G'}},
+        cm = self.load(deep(WITH_R32, {'model_options': {'common': {'initial_prompt': 'G'}},
                                       'model_overrides': {R32: {'model_options': {'common': {
                                           'initial_prompt': None}}}}}))
         self.assertIsNone(at(cm.config, PROMPT))
@@ -119,13 +130,13 @@ class Resolution(Case):
         self.assertEqual(cm.current_model_id().family, R32)
 
     def test_another_models_override_is_ignored(self):
-        cm = self.load(deep(CT2_R3, {'model_options': {'common': {'initial_prompt': 'G'}},
+        cm = self.load(deep(WITH_R3, {'model_options': {'common': {'initial_prompt': 'G'}},
                                      'model_overrides': {R32: {'model_options': {'common': {
                                          'initial_prompt': None}}}}}))
         self.assertEqual(at(cm.config, PROMPT), 'G')
 
     def test_an_override_under_the_legacy_name_is_the_same_model(self):
-        cm = self.load(deep(CT2_R32, {'model_overrides': {'breeze-turbo-r32': {
+        cm = self.load(deep(WITH_R32, {'model_overrides': {'breeze-turbo-r32': {
             'model_options': {'common': {'temperature': 0.4}}}}}))
         self.assertEqual(at(cm.config, TEMPERATURE), 0.4)
         self.assertEqual(list(cm.model_overrides), [R32])
@@ -137,15 +148,13 @@ class Resolution(Case):
                     R32: {'model_options': {'whispercpp': {'suppress_nst': False},
                                             'common': {'temperature': 0.2}}},
                     R32 + '-q8_0': {'model_options': {'whispercpp': {'suppress_nst': True}}}}}
-        resolve = lambda configured: models.ModelChoice(configured, 'configured')  # noqa: E731
-        with mock.patch.object(ConfigManager, 'model_resolver', staticmethod(resolve)):
-            cm = self.load(data)
+        cm = self.load(data)
         self.assertIs(at(cm.config, SUPPRESS), True)       # the variant
         self.assertEqual(at(cm.config, TEMPERATURE), 0.2)   # the family, where the variant is silent
 
     def test_the_profile_is_on_top_of_everything(self):
         with open(os.path.join(self.profiles, 'p.yaml'), 'w', encoding='utf-8') as f:
-            yaml.safe_dump({'model_options': {'local': {'model_path': '/m/breeze-turbo-r32'},
+            yaml.safe_dump({'model_options': {'whispercpp': {'model_path': R32_FILE},
                                               'common': {'initial_prompt': 'P'}}}, f)
         cm = self.load({'model_options': {'common': {'initial_prompt': 'G'}},
                         'model_overrides': {R32: {'model_options': {'common': {
@@ -156,23 +165,23 @@ class Resolution(Case):
         self.assertEqual(at(cm.config, TEMPERATURE), 0.3)
 
     def test_only_model_scoped_settings_are_taken_from_an_override(self):
-        cm = self.load(deep(CT2_R32, {'model_overrides': {R32: {
-            'model_options': {'local': {'device': 'cpu'}, 'common': {'temperature': 0.5}},
+        cm = self.load(deep(WITH_R32, {'model_overrides': {R32: {
+            'model_options': {'whispercpp': {'device': 'cpu'}, 'common': {'temperature': 0.5}},
             'misc': {'save_recordings': 1}}}}))
-        self.assertEqual(at(cm.config, ('model_options', 'local', 'device')), 'auto')
+        self.assertEqual(at(cm.config, ('model_options', 'whispercpp', 'device')), 'gpu')
         self.assertEqual(at(cm.config, ('misc', 'save_recordings')),
                          config_models.Config().misc.save_recordings)
         self.assertEqual(cm.model_overrides, {R32: {'model_options': {'common': {'temperature': 0.5}}}})
 
     def test_an_invalid_override_value_is_dropped(self):
-        cm = self.load(deep(CT2_R32, {'model_options': {'common': {'temperature': 0.1}},
+        cm = self.load(deep(WITH_R32, {'model_options': {'common': {'temperature': 0.1}},
                                       'model_overrides': {R32: {'model_options': {'common': {
                                           'temperature': 7}}}}}))
         self.assertEqual(at(cm.config, TEMPERATURE), 0.1)
         self.assertEqual(cm.model_overrides, {})
 
     def test_a_hotwords_override_may_be_a_legacy_comma_string(self):
-        cm = self.load(deep(CT2_R32, {'model_overrides': {R32: {'model_options': {'common': {
+        cm = self.load(deep(WITH_R32, {'model_overrides': {R32: {'model_options': {'common': {
             'hotwords': 'a, b'}}}}}))
         self.assertEqual(at(cm.config, HOTWORDS), ['a', 'b'])
 
@@ -187,7 +196,7 @@ class OldFilesLoadUnchanged(Case):
         self.assertNotIn('model_reviews', cm.config)
 
     def test_a_version_four_program_reads_a_version_five_file_read_only(self):
-        data = deep(CT2_R32, {'schema_version': 5, 'model_overrides': {R32: {
+        data = deep(WITH_R32, {'schema_version': 5, 'model_overrides': {R32: {
             'model_options': {'common': {'temperature': 0.4}}}}})
         with mock.patch.object(config_upgrade, 'STEPS', config_upgrade.STEPS[:3]), \
                 mock.patch.object(config_models, 'SCHEMA_VERSION', 4):
@@ -199,7 +208,7 @@ class OldFilesLoadUnchanged(Case):
 
 class Saving(Case):
     def test_globals_and_overrides_go_back_where_they_were(self):
-        cm = self.load(deep(CT2_R32, {'model_options': {'common': {'initial_prompt': 'G'}},
+        cm = self.load(deep(WITH_R32, {'model_options': {'common': {'initial_prompt': 'G'}},
                                       'model_overrides': {R32: {'model_options': {'common': {
                                           'initial_prompt': None}}}}}))
         ConfigManager.save_config()
@@ -212,20 +221,20 @@ class Saving(Case):
         self.assertEqual(cm.model_overrides, again.model_overrides)
 
     def test_no_overrides_no_key(self):
-        self.load(CT2_R32)
+        self.load(WITH_R32)
         ConfigManager.save_config()
         self.assertNotIn('model_overrides', self.saved())
         self.assertNotIn('model_reviews', self.saved())
 
     def test_a_legacy_override_key_is_saved_under_the_current_name(self):
-        self.load(deep(CT2_R32, {'model_overrides': {'breeze-turbo-r32': {
+        self.load(deep(WITH_R32, {'model_overrides': {'breeze-turbo-r32': {
             'model_options': {'common': {'temperature': 0.4}}}}}))
         ConfigManager.save_config()
         self.assertEqual(list(self.saved()['model_overrides']), [R32])
 
     def test_a_profile_value_never_reaches_the_file(self):
         with open(os.path.join(self.profiles, 'p.yaml'), 'w', encoding='utf-8') as f:
-            yaml.safe_dump({'model_options': {'local': {'model_path': '/m/breeze-turbo-r32'},
+            yaml.safe_dump({'model_options': {'whispercpp': {'model_path': R32_FILE},
                                               'common': {'initial_prompt': 'P'}}}, f)
         self.load({'model_options': {'common': {'initial_prompt': 'G'}},
                    'model_overrides': {R32: {'model_options': {'common': {'temperature': 0.3}}}}},
@@ -233,7 +242,7 @@ class Saving(Case):
         ConfigManager.save_config()
         saved = self.saved()
         self.assertEqual(at(saved, PROMPT), 'G')
-        self.assertIsNone(at(saved, ('model_options', 'local', 'model_path')))
+        self.assertIsNone(at(saved, MODEL_PATH))
         self.assertEqual(at(saved, TEMPERATURE), 0.0)
         self.assertEqual(saved['model_overrides'][R32]['model_options']['common'],
                          {'temperature': 0.3})
@@ -241,7 +250,7 @@ class Saving(Case):
     def test_reviews_are_kept(self):
         reviews = {R32: {'accepted': {'model_options.common.initial_prompt': None},
                          'declined': {}}}
-        cm = self.load(deep(CT2_R32, {'model_reviews': reviews}))
+        cm = self.load(deep(WITH_R32, {'model_reviews': reviews}))
         self.assertEqual(cm.model_reviews, reviews)
         ConfigManager.save_config()
         self.assertEqual(self.saved()['model_reviews'], reviews)
@@ -251,7 +260,7 @@ class Editing(Case):
     """set_config_values writes a CHANGED model-scoped value to the layer that provides it now."""
 
     def overridden(self):
-        return self.load(deep(CT2_R32, {'model_options': {'common': {'initial_prompt': 'G'}},
+        return self.load(deep(WITH_R32, {'model_options': {'common': {'initial_prompt': 'G'}},
                                         'model_overrides': {R32: {'model_options': {'common': {
                                             'initial_prompt': 'M'}}}}}))
 
@@ -263,29 +272,29 @@ class Editing(Case):
         self.assertEqual(cm.global_value(PROMPT), 'G')
 
     def test_a_change_to_a_global_value_changes_the_global(self):
-        cm = self.load(deep(CT2_R32, {'model_options': {'common': {'initial_prompt': 'G'}}}))
+        cm = self.load(deep(WITH_R32, {'model_options': {'common': {'initial_prompt': 'G'}}}))
         ConfigManager.set_config_value('G2', *PROMPT)
         self.assertEqual(cm.global_value(PROMPT), 'G2')
         self.assertEqual(cm.model_overrides, {})
 
     def test_switching_the_model_switches_the_values(self):
         cm = self.overridden()
-        ConfigManager.set_config_value('/m/breeze-turbo-r3', 'model_options', 'local', 'model_path')
+        ConfigManager.set_config_value(R3_FILE, *MODEL_PATH)
         self.assertEqual(at(cm.config, PROMPT), 'G')
-        ConfigManager.set_config_value('/m/breeze-turbo-r32', 'model_options', 'local', 'model_path')
+        ConfigManager.set_config_value(R32_FILE, *MODEL_PATH)
         self.assertEqual(at(cm.config, PROMPT), 'M')
 
     def test_an_unchanged_scoped_value_in_a_batch_with_a_model_switch_is_not_copied(self):
         # the settings window applies the whole form: the old model's value must not leak
         cm = self.overridden()
         ConfigManager.set_config_values([
-            (('model_options', 'local', 'model_path'), '/m/breeze-turbo-r3'),
+            (MODEL_PATH, R3_FILE),
             (PROMPT, 'M')])
         self.assertEqual(at(cm.config, PROMPT), 'G')
         self.assertEqual(cm.global_value(PROMPT), 'G')
 
     def test_scope_model_makes_an_override_from_the_current_value(self):
-        cm = self.load(deep(CT2_R32, {'model_options': {'common': {'initial_prompt': 'G'}}}))
+        cm = self.load(deep(WITH_R32, {'model_options': {'common': {'initial_prompt': 'G'}}}))
         ConfigManager.set_scope(PROMPT, 'model')
         self.assertEqual(cm.value_source(PROMPT), 'model')
         ConfigManager.set_config_value('M', *PROMPT)
@@ -307,18 +316,18 @@ class Editing(Case):
         self.assertEqual(at(cm.config, PROMPT), 'M')
 
     def test_set_model_override_for_another_model_does_not_touch_the_effective_value(self):
-        cm = self.load(deep(CT2_R3, {'model_options': {'common': {'initial_prompt': 'G'}}}))
+        cm = self.load(deep(WITH_R3, {'model_options': {'common': {'initial_prompt': 'G'}}}))
         ConfigManager.set_model_override(R32, PROMPT, None)
         self.assertEqual(at(cm.config, PROMPT), 'G')
         self.assertEqual(cm.model_overrides, {R32: {'model_options': {'common': {'initial_prompt': None}}}})
 
     def test_set_model_override_for_the_model_in_use_applies_now(self):
-        cm = self.load(deep(CT2_R32, {'model_options': {'common': {'initial_prompt': 'G'}}}))
+        cm = self.load(deep(WITH_R32, {'model_options': {'common': {'initial_prompt': 'G'}}}))
         ConfigManager.set_model_override(R32, PROMPT, None)
         self.assertIsNone(at(cm.config, PROMPT))
 
     def test_set_model_override_refuses_a_setting_that_is_not_model_scoped(self):
-        self.load(CT2_R32)
+        self.load(WITH_R32)
         with self.assertRaises(ValueError):
             ConfigManager.set_model_override(R32, ('misc', 'save_recordings'), 3)
 
@@ -366,7 +375,7 @@ class InvalidScopedValuesAreReported(Case):
         return cm, out.getvalue()
 
     def test_a_global_value(self):
-        cm, said = self.load_printing(deep(CT2_R3, {'model_options': {'common': {'temperature': 7}}}))
+        cm, said = self.load_printing(deep(WITH_R3, {'model_options': {'common': {'temperature': 7}}}))
         self.assertIn('Configuration problem at model_options.common.temperature', said)
         self.assertIn('using the default 0.0', said)
         self.assertIn('model_options.common.temperature', [p for p, _ in cm.problems])
@@ -374,7 +383,7 @@ class InvalidScopedValuesAreReported(Case):
         self.assertEqual(cm.global_value(TEMPERATURE), 0.0)
 
     def test_a_global_value_hidden_by_an_override_is_still_reported_and_not_reset(self):
-        cm, said = self.load_printing(deep(CT2_R32, {
+        cm, said = self.load_printing(deep(WITH_R32, {
             'model_options': {'common': {'temperature': 7}},
             'model_overrides': {R32: {'model_options': {'common': {'temperature': 0.4}}}}}))
         self.assertIn('Configuration problem at model_options.common.temperature', said)
@@ -388,13 +397,13 @@ class EditingWithABaseline(Case):
     unchanged, even when the model in use changed meanwhile (a download, #13 review 1)."""
 
     def overridden(self):
-        return self.load(deep(CT2_R32, {'model_options': {'common': {'initial_prompt': 'G'}},
+        return self.load(deep(WITH_R32, {'model_options': {'common': {'initial_prompt': 'G'}},
                                         'model_overrides': {R32: {'model_options': {'common': {
                                             'temperature': 0.3}}}}}))
 
     def test_a_stale_form_value_is_not_written_after_the_model_changed(self):
         cm = self.overridden()
-        cm.config['model_options']['local']['model_path'] = '/m/breeze-turbo-r3'
+        cm.config['model_options']['whispercpp']['model_path'] = R3_FILE
         self.assertTrue(ConfigManager.refresh_model())
         self.assertEqual(at(cm.config, TEMPERATURE), 0.0)
         # the form still shows r32's 0.3; the user changed something else
@@ -408,7 +417,7 @@ class EditingWithABaseline(Case):
         # ruling 5: the edit lands in the layer it was displayed from, then the model switches
         cm = self.overridden()
         ConfigManager.set_config_values([
-            (('model_options', 'local', 'model_path'), '/m/breeze-turbo-r3'),
+            (MODEL_PATH, R3_FILE),
             (TEMPERATURE, 0.5)], baseline={TEMPERATURE: 0.3})
         self.assertEqual(cm.override_value(R32, TEMPERATURE), 0.5)
         self.assertEqual(cm.global_value(TEMPERATURE), 0.0)
@@ -417,7 +426,7 @@ class EditingWithABaseline(Case):
     def test_an_edit_and_a_model_switch_go_to_the_global_value_without_an_override(self):
         cm = self.overridden()
         ConfigManager.set_config_values([
-            (('model_options', 'local', 'model_path'), '/m/breeze-turbo-r3'),
+            (MODEL_PATH, R3_FILE),
             (PROMPT, 'X')], baseline={PROMPT: 'G'})
         self.assertEqual(cm.global_value(PROMPT), 'X')
         self.assertEqual(at(cm.config, PROMPT), 'X')

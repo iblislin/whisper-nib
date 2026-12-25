@@ -304,14 +304,6 @@ The third-party components shipped with the program and the full texts of their 
         <source>File not found</source>
         <translation>找不到這個檔案</translation>
     </message>
-    <message>
-        <source>Folder not found</source>
-        <translation>找不到這個資料夾</translation>
-    </message>
-    <message>
-        <source>No model.bin in this folder</source>
-        <translation>這個資料夾裡沒有 model.bin</translation>
-    </message>
 </context>
 <context>
     <name>app_window</name>
@@ -1125,16 +1117,12 @@ Runs on the graphics card and uses some of its memory. The next recording uses t
     <message>
         <source>Words the model tends to mis-hear, given to it again for every 30-second window. Unlike the initial prompt, this list is never pushed out by text already transcribed.
 
-If the list is longer than the prompt can hold, which words are kept depends on the backend:
-• ctranslate2: the words at the start are kept, so put the important ones first.
-• whispercpp: the words at the end are kept, so put the important ones last.
+If the list is longer than the prompt can hold, the local model keeps the words at the end, so put the important ones last. In API mode the server decides.
 
 The local model always uses them; in API mode they are sent to any server except api.openai.com, whose API has no such field and does not receive them.</source>
         <translation>模型容易聽錯的詞，每個 30 秒的片段都會重新提供給它。和初始提示詞不同，這份清單不會被已轉寫的文字擠掉。
 
-清單比提示詞的容量長時，保留哪些詞要看引擎：
-• ctranslate2：保留開頭的詞，所以重要的放前面。
-• whispercpp：保留結尾的詞，所以重要的放後面。
+清單比提示詞的容量長時，本機模型保留結尾的詞，所以重要的放後面。API 模式下由伺服器決定。
 
 本機模型一律會用；API 模式下會送給 api.openai.com 以外的伺服器（OpenAI 的 API 沒有這個欄位，不會收到）。</translation>
     </message>
@@ -1193,76 +1181,6 @@ There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW
     </message>
 </context>
 <context>
-    <name>config:model_options.local.backend</name>
-    <message>
-        <source>Backend</source>
-        <translation>後端</translation>
-    </message>
-    <message>
-        <source>The engine that runs the local model. ctranslate2 is faster-whisper inside this program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp whisper-server, which can use any graphics card its build supports, such as Vulkan on AMD.
-
-The settings under the buttons are those of the backend selected.</source>
-        <translation>執行本機模型的引擎。ctranslate2 是在本程式內執行的 faster-whisper（NVIDIA CUDA 或處理器）。whispercpp 啟動 whisper.cpp 的 whisper-server，能用它的版本支援的任何顯示卡，例如 AMD 上的 Vulkan。
-
-按鈕下方是所選引擎的設定。</translation>
-    </message>
-    <message>
-        <source>Will be removed in 0.5.0; whispercpp takes its place. There is no need to change now. How to change earlier: docs/whispercpp-backend.md.</source>
-        <translation>將在 0.5.0 移除，之後改用 whispercpp。現在不必更換；想先換，做法見 docs/whispercpp-backend.md。</translation>
-    </message>
-</context>
-<context>
-    <name>config:model_options.local.compute_type</name>
-    <message>
-        <source>Compute type</source>
-        <translation>運算精度</translation>
-    </message>
-    <message>
-        <source>The number format faster-whisper computes in. The options offered follow Device: those for an NVIDIA card or those for the processor.</source>
-        <translation>faster-whisper 運算用的數字格式。提供哪些選項依運算裝置而定：NVIDIA 顯示卡用的，或處理器用的。</translation>
-    </message>
-    <message>
-        <source>Default</source>
-        <translation>預設</translation>
-    </message>
-    <message>
-        <source>FP16</source>
-        <translation>FP16</translation>
-    </message>
-    <message>
-        <source>INT8+FP16</source>
-        <translation>INT8+FP16</translation>
-    </message>
-    <message>
-        <source>INT8</source>
-        <translation>INT8</translation>
-    </message>
-    <message>
-        <source>FP32</source>
-        <translation>FP32</translation>
-    </message>
-    <message>
-        <source>The number format the model was saved in (converted when the device cannot run it).</source>
-        <translation>模型儲存時的數字格式（裝置無法執行時會自動轉換）。</translation>
-    </message>
-    <message>
-        <source>16-bit floating point on the graphics card: the usual choice for an NVIDIA card.</source>
-        <translation>在顯示卡上用 16 位元浮點數運算：NVIDIA 顯示卡的一般選擇。</translation>
-    </message>
-    <message>
-        <source>8-bit integer weights, computed in 16-bit floating point on the graphics card: less graphics memory than FP16.</source>
-        <translation>8 位元整數權重，在顯示卡上以 16 位元浮點數運算：比 FP16 用更少顯示記憶體。</translation>
-    </message>
-    <message>
-        <source>8-bit integers on the processor: the fastest and smallest there.</source>
-        <translation>在處理器上用 8 位元整數運算：在處理器上最快、最省記憶體。</translation>
-    </message>
-    <message>
-        <source>32-bit floating point: the most memory and the slowest.</source>
-        <translation>32 位元浮點數：最耗記憶體，也最慢。</translation>
-    </message>
-</context>
-<context>
     <name>config:model_options.local.condition_on_previous_text</name>
     <message>
         <source>Use previous text as context (in a take)</source>
@@ -1271,46 +1189,14 @@ The settings under the buttons are those of the backend selected.</source>
     <message>
         <source>Within one recording, give the text of each 30-second window to the next one as context. Helps long dictations stay consistent; off stops a mistake from repeating into the following windows.
 
-With whispercpp the hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room.
+The hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room.
 
 The same idea from one segment to the next in continuous mode is &quot;Use previous text as context (previous segment)&quot; on the Recording options tab; the two work independently of each other.</source>
         <translation>同一段錄音中，把每個 30 秒片段的文字當作下一段的上下文。長的口述比較一致；關閉可避免一個錯誤延續到後面的片段。
 
-使用 whispercpp 時，自訂詞彙一律放在最前面，前文只填入它們剩下的空間，所以永遠不會把自訂詞彙擠掉；自訂詞彙接近上限時，前文的空間就很少或沒有。
+自訂詞彙一律放在最前面，前文只填入它們剩下的空間，所以永遠不會把自訂詞彙擠掉；自訂詞彙接近上限時，前文的空間就很少或沒有。
 
 連續模式下段與段之間的同一個概念，是「錄音」分頁的「以前文作為上下文（連續模式的前一段）」；兩個設定各自獨立運作。</translation>
-    </message>
-</context>
-<context>
-    <name>config:model_options.local.device</name>
-    <message>
-        <source>Device</source>
-        <translation>運算裝置</translation>
-    </message>
-    <message>
-        <source>Where faster-whisper runs.
-• cuda: on an NVIDIA graphics card.
-• cpu: on the processor.
-• auto: on the card when one is usable, otherwise on the processor.</source>
-        <translation>faster-whisper 在哪裡執行。
-• cuda：用 NVIDIA 顯示卡。
-• cpu：用處理器。
-• auto：顯示卡可用時用顯示卡，否則用處理器。</translation>
-    </message>
-</context>
-<context>
-    <name>config:model_options.local.model_path</name>
-    <message>
-        <source>Model path</source>
-        <translation>模型路徑</translation>
-    </message>
-    <message>
-        <source>The folder of a faster-whisper (CTranslate2) model on this computer, the one that holds model.bin. Choose a model in the list below, or browse for your own folder.
-
-Empty: faster-whisper downloads the stock Whisper size named in the settings file (base unless changed) the first time it is used.</source>
-        <translation>這台電腦上 faster-whisper（CTranslate2）模型的資料夾，也就是放著 model.bin 的那個。可以從下方清單選一個模型，或瀏覽選擇你自己的資料夾。
-
-留空：第一次使用時，faster-whisper 會下載設定檔裡指定的標準 Whisper 大小（沒改過就是 base）。</translation>
     </message>
 </context>
 <context>
@@ -1320,19 +1206,8 @@ Empty: faster-whisper downloads the stock Whisper size named in the settings fil
         <translation>VAD 過濾</translation>
     </message>
     <message>
-        <source>Cut out the parts of a recording in which nobody speaks, with a voice activity detector, before transcribing. Long pauses then cannot make the model invent text. With whispercpp it uses the VAD model listed on the Diagnostics page.</source>
-        <translation>轉寫前用語音活動偵測（VAD）剪掉錄音中沒人說話的部分，長時間的停頓就不會讓模型編出文字。用 whispercpp 時使用的 VAD 模型列在「診斷」頁。</translation>
-    </message>
-</context>
-<context>
-    <name>config:model_options.local.without_timestamps</name>
-    <message>
-        <source>Without timestamps</source>
-        <translation>不使用時間戳記</translation>
-    </message>
-    <message>
-        <source>Decode with no timestamp tokens. Turn on for a fine-tuned model that was trained only without them; otherwise it may split one character&apos;s bytes between segments and print U+FFFD (�).</source>
-        <translation>解碼時不產生時間戳記 token。只用沒有時間戳記的資料訓練的微調模型請打開；否則它可能把一個字的位元組拆到兩段之間，印出 U+FFFD（�）。</translation>
+        <source>Cut out the parts of a recording in which nobody speaks, with a voice activity detector, before transcribing. Long pauses then cannot make the model invent text. It uses the VAD model listed on the Diagnostics page.</source>
+        <translation>轉寫前用語音活動偵測（VAD）剪掉錄音中沒人說話的部分，長時間的停頓就不會讓模型編出文字。使用的 VAD 模型列在「診斷」頁。</translation>
     </message>
 </context>
 <context>
@@ -1510,8 +1385,8 @@ The voice activity detector always uses 4 threads of its own.</source>
         <translation>VAD 模型路徑</translation>
     </message>
     <message>
-        <source>The ggml Silero voice activity model (ggml-silero-v6.0.0.bin). Used only while VAD filter is on, with the same thresholds faster-whisper uses: speech kept from 0 ms, a pause counts from 2000 ms, 400 ms of padding.</source>
-        <translation>ggml 格式的 Silero 語音活動模型（ggml-silero-v6.0.0.bin）。只在「VAD 過濾」開啟時使用，門檻和 faster-whisper 相同：語音從 0 ms 起保留、停頓從 2000 ms 起算、前後各留 400 ms。</translation>
+        <source>The ggml Silero voice activity model (ggml-silero-v6.0.0.bin). Used only while VAD filter is on: speech is kept from 0 ms, a pause counts from 2000 ms, with 400 ms of padding.</source>
+        <translation>ggml 格式的 Silero 語音活動模型（ggml-silero-v6.0.0.bin）。只在「VAD 過濾」開啟時使用：語音從 0 ms 起保留、停頓從 2000 ms 起算、前後各留 400 ms。</translation>
     </message>
 </context>
 <context>
@@ -2001,18 +1876,6 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>只在使用本機模型時有作用（「使用 API」關閉）。</translation>
     </message>
     <message>
-        <source>Only has an effect when Backend is whispercpp.</source>
-        <translation>只在「後端」為 whispercpp 時有作用。</translation>
-    </message>
-    <message>
-        <source>Only has an effect with the local model.</source>
-        <translation>只在使用本機模型時有作用。</translation>
-    </message>
-    <message>
-        <source>Only has an effect when Backend is ctranslate2.</source>
-        <translation>只在「後端」為 ctranslate2 時有作用。</translation>
-    </message>
-    <message>
         <source>Only has an effect in the recording modes that detect pauses: it applies when Recording mode is continuous or voice_activity_detection.</source>
         <translation>只在偵測停頓的錄音模式有作用：「錄音模式」為 continuous 或 voice_activity_detection 時才會套用。</translation>
     </message>
@@ -2055,10 +1918,6 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Only has an effect while Live Whisper preview is on.</source>
         <translation>只有在「錄音時即時預覽（Whisper）」開啟時才有作用。</translation>
-    </message>
-    <message>
-        <source>Not used while Model path is set: the model in Model path is loaded instead.</source>
-        <translation>已設定模型路徑，這個欄位不會用到：程式會載入模型路徑裡的模型。</translation>
     </message>
     <message>
         <source>Flash attention only has an effect on the GPU: set Device to GPU first.</source>
@@ -2154,10 +2013,6 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>只有用 Windows 安裝檔（MSI）安裝的版本和 AppImage 能自己更新。</translation>
     </message>
     <message>
-        <source>This version has no faster-whisper (CTranslate2); use whispercpp instead.</source>
-        <translation>這個版本沒有 faster-whisper（CTranslate2），請改用 whispercpp。</translation>
-    </message>
-    <message>
         <source>The ydotool program was not found (install it first and make sure it is on PATH).</source>
         <translation>找不到 ydotool 程式（請先安裝，並確認它在 PATH 裡）。</translation>
     </message>
@@ -2188,10 +2043,6 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Same as the recording hotkey: {chord}</source>
         <translation>和開始錄音的快捷鍵相同：{chord}</translation>
-    </message>
-    <message>
-        <source>Not set: a stock Whisper model is downloaded when first used</source>
-        <translation>未指定：第一次使用時下載標準的 Whisper 模型</translation>
     </message>
     <message>
         <source>Not set (whispercpp needs this file)</source>
@@ -2500,28 +2351,6 @@ This cannot be undone.</source>
     <message>
         <source>Environment variable {name}</source>
         <translation>環境變數 {name}</translation>
-    </message>
-</context>
-<context>
-    <name>ct2_controller</name>
-    <message>
-        <source>This build cannot download our models ({reason})</source>
-        <translation>這個版本無法下載我們的模型（{reason}）</translation>
-    </message>
-    <message>
-        <source>Could not read the models release: {error}</source>
-        <translation>無法讀取模型 release：{error}</translation>
-    </message>
-</context>
-<context>
-    <name>ct2_models</name>
-    <message>
-        <source>Hugging Face answered HTTP {code} {reason}</source>
-        <translation>Hugging Face 回應 HTTP {code} {reason}</translation>
-    </message>
-    <message>
-        <source>Cannot connect to Hugging Face ({reason})</source>
-        <translation>無法連線到 Hugging Face（{reason}）</translation>
     </message>
 </context>
 <context>
@@ -3214,6 +3043,17 @@ This cannot be undone.</source>
     <message>
         <source>The program in front runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while it is in front. Click this notice to switch WhisperNib to 「Run as administrator」, or start that program without administrator rights if it does not need them.</source>
         <translation>前面的程式以系統管理員權限執行，WhisperNib 沒有，所以它在前面時，Windows 不把按鍵交給 WhisperNib。按這則通知可以把 WhisperNib 改成「以系統管理員身分執行」；或者，那個程式若不需要系統管理員權限，就以一般方式啟動它。</translation>
+    </message>
+</context>
+<context>
+    <name>engine_notice</name>
+    <message>
+        <source>The recognition engine is now whisper.cpp. From 0.5.0 on, faster-whisper is no longer available.</source>
+        <translation>辨識引擎已改成 whisper.cpp。從 0.5.0 起不再提供 faster-whisper。</translation>
+    </message>
+    <message>
+        <source>Download a model in the model settings.</source>
+        <translation>請在模型設定下載模型。</translation>
     </message>
 </context>
 <context>
@@ -4459,26 +4299,6 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>
             <numerusform>%n 個模型，{downloaded} 個已下載</numerusform>
         </translation>
-    </message>
-    <message>
-        <source>WhisperNib</source>
-        <translation>WhisperNib</translation>
-    </message>
-    <message>
-        <source>WhisperNib, older</source>
-        <translation>WhisperNib 舊版</translation>
-    </message>
-    <message>
-        <source>OpenAI original</source>
-        <translation>OpenAI 原版</translation>
-    </message>
-    <message>
-        <source>From the WhisperNib models release</source>
-        <translation>來自 WhisperNib 的模型 release</translation>
-    </message>
-    <message>
-        <source>faster-whisper conversion of the OpenAI model: {repo}</source>
-        <translation>OpenAI 模型的 faster-whisper 轉換版：{repo}</translation>
     </message>
 </context>
 <context>
@@ -6811,6 +6631,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
 </context>
 <context>
     <name>unused_models</name>
+    <message>
+        <source>The program no longer uses faster-whisper. Its models take {size}.</source>
+        <translation>程式不再使用 faster-whisper，它的模型佔 {size}。</translation>
+    </message>
     <message>
         <source>What is left of an unfinished model download has been here for {days} days and takes {size}.</source>
         <translation>沒下載完的模型檔已經放了 {days} 天，佔 {size}。</translation>

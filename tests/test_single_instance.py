@@ -1005,8 +1005,6 @@ class EntryClaimSpec(unittest.TestCase):
             self.assertEqual(single_instance.claim_at_entry([], claim_fn=lambda: WOKE), WOKE)
 
     def test_the_waker_makes_the_app_before_it_imports_qt_networking(self):
-        # On Windows _ensure_qt_app loads the MSVC runtime before any Qt module (main.py's
-        # ctranslate2 import, which now comes after the claim), so step() must call it first.
         import builtins
         order = []
         real_import = builtins.__import__
@@ -1023,26 +1021,6 @@ class EntryClaimSpec(unittest.TestCase):
             waker.step()
         waker.close()
         self.assertEqual(order[:2], ['app', 'import QtNetwork'])
-
-    def test_the_msvc_runtime_is_loaded_only_on_windows(self):
-        loaded = []
-
-        class Finder:
-            def find_spec(self, name, path=None, target=None):
-                if name == 'ctranslate2':
-                    loaded.append(name)
-                    raise ImportError('not in this test')
-                return None
-
-        saved = sys.modules.pop('ctranslate2', None)
-        self.addCleanup(lambda: saved is not None and sys.modules.__setitem__('ctranslate2', saved))
-        with mock.patch.object(sys, 'meta_path', [Finder()] + sys.meta_path):
-            with mock.patch.object(sys, 'platform', 'linux'):
-                single_instance._load_msvc_runtime_before_qt()
-            self.assertEqual(loaded, [])
-            with mock.patch.object(sys, 'platform', 'win32'):
-                single_instance._load_msvc_runtime_before_qt()     # ImportError is swallowed
-            self.assertEqual(loaded, ['ctranslate2'])
 
 
 class ClaimSpec(unittest.TestCase):
@@ -1999,7 +1977,6 @@ class EntryWakeSpec(ProcessSpec):
         loaded = [m for m in HEAVY_MODULES if m in result['modules']]
         self.assertEqual(loaded, [])
         self.assertIsNone(primary.poll())
-
 
     def test_a_launch_that_waits_and_then_wins_leaves_no_core_app_behind(self):
         # A restart's hand-over: the holder never listens and exits after 1.5 s, so this launch

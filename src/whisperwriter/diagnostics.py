@@ -75,7 +75,7 @@ ENV_ALLOW = (
     'LANG', 'LANGUAGE', 'LC_ALL',  # locale (LC_* below by prefix)
     'QT_SCALE_FACTOR', 'QT_SCREEN_SCALE_FACTORS', 'QT_ENABLE_HIGHDPI_SCALING',
     'QT_SCALE_FACTOR_ROUNDING_POLICY', 'QT_FONT_DPI', 'QT_QPA_PLATFORM',
-    'CUDA_VISIBLE_DEVICES',       # faster-whisper / CTranslate2 GPU selection
+    'CUDA_VISIBLE_DEVICES',       # GPU selection of a whisper.cpp built with CUDA
     'GGML_VK_VISIBLE_DEVICES',    # whisper.cpp Vulkan device selection
 )
 ENV_PREFIXES = ('LC_',)

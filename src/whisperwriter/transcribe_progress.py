@@ -7,9 +7,8 @@ Whisper decodes in 30 s windows, so a recording of up to 30 s has no progress to
 window and the real value would only jump from 0 to 100 %. A longer one gets a bar. Where the
 number comes from, in this order:
 
-- the engine's own report: faster-whisper yields segments as it goes (`segment.end` over the
-  recording's length); a whisper.cpp server started with `-pp` prints `progress = NN%` per window
-  (whispercpp_backend._PROGRESS_LINE, measured with v1.9.6);
+- the engine's own report: a whisper.cpp server started with `-pp` prints `progress = NN%` per
+  window (whispercpp_backend._PROGRESS_LINE, measured with v1.9.6);
 - otherwise an estimate: the time one window took on this engine last time (kept in memory, per
   engine) times the recording's length in windows, walked linearly and held at ESTIMATE_CAP until
   the text arrives. This is what the API engine always shows, and what any engine shows until
@@ -61,7 +60,7 @@ def expected_seconds(window_s, audio_seconds):
 class SpeedStore:
     """What one 30 s window cost each engine, in seconds; memory only, thread-safe.
 
-    Keyed by an engine name ('ctranslate2', 'whispercpp', 'api'). A new figure is blended into the
+    Keyed by an engine name ('whispercpp', 'api'). A new figure is blended into the
     old one (SPEED_WEIGHT) so one odd run does not rule the next estimate."""
 
     def __init__(self):
@@ -157,11 +156,6 @@ class Progress:
         with self._lock:
             self._real = True
         self._push(min(1.0, max(0.0, float(fraction))))
-
-    def report_position(self, seconds):
-        """The engine has decoded up to `seconds` of the recording."""
-        if self.active and self.audio_seconds > 0:
-            self.report(seconds / self.audio_seconds)
 
     def finish(self, ok):
         """The transcription ended: stop the ticker, remember how long it took when it worked,

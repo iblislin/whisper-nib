@@ -666,7 +666,6 @@ md(r"""
 3. 實際載入一次，確認它能用。
 
 第 11 步的比較要用 CTranslate2 格式。
-從原始碼安裝、用 faster-whisper 的 Linux 版也用它（這個引擎將在 0.5.0 移除）。
 約 5 到 15 分鐘（估計）；輸出很長，所以只顯示最後幾行。
 完整紀錄在雲端硬碟的 `logs/`。成果放在雲端硬碟的 `outputs/<名字>-ct2/`（約 1.6 GB）。
 
@@ -679,7 +678,7 @@ int8 載入（CTranslate2 在 CPU 上不支援 float16，int8 佔的記憶體也
 已經存到 `outputs/` 的成果不會重做。
 
 *Takes the adapter that did best on the dev set, merges it back into the weights of the round it started from, converts the result to
-CTranslate2 (needed by the comparison of step 11, and by a Linux source install with faster-whisper, an engine that goes away in 0.5.0) and loads it once as a check. An estimated 5 to 15 minutes. Result: `outputs/<name>-ct2/` on Drive (about 1.6 GB).
+CTranslate2 (needed by the comparison of step 11) and loads it once as a check. An estimated 5 to 15 minutes. Result: `outputs/<name>-ct2/` on Drive (about 1.6 GB).
 No GPU needed: when the GPU quota is gone, or to keep it for training, use
 Runtime → Change runtime type → Hardware accelerator → CPU → Save (the notebook asks for a T4 by default and does not switch by itself). Merging and converting already run in system RAM; only the final load check used the GPU, and without one it
 loads on the CPU as int8 (CTranslate2 has no float16 on the CPU, and int8 takes the least memory). How long this takes on a CPU
@@ -726,18 +725,17 @@ store.sync_outputs(paths)      # Hugging Face option: upload the result (a few G
 md(r"""
 ## 第 10 步 · 轉成 ggml（給 WhisperNib）· Step 10: convert to ggml (for WhisperNib)
 
-Windows 版和 Linux AppImage 用 whisper.cpp，要 **ggml** 格式的單一檔案。
+WhisperNib 用 whisper.cpp，要 **ggml** 格式的單一檔案。
 
 1. 在第 3 步勾要做的檔案。
 2. 執行這一格。約 5 到 15 分鐘（估計）。
 
 這一格用 whisper.cpp **v1.9.6** 轉成 f16，再量化成你勾的 `q8_0`、`q6_k`。
-三個 `MAKE_GGML_*` 都不勾，這一格什麼都不做。
-只有從原始碼安裝、用 faster-whisper 的人不需要 ggml 檔。
+三個 `MAKE_GGML_*` 都不勾，這一格什麼都不做，WhisperNib 也就沒有檔案可以用。
 
-*The Windows app and the Linux AppImage use whisper.cpp, which needs one ggml file. Tick the files in step 3 and run this cell
+*WhisperNib uses whisper.cpp, which needs one ggml file. Tick the files in step 3 and run this cell
 (an estimated 5 to 15 minutes). It converts with whisper.cpp v1.9.6 (the version the project converts its release files with) to f16,
-then quantizes to q8_0 and q6_k as ticked. With no `MAKE_GGML_*` ticked it does nothing; only a source install with faster-whisper needs no ggml file.*
+then quantizes to q8_0 and q6_k as ticked. With no `MAKE_GGML_*` ticked it does nothing, and WhisperNib has no file to use.*
 """)
 
 code(r'''
@@ -890,7 +888,7 @@ else:
     print("\n".join(advice["zh"] + advice["en"]))
 print()
 info = ch.base_round(TOOLS, paths)
-print(ch.install_text(paths, info["name"], ct2_final, ggml_files, store=store))
+print(ch.install_text(paths, info["name"], ggml_files, store=store))
 
 if DOWNLOAD_GGML_IN_BROWSER and PLATFORM == "colab" and ggml_files:
     from google.colab import files

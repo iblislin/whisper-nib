@@ -204,14 +204,6 @@ class PyTorchKeepsWorking(twp.Files):
         self.cm = self.configure(Q8)
         self.cm.config['model_options']['local']['backend'] = 'ctranslate2'
 
-    def test_the_file_loads_as_it_was(self):
-        from whisperwriter import config_upgrade
-        config = {'schema_version': 5, 'misc': {'whisper_stream_preview': True},
-                  'model_options': {'local': {'backend': 'ctranslate2'}}}
-        config_upgrade.upgrade(config)
-        self.assertEqual(config, {'misc': {'whisper_stream_preview': True},
-                                  'model_options': {'local': {'backend': 'ctranslate2'}}})
-
     def test_nothing_is_missing_and_the_status_page_is_silent(self):
         options = self.cm.config['model_options']
         got = wp.need(options, True, engine=SimpleNamespace(device_name='cuda'))
@@ -578,14 +570,10 @@ class TheMessage(MessageCase):
         self.gone()
         self.assertTrue(self.window.settings['misc.status_indicator'].peek())
 
-    def test_an_api_and_another_engine_get_words_only(self):
+    def test_an_api_gets_words_only(self):
         self.open(Q8)
         self.window.settings['model_options.use_api'].set_value(True)
         assert_within(self, lambda: '伺服器' in self.panel._text, 'the reason of the API')
-        self.assertIsNone(self.button())
-        self.window.settings['model_options.use_api'].set_value(False)
-        self.window.settings['model_options.local.backend'].set_value('ctranslate2')
-        assert_within(self, lambda: 'whispercpp' in self.panel._text, 'the reason of the engine')
         self.assertIsNone(self.button())
 
     def test_a_stock_server_is_said_when_the_engine_arrives(self):

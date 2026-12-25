@@ -150,12 +150,8 @@ class TokenBudget(QObject):
         use_api = bool(shown(paths['use_api']))
         sends = prompt_budget.hotwords_sent(use_api, shown(paths['base_url']))
         backend = shown(paths['backend'])
-        if backend == 'whispercpp':
-            model_path, model_name = shown(paths['whispercpp_model_path']), None
-            model_dir = os.path.dirname(model_path) if model_path else None
-        else:
-            model_path, model_name = shown(paths['model_path']), shown(paths['model'])
-            model_dir = prompt_budget.ctranslate2_model_dir(model_path)
+        model_path = shown(paths['whispercpp_model_path'])
+        model_dir = os.path.dirname(model_path) if model_path else None
         metas = {**{s.path: s.meta for s in self.items}, **self.elsewhere}
         return {
             # a list setting (the hotwords) is counted as the string the model is given
@@ -171,7 +167,7 @@ class TokenBudget(QObject):
             'after': {} if use_api else {path: meta['budget_after'] for path, meta in metas.items()
                                          if meta.get('budget_after')},
             'model_dir': model_dir,
-            'model_name': model_name,
+            'model_name': None,
             'leading_space': prompt_budget.leading_space(use_api, backend),
         }
 

@@ -37,7 +37,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import app_paths, ct2_controller, ct2_models  # noqa: E402
+from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import error_log, model_delete, models, simulate, update_ui  # noqa: E402
 from whisperwriter.ui import model_list  # noqa: E402
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
@@ -103,32 +103,58 @@ class Deleting(Folders):
         self.assertFalse(os.path.lexists(link))
         self.assertTrue(os.path.exists(target))
 
-    def test_a_ct2_folder_loses_its_known_files_and_keeps_the_users(self):
-        spec = ct2_models.own_models()[0]
-        folder = os.path.join(self.dir, 'ct2', spec.key)
-        for name in ('model.bin', 'config.json', 'vocabulary.json'):
-            self.put(name, folder)
-        note = self.put('notes.txt', folder)
-        model_delete.delete(spec)
-        self.assertEqual(os.listdir(folder), ['notes.txt'])
-        os.remove(note)
-        self.put('model.bin', folder)
-        model_delete.delete(spec)
-        self.assertFalse(os.path.exists(folder))
 
-    def test_a_linked_ct2_folder_is_left_alone(self):
-        spec = ct2_models.own_models()[0]
-        target = os.path.dirname(self.put('model.bin', os.path.join(self.root, 'hf')))
-        os.makedirs(os.path.join(self.dir, 'ct2'))
-        os.symlink(target, os.path.join(self.dir, 'ct2', spec.key))
-        self.assertEqual(model_delete.files_of(spec), [])
-        model_delete.delete(spec)
-        self.assertEqual(os.listdir(target), ['model.bin'])
+class TheOldEngine(Folders):
+    """What the program downloaded for faster-whisper (#272), and nothing beside it."""
 
-    def test_the_known_ct2_files_cover_the_catalogue(self):
-        listed = {f.path for spec in ct2_models.stock_models() for f in spec.files}
-        self.assertTrue(listed)
-        self.assertLessEqual(listed, set(model_delete.CT2_FILES))
+    def ct2(self, *parts, folder=None):
+        return os.path.join(folder or self.dir, 'ct2', *parts)
+
+    def test_its_downloads_go_whole_and_broken_off_from_every_models_folder(self):
+        self.put('model.bin', self.ct2('small'), size=100)
+        self.put('config.json', self.ct2('small'))
+        self.put('model.bin.part', self.ct2('whisper-turbo-zhtw-r7.1.part'), size=40)
+        self.put('model.bin', self.ct2('large-v3', folder=self.second), size=200)
+        ours = self.put(R7_Q8.file)
+        self.assertEqual(model_delete.size_of(model_delete.old_engine_files()), 350)
+        self.assertEqual(model_delete.delete_old_engine(), 350)
+        self.assertEqual(model_delete.old_engine_files(), [])
+        self.assertEqual(os.listdir(self.dir), [os.path.basename(ours)])    # and no empty folder
+        self.assertEqual(os.listdir(self.second), [])
+
+    def test_what_is_the_users_stays(self):
+        self.put('model.bin', self.ct2('small'))
+        kept = [self.put('notes.txt', self.ct2('small')),               # beside our file
+                self.put('model.bin', self.ct2('my-own-model')),        # a name of their own
+                self.put('model.bin', os.path.join(self.dir, 'small')),
+                self.put('model.bin', os.path.join(self.root, 'hf', 'small'))]
+        model_delete.delete_old_engine()
+        self.assertFalse(os.path.exists(self.ct2('small', 'model.bin')))
+        self.assertEqual([os.path.exists(p) for p in kept], [True] * len(kept))
+
+    def test_nothing_behind_a_link(self):
+        target = os.path.join(self.root, 'hf')
+        model = self.put('model.bin', os.path.join(target, 'small'))
+        os.makedirs(self.ct2())
+        os.symlink(os.path.join(target, 'small'), self.ct2('small'))    # one linked model
+        os.makedirs(self.second)
+        os.symlink(target, self.ct2(folder=self.second))                # the whole folder linked
+        self.assertEqual(model_delete.old_engine_files(), [])
+        model_delete.delete_old_engine()
+        self.assertTrue(os.path.exists(model))
+        self.assertTrue(os.path.islink(self.ct2('small')))
+
+    def test_a_file_that_cannot_be_removed_is_told(self):
+        path = self.put('model.bin', self.ct2('small'))
+        self.addCleanup(simulate.disarm)
+        simulate.arm('model-delete')
+        with self.assertRaises(OSError):
+            model_delete.delete_old_engine()
+        self.assertTrue(os.path.exists(path))
+
+    def test_with_nothing_there(self):
+        self.assertEqual(model_delete.old_engine_files(), [])
+        self.assertEqual(model_delete.delete_old_engine(), 0)
 
 
 class Held(Folders):
@@ -174,13 +200,11 @@ class Held(Folders):
         path = self.put(R6_Q8.file)
         os.makedirs(self.profiles)
         with open(os.path.join(self.profiles, 'old.yaml'), 'w', encoding='utf-8') as f:
-            f.write(f'model_options:\n  whispercpp:\n    model_path: {path!r}\n'
-                    '  local:\n    model: small\n')
+            f.write(f'model_options:\n  whispercpp:\n    model_path: {path!r}\n')
         with open(os.path.join(self.profiles, 'broken.yaml'), 'w', encoding='utf-8') as f:
             f.write('model_options: [')
         held = model_delete.profile_selections()
         self.assertEqual(self.why(R6_Q8, held), ('profile', 'old'))
-        self.assertEqual(self.why(ct2_models.spec_of('small'), held), ('profile', 'old'))
         self.assertIsNone(self.why(R6_F16, held))
 
 
@@ -387,34 +411,12 @@ class Dialog(ListCase):
         self.assertEqual([n for n in os.listdir(self.dir) if 'r6' in n], [])
 
 
-class Ct2(Folders):
-    def test_the_ct2_list_deletes_its_folder(self):
-        spec = ct2_models.spec_of('small')
-        folder = os.path.join(self.dir, 'ct2', 'small')
-        self.put('model.bin', folder, size=100)
-        ctl = ct2_controller.Ct2ModelController(
-            lambda: (None, 'no token'), lambda t, m: None, lambda p: None,
-            models_dir=lambda: self.dir, digests=models.DigestCache())
-        self.addCleanup(ctl.shutdown)
-        ctl.held = lambda: {}
-        panel = model_list.Ct2ModelList(name_value=lambda: 'base')
-        self.addCleanup(panel.deleteLater)
-        panel.set_controller(ctl)
-        assert_within(self, lambda: ctl.check(spec.key) not in ('verifying', 'queued'),
-                      'the folder is checked')
-        panel.refresh()
-        with mock.patch.object(panel, 'ask_delete', return_value=(True, False)):
-            panel.delete_button('small').click()
-        self.assertFalse(os.path.exists(folder))
-        self.assertEqual(panel.row_state('small'), 'absent')
-
-
 class Wiring(unittest.TestCase):
-    def test_main_tells_both_lists_what_it_holds(self):
+    def test_main_tells_the_list_what_it_holds(self):
         import inspect
         from whisperwriter import main
         source = inspect.getsource(main.WhisperWriterApp.setup_model_download)
-        self.assertIn('self.model_controller.held = self.ct2_model_controller.held', source)
+        self.assertIn('self.model_controller.held = self.held_model_files', source)
 
 
 if __name__ == '__main__':

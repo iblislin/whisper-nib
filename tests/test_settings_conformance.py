@@ -59,10 +59,9 @@ from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 
 ENVIRONMENTS = {
-    'win32': config_models.Environment('win32', frozenset({'updater', 'ctranslate2'})),
-    'linux (nothing installed)': config_models.Environment('linux', frozenset({'ctranslate2'})),
-    'linux (all tools)': config_models.Environment(
-        'linux', frozenset({'ctranslate2', 'ydotool', 'dotool'})),
+    'win32': config_models.Environment('win32', frozenset({'updater'})),
+    'linux (nothing installed)': config_models.Environment('linux', frozenset()),
+    'linux (all tools)': config_models.Environment('linux', frozenset({'ydotool', 'dotool'})),
 }
 
 
@@ -254,12 +253,11 @@ class WidgetKindRules(unittest.TestCase):
         # is the width the real layout gives, so the widget kind chosen from the estimate is the
         # kind the measurement here asks for
         self.assertEqual(self.budget, w.control_width_at_minimum(), name)
-        # the local model's segment sits two mode segments deep (a hidden mode's fields were
-        # never laid out, so only a segment whose control is shown is compared)
-        local = nearest_segment(w.settings['model_options.local.compute_type'].field)
+        # (a hidden mode's fields were never laid out, so only a segment whose control is shown is
+        # compared)
+        local = nearest_segment(w.settings['model_options.whispercpp.extra_args'].field)
         self.assertIn(local, self.budgets, name)          # control: it was measured
-        self.assertEqual(self.budgets[local],
-                         w.control_width_at_minimum() - 2 * w.segment_overhead(), name)
+        self.assertEqual(self.budgets[local], w.control_width_at_minimum() - w.segment_overhead(), name)
         self.assertGreater(len(w.settings), 40, name)     # control: the walk is not empty
         for path, setting in w.settings.items():
             expected = self.expected(setting, environment)
@@ -285,25 +283,6 @@ class WidgetKindRules(unittest.TestCase):
         self.assertIsInstance(w.settings['post_processing.input_method'].widget, ButtonGroup)
         self.assertEqual(w.settings['post_processing.input_method'].widget.options(),
                          ['pynput', 'clipboard'])
-
-    def test_compute_type_is_one_kind_in_both_languages_for_every_device(self):
-        # #51: four options while Device can be CUDA (預設｜FP16｜INT8+FP16｜FP32), three on the
-        # CPU. The four do NOT fit one row two mode segments deep at the minimum width
-        # (measured 2026-12-10: 440 px English, 411 px zh-TW, budget 396 px), so the setting
-        # is a dropdown, the same in both languages and for every Device value.
-        themed(self)
-        for language in ('en', 'zh_TW'):
-            if language == 'zh_TW':
-                use_language('zh_TW')
-                self.addCleanup(back_to_source)
-            for name, environment in ENVIRONMENTS.items():
-                for device, count in (('cuda', 4), ('auto', 4), ('cpu', 3)):
-                    with self.subTest(language=language, environment=name, device=device):
-                        w = env_window(self, environment,
-                                       **{'model_options.local.device': device})
-                        setting = w.settings['model_options.local.compute_type']
-                        self.assertIsInstance(setting.widget, Dropdown)
-                        self.assertEqual(len(setting.shown_options()), count)
 
     def test_a_group_never_overflows_its_row(self):
         """Every button group fits the width the control gets at the minimum window width, in

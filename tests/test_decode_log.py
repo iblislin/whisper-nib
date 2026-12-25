@@ -4,8 +4,8 @@
 Issue #46: `recordings/decode.jsonl` (what each saved recording was decoded with) and
 `recordings/prompts.jsonl` (the long hotwords / initial_prompt texts, stored once by sha256).
 
-The real transcribe() runs; only the decoders are fake (a model object for faster-whisper, a
-fake whispercpp_backend module, a fake OpenAI client). Temporary recordings folders only.
+The real transcribe() runs; only the decoders are fake (a fake whispercpp_backend module with a
+backend object, a fake OpenAI client). Temporary recordings folders only.
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_decode_log
 """
@@ -42,14 +42,18 @@ PROMPT = '以下是繁體中文的口述，內容與軟體開發有關。'
 
 
 class FakeModel:
-    """The faster-whisper model: records what it was asked to decode."""
+    """The running whisper.cpp backend: records what it was asked to decode with."""
 
-    def __init__(self):
+    def __init__(self, opts=None):
+        self.opts = opts or {}
         self.calls = []
 
-    def transcribe(self, **kwargs):
-        self.calls.append(kwargs)
-        return iter([SimpleNamespace(text=' 你好')]), SimpleNamespace(language='zh')
+    def update_options(self, opts):
+        self.opts = opts
+
+    def transcribe(self, audio, rate):
+        self.calls.append(dict(self.opts))
+        return ' 你好'
 
 
 def fake_whispercpp_module(model_path):
@@ -59,23 +63,14 @@ def fake_whispercpp_module(model_path):
         common = model_options['common']
         return {'model_path': model_path, 'language': common.get('language') or 'auto',
                 'temperature': float(common.get('temperature') or 0.0),
-                'hotwords': ', '.join(common.get('hotwords') or []), 'vad': False, 'use_gpu': True,
+                'hotwords': ', '.join(common.get('hotwords') or []),
+                'initial_prompt': common.get('initial_prompt') or '',
+                'vad': bool(model_options['local'].get('vad_filter')), 'use_gpu': True,
                 # as whispercpp_backend.parse_options: it chooses the request's max_context
                 'condition_on_previous_text':
                     model_options['local'].get('condition_on_previous_text', True) is not False}
 
-    class Backend:
-        def __init__(self, opts):
-            self.opts = opts
-
-        def update_options(self, opts):
-            self.opts = opts
-
-        def transcribe(self, audio, rate):
-            return ' cpp 文字'
-
     module.parse_options = parse_options
-    module.Backend = Backend
     return module
 
 
@@ -119,8 +114,9 @@ class Env(unittest.TestCase):
         self.mo = cm.config['model_options']
         self.mo['common'].update(language='zh', initial_prompt=PROMPT, hotwords=list(HOTWORDS),
                                  temperature=0.0)
-        self.mo['local'].update(backend='ctranslate2', model_path='/models/r32',
-                                condition_on_previous_text=False, vad_filter=True)
+        self.mo['local'].update(condition_on_previous_text=False, vad_filter=True)
+        self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')     # a file that is there
+        self.enterContext(install_whispercpp(fake_whispercpp_module('/models/ggml-r32.bin')))
         for patcher in (mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': self.tmp}),
                         mock.patch.object(ConfigManager, '_instance', cm),
                         mock.patch.object(transcription, '_say'),
@@ -161,16 +157,14 @@ class RowPerRecording(Env):
         self.assertEqual(set(row), {
             'v', 'wav', 'backend', 'model', 'language', 'temperature',
             'condition_on_previous_text', 'vad', 'previous_context', 'previous_context_chars',
-            'initial_prompt_sha', 'hotwords_sha', 'profile', 'app_version',
-            'previous_text_budget_tokens'})     # #51, ctranslate2 only
+            'initial_prompt_sha', 'hotwords_sha', 'profile', 'app_version'})
         self.assertEqual(row['wav'], wavs[0])
         self.assertEqual(
             (row['v'], row['backend'], row['model'], row['language'],
              row['condition_on_previous_text'], row['vad'], row['profile'],
              row['app_version']),
-            (1, 'ctranslate2', '/models/r32', 'zh', False, True, 'fast', '0.2.1-test'))
-        # the effective ladder, as faster-whisper was given it
-        self.assertEqual(row['temperature'], list(model.calls[0]['temperature']))
+            (1, 'whispercpp', '/models/ggml-r32.bin', 'zh', False, True, 'fast', '0.2.1-test'))
+        self.assertEqual(row['temperature'], model.calls[0]['temperature'])
         self.assertEqual((row['previous_context'], row['previous_context_chars']), (False, 0))
 
     def test_index_tsv_is_untouched_three_columns(self):
@@ -255,7 +249,7 @@ class NothingSaved(Env):
 class Rotation(Env):
     def seed(self, name, hotwords):
         open(self.path(name), 'wb').close()
-        decode_log.record(self.tmp, name, {'backend': 'ctranslate2'}, PROMPT, hotwords)
+        decode_log.record(self.tmp, name, {'backend': 'whispercpp'}, PROMPT, hotwords)
 
     def test_the_cap_deleting_a_wav_removes_its_row_and_only_its_row(self):
         self.seed('20260101-000000-000.wav', 'old hotwords')
@@ -324,29 +318,10 @@ class Rotation(Env):
 
 
 class Backends(Env):
-    def test_whispercpp_records_its_one_prompt_as_hotwords(self):
-        self.mo['local']['backend'] = 'whispercpp'
-        self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')
-        module = fake_whispercpp_module('/models/ggml-r32.bin')
-        with install_whispercpp(module):
-            backend = module.Backend(module.parse_options(self.mo))
-            self.dictate(backend)
-        row = self.jsonl('decode.jsonl')[0]
-        self.assertEqual((row['backend'], row['model'], row['language']),
-                         ('whispercpp', '/models/ggml-r32.bin', 'zh'))
-        self.assertIsNone(row['initial_prompt_sha'])        # whisper.cpp never gets one
-        self.assertIs(row['condition_on_previous_text'], False)     # the setting, as decoded
-        self.assertEqual(self.prompt_text(row['hotwords_sha']), HOTWORDS_TEXT)
-        self.assertEqual(row['temperature'], 0.0)
-
     def test_whispercpp_records_condition_on_previous_text_on(self):
         # it chooses whisper.cpp's max_context (224 on, the prompt only off), so it is recorded
-        self.mo['local'].update(backend='whispercpp', condition_on_previous_text=True)
-        self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')
-        module = fake_whispercpp_module('/models/ggml-r32.bin')
-        with install_whispercpp(module):
-            backend = module.Backend(module.parse_options(self.mo))
-            self.dictate(backend)
+        self.mo['local'].update(condition_on_previous_text=True)
+        self.dictate()
         self.assertIs(self.jsonl('decode.jsonl')[0]['condition_on_previous_text'], True)
 
     def test_api_records_the_model_and_the_prompt(self):
@@ -392,7 +367,7 @@ class Backends(Env):
         self.cm.config['model_options']['use_api'] = False
         self.dictate()                      # the local engine
         rows = self.jsonl('decode.jsonl')
-        self.assertEqual([row['backend'] for row in rows], ['api', 'ctranslate2'])
+        self.assertEqual([row['backend'] for row in rows], ['api', 'whispercpp'])
         for row in rows:
             self.assertNotIn('trace_id', row)
 
@@ -404,14 +379,18 @@ class PreviousContext(Env):
         row = self.jsonl('decode.jsonl')[0]
         self.assertTrue(row['previous_context'])
         self.assertEqual(row['previous_context_chars'], len('前一段的文字'))
-        # the prompt hash is the configured prompt; the context is not baked into it
-        self.assertEqual(self.prompt_text(row['initial_prompt_sha']), PROMPT)
-        self.assertTrue(model.calls[0]['initial_prompt'].endswith('前一段的文字'))
+        # the hash is of the configured hotwords; the context is not baked into it
+        self.assertEqual(self.prompt_text(row['hotwords_sha']), HOTWORDS_TEXT)
+        self.assertTrue(model.calls[0]['hotwords'].endswith('前一段的文字'))
+        self.assertIsNone(row['initial_prompt_sha'])        # #315: not beside a real text before
 
     def test_only_the_tail_the_model_actually_got_is_counted(self):
-        self.dictate(context='x' * (transcription.CONTEXT_MAX_CHARS + 50))
-        row = self.jsonl('decode.jsonl')[0]
-        self.assertEqual(row['previous_context_chars'], transcription.CONTEXT_MAX_CHARS)
+        model = FakeModel()
+        self.dictate(model, context='x' * (transcription.CONTEXT_MAX_CHARS + 50))
+        sent = model.calls[0]['hotwords']
+        got = len(sent) - len(sent.rstrip('x'))
+        self.assertTrue(0 < got <= transcription.CONTEXT_MAX_CHARS, got)
+        self.assertEqual(self.jsonl('decode.jsonl')[0]['previous_context_chars'], got)
 
     def test_the_continuous_recorders_first_segment_has_no_context(self):
         self.dictate(context=None)

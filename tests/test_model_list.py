@@ -407,12 +407,12 @@ class Placement(ListCase):
 
     def test_the_list_follows_the_fields_visibility(self):
         self.assertFalse(self.list.isHidden())
-        backend = self.window.settings['model_options.local.backend']
-        backend.set_value('ctranslate2')
+        use_api = self.window.settings['model_options.use_api']
+        use_api.set_value(True)
         self.window.refresh_conditions()
         self.assertTrue(self.setting.field.isHidden())
         self.assertTrue(self.list.isHidden())
-        backend.set_value('whispercpp')
+        use_api.set_value(False)
         self.window.refresh_conditions()
         self.assertFalse(self.list.isHidden())
 
@@ -442,7 +442,6 @@ class Placement(ListCase):
         found = {k: config_models.field_meta(k)['panel'] for k in config_models.setting_paths()
                  if config_models.field_meta(k).get('panel')}
         self.assertEqual(found, {MODEL_PATH: 'model_list',
-                                 ('model_options', 'local', 'model_path'): 'ct2_model_list',
                                  ('model_options', 'api', 'api_key'): 'api_account',
                                  # #235: what the live preview still needs, no list
                                  ('misc', 'whisper_stream_preview'): 'preview_needs',
@@ -925,14 +924,6 @@ class FoldedOlder(ControllerCase):
         for column in range(4):
             self.assertEqual(panel.table.cell_rect(panel.row_of['r7.1-f16'], column).left(),
                              panel.table.cell_rect(panel.row_of['q8_0'], column).left())
-
-    def test_the_ct2_list_folds_its_openai_sizes_only(self):
-        # #205: the CT2 list folds its 「OpenAI 原版」 group the same way (tests/test_ct2_model_list)
-        from whisperwriter.ui.model_list import Ct2ModelList
-        panel = Ct2ModelList()
-        self.addCleanup(panel.deleteLater)
-        self.assertEqual(panel.table.groups(), [panel.fold_row])
-        self.assertEqual(panel.fold_title, 'OpenAI 原版')
 
     # -- opening by itself ---------------------------------------------------------------
     def test_the_model_in_use_opens_it_at_once_with_no_slide(self):
