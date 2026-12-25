@@ -37,15 +37,15 @@ training set, another machine).
 
 Writers inside this process take `WRITE_LOCK` around an append to index.tsv, sessions.tsv and
 the correction files, so a rewrite here never loses a line appended meanwhile. A rewrite also
-compares the file's size and time before replacing it and starts again when another process
-changed it.
+holds the file against our tools in other processes (line_files.hold, #358), and compares its size and
+time before replacing it, for a writer that takes no lock: then it starts again.
 """
 import json
 import os
 import threading
 import time
 
-from whisperwriter import audio_clip, decode_log, simulate, training_exclusion
+from whisperwriter import audio_clip, decode_log, line_files, simulate, training_exclusion
 
 WRITE_LOCK = threading.RLock()
 
@@ -86,37 +86,42 @@ def _rewrite(path, transform):
     count of removed or changed lines); nothing is written when that is 0. A missing file is 0."""
     for _attempt in range(REWRITE_ATTEMPTS):
         try:
-            before = _read_stat(path)
-            with open(path, 'rb') as f:
-                data = f.read()
+            source = open(path, 'rb')
         except FileNotFoundError:
             return 0
-        lines = data.split(b'\n')
-        trailing = lines and lines[-1] == b''
-        if trailing:
-            lines = lines[:-1]
-        new_lines, changed = transform(lines)
-        if not changed:
-            return 0
-        tmp = path + TMP_SUFFIX
-        mode = os.stat(path).st_mode & 0o777
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-        try:
-            with os.fdopen(fd, 'wb') as f:
-                f.write(b'\n'.join(new_lines) + (b'\n' if new_lines and trailing else b''))
-                f.flush()
-                os.fsync(f.fileno())
-            if path.endswith(('.tmp', '.tmp-normalize')):
-                os.utime(tmp, ns=(before[1], before[1]))    # it stays a left-over (_is_left_over)
-            if _read_stat(path) != before:
-                os.unlink(tmp)
-                continue        # someone appended: read again
-            os.replace(tmp, path)
-        except BaseException:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
-            raise
-        return changed
+        with source:
+            if not line_files.hold(source, path):       # until the new file is in its place
+                continue
+            before = _read_stat(path)
+            data = source.read()
+            if not line_files.LOCKS:
+                source.close()      # Windows does not replace an open file
+            lines = data.split(b'\n')
+            trailing = lines and lines[-1] == b''
+            if trailing:
+                lines = lines[:-1]
+            new_lines, changed = transform(lines)
+            if not changed:
+                return 0
+            tmp = path + TMP_SUFFIX
+            mode = os.stat(path).st_mode & 0o777
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+            try:
+                with os.fdopen(fd, 'wb') as f:
+                    f.write(b'\n'.join(new_lines) + (b'\n' if new_lines and trailing else b''))
+                    f.flush()
+                    os.fsync(f.fileno())
+                if path.endswith(('.tmp', '.tmp-normalize')):
+                    os.utime(tmp, ns=(before[1], before[1]))    # it stays a left-over (_is_left_over)
+                if _read_stat(path) != before:
+                    os.unlink(tmp)
+                    continue        # someone who takes no lock appended: read again
+                os.replace(tmp, path)
+            except BaseException:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+                raise
+            return changed
     raise FileChanged(path)
 
 
