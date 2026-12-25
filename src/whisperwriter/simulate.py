@@ -47,6 +47,7 @@ An armed kind fires ONCE, at the one place of the program that kind belongs to (
   text stays on the clipboard and the failure is reported. A `take()` site; elsewhere nothing takes it.
 - `transcript-delete` (#354): the next deletion of a transcript (TranscriptStore.delete) fails as a
   folder that a program holds open does, and the transcript stays as it was.
+- `record-delete` (#354): the same for a dictation (record_delete.delete_record).
 
 What is raised carries the real messages of the incident of 2026-12-11 (`CUDA failed with error
 out of memory`, `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal`) but its
@@ -71,7 +72,7 @@ import threading
 
 KINDS = ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network', 'dead-mic', 'target-gone',
          'font', 'export', 'skill', 'skill-remove', 'screen-locked', 'own-window', 'model-delete',
-         'clipboard-not-kept', 'another-window', 'transcript-delete')
+         'clipboard-not-kept', 'another-window', 'transcript-delete', 'record-delete')
 FLAG = '--simulate-error'
 DEV_FLAG = '--dev'
 ENV_VAR = 'WHISPERNIB_SIMULATE_ERROR'
@@ -94,6 +95,7 @@ _SHAPES = {
     'model-delete': (PermissionError, 'Access is denied: the model file is in use (simulated)'),
     'transcript-delete': (PermissionError,
                           'Access is denied: the transcript folder is in use (simulated)'),
+    'record-delete': (PermissionError, 'Access is denied: the recording is in use (simulated)'),
 }
 
 _armed = []

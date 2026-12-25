@@ -3295,6 +3295,10 @@ This cannot be undone.</source>
         <translation>逐字稿沒有刪除</translation>
     </message>
     <message>
+        <source>The dictation was not fully deleted</source>
+        <translation>口述沒有完全刪除</translation>
+    </message>
+    <message>
         <source>The corrections were not saved</source>
         <translation>修正沒有存下來</translation>
     </message>
@@ -3407,6 +3411,10 @@ This cannot be undone.</source>
         <translation>有一份逐字稿無法刪除，還在清單裡</translation>
     </message>
     <message>
+        <source>A part of a dictation could not be deleted, and it is still in the list</source>
+        <translation>有一筆口述的一部分無法刪除，它還在清單裡</translation>
+    </message>
+    <message>
         <source>Not all labels of this continuous recording could be saved</source>
         <translation>這次連續錄音的標註沒有全部存下來</translation>
     </message>
@@ -3505,6 +3513,10 @@ This cannot be undone.</source>
     <message>
         <source>Another program may have a file of it open: close it and delete the transcript again; the details say where the files are</source>
         <translation>可能有別的程式開著它的檔案：關掉那個程式，再刪除一次。檔案的位置寫在詳細資料裡</translation>
+    </message>
+    <message>
+        <source>Another program may have its sound open: close it and delete the dictation again; the details say which file</source>
+        <translation>可能有別的程式開著它的聲音：關掉那個程式，再刪除一次。是哪個檔案寫在詳細資料裡</translation>
     </message>
     <message>
         <source>The text is pasted all the same. Check the space on the disk, then label the segments again; the details say which file</source>
@@ -4476,12 +4488,20 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>transcript-delete：無法刪除逐字稿</translation>
     </message>
     <message>
+        <source>record-delete: a dictation cannot be deleted</source>
+        <translation>record-delete：無法刪除口述</translation>
+    </message>
+    <message>
         <source>On Windows the next paste finds another window in front and leaves the text on the clipboard.</source>
         <translation>在 Windows 上，下一次貼上會發現最前面是另一個視窗，文字留在剪貼簿。</translation>
     </message>
     <message>
         <source>The next deletion of a transcript fails as a folder that is in use does, and removes nothing.</source>
         <translation>下次刪除逐字稿時會失敗，像資料夾正在使用中一樣，什麼都不會刪除。</translation>
+    </message>
+    <message>
+        <source>The next deletion on the corrections page fails as a file that is in use does, and removes nothing.</source>
+        <translation>下次在「修正」頁刪除時會失敗，像檔案正在使用中一樣，什麼都不會刪除。</translation>
     </message>
     <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>

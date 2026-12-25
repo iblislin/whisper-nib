@@ -45,7 +45,7 @@ import os
 import threading
 import time
 
-from whisperwriter import audio_clip, decode_log, training_exclusion
+from whisperwriter import audio_clip, decode_log, simulate, training_exclusion
 
 WRITE_LOCK = threading.RLock()
 
@@ -201,9 +201,11 @@ class _CarriedText:
     """Which contexts in sessions.tsv may hold the text of a deleted segment.
 
     The context of a segment is the END of the last text before it in its session, cut to what the
-    prompt had room for. So comparing texts is not what finds it: every later segment up to and
-    including the next one that has a text got the deleted one's. A context blanked without need
-    costs nothing, one that stays is the text of a deleted record.
+    prompt had room for. So every later segment up to and including the next one that has a text got the
+    deleted one's, and its context is blanked also when a comparison does not show that: the line in
+    index.tsv may never have been written, or the user has edited it. No other text can be there: the
+    recorder has only the last one. A deleted segment without a text handed on the one before it, so it
+    takes no context with it.
 
     `segment` is (session id, number) of the deleted record, None for a single take, whose text is in
     no context."""
@@ -373,6 +375,7 @@ def delete_record(rec_dir, wav):
     removed before stays removed, and running it again finishes the job."""
     if not _is_bare_wav(wav):
         raise ValueError(f'not a record name: {wav!r}')
+    simulate.fire('record-delete')
     done, errors = {}, []
 
     def step(name, work, *args):

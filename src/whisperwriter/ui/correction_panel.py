@@ -2300,6 +2300,7 @@ class CorrectionPanel(QWidget):
             self.state.delete(key)
         except OSError as e:
             print(f'correction popup: could not delete the record: {e}')
+            error_log.report(e, stage=error_log.RECORD_DELETE)      # #354: it is still in the list
             return False
         finally:
             self._question = None
