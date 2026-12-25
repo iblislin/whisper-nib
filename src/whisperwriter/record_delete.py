@@ -177,12 +177,12 @@ def _scrub_index(rec_dir, wav):
     return _rewrite(os.path.join(rec_dir, INDEX_FILE), transform)
 
 
-def _segment_of(rec_dir, wav):
+def _segment_of(rows, wav):
     """(session id, number) of the record, None for a single take.
 
     Its line can be gone, from a deletion that was cut short, or never have been written. Then it is the
-    missing number before the first later segment of the session that was running (names are times)."""
-    rows = _segments(rec_dir)
+    missing number before the first later segment of the session that was running (names are times).
+    `rows`: _segments()."""
     for name, session_id, number, _context in reversed(rows):
         if name == wav:
             return session_id, number
@@ -208,15 +208,14 @@ class _CarriedText:
     `segment` is (session id, number) of the deleted record, None for a single take, whose text is in
     no context."""
 
-    def __init__(self, rec_dir, wav, segment):
-        indexed = _indexed(rec_dir)
+    def __init__(self, indexed, rows, wav, segment):
         self.segment = segment
         # nothing was recognised: the text before it went on to the next segment
         self.silent = wav in indexed and not indexed[wav].strip()
         self._said = set()
         if segment is not None:
             self._said = {number for other, session_id, number, _context
-                          in _segments(rec_dir) if session_id == segment[0] and other != wav
+                          in rows if session_id == segment[0] and other != wav
                           and indexed.get(other, '').strip()}
 
     def in_context(self, session_id, number, context):
@@ -270,24 +269,24 @@ def context_to_log(rec_dir, session_id, number, context):
     return context
 
 
-def _listed(folder, wanted):
-    """The paths in `folder` whose name is `wanted(name)`; [] for a folder that is not there. One
-    look at the folder, which can hold ten thousand recordings."""
+def _names(folder):
+    """The names in `folder`, [] when it is not there. A deletion looks once at each folder: one can
+    hold ten thousand recordings."""
     try:
-        return sorted(os.path.join(folder, name) for name in os.listdir(folder) if wanted(name))
+        return sorted(os.listdir(folder))
     except OSError:
         return []
 
 
-def _with_backups(path):
-    """`path`, every backup tools/normalize_labels.py made of it, and what a killed run of that
-    tool or of tools/refresh_drafts.py left: not the file that one of them is writing now."""
-    folder, name = os.path.split(path)
+def _with_backups(folder, names, name):
+    """The paths of `name` in `folder`, of every backup tools/normalize_labels.py made of it, and of
+    what a killed run of that tool or of tools/refresh_drafts.py left: not the file that one of them
+    is writing now. `names`: what is in the folder."""
     draft = f'.{os.path.splitext(name)[0]}-'
-    return [path] + _listed(folder, lambda other: (
-        other.startswith(name + '.bak-')
+    return [os.path.join(folder, other) for other in names if (
+        other == name or other.startswith(name + '.bak-')
         or (other == name + '.tmp-normalize' or other.startswith(draft) and other.endswith('.tmp'))
-        and _is_left_over(os.path.join(folder, other))))
+        and _is_left_over(os.path.join(folder, other)))]
 
 
 def _is_left_over(path):
@@ -308,9 +307,9 @@ def _remove_file(path):
 
 # -- the evaluation set -------------------------------------------------------------------------
 
-def _eval_rows(rec_dir):
+def _eval_rows(folder, names):
     """The JSON objects of evalset.jsonl and its backups."""
-    for path in _with_backups(os.path.join(rec_dir, EVAL_SUBDIR, 'evalset.jsonl')):
+    for path in _with_backups(folder, names, 'evalset.jsonl'):
         try:
             with open(path, encoding='utf-8', errors='replace') as f:
                 lines = f.readlines()
@@ -325,47 +324,42 @@ def _eval_rows(rec_dir):
                 yield obj
 
 
-def _eval_clips(rec_dir, wav):
+def _eval_clips(folder, names, wav):
     """(ids, file names) of the clips cut from `wav`, without those that a clip of another
     recording has too: an id can be given again after a deletion."""
     mine, others = (set(), set()), (set(), set())
-    for obj in _eval_rows(rec_dir):
+    for obj in _eval_rows(folder, names):
         if obj.get('source_wav') == wav:
             found = mine
         elif 'skipped' not in obj:
             found = others
         else:
             continue
-        for names, value in zip(found, (obj.get('id'), obj.get('wav'))):
+        for values, value in zip(found, (obj.get('id'), obj.get('wav'))):
             if isinstance(value, str) and value and os.path.basename(value) == value:
-                names.add(value)
+                values.add(value)
     return mine[0] - others[0], mine[1] - others[1]
 
 
-def _runs(rec_dir):
-    return _listed(os.path.join(rec_dir, EVAL_SUBDIR, RUNS_SUBDIR), lambda name: name.endswith('.jsonl'))
-
-
-def _scrub_runs(rec_dir, ids):
+def _scrub_runs(folder, names, ids):
     """Drop what the scored profiles wrote for the clips `ids`."""
     if not ids:
         return 0
     transform = _without_jsonl_rows(lambda obj: isinstance(obj.get('id'), str) and obj['id'] in ids,
                                     *(json.dumps(i, ensure_ascii=False) for i in ids))
-    return sum(_rewrite(path, transform) for path in _runs(rec_dir))
+    return sum(_rewrite(os.path.join(folder, name), transform) for name in names if name.endswith('.jsonl'))
 
 
-def _scrub_eval_rows(rec_dir, wav, ids):
+def _scrub_eval_rows(folder, names, wav, ids):
     """Every version of a clip cut from `wav`, a skip marker naming it and its draft."""
-    folder = os.path.join(rec_dir, EVAL_SUBDIR)
 
     def match(obj):
         return (obj.get('source_wav') == wav or obj.get('skipped') == wav
                 or (isinstance(obj.get('id'), str) and obj['id'] in ids))
     removed = 0
-    for path in _with_backups(os.path.join(folder, 'evalset.jsonl')):
+    for path in _with_backups(folder, names, 'evalset.jsonl'):
         removed += _rewrite(path, _without_jsonl_rows(match, wav))
-    for path in _with_backups(os.path.join(folder, 'drafts.jsonl')):
+    for path in _with_backups(folder, names, 'drafts.jsonl'):
         removed += _rewrite(path, _without_jsonl_rows(lambda obj: obj.get('wav') == wav, wav))
     return removed
 
@@ -390,22 +384,27 @@ def delete_record(rec_dir, wav):
             errors.append(error)
 
     with WRITE_LOCK:
-        _drop_leftovers(rec_dir)
-        segment = _segment_of(rec_dir, wav)
-        ids, clips = _eval_clips(rec_dir, wav)
-        carried = _CarriedText(rec_dir, wav, segment)
+        evalset = os.path.join(rec_dir, EVAL_SUBDIR)
+        runs = os.path.join(evalset, RUNS_SUBDIR)
+        here, clips_there = _names(rec_dir), _names(evalset)
+        runs_there = _names(runs) if RUNS_SUBDIR in clips_there else []
+        _drop_leftovers((rec_dir, here), (evalset, clips_there), (runs, runs_there))
+        segments = _segments(rec_dir)
+        segment = _segment_of(segments, wav)
+        ids, clips = _eval_clips(evalset, clips_there, wav)
+        carried = _CarriedText(_indexed(rec_dir), segments, wav, segment)
         if segment is not None and not carried.silent:
             _deleted_segments.setdefault((os.path.abspath(rec_dir), segment[0]), set()).add(segment[1])
         for folder, name in ([('', wav), (LABELED_DIR, wav)]
                              + [(EVAL_SUBDIR, clip) for clip in sorted(clips)]):
             step('evalset' if folder == EVAL_SUBDIR else 'audio', _remove_file,
                  os.path.join(rec_dir, folder, name))
-        step('runs', _scrub_runs, rec_dir, ids)
+        step('runs', _scrub_runs, runs, runs_there, ids)
         if not errors:      # only these rows say which clip and which lines are the record's
-            step('evalset', _scrub_eval_rows, rec_dir, wav, ids)
+            step('evalset', _scrub_eval_rows, evalset, clips_there, wav, ids)
         for name in WAV_KEYED_JSONL:
             done[name] = 0
-            for path in _with_backups(os.path.join(rec_dir, name)):
+            for path in _with_backups(rec_dir, here, name):
                 step(name, _rewrite, path,
                      _without_jsonl_rows(lambda obj: obj.get('wav') == wav, wav))
         step('decode', decode_log.prune, rec_dir, [wav])
@@ -426,13 +425,15 @@ def delete_record(rec_dir, wav):
     return done
 
 
-def _drop_leftovers(rec_dir):
+def _drop_leftovers(*folders):
     """Remove the halves of rewrites that an earlier run was killed in: they hold the text of other
-    records. Only files older than this run, so none that somebody is writing now."""
-    evalset = os.path.join(rec_dir, EVAL_SUBDIR)
-    for folder in (rec_dir, evalset, os.path.join(evalset, RUNS_SUBDIR)):
-        for path in _listed(folder, lambda name: name.endswith(TMP_SUFFIX) or (
-                folder == rec_dir and name in decode_log.LEFTOVERS)):
+    records. Only files older than this run, so none that somebody is writing now. `folders`: each
+    with the names in it."""
+    for folder, names in folders:
+        for name in names:
+            if not name.endswith(TMP_SUFFIX) and name not in decode_log.LEFTOVERS:
+                continue
+            path = os.path.join(folder, name)
             try:
                 if _is_left_over(path):
                     _remove_file(path)
