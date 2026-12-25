@@ -113,6 +113,7 @@ if [ "$(id -u)" != 0 ]; then
 
     # 6. the folder is closed right behind the replacement: the old file cannot get its name back, so it is
     # started where it is and says so (#401); renamed by hand, as it asks, all is as before
+    flock -w 70 "$lock" true || die 'the lock of step 4 is still held'      # (by its `sleep 60`)
     inode="$(stat -c %i "$file")"
     { while [ "$(stat -c %i "$file")" = "$inode" ]; do sleep 0.02; done; chmod 555 "$folder"; } &
     [ "$(update "/next/$(name "$broken")" "$broken" kept.json)" = 1 ] || die 'the broken version, not put back'
