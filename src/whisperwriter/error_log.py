@@ -84,7 +84,9 @@ OWN_WINDOW = 'own-window'       # nor, in a Wayland session, into a window of th
 NO_PASTE_KEY = 'no-paste-key'   # a Wayland desktop offered no way to press the paste key (#49)
 PASTE_NOT_SET_UP = 'paste-not-set-up'   # GNOME on Wayland before "Set up": no key is tried (#180)
 PASTE_NOT_READ = 'paste-not-read'   # X11, Windows: no program read the text after the key (#263, #256)
-ANOTHER_WINDOW = 'another-window'   # Windows: another window in front after a long wait for the clipboard
+ANOTHER_WINDOW = 'another-window'   # another window than the one meant is in front (#343, #353)
+INTERRUPTED = 'interrupted'     # a click, or Ctrl held down, while old text was being deleted (#353)
+PROGRAM_BUSY = 'program-busy'   # X11: the program in front has not taken the text before yet (#353)
 CLIPBOARD_NOT_KEPT = 'clipboard-not-kept'  # pasted, but the old clipboard is gone (#257)
 REPLACE_REFUSED = 'replace-refused'  # Shift+Enter could not replace, so it pasted new text (#84)
 SKILL_UNREADABLE = 'skill-unreadable'   # the program's own skill could not be read or prepared (#126)
@@ -97,7 +99,7 @@ MODEL_NOT_DELETED = 'model-not-deleted'     # a downloaded model's file stayed (
 LABELS_NOT_SAVED = 'labels-not-saved'       # of a whole continuous recording (#321)
 CODES = (LABELS_NOT_SAVED, MODEL_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
-         NO_PASTE_KEY, PASTE_NOT_SET_UP, PASTE_NOT_READ, ANOTHER_WINDOW, CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
+         NO_PASTE_KEY, PASTE_NOT_SET_UP, PASTE_NOT_READ, ANOTHER_WINDOW, INTERRUPTED, PROGRAM_BUSY, CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
 # A transcript that failed (#271, `report_transcript`). Not in CODES: it has no sentences in the
 # tables below, its words are those of ui.failure_words for the text that the entry keeps.
 TRANSCRIPT = 'transcript'
@@ -161,6 +163,8 @@ _TITLES = {
     PASTE_NOT_SET_UP: QT_TRANSLATE_NOOP('error_log', 'Pasting is not set up'),
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP('error_log', 'Another window was in front'),
+    INTERRUPTED: QT_TRANSLATE_NOOP('error_log', 'The replacement was interrupted'),
+    PROGRAM_BUSY: QT_TRANSLATE_NOOP('error_log', 'The program was still busy'),
     CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP('error_log', 'The clipboard was not restored'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The font did not load'),
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'The file was not saved'),
@@ -204,6 +208,12 @@ _SUMMARIES = {
         'error_log', 'WhisperNib pressed Ctrl+V, but the program in front did not take the text'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP(
         'error_log', 'Another window came to the front just before the paste, so the text was not pasted'),
+    INTERRUPTED: QT_TRANSLATE_NOOP(
+        'error_log', 'You clicked or held a key down while the old text was being deleted, so the corrected '
+        'text was not pasted'),
+    PROGRAM_BUSY: QT_TRANSLATE_NOOP(
+        'error_log', 'The program in front was still busy with the text before, so the corrected text was '
+        'not pasted'),
     CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP(
         'error_log', 'The text was pasted, but what you had copied before was too large, or too slow '
         'to read, or can only be read by its own program, so it is no longer on the clipboard'),
@@ -268,6 +278,12 @@ _ADVICE = {
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window: paste it where '
         'you want it'),
+    INTERRUPTED: QT_TRANSLATE_NOOP(
+        'error_log', 'Look how much of the old text is left, then press Ctrl+V: the corrected text is on '
+        'the clipboard'),
+    PROGRAM_BUSY: QT_TRANSLATE_NOOP(
+        'error_log', 'Look at the text in the program first: it may have taken the corrected one by now. '
+        'It is on the clipboard too'),
     CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP('error_log', 'Copy it again when you need it'),
     FONT: QT_TRANSLATE_NOOP(
         'error_log', 'Nothing needs doing: dictation works. Restart the program; if the font '
@@ -321,6 +337,8 @@ _HINTS = {
         'options > Wayland'),
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
+    INTERRUPTED: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
+    PROGRAM_BUSY: QT_TRANSLATE_NOOP('error_log', 'Check the text; it is on the clipboard'),
     CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP('error_log', 'Copy it again when you need it'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The system font is used'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'Delete the old text by hand'),
@@ -455,7 +473,8 @@ def classify(exc, stage=None):
         return PASTE, TARGET_GONE           # #75: its message names a window, not a cause to read
     for error in chain:
         if getattr(error, 'paste_blocked', None) in (SCREEN_LOCKED, OWN_WINDOW, NO_PASTE_KEY,
-                                                     PASTE_NOT_SET_UP, PASTE_NOT_READ, ANOTHER_WINDOW):
+                                                     PASTE_NOT_SET_UP, PASTE_NOT_READ, ANOTHER_WINDOW,
+                                                     INTERRUPTED, PROGRAM_BUSY):
             return PASTE, error.paste_blocked   # #141, #142, #256: likewise
     if any(getattr(error, 'clipboard_not_kept', False) for error in chain):
         return PASTE, CLIPBOARD_NOT_KEPT    # #257

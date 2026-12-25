@@ -212,7 +212,9 @@ class FakeRemote:
     def __init__(self, events, state=None, pressed=True):
         self.events, self.state, self.pressed = events, state, pressed
 
-    def press(self, chord):
+    def press(self, chord, before=lambda: None):
+        self.events.append(('portal waits',))       # for its session, up to 3 s
+        before()
         self.events.append(('portal', chord))
         if isinstance(self.pressed, Exception):
             raise self.pressed
@@ -286,6 +288,26 @@ class AWaylandPaste(WaylandCase):
             ('xsel', '--clipboard', '--input', '你好'), ('xsel', '--primary', '--input', '你好'),
             ('sleep', 0.15), 'blocked?', XDOTOOL, ('sleep', 0.4),
             ('xsel', '--clipboard', '--input', 'OLD'), ('xsel', '--primary', '--input', 'OLD')])
+
+    def test_what_somebody_copied_right_before_the_key_is_neither_pasted_nor_lost(self):
+        # #353: the key went out all the same, and pasted what was copied
+        for way in ({}, {'keys': 'ready'}, {'portal': 'allowed'}):
+            with self.subTest(way):
+                self.events.clear()
+                typist = self.start(**way)
+                real, contents = self.desk.lend, ['OLD', 'newer']
+
+                def lend(text, kept):
+                    loan = real(text, kept)
+                    loan.is_ours = len([e for e in self.events if e[0] == 'set']) > 1      # the first is replaced
+                    return loan
+                self.desk.lend = lend
+                self.desk.read_selections = lambda which: dict.fromkeys(which, text_content(contents.pop(0)))
+                self.assertTrue(typist.typewrite('你好').pasted)
+                keys = [e for e in self.events if e[0] in ('set', 'virtual', 'portal', 'xdotool')]
+                self.assertEqual([e[0] for e in keys[:2]], ['set', 'set'], 'our text is there again')
+                self.assertEqual(len(keys), 3, 'and then one key')
+                self.assertEqual(self.events[-1], ('restore', {'clipboard': 'newer', 'primary': 'newer'}))
 
     def test_xclip_is_taken_before_xsel_and_pyperclip_when_there_is_neither(self):
         typist = self.start('clipboard', tools=('xsel', 'xclip'))
@@ -484,6 +506,12 @@ class ThePortal(WaylandCase):
                 self.not_sent(self.start(portal='allowed'), reason)
                 self.assertNotIn(('portal', 'shift+Insert'), self.events)
                 self.events.clear()
+
+    def test_the_screen_and_our_window_are_looked_at_after_the_wait_for_the_session(self):
+        # #353: the look came before a wait of up to 3 s
+        self.assertTrue(self.start(portal='allowed').typewrite('你好').pasted)
+        key = self.events.index(('portal', 'shift+Insert'))
+        self.assertEqual(self.events[key - 2:key], [('portal waits',), 'blocked?'])
 
     def test_the_portal_hears_when_a_paste_is_over_even_without_a_key(self):
         # GNOME 51 (tools/gnome-test): a dictation that sent no key left its session open

@@ -76,6 +76,7 @@ PROGRAM = textwrap.dedent('''
     else:
         sim.wayland_session.is_wayland = lambda: False
         x11_loan.GUARD_S = 0
+        sim.active_window_id = lambda: window       # (Xvfb without a window manager names none)
         simulator = sim.InputSimulator()
         simulator.target_window_id = window
 

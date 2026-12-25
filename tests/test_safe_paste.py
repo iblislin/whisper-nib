@@ -705,7 +705,8 @@ class TheUserIsTold(PasteCase):
         self.assertEqual(self.entry(), ('paste', 'target-gone', 'paste'))
 
     def test_the_words(self):
-        for code in ('screen-locked', 'own-window', 'no-paste-key', 'paste-not-set-up', 'another-window'):
+        for code in ('screen-locked', 'own-window', 'no-paste-key', 'paste-not-set-up', 'another-window',
+                     'interrupted', 'program-busy'):
             self.assertIn(code, error_log.CODES)
             self.assertEqual(error_log.classify(PasteNotSent(code)), ('paste', code))
             self.assertIn(code, update_blockers.LEFT_ON_THE_CLIPBOARD)

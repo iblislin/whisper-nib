@@ -261,6 +261,21 @@ class Replacing(Quick):
                 self.refused(reason, backend.select, PASTED, WINDOW)
                 self.assertEqual(field.shown(), before)
 
+    def test_an_older_equal_text_is_left_alone_after_an_undo(self):
+        # #353: the same words stood there before; the user undoes the paste, and only the older ones are left
+        field, _system, backend = self.pasted(before=f'{PASTED} and ')
+        field.text = f'{PASTED} and '
+        field.caret(len(field.text))
+        self.refused('more-than-one', backend.select, PASTED, WINDOW)
+        self.assertEqual(field.shown(), f'{PASTED} and |')
+
+    def test_the_same_after_a_correction(self):
+        field, _system, backend = self.pasted(before=f'{FIXED} and ')
+        self.assertTrue(self.replace(field, backend))
+        field.text = f'{FIXED} and '
+        field.caret(len(field.text))
+        self.refused('more-than-one', backend.select, FIXED, WINDOW)
+
     def test_a_program_whose_idea_of_equal_is_wider_is_not_believed(self):
         field, _system, backend = self.pasted()
         field.text = field.text.upper()

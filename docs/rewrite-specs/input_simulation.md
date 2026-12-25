@@ -53,7 +53,9 @@ small window/clipboard helpers that other modules use directly.
 | `WINDOWS_VIEWER_SETTLE_S` | `0.25` | Windows, remote viewers (#256): how long the text is on the clipboard before Ctrl goes down. |
 | `WINDOWS_VIEWER_DELAY_S` | `5.0` | Windows, remote viewers (#256): how long after V the old content goes back. |
 | `WINDOWS_OWN_COPY_WAITS_S` | `0.5` | Windows (#278): how long after V a copy in our own window waits for the program in front to read the text first (`let_the_paste_arrive()`). |
-| `WINDOWS_LOOK_AGAIN_S` | `0.3` | Windows: a wait for the clipboard longer than this makes the paste look at the window in front again (§7). |
+| `BACKSPACES_AT_ONCE` | `10` | X11 (#353): BackSpaces in one call of `xdotool`; between two calls the paste looks where they go. |
+| `COPIES_IN_A_ROW` | `3` | X11 (#353): how often the clipboard is read again because somebody copied meanwhile. |
+| `X11_GUI_WAITS_S` | `0.5` | X11 (#353): how long a correction waits for the program that has not read the text before. |
 | `WINDOWS_LEAVE_S` | `4.0` | Windows: how long the end of the program waits for a paste that is not over (§7). |
 | `DEFAULT_PASTE_KEY` | `'ctrl+v'` | xdotool key name of the usual paste shortcut. |
 | `PASTE_KEY_BY_WINDOW_CLASS` | `{'urxvt': 'ctrl+Meta_L+v'}` | Per-window-class override of the paste shortcut, keyed by lower-case class name. The `Meta_L` (not `alt`) is deliberate: on the user's keyd setup `alt` maps to a keycode outside the Mod1 modifier, so urxvt never sees the chord. |
@@ -278,6 +280,9 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
 1b. (0.3.4) `blocked_reason()` (§4.7a), for every method: a reason raises `PasteNotSent`.
 2. Read `post_processing.writing_key_press_delay` (seconds, float) — this read happens for every
    method, including `clipboard`, which ignores it.
+2a. (#353) Every method but `clipboard` types into the window in front. So with a known target, and not in a
+   Wayland session: activate the target, and when it is not in front then, type nothing: the text is on
+   the clipboard and `PasteNotSent('another-window')` is raised, or `TargetWindowGone` when it is closed.
 3. Dispatch on `input_method`:
    - `clipboard` → §6; its `PasteResult` is returned as is.
    - `pynput` → for each character: press it, release it, then sleep the delay (also after the last
@@ -363,12 +368,18 @@ The observable sequence, in order:
    `active_window_id()` that must still be `target` (#343; else `'the target window lost the focus'`).
    - If it yields a reason, send nothing; note becomes `'the guard changed before the first
      BackSpace: <reason>'`.
-   - Otherwise run `xdotool key --clearmodifiers --repeat <chars> --delay 8 BackSpace` (not
-     checked). Exit 0 → `replaced = chars`. Non-zero → note `'the BackSpace burst failed part-way'`,
-     `replaced = 0`, and the burst is marked failed.
-9. `blocked_reason()` again (§4.7a; after a burst a reason also disarms `last_paste`). When step 5 let the
-   replace go ahead and `active_window_id()` is not `target` now: the text goes to the clipboard, no key is
-   sent, `PasteNotSent('another-window')` (#343). Then inside
+   - Otherwise run `xdotool key --clearmodifiers --repeat <n> --delay 8 BackSpace` (not
+     checked) for `BACKSPACES_AT_ONCE` characters at a time, because one call cannot be stopped (#353). Exit 0 →
+     `replaced += n`. Non-zero → note `'the BackSpace burst failed part-way'`, no further one, and the
+     burst is marked failed. After each: when `active_window_id()` is not `target`
+     (`'another-window'`), or `last_paste.moves` has changed, which is a click of the user (`'interrupted'`),
+     the replacement ends there, also when the window is back at once: the text goes to the clipboard, no
+     key is sent, `PasteNotSent` of that reason, with `replaced`.
+9. `blocked_reason()` again (§4.7a; after a burst a reason also disarms `last_paste`). With a known target,
+   `active_window_id()` must be it now (#353; before, only for a replacement, #343). When it is not, a plain
+   paste activates it once more and looks again. Still not: the text goes to the clipboard, no key is
+   sent, `PasteNotSent('another-window')`, or `TargetWindowGone` when it is closed. After BackSpaces a click
+   ends it here too. Then inside
    `last_paste.synthetic()` (no guard): run `xdotool key --clearmodifiers <paste_key>` (not
    checked). `pasted` is whether it exited 0. If it was sent and no BackSpace burst failed,
    `last_paste.arm(text, target)`; otherwise `last_paste.disarm('the paste did not go out
@@ -380,7 +391,7 @@ The observable sequence, in order:
 Notes:
 
 - The paste is still sent when a replace was refused or its burst failed — a refused replace
-  degrades to a plain paste. Only a failed burst prevents arming.
+  degrades to a plain paste, into the target or nowhere (#353). Only a failed burst prevents arming.
 - With no known target there is no activation and the default `ctrl+v` is used.
 - All subprocess calls for keystrokes pass the argv as a list; text never goes through a shell.
 - Steps 2, 7 and 10 are this way only where the clipboard cannot be owned (§6b).
@@ -405,7 +416,11 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
   3 s after the old content went back is put right once.
 - Before step 2, on any thread but the GUI's: when the program the last
   key went to has not read its text yet, wait until it has, or until its time is over; it would paste
-  this text twice.
+  this text twice. The GUI's thread (a correction) waits for `X11_GUI_WAITS_S` only, and then no key is sent,
+  also no BackSpace: the text goes to the clipboard, `PasteNotSent('program-busy')` (#353).
+- What somebody copies between step 2 and step 7 is not lost (#353): the server's time is asked for before step 2,
+  and the selection is taken as of that time, so the server refuses when it has a newer owner. Then step 2
+  is done again, `COPIES_IN_A_ROW` times at most.
 - Step 7: a thread of our own takes the selection and answers every request until somebody else copies.
   When that fails, `pyperclip` as in §6, and the log says so. A text that is only put there for the user
   (§4.7a, §5.3a) goes the same way.
@@ -493,8 +508,11 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     otherwise press and release `Key.backspace` `chars` times, sleeping `BACKSPACE_DELAY_MS` ms
     after each; `replaced = chars`. Before the second and each later one, and when Ctrl is down and `v` is
     next (also after a refusal), `active_window_id()` must still be `target` (#343); else no further key
-    is sent, the text is on the clipboard, and `PasteNotSent('another-window')` is raised (at `v` after a
-    second try);
+    is sent, the text is on the clipboard, and `PasteNotSent('another-window')` is raised;
+  - Ctrl, Alt or the Windows key makes another command of BackSpace (#353; `windows_modifiers_down()`). While one is
+    down no BackSpace goes out, for `MODIFIER_RELEASE_TIMEOUT_S` at most. Before the first one: then it is a
+    refusal as above. Later: `PasteNotSent('interrupted')`. So it is when the user has clicked
+    (`last_paste.moves`) since the first BackSpace, up to `v`;
   - inside `last_paste.synthetic()` (no guard): the chord Ctrl down, wait *h*, `v` down, wait *h*,
     `v` up, wait *h*, Ctrl up (#184), with *h* = `post_processing.paste_key_hold_ms` read for each
     paste (default 50 ms, 0 to 200; the pynput keys are the same as before: the virtual key plus
@@ -553,13 +571,15 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   - Ctrl is down and *h* is over, V is next: nobody may have opened the clipboard meanwhile (wait up
     to `WINDOWS_FREE_AT_KEY_S`, then Ctrl up, no V, `ClipboardBusy`); and it must still be ours: what
     the user copied in that moment is kept, and the text lent again.
-  - **A paste that had to wait looks at the window again.** Taking the clipboard asks its owner, and a busy one
-    lets us wait. When a `lend` took more than `WINDOWS_LOOK_AGAIN_S` and `active_window_id()` is not
-    the target: activate the target as in step 4, and look once more. Before the BackSpaces; and after the
-    second `lend`, with Ctrl down, V does not go out, Ctrl comes up first, and then the same, once. Still
+  - **Every paste looks at the window right before its keys** (#353; before, only one that had waited long for
+    the clipboard). Windows may refuse the target the front in step 4, and the user may go elsewhere while
+    we wait. When `active_window_id()` is not
+    the target: activate the target as in step 4, and look once more. Before the BackSpaces; and
+    with Ctrl down, V does not go out, Ctrl comes up first, and then the same, once (a replacement ends
+    there). Still
     another window (or none): no key, the text is `put` on the clipboard for good, `last_paste` is disarmed,
     `PasteNotSent` with the reason `'another-window'`; a target that is closed: `TargetWindowGone`. No known
-    target: nothing is looked at. A `lend` that was quick: no extra call. A window of our own is not activated
+    target: nothing is looked at. A window of our own is not activated
     from the worker (that needs the GUI thread, which may wait for this paste), so there no key goes out either;
     a paste on the GUI thread activates it.
   - Whoever asks before the key gets nothing (but see the remote viewers below). After the key everybody gets the text who is not

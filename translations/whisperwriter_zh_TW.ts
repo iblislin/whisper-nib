@@ -3263,6 +3263,14 @@ This cannot be undone.</source>
         <translation>最前面是另一個視窗</translation>
     </message>
     <message>
+        <source>The replacement was interrupted</source>
+        <translation>取代中斷了</translation>
+    </message>
+    <message>
+        <source>The program was still busy</source>
+        <translation>程式還在忙</translation>
+    </message>
+    <message>
         <source>The clipboard was not restored</source>
         <translation>剪貼簿沒有還原</translation>
     </message>
@@ -3371,6 +3379,14 @@ This cannot be undone.</source>
         <translation>貼上之前，另一個視窗跑到最前面，所以沒有貼上文字</translation>
     </message>
     <message>
+        <source>You clicked or held a key down while the old text was being deleted, so the corrected text was not pasted</source>
+        <translation>刪除原本的文字時，你按了滑鼠或按住按鍵，所以沒有貼上修正後的文字</translation>
+    </message>
+    <message>
+        <source>The program in front was still busy with the text before, so the corrected text was not pasted</source>
+        <translation>最前面的程式還在處理前一段文字，所以沒有貼上修正後的文字</translation>
+    </message>
+    <message>
         <source>The text was pasted, but what you had copied before was too large, or too slow to read, or can only be read by its own program, so it is no longer on the clipboard</source>
         <translation>文字已經貼上，但你先前複製的內容太大、讀取太慢，或只有原本的程式能讀，所以已經不在剪貼簿裡了</translation>
     </message>
@@ -3467,6 +3483,14 @@ This cannot be undone.</source>
         <translation>文字還在剪貼簿和修正視窗裡。在要輸入的地方按一下，先確認文字還沒有出現，再按 Ctrl+V</translation>
     </message>
     <message>
+        <source>Look how much of the old text is left, then press Ctrl+V: the corrected text is on the clipboard</source>
+        <translation>先看原本的文字還剩多少，再按 Ctrl+V。修正後的文字在剪貼簿</translation>
+    </message>
+    <message>
+        <source>Look at the text in the program first: it may have taken the corrected one by now. It is on the clipboard too</source>
+        <translation>先看程式裡的文字，它可能已經收到修正後的文字。剪貼簿裡也有一份</translation>
+    </message>
+    <message>
         <source>Copy it again when you need it</source>
         <translation>需要時請再複製一次</translation>
     </message>
@@ -3553,6 +3577,10 @@ This cannot be undone.</source>
     <message>
         <source>The text is on the clipboard; press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland</source>
         <translation>文字已放進剪貼簿；請到「設定 › 錄音 › Wayland」按「設定」</translation>
+    </message>
+    <message>
+        <source>Check the text; it is on the clipboard</source>
+        <translation>請檢查文字，剪貼簿裡也有一份</translation>
     </message>
     <message>
         <source>The system font is used</source>

@@ -1,0 +1,309 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#353: rare moments in which a key would go somewhere else than the user meant. The rule is always the same:
+rather no key, the text on the clipboard and a line that says so, than text in the wrong place.
+
+The real InputSimulator and routes. Windows is fake_windows_clipboard.py with a made-up window in front; X11 is
+the Rig of tests/test_replace_paste.py, which records the calls of xdotool. Nothing reaches the desktop.
+
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_paste_where_meant
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import threading
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from fake_windows_clipboard import MANAGER, WORD  # noqa: E402
+from test_replace_paste import NEWEST, PASTE, Rig  # noqa: E402
+from test_windows_clipboard_bounded import RETURNS_WITHIN_S, HeldChord  # noqa: E402
+from whisperwriter import input_simulation  # noqa: E402
+from whisperwriter.input_simulation import PasteNotSent, ReplaceRequest, TargetWindowGone  # noqa: E402
+from whisperwriter.key_listener import KeyCode  # noqa: E402
+
+Key = input_simulation.Key
+A, B = '111', '222'
+
+
+def click(last):
+    """The user clicks where nothing excuses it (no desktop is wired here, so nobody can tell where)."""
+    last.on_activity('mouse', KeyCode.MOUSE_LEFT, True, point=(5, 5))
+
+
+class OnWindows(HeldChord):
+    """`obeys`: does the target come to the front when it is asked to?"""
+
+    def setUp(self):
+        super().setUp()
+        self.front, self.obeys, self.closed, self.held = str(WORD), True, False, set()
+        self.on_ctrl, self.on_backspace = lambda: None, lambda count: None
+        for target, name, value in (
+                (input_simulation, 'active_window_id', lambda: self.front),
+                (input_simulation, 'activate_window', self.activate),
+                (input_simulation, 'window_exists', lambda window: not self.closed),
+                (input_simulation, 'windows_modifiers_down', lambda: bool(self.held))):
+            patch = mock.patch.object(target, name, value, create=True)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.on_v = lambda: self.pasted.append((self.front, self.windows.paste(int(self.front))))
+
+    def activate(self, window):
+        if self.obeys and not self.closed:
+            self.front = window
+
+    def press(self, key):
+        self.keys.append(('down', key))
+        if key == 'v':
+            self.on_v()
+        elif key == Key.backspace:
+            self.on_backspace(self.keys.count(('down', key)))
+        else:
+            self.on_ctrl()
+
+    def replace(self, count=5):
+        """A correction over `count` characters, on the typing worker; what it raised or returned."""
+        self.sim.last_paste.arm('x' * count, str(WORD))
+        box = []
+
+        def run():
+            try:
+                box.append(self.sim.typewrite('NEW', ReplaceRequest(count, lambda: None), str(WORD)))
+            except Exception as error:
+                box.append(error)
+        worker = threading.Thread(target=run)
+        worker.start()
+        worker.join(RETURNS_WITHIN_S)
+        self.assertFalse(worker.is_alive())
+        return box[0]
+
+    def deleted(self):
+        return self.keys.count(('down', Key.backspace))
+
+    def not_pasted(self, error, kind=PasteNotSent):
+        self.assertIsInstance(error, kind)
+        self.assertNotIn(('down', 'v'), self.keys)
+        self.assertEqual((self.pasted, self.windows.text()), ([], 'NEW'))
+        self.assertFalse(self.sim.last_paste.armed)
+
+
+class ADictationOnWindows(OnWindows):
+    def test_its_window_refuses_the_focus(self):
+        self.front, self.obeys = str(MANAGER), False
+        error = self.type()[1]
+        self.not_pasted(error)
+        self.assertEqual(error.paste_blocked, input_simulation.ANOTHER_WINDOW)
+
+    def test_its_window_was_closed(self):
+        self.front, self.closed = str(MANAGER), True
+        self.not_pasted(self.type()[1], TargetWindowGone)
+
+    def test_another_window_comes_while_ctrl_is_held(self):
+        def once():
+            self.on_ctrl = lambda: None
+            self.front = str(MANAGER)
+        self.on_ctrl = once
+        self.assertIsNone(self.type()[1])
+        self.assertEqual(self.pasted, [(str(WORD), 'NEW')], 'the target was brought back')
+        self.assertEqual(self.windows.text(), 'OLD')
+
+    def test_without_a_known_window_it_goes_to_the_one_in_front(self):
+        self.sim.target_window_id, self.front = None, str(MANAGER)
+        self.assertIsNone(self.type()[1])
+        self.assertEqual(self.pasted, [(str(MANAGER), 'NEW')])
+
+
+class AReplacementOnWindows(OnWindows):
+    def test_a_click_ends_it(self):
+        self.on_backspace = lambda count: count == 2 and click(self.sim.last_paste)
+        error = self.replace()
+        self.not_pasted(error)
+        self.assertEqual((self.deleted(), error.replaced), (2, 2))
+        self.assertEqual(error.paste_blocked, input_simulation.INTERRUPTED)
+
+    def test_a_click_after_the_last_backspace_and_before_v(self):
+        self.on_ctrl = lambda: click(self.sim.last_paste)
+        error = self.replace()
+        self.not_pasted(error)
+        self.assertEqual(error.replaced, 5)
+
+    def test_ctrl_that_is_held_is_waited_for(self):
+        self.held = {'ctrl'}
+        looks = []
+
+        def down():
+            looks.append(self.deleted())
+            if len(looks) > 3:
+                self.held.clear()
+            return bool(self.held)
+        with mock.patch.object(input_simulation, 'windows_modifiers_down', down):
+            result = self.replace()
+        self.assertEqual((result.pasted, result.replaced), (True, 5))
+        self.assertEqual(looks[:4], [0] * 4, 'no BackSpace while it was down')
+
+    def test_and_when_it_stays_down_nothing_is_deleted(self):
+        self.held = {'ctrl'}
+        with mock.patch.object(input_simulation, 'MODIFIER_RELEASE_TIMEOUT_S', 0.05):
+            result = self.replace()
+        self.assertEqual((self.deleted(), result.replaced, result.pasted), (0, 0, True))
+        self.assertIn('Ctrl', result.note)
+
+    def test_ctrl_that_goes_down_in_the_middle(self):
+        self.on_backspace = lambda count: count == 2 and self.held.add('ctrl')
+        with mock.patch.object(input_simulation, 'MODIFIER_RELEASE_TIMEOUT_S', 0.05):
+            error = self.replace()
+        self.not_pasted(error)
+        self.assertEqual((self.deleted(), error.replaced), (2, 2))
+
+
+class OnX11(unittest.TestCase):
+    def setUp(self):
+        self.rig = Rig(self)
+        self.obeys, self.closed = True, False
+        for name, value in (('activate_window', self.activate), ('window_exists', lambda window: not self.closed)):
+            patch = mock.patch.object(input_simulation, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def activate(self, window):
+        if self.obeys and not self.closed:
+            self.rig.active = window
+
+    def bursts(self):
+        """How many BackSpaces each call of xdotool sent."""
+        return self.rig.bursts
+
+    def not_pasted(self, error, text):
+        self.assertNotIn(('run', PASTE), self.rig.events)
+        self.assertEqual([event for event in self.rig.events if event[0] == 'copy'][-1], ('copy', text))
+        self.assertFalse(self.rig.sim.last_paste.armed)
+        return error.paste_blocked if isinstance(error, PasteNotSent) else None
+
+
+class ADictationOnX11(OnX11):
+    def test_its_window_refuses_the_focus(self):
+        self.rig.active, self.obeys = B, False
+        with self.assertRaises(PasteNotSent) as caught:
+            self.rig.sim.typewrite('text')
+        self.assertEqual(self.not_pasted(caught.exception, 'text'), input_simulation.ANOTHER_WINDOW)
+
+    def test_its_window_was_closed(self):
+        self.rig.active, self.closed = B, True
+        with self.assertRaises(TargetWindowGone) as caught:
+            self.rig.sim.typewrite('text')
+        self.not_pasted(caught.exception, 'text')
+
+    def test_the_other_methods_type_into_its_window_or_nowhere(self):
+        typed = []
+        self.rig.sim._type_with_pynput = lambda text, delay: typed.append((self.rig.active, text))
+        self.rig.sim.input_method, self.rig.active = 'pynput', B
+        self.rig.sim.typewrite('one')
+        self.assertEqual(typed, [(A, 'one')])
+        self.rig.active, self.obeys = B, False
+        with self.assertRaises(PasteNotSent) as caught:
+            self.rig.sim.typewrite('two')
+        self.assertEqual(self.not_pasted(caught.exception, 'two'), input_simulation.ANOTHER_WINDOW)
+        self.assertEqual(len(typed), 1)
+
+
+class AReplacementOnX11(OnX11):
+    LONG = 'x' * 34
+
+    def setUp(self):
+        super().setUp()
+        self.rig.dictate(self.LONG)
+
+    def correct(self, after):
+        """The correction; `after(n)` happens during the n-th burst."""
+        count = [0]
+
+        def on_run(argv):
+            if argv[-1] == 'BackSpace':
+                count[0] += 1
+                after(count[0])
+        self.rig.on_run = on_run
+        self.rig.correct(original=self.LONG, add_space=False)
+
+    def test_it_goes_in_short_pieces(self):
+        self.correct(lambda n: None)
+        self.assertEqual((self.bursts(), sum(self.bursts())), ([10, 10, 10, 4], len(self.LONG)))
+        self.assertEqual(self.rig.messages, [f'[replaced] replaced {len(self.LONG)} chars'])
+
+    def test_another_window_in_the_middle_ends_it(self):
+        def after(n):
+            if n == 2:
+                self.rig.active = B
+        with self.assertRaises(PasteNotSent) as caught:
+            self.correct(after)
+        self.assertEqual(self.not_pasted(caught.exception, 'fixed text'), input_simulation.ANOTHER_WINDOW)
+        self.assertEqual((self.bursts(), caught.exception.replaced), ([10, 10], 20))
+        self.assertIn('deleted 20 chars', self.rig.messages[0])
+
+    def test_it_ends_also_when_the_window_is_back_at_once(self):
+        looks = []
+
+        def front():
+            looks.append(1)
+            return B if len(looks) == 3 else A          # one look in the middle of the burst sees it
+        with mock.patch.object(input_simulation, 'active_window_id', front):
+            with self.assertRaises(PasteNotSent) as caught:
+                self.correct(lambda n: None)
+        self.not_pasted(caught.exception, 'fixed text')
+        self.assertLess(sum(self.bursts()), len(self.LONG))
+
+    def test_a_click_in_the_middle_ends_it(self):
+        with self.assertRaises(PasteNotSent) as caught:
+            self.correct(lambda n: n == 1 and click(self.rig.sim.last_paste))
+        self.assertEqual(self.not_pasted(caught.exception, 'fixed text'), input_simulation.INTERRUPTED)
+        self.assertEqual((self.bursts(), caught.exception.replaced), ([10], 10))
+
+    def test_a_click_during_the_last_piece(self):
+        with self.assertRaises(PasteNotSent) as caught:
+            self.correct(lambda n: n == 4 and click(self.rig.sim.last_paste))
+        self.not_pasted(caught.exception, 'fixed text')
+        self.assertEqual(caught.exception.replaced, len(self.LONG))
+
+    def test_a_click_between_the_last_piece_and_the_paste_key(self):
+        def blocked():
+            if sum(self.bursts()) == len(self.LONG):
+                click(self.rig.sim.last_paste)
+        with mock.patch.object(input_simulation, 'blocked_reason', blocked):
+            with self.assertRaises(PasteNotSent) as caught:
+                self.correct(lambda n: None)
+        self.assertEqual(self.not_pasted(caught.exception, 'fixed text'), input_simulation.INTERRUPTED)
+        self.assertEqual(caught.exception.replaced, len(self.LONG))
+
+
+class TheProgramIsStillBusyWithTheLastPaste(OnX11):
+    """A correction on the GUI thread: the program in front has not taken the dictation from the clipboard. It
+    would get the correction for it, and the BackSpaces would reach what stood before."""
+
+    def setUp(self):
+        super().setUp()
+        self.rig.dictate(NEWEST)
+        self.waited = []
+        clipboard = input_simulation._x11_clipboard
+        clipboard.wait_for_the_last = self.waited.append
+        clipboard.not_read_yet = lambda: self.busy
+
+    def test_no_key(self):
+        self.busy = True
+        with self.assertRaises(PasteNotSent) as caught:
+            self.rig.correct()
+        self.assertEqual(caught.exception.paste_blocked, input_simulation.PROGRAM_BUSY)
+        self.assertEqual([event for event in self.rig.events if event[0] == 'run'], [])
+        self.assertEqual(self.rig.sends(), [('copy', 'fixed text ')])
+
+    def test_control_it_has_read_it(self):
+        self.busy = False
+        self.rig.correct()
+        self.assertIn(('run', PASTE), self.rig.events)
+
+
+if __name__ == '__main__':
+    unittest.main()

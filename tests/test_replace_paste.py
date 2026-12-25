@@ -112,8 +112,16 @@ class Rig:
         sim.last_paste = LastPaste(clock=self.clock.now, monitor_ok=lambda: True)
         self.sim = sim
 
+        self.bursts = []    # how many BackSpaces each call of xdotool sent (#353: they go in short pieces)
+
         def run(argv, **kwargs):
-            self.events.append(('run', list(argv)))
+            before = self.events[-1] if self.events else ('', [''])
+            if argv[-1] == 'BackSpace':
+                self.bursts.append(int(argv[4]))
+            if argv[-1] == 'BackSpace' and before[0] == 'run' and before[1][-1] == 'BackSpace':
+                before[1][4] = str(int(before[1][4]) + int(argv[4]))    # one event for all pieces
+            else:
+                self.events.append(('run', list(argv)))
             if self.on_run:
                 self.on_run(list(argv))
             return SimpleNamespace(returncode=self.returncodes.get(tuple(argv), 0))
@@ -432,6 +440,7 @@ class ReplaceSequenceTests(unittest.TestCase):
 
     def test_a_different_target_is_a_plain_paste(self):
         self.rig.dictate()
+        self.rig.active = '222'
         self.assert_plain('target-mismatch', target='222')
 
     def test_nothing_pasted_yet_is_a_plain_paste(self):
@@ -471,13 +480,16 @@ class ReplaceSequenceTests(unittest.TestCase):
         self.assertIn('the guard changed before the first BackSpace', self.rig.messages[0])
         self.assertIn('disarmed', self.rig.messages[0])
 
-    def test_no_backspace_if_the_target_did_not_take_focus(self):
+    def test_no_key_if_the_target_did_not_take_focus(self):
+        # (#353: before, a plain paste, into the other window)
         self.rig.dictate()
         self.rig.active = '999'
-        self.rig.correct()
-        self.assertEqual(self.rig.sends(), [
-            ('copy', 'fixed text '), ('run', PASTE), ('copy', 'OLD')])
-        self.assertIn('the target window did not take focus', self.rig.messages[0])
+        with self.assertRaises(PasteNotSent) as raised:
+            self.rig.correct()
+        self.assertEqual(raised.exception.paste_blocked, input_simulation.ANOTHER_WINDOW)
+        self.assertEqual(self.rig.sends(), [('copy', 'fixed text '), ('copy', 'fixed text ')])
+        last = self.rig.sim.last_paste
+        self.assertEqual((last.text, last.armed), (NEWEST, True), 'the user can try again')
 
     def correct_while_the_window_changes(self, fronts):
         """`fronts`: which window is in front at each look, the last one for all later looks."""
@@ -498,15 +510,17 @@ class ReplaceSequenceTests(unittest.TestCase):
                 self.assertEqual([e for e in self.rig.sends() if e[0] == 'run'], [])
 
     def test_no_paste_if_the_window_changed_after_the_backspaces(self):
-        self.correct_while_the_window_changes(['111', '111', '999'])
+        # (looks: after the activation, before the first BackSpace, after each of the two pieces)
+        self.correct_while_the_window_changes(['111'] * 4 + ['999'])
         self.assertIn(('run', BACKSPACE), self.rig.events)
         self.assertFalse(self.rig.sim.last_paste.armed)
 
     def test_a_failed_backspace_burst_still_pastes_but_disarms(self):
         self.rig.dictate()
-        self.rig.returncodes[tuple(BACKSPACE)] = 1
+        piece = [*BACKSPACE[:4], '10', *BACKSPACE[5:]]
+        self.rig.returncodes[tuple(piece)] = 1
         self.rig.correct()
-        self.assertEqual(self.rig.sends()[1:3], [('run', BACKSPACE), ('run', PASTE)])
+        self.assertEqual(self.rig.sends()[1:3], [('run', piece), ('run', PASTE)])
         self.assertFalse(self.rig.sim.last_paste.armed)
         self.assertIn('BackSpace burst failed', self.rig.messages[0])
 
@@ -551,7 +565,7 @@ class ReplaceSequenceTests(unittest.TestCase):
         self.rig.correct()
         # The paste burst starts only after the BackSpace burst's echo has been reported:
         # that echo must not have disarmed anything in between.
-        self.assertEqual(armed_when_each_burst_starts, [True, True])
+        self.assertEqual(armed_when_each_burst_starts, [True, True, True])      # (two pieces)
         self.assertTrue(self.rig.sim.last_paste.armed)
         self.assertEqual(self.rig.messages, [f'[replaced] replaced {len(NEWEST)} chars'])
 
@@ -859,6 +873,7 @@ class WindowsRig:
                               mock.Mock(side_effect=AssertionError('no subprocess on Windows'))),
             mock.patch.object(input_simulation, 'active_window_id', foreground),
             mock.patch.object(input_simulation, 'activate_window', lambda hwnd: None),
+            mock.patch.object(input_simulation, 'window_exists', lambda hwnd: True),
             mock.patch.object(input_simulation, 'window_class', lambda hwnd: ''),
             mock.patch.object(input_simulation, '_windows_clipboard', RecordingClipboard(self.events)),
             mock.patch.object(input_simulation.time, 'sleep', lambda s: None),
@@ -1044,12 +1059,11 @@ class WindowsReplaceTests(unittest.TestCase):
         self.assertFalse(self.rig.sim.last_paste.armed)
         self.assertEqual(self.rig.messages, [self.deleted(count)])      # #352
 
-    def test_no_backspace_if_the_target_did_not_take_focus(self):
+    def test_no_key_if_the_target_did_not_take_focus(self):
+        # (#353: before, a plain paste, into the other window)
         self.rig.dictate()
-        self.rig.focus = ['9999']
-        self.rig.correct()
+        self.correct_while_the_window_changes(['9999'])
         self.assertEqual(self.rig.backspaces(), [])
-        self.assertIn('the target window did not take focus', self.rig.messages[0])
 
     def test_the_existing_guards_still_apply(self):
         for reason, kwargs in (('not-newest-row', dict(row=2)),
@@ -1057,9 +1071,11 @@ class WindowsReplaceTests(unittest.TestCase):
                                ('text-mismatch', dict(original='something else entirely'))):
             with self.subTest(reason=reason):
                 self.rig.dictate()
+                self.rig.focus = [kwargs.get('target', self.rig.HWND)]
                 self.rig.correct(**kwargs)
                 self.assertEqual(self.rig.backspaces(), [])
                 self.assertIn(reason, self.rig.messages[0])
+                self.rig.focus = [self.rig.HWND]
         self.rig.dictate('e\u0301 ')  # a combining accent: one BackSpace may remove both
         self.rig.correct(original='e\u0301')
         self.assertIn('unsafe-text', self.rig.messages[0])
@@ -1203,10 +1219,14 @@ class RefusalNoticeTests(unittest.TestCase):
 
     def test_a_refusal_found_inside_the_guarded_bracket_is_reported_too(self):
         self.rig.dictate()
-        self.rig.active = '999'
-        self.rig.correct()
+
+        def typing_in_the_gap():
+            self.rig.key(KeyCode.A)
+            return self.rig.active
+        with mock.patch.object(input_simulation, 'active_window_id', typing_in_the_gap):
+            self.rig.correct()
         self.assertEqual(len(self.rig.refusals), 1)
-        self.assertIn('the target window did not take focus', str(self.rig.refusals[0]))
+        self.assertIn('the guard changed before the first BackSpace', str(self.rig.refusals[0]))
 
     def test_a_replace_that_went_through_reports_nothing(self):
         self.rig.dictate()

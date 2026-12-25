@@ -106,9 +106,11 @@ class System:
 
 @dataclass(frozen=True)
 class Mark:
-    """The last paste: in which field, and what. The text is ours, and still not in repr()."""
+    """The last paste: in which field, and what. The text is ours, and still not in repr(). `alone`: the same
+    text did not stand there already. If it did, the one that is left after an undo is the user's (#353)."""
     element: object
     text: str = field(repr=False)
+    alone: bool = True
 
 
 def _sealed(method):
@@ -177,6 +179,17 @@ class Backend:
             raise Refused('another-field')
         return element
 
+    def _alone(self, element, text):
+        """Is `text`, just pasted, in the field only once? Yes, too, when the program does not say: then select()
+        looks as it always did."""
+        try:
+            _only(self._pattern(element), text)
+        except Refused as error:
+            return error.reason != 'more-than-one'
+        except Exception:
+            pass
+        return True
+
     # -- the interface ---------------------------------------------------------------------------
 
     def forget(self):
@@ -195,7 +208,8 @@ class Backend:
             return element
 
         try:
-            self._mark = Mark(_patiently(look, SEEN_S), part)
+            element = _patiently(look, SEEN_S)
+            self._mark = Mark(element, part, self._alone(element, part))
         except Refused as error:
             # select() gives this answer: a paste the program made something else of must not end in
             # BackSpaces, and one we could not look at may.
@@ -212,6 +226,8 @@ class Backend:
             raise Refused(self._unseen[1])
         if self._mark is None or self._mark.text != part:
             raise Refused('not-remembered')
+        if not self._mark.alone:
+            raise Refused('more-than-one')
         element = _patiently(lambda: self._marked_field(window), FOCUS_S)
         pattern = self._pattern(element)
         caret = _caret_beside(pattern, self._mark.text)
@@ -271,7 +287,7 @@ class Backend:
         span = settled(patient, SEEN_S)
         if span is None:
             return False
-        self._mark = Mark(old.element, part)
+        self._mark = Mark(old.element, part, self._alone(old.element, part))
         return True if self._caret_back(span, caret, untouched) else CARET_BEHIND
 
     def _caret_back(self, span, caret, untouched=lambda: True):

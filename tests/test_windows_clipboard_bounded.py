@@ -347,7 +347,7 @@ class TheWindowAfterALongWait(HeldChord):
     """The target is brought to the front, then the clipboard is taken, and the owner lets us wait for it. Who
     has gone to another window meanwhile must not get the text there."""
 
-    long_s = 0.4                        # (more than WINDOWS_LOOK_AGAIN_S)
+    long_s = 0.4
 
     def setUp(self):
         super().setUp()
@@ -454,14 +454,13 @@ class TheWindowAfterALongWait(HeldChord):
         self.assertIsNone(self.type()[1])
         self.assertEqual(self.pasted, [(str(MANAGER), 'NEW')])
 
-    def test_without_a_wait_nobody_looks(self):
+    def test_it_is_brought_back_without_a_wait_too(self):
+        # #353: before, somebody looked only after a long wait
         self.windows.hang = Busy(0, self.goes_away)
-        with mock.patch.object(input_simulation, 'WINDOWS_LOOK_AGAIN_S', RETURNS_WITHIN_S):
-            self.type()
-        # 2: whether a remote viewer is in front, before Ctrl and right before V
-        self.assertEqual((self.looks, self.keys.count('activate')), (2, 1))
+        self.assertIsNone(self.type()[1])
+        self.assertEqual((self.pasted, self.keys.count('activate')), ([(str(WORD), 'NEW')], 2))
 
-    def test_the_wait_counts_also_when_the_text_is_lent_once_more_before_the_key(self):
+    def test_so_it_is_looked_at_when_the_text_is_lent_once_more_before_the_key(self):
         # as when the exact replacement waited, gave up, and leaves the paste to the ordinary way (#85)
         route = self.sim._route
         self.obeys, self.windows.hang = False, Busy(self.long_s)
@@ -475,13 +474,6 @@ class TheWindowAfterALongWait(HeldChord):
             route.press_paste(self.sim, 'NEW', str(WORD), 'ctrl+v', 0, None, None)
         route.paste_over()
         self.assertEqual((self.keys, self.windows.text()), (['activate', 'activate'], 'NEW'))
-
-    def test_a_wait_belongs_to_one_paste(self):
-        self.windows.hang = Busy(self.long_s)
-        self.type()
-        self.looks = 0
-        self.assertIsNone(self.type('next')[1])
-        self.assertEqual(self.looks, 2)
 
     # -- with Ctrl down ----------------------------------------------------------------------------
 

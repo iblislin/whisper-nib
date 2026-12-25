@@ -105,6 +105,8 @@ class FakeQtClipboard:
 class RecordingLastPaste:
     """Records arm / disarm / synthetic brackets into a shared event list."""
 
+    moves = 0                   # nobody clicks here (#353: tests/test_paste_where_meant.py)
+
     def __init__(self, events):
         self.events = events
 
@@ -226,7 +228,8 @@ class ConstantsSpec(unittest.TestCase):
         self.assertEqual(sim_mod.WINDOWS_FREE_AT_KEY_S, 0.3)
         self.assertEqual(sim_mod.WINDOWS_READ_TIMEOUT_S, 3.0)
         self.assertEqual(sim_mod.WINDOWS_LEAVE_S, 4.0)
-        self.assertEqual(sim_mod.WINDOWS_LOOK_AGAIN_S, 0.3)
+        self.assertEqual(sim_mod.BACKSPACES_AT_ONCE, 10)
+        self.assertEqual(sim_mod.X11_GUI_WAITS_S, 0.5)
         self.assertEqual(sim_mod.DEFAULT_PASTE_KEY, 'ctrl+v')
         self.assertEqual(sim_mod.PASTE_KEY_BY_WINDOW_CLASS, {'urxvt': 'ctrl+Meta_L+v'})
 
@@ -481,6 +484,12 @@ class FakeUser32:
         self.calls.append(('SetForegroundWindow', hwnd))
         self._pending = hwnd
         return 1
+
+    def IsWindow(self, hwnd):
+        return 1
+
+    def GetAsyncKeyState(self, key):
+        return 0
 
 
 class WindowHelpersWindowsSpec(unittest.TestCase):
@@ -779,6 +788,7 @@ class ClipboardX11Spec(Base):
             ('wm-class', '111'),   # the log line
             ('copy', '你好 '),
             ('sleep', 0.15),
+            ('run', ['xdotool', 'getactivewindow']),     # #353: is it in front?
             ('synthetic-enter', False, None),
             ('run', PASTE),
             ('arm', '你好 ', '111'),
@@ -890,6 +900,7 @@ class ClipboardX11Spec(Base):
             ('run', ['xdotool', 'getactivewindow']),     # #343: still in front (part of the guard)
             ('synthetic-enter', True, None),
             ('run', backspaces(4)),
+            ('run', ['xdotool', 'getactivewindow']),     # #353: after each piece of the burst
             ('synthetic-exit',),
             ('run', ['xdotool', 'getactivewindow']),     # and before the paste key
             ('synthetic-enter', False, None),
@@ -922,11 +933,14 @@ class ClipboardX11Spec(Base):
         self.desktop.active = '222'
         self.desktop.activate_moves_focus = False
         guard = mock.Mock(return_value=None)
-        result = sim.typewrite('new', replace=ReplaceRequest(4, guard))
-        self.assertEqual(result, PasteResult(True, 0, 'the target window did not take focus'))
+        # #353: nor the paste, which would go to the other window (before: a plain paste into it)
+        with self.assertRaises(sim_mod.PasteNotSent) as raised:
+            sim.typewrite('new', replace=ReplaceRequest(4, guard))
+        self.assertEqual(raised.exception.paste_blocked, sim_mod.ANOTHER_WINDOW)
         guard.assert_not_called()
         self.assertNotIn(backspaces(4), self.runs())
-        self.assertIn(PASTE, self.runs())
+        self.assertNotIn(PASTE, self.runs())
+        self.assertEqual([e for e in self.events if e[0] == 'copy'][-1], ('copy', 'new'))
 
     def test_failed_backspace_burst_pastes_but_does_not_arm(self):
         sim = self.make()
