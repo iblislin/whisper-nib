@@ -16,6 +16,7 @@ import sandboxed  # noqa: E402,F401
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -220,20 +221,38 @@ class UserEndsItTest(SlowCase):
         self.listen(recorder)
         return recorder
 
-    def test_not_before_the_usual_limit_then_told_once_then_ended_at_once(self):
+    def press(self, recorder, at):
+        """A press at `at` seconds of a clock that only this test moves."""
+        recorder._waits.clock = lambda: at
+        return recorder.press_in_long_wait()
+
+    def test_not_before_the_usual_limit_then_told_once_then_two_presses_end_it(self):
         server = self.known()
         recorder = self.recorder()
         self.until(lambda: server.posts == 1, 'the recording to arrive')
-        self.assertFalse(recorder.end_long_wait(), 'a press too many must not drop a dictation')
+        for _ in range(3):
+            self.assertIsNone(self.press(recorder, 0), 'a press too many must not drop a dictation')
         self.until(lambda: 'long' in self.said, 'the notice')
         pings = len(server.pings)
         self.until(lambda: len(server.pings) > pings + 3, 'more checks')
-        self.assertTrue(recorder.end_long_wait())
+        self.assertEqual(self.press(recorder, 0), api_watch.ASKED)
+        self.assertEqual(self.press(recorder, api_watch.PRESS_AGAIN_S), api_watch.GIVEN_UP)
         self.assertTrue(recorder.wait(WAIT * 1000))
         self.assertEqual(self.said, ['recording', 'transcribing', 'long', 'idle'])
         self.report.assert_not_called()
         self.until(server.hung_up.is_set, 'the server to learn that nobody listens')
-        self.assertFalse(recorder.end_long_wait())
+        self.assertIsNone(self.press(recorder, 6))
+
+    def test_presses_far_apart_throw_no_text_away(self):
+        server = self.known()
+        recorder = self.recorder()
+        self.until(lambda: 'long' in self.said, 'the notice')
+        for number in range(4):         # each one is a first one again
+            self.assertEqual(self.press(recorder, number * (api_watch.PRESS_AGAIN_S + 0.1)),
+                             api_watch.ASKED)
+        server.text_ready.set()
+        self.assertTrue(recorder.wait(WAIT * 1000))
+        self.assertEqual((self.said[-2:], server.posts), (['idle', 'the text '], 1))
 
     def test_a_cancel_ends_the_wait_before_the_usual_limit_too(self):
         # Exit, restart and the update of the AppImage end a dictation this way.
@@ -255,6 +274,19 @@ class UserEndsItTest(SlowCase):
         self.assertEqual(self.said[-2:], ['idle', 'the text '])      # with the trailing space
 
     def test_a_session_keeps_what_it_has_and_drops_what_is_still_waited_for(self):
+        server = self.session([(0, 'asked'), (5.1, 'asked'), (6, 'given up')])
+        self.assertIn('the first', self.said)
+        self.assertEqual((self.said[-1], server.posts), ('idle', 1))
+
+    def test_one_press_in_a_session_drops_nothing(self):
+        server = self.session([(0, 'asked'), (5.1, 'asked')])
+        self.assertEqual([said for said in self.said if 'the ' in said],
+                         ['the first', 'the text ', 'the text '])
+        self.assertEqual(server.posts, 2)
+
+    def session(self, presses):
+        """A session of three segments, one with its text, and these presses after its recording:
+        (the test's clock, what the press must do)."""
         server = self.known()
         recorder = result_thread.ContinuousRecorder()
         recorder.sample_rate = 16000
@@ -274,45 +306,101 @@ class UserEndsItTest(SlowCase):
         with mock.patch.object(recorder, '_listen', listen):
             self.listen(recorder)
             self.until(lambda: 'long' in self.said, 'the notice')
-            self.assertFalse(recorder.end_long_wait(), 'the hotkey ends the recording first')
+            self.assertIsNone(self.press(recorder, 0), 'the hotkey ends the recording first')
             go_on.set()
-            self.until(recorder.end_long_wait, 'the recording to be over')
+            self.until(lambda: not recorder._listening, 'the recording to be over')
+            for at, does in presses:
+                self.assertEqual(self.press(recorder, at), does)
+            server.text_ready.set()
             self.assertTrue(recorder.wait(WAIT * 1000))
-        self.assertIn('the first', self.said)
-        self.assertEqual((ended, self.said[-1], server.posts), ([False], 'idle', 1))
+        self.assertEqual(ended, [False])
         self.report.assert_not_called()
+        return server
 
 
 class TheHotkeyTest(unittest.TestCase):
-    """What a press does while the recorder runs, in each mode and by each way it arrives."""
+    """What presses do while a recorder of either kind runs, in each mode and by each way they
+    arrive. The recorder is a real one whose request is made to look long; the clock is the test's."""
 
-    def press(self, way, mode, long):
-        recorder = mock.Mock(isRunning=lambda: True, end_long_wait=mock.Mock(return_value=long))
-        host = mock.Mock(spec=['result_thread', 'local_model', 'key_listener', 'on_activation',
-                               '_last_activation'], result_thread=recorder)
-        host.key_listener.capture_hook = None
-        host._last_activation = float('-inf')
+    WAYS = ('hotkey', 'desktop', 'command', 'command stop')
+    MODES = ('press_to_toggle', 'continuous', 'hold_to_record', 'voice_activity_detection')
+
+    def run_presses(self, way, mode, at, long=True, keep=0):
+        """Presses, each with its release, at these seconds: (what the notices say, how often the
+        recording was stopped by a press, whether the wait was ended)."""
+        now = [0.0]
+        recorder = (result_thread.ContinuousRecorder if mode == 'continuous'
+                    else result_thread.ResultThread)()
+        watch = mock.Mock(is_long=lambda: long)
+        recorder._waits.add(watch)
+        recorder._waits.clock = lambda: now[0]
+        recorder.isRunning = lambda: True
+        recorder.stop_recording = mock.Mock()
         app = main.WhisperWriterApp
+        host = types.SimpleNamespace(
+            result_thread=recorder, local_model=object(), _last_activation=float('-inf'),
+            key_listener=mock.Mock(capture_hook=None), notify=mock.Mock())
         host.on_activation = lambda: app.on_activation(host)
+        stops = 0
         with mock.patch.object(main, '_recording_mode', return_value=mode), \
-                mock.patch.object(main, '_current_grace_s', return_value=0.5):
-            {'hotkey': host.on_activation,
-             'desktop': lambda: app.on_shortcut_pressed(host, 'F9'),
-             'command': lambda: app.carry_out_recording(host, main.RECORD_TOGGLE)}[way]()
-        return recorder.end_long_wait.call_count, recorder.stop_recording.call_count
+                mock.patch.object(main, '_current_grace_s', return_value=0.5), \
+                mock.patch.object(main.time, 'monotonic', lambda: now[0]), \
+                mock.patch.object(ConfigManager, 'get_config_value', return_value=keep):
+            for now[0] in at:
+                {'hotkey': host.on_activation,
+                 'desktop': lambda: app.on_shortcut_pressed(host, 'F9'),
+                 'command': lambda: app.carry_out_recording(host, main.RECORD_TOGGLE),
+                 'command stop': lambda: app.carry_out_recording(host, main.RECORD_STOP)}[way]()
+                stops += recorder.stop_recording.call_count
+                if not way.startswith('command'):
+                    app.on_deactivation(host)
+                recorder.stop_recording.reset_mock()
+        self.assertEqual({call.args[0] for call in host.notify.call_args_list} - {main.TRAY_HINT_TITLE},
+                         set())
+        return [call.args[1] for call in host.notify.call_args_list], stops, watch.end.called
 
-    def test_it_ends_a_long_wait_and_does_nothing_else(self):
-        for way in ('hotkey', 'desktop', 'command'):
-            for mode in ('press_to_toggle', 'continuous', 'hold_to_record', 'voice_activity_detection'):
+    def everywhere(self, at, says, ended):
+        """These presses, in every mode and by every way: the notices, and whether the wait is ended."""
+        for way in self.WAYS:
+            for mode in self.MODES:
                 with self.subTest(way=way, mode=mode):
-                    self.assertEqual(self.press(way, mode, True), (1, 0))
+                    notices, stops, gave_up = self.run_presses(way, mode, at)
+                    self.assertEqual((notices, stops, gave_up), (says, 0, ended))
 
-    def test_control_without_one_it_ends_the_recording_as_ever(self):
+    def setUp(self):
+        self.asked = (main.tr(main.LONG_WAIT_PRESSED).format(seconds=5) + '\n'
+                      + main.tr(main.LONG_WAIT_NOT_KEPT))
+
+    def test_one_press_ends_nothing_and_says_how_to_give_up(self):
+        self.everywhere([10], [self.asked], False)
+
+    def test_two_quick_ones_give_the_text_up_and_say_so(self):
+        self.everywhere([10, 12], [self.asked, main.tr(main.LONG_WAIT_GIVEN_UP)], True)
+
+    def test_two_far_apart_do_not(self):
+        self.everywhere([10, 15.1], [self.asked, self.asked], False)
+
+    def test_a_held_key_that_repeats_its_stop_is_one_press(self):
+        held = [10 + step / 10 for step in range(30)]
+        self.assertFalse(self.run_presses('command stop', 'press_to_toggle', held)[2])
+
+    def test_the_notices_name_the_lost_recording_only_when_nothing_keeps_it(self):
+        gone = main.tr(main.LONG_WAIT_NOT_KEPT)
+        for keep, said in ((0, True), (20, False), (-1, False)):
+            with self.subTest(keep=keep):
+                self.assertEqual(gone in self.run_presses('hotkey', 'press_to_toggle', [10], keep=keep)[0][0],
+                                 said)
+                host = mock.Mock()
+                with mock.patch.object(ConfigManager, 'get_config_value', return_value=keep):
+                    main.WhisperWriterApp.tell_long_wait(host)
+                self.assertEqual(gone in host.notify.call_args.args[1], said)
+
+    def test_control_without_a_long_wait_a_press_ends_the_recording_as_ever(self):
         for way, mode, stops in (('hotkey', 'press_to_toggle', 1), ('hotkey', 'continuous', 1),
                                  ('hotkey', 'hold_to_record', 0), ('desktop', 'hold_to_record', 1),
-                                 ('command', 'press_to_toggle', 1)):
+                                 ('command', 'press_to_toggle', 1), ('command stop', 'continuous', 1)):
             with self.subTest(way=way, mode=mode):
-                self.assertEqual(self.press(way, mode, False)[1], stops)
+                self.assertEqual(self.run_presses(way, mode, [10], long=False), ([], stops, False))
 
 
 if __name__ == '__main__':

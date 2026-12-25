@@ -73,6 +73,7 @@ from PySide6.QtGui import QDesktopServices, QIcon, QWindow  # noqa: E402
 from PySide6.QtNetwork import QLocalServer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from whisperwriter import api_watch  # noqa: E402
 from whisperwriter import app_logging  # noqa: E402
 from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import click_place  # noqa: E402
@@ -178,7 +179,14 @@ ENGINE_LOADING = QT_TRANSLATE_NOOP('main', 'The model is loading; please wait.')
 # A slow server is still transcribing (#357, `tell_long_wait`).
 LONG_WAIT = QT_TRANSLATE_NOOP(
     'main', 'The server is slow, but it is still working. WhisperNib goes on waiting for the text. To '
-            'stop waiting, press the recording hotkey once the recording is over.')
+            'give the text up, press the recording hotkey twice within {seconds} seconds.')
+# The hotkey in that time: the first press, and the second one soon after (`_pressed_in_long_wait`).
+LONG_WAIT_PRESSED = QT_TRANSLATE_NOOP(
+    'main', 'The text of the last dictation is still being made. Press again within {seconds} seconds '
+            'to give it up.')
+LONG_WAIT_GIVEN_UP = QT_TRANSLATE_NOOP('main', 'Given up: the text of the last dictation will not come.')
+LONG_WAIT_NOT_KEPT = QT_TRANSLATE_NOOP(
+    'main', 'The recording is then gone too, because recordings are not kept.')
 NEW_MODEL_NOT_STARTED = QT_TRANSLATE_NOOP(
     'main', 'The new model was not downloaded (this build cannot download models). Use the model '
             'list in Settings.')
@@ -866,11 +874,27 @@ def _end_paste(host):
         _run_logged('the paste', simulator.cleanup)
 
 
-def _end_long_wait(thread):
-    """#357: the hotkey during a wait for a slow server that has gone past the usual limit ends that
-    wait, in every recording mode. False when there is none: the key means what it always does."""
-    end = getattr(thread, 'end_long_wait', None)
-    return end is not None and end() is True
+def _pressed_in_long_wait(host):
+    """#357: the hotkey while `host.result_thread` waits for a slow server past the usual limit, in
+    every recording mode: the first press only says how to give the text up, a second one soon after
+    does it. False when there is no such wait: the key means what it always does. Any thread."""
+    press = getattr(host.result_thread, 'press_in_long_wait', None)
+    answer = press() if press is not None else None
+    if answer == api_watch.ASKED:
+        message = tr(LONG_WAIT_PRESSED).format(seconds=int(api_watch.PRESS_AGAIN_S)) + _recording_gone()
+    elif answer == api_watch.GIVEN_UP:
+        message = tr(LONG_WAIT_GIVEN_UP)
+    else:
+        return False
+    _run_on_gui(host, lambda: host.notify(TRAY_HINT_TITLE, message))
+    return True
+
+
+def _recording_gone():
+    """The sentence of a long wait's notice when nothing keeps the recording, else ''."""
+    if ConfigManager.get_config_value('misc', 'save_recordings'):
+        return ''
+    return '\n' + tr(LONG_WAIT_NOT_KEPT)
 
 
 def _end_dictation(thread):
@@ -2783,7 +2807,7 @@ class WhisperWriterApp(QObject):
         if _thread_running(self.result_thread):
             # Toggle and continuous modes end the take or segment; others ignore the press.
             # Either way a second recording is never started.
-            if _end_long_wait(self.result_thread):
+            if _pressed_in_long_wait(self):
                 return
             if _recording_mode() in ('press_to_toggle', 'continuous'):
                 self.result_thread.stop_recording()
@@ -2838,7 +2862,7 @@ class WhisperWriterApp(QObject):
                     hook(key, event)
             return
         if _recording_mode() == 'hold_to_record' and _thread_running(self.result_thread):
-            if not _end_long_wait(self.result_thread):
+            if not _pressed_in_long_wait(self):
                 self.result_thread.stop_recording()
         else:
             self.on_activation()
@@ -2864,7 +2888,13 @@ class WhisperWriterApp(QObject):
                 and time.monotonic() - self._last_activation < ACTIVATION_GRACE_S):
             return          # the same key is the program's own hotkey too, and that was faster
         if running and request in (RECORD_TOGGLE, RECORD_STOP):
-            if not _end_long_wait(self.result_thread):
+            now = time.monotonic()
+            before, self._last_record_stop = getattr(self, '_last_record_stop', float('-inf')), now
+            # A held key repeats its "stop" too: harmless for a recording, but one press must not count
+            # as two in a long wait (#357). A repeated "toggle" does not come this far.
+            if request == RECORD_STOP and now - before < RECORD_REPEAT_S:
+                self.result_thread.stop_recording()
+            elif not _pressed_in_long_wait(self):
                 self.result_thread.stop_recording()
         elif not running and request in (RECORD_TOGGLE, RECORD_START):
             if session_lock.is_locked():
@@ -2960,7 +2990,8 @@ class WhisperWriterApp(QObject):
 
     def tell_long_wait(self):
         """#357: the wait for a slow server goes on, for minutes if need be; say so, and how to end it."""
-        self.notify(TRAY_HINT_TITLE, tr(LONG_WAIT))
+        self.notify(TRAY_HINT_TITLE,
+                    tr(LONG_WAIT).format(seconds=int(api_watch.PRESS_AGAIN_S)) + _recording_gone())
 
     def stop_result_thread(self):
         if _thread_running(self.result_thread):

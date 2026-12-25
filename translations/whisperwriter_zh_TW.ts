@@ -3922,8 +3922,20 @@ This cannot be undone.</source>
         <translation>模型載入中，請稍候</translation>
     </message>
     <message>
-        <source>The server is slow, but it is still working. WhisperNib goes on waiting for the text. To stop waiting, press the recording hotkey once the recording is over.</source>
-        <translation>伺服器比較慢，但是還在工作。WhisperNib 會繼續等文字。不想等的話，錄音結束後按一次錄音快捷鍵。</translation>
+        <source>The server is slow, but it is still working. WhisperNib goes on waiting for the text. To give the text up, press the recording hotkey twice within {seconds} seconds.</source>
+        <translation>伺服器比較慢，但是還在工作。WhisperNib 會繼續等文字。要放棄這段文字，請在 {seconds} 秒內按兩次錄音快捷鍵。</translation>
+    </message>
+    <message>
+        <source>The text of the last dictation is still being made. Press again within {seconds} seconds to give it up.</source>
+        <translation>上一段口述的文字還在處理。{seconds} 秒內再按一次就放棄。</translation>
+    </message>
+    <message>
+        <source>Given up: the text of the last dictation will not come.</source>
+        <translation>已放棄，上一段口述不會有文字。</translation>
+    </message>
+    <message>
+        <source>The recording is then gone too, because recordings are not kept.</source>
+        <translation>放棄後錄音也會不見，因為目前沒有保留錄音。</translation>
     </message>
     <message>
         <source>The new model was not downloaded (this build cannot download models). Use the model list in Settings.</source>

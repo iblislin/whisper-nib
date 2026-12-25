@@ -263,13 +263,11 @@ class ResultThread(QThread):
         self._set_flag('is_running', False)
         self._waits.end()
 
-    def end_long_wait(self):
-        """#357: the user has waited long enough for a slow server: end the wait, keep nothing. False,
-        and nothing done, when no request waits past the usual limit. Any thread."""
-        if not self._waits.is_long():
-            return False
-        self._waits.end()
-        return True
+    def press_in_long_wait(self):
+        """#357: the hotkey during the wait for a slow server (`api_watch.Waits.press`): None when no
+        request waits past the usual limit, ASKED for the first press, which ends nothing, GIVEN_UP
+        for the second one soon after, which ends the wait. Any thread."""
+        return self._waits.press()
 
     def stop(self):
         """Cancel the dictation: announce 'idle', then block until the thread body returns."""
@@ -613,13 +611,10 @@ class ContinuousRecorder(QThread):
         self._blocks.put(None)
         self._waits.end()
 
-    def end_long_wait(self):
-        """As ResultThread.end_long_wait(), once the recording is over: the segments that have no text
-        yet are left out, and the session delivers the others."""
-        if self._listening or not self._waits.is_long():
-            return False
-        self._waits.end()
-        return True
+    def press_in_long_wait(self):
+        """As ResultThread.press_in_long_wait(), once the recording is over (None before): given up,
+        the segments that have no text yet are left out, and the session delivers the others."""
+        return None if self._listening else self._waits.press()
 
     def stop(self):
         """Cancel the session: announce 'idle', then block until the thread has returned."""

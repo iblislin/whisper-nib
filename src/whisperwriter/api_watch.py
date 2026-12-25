@@ -31,7 +31,8 @@ the caller's limit for an answer does not count then, and the recording is sent 
 * that wait ends FAR_S after the recording was sent (or after the recording's own length, when that
   is longer). The gateway gives its engine the same 5 minutes (REQUEST_TIMEOUT_S), and its /health
   goes on answering when the engine stands still, so without this end the wait would have none;
-* the user is told once that it goes on (`Waits.on_long`) and can end it (`Waits.end`);
+* the user is told once that it goes on (`Waits.on_long`) and can give it up with two presses of the
+  hotkey (`Waits.press`). One press may mean "the next sentence" and never throws a text away;
 * something between here and the server may have a limit of its own (nginx: 60 s without a byte). A
   504 after LATE_S is therefore final, and after a connection that is lost so late there is only one
   more try. Else the same wait would come again and again. A 503 is the server's own "come back":
@@ -65,10 +66,12 @@ FAR_S = 300.0               # the longest wait for a server that is alive; the g
 LATE_S = 15.0               # a try that ends without a text after this was cut off, not refused
 CUT_OFF_STATUS = (504, 524)     # a proxy's "the server took too long" (524: Cloudflare)
 LOST_STATUS = (502, 520)        # a proxy that lost its own connection to the server
+PRESS_AGAIN_S = 5.0         # a second press of the hotkey this soon after the first gives a long wait up
 MAX_HEALTH_BYTES = 65536
 NO_CONNECTION = 'no connection in time'
 
 QUICK, OTHER, BROKEN, SILENT = 'quick', 'other', 'broken', 'silent'
+ASKED, GIVEN_UP = 'asked', 'given up'       # what a press during a long wait did (Waits.press)
 
 _lock = threading.Lock()
 _quick = {}                 # base URL -> True (promises a quick /health) or False (no pings)
@@ -89,6 +92,8 @@ class Waits:
     `on_long()` is called on that thread, once, when a wait goes on past the usual limit."""
 
     def __init__(self, on_long=None):
+        self.clock = time.monotonic     # of the presses; the tests' seam
+        self._pressed_at = None         # the press that another one may confirm
         self._on_long = on_long
         self._lock = threading.Lock()
         self._watches = set()
@@ -125,6 +130,20 @@ class Waits:
         """Whether a request waits past the usual limit now."""
         with self._lock:
             return not self._ended and any(watch.is_long() for watch in self._watches)
+
+    def press(self):
+        """The hotkey was pressed. None: no request waits past the usual limit, and nothing was done.
+        ASKED: the first press, nothing ends. GIVEN_UP: the second one within PRESS_AGAIN_S."""
+        if not self.is_long():
+            return None
+        now = self.clock()
+        with self._lock:
+            confirmed = self._pressed_at is not None and now - self._pressed_at <= PRESS_AGAIN_S
+            self._pressed_at = None if confirmed else now
+        if not confirmed:
+            return ASKED
+        self.end()
+        return GIVEN_UP
 
     def tell(self):
         with self._lock:

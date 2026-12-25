@@ -86,11 +86,13 @@ window, both call it. A stopped object is not reused.
 calls it when the program ends. It also ends a wait for a server at once (#357, `api_watch.Waits.end`):
 `transcribe()` raises `api_watch.WaitEnded`.
 
-`end_long_wait() -> bool` (#357), here and in `ContinuousRecorder`: the user's way out of the wait for a
-slow server. It does nothing and returns `False` unless a request waits past the usual limit
-(`longWaitSignal` has told it, once a recorder). Else that wait ends: `'idle'`, no result, nothing
-reported. A session delivers the segments that have their text and leaves out the others; while it
-still listens, the answer is `False`, because the hotkey ends the recording first.
+`press_in_long_wait()` (#357), here and in `ContinuousRecorder`: the hotkey during the wait for a slow
+server. It does nothing and returns `None` unless a request waits past the usual limit
+(`longWaitSignal` has told it, once a recorder). The first press ends nothing (`api_watch.ASKED`). A
+second one within `api_watch.PRESS_AGAIN_S` (5 s) ends the wait (`GIVEN_UP`): `'idle'`, no result,
+nothing reported. Later than that, a press is a first one again. A session delivers the segments that
+have their text and leaves out the others; while it still listens, the answer is `None`, because the
+hotkey ends the recording first.
 
 ### 3.4 `run() -> None` (the thread body)
 
