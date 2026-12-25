@@ -311,6 +311,147 @@ class TheButton(Waiting):
         self.assertNotIn(self.wav, dict(self.state.entries))
 
 
+class OlderThanTheList(Waiting):
+    """The list goes back 2 dictations here. A recording that waits is listed all the same, and stays when it
+    has its text: nobody would have seen that text otherwise."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(cpn, 'history_length', return_value=2)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.sent = []
+        self.popup.panel.submitted.connect(lambda text, _submission: self.sent.append(text))
+        self.show()
+        self.select(self.wav)
+        self.index(self.wav, '終於有字了 ', before=self.times[2])
+        self.state.transcribed(self.wav, late_transcription.DONE)
+        APP.processEvents()
+
+    def index(self, wav, text, before=None):
+        """A line of index.tsv; the last one, or that before the recording `before`."""
+        path = os.path.join(self.tmp, 'index.tsv')
+        with open(path, encoding='utf-8') as f:
+            lines = f.read().splitlines()
+        at = next((i for i, line in enumerate(lines) if before and line.startswith(before)), len(lines))
+        lines.insert(at, f'{wav}\t0.50\t{text}')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('\n'.join(lines) + '\n')
+
+    def enter(self):
+        self.popup.panel._last_submit = 0
+        QTest.keyClick(self.popup.edit, Qt.Key_Return)
+
+    def assert_shown(self, text='終於有字了'):
+        for view in (self.panel, self.popup.panel):
+            self.assertEqual(view._entries_wav(view.list.currentRow()), self.wav)
+            self.assertEqual(view.edit.toPlainText(), text)
+            self.assertTrue(view.edit.isVisible())
+
+    def test_it_stays_selected_with_its_text(self):
+        self.assert_shown()
+        self.assertEqual([wav for wav, _text in self.state.entries], self.times[:2] + [self.wav])
+        self.enter()
+        self.assertEqual(self.sent, ['終於有字了'])
+
+    def test_it_stays_while_it_is_edited_and_the_user_dictates(self):
+        QTest.keyClicks(self.popup.edit, '!')
+        self.index('29991231-235959-999.wav', '新的')
+        self.state.dictated()
+        self.assert_shown('終於有字了!')
+        self.assertEqual([wav for wav, _text in self.state.entries],
+                         ['29991231-235959-999.wav', self.times[0], self.wav])
+        self.enter()
+        self.assertEqual(self.sent, ['終於有字了!'])
+
+    def test_another_entry_and_back(self):
+        self.select(self.times[0])
+        self.state.reload()
+        self.select(self.wav)
+        self.assert_shown()
+
+    def test_deleting_it(self):
+        with mock.patch.object(cpn.CorrectionPanel, 'ask_delete', return_value=True):
+            self.assertTrue(self.panel.delete_record(self.wav))
+        for _twice in range(2):
+            self.assertEqual([wav for wav, _text in self.state.entries], self.times[:2])
+            self.state.reload()
+
+
+class TheSelectedOneGoes(Waiting):
+    """Enter never sends an entry that took the place of another without the user's doing."""
+
+    def setUp(self):
+        super().setUp()
+        self.sent = []
+        self.popup.panel.submitted.connect(lambda text, _submission: self.sent.append(text))
+
+    def enter(self):
+        for widget in (self.popup.edit, self.popup.list):
+            self.popup.panel._last_submit = 0
+            QTest.keyClick(widget, Qt.Key_Return)
+
+    def silent(self):
+        """It has no speech in it, and goes at the next dictation."""
+        self.show()
+        self.select(self.wav)
+        self.state.set_waiting_state(self.wav, waiting_note.SILENT)
+        self.state.dictated()
+        self.assertEqual(self.popup.panel._shown_wav, self.times[3], 'control: another took its place')
+
+    def test_no_speech_was_heard(self):
+        self.silent()
+        self.enter()
+        self.state.reload()
+        QTest.keyClicks(self.popup.edit, 'x')       # typed for the one that has gone
+        self.enter()
+        self.assertEqual(self.sent, [])
+        self.assertTrue(self.popup.isVisible())
+
+    def test_the_user_selects_it(self):
+        def click(widget):
+            QTest.mouseClick(widget.viewport(), Qt.LeftButton)
+
+        def click_the_row():
+            view = self.popup.list
+            QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.NoModifier,
+                             view.visualItemRect(view.currentItem()).center())
+        for doing in (click_the_row, lambda: click(self.popup.edit),
+                      lambda: QTest.keyClick(self.popup.list, Qt.Key_Up),
+                      lambda: QTest.keyClick(self.popup.edit, Qt.Key_Down, Qt.AltModifier)):
+            self.sent.clear()
+            self.silent()
+            doing()
+            self.enter()
+            self.assertEqual(len(self.sent), 2)
+            self.popup.close()
+
+    def test_only_this_one_from_the_menu(self):
+        self.silent()
+        self.popup.panel._prepare_record_menu(self.times[3])
+        self.popup.panel._last_submit = 0
+        self.popup.panel._menu_only_this()
+        self.assertEqual(len(self.sent), 1)
+
+    def test_it_opens_again(self):
+        self.silent()
+        self.popup.close()
+        self.popup.open_popup()
+        self.enter()
+        self.assertEqual(len(self.sent), 2)
+
+    def test_deleted_here_or_in_the_other_view(self):
+        self.show()
+        for view, wanted in ((self.popup.panel, 2), (self.panel, 0)):
+            self.sent.clear()
+            wav = self.state.entries[0][0]
+            self.select(wav)
+            with mock.patch.object(cpn.CorrectionPanel, 'ask_delete', return_value=True):
+                self.assertTrue(view.delete_record(wav))
+            self.enter()
+            self.assertEqual(len(self.sent), wanted)
+
+
 class AFailedOne(Waiting):
     """Its recognition failed: another thing than a program that ended."""
 

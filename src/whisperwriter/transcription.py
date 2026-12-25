@@ -1227,7 +1227,8 @@ def is_only_punctuation(text):
     return seen
 
 
-def transcribe(audio_data, local_model=None, context=None, session=None, original=None, saved=None):
+def transcribe(audio_data, local_model=None, context=None, session=None, original=None, saved=None,
+               window=None):
     """Recording in, post-processed text out; called on the ResultThread.
 
     `context`: the previous segment's text, given only by the continuous recorder when the
@@ -1237,6 +1238,7 @@ def transcribe(audio_data, local_model=None, context=None, session=None, origina
     `original`: the same sound as the microphone gave it (capture.Original), the one to keep
     (#247); None when it is the 16 kHz sound itself.
     `saved`: what `keep_recording` gave for it, when the caller has kept it already (#296).
+    `window`: the one that was in front when the recording began, for a text that comes later (#296).
 
     Hands the recording to the writer's thread when misc.save_recordings is not 0 (a failure there
     is logged and the dictation goes on), times engine plus post-processing, and logs the final
@@ -1268,7 +1270,7 @@ def transcribe(audio_data, local_model=None, context=None, session=None, origina
     except Exception:
         if saved is not None:           # #296: it stands in the list, with a button
             saved.add_done_callback(lambda done: done.exception() is None
-                                    and unfinished.mark_failed(saved.folder, done.result()))
+                                    and unfinished.mark_failed(saved.folder, done.result(), window))
         raise
     decoded_with = decode_log.take_note()
 

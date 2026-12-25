@@ -77,6 +77,10 @@ window.set_model_controller(controller)
 window.show()
 window.resize(1100, 900)
 window.show_model_settings()
+# The numbers of tokens come from a worker thread and give the page another height, which ends a slide (as it
+# should). Since #381 that thread does not hold the others up, so on a busy computer they came in the middle.
+window.token_budget.flush()
+assert window.token_budget.applied == window.token_budget.sequence, 'the tokens were not counted'
 clock.run()
 # a thread counts the prompt's tokens and gives the page one line more: not in the middle of a slide
 note, until = window.token_budget.total_note, time.monotonic() + 30

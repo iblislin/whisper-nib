@@ -114,8 +114,10 @@ def scenes(holder):
             keep.extend((store, queue, view))
             # the 「詞庫」 page has a switch in each row (#224)
             window.dictionary_page.set_dictionary(probe.synthetic_dictionary(root, 3))
+            window.show()       # the page asks its worker thread for the rows when it is seen, not before
             window.tabs.setCurrentIndex(window.dictionary_index)
-            probe.wait_until(app, lambda: len(window.dictionary_page.switches) == 3)
+            if not probe.wait_until(app, lambda: len(window.dictionary_page.switches) == 3, timeout_s=60):
+                raise RuntimeError('the dictionary page did not show its three rows within 60 s')
             # the section of the Misc page that only Windows shows
             window.environment = window.environment._replace(platform='win32')
             window.build_run_as_admin_block(system=mock.MagicMock())
