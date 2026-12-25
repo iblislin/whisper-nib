@@ -64,6 +64,7 @@ from accounts import app_codes as app_codes_mod
 from accounts import chart as chart_mod
 from accounts import config as config_mod
 from accounts import i18n
+from accounts import issuers as issuers_mod
 from accounts import oidc as oidc_mod
 from accounts import recheck as recheck_mod
 from accounts import session as session_mod
@@ -362,6 +363,8 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         config_mod.load_providers(settings.providers_file)
     signer = _signer(settings)
     store = keys_mod.KeyStore(settings.key_db, clock=clock)
+    # before anything acts on an owner: the re-check would take stored tokens to the new address
+    issuers_mod.check(store.path, providers)
     ledger = accounting_mod.Accounting.from_settings(settings, clock=clock)
     admins = Admins(settings.key_db, clock=clock)
     codes = app_codes_mod.AppCodes(settings.key_db, clock=clock)

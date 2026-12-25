@@ -103,6 +103,7 @@ class Provider:
     scopes: tuple
     gates: tuple
     recheck: bool = False       # ask again with a refresh token (accounts/recheck.py, #29)
+    previous_issuer_url: str | None = None      # it moved from there (accounts/issuers.py)
 
     def admits(self, claims):
         """True when every gate passes. A provider always has at least one gate (the loader
