@@ -921,12 +921,13 @@ LocalCheck = collections.namedtuple('LocalCheck', 'state path')
 # has no digest to compare it with: no sums, or none for this name)
 
 
-def local_candidates(remote, environ=None, frozen=None, executable=None):
+def local_candidates(remote, environ=None, frozen=None, executable=None, bundled=None):
     """The files that may be `remote` on this computer: its names in the models directories
     (every one of `model_dirs()`, the one in use first; in each the current name first, then the
     legacy ones, `asset_names`) and the model an rc.5 full install keeps under the install dir
     (when its variant.txt names this model). A preview adapter is where `find_adapter` looks
-    (#208: the full portable zip keeps it under the install dir). Only non-empty files."""
+    (#208: the full portable zip keeps it under the install dir). Only non-empty files. `bundled`: what
+    `bundled_here` said, for a caller that asks about many models."""
     found = []
     folders = model_dirs(environ)
     if is_adapter(remote.spec):
@@ -937,13 +938,18 @@ def local_candidates(remote, environ=None, frozen=None, executable=None):
             path = os.path.join(folder, name)
             if _is_model_file(path):
                 found.append(path)
-    bundled = _bundled_model_file(frozen, executable)
-    if bundled:
-        here = _bundled_asset(frozen, executable, os.path.basename(bundled))
-        if (here is not None and here.key == remote.key
-                and not any(_same_path(bundled, p) for p in found)):
-            found.append(bundled)
+    path, key = bundled if bundled is not None else bundled_here(frozen, executable)
+    if key == remote.key and not any(_same_path(path, p) for p in found):
+        found.append(path)
     return found
+
+
+def bundled_here(frozen=None, executable=None):
+    """(path, MODEL_ASSETS key) of the model under the install dir; (None, None) when there is none, or when
+    its variant.txt names no model."""
+    path = _bundled_model_file(frozen, executable)
+    asset = _bundled_asset(frozen, executable, os.path.basename(path)) if path else None
+    return (path, asset.key) if asset is not None else (None, None)
 
 
 SUMS_KIND = 'sums'          # a ResponseCache entry that is a SHA256SUMS.txt (stored_expected)
