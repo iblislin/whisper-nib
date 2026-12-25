@@ -1211,7 +1211,8 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         need_csrf(session, csrf)
         if key_policy().fixed:          # the page offers no button then
             raise HTTPException(status_code=403)
-        days = int(max_days) if re.fullmatch(r'[0-9]{1,4}', max_days.strip()) else 0
+        # no strip(): it takes off control characters that int() refuses; a number field sends none
+        days = int(max_days) if re.fullmatch(r'[0-9]{1,4}', max_days) else 0
         if not 1 <= days <= key_ends.MAX_DAYS or allow_never not in ('yes', 'no'):
             return admin_page(session, error_notice(
                 _('The longest lifetime must be a whole number of days from 1 to {max}.').format(

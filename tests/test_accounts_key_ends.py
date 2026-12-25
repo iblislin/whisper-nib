@@ -384,6 +384,15 @@ class AdminPolicyTest(EndsCase):
                 self.assertIn('ui negative message', response.text)
         self.assertEqual(self.policy(), (365, False))
 
+    def test_a_number_of_days_with_a_control_character(self):
+        root = self.admin()
+        for days in ('30\x1c', '\x1d30', '30\x1f', '\x8530'):        # strip() takes them off
+            with self.subTest(days=ascii(days)):
+                response = self.set_policy(root, max_days=days)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('ui negative message', response.text)
+        self.assertEqual(self.policy(), (365, False))
+
     def test_the_configuration_stands_above_the_page(self):
         self.set_policy(self.admin(), max_days='730', allow_never='yes')
         for days, shown, never in ((90, '90', 'no'), (0, '3650', 'yes')):
