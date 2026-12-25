@@ -94,6 +94,12 @@ def write(where, tid, text):
     return None
 
 
+def paths(where, tid):
+    """Where a copy of `tid` can be, also one that is half written."""
+    return [os.path.join(place.folder, f'{tid}.json{end}') for place in where if _is_ours(place.folder)
+            for end in ('', '.tmp')]
+
+
 def found(where):
     """{id: path of its newest copy}."""
     newest = {}

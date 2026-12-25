@@ -10,6 +10,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import json
 import shutil
 import subprocess
 import unittest
@@ -41,6 +42,8 @@ class DeletionCase(StoreCase):
             shutil.copy2(self.path(self.gone, 'transcript.json'), path)
         os.mkdir(self.path(self.gone, 'a folder'))
         self.write(self.path(self.gone, 'a folder', 'a file'), TEXT.encode())
+        for path in self.tree():        # written a while ago, as every transcript that is deleted
+            os.utime(path, (os.stat(path).st_mtime - 60,) * 2)
         self.neighbour = {name: data for name, data in self.tree().items() if self.keep in name}
         self.assertEqual(len(self.neighbour), 2)
 
@@ -145,27 +148,61 @@ class TheNextStart(DeletionCase):
 
     def test_a_copy_elsewhere_does_not_bring_it_back(self):
         """Killed right after the mark: the copy, and the newer text beside, are still there."""
-        folders._mark(self.path(self.gone))
+        folders._mark(self.path(self.gone), self.gone, self.store._copy_places)
         self.assertEqual(self.start(), [self.keep])
         self.assertEqual(self.left(), [])
 
+    def assert_kept(self):
+        for when in ('at the next start', 'nor at a later one'):
+            self.assertIn(self.gone, self.start(), when)
+            self.assertFalse(os.path.exists(self.path(self.gone, folders.MARK)))
+            self.assertTrue(os.path.exists(self.path(self.gone, 'audio.wav')), when)
+
     def test_one_that_was_written_since_is_kept(self):
+        """The clock may have gone back since: only that the file is not the one of then counts."""
         edits = {'in its place': 'transcript.json', 'beside it': 'transcript.json.tmp', 'elsewhere': None}
         for where, name in edits.items():
-            with self.subTest(where):
+            for later in (5, -3600):
+                with self.subTest(where, later=later):
+                    self.fail()
+                    then = os.stat(self.path(self.gone, folders.MARK)).st_mtime + later
+                    path = self.path(self.gone, name) if name else os.path.join(self.elsewhere, f'{self.gone}.json')
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    if not os.path.exists(path):
+                        shutil.copy2(self.path(self.gone, 'transcript.json'), path)
+                    os.utime(path, (then, then))
+                    self.assert_kept()
+
+    def test_the_same_time_with_another_length_is_another_text(self):
+        self.fail()
+        path = self.path(self.gone, 'transcript.json')
+        when = os.stat(path).st_mtime_ns
+        with open(path, 'ab') as f:
+            f.write(b' ')
+        os.utime(path, ns=(when, when))
+        self.assert_kept()
+
+    def test_the_time_of_the_mark_itself_is_kept(self):
+        """A file system with a time of whole seconds: before or after cannot be told."""
+        self.fail()
+        path, mark = self.path(self.gone, 'transcript.json'), self.path(self.gone, folders.MARK)
+        when = os.stat(path).st_mtime_ns
+        os.utime(mark, ns=(when, when))
+        self.assert_kept()
+
+    def test_when_it_cannot_be_decided_it_is_kept(self):
+        for content in (b'', b'[[1, 2', b'{}', b'null', b'\xff', b'[1]', b'[]'):
+            with self.subTest(content):
                 self.fail()
-                os.utime(self.path(self.gone, 'transcript.json'), (1, 1))       # not the one of the case before
-                mark = self.path(self.gone, folders.MARK)
-                then = os.stat(mark).st_mtime + 5
-                path = self.path(self.gone, name) if name else os.path.join(self.elsewhere, f'{self.gone}.json')
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                if not os.path.exists(path):
-                    shutil.copy2(self.path(self.gone, 'transcript.json'), path)
-                os.utime(path, (then, then))
-                for _ in range(2):              # nor at a later start
-                    self.assertIn(self.gone, self.start())
-                    self.assertFalse(os.path.exists(mark))
-                    self.assertTrue(os.path.exists(self.path(self.gone, 'audio.wav')))
+                self.write(self.path(self.gone, folders.MARK), content)
+                self.assert_kept()
+
+    def test_the_mark_holds_numbers_and_no_text(self):
+        self.fail()
+        with open(self.path(self.gone, folders.MARK), encoding='ascii') as f:
+            texts = json.load(f)
+        self.assertGreaterEqual(len(texts), 1)
+        self.assertTrue(all(type(n) is int for text in texts for n in text), texts)
 
     def test_when_nothing_says_whether_it_was_written_it_waits(self):
         self.fail()
@@ -183,9 +220,6 @@ class TheNextStart(DeletionCase):
 
     def test_an_edit_in_the_program_is_such_a_change(self):
         self.fail()
-        mark = self.path(self.gone, folders.MARK)
-        os.utime(mark, (1, 1))
-        os.utime(self.path(self.gone, 'transcript.json'), (0, 0))
         self.store.set_edit(self.gone, 0, 'EDITED')
         self.assertIn(self.gone, self.start())
         self.assertEqual(self.on_disk(self.gone)['cues'][0]['edited'], 'EDITED')

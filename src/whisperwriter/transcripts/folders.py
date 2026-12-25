@@ -4,13 +4,14 @@
 Where the transcripts are, and how the folder of one is deleted (#358).
 
 `transcript.json` goes last: a transcript of which something is left, because the program was ended or a
-file is held open, is still in the list and can be deleted again. An empty file `.deleting` in the folder,
-made before anything goes, says that the user has deleted it: the next start finishes it (`finish`). A
-folder that has neither is not touched by anybody here.
+file is held open, is still in the list and can be deleted again. A file `.deleting` in the folder, made
+before anything goes, says that the user has deleted it, and which texts there were: the next start
+finishes it (`finish`). A folder that has neither is not touched by anybody here.
 
 No Qt here: the start-up worker loads this without the rest of the transcriber.
 """
 import errno
+import json
 import os
 import re
 import shutil
@@ -39,7 +40,7 @@ def delete(root, tid, copy_places):
     folder = os.path.join(root, tid)
     with _LOCK:
         if not os.path.islink(folder):
-            _mark(folder)
+            _mark(folder, tid, copy_places)
         return _delete(folder, tid, copy_places)
 
 
@@ -47,14 +48,15 @@ def finish(root, copy_places):
     """Finish each deletion that an earlier run did not get to the end of. Returns the folders that hold
     something but no transcript, although nobody deleted them: they are left alone.
 
-    A transcript that was written after the deletion failed is kept: the user has gone on with it."""
+    A start deletes a transcript only when the user has deleted it and nobody has written it since: the
+    mark tells the size and time of each of its texts then, and another text, or a mark that says
+    nothing, keeps it."""
     strays = []
     with _LOCK:
         try:
             names = sorted(name for name in os.listdir(root) if ID_PATTERN.match(name))
         except OSError:
             return strays
-        copies = None
         for tid in names:
             folder = os.path.join(root, tid)
             try:
@@ -63,14 +65,11 @@ def finish(root, copy_places):
                 if _is_stray(folder):
                     strays.append(folder)
                 continue
-            if copies is None:
-                copies = unsaved_copies.found(copy_places)
-            texts = [os.path.join(folder, FILE_NAME + end) for end in ('', '.tmp', '.tmp2')]
             try:
-                written = max(_written(path) for path in (*texts, copies.get(tid)) if path)
+                untouched = _untouched(folder, tid, copy_places, since)
             except OSError:         # nothing says whether the user has gone on with it: the next start
                 continue
-            if written > since:
+            if not untouched:
                 _remove_file(os.path.join(folder, MARK))
                 continue
             error = _delete(folder, tid, copy_places)
@@ -88,20 +87,44 @@ def _is_stray(folder):
         return False
 
 
-def _mark(folder):
+def _texts(folder, tid, copy_places):
+    """[size, time] of every file that holds the text of `tid`, wherever it is: a rename changes neither.
+    OSError when one cannot be looked at."""
+    texts = []
+    for path in [os.path.join(folder, FILE_NAME + end) for end in ('', '.tmp', '.tmp2')] + \
+            unsaved_copies.paths(copy_places, tid):
+        try:
+            info = os.stat(path)
+        except FileNotFoundError:
+            continue
+        texts.append([info.st_size, info.st_mtime_ns])
+    return texts
+
+
+def _mark(folder, tid, copy_places):
+    """Numbers only: what `_texts` says now."""
     try:
-        path = os.path.join(folder, MARK)
-        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
-        os.utime(path)              # a second try is a new decision of the user
+        texts = _texts(folder, tid, copy_places)
+    except OSError:
+        texts = None                # cannot be compared: it is kept
+    try:
+        fd = os.open(os.path.join(folder, MARK), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w', encoding='ascii') as f:
+            json.dump(texts, f)
     except OSError:                 # no folder, or no room: the order alone keeps it in the list
         pass
 
 
-def _written(path):
+def _untouched(folder, tid, copy_places, since):
+    """Whether each text that is there now was there when the mark was made, at the time `since`. One of
+    that very moment may be of before or after, on a file system with a coarse time."""
     try:
-        return os.stat(path).st_mtime_ns
-    except FileNotFoundError:
-        return 0
+        with open(os.path.join(folder, MARK), 'rb') as f:
+            before = json.loads(f.read())
+    except (OSError, ValueError):
+        return False
+    return isinstance(before, list) and all(
+        text in before and text[1] != since for text in _texts(folder, tid, copy_places))
 
 
 def _remove_file(path):
