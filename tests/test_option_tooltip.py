@@ -7,7 +7,7 @@ tooltip, automatically.
 One bullet per offered option, '<option label>: <option help>' in the interface language, after
 the first paragraph of the description. It is built from metadata (`option_labels`,
 `option_help`, the options in view), never by the name of a setting, and it follows the options
-that follow another setting (compute type follows Device). The description no longer repeats the
+that follow another setting (the waveform follows the style of the status window). The description no longer repeats the
 options by their stored values.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_option_tooltip
@@ -125,6 +125,48 @@ class RecordingMode(unittest.TestCase):
         self.assertTrue(items[0].startswith('連續：'), items[0])
         self.assertTrue(items[3].startswith('按住錄音：'), items[3])
         self.assertIn(sw.option_help(MODE, setting.meta, 'hold_to_record'), items[3])
+
+
+class OptionsThatFollowAnother(unittest.TestCase):
+    """#51: `option_when` and `option_same_as` in the real window. The one setting that has them is the
+    waveform of the status window (#255): None is offered with a round style only, and a None that is
+    stored counts as Time with the bar."""
+
+    STYLE, WAVEFORM = 'misc.status_style', 'misc.status_waveform'
+
+    def window(self, style, waveform='time'):
+        themed(self)
+        w = env_window(self, ENVIRONMENTS['linux (nothing installed)'],
+                       **{self.STYLE: style, self.WAVEFORM: waveform, 'misc.status_style_custom': True})
+        return w.settings[self.WAVEFORM], w.settings[self.STYLE]
+
+    def seen(self, setting):
+        """The options in view, by the widget and by the tooltip."""
+        return (setting.shown_options(),
+                [item.split(':')[0] for item in bullets(setting.field.control.toolTip())])
+
+    def test_the_options_and_the_tooltip_change_live(self):
+        bar = (['time', 'spectrum'], ['Time', 'Spectrum'])
+        round_one = (['none', 'time', 'spectrum'], ['None', 'Time', 'Spectrum'])
+        setting, style = self.window('bar')
+        self.assertEqual(self.seen(setting), bar)
+        style.set_value('ring')
+        self.assertEqual(self.seen(setting), round_one)
+        self.assertEqual(setting.field.form.toolTip(), setting.field.control.toolTip())
+        style.set_value('bar')
+        self.assertEqual(self.seen(setting), bar)
+
+    def test_a_stored_value_is_shown_as_what_it_does_and_kept(self):
+        for style, shown in (('bar', 'time'), ('ring', 'none')):
+            with self.subTest(style=style):
+                setting, _style = self.window(style, 'none')
+                self.assertEqual((setting.widget.value(), setting.value()), (shown, 'none'))
+                self.assertIsNone(setting.validate())
+
+    def test_another_choice_ends_that(self):
+        setting, _style = self.window('bar', 'none')
+        setting.widget.set_value('spectrum')
+        self.assertEqual(setting.value(), 'spectrum')
 
 
 class EveryOptionHelp(unittest.TestCase):
