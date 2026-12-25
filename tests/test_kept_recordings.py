@@ -31,7 +31,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import audio_clip, main, record_delete, transcription as tr
+from whisperwriter import audio_clip, main, record_delete, transcription as tr, unfinished
 from whisperwriter.capture import Original
 from whisperwriter.evalset import store
 from whisperwriter.ui import correction_panel, label_stats
@@ -63,7 +63,11 @@ class Folder(unittest.TestCase):
         for patcher in (mock.patch.object(ConfigManager, '_instance', cm),
                         mock.patch.object(ConfigManager, 'console_print', self.said.append),
                         mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': self.dir}),
-                        mock.patch.object(tr, 'transcribe_local', lambda *args, **kw: 'text')):
+                        mock.patch.object(tr, 'transcribe_local', lambda *args, **kw: 'text'),
+                        # what a module before this one left (its program's listener), and what the
+                        # clean-up in a test here would leave behind with it: "the program ends"
+                        mock.patch.object(unfinished, 'listener', None),
+                        mock.patch.object(unfinished, 'program_ends', False)):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.addCleanup(tr.finish_recordings, WAIT)
