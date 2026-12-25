@@ -1,0 +1,1990 @@
+{
+ "OpenAI | nothing set": {
+  "request": "POST https://api.openai.com/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.0"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "OpenAI | everything set": {
+  "request": "POST https://api.openai.com/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "以下是繁體中文的句子。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "OpenAI | with the text before": {
+  "request": "POST https://api.openai.com/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "以下是繁體中文的句子。 我們昨天把測試機搬到新的機櫃，今天要確認網路。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "OpenAI | at the limits": {
+  "request": "POST https://api.openai.com/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。 的機櫃，今天要確認網路。我們昨天把測試機搬到新的機櫃，今天要確認網路。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "no answer yet | nothing set": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.0"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.0,0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "no answer yet | everything set": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "以下是繁體中文的句子。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "hotwords",
+    null,
+    null,
+    "Kafka, Docker, 部署"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "no answer yet | with the text before": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "以下是繁體中文的句子。 我們昨天把測試機搬到新的機櫃，今天要確認網路。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "hotwords",
+    null,
+    null,
+    "Kafka, Docker, 部署"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "no answer yet | at the limits": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。 的機櫃，今天要確認網路。我們昨天把測試機搬到新的機櫃，今天要確認網路。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "hotwords",
+    null,
+    null,
+    "名詞0, 名詞1, 名詞2, 名詞3, 名詞4, 名詞5, 名詞6, 名詞7, 名詞8, 名詞9, 名詞10, 名詞11, 名詞12, 名詞13, 名詞14, 名詞15, 名詞16, 名詞17, 名詞18, 名詞19, 名詞20, 名詞21, 名詞22, 名詞23, 名詞24, 名詞25, 名詞26, 名詞27, 名詞28, 名詞29, 名詞30, 名詞31, 名詞32, 名詞33, 名詞34, 名詞35, 名詞36, 名詞37, 名詞38, 名詞39, 名詞40, 名詞41, 名詞42, 名詞43, 名詞44, 名詞45, 名詞46, 名詞47, 名詞48, 名詞49, 名詞50, 名詞51, 名詞52, 名詞53, 名詞54, 名詞55, 名詞56, 名詞57, 名詞58, 名詞59, 名詞60, 名詞61, 名詞62, 名詞63, 名詞64, 名詞65, 名詞66, 名詞67, 名詞68, 名詞69, 名詞70, 名詞71, 名詞72, 名詞73, 名詞74, 名詞75, 名詞76, 名詞77, 名詞78, 名詞79, 名詞80, 名詞81, 名詞82, 名詞83, 名詞84, 名詞85, 名詞86, 名詞87, 名詞88, 名詞89"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "unknown server | nothing set": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.0"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.0,0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "unknown server | everything set": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "以下是繁體中文的句子。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "hotwords",
+    null,
+    null,
+    "Kafka, Docker, 部署"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "unknown server | with the text before": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "以下是繁體中文的句子。 我們昨天把測試機搬到新的機櫃，今天要確認網路。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "hotwords",
+    null,
+    null,
+    "Kafka, Docker, 部署"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "unknown server | at the limits": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。 的機櫃，今天要確認網路。我們昨天把測試機搬到新的機櫃，今天要確認網路。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "hotwords",
+    null,
+    null,
+    "名詞0, 名詞1, 名詞2, 名詞3, 名詞4, 名詞5, 名詞6, 名詞7, 名詞8, 名詞9, 名詞10, 名詞11, 名詞12, 名詞13, 名詞14, 名詞15, 名詞16, 名詞17, 名詞18, 名詞19, 名詞20, 名詞21, 名詞22, 名詞23, 名詞24, 名詞25, 名詞26, 名詞27, 名詞28, 名詞29, 名詞30, 名詞31, 名詞32, 名詞33, 名詞34, 名詞35, 名詞36, 名詞37, 名詞38, 名詞39, 名詞40, 名詞41, 名詞42, 名詞43, 名詞44, 名詞45, 名詞46, 名詞47, 名詞48, 名詞49, 名詞50, 名詞51, 名詞52, 名詞53, 名詞54, 名詞55, 名詞56, 名詞57, 名詞58, 名詞59, 名詞60, 名詞61, 名詞62, 名詞63, 名詞64, 名詞65, 名詞66, 名詞67, 名詞68, 名詞69, 名詞70, 名詞71, 名詞72, 名詞73, 名詞74, 名詞75, 名詞76, 名詞77, 名詞78, 名詞79, 名詞80, 名詞81, 名詞82, 名詞83, 名詞84, 名詞85, 名詞86, 名詞87, 名詞88, 名詞89"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "our server 0.4.x | nothing set": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.0"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.0,0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "post_processing",
+    null,
+    null,
+    "{\"opencc_config\": \"s2twp\", \"opencc_keep\": [\"软件\"], \"replacements\": [\"a=>b\"], \"fullwidth_comma\": true, \"numerals_to_digits\": true, \"exclamation_to_period\": false, \"collapse_punctuation\": false, \"cjk_latin_spacing\": true}"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "our server 0.4.x | everything set": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "以下是繁體中文的句子。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "hotwords",
+    null,
+    null,
+    "Kafka, Docker, 部署"
+   ],
+   [
+    "post_processing",
+    null,
+    null,
+    "{\"opencc_config\": \"s2twp\", \"opencc_keep\": [\"软件\"], \"replacements\": [\"a=>b\"], \"fullwidth_comma\": true, \"numerals_to_digits\": true, \"exclamation_to_period\": false, \"collapse_punctuation\": false, \"cjk_latin_spacing\": true}"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "our server 0.4.x | with the text before": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "以下是繁體中文的句子。 我們昨天把測試機搬到新的機櫃，今天要確認網路。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "hotwords",
+    null,
+    null,
+    "Kafka, Docker, 部署"
+   ],
+   [
+    "post_processing",
+    null,
+    null,
+    "{\"opencc_config\": \"s2twp\", \"opencc_keep\": [\"软件\"], \"replacements\": [\"a=>b\"], \"fullwidth_comma\": true, \"numerals_to_digits\": true, \"exclamation_to_period\": false, \"collapse_punctuation\": false, \"cjk_latin_spacing\": true}"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "our server 0.4.x | at the limits": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。 的機櫃，今天要確認網路。我們昨天把測試機搬到新的機櫃，今天要確認網路。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "hotwords",
+    null,
+    null,
+    "名詞0, 名詞1, 名詞2, 名詞3, 名詞4, 名詞5, 名詞6, 名詞7, 名詞8, 名詞9, 名詞10, 名詞11, 名詞12, 名詞13, 名詞14, 名詞15, 名詞16, 名詞17, 名詞18, 名詞19, 名詞20, 名詞21, 名詞22, 名詞23, 名詞24, 名詞25, 名詞26, 名詞27, 名詞28, 名詞29, 名詞30, 名詞31, 名詞32, 名詞33, 名詞34, 名詞35, 名詞36, 名詞37, 名詞38, 名詞39, 名詞40, 名詞41, 名詞42, 名詞43, 名詞44, 名詞45, 名詞46, 名詞47, 名詞48, 名詞49, 名詞50, 名詞51, 名詞52, 名詞53, 名詞54, 名詞55, 名詞56, 名詞57, 名詞58, 名詞59, 名詞60, 名詞61, 名詞62, 名詞63, 名詞64, 名詞65, 名詞66, 名詞67, 名詞68, 名詞69, 名詞70, 名詞71, 名詞72, 名詞73, 名詞74, 名詞75, 名詞76, 名詞77, 名詞78, 名詞79, 名詞80, 名詞81, 名詞82, 名詞83, 名詞84, 名詞85, 名詞86, 名詞87, 名詞88, 名詞89"
+   ],
+   [
+    "post_processing",
+    null,
+    null,
+    "{\"opencc_config\": \"s2twp\", \"opencc_keep\": [\"软件\"], \"replacements\": [\"a=>b\"], \"fullwidth_comma\": true, \"numerals_to_digits\": true, \"exclamation_to_period\": false, \"collapse_punctuation\": false, \"cjk_latin_spacing\": true}"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "our server, every field | nothing set": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.0"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.0,0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "post_processing",
+    null,
+    null,
+    "{\"opencc_config\": \"s2twp\", \"opencc_keep\": [\"软件\"], \"replacements\": [\"a=>b\"], \"fullwidth_comma\": true, \"numerals_to_digits\": true, \"exclamation_to_period\": false, \"collapse_punctuation\": false, \"cjk_latin_spacing\": true}"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "our server, every field | everything set": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "以下是繁體中文的句子。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "hotwords",
+    null,
+    null,
+    "Kafka, Docker, 部署"
+   ],
+   [
+    "post_processing",
+    null,
+    null,
+    "{\"opencc_config\": \"s2twp\", \"opencc_keep\": [\"软件\"], \"replacements\": [\"a=>b\"], \"fullwidth_comma\": true, \"numerals_to_digits\": true, \"exclamation_to_period\": false, \"collapse_punctuation\": false, \"cjk_latin_spacing\": true}"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "our server, every field | with the text before": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "以下是繁體中文的句子。 我們昨天把測試機搬到新的機櫃，今天要確認網路。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "hotwords",
+    null,
+    null,
+    "Kafka, Docker, 部署"
+   ],
+   [
+    "post_processing",
+    null,
+    null,
+    "{\"opencc_config\": \"s2twp\", \"opencc_keep\": [\"软件\"], \"replacements\": [\"a=>b\"], \"fullwidth_comma\": true, \"numerals_to_digits\": true, \"exclamation_to_period\": false, \"collapse_punctuation\": false, \"cjk_latin_spacing\": true}"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "our server, every field | at the limits": {
+  "request": "POST http://127.0.0.1:9/v1/audio/transcriptions",
+  "headers": {
+   "authorization": "Bearer dummy-key-for-tests",
+   "content-type": "multipart/form-data",
+   "traceparent": "(there)"
+  },
+  "parts": [
+   [
+    "model",
+    null,
+    null,
+    "whisper-1"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。句子要有標點，專有名詞用原文。 的機櫃，今天要確認網路。我們昨天把測試機搬到新的機櫃，今天要確認網路。"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.2"
+   ],
+   [
+    "vad_filter",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "condition_on_previous_text",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "temperature_fallback",
+    null,
+    null,
+    "0.2,0.4,0.6,0.8,1.0"
+   ],
+   [
+    "hotwords",
+    null,
+    null,
+    "名詞0, 名詞1, 名詞2, 名詞3, 名詞4, 名詞5, 名詞6, 名詞7, 名詞8, 名詞9, 名詞10, 名詞11, 名詞12, 名詞13, 名詞14, 名詞15, 名詞16, 名詞17, 名詞18, 名詞19, 名詞20, 名詞21, 名詞22, 名詞23, 名詞24, 名詞25, 名詞26, 名詞27, 名詞28, 名詞29, 名詞30, 名詞31, 名詞32, 名詞33, 名詞34, 名詞35, 名詞36, 名詞37, 名詞38, 名詞39, 名詞40, 名詞41, 名詞42, 名詞43, 名詞44, 名詞45, 名詞46, 名詞47, 名詞48, 名詞49, 名詞50, 名詞51, 名詞52, 名詞53, 名詞54, 名詞55, 名詞56, 名詞57, 名詞58, 名詞59, 名詞60, 名詞61, 名詞62, 名詞63, 名詞64, 名詞65, 名詞66, 名詞67, 名詞68, 名詞69, 名詞70, 名詞71, 名詞72, 名詞73, 名詞74, 名詞75, 名詞76, 名詞77, 名詞78, 名詞79, 名詞80, 名詞81, 名詞82, 名詞83, 名詞84, 名詞85, 名詞86, 名詞87, 名詞88, 名詞89"
+   ],
+   [
+    "post_processing",
+    null,
+    null,
+    "{\"opencc_config\": \"s2twp\", \"opencc_keep\": [\"软件\"], \"replacements\": [\"a=>b\"], \"fullwidth_comma\": true, \"numerals_to_digits\": true, \"exclamation_to_period\": false, \"collapse_punctuation\": false, \"cjk_latin_spacing\": true}"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "whisper.cpp here, dictation | nothing set": {
+  "request": "POST http://127.0.0.1:1/inference",
+  "headers": {
+   "content-type": "multipart/form-data"
+  },
+  "parts": [
+   [
+    "response_format",
+    null,
+    null,
+    "text"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "auto"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.00"
+   ],
+   [
+    "temperature_inc",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "beam_size",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "best_of",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "no_timestamps",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "suppress_nst",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "max_context",
+    null,
+    null,
+    "224"
+   ],
+   [
+    "carry_initial_prompt",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "vad",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "whisper.cpp here, dictation | everything set": {
+  "request": "POST http://127.0.0.1:1/inference",
+  "headers": {
+   "content-type": "multipart/form-data"
+  },
+  "parts": [
+   [
+    "response_format",
+    null,
+    null,
+    "text"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "temperature_inc",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "beam_size",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "best_of",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "no_timestamps",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "suppress_nst",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "max_context",
+    null,
+    null,
+    "22"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "Kafka, Docker, 部署"
+   ],
+   [
+    "carry_initial_prompt",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "vad",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "vad_threshold",
+    null,
+    null,
+    "0.5"
+   ],
+   [
+    "vad_min_speech_duration_ms",
+    null,
+    null,
+    "0"
+   ],
+   [
+    "vad_min_silence_duration_ms",
+    null,
+    null,
+    "2000"
+   ],
+   [
+    "vad_speech_pad_ms",
+    null,
+    null,
+    "400"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "whisper.cpp here, dictation | with the text before": {
+  "request": "POST http://127.0.0.1:1/inference",
+  "headers": {
+   "content-type": "multipart/form-data"
+  },
+  "parts": [
+   [
+    "response_format",
+    null,
+    null,
+    "text"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "temperature_inc",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "beam_size",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "best_of",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "no_timestamps",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "suppress_nst",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "max_context",
+    null,
+    null,
+    "92"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "Kafka, Docker, 部署 我們昨天把測試機搬到新的機櫃，今天要確認網路。"
+   ],
+   [
+    "carry_initial_prompt",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "vad",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "vad_threshold",
+    null,
+    null,
+    "0.5"
+   ],
+   [
+    "vad_min_speech_duration_ms",
+    null,
+    null,
+    "0"
+   ],
+   [
+    "vad_min_silence_duration_ms",
+    null,
+    null,
+    "2000"
+   ],
+   [
+    "vad_speech_pad_ms",
+    null,
+    null,
+    "400"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "whisper.cpp here, dictation | at the limits": {
+  "request": "POST http://127.0.0.1:1/inference",
+  "headers": {
+   "content-type": "multipart/form-data"
+  },
+  "parts": [
+   [
+    "response_format",
+    null,
+    null,
+    "text"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "temperature_inc",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "beam_size",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "best_of",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "no_timestamps",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "suppress_nst",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "max_context",
+    null,
+    null,
+    "224"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "名詞0, 名詞1, 名詞2, 名詞3, 名詞4, 名詞5, 名詞6, 名詞7, 名詞8, 名詞9, 名詞10, 名詞11, 名詞12, 名詞13, 名詞14, 名詞15, 名詞16, 名詞17, 名詞18, 名詞19, 名詞20, 名詞21, 名詞22, 名詞23, 名詞24, 名詞25, 名詞26, 名詞27, 名詞28, 名詞29, 名詞30, 名詞31, 名詞32, 名詞33, 名詞34, 名詞35, 名詞36, 名詞37, 名詞38, 名詞39, 名詞40, 名詞41, 名詞42, 名詞43, 名詞44, 名詞45, 名詞46, 名詞47, 名詞48, 名詞49, 名詞50, 名詞51, 名詞52, 名詞53, 名詞54, 名詞55, 名詞56, 名詞57, 名詞58, 名詞59, 名詞60, 名詞61, 名詞62, 名詞63, 名詞64, 名詞65, 名詞66, 名詞67, 名詞68, 名詞69, 名詞70, 名詞71, 名詞72, 名詞73, 名詞74, 名詞75, 名詞76, 名詞77, 名詞78, 名詞79, 名詞80, 名詞81, 名詞82, 名詞83, 名詞84, 名詞85, 名詞86, 名詞87, 名詞88, 名詞89"
+   ],
+   [
+    "carry_initial_prompt",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "vad",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "vad_threshold",
+    null,
+    null,
+    "0.5"
+   ],
+   [
+    "vad_min_speech_duration_ms",
+    null,
+    null,
+    "0"
+   ],
+   [
+    "vad_min_silence_duration_ms",
+    null,
+    null,
+    "2000"
+   ],
+   [
+    "vad_speech_pad_ms",
+    null,
+    null,
+    "400"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "whisper.cpp here, transcript | nothing set": {
+  "request": "POST http://127.0.0.1:1/inference",
+  "headers": {
+   "content-type": "multipart/form-data"
+  },
+  "parts": [
+   [
+    "response_format",
+    null,
+    null,
+    "verbose_json"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "auto"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.00"
+   ],
+   [
+    "temperature_inc",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "beam_size",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "best_of",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "no_timestamps",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "suppress_nst",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "max_context",
+    null,
+    null,
+    "224"
+   ],
+   [
+    "carry_initial_prompt",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "vad",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "no_language_probabilities",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "whisper.cpp here, transcript | everything set": {
+  "request": "POST http://127.0.0.1:1/inference",
+  "headers": {
+   "content-type": "multipart/form-data"
+  },
+  "parts": [
+   [
+    "response_format",
+    null,
+    null,
+    "verbose_json"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "temperature_inc",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "beam_size",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "best_of",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "no_timestamps",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "suppress_nst",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "max_context",
+    null,
+    null,
+    "22"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "Kafka, Docker, 部署"
+   ],
+   [
+    "carry_initial_prompt",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "vad",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "vad_threshold",
+    null,
+    null,
+    "0.5"
+   ],
+   [
+    "vad_min_speech_duration_ms",
+    null,
+    null,
+    "0"
+   ],
+   [
+    "vad_min_silence_duration_ms",
+    null,
+    null,
+    "2000"
+   ],
+   [
+    "vad_speech_pad_ms",
+    null,
+    null,
+    "400"
+   ],
+   [
+    "no_language_probabilities",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "whisper.cpp here, transcript | with the text before": {
+  "request": "POST http://127.0.0.1:1/inference",
+  "headers": {
+   "content-type": "multipart/form-data"
+  },
+  "parts": [
+   [
+    "response_format",
+    null,
+    null,
+    "verbose_json"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "temperature_inc",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "beam_size",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "best_of",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "no_timestamps",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "suppress_nst",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "max_context",
+    null,
+    null,
+    "92"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "Kafka, Docker, 部署 我們昨天把測試機搬到新的機櫃，今天要確認網路。"
+   ],
+   [
+    "carry_initial_prompt",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "vad",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "vad_threshold",
+    null,
+    null,
+    "0.5"
+   ],
+   [
+    "vad_min_speech_duration_ms",
+    null,
+    null,
+    "0"
+   ],
+   [
+    "vad_min_silence_duration_ms",
+    null,
+    null,
+    "2000"
+   ],
+   [
+    "vad_speech_pad_ms",
+    null,
+    null,
+    "400"
+   ],
+   [
+    "no_language_probabilities",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ },
+ "whisper.cpp here, transcript | at the limits": {
+  "request": "POST http://127.0.0.1:1/inference",
+  "headers": {
+   "content-type": "multipart/form-data"
+  },
+  "parts": [
+   [
+    "response_format",
+    null,
+    null,
+    "verbose_json"
+   ],
+   [
+    "language",
+    null,
+    null,
+    "zh"
+   ],
+   [
+    "temperature",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "temperature_inc",
+    null,
+    null,
+    "0.20"
+   ],
+   [
+    "beam_size",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "best_of",
+    null,
+    null,
+    "5"
+   ],
+   [
+    "no_timestamps",
+    null,
+    null,
+    "false"
+   ],
+   [
+    "suppress_nst",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "max_context",
+    null,
+    null,
+    "224"
+   ],
+   [
+    "prompt",
+    null,
+    null,
+    "名詞0, 名詞1, 名詞2, 名詞3, 名詞4, 名詞5, 名詞6, 名詞7, 名詞8, 名詞9, 名詞10, 名詞11, 名詞12, 名詞13, 名詞14, 名詞15, 名詞16, 名詞17, 名詞18, 名詞19, 名詞20, 名詞21, 名詞22, 名詞23, 名詞24, 名詞25, 名詞26, 名詞27, 名詞28, 名詞29, 名詞30, 名詞31, 名詞32, 名詞33, 名詞34, 名詞35, 名詞36, 名詞37, 名詞38, 名詞39, 名詞40, 名詞41, 名詞42, 名詞43, 名詞44, 名詞45, 名詞46, 名詞47, 名詞48, 名詞49, 名詞50, 名詞51, 名詞52, 名詞53, 名詞54, 名詞55, 名詞56, 名詞57, 名詞58, 名詞59, 名詞60, 名詞61, 名詞62, 名詞63, 名詞64, 名詞65, 名詞66, 名詞67, 名詞68, 名詞69, 名詞70, 名詞71, 名詞72, 名詞73, 名詞74, 名詞75, 名詞76, 名詞77, 名詞78, 名詞79, 名詞80, 名詞81, 名詞82, 名詞83, 名詞84, 名詞85, 名詞86, 名詞87, 名詞88, 名詞89"
+   ],
+   [
+    "carry_initial_prompt",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "vad",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "vad_threshold",
+    null,
+    null,
+    "0.5"
+   ],
+   [
+    "vad_min_speech_duration_ms",
+    null,
+    null,
+    "0"
+   ],
+   [
+    "vad_min_silence_duration_ms",
+    null,
+    null,
+    "2000"
+   ],
+   [
+    "vad_speech_pad_ms",
+    null,
+    null,
+    "400"
+   ],
+   [
+    "no_language_probabilities",
+    null,
+    null,
+    "true"
+   ],
+   [
+    "file",
+    "audio/wav",
+    "audio.wav",
+    "sha256 ada16cf2d782f5907d3e4a41b2c8c5d10294bfe0db61fbca0b30ec346768c21b"
+   ]
+  ]
+ }
+}
