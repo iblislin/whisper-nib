@@ -417,7 +417,10 @@ class Clipboard:
         """The program ends: text_to_leave(), for a tool that stays. When that is the dictation, nothing of ours
         takes it off the clipboard any more. The end may take long, and the thread that waits for the reader
         would see the same text in the tool's hands, an echo, and put the old content over it (#380). It may be
-        in the middle of that: so this is decided on the clipboard's thread, as _give_back() is."""
+        in the middle of that: so this is decided on the clipboard's thread, as _give_back() is. When there is
+        nothing of ours, no connection is made for the answer."""
+        if self.loan() is None:
+            return None
         try:
             return self._ask(self._leave, read)
         except Busy:

@@ -1115,6 +1115,19 @@ class TheProgramEnds(Case):
         self.join()
         self.assertEqual(self.on_the_clipboard(), NEW)
 
+    def test_without_a_paste_no_x_server_is_asked(self):
+        # in a Wayland session that connection could start XWayland, and a server that hangs would hold the end up
+        made = []
+
+        def connect(*arguments):
+            made.append(1)
+            return x11_loan.X11(*arguments)
+        clipboard = x11_loan.Clipboard(connect)
+        self.assertIsNone(clipboard.leave())
+        self.assertEqual(made, [])
+        clipboard.lend(NEW, OLD)
+        self.assertEqual((clipboard.leave(), made), (NEW, [1]), 'control')
+
 
 class AnOwnerThatGivesNothing(Case):
     """An owner that lists types and refuses each of them (a remote desktop client for a picture on the other

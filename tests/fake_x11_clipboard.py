@@ -15,6 +15,9 @@ class NoX11Clipboard:
 
     text_to_leave = last
 
+    def leave(self, read=False):
+        return None
+
     def is_empty(self):
         return True
 
