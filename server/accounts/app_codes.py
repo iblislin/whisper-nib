@@ -100,14 +100,21 @@ class AppCodes:
     def _connect(self):
         return keys.connect(self.path)
 
-    def issue(self, owner, challenge, redirect_uri, device_name):
+    def issue(self, owner, challenge, redirect_uri, device_name, generation=None):
         """Store a new code for `owner` (provider, subject) and return it, the only time it
-        exists outside the database's hash."""
+        exists outside the database's hash.
+
+        `generation`: raise keys.OwnerChangedError, writing nothing, unless the owner's generation
+        is still this one (same transaction). Ending somebody's access deletes their codes, so a
+        code written just afterwards would otherwise survive it."""
         provider, subject = owner
         code = secrets.token_urlsafe(32)
         now = int(self._clock())
         self.purge()
         with closing(self._connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            if generation is not None and keys.owner_generation(db, owner) != generation:
+                raise keys.OwnerChangedError('the sessions of the owner were ended')
             db.execute('INSERT INTO app_codes (hash, challenge, redirect_uri, owner_provider, '
                        'owner_subject, device_name, created, expires, used, key_id) '
                        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL)',

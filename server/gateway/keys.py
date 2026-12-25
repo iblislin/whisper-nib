@@ -142,6 +142,12 @@ def _owner_access(db, owner):
     return (0, None) if row is None else (row[0], row[1])
 
 
+def owner_generation(db, owner):
+    """The owner's generation as `db` sees it: for a caller that compares it inside the
+    transaction that writes what must not outlive the owner's access."""
+    return _owner_access(db, owner)[0]
+
+
 def _hash(key):
     return hashlib.sha256(key.encode('ascii')).hexdigest()
 
@@ -341,6 +347,13 @@ class KeyStore:
         ever recorded about them."""
         with closing(self._connect()) as db:
             return _owner_access(db, owner)
+
+    def generations(self, provider):
+        """{subject: generation} of everybody of `provider` something was recorded about (who is
+        not listed is at 0)."""
+        with closing(self._connect()) as db:
+            return dict(db.execute('SELECT subject, generation FROM owner_access WHERE '
+                                   'provider = ?', (provider,)))
 
     def sign_in_by(self, owner):
         """The time this owner's access ends unless they sign in again, or None when nothing is
