@@ -10,7 +10,8 @@ version, or somebody else put it there, or the disk refused the sign.
 
 In it is the place in a continuous recording, `{"session": id, "number": n}`, because the line in
 sessions.tsv is written only with the text; `{}` for a single dictation. One that cannot be read is a single
-dictation. A second line `failed` says that the recognition failed. The name does not end in .wav: it would count as a recording.
+dictation. A second line `failed` says that the recognition failed. The name does not end in .wav: it would
+count as a recording.
 
 No Qt: transcription.py, record_delete.py and the start use it.
 """

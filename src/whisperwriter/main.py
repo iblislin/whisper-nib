@@ -2630,7 +2630,7 @@ class WhisperWriterApp(QObject):
             if unfinished.listener is not None:
                 unfinished.program_ends = True      # #296: what fails from here on was cut off
             _end_late_transcription(self, 0)
-            arriving,self._arriving_engine = getattr(self, '_arriving_engine', None), None
+            arriving, self._arriving_engine = getattr(self, '_arriving_engine', None), None
         # before anything else can fail (an update exits through here too, without the question of
         # exit_app)
         _save_open_text(self)

@@ -75,7 +75,8 @@ class WaitingNote(QWidget):
             source = AUDIO_HERE if readable else ''
         elif facts.failed and not readable:
             source = ''
-        self.message.set_header(translate('correction_popup', FAILED_HEADER if facts.failed and facts.state != SILENT else HEADER))
+        header = FAILED_HEADER if facts.failed and facts.state != SILENT else HEADER
+        self.message.set_header(translate('correction_popup', header))
         self.label.setText(translate('correction_popup', source) if source else '')
         self.button.setVisible(readable and facts.state != SILENT)
         running = facts.state == RUNNING
