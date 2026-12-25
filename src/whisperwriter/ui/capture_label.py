@@ -21,6 +21,10 @@ It glides there and back in DURATION_FAST_MS, at once with less motion; the stat
 it. It goes back RETURN_MS after the status label has gone, and does not come nearer when the status label
 gets narrower: two dictations close together, or a short word after a long one, do not move it.
 
+With several screens it goes with the eyes: a dictation that begins on another screen brings it there. It
+appears beside the status label, without a way across the desktop, and stays on that screen afterwards. The
+pointer alone does not move it, nor does a recording that begins while somebody dictates elsewhere.
+
 It is a window that never takes the focus, as the toast of an error is (error_toast.py), but it takes the
 click. A widget of its own and no RecIndicator, because that one has a repaint timer 30 times a second
 for the voice and the pointer. This one is painted when its text changes, once a second.
@@ -28,7 +32,7 @@ for the voice and the pointer. This one is painted when its text changes, once a
 from collections import namedtuple
 
 import shiboken6
-from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QCursor, QFontInfo, QFontMetrics, QFontMetricsF, QGuiApplication, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -113,6 +117,8 @@ class CaptureLabel(QWidget):
         self._goal = None               # the QRect it stands at, or glides to
         self._from = QPoint()
         self._screen = None
+        self._dictated_on = None        # the screen of the status label while it shows
+        self._dictates = False
         self._pressed = False
         self._scale = 1.0
         self._sign = None               # (key, pixmap)
@@ -178,19 +184,17 @@ class CaptureLabel(QWidget):
             label.set_company(self._recording.recording)
         self._make_room()
 
-    def _dictating(self):
-        """The status label, when it shows on the screen this one is on."""
-        label = self._status_label
-        if label is None or not shiboken6.isValid(label) or not label.isVisible():
-            return None
-        return label if label.stands_on() is self._its_screen() else None
-
     def _make_room(self):
         """The status label has come, moved or gone."""
+        label = self._status_label
+        if label is None or not shiboken6.isValid(label) or not label.isVisible():
+            label = None
+        screen = None if label is None else label.stands_on()
+        came, self._dictated_on = screen is not None and screen is not self._dictated_on, screen
         if self._said is None:
             return
-        label = self._dictating()
-        if label is None:
+        glide = not (came and self._come_to(screen))
+        if label is None or screen is not self._its_screen():
             if self._aside is not None and not self._return.isActive():
                 self._return.start()
             return
@@ -201,7 +205,29 @@ class CaptureLabel(QWidget):
             self._aside = self._aside._replace(room=self._aside.room.united(room))
         else:
             self._aside = Aside(position, room, label.middle(), not label.box_above())
-        self._place(glide=True)
+        self._place(glide)
+
+    def _come_to(self, screen):
+        """Leave the screen it is on for `screen`; whether that is another one. The next _place() puts it
+        there at once, in the size of that screen."""
+        if screen is self._its_screen():
+            return False
+        self.glide.stop()
+        self._return.stop()
+        self._screen, self._aside, self._goal = screen, None, None
+        self.update()
+        return True
+
+    @Slot(str)
+    def dictation(self, status):
+        """The status of a dictation, for a status label that is switched off: this one goes to the screen
+        under the pointer when it begins, as the status label would."""
+        begins = status == 'recording' and not self._dictates
+        self._dictates = status in ('recording', 'transcribing')
+        if begins and self._said is not None and self._status_label is None:
+            screen = QApplication.screenAt(self._cursor_source())
+            if screen is not None and self._come_to(screen):
+                self._place()
 
     def _go_back(self):
         label = self._status_label
@@ -218,7 +244,8 @@ class CaptureLabel(QWidget):
         return value if value in POSITIONS else DEFAULT_POSITION
 
     def _its_screen(self):
-        """Chosen when the label appears, under the pointer as the status label's (#72), and kept."""
+        """Chosen when the label appears, under the pointer as the status label's (#72), and kept until a
+        dictation begins on another one (_come_to)."""
         screens = QGuiApplication.screens()
         if self._screen is None or not shiboken6.isValid(self._screen) or self._screen not in screens:
             self._screen = QApplication.screenAt(self._cursor_source()) or QApplication.primaryScreen()

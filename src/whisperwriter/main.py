@@ -2946,6 +2946,9 @@ class WhisperWriterApp(QObject):
         # With the REC label off, the tray icon is the only status feedback, so it is always wired.
         thread.statusSignal.connect(self.update_tray_status)
         thread.statusSignal.connect(self.note_status)
+        small = getattr(self, 'capture_label', None)
+        if small is not None:       # #376: with the status label off it hears of a dictation from here
+            thread.statusSignal.connect(small.dictation)
         if self.rec_indicator:
             thread.statusSignal.connect(self.rec_indicator.updateStatus)
             thread.levelSignal.connect(self.rec_indicator.push_level)

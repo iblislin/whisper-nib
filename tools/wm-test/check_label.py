@@ -4,7 +4,7 @@
 """The checks of `tools/wm-test/run.sh --label`, inside its container: the small label of a window's
 recording (#376, ui/capture_label.py) while ANOTHER PROGRAM has the keyboard. Appearing, gliding aside
 and back under the pointer, and the pointer that crosses it must not cost that program its focus; a
-click on the label then opens our window.
+click on the label then opens our window. Then the same on a second screen, where a dictation brings it.
 
     python check_label.py awesome|i3|i3-click|openbox|openbox-follow [--shots DIR]
 
@@ -26,7 +26,8 @@ sys.path[:0] = [os.path.join(REPO, 'src'), os.path.join(REPO, 'tools')]
 from check import I3_CONFIG, Checks, x  # noqa: E402
 
 FOLLOW = {'awesome': True, 'i3': True, 'i3-click': False, 'openbox': False, 'openbox-follow': True}
-OPENBOX_RC = '/etc/xdg/openbox/rc.xml'
+WIDTH = 1600            # of each of the two screens the labels are told of (told_two_screens)
+OPENBOX_RC ='/etc/xdg/openbox/rc.xml'
 
 # The other program: it writes down each change of its focus and all that is typed into it.
 OTHER = '''
@@ -67,6 +68,40 @@ def command(manager):
     with open('/tmp/openbox.xml', 'w') as f:
         f.write(rules.replace(no, yes) if FOLLOW[manager] else rules)
     return ['openbox', '--config-file', '/tmp/openbox.xml']
+
+
+def told_two_screens(status, capture_label):
+    """Tell both labels that the one wide screen is two, side by side; returns them. Qt sees no second
+    screen in Xvfb: neither the monitors of `xrandr --setmonitor` nor Xinerama (tried 2026-12-25). So the
+    window manager has one screen here, and what is real is how it takes the window that appears far away."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QCursor
+    from PySide6.QtWidgets import QApplication
+
+    class Screen:
+        def __init__(self, left):
+            self.rect = QRect(left, 0, WIDTH, 1200)
+
+        def geometry(self):
+            return self.rect
+        availableGeometry = geometry
+
+        def refreshRate(self):  # noqa: N802
+            return 60.0
+    screens = [Screen(0), Screen(WIDTH)]
+
+    def under(at):
+        return next(screen for screen in screens if screen.rect.contains(at))
+
+    def choose():
+        if status._screen is None:
+            status._screen = under(QCursor.pos())
+        return status._screen
+    status._screen_for_label = choose
+    capture_label.QGuiApplication = types.SimpleNamespace(
+        screens=lambda: screens, platformName=QApplication.platformName)
+    capture_label.QApplication = types.SimpleNamespace(font=QApplication.font, screenAt=under)
+    return screens
 
 
 def main():
@@ -137,6 +172,7 @@ def main():
 
     recording = probe.still_recording()
     status = RecIndicator(position_source=lambda: 'top')
+    first, second = told_two_screens(status, capture_label)
     label = capture_label.CaptureLabel(recording, status, position_source=lambda: 'top')
     page = QWidget()                # ours, in the place of the main window
     page.setWindowTitle('our window')
@@ -151,7 +187,6 @@ def main():
     label.clicked.connect(bring_to_front)
 
     # -- it appears under the pointer
-    screen = app.primaryScreen().availableGeometry()
     recording.live = True
     recording.changed.emit()
     alone = label.geometry()
@@ -165,7 +200,7 @@ def main():
     recording.changed.emit()
     QTest.qWait(500)
     checks.check('the label shows where it belongs', label.isVisible() and label.geometry() == alone
-                 and screen.contains(alone), label.geometry().getRect())
+                 and first.rect.contains(alone), label.geometry().getRect())
     checks.shot('1-alone')
     keeps('the label has appeared under the pointer', 'b')
 
@@ -218,6 +253,33 @@ def main():
     QTest.qWait(700)
     checks.check(f"control: the focus {'follows' if FOLLOW[a.manager] else 'does not follow'} the pointer",
                  page.isActiveWindow() == FOLLOW[a.manager])
+
+    # -- a dictation on the other screen: the label appears there, under the pointer
+    page.hide()                     # (a tiling manager gives the other program its room, too)
+    x('wmctrl', '-r', 'another program', '-e', f'0,{WIDTH + 300},30,1000,500')
+    QTest.qWait(700)
+    x('xdotool', 'mousemove', WIDTH + 800, 300)
+    x('xdotool', 'click', 1)
+    wait(lambda: heard()['focus'][-1:] == ['in'])
+    beside = aside.translated(WIDTH, 0)
+    point(beside.center())
+    keeps.focus = heard()['focus']
+    checks.check('control: the label is on the first screen, the pointer and the other program on the second',
+                 label.geometry() == alone and keeps.focus[-1:] == ['in'])
+    seen.clear()
+    status.updateStatus('recording')
+    checks.check('it is beside the dictation on the other screen at once',
+                 label.geometry() == beside and not seen and second.rect.contains(status.geometry()),
+                 label.geometry().getRect())
+    QTest.qWait(500)
+    checks.shot('4-other-screen')
+    keeps('the label has appeared on the other screen under the pointer', 'f')
+    point(alone.translated(WIDTH, 0).center())
+    status.updateStatus('idle')
+    checks.check('it stays there and glides to the place of the status label',
+                 wait(lambda: label.geometry() == alone.translated(WIDTH, 0)) and len(seen) > 3)
+    QTest.qWait(300)
+    keeps('the label has glided under the pointer there', 'g')
     other.terminate()
     manager.terminate()
     return 1 if checks.failed else 0

@@ -598,6 +598,9 @@ class Misc(Configured):
             main.WhisperWriterApp.start_result_thread(host)
             second = type(host.result_thread).__name__
         self.assertEqual((first, second), ('Many', 'One'))
+        # #376: the small label of a recording hears of each dictation, also with the status label off
+        self.assertIn(mock.call(host.capture_label.dictation),
+                      host.result_thread.statusSignal.connect.call_args_list)
 
     def test_console_output_follows_the_setting(self):
         self.change('misc.print_to_terminal', True)

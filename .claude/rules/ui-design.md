@@ -641,8 +641,9 @@ number: every unlimited field reads the same, and side-by-side fields stay align
     arrives. No microphone, for it does not listen to the user. Alone it stands at the status label's
     place, also with that one switched off. During a dictation it glides aside: to its right at the top
     and the bottom, below it at the left and the right, where the transcript box then opens above. The
-    status label never waits for it, and nothing changes its side during a dictation. A click opens the
-    page and stops nothing. Guarded by `tests/test_capture_label.py`.
+    status label never waits for it, and nothing changes its side during a dictation. A dictation that
+    begins on another screen brings it there: it appears beside it, without a glide, and stays there. A
+    click opens the page and stops nothing. Guarded by `tests/test_capture_label.py`.
   - `tools/appaudio_sketches.py` and `tools/capture_label_sketches.py` draw every state. Guarded by
     `tests/test_capture_block.py`.
 - **The 逐字稿 page's drop zone, button group and export toolbox** (#98, #103, maintainer 2026-12-13).

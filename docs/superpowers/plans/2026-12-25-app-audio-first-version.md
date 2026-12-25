@@ -178,6 +178,7 @@ Part of the first version (maintainer, 2026-12-25). Built before steps 5 and 6. 
 - **A widget of its own, no subclass of `RecIndicator`:** that one repaints up to 30 times a second for the voice, the pointer and the box. This one is painted once a second. It shares the fonts, the size by the screen, the place, the opacity and the mask.
 - #254 (its branch is not joined) places the status label in the settings; the small label then has to stand beside that place.
 - Aside it keeps clear of all that the status label has taken since it appeared, and goes back 1.2 s after it has gone, so two dictations close together do not move it.
+- Several screens (maintainer, 2026-12-25): a dictation that begins on another screen brings the small label there. It appears beside the status label in the size of that screen, without a glide, and stays there. The pointer alone does not move it. With the status label switched off it goes to the screen under the pointer when the dictation begins.
 - At the left and the right the transcript box opens above the status label while a recording runs. It keeps its side for a whole dictation; where it stands below already, the small label goes above.
 - `misc.status_indicator` off: the small label is shown all the same. It is about other people's voices, not about the dictation.
 - A click opens the 「逐字稿」 page, where 「停止錄製」 is at the top. It does not stop by itself: one click by mistake would end a meeting's recording.

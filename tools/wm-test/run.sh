@@ -19,9 +19,9 @@
 set -euo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 repo=$(cd "$here/../.." && pwd -P)
-shots= script=check.py
+shots= script=check.py size=1600x1200
 if [ "${1:-}" = --label ]; then
-    script=check_label.py
+    script=check_label.py size=3200x1200        # the labels are told that it is two
     shift
 fi
 if [ "${1:-}" = --shots ]; then
@@ -64,7 +64,7 @@ for manager in "$@"; do
     # (the passwd file: the message bus wants a name for the user it runs as)
     docker run --init --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -v /etc/passwd:/etc/passwd:ro -v "$repo:/src:ro" ${shots:+-v "$shots:/shots"} whisper-nib-wm-test \
-        dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1200x24' \
+        dbus-run-session -- xvfb-run -a -s "-screen 0 ${size}x24" \
         python -B "/src/tools/wm-test/$script" "$manager" ${shots:+--shots /shots} || failed=1
 done
 exit $failed

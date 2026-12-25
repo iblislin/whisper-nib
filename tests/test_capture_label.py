@@ -12,6 +12,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -81,6 +82,8 @@ class Case(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.still = True               # the places first; the way there has tests of its own
         self.recording = Recording()
+        self.plugged_in = []
+        self.invent_screens()
         self.status = self.make_status()
         self.label = self.make(self.status)
 
@@ -104,11 +107,18 @@ class Case(unittest.TestCase):
             self.recording, status, position_source=lambda: self.position,
             playful_source=lambda: self.playful, opacity_source=lambda: self.opacity,
             **{'platform_name': 'xcb', 'compositor_probe': lambda: not self.masked, **over})
-        patch = mock.patch.object(label, '_its_screen', side_effect=lambda: self.screen)
-        patch.start()
-        self.addCleanup(patch.stop)
         self.addCleanup(self.away, label)
         return label
+
+    def invent_screens(self):
+        """`screen` is the one under the pointer, `status_screen` the one of the next dictation."""
+        for name, stand_in in (
+                ('QGuiApplication', SimpleNamespace(
+                    screens=lambda: [self.screen, self.status_screen, *self.plugged_in])),
+                ('QApplication', SimpleNamespace(font=QApplication.font, screenAt=lambda _at: self.screen))):
+            patch = mock.patch.object(capture_label, name, stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     @staticmethod
     def away(widget):
@@ -332,14 +342,6 @@ class WhereItStands(Case):
                 self.assertLess(at.width(), width)
                 self.assertIn('0:00:00', self.label.text(), 'the time stays whole')
 
-    def test_a_dictation_on_another_screen_does_not_move_it(self):
-        self.recording.begin()
-        alone = self.label.geometry()
-        self.status_screen = FakeScreen(RIGHT_SCREEN)
-        self.status.updateStatus('recording')
-        self.assertTrue(RIGHT_SCREEN.contains(self.status.geometry()), 'control')
-        self.assertEqual(self.label.geometry(), alone)
-
     def test_with_the_status_label_switched_off_and_on(self):
         self.recording.begin()
         alone = self.label.geometry()
@@ -355,6 +357,154 @@ class WhereItStands(Case):
         self.label.set_status_label(again)
         again.updateStatus('recording')
         self.assertNotEqual(self.label.geometry(), alone)
+
+
+class TwoScreens(Case):
+    """The maintainer, 2026-12-25: the label goes with the dictation to its screen, and stays there."""
+
+    def setUp(self):
+        super().setUp()
+        self.still = False              # it must be there at once although things may move
+        self.first, self.other = self.plugged_in = [self.screen, FakeScreen(RIGHT_SCREEN)]
+
+    def dictate_on(self, screen):
+        self.status_screen = screen
+        self.status.updateStatus('recording')
+        self.assertTrue(screen.rect.contains(self.status.geometry()), 'control')
+
+    def assert_beside(self):
+        """Next to the status label, where it belongs, without any way there."""
+        at, room = self.label.geometry(), self.status.room()
+        self.assertNotEqual(self.label.glide.state(), self.label.glide.State.Running)
+        self.assertTrue(self.status_screen.rect.contains(at), at)
+        self.assertFalse(at.intersects(room))
+        if self.position in ('top', 'bottom'):
+            self.assertGreater(at.left(), room.right())
+            self.assertLessEqual(abs(at.center().y() - self.status.middle().y()), 1)
+        else:
+            self.assertGreater(at.top(), room.bottom())
+
+    def test_it_appears_beside_a_dictation_on_the_other_screen(self):
+        for self.position in ('top', 'bottom', 'left', 'right'):
+            for self.style in ('bar', 'round'):
+                with self.subTest(position=self.position, style=self.style):
+                    self.recording.begin()
+                    self.assertTrue(SCREEN.contains(self.label.geometry()), 'control')
+                    self.dictate_on(self.other)
+                    self.assert_beside()
+                self.recording.end()
+                self.status.hide()
+
+    def test_the_box_is_above_only_over_the_small_label(self):
+        """It was above on the other screen too, where nothing stood below."""
+        for self.position in ('left', 'right'):
+            with self.subTest(position=self.position):
+                self.recording.begin()
+                self.dictate_on(self.other)
+                self.status.set_session_text('今天天氣很好我們一起去公園散步。')
+                box = self.status.transcript_box().geometry()
+                self.assertEqual(box.bottom() + 1, self.status.geometry().top())
+                self.assert_beside()
+            self.recording.end()
+            self.status.end_session_text()
+            self.status.hide()
+
+    def test_it_stays_there_and_glides_to_the_place_of_the_status_label(self):
+        self.recording.begin()
+        alone = self.label.geometry()
+        self.dictate_on(self.other)
+        self.back()
+        self.assertEqual(self.label.glide.state(), self.label.glide.State.Running)
+        assert_within(self, lambda: self.label.geometry() == alone.translated(1920, 0), 'the way back')
+        for second in range(1, 4):          # the pointer is on the first screen all the time
+            self.recording.at(second)
+        self.assertEqual(self.label.geometry(), alone.translated(1920, 0))
+
+    def test_the_next_dictation_brings_it_back(self):
+        self.recording.begin()
+        self.dictate_on(self.other)
+        self.status.updateStatus('idle')
+        self.assertTrue(self.label._return.isActive(), 'control: it still waits on the other screen')
+        self.dictate_on(self.first)
+        self.assert_beside()
+        self.assertFalse(self.label._return.isActive())
+
+    def test_a_glide_on_the_first_screen_ends_with_it(self):
+        self.recording.begin()
+        self.dictate_on(self.first)
+        self.assertEqual(self.label.glide.state(), self.label.glide.State.Running, 'control')
+        self.status.updateStatus('idle')
+        self.dictate_on(self.other)
+        self.assert_beside()
+
+    def test_its_screen_is_unplugged(self):
+        self.recording.begin()
+        alone = self.label.geometry()
+        self.dictate_on(self.other)
+        self.back()
+        self.status_screen = self.first
+        self.plugged_in = [self.first]
+        self.recording.at(1.0)              # (it was on its way back over there)
+        assert_within(self, lambda: self.label.geometry() == alone, 'its place on the screen that is left')
+
+    def test_the_pointer_alone_does_not_move_it(self):
+        self.recording.begin()
+        alone = self.label.geometry()
+        self.status_screen, self.screen = self.first, self.other     # the pointer has gone over
+        for second in range(1, 4):
+            self.recording.at(second)
+        self.assertEqual(self.label.geometry(), alone)
+
+    def test_a_recording_that_begins_during_a_dictation_elsewhere(self):
+        """The user has just clicked on this screen: it stays until the next dictation begins."""
+        self.dictate_on(self.other)
+        self.recording.begin()
+        alone = self.label.geometry()
+        self.assertTrue(SCREEN.contains(alone))
+        self.status.updateStatus('transcribing')
+        self.assertEqual(self.label.geometry(), alone)
+        self.status.updateStatus('idle')
+        self.dictate_on(self.other)
+        self.assert_beside()
+
+    def test_the_size_is_the_new_screen_s_at_once(self):
+        large = FakeScreen(QRect(1920, 0, 2560, 1440))
+        self.recording.begin()
+        before = self.label._line.font.pointSizeF()
+        painted = []
+        paint = self.label.paintEvent
+        with mock.patch.object(self.label, 'paintEvent',
+                               lambda event: painted.append(self.label._line.font.pointSizeF()) or paint(event)):
+            self.dictate_on(large)
+            self.label.repaint()
+        self.assertAlmostEqual(self.label._line.font.pointSizeF(), before / 0.75)
+        self.assertEqual(set(painted) - {self.label._line.font.pointSizeF()}, set(), 'no old frame there')
+        self.assert_beside()
+
+    def test_without_the_status_label(self):
+        self.label.set_status_label(None)
+        self.recording.begin()
+        alone = self.label.geometry()
+        self.screen = self.other            # the pointer is there when the dictation begins
+        self.status_screen = self.first
+        self.assertEqual(self.label.geometry(), alone)
+        self.label.dictation('recording')
+        self.assertEqual(self.label.geometry(), alone.translated(1920, 0))
+        self.screen = self.first
+        self.status_screen = self.other
+        for status in ('transcribing', 'recording'):        # one dictation
+            self.label.dictation(status)
+        self.assertEqual(self.label.geometry(), alone.translated(1920, 0))
+        self.label.dictation('idle')
+        self.label.dictation('recording')
+        self.assertEqual(self.label.geometry(), alone)
+
+    def test_with_the_status_label_the_word_of_a_dictation_changes_nothing(self):
+        self.recording.begin()
+        alone = self.label.geometry()
+        self.screen, self.status_screen = self.other, self.first
+        self.label.dictation('recording')
+        self.assertEqual(self.label.geometry(), alone)
 
 
 class TheBox(Case):
