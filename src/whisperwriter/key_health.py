@@ -35,6 +35,7 @@ import time
 import httpx
 
 from whisperwriter import app_sign_in
+from whisperwriter import bounded_http
 from whisperwriter import credentials
 from whisperwriter import server_version
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -171,14 +172,16 @@ def check_unauthorized(base_url, http=None):
     try:
         if server_version.probe(base_url, force=True, http=http) is None:
             return False                  # the server does not answer: nothing is known about the key
-        response = http.get(base_url.rstrip('/') + '/models', headers={'Authorization': f'Bearer {key}'})
+        reply = bounded_http.request(        # only the status counts
+            http, 'GET', base_url.rstrip('/') + '/models', limit=0, whole_s=app_sign_in.HTTP_TIMEOUT_S,
+            headers={'Authorization': f'Bearer {key}'})
     except (httpx.HTTPError, OSError, ValueError) as error:
         _log.info('the key check could not be made (%s)', type(error).__name__)
         return False
     finally:
         if own:
             http.close()
-    if response.status_code != 401:
+    if reply.status != 401:
         return False
     app_sign_in.mark_invalid(base_url)
     _log.info('the server refused the stored key: marked invalid')

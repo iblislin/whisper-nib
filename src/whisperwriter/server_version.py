@@ -27,6 +27,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from whisperwriter import bounded_http
 from whisperwriter import local_http
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 
@@ -35,7 +36,9 @@ SERVER_OLDER = 'server_older'
 UNKNOWN = 'unknown'
 NOT_OURS = 'not_ours'        # answers /health, but is not a WhisperNib server (#129)
 
-PROBE_TIMEOUT_S = 2.0
+PROBE_TIMEOUT_S = 2.0       # for each step: the connection, the request, each piece of the answer
+WHOLE_STEPS = 5             # and so many times that for the whole answer
+MAX_HEALTH_BYTES = 65536
 RETRY_AFTER_S = 60.0
 
 TITLE = 'WhisperNib'      # the product's name is not translated
@@ -171,14 +174,9 @@ def health_url(base_url):
     return urlunsplit((parts.scheme, netloc, path + '/health', '', ''))
 
 
-def health_from_response(response):
-    """The health object of an httpx response, or None (not 200, not JSON, not an object)."""
-    if response.status_code != 200:
-        return None
-    try:
-        health = response.json()
-    except ValueError:
-        return None
+def health_from_reply(reply):
+    """The health object of a bounded_http.Reply, or None (not 200, refused, not JSON, not an object)."""
+    health = reply.json()
     return health if isinstance(health, dict) else None
 
 
@@ -187,13 +185,13 @@ def _fetch(url, timeout_s, http=None):
     httpx.Client to ask through (key_health's, so one transport serves both of its requests)."""
     try:
         if http is None:      # #157: no proxy for this computer
-            response = httpx.get(url, timeout=timeout_s, follow_redirects=False,
-                                 trust_env=local_http.trust_env(url))
-        else:
-            response = http.get(url, timeout=timeout_s, follow_redirects=False)
+            with httpx.Client(trust_env=local_http.trust_env(url)) as own:
+                return _fetch(url, timeout_s, own)
+        reply = bounded_http.request(http, 'GET', url, timeout=timeout_s, limit=MAX_HEALTH_BYTES,
+                                     whole_s=WHOLE_STEPS * timeout_s)
     except (httpx.HTTPError, OSError, ValueError):
         return None
-    return health_from_response(response)
+    return health_from_reply(reply)
 
 
 def app_version():

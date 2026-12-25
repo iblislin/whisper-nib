@@ -34,6 +34,7 @@ import fake_bare_backend  # noqa: E402
 import fake_keyring  # noqa: E402
 from fake_bare_backend import KEY, MODEL, BareBackend  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
+from whisperwriter import bounded_http  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
 from whisperwriter import model_details as md  # noqa: E402
 from whisperwriter import server_details as sd  # noqa: E402
@@ -256,7 +257,7 @@ class TheKey(Case):
                 sent = [headers.get('Authorization') for headers in self.asked(server)]
                 self.assertTrue(sent == (['Bearer ' + KEY] if key.strip() == KEY else [None]), 'another key')
             _, base = self.serve()
-            with mock.patch.object(httpx.Client, 'stream', broken):
+            with mock.patch.object(sd, '_fetch', broken):
                 self.ask(base)
         # no assertNotIn: its message would print the text with the key
         self.assertTrue('(RuntimeError)' in said.getvalue(), 'the control: the fault is told')
@@ -360,7 +361,7 @@ class Faults(Case):
         base = 'http://127.0.0.1:9/v1'
         sv.record(base, {'status': 'ok', 'version': '0.4.1'})
         with mock.patch.object(httpx.Client, 'stream', drip), \
-                mock.patch.object(sd, '_clock', lambda: clock[0]):
+                mock.patch.object(bounded_http, '_clock', lambda: clock[0]):
             self.ask(base)
         self.assertLess(clock[0], sd.WHOLE_S + 3)
         self.assertEqual(sd.details(base, MODEL), md.unknown(MODEL))
@@ -372,13 +373,13 @@ class NobodyWaits(Case):
         credentials.store(base, KEY)
         inside, go_on = threading.Event(), threading.Event()
         self.addCleanup(go_on.set)
-        real = httpx.Client.stream
+        real = sd._fetch
 
         def hanging(*args, **kwargs):
             inside.set()
             go_on.wait(30)
             return real(*args, **kwargs)
-        with mock.patch.object(httpx.Client, 'stream', hanging):
+        with mock.patch.object(sd, '_fetch', hanging):
             done = threading.Event()
 
             def use():

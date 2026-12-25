@@ -29,6 +29,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from whisperwriter import app_sign_in
+from whisperwriter import bounded_http
 from whisperwriter import credentials
 from whisperwriter import model_details
 from whisperwriter import server_version
@@ -86,25 +87,11 @@ def capabilities_url(base_url):
 
 
 def _fetch(url, key):
-    """(status, the parsed body or None) of one request. Raises what httpx and json raise.
-
-    The answer is asked for unpacked and read as it came. A packed one is refused: httpx unpacks it a
-    whole piece at a time, so a few kB could fill the memory before LARGEST is looked at."""
-    headers = {'Accept-Encoding': 'identity'}
-    if key:
-        headers['Authorization'] = f'Bearer {key}'
-    started, data = _clock(), bytearray()
-    with app_sign_in.make_client(str(url)) as http:     # it follows no redirect
-        with http.stream('GET', url, headers=headers) as response:
-            if response.status_code != 200:
-                return response.status_code, None
-            if response.headers.get('content-encoding', 'identity').strip().lower() != 'identity':
-                return 200, None
-            for chunk in response.iter_raw():
-                if len(data) + len(chunk) > LARGEST or _clock() - started > WHOLE_S:
-                    return 200, None
-                data += chunk
-    return 200, json.loads(data)
+    """(status, the parsed body or None) of one request. Raises what httpx raises."""
+    with app_sign_in.make_client(str(url)) as http:
+        reply = bounded_http.request(http, 'GET', url, limit=LARGEST, whole_s=WHOLE_S,
+                                     headers={'Authorization': f'Bearer {key}'} if key else {})
+    return reply.status, reply.json()
 
 
 def _ask(base_url):
