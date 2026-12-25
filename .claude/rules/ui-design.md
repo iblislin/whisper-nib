@@ -107,6 +107,15 @@ extend this section rather than styling a page by hand.
   (`icon='trash'`), and a button that shows only an icon gets its tooltip as its accessible
   name. Raw `QPushButton`s are left only where fomantic-qt has no counterpart: the colour
   swatches, the vertical tab items and the chip delete icon.
+  **A button that deletes is red** (maintainer, 2026-12-25, #309): whoever reads 「刪除」 / "Delete"
+  sees a red button, always and everywhere: in a page, a row, a message or a dialog, with text or
+  only an icon, also when the thing can be downloaded or made again. `Button(text, 'red')`, in a
+  dialog `add_action(..., variant='red')`, on the server's pages `negative`, in a context menu
+  `DangerMenu.set_danger` (#327). Red says nothing about the size of the loss, the text does: what
+  and how much is deleted (「刪除 3 個模型（2.4 GB）」), and whether it can come back. The way out
+  beside it (「取消」, 「保留」) is grey. A mark in each row of a long table (the x of a rule in
+  「固定替換」) is grey at rest and red under the mouse and in the rows that the keyboard has selected
+  (maintainer, 2026-12-25).
   **No ellipsis in a button's text** (maintainer, 2026-12-21, #237) unless a stated reason: the
   button is 「匯出」 / "Export", never 「匯出…」 / "Export…", in both languages, even when it opens a
   dialog. It says what it does; trailing dots are for a status or progress line (「正在載入模型…」)
