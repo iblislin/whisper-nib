@@ -115,6 +115,10 @@ class Capture(Protocol):
 
     Both are called on the capture's thread, one call at a time, and return quickly. A capture may
     be started again after `stop`. What an earlier start still sends is ignored.
+
+    `list_sources()` is not for the session. program_recording asks it on a thread of its own, at any
+    moment, also while the other two run, and it may take its time: the programs that play sound now or
+    did a moment ago, WhisperNib left out, in an order that does not change by itself.
     """
 
     def list_sources(self) -> list[AudioSource]: ...

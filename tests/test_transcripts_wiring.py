@@ -86,7 +86,11 @@ class HostCase(unittest.TestCase):
         window = getattr(self.host, 'transcripts_view', None)
         if window is not None:
             window.hide()
+            APP.processEvents()         # what an open transcript has put off for a moment
             window.deleteLater()
+            # a store that could not save tries again a second later: in a test that comes after this
+            # one, and it would tell the page that is gone
+            self.host.transcripts_store._retry_timer.stop()
 
     def media_file(self, name='會議 錄影.mp4'):
         path = os.path.join(self.dir.name, name)

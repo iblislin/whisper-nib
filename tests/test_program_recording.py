@@ -10,16 +10,21 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
 import datetime
 import functools
+import io
 import signal
 import subprocess
 import textwrap
+import threading
 import unittest
 from unittest import mock
 
+import shiboken6
+
 import test_live_session as tls
-from wait_support import assert_within
+from wait_support import assert_within, wait_out_timers
 from whisperwriter.transcripts import live_session as ls
 from whisperwriter.transcripts import recording_files, store
 from whisperwriter.transcripts.program_recording import ProgramRecording
@@ -134,6 +139,119 @@ class NoRecording(RecordingCase):
         self.assertFalse(recording.recording())
         self.record(recording)
         self.assertTrue(recording.recording())
+
+
+class ThePrograms(RecordingCase):
+    """The list of what plays: asked on a thread, only while somebody wants it."""
+
+    def setUp(self):
+        super().setUp()
+        self.found = [SOURCE]
+        self.asked = []             # the thread of each question
+        self.answer = threading.Event()
+        self.answer.set()
+
+        def list_sources():
+            self.asked.append(threading.current_thread())
+            self.answer.wait(20)
+            if isinstance(self.found, Exception):
+                raise self.found
+            return self.found
+        self.capture.list_sources = list_sources
+
+    def make(self, **over):
+        recording = super().make(look_every_s=0.01, **over)
+        self.addCleanup(self.no_thread_is_left, recording)
+        self.addCleanup(self.answer.set)
+        self.news = []
+        recording.sourcesChanged.connect(lambda: self.news.append(recording.sources()))
+        return recording
+
+    def no_thread_is_left(self, recording):
+        recording.close()
+        for thread in set(self.asked):
+            thread.join(20)
+            self.assertFalse(thread.is_alive())
+
+    def test_nobody_is_asked_before_the_list_is_wanted(self):
+        recording = self.make()
+        self.assertIsNone(recording.sources(), 'not known yet, which is not "none"')
+        wait_out_timers(self, 50)
+        self.assertEqual(self.asked, [])
+        recording.watch(True)                               # control
+        self.until(lambda: self.news, 'the list')
+        self.assertEqual(recording.sources(), [SOURCE])
+        self.assertNotIn(threading.main_thread(), self.asked)
+
+    def test_only_a_change_is_told(self):
+        recording = self.make()
+        recording.watch(True)
+        self.until(lambda: len(self.asked) > 5, 'some looks')
+        self.assertEqual(self.news, [[SOURCE]])
+        other = SOURCE._replace(playing=False)
+        self.found = [other]
+        self.until(lambda: len(self.news) == 2, 'the change')
+        self.found = []
+        self.until(lambda: len(self.news) == 3, 'the end of the program')
+        self.assertEqual(self.news, [[SOURCE], [other], []])
+
+    def test_it_is_not_asked_while_nobody_looks_nor_while_it_records(self):
+        recording = self.make()
+        for off, on in ((lambda: recording.watch(False), lambda: recording.watch(True)),
+                        (lambda: self.record(recording), recording.stop)):
+            recording.watch(True)
+            before = len(self.asked)
+            self.until(lambda: len(self.asked) > before, 'a look')
+            off()
+            wait_out_timers(self, 50)                       # one that was on its way is over
+            asked = len(self.asked)
+            wait_out_timers(self, 100)
+            self.assertEqual(len(self.asked), asked)
+            on()
+            self.until(lambda: len(self.asked) > asked, 'a look again')
+
+    def test_a_list_that_hangs_holds_nobody_up_and_makes_no_more_threads(self):
+        self.answer.clear()
+        recording = self.make()
+        for _ in range(5):
+            recording.watch(True)
+            recording.watch(False)
+        recording.watch(True)
+        self.until(lambda: self.asked, 'the question')
+        self.record(recording)
+        self.assertTrue(recording.recording())
+        self.assertEqual(len(self.asked), 1)
+        self.answer.set()
+        recording.stop()
+        self.until(lambda: self.news, 'the list')
+        self.assertEqual(len(set(self.asked)), 1)
+
+    def test_a_list_that_fails_is_empty_and_is_asked_again(self):
+        self.found = RuntimeError('Finch Player')
+        recording = self.make()
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            recording.watch(True)
+            self.until(lambda: self.news, 'an answer')
+            self.until(lambda: len(self.asked) > 3, 'more questions')
+        self.assertEqual(recording.sources(), [])
+        self.assertEqual(log.getvalue().count('RuntimeError'), 1, 'said once')
+        self.assertNotIn('Finch', log.getvalue())
+        self.found = [SOURCE]
+        self.until(lambda: recording.sources() == [SOURCE], 'the list')
+
+    def test_the_thread_ends_with_the_recording_object(self):
+        recording = self.make()
+        recording.watch(True)
+        self.until(lambda: self.asked, 'the question')
+        shiboken6.delete(recording)
+        self.asked[0].join(20)
+        self.assertFalse(self.asked[0].is_alive())
+
+    def test_without_a_capture_nobody_is_asked(self):
+        recording = self.make(capture=None)
+        recording.watch(True)
+        wait_out_timers(self, 50)
+        self.assertEqual((recording.sources(), self.asked), (None, []))
 
 
 KILLED = textwrap.dedent('''

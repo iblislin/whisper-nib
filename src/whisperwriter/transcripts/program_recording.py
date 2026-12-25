@@ -8,27 +8,85 @@ about it: the 「逐字稿」 page, the end of the program, an update that waits
 is there. A recording that has stopped is no longer "the recording": the next one can begin while the
 queue still makes the text of the last.
 
+It also knows the programs that play (`sources`), for whoever wants to choose one: `watch(True)`. They are
+asked for on a thread of its own, once a second, and not while something is recorded: on Windows a program
+is asked, and a sound system that hangs must not hold up the window.
+
 GUI thread. What captures the sound is a `live_session.Capture`; without one nothing can be recorded.
 """
 import datetime
+import threading
 
 from PySide6.QtCore import QObject, Signal, Slot
 
 from whisperwriter import gui_thread
 from whisperwriter.transcripts import live_session
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+
+LOOK_EVERY_S = 1.0              # how often the programs that play are asked for
+
+
+class _Watch:
+    """The thread that asks for the programs, made when they are first wanted. One, however often
+    somebody begins and stops to look: one that hangs is not joined by another."""
+
+    def __init__(self, list_sources, every_s):
+        self.relay = WorkerRelay()
+        self._list_sources, self._every_s = list_sources, every_s
+        self._wanted, self._closed = threading.Event(), threading.Event()
+        self._thread = None
+
+    def want(self, on):
+        if not on:
+            self._wanted.clear()
+            return
+        self._wanted.set()
+        if self._thread is None:
+            self._thread = threading.Thread(
+                target=_look_for_sources, name='programs-that-play', daemon=True,
+                args=(self._list_sources, self._wanted, self._closed, self._every_s, self.relay))
+            self._thread.start()
+
+    def close(self, *_):
+        self._closed.set()
+        self._wanted.set()
+
+
+def _look_for_sources(list_sources, wanted, closed, every_s, relay):
+    last = told = None
+    while wanted.wait() and not closed.is_set():
+        try:
+            found = list(list_sources())
+        except Exception as e:                  # none for now; asked again
+            found, said = [], type(e).__name__  # (its text could name a program)
+            if said != told:
+                print(f'recording: the programs that play cannot be listed: {said}')
+            told = said
+        if found != last:
+            last = found
+            relay.deliver(found)
+        closed.wait(every_s)
 
 
 class ProgramRecording(QObject):
-    """`engine_info` returns the (model, backend) labels of a new transcript. `now` and `session` are
-    for the tests: the local time, and what makes a session."""
+    """`engine_info` returns the (model, backend) labels of a new transcript. `now`, `session` and
+    `look_every_s` are for the tests: the local time, what makes a session, and LOOK_EVERY_S."""
 
     changed = Signal()              # state() has something new, or a recording began or ended
     ended = Signal(str, str)        # transcript id, why (live_session.STOP_*)
+    sourcesChanged = Signal()       # sources() has something new
 
     def __init__(self, store, queue, capture=None, *, engine_info=None,
                  max_s=live_session.MAX_SESSION_S, now=datetime.datetime.now,
-                 session=live_session.LiveSession, parent=None):
+                 session=live_session.LiveSession, look_every_s=LOOK_EVERY_S, parent=None):
         super().__init__(parent)
+        self._sources = None
+        self._wanted = False
+        self._watch = None
+        if capture is not None:
+            self._watch = _Watch(capture.list_sources, look_every_s)
+            self._watch.relay.ready.connect(self._on_sources)
+            self.destroyed.connect(self._watch.close)
         self._store, self._queue, self._capture = store, queue, capture
         self._engine_info, self._max_s = engine_info, max_s
         self._now, self._make_session = now, session
@@ -38,6 +96,35 @@ class ProgramRecording(QObject):
     def available(self):
         """Whether this computer can record a program's sound."""
         return self._capture is not None
+
+    # -- the programs --------------------------------------------------------------------------
+
+    def sources(self):
+        """The live_session.AudioSources that play or have just played; None while nobody knows yet."""
+        return self._sources
+
+    def watch(self, on):
+        """Whether somebody looks at the list, so that it has to be fresh."""
+        gui_thread.assert_gui_thread('ProgramRecording.watch')
+        self._wanted = bool(on)
+        self._sync_watch()
+
+    def _sync_watch(self):
+        if self._watch is not None:
+            self._watch.want(self._wanted and not self.recording())
+
+    @Slot(object)
+    def _on_sources(self, found):
+        if found != self._sources:
+            self._sources = found
+            self.sourcesChanged.emit()
+
+    def close(self):
+        """Nobody asks for the programs any more; the thread ends when its last question is answered."""
+        if self._watch is not None:
+            self._watch.close()
+
+    # -- the recording -------------------------------------------------------------------------
 
     def recording(self):
         """Whether sound is being recorded, or is about to be."""
@@ -75,6 +162,7 @@ class ProgramRecording(QObject):
         self._session, self._source = session, source
         session.changed.connect(self._look)
         session.finished.connect(self._finished)
+        self._sync_watch()
         self.changed.emit()
         return tid
 
@@ -97,6 +185,7 @@ class ProgramRecording(QObject):
         session = self._session
         if session is not None and not session.recording():
             self._session = self._source = None
+            self._sync_watch()
             self.ended.emit(session.tid, session.state().stop_reason)
         self.changed.emit()
 

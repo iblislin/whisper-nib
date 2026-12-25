@@ -2419,6 +2419,7 @@ class WhisperWriterApp(QObject):
         view = getattr(self, 'transcripts_view', None)
         if view is not None:
             return view
+        from whisperwriter import app_capture
         from whisperwriter.transcripts import media, recording_files
         from whisperwriter.transcripts import queue as transcript_queue
         from whisperwriter.transcripts import store as transcript_store
@@ -2437,7 +2438,7 @@ class WhisperWriterApp(QObject):
         queue.jobProgress.connect(self._on_transcript_progress)
         queue.jobFinished.connect(self._on_transcript_finished)
         self.program_recording = ProgramRecording(
-            store, queue, engine_info=self._transcripts_engine_info, parent=self)
+            store, queue, app_capture.backend(), engine_info=self._transcripts_engine_info, parent=self)
         view = self.transcripts_view = TranscriptsView(
             queue, store, self._transcripts_engine_status,
             self._switch_transcripts_to_local, self._download_transcripts_model,
