@@ -493,16 +493,21 @@ class CorrectionPage(QWidget):
         row.addWidget(self.unlabelled_count)
         layout.addLayout(row)
         layout.addWidget(self.panel, 1)
+        self.panel.list_waiting.grey_too(self.unlabelled_toggle)
         self.panel.listed.connect(self._show_unlabelled_count)
         self._show_unlabelled_count()
+        # #373: read on a worker now, so that the first opening finds its rows as every other one does
+        state.reload_soon()
 
     def _show_unlabelled_count(self):
+        """Nothing before the rows are read: 0 would say that all have a label."""
         self.unlabelled_count.setText(
-            tr(UNLABELLED_LEFT).format(count=self.panel.unlabelled_count()))
+            tr(UNLABELLED_LEFT).format(count=self.panel.unlabelled_count())
+            if self.panel.state.loaded else '')
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.panel.state.reload()       # whatever was dictated since the page was last shown
+        self.panel.state.reload_soon()  # whatever was dictated since the page was last shown
 
 
 # -- 「逐字稿」 ---------------------------------------------------------------------------------

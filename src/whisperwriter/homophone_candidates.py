@@ -32,7 +32,6 @@ returns, and the time it has. A KenLM file over the `ngram_tokens` units needs n
 WHISPERNIB_CANDIDATE_LM (`default_ranker`). Without a model `PriorRanker` orders by the prior, the
 user's corrections and the number of dictionary entries.
 """
-import contextlib
 import functools
 import gzip
 import io
@@ -44,6 +43,8 @@ import threading
 import time
 from collections import defaultdict, namedtuple
 from collections.abc import Mapping
+
+from whisperwriter.lock_rests import beside_a_window, with_rests
 
 # -- readings and the Taiwan-accent mergers ---------------------------------------------------
 
@@ -146,55 +147,6 @@ CEDICT_LINE = re.compile(r'^(\S+) (\S+) \[([^\]]+)\] /(.*)/\s*$')
 OBSOLETE_SENSE = re.compile(
     r'^(?:old |archaic |ancient |Japanese |obscure |erroneous |\(old\) |\(archaic\) )*'
     r'(?:variant of|used in|surname|see )', re.I)
-
-
-# -- reading it beside a window (#373) --
-# The reading is Python from end to end and keeps the interpreter lock. A GUI thread needs that lock anew
-# for every event, and waited 5 ms and more each time: the first opening of 「修正」 stood still for 1.3 to
-# 1.5 s, and longer on Windows. So a worker works for WORK_S, then sleeps, and the lock is free meanwhile.
-# Measured with 500 events beside it: 1000 to 1400 ms of waiting without rests, 70 with the calm pace, 120
-# to 200 with the urgent one; the reading takes 2 times as long, and 1.3 times.
-CALM = 0.001, 0.002         # (work, rest) in seconds: nobody waits for the dictionary yet
-URGENT = 0.002, 0.001       # somebody does, and still uses the window
-
-_here = threading.local()   # .rests: the _Rests of this thread, while it reads beside a window
-
-
-class _Rests:
-    def __init__(self, urgent):
-        self._urgent = urgent
-        self._since = time.perf_counter()
-
-    def look(self):
-        work, rest = URGENT if self._urgent() else CALM
-        if time.perf_counter() - self._since >= work:
-            time.sleep(rest)
-            self._since = time.perf_counter()
-
-
-@contextlib.contextmanager
-def beside_a_window(urgent):
-    """Inside it, `with_rests` on this thread rests. `urgent()`: whether somebody waits for the result."""
-    _here.rests = _Rests(urgent)
-    try:
-        yield
-    finally:
-        _here.rests = None
-
-
-def with_rests(items, every=16):
-    """`items`, with a rest now and then inside `beside_a_window`; as they are for a tool or a test."""
-    rests = getattr(_here, 'rests', None)
-    if rests is None:
-        return items
-    return _resting(items, rests, every)
-
-
-def _resting(items, rests, every):
-    for n, item in enumerate(items):
-        if n % every == 0:
-            rests.look()
-        yield item
 
 
 class _Lists(Mapping):

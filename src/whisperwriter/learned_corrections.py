@@ -35,7 +35,8 @@ from collections import defaultdict, namedtuple
 from datetime import datetime
 
 from whisperwriter import training_exclusion
-from whisperwriter.homophone_candidates import is_han, with_rests
+from whisperwriter.homophone_candidates import is_han
+from whisperwriter.lock_rests import with_rests
 
 HALF_LIFE_DAYS = 180.0
 LEARNED_SCALE = 0.02
