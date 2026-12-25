@@ -28,8 +28,9 @@ a copy that turns up again from elsewhere is still never a label.
 The order counts (#354): the audio goes first, the rows that say which clip is the record's after that
 clip, and the exclusion and the line in index.tsv last. So a record of which something is left, because the program was
 ended or a file is held open, is still in the list, and deleting it again removes the rest. A step
-that fails does not stop the others. An empty file `.deleting-<wav>.open` says that a deletion has
-begun, so that the next start does that by itself (`finish_open_deletions`, #358).
+that fails does not stop the others. A file `.deleting-<wav>.open` says that a deletion has
+begun and how many labels there were, so that the next start does that by itself
+(`finish_open_deletions`, #358).
 
 Not reachable from here, and so not removed: the application log (`whisperwriter.log` and its
 old copies `.1` and `.2`, the systemd journal), which carries the recognised text while
@@ -45,7 +46,7 @@ import json
 import os
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 from whisperwriter import audio_clip, decode_log, line_files, simulate, training_exclusion
 
@@ -58,6 +59,9 @@ EVAL_SUBDIR = 'evalset'
 RUNS_SUBDIR = 'runs'
 # Files of one JSON object per line keyed by `wav`, relative to the recordings folder.
 WAV_KEYED_JSONL = ('corrections.jsonl', 'corrections-weak.jsonl', 'drafts.jsonl')
+# Where the user's work on a record is: the file, the keys that name the record, the key of the time.
+WORK_FILES = (('evalset/evalset.jsonl', ('source_wav', 'skipped'), 'created'),
+              ('corrections.jsonl', ('wav',), 'ts'), ('corrections-weak.jsonl', ('wav',), 'ts'))
 REWRITE_ATTEMPTS = 5
 TMP_SUFFIX = '.tmp-delete'
 NOTE_PREFIX, NOTE_SUFFIX = '.deleting-', '.open'    # not .wav at the end: it would count as a recording
@@ -385,14 +389,75 @@ def _note_name(wav):
     return NOTE_PREFIX + wav + NOTE_SUFFIX
 
 
-def _write_note(path):
-    """An empty file: its name says which record, its time since when. On a disk that does not take it
-    the deletion goes on; the record is then in the list until the end all the same."""
+def _seconds(when):
+    """The time that a row says, as a number that does not depend on the clock of this computer; None
+    when it says none."""
     try:
-        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
-        os.utime(path)          # a second try is a new decision of the user
+        when = datetime.fromisoformat(when)
+    except (TypeError, ValueError):
+        return None
+    return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def _work_on(rec_dir, wav):
+    """What the user has made of the record: {file: the times of its rows there}, None for a file that is
+    not there. A torn line that names the record counts. OSError when one of them cannot be read.
+
+    Who adds another file in which the user works on a record adds it to WORK_FILES.
+
+    One case looks the same as before and is not: the program was killed after the old label had gone,
+    the clock was set back, and the new label has the very second of the old one."""
+    needles = {wav.encode('utf-8'), json.dumps(wav)[1:-1].encode('ascii')}
+    work = {}
+    for name, keys, time_key in WORK_FILES:
+        try:
+            with open(os.path.join(rec_dir, name), 'rb') as f:
+                lines = f.read().split(b'\n')
+        except FileNotFoundError:
+            work[name] = None
+            continue
+        times = []
+        for raw in lines:
+            if not any(needle in raw for needle in needles):
+                continue
+            try:
+                row = json.loads(raw)
+            except ValueError:
+                times.append(None)
+                continue
+            if isinstance(row, dict) and any(row.get(key) == wav for key in keys):
+                times.append(_seconds(row.get(time_key)))
+        work[name] = sorted(times, key=lambda when: (when is None, when or 0))
+    return work
+
+
+def _write_note(rec_dir, wav):
+    """Its name says which record; in it is _work_on, numbers only. On a disk that does not take it the
+    deletion goes on; the record is then in the list until the end all the same."""
+    try:
+        work = _work_on(rec_dir, wav)
+    except OSError:
+        work = None             # cannot be compared: the record is kept
+    try:
+        fd = os.open(os.path.join(rec_dir, _note_name(wav)), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w', encoding='ascii') as f:
+            json.dump(work, f)
     except OSError:
         pass
+
+
+def _untouched(rec_dir, wav):
+    """Whether what the user has made of the record is what it was when the deletion began, less what
+    the deletion has taken away since: all rows of a file at once. False when the note does not say. OSError
+    when a file with labels cannot be read now."""
+    try:
+        with open(os.path.join(rec_dir, _note_name(wav)), 'rb') as f:
+            before = json.loads(f.read())
+    except (OSError, ValueError):
+        return False
+    now = _work_on(rec_dir, wav)
+    return (isinstance(before, dict) and before.keys() == now.keys()
+            and all(now[name] in (before[name], []) for name in now))
 
 
 def _remove_note(path):
@@ -402,37 +467,21 @@ def _remove_note(path):
         pass
 
 
-def _worked_on_since(rec_dir, wav, since):
-    """Whether the user has labelled the record, or taken it into the evaluation set, after the time
-    `since`: what is made after a deletion that failed is not deleted by itself. OSError when one of the
-    files that say so is there and cannot be read."""
-    rows = []
-    for name, key, time_key in ((os.path.join(EVAL_SUBDIR, 'evalset.jsonl'), 'source_wav', 'created'),
-                                ('corrections.jsonl', 'wav', 'ts'), ('corrections-weak.jsonl', 'wav', 'ts')):
-        path = os.path.join(rec_dir, name)
-        try:
-            with open(path, 'rb'):
-                pass
-        except FileNotFoundError:
-            continue
-        rows += [obj.get(time_key) for obj in _jsonl_rows(path) if obj.get(key) == wav]
-    for when in rows:
-        try:
-            if datetime.fromisoformat(when).timestamp() > since:
-                return True
-        except (TypeError, ValueError):
-            pass
-    return False
+def _in_list(rec_dir, wav):
+    with open(os.path.join(rec_dir, INDEX_FILE), 'rb') as f:
+        return any(line.split(b'\t', 1)[0] == wav.encode('utf-8') for line in f.read().split(b'\n'))
 
 
 def finish_open_deletions(rec_dir):
     """At the start of the program: finish each deletion that an earlier run did not get to the end of
     (#358). Returns how many records went.
 
-    It deletes only what the user has deleted, and what is still in the list: `delete_record` finds out
-    again what belongs to the record, so nothing that was remembered can be wrong by now, such as the
-    number of a clip. A record that the user has worked on since is kept. One of which something is
-    still held open waits for the next start."""
+    **A start deletes a record only when the user has deleted it and nobody has worked on it since: the
+    note tells which labels it had then, and a label more, or anything that cannot be compared, keeps it.**
+
+    No clock decides. What belongs to the record is found out again by `delete_record`, so nothing that
+    was remembered can be wrong by now, such as the number of a clip. The note goes when the record is
+    kept. While a file cannot be read, or is still held open, everything waits for the next start."""
     gone = 0
     for name in _names(rec_dir):
         wav = name[len(NOTE_PREFIX):-len(NOTE_SUFFIX)]
@@ -441,10 +490,7 @@ def finish_open_deletions(rec_dir):
         note = os.path.join(rec_dir, name)
         with WRITE_LOCK:
             try:
-                since = os.stat(note).st_mtime
-                with open(os.path.join(rec_dir, INDEX_FILE), 'rb'):
-                    pass
-                keep = wav not in _indexed(rec_dir) or _worked_on_since(rec_dir, wav, since)
+                keep = not _in_list(rec_dir, wav) or not _untouched(rec_dir, wav)
             except OSError:         # nothing says whether it is in the list, or labelled: the next start
                 continue
             if keep:
@@ -480,7 +526,7 @@ def delete_record(rec_dir, wav):
 
     note = os.path.join(rec_dir, _note_name(wav))
     with WRITE_LOCK:
-        _write_note(note)
+        _write_note(rec_dir, wav)
         evalset = os.path.join(rec_dir, EVAL_SUBDIR)
         runs = os.path.join(evalset, RUNS_SUBDIR)
         here, clips_there = _names(rec_dir), _names(evalset)
@@ -507,6 +553,7 @@ def delete_record(rec_dir, wav):
         step('decode', decode_log.prune, rec_dir, [wav])
         step('sessions', _scrub_sessions, rec_dir, wav, carried)
         if errors:
+            _write_note(rec_dir, wav)       # what is left now: a label like one that has gone is a new one
             raise errors[0]
         # Only now: 「只看還沒標註的」 does not list what is excluded, and a record of which something is
         # left has to be seen. Without its sound it was no label in the meantime.
@@ -518,6 +565,7 @@ def delete_record(rec_dir, wav):
         except OSError:
             if mark:
                 training_exclusion.set_excluded(rec_dir, wav, False)
+            _write_note(rec_dir, wav)
             raise
         _remove_note(note)
     return done

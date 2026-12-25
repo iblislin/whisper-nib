@@ -445,6 +445,11 @@ class TheNoteOfAnOpenDeletion(Folder):
             return real(path, *args, **kwargs)
         return mock.patch.object(os, 'remove', remove)
 
+    def fill(self):
+        shutil.rmtree(self.rec)         # of the case before
+        os.makedirs(self.rec)
+        super().fill()
+
     def open_deletion(self):
         self.fill()
         with open(self.path('evalset', 'evalset.jsonl'), encoding='utf-8') as f:
@@ -456,9 +461,30 @@ class TheNoteOfAnOpenDeletion(Folder):
         self.new_run()
         return note
 
-    def test_it_holds_a_name_and_no_text(self):
+    def label(self, wav, ts):
+        """A label of the correction window with this time."""
+        from whisperwriter.ui import correction_panel as cpn
+        with mock.patch.object(cpn, 'utc_ts', lambda: ts):
+            cpn.record_edit(wav, TEXT if wav == A else 'x', '改過的')
+
+    def assert_kept(self):
+        before = self.tree()
+        for name in [name for name in before if name.startswith(record_delete.NOTE_PREFIX)]:
+            before.pop(name)
+        for when in ('at the next start', 'nor at a later one'):
+            self.assertEqual(record_delete.finish_open_deletions(self.rec), 0, when)
+            self.assertEqual(self.tree(), before, when)
+        self.assertIn(A, record_delete._indexed(self.rec))
+
+    def test_it_holds_a_name_and_numbers_and_no_text(self):
         note = self.open_deletion()
-        self.assertEqual((note, self.tree()[note]), (f'.deleting-{A}.open', b''))
+        self.assertEqual(note, f'.deleting-{A}.open')
+        for file, times in json.loads(self.tree()[note]).items():
+            self.assertIn(file, ('evalset/evalset.jsonl', 'corrections.jsonl', 'corrections-weak.jsonl'))
+            for number in times:
+                self.assertIsInstance(number, (int, float, type(None)))
+        for told in (A, TEXT.strip(), 'free-001'):
+            self.assertNotIn(told.encode(), self.tree()[note])
 
     def test_what_is_still_held_waits_for_the_start_after(self):
         note = self.open_deletion()
@@ -469,12 +495,6 @@ class TheNoteOfAnOpenDeletion(Folder):
         self.assertEqual(self.holding(END) + self.holding(self.sound(A)), [])
         self.assertNotIn(note, self.tree())
 
-    def later(self):
-        """A moment after the note."""
-        path = self.path(record_delete._note_name(A))
-        then = os.stat(path).st_mtime - 5
-        os.utime(path, (then, then))
-
     def test_a_recording_that_the_user_worked_on_since_is_kept(self):
         from whisperwriter.ui import correction_panel as cpn
         work = {'a correction': lambda: cpn.record_edit(A, TEXT, '改過的'),
@@ -483,27 +503,90 @@ class TheNoteOfAnOpenDeletion(Folder):
                 'a clip': lambda: store.save_clip(self.rec, kind='free', ref='x', source_wav=A)}
         for name, does in work.items():
             with self.subTest(name):
-                note = self.open_deletion()
-                self.later()
-                since = os.stat(self.path(note)).st_mtime
-                self.assertFalse(record_delete._worked_on_since(self.rec, A, since), 'the control')
+                self.open_deletion()
                 does()
-                before = self.tree()
-                before.pop(note)
-                self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
-                self.assertEqual(self.tree(), before)
-                self.assertEqual(record_delete.finish_open_deletions(self.rec), 0, 'nor at a later start')
-                self.assertEqual(self.tree(), before)
-                shutil.rmtree(self.rec)
-                os.makedirs(self.rec)
+                self.assert_kept()
 
-    def test_work_that_is_older_than_the_deletion_does_not_keep_it(self):
-        note = self.open_deletion()
-        self.write_rows('corrections.jsonl', {'wav': A, 'corrected': TEXT, 'ts': '2020-01-01T00:00:00+00:00'},
-                        {'wav': C, 'corrected': 'x', 'ts': '2999-01-01T00:00:00+00:00'})
-        self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
-        self.assertNotIn(note, self.tree())
-        self.assertEqual(self.holding(END), [])
+    def killed(self, before_op, name):
+        """The deletion ends for good right before `before_op` of the file `name`."""
+        real = getattr(os, before_op)
+
+        def call(*args, **kwargs):
+            if os.path.basename(args[-1] if before_op == 'replace' else args[0]) == name:
+                raise Killed()
+            return real(*args, **kwargs)
+        with mock.patch.object(os, before_op, call), self.assertRaises(Killed):
+            record_delete.delete_record(self.rec, A)
+        self.new_run()
+
+    def test_the_clock_went_back_before_the_user_labelled_it_again(self):
+        """Also when the program was killed, and the rows of the old labels are still there, or gone."""
+        old, hour_ago = '2026-12-25T10:00:00+00:00', '2026-12-25T09:00:00+00:00'
+        for what, op, name in (('sound held', None, None), ('killed at the sound', 'remove', A),
+                               ('killed after the labels', 'replace', 'decode.jsonl')):
+            for again in (hour_ago, old):
+                if again == old and name == 'decode.jsonl':
+                    continue        # one label of that second went, one came: see the docstring of _work_on
+                with self.subTest(what, again=again):
+                    self.fill()
+                    self.label(A, old)
+                    if op is None:
+                        with self.held(A), self.assertRaises(PermissionError):
+                            record_delete.delete_record(self.rec, A)
+                        self.new_run()
+                    else:
+                        self.killed(op, name)
+                    self.label(A, again)
+                    self.assert_kept()
+                    shutil.rmtree(self.rec)
+                    os.makedirs(self.rec)
+
+    def test_labels_that_were_there_when_it_was_deleted_do_not_keep_it(self):
+        """Whatever their time says, and those of others say nothing."""
+        for op, name in (('remove', A), ('replace', 'decode.jsonl')):
+            with self.subTest(name):
+                self.fill()
+                for ts in ('2020-01-01T00:00:00+00:00', '2999-01-01T00:00:00+00:00', 'no time'):
+                    self.label(A, ts)
+                self.killed(op, name)
+                self.label(C, '2999-01-01T00:00:00+00:00')
+                self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
+                self.assertEqual(self.holding(END) + self.holding(record_delete.NOTE_PREFIX), [])
+                self.assertFalse(os.path.exists(self.path(record_delete._note_name(A))))
+
+    def test_when_it_cannot_be_decided_the_recording_is_kept(self):
+        """An empty note is one of an earlier version, or of a kill in the middle of writing it."""
+        for content in (b'', b'{"corrections.jsonl": [', b'[]', b'null', b'{}', b'\xff',
+                        b'{"evalset/evalset.jsonl": 1, "corrections.jsonl": 1, "corrections-weak.jsonl": 1}'):
+            with self.subTest(content):
+                note = self.open_deletion()
+                with open(self.path(note), 'wb') as f:
+                    f.write(content)
+                self.assert_kept()
+
+    def test_it_is_kept_when_the_labels_could_not_be_read_as_it_was_deleted(self):
+        import builtins
+        self.fill()
+        real = builtins.open
+
+        def held(path, *args, **kwargs):
+            if path == self.path('corrections.jsonl'):
+                raise PermissionError(13, 'in use', path)
+            return real(path, *args, **kwargs)
+        with mock.patch.object(builtins, 'open', held), self.assertRaises(PermissionError):
+            record_delete.delete_record(self.rec, A)
+        self.assert_kept()
+
+    def test_a_label_file_that_is_torn_or_gone(self):
+        def torn():
+            with open(self.path('corrections.jsonl'), 'ab') as f:
+                f.write(b'{"wav": "' + A.encode() + b'", "corr')
+        for name, does in {'torn': torn, 'gone': lambda: os.remove(self.path('corrections.jsonl'))}.items():
+            with self.subTest(name):
+                self.fill()
+                self.killed('remove', A)
+                does()
+                self.assert_kept()
 
     def test_a_note_of_a_recording_that_is_in_no_list_removes_nothing_but_itself(self):
         self.fill()
@@ -524,26 +607,60 @@ class TheNoteOfAnOpenDeletion(Folder):
         self.assertEqual(self.tree(), before)
         self.assertIn(note, before)
 
-    def test_without_readable_labels_nothing_happens(self):
-        """Nothing says then whether the user has worked on it since."""
+    def test_labels_that_cannot_be_read_stop_it_until_the_next_start(self):
+        """Nothing says then whether the user has worked on it since. The file is held, or gets held
+        at any later look, or breaks in the middle of the read."""
         import builtins
-        for name in ('corrections.jsonl', 'corrections-weak.jsonl', os.path.join('evalset', 'evalset.jsonl')):
-            with self.subTest(name):
-                note, real = self.open_deletion(), builtins.open
 
-                def held(path, *args, **kwargs):
-                    if path == self.path(name):
-                        raise PermissionError(13, 'in use', path)
-                    return real(path, *args, **kwargs)
-                before = self.tree()
-                with mock.patch.object(builtins, 'open', held):
-                    self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
-                self.assertEqual(self.tree(), before)
-                self.assertIn(note, before)
-                os.remove(self.path(name))              # one that is not there says no
-                self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
-                shutil.rmtree(self.rec)
-                os.makedirs(self.rec)
+        class Breaks:
+            def __init__(self, f):
+                self.f = f
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                self.f.close()
+
+            def read(self, *_args):
+                raise OSError(5, 'Input/output error')
+            readlines = __iter__ = read
+
+        for name in ('corrections.jsonl', 'corrections-weak.jsonl', os.path.join('evalset', 'evalset.jsonl'),
+                     'index.tsv'):
+            for how in (1, 2, 3, 'read'):
+                with self.subTest(name, how=how):
+                    note, real, looks = self.open_deletion(), builtins.open, []
+                    if name.startswith('corr'):
+                        from whisperwriter.ui import correction_panel as cpn
+                        (cpn.record_edit if name == 'corrections.jsonl' else
+                         lambda wav, text, _new: cpn.record_weak(wav, text))(A, TEXT, '改過的')
+                    elif name != 'index.tsv':
+                        store.save_clip(self.rec, kind='free', ref='x', source_wav=A)
+
+                    def held(path, *args, **kwargs):
+                        if path != self.path(name):
+                            return real(path, *args, **kwargs)
+                        looks.append(path)
+                        if how == 'read':
+                            return Breaks(real(path, *args, **kwargs))
+                        if len(looks) >= how:
+                            raise PermissionError(13, 'in use', path)
+                        return real(path, *args, **kwargs)
+                    before = self.tree()
+                    with mock.patch.object(builtins, 'open', held):
+                        self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+                    self.assertTrue(looks, 'the control')
+                    if name == 'index.tsv' and how in (2, 3):
+                        pass        # it was read, and what is held later stops the deletion itself
+                    else:
+                        after = self.tree()
+                        if how in (2, 3):
+                            before.pop(note), after.pop(note, None)     # it was read once: kept
+                        self.assertEqual(after, before)
+                    self.assertIn(A, record_delete._indexed(self.rec))
+                    shutil.rmtree(self.rec)
+                    os.makedirs(self.rec)
 
     def test_names_that_are_no_recording_are_left_alone(self):
         self.fill()
