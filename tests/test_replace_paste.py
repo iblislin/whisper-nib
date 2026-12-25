@@ -53,6 +53,11 @@ from widget_support import close_and_delete
 from whisperwriter.ui.rec_indicator import RecIndicator
 from whisperwriter.utils import ConfigManager
 
+# python-xlib runs `uname -p` at its first import. Inside the Rig, which stands in for subprocess.run, that
+# was recorded as a key of ours, and with the false answer the import failed and came again at each paste.
+with contextlib.suppress(ImportError):
+    import Xlib.support.unix_connect  # noqa: F401
+
 APP = QApplication.instance() or QApplication(sys.argv)
 
 # What the newest synthetic index.tsv line (test_correction_popup.make_recordings) pastes as.
