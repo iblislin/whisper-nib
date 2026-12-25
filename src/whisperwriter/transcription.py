@@ -1189,8 +1189,6 @@ class _RecordingWriter:
     for the disk. An executor's thread is joined when the interpreter exits, after its queue is
     empty; `finish()` waits earlier, for an exit that skips that (an update)."""
 
-    _THREAD = 'recordings'
-
     def __init__(self):
         self._lock = threading.Lock()
         self._executor = None
@@ -1217,7 +1215,7 @@ class _RecordingWriter:
     def submit(self, work, *args):
         with self._lock:
             if self._executor is None:
-                self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=self._THREAD)
+                self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='recordings')
             self._new = True
             try:
                 return self._executor.submit(work, *args)
@@ -1242,7 +1240,9 @@ class _RecordingWriter:
                 after = None            # has written what it has
             self._new = False
         if after is None:
-            threads = [t for t in threading.enumerate() if t.name.startswith(self._THREAD)]
+            # Its own thread only: that of another writer may have nothing to do, and never end. Python has
+            # no public name for it.
+            threads = list(self._executor._threads)
             for thread in threads:
                 thread.join(timeout)
             return not any(thread.is_alive() for thread in threads)

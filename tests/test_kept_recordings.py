@@ -270,6 +270,16 @@ class Exit(unittest.TestCase):
         self.assertTrue(writer.finish(WAIT))
         self.assertEqual(len(written), 1, 'its row too')
 
+    def test_the_thread_of_another_writer_is_not_waited_for(self):
+        # it has nothing to do and does not end, as that of an earlier test
+        other, writer = tr._RecordingWriter(), tr._RecordingWriter()
+        self.addCleanup(lambda: other._executor.shutdown())
+        for each in (other, writer):
+            each.submit(int).result(WAIT)
+        writer._executor.shutdown(wait=False)
+        self.assertTrue(writer.finish(1))
+        self.assertTrue(other.finish(WAIT), 'control: the other one still takes something')
+
     def test_control_a_hard_exit_without_the_wait_loses_them(self):
         clips, rows = self.leave('os._exit(0)')
         self.assertEqual((clips, rows), ([], []))
