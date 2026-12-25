@@ -123,7 +123,8 @@ ELEMENTS = [
                   'toggles on it)',
             fixed='active: the pressed label text (checkbox.css `input:active ~ label`)',
             was={'states': {'active': N}}),
-    element('Text input', ['fomantic_qt.input.Input'], 'elements/input: ui input', HARNESS,
+    element('Text input', ['fomantic_qt.input.Input', 'fomantic_qt._editor.LineEditor'],
+            'elements/input: ui input', HARNESS,
             'input', S(NA, NA, Y, Y, NA), 'painted',
             notes='#16 F3 (fomantic-qt row `input`): `ui/widgets/inputs.py` `TextInput` is '
                   '`Input(fluid=True)` with the names of a `QLineEdit`; `ui/widgets/stat_input.py` '

@@ -52,7 +52,7 @@ BUDGETS = {
                           'polishes': 2, 'resizes': 811, 'table_layouts': 2},
     # a question opens and closes, 72 frames: 803 million pixels until 0.4.0-rc.10 (#345). What is left is
     # the picture of the page and the dimmer over it; the hidden pages when it is the first in a window
-    'ask_and_answer': {'blurred_px': 813208, 'field_heights': 17, 'layouts': 78, 'painted_px': 176762232,
+    'ask_and_answer': {'blurred_px': 65868, 'field_heights': 17, 'layouts': 78, 'painted_px': 176762232,
                        'paints': 634, 'polishes': 4, 'resizes': 851, 'table_layouts': 1},
     'unfold_an_error': {'layouts': 4, 'painted_px': 11581460, 'paints': 31, 'resizes': 15},
     # ten steps
@@ -75,7 +75,7 @@ BUDGETS = {
     'typing_preview_runs': {},
     # five sizes. With some fonts a line of the model page unwraps at one of them, and the page is laid out
     # once more: 14 layouts and 99 heights in the suite's container, none and 75 on a workstation.
-    'resize_model_page': {'blurred_px': 1799160, 'field_heights': 99, 'layouts': 14,
+    'resize_model_page': {'field_heights': 99, 'layouts': 14,
                           'painted_px': 61495163, 'paints': 422, 'resizes': 775, 'table_layouts': 5},
     'resize_history': {'painted_px': 45263040, 'paints': 310, 'resizes': 180},
     'resize_transcripts': {'painted_px': 57672806, 'paints': 387, 'resizes': 285, 'table_layouts': 5},
