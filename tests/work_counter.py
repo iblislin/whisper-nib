@@ -18,7 +18,7 @@ name the program gave it):
 
 and calls of the methods given: {label: [(owner, name), ...]}, or [(owner, name, amount)] where
 `amount(*args, **kwargs)` says how much one call counts for. Calls of a worker thread do not count: they
-hold nobody up.
+hold nobody up, but for the labels in `on_any_thread`: a call that keeps Python's lock holds up all (#381).
 
 `FrameClock` steps every animation started from Python by hand, 16 ms a frame. Qt's own timer would
 give a slow machine fewer steps, and so another count. Never measure time with a WorkCounter on.
@@ -44,8 +44,9 @@ KINDS = {
 class WorkCounter(QObject):
     """A context manager; `counts` is {(kind, widget or method): how often}."""
 
-    def __init__(self, app, methods=None):
+    def __init__(self, app, methods=None, on_any_thread=()):
         super().__init__()
+        self.on_any_thread = on_any_thread
         self.app, self.methods, self.counts = app, methods or {}, Counter()
         self._patches = []
 
@@ -68,7 +69,7 @@ class WorkCounter(QObject):
         original, key = getattr(owner, name), (label, f'{getattr(owner, "__name__", owner)}.{name}')
 
         def wrapper(*args, **kwargs):
-            if threading.current_thread() is threading.main_thread():
+            if label in self.on_any_thread or threading.current_thread() is threading.main_thread():
                 self.counts[key] += 1 if amount is None else amount(*args, **kwargs)
             return original(*args, **kwargs)
         return wrapper

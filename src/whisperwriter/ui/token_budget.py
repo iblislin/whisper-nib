@@ -170,10 +170,10 @@ class TokenBudget(QObject):
     def count_if_shown(self):
         """The debounce ended: count now if the window is shown, else when it is (#3).
 
-        Loading the tokenizer (`tokenizers.Tokenizer.from_file`) holds the GIL for 0.1-0.35 s
-        on the worker thread. The window is built at start-up into the tray, where nobody sees
-        the counters, and that load stalled the GUI thread and the audio callback (input
-        overflows during the first dictation)."""
+        Reading the tokenizer is a tenth of a second of work. The window is built at start-up into the
+        tray, where nobody sees the counters; until #381 that read also kept every other thread from
+        running, and stalled the GUI thread and the audio callback (input overflows during the first
+        dictation)."""
         if not self.window.isVisible():
             self.pending = True
             return
