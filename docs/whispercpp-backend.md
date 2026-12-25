@@ -38,6 +38,13 @@ model_options:
 
 `server_path` 或 `vad_model_path` 指向不存在的檔案、而安裝版附有該檔案時（例如安裝資料夾改過名稱），這次執行改用內附的檔案。只有指向本程式安裝資料夾（`WhisperNib`、`WhisperWriter`、`WhisperWriter zh-TW`、`WhisperWriter-zhTW` 或目前的安裝位置）裡內附檔案的路徑，啟動時才把預設值寫回設定檔一次；網路路徑（UNC）與不存在的磁碟機一律不寫回。存在的路徑不會更動，只有一個例外：目前的安裝資料夾裡，以前內附的 VAD 檔會換成現在內附的（見「VAD 模型」）。兩者都沒有時通知一次，「診斷」頁寫出原因，並提供改用內附檔案的按鈕（#252）。
 
+從原始碼安裝的 Linux 版沒有內附檔案。程式會改找 `tools/build-whispercpp-fork.sh` 的預設輸出位置：
+
+- 找得到時直接使用，不改設定檔。
+- `server_path` 沒有設定時也會找。
+- `vad_model_path` 沒有設定時不會找，因為那代表不用 VAD。
+- 找不到 whisper-server 時，通知會寫出兩種做法：改用 AppImage，或執行這支程式。
+
 `model_options.common` 的 `language`、`temperature`、`hotwords` 照常使用；`initial_prompt` 從 #315 起也用（見「初始提示詞」）。`local` 底下的 `backend`、`vad_filter`、`condition_on_previous_text`（0.3.0 起，見「參考前文」）兩個 backend 都用；其他鍵（`model`、`device`、`compute_type`、`without_timestamps`、`model_path`）只屬於 faster-whisper。
 
 ## 從 faster-whisper 換過來
@@ -47,7 +54,7 @@ faster-whisper（`backend: ctranslate2`）將在 0.5.0 移除（#272），現在
 從原始碼安裝的 Linux 版想先換，有兩種做法：
 
 - **改用 AppImage**：內附 whisper-server（Vulkan 與處理器）和 VAD 模型。它的設定與錄音和原始碼安裝分開，見 [`linux-appimage.md`](linux-appimage.md)。
-- **留在原始碼安裝**：用 `tools/build-whispercpp-fork.sh` 建 whisper-server（需要 docker；只有 Vulkan 與處理器，沒有 CUDA），再照上面的例子填 `server_path`、`model_path` 與 `vad_model_path`。`server_path` 沒有設定時引擎不能啟動；`vad_model_path` 沒有設定時 VAD 是關的（開了 VAD 過濾時，「狀態」頁會寫出來）。這兩項不在設定視窗裡，要寫在設定檔。
+- **留在原始碼安裝**：用 `tools/build-whispercpp-fork.sh` 建 whisper-server（需要 docker；只有 Vulkan 與處理器，沒有 CUDA），再照上面的例子填 `model_path`。這支程式也會下載 VAD 模型。用預設的輸出位置時，`server_path` 不必填，`vad_model_path` 填 `models/ggml-silero-v6.0.0.bin`。`vad_model_path` 沒有設定時 VAD 是關的（開了 VAD 過濾時，「狀態」頁會寫出來）。這兩項不在設定視窗裡，要寫在設定檔。
 
 模型要換成 ggml 檔：
 

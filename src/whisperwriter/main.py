@@ -823,8 +823,9 @@ def _show_missing_files_notice(host):
 def _notify_missing_files(host, keys):
     """One notification naming the missing files; a click opens 「診斷」."""
     from whisperwriter import diagnostics
-    texts = {'server_path': diagnostics.SERVER_MISSING, 'vad_model_path': diagnostics.VAD_MISSING}
-    host.notify(TRAY_HINT_TITLE, ' '.join(diagnostics.tr(texts[key]) for key in keys),
+    texts = {'server_path': diagnostics.server_missing(),
+             'vad_model_path': diagnostics.tr(diagnostics.VAD_MISSING)}
+    host.notify(TRAY_HINT_TITLE, ' '.join(texts[key] for key in keys),
                 lambda: host._ensure_settings_window().show_diagnostics())
 
 

@@ -2642,6 +2642,10 @@ This cannot be undone.</source>
         <translation>找不到 whisper-server；詳見「診斷」。</translation>
     </message>
     <message>
+        <source>whisper-server was not found. Use the AppImage, or run tools/build-whispercpp-fork.sh once.</source>
+        <translation>找不到 whisper-server。請改用 AppImage，或執行一次 tools/build-whispercpp-fork.sh。</translation>
+    </message>
+    <message>
         <source>VAD model not found, so VAD filter is off; see Diagnostics.</source>
         <translation>找不到 VAD 模型，VAD 過濾已停用；詳見「診斷」。</translation>
     </message>

@@ -508,7 +508,8 @@ def parse_options(model_options):
     local = model_options.get('local') or {}
     common = model_options.get('common') or {}
 
-    server_path = section.get('server_path')
+    # #252, #272: a path that points nowhere, or none, gives way to the shipped or the built server
+    server_path = shipped_files.used('server_path', section.get('server_path') or None)
     model_path = section.get('model_path')
     if not server_path:
         raise WhisperCppError('model_options.whispercpp.server_path is not set '
@@ -554,7 +555,7 @@ def parse_options(model_options):
         vad_model_path = None
     temperature = common.get('temperature')
     return {
-        'server_path': shipped_files.used('server_path', server_path),
+        'server_path': server_path,
         'model_path': app_paths.resolve_install_path(model_path),
         'vad_model_path': vad_model_path,
         # what the settings say for the two paths above, which may name shipped stand-ins

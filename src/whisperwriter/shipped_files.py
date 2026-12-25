@@ -18,11 +18,16 @@ still lying beside the present one (a portable zip unpacked over an older one), 
 (a development checkout, a system whisper-server) nothing is written. Where neither file exists,
 `notice_due` names the setting once per missing path (ui-state.json, like model_notice.py).
 
+A source install on Linux ships nothing. There, what `tools/build-whispercpp-fork.sh` left in its
+default place stands in (`built`, #272), for a server_path that is not set as well; the
+configuration is never changed for it.
+
 A configured path may be on a share that does not answer, so `is_there` never waits long.
 """
 import fnmatch
 import ntpath
 import os
+import sys
 import threading
 
 from whisperwriter import app_paths
@@ -98,14 +103,31 @@ def shipped(key, frozen=None, executable=None):
     return None
 
 
+def built(key, environ=None):
+    """The file of `key` in the default place of tools/build-whispercpp-fork.sh (the same line is
+    in that script), or None. That script is for Linux only."""
+    if not sys.platform.startswith('linux'):
+        return None
+    environ = os.environ if environ is None else environ
+    data = environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share')
+    path = os.path.join(data, 'whispernib', 'whisper.cpp-fork', SHIPPED[key][-1])
+    needs = os.X_OK if key == 'server_path' else os.R_OK
+    return path if os.path.isfile(path) and os.access(path, needs) else None
+
+
 def fallback(key, configured, frozen=None, executable=None):
-    """The shipped file (resolved) that stands in for `configured`, or None: only for a path
-    that is set, is not there (or does not answer), and has a shipped file."""
-    if not configured or is_there(
-            app_paths.resolve_install_path(configured, frozen, executable)):
+    """The shipped or built file (resolved) that stands in for `configured`, or None: only for a
+    path that is not there (or does not answer). A path that is not set gets one for the server,
+    without which nothing runs; no VAD model set means no VAD."""
+    if configured:
+        if is_there(app_paths.resolve_install_path(configured, frozen, executable)):
+            return None
+    elif key != 'server_path':
         return None
     relative = shipped(key, frozen, executable)
-    return relative and app_paths.resolve_install_path(relative, frozen, executable)
+    if relative:
+        return app_paths.resolve_install_path(relative, frozen, executable)
+    return built(key)
 
 
 def used(key, configured, frozen=None, executable=None):
@@ -215,7 +237,7 @@ def repair():
 
 def missing(model_options):
     """The setting keys whose file the engine needs and cannot have: the configured one is not
-    there and no shipped one stands in."""
+    there (or, for the server, not set) and nothing stands in."""
     options = model_options or {}
     local = options.get('local') or {}
     if options.get('use_api') or local.get('backend') != 'whispercpp':
@@ -224,9 +246,10 @@ def missing(model_options):
     out = []
     for key in SHIPPED:
         configured = section.get(key)
-        if not configured or (key == 'vad_model_path' and not local.get('vad_filter')):
+        if key == 'vad_model_path' and not (configured and local.get('vad_filter')):
             continue
-        if is_there(app_paths.resolve_install_path(configured)) is False and shipped(key) is None:
+        there = is_there(app_paths.resolve_install_path(configured)) if configured else False
+        if there is False and fallback(key, configured) is None:
             out.append(key)
     return out
 

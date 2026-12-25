@@ -16,6 +16,7 @@ Everything is collected by collect(); the UI renders its sections and as_text() 
 """
 import os
 import re
+import sys
 
 from whisperwriter import app_paths
 from whisperwriter import audio_stats
@@ -183,6 +184,10 @@ CONFIG_FILE_SOURCE = QT_TRANSLATE_NOOP('diagnostics', 'configuration file')
 FILE_ROW = QT_TRANSLATE_NOOP('diagnostics', '{path} (exists: {exists}; source: {source})')
 SERVER_MISSING = QT_TRANSLATE_NOOP('diagnostics',
                                    'whisper-server was not found; see Diagnostics.')
+# a source install on Linux ships none (#272): the two ways to get one
+SERVER_MISSING_SOURCE = QT_TRANSLATE_NOOP(
+    'diagnostics', 'whisper-server was not found. Use the AppImage, or run '
+                   'tools/build-whispercpp-fork.sh once.')
 VAD_MISSING = QT_TRANSLATE_NOOP(
     'diagnostics', 'VAD model not found, so VAD filter is off; see Diagnostics.')
 # (whispercpp_backend.parse_options turns VAD off for a VAD model that is not a file)
@@ -199,6 +204,13 @@ NO_ANSWER = QT_TRANSLATE_NOOP('diagnostics', 'no answer')
 SHIPPED_NO_ANSWER = QT_TRANSLATE_NOOP(
     'diagnostics', '{path} (the file set in the configuration did not answer; the shipped one is '
                    'used: {shipped})')
+
+
+def server_missing(frozen=None):
+    """What to say when there is no whisper-server: an installed program was damaged, a source
+    install on Linux never had one."""
+    source = sys.platform.startswith('linux') and not app_paths.is_frozen(frozen)
+    return tr(SERVER_MISSING_SOURCE if source else SERVER_MISSING)
 
 
 def whispercpp_file(config, key, frozen=None, executable=None):
@@ -227,7 +239,7 @@ def whispercpp_file_rows(config, frozen=None, executable=None):
         path, exists, source = whispercpp_file(config, key, frozen, executable)
         stand_in = shipped_files.fallback(key, path, frozen, executable)
         if path is None:
-            value = tr(UNSET)
+            value = stand_in or tr(UNSET)
         elif stand_in:
             value = tr(SHIPPED_NO_ANSWER if exists is None else SHIPPED_USED).format(
                 path=path, shipped=stand_in)
@@ -260,7 +272,7 @@ def whispercpp_problems(config, frozen=None, executable=None):
 
     out = []
     if not there('server_path'):
-        out.append(tr(SERVER_MISSING))
+        out.append(server_missing(frozen))
     if _section(options, 'local', 'vad_filter') and not there('vad_model_path'):
         out.append(tr(VAD_MISSING))
     return out
