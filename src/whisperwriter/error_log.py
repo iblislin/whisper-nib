@@ -68,6 +68,9 @@ SKILL_REMOVE = 'skill-remove'
 MODEL_DELETE = 'model-delete'
 # Another stage (#321): the labels of a whole continuous recording could not be written. Likewise.
 LABEL = 'label'
+# Another stage (#354): the folder of a transcript could not be deleted. Likewise.
+TRANSCRIPT_DELETE = 'transcript-delete'
+RECORD_DELETE = 'record-delete'         # the same for a dictation
 CATEGORIES = (GPU, MODEL_LOAD, TRANSCRIBE, PASTE, NETWORK, MICROPHONE, FONT, EXPORT)
 # Stages whose failure is not followed by the recorder's own 'error' status: main.py shows the
 # label's error itself for them.
@@ -95,7 +98,9 @@ SERVER_NEEDS_KEY_ENV = 'server-needs-key-env'
 SKILL_NOT_REMOVED = 'skill-not-removed'     # the skill's folder in Claude Code stayed (#128)
 MODEL_NOT_DELETED = 'model-not-deleted'     # a downloaded model's file stayed (#232)
 LABELS_NOT_SAVED = 'labels-not-saved'       # of a whole continuous recording (#321)
-CODES = (LABELS_NOT_SAVED, MODEL_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
+TRANSCRIPT_NOT_DELETED = 'transcript-not-deleted'   # its text, and a recording's sound, stayed (#354)
+RECORD_NOT_DELETED = 'record-not-deleted'           # nor all of a dictation (#354)
+CODES = (LABELS_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
          NO_PASTE_KEY, PASTE_NOT_SET_UP, PASTE_NOT_READ, ANOTHER_WINDOW, CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
 # A transcript that failed (#271, `report_transcript`). Not in CODES: it has no sentences in the
@@ -167,6 +172,8 @@ _TITLES = {
     SKILL_UNREADABLE: QT_TRANSLATE_NOOP('error_log', 'The skill could not be prepared'),
     SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP('error_log', 'The skill was not removed'),
     MODEL_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'The model was not deleted'),
+    TRANSCRIPT_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'The transcript was not deleted'),
+    RECORD_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'The dictation was not fully deleted'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'The corrections were not saved'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'The old text was not replaced'),
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'No API key'),
@@ -219,6 +226,10 @@ _SUMMARIES = {
     SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP(
         'error_log', "The server setup skill's folder in Claude Code could not be removed"),
     MODEL_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'A model file could not be deleted'),
+    TRANSCRIPT_NOT_DELETED: QT_TRANSLATE_NOOP(
+        'error_log', 'A transcript could not be deleted, and is still in the list'),
+    RECORD_NOT_DELETED: QT_TRANSLATE_NOOP(
+        'error_log', 'A part of a dictation could not be deleted, and it is still in the list'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP(
         'error_log', 'Not all labels of this continuous recording could be saved'),
     NO_KEY: QT_TRANSLATE_NOOP(
@@ -286,6 +297,12 @@ _ADVICE = {
     MODEL_NOT_DELETED: QT_TRANSLATE_NOOP(
         'error_log', 'Another program may have the file open: close it and try again; the details '
         'say which file'),
+    TRANSCRIPT_NOT_DELETED: QT_TRANSLATE_NOOP(
+        'error_log', 'Another program may have a file of it open: close it and delete the transcript '
+        'again; the details say where the files are'),
+    RECORD_NOT_DELETED: QT_TRANSLATE_NOOP(
+        'error_log', 'Another program may have its sound open: close it and delete the dictation '
+        'again; the details say which file'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP(
         'error_log', 'The text is pasted all the same. Check the space on the disk, then label '
         'the segments again; the details say which file'),
@@ -329,6 +346,8 @@ _HINTS = {
     SKILL_UNREADABLE: QT_TRANSLATE_NOOP('error_log', 'Please report this'),
     SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use the folder'),
     MODEL_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use the file'),
+    TRANSCRIPT_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use its files'),
+    RECORD_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use its files'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'Check the space on the disk'),
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter an API key in the settings'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter its key in the settings'),
@@ -493,6 +512,10 @@ def classify(exc, stage=None):
         return EXPORT, MODEL_NOT_DELETED
     if stage == LABEL:
         return EXPORT, LABELS_NOT_SAVED
+    if stage == TRANSCRIPT_DELETE:
+        return EXPORT, TRANSCRIPT_NOT_DELETED
+    if stage == RECORD_DELETE:
+        return EXPORT, RECORD_NOT_DELETED
     if stage == 'recording':
         return MICROPHONE, MICROPHONE
     return TRANSCRIBE, 'transcribe'

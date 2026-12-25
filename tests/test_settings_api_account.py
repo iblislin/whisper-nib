@@ -464,6 +464,7 @@ class StorageTest(PanelCase):
         self.assertIn('已儲存', panel.findChild(QLabel, 'api_account_status').text())
         self.assertEqual(self.buttons(panel)['remove'], True)
         self.assertEqual(self.buttons(panel)['sign_out'], False)
+        self.assertEqual((panel.remove_button.kind, panel.sign_out_button.kind), ('red', 'default'))
         panel.remove_button.click()
         self.assertIsNone(credentials.get(self.base))
         self.assertEqual(panel.state, 'signed_out')

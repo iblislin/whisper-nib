@@ -6,7 +6,7 @@ that file or the reason why it needs none. A new one that is not listed fails: a
 grows is how whisperwriter.log got as large as it liked.
 
 Found by reading the syntax tree of src/whisperwriter: open() / .open() with a mode holding 'a',
-os.O_APPEND, a FileHandler of logging, and RotatingTextLog.
+os.O_APPEND, a FileHandler of logging, RotatingTextLog, and line_files.append.
 
 Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_appending_files
 """
@@ -38,6 +38,8 @@ LISTED = {
     ('training_exclusion.py', 1): USERS_OWN,
     ('evalset/store.py', 1): USERS_OWN,
     ('ui/correction_panel.py', 1): USERS_OWN,
+    ('line_files.py', 1): 'what the ones above write through (#354); each caller is listed itself',
+    ('evalset/score.py', 1): 'evalset/runs/: a new file for each scored profile, a line for each clip',
 }
 
 HANDLERS = re.compile(r'(FileHandler|^RotatingTextLog)$')
@@ -59,6 +61,8 @@ def appending_places(source):
             continue
         name = _name(node.func)
         if HANDLERS.search(name) or name == '_LogFileHandler':
+            found.append(node.lineno)
+        elif name == 'append' and isinstance(node.func, ast.Attribute) and _name(node.func.value) == 'line_files':
             found.append(node.lineno)
         elif name == 'open':
             # open(path, mode), io.open(path, mode), path.open(mode)
@@ -88,9 +92,9 @@ class EveryAppendedFileHasALimitOrAReason(unittest.TestCase):
         for source in ("open(p, 'a')", "open(p, mode='ab')", "io.open(p, 'a+')",
                        "path.open('a')", 'os.open(p, os.O_WRONLY | os.O_APPEND)',
                        'logging.handlers.RotatingFileHandler(p)', 'logging.FileHandler(p)',
-                       'RotatingTextLog(p)'):
+                       'RotatingTextLog(p)', 'line_files.append(p, text)'):
             self.assertEqual(len(appending_places(source)), 1, source)
-        for source in ("open(p)", "open(p, 'rb')", "open(p, 'w')", "open('a.txt', 'r')"):
+        for source in ("open(p)", "open(p, 'rb')", "open(p, 'w')", "open('a.txt', 'r')", 'rows.append(p)'):
             self.assertEqual(appending_places(source), [], source)
 
     def test_every_place_is_listed(self):

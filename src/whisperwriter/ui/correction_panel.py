@@ -61,7 +61,7 @@ from PySide6.QtWidgets import (
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths
 from whisperwriter import audio_clip
-from whisperwriter import error_log, record_delete, training_exclusion
+from whisperwriter import error_log, line_files, record_delete, training_exclusion
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.continuous_session import stitch
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -481,11 +481,14 @@ def _last_row_by_wav(path, wavs):
     wav when `wavs` is None)."""
     found = {}
     try:
-        with open(path, encoding='utf-8') as f:
+        # #354: a line that was cut off, also inside a character, is skipped
+        with open(path, encoding='utf-8', errors='replace') as f:
             for line in f:
                 try:
                     row = json.loads(line)
                 except json.JSONDecodeError:
+                    continue
+                if not isinstance(row, dict):
                     continue
                 if (wavs is None or row.get('wav') in wavs) and row.get('action'):
                     found[row['wav']] = row
@@ -551,9 +554,9 @@ def append_rows(filename, rows):
     directory = recordings_dir()
     os.makedirs(directory, exist_ok=True)
     # #186: a record being deleted rewrites these files under this lock
-    with record_delete.WRITE_LOCK, open(os.path.join(directory, filename), 'a',
-                                        encoding='utf-8', newline='\n') as f:
-        f.write(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in rows))
+    with record_delete.WRITE_LOCK:
+        line_files.append(os.path.join(directory, filename),
+                          ''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in rows))
 
 
 def protect_labeled_wav(wav):
@@ -638,7 +641,8 @@ def undo_silence(wav):
     Returns the action now in force for corrections.jsonl ('edit', 'accept', ... or 'clear')."""
     previous = None
     try:
-        with open(os.path.join(recordings_dir(), 'corrections.jsonl'), encoding='utf-8') as f:
+        with open(os.path.join(recordings_dir(), 'corrections.jsonl'), encoding='utf-8',
+                  errors='replace') as f:
             for line in f:
                 try:
                     row = json.loads(line)
@@ -1187,13 +1191,14 @@ class CorrectionState(CorrectionSource):
 
     def delete(self, key):
         """Delete the record's audio and every stored copy of its text (record_delete), forget
-        its draft, and re-read the history. May raise OSError (what was removed stays removed)."""
-        self.drafts.pop(key, None)
-        self.drafts_before_mark.discard(key)
-        self.picks.pop(key, None)
+        its draft, and re-read the history. May raise OSError (what was removed stays removed): the
+        row is still there then, and so is what was typed for it (#354)."""
         self.recordDeleting.emit(key)       # the views let go of its audio first
         try:
             record_delete.delete_record(recordings_dir(), key)
+            self.drafts.pop(key, None)
+            self.drafts_before_mark.discard(key)
+            self.picks.pop(key, None)
         finally:
             self.reload()
 
@@ -2296,6 +2301,7 @@ class CorrectionPanel(QWidget):
             self.state.delete(key)
         except OSError as e:
             print(f'correction popup: could not delete the record: {e}')
+            error_log.report(e, stage=error_log.RECORD_DELETE)      # #354: it is still in the list
             return False
         finally:
             self._question = None
@@ -2305,6 +2311,7 @@ class CorrectionPanel(QWidget):
         """The record shown here is going: let go of its audio and its text box."""
         self._deleting = True
         if self._shown_wav == key:
+            self._keep_draft()          # it may not go (#354)
             self._leaving = key         # the rebuild to come hands the selection on from here
             self.player.clearSource()
             self._shown_wav = None
