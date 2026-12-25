@@ -12,9 +12,10 @@ paints pictures, so a frame costs three pictures and no layout, however long the
     ...                             # the list loses them, scrolls and selects
     rows.play(split, wait_for=None) # `split`: where the gap is now, between which rows
 
-All are y in the viewport's coordinates. The cover takes no mouse event. A key, a press, the wheel or
-a composition of an input method in the window, and a scroll, a resize or the hiding of the list, end
-it at once, before that input does its work.
+All are y in the viewport's coordinates. A key, a press, the wheel or a composition of an input method
+in the window, and a scroll, a resize or the hiding of the list, end it at once, before that input does
+its work. Only a press in the list itself does nothing else, and neither do its release, its context
+menu and a double click that begins with it: another row lies there than the picture showed.
 
 fomantic-qt's `Transition` moves one QWidget with a graphics effect. A row of a list is no widget, and
 it has nothing that closes the gap.
@@ -23,8 +24,8 @@ import math
 
 import shiboken6
 from PySide6.QtCore import QCoreApplication, QEvent, QModelIndex, QPoint, QPointF, Qt, QTimer
-from PySide6.QtGui import QPainter, QPixmap
-from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QWidget
+from PySide6.QtGui import QContextMenuEvent, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionViewItem, QWidget
 
 from whisperwriter.ui import motion, tokens
 from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
@@ -39,6 +40,7 @@ _VIEW_CHANGES = (QEvent.Type.Resize, QEvent.Type.Hide, QEvent.Type.StyleChange,
                  QEvent.Type.FontChange, QEvent.Type.PaletteChange,
                  QEvent.Type.DevicePixelRatioChange)
 _ENDS_IT = frozenset(_INPUT + _VIEW_CHANGES)
+_PRESSES = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick)
 
 
 class LeavingRows(QWidget):
@@ -70,6 +72,10 @@ class LeavingRows(QWidget):
         self._wait.setSingleShot(True)
         self._wait.setInterval(tokens.ROW_LEAVE_WAIT_MS)
         self._wait.timeout.connect(self._go)
+        self._swallowing = False            # a press in the list ended it: see _swallow
+        self._second_click = QTimer(self)
+        self._second_click.setSingleShot(True)
+        self._second_click.timeout.connect(self._swallow_no_more)
         view.verticalScrollBar().valueChanged.connect(self._scrolled)
 
     def is_running(self):
@@ -223,12 +229,47 @@ class LeavingRows(QWidget):
             draw(self._below, 0, self._cut + self._from_below * left)
 
     def eventFilter(self, watched, event):
-        """On the application, and only while it runs."""
-        if event.type() not in _ENDS_IT or not self.__dict__.get('_running'):
+        """On the application, and only while it runs; on the viewport after a press that ended it."""
+        running = self.__dict__.get('_running')
+        if not running and not self.__dict__.get('_swallowing'):
             return False
         if not shiboken6.isValid(self) or not isinstance(watched, QWidget):
+            return False
+        if (self._swallowing and watched is self.parentWidget()
+                and not (running and event.type() in _PRESSES) and self._swallow(event)):
+            return True
+        if not running or event.type() not in _ENDS_IT:
             return False
         if (watched is self.parentWidget() if event.type() in _VIEW_CHANGES
                 else watched.window() is self.window()):
             self.finish()
+            if event.type() in _PRESSES and watched is self.parentWidget():
+                self._second_click.stop()
+                if not self._swallowing:
+                    self._swallowing = True
+                    watched.installEventFilter(self)
+                return True
         return False
+
+    def _swallow(self, event):
+        """What belongs to the press that ended it: the drag, the release, the context menu (after the
+        press on Linux, after the release on Windows) and the second half of a double click."""
+        kind = event.type()
+        if kind == QEvent.Type.MouseButtonPress:
+            self._swallow_no_more()         # a new click
+            return False
+        if kind == QEvent.Type.MouseButtonDblClick:
+            self._second_click.stop()
+            return True
+        if kind == QEvent.Type.MouseButtonRelease:
+            self._second_click.start(QApplication.doubleClickInterval())
+            return True
+        if kind == QEvent.Type.MouseMove:
+            return event.buttons() != Qt.MouseButton.NoButton
+        return (kind == QEvent.Type.ContextMenu
+                and event.reason() == QContextMenuEvent.Reason.Mouse)
+
+    def _swallow_no_more(self):
+        self._second_click.stop()
+        self._swallowing = False
+        self.parentWidget().removeEventFilter(self)
