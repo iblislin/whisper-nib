@@ -125,6 +125,19 @@ from whisperwriter import app_paths  # noqa: E402  (stdlib only; the folder rule
 # older rounds are still listed in the app and still recognised, but no package carries them.
 MODEL_NAME = {a.variant: a.file for a in models.assets_of(models.NEWEST.key)}
 VAD_NAME = models.VAD_FILE
+
+def _vad_pin():
+    """(release tag, sha256) of the VAD file, from packaging/linux/pins.env: every package carries the
+    same one. It belongs to no round of the speech model, so no round's checksums list it (#306)."""
+    with open(os.path.join(REPO, 'packaging', 'linux', 'pins.env'), encoding='utf-8') as f:
+        pins = dict(re.findall(r'(?m)^(VAD_MODEL_\w+)=(\S+)$', f.read()))
+    tag, name = pins['VAD_MODEL_URL'].split('/')[-2:]
+    if name != VAD_NAME:
+        raise ValueError(f'pins.env names {name}, models.VAD_FILE is {VAD_NAME}')
+    return tag, pins['VAD_MODEL_SHA256']
+
+
+VAD_PIN = _vad_pin()
 INSTALLED_MODEL_NAME = models.BUNDLED_FILE           # see tools/make_windows_default_config.py
 APP_VARIANT = models.APP_VARIANT                     # the app-only MSI: no ggml model
 FULL_VARIANT = models.FULL_VARIANT                   # the full MSI's model
@@ -265,23 +278,39 @@ def cmd_verify_sha256(args):
 
 def fetch_models(out, variant=FULL_VARIANT, repo=None, runner=subprocess.run):
     """Download the models the full MSI needs from the models release (tag, file names and
-    the checksums file all from src/whisperwriter/models.py) with `gh`, and verify them. Returns the paths."""
+    the checksums file all from src/whisperwriter/models.py) and the pinned VAD file with `gh`, and
+    verify them. Returns the paths."""
     repo = repo or os.environ.get('GITHUB_REPOSITORY')
     if not repo:
         fail('GITHUB_REPOSITORY is not set and no --repo was given')
-    wanted = [MODEL_NAME[variant], VAD_NAME]
+    name = MODEL_NAME[variant]
     cmd = ['gh', 'release', 'download', models.MODELS_TAG, '-R', repo, '-D', out, '--clobber',
-           '-p', models.SUMS_FILE]
-    for name in wanted:
-        cmd += ['-p', name]
+           '-p', models.SUMS_FILE, '-p', name]
     print('$', ' '.join(cmd), flush=True)
     runner(cmd, check=True)
-    paths = [os.path.join(out, name) for name in wanted]
+    paths = [os.path.join(out, name)]
     verify_files(os.path.join(out, models.SUMS_FILE), paths)
     check_same_bytes_as_legacy(os.path.join(out, models.SUMS_FILE))
+    paths.append(fetch_vad(out, repo, runner))
     if variant == FULL_VARIANT:
         paths.append(fetch_adapter(out, repo, runner))
     return paths
+
+
+def fetch_vad(out, repo, runner=subprocess.run):
+    """Download the VAD file into `out`, verified against its pin. Returns its path."""
+    tag, want = VAD_PIN
+    cmd = ['gh', 'release', 'download', tag, '-R', repo, '-D', out, '--clobber', '-p', VAD_NAME]
+    print('$', ' '.join(cmd), flush=True)
+    runner(cmd, check=True)
+    path = os.path.join(out, VAD_NAME)
+    if not os.path.isfile(path):
+        fail(f'{path} is missing: every package carries the VAD file')
+    got = sha256(path)
+    if got != want:
+        fail(f'{VAD_NAME}: sha256 {got}, pinned {want}')
+    ok(f'{VAD_NAME} sha256 {got} is the pinned one ({os.path.getsize(path)} bytes)')
+    return path
 
 
 def bundled_adapter_name():
@@ -326,7 +355,7 @@ def fetch_adapter(out, repo, runner=subprocess.run):
 
 def legacy_name(name):
     """The name a file of the models release had in the legacy release (#42): the model's old
-    name, or the same name (the VAD); None for a file it did not have."""
+    name, or the same name (the VAD file of then); None for a file it did not have."""
     for spec in models.MODEL_ASSETS:
         if spec.file == name:
             # only the r3.2 round had an earlier name; r4's, r6's and r7.1's files are new bytes (None)
@@ -504,7 +533,7 @@ def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
         models\\ggml-whisper-turbo-zhtw.bin     the variant's model under a neutral name
                                                 (NOT in the app-only package, variant 'app')
         models\\whisper-turbo-zhtw-*-adapter.gguf the live preview's adapter (#208; only 'q8_0')
-        models\\ggml-silero-v6.2.0.bin
+        models\\ggml-silero-v6.0.0.bin
         models\\variant.txt                     'q8_0', 'f16' or 'app'
         ffmpeg\\                               the decode-only LGPL FFmpeg (#14): ffmpeg.exe, its
                                                 libav* DLLs, CONFIGURE.txt, SOURCE.txt and

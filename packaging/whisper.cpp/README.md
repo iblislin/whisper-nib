@@ -54,6 +54,9 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 
 別的模型沒有量過。
 
+**0028 與 0029 要和 Silero v6.0 的檔案一起用。** 只有兩個 patch 時，漏字的長錄音沒有變少（470 段裡維持 67 段）；
+加上 v6.0 才降到 53 段。理由見 [`docs/whispercpp-backend.md`](../../docs/whispercpp-backend.md)「VAD 模型」。
+
 ## 套用
 
 ```bash

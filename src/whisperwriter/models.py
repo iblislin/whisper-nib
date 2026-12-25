@@ -56,7 +56,8 @@ import time
 # --- the constant shared by CI and the app --------------------------------------------------
 
 SUMS_FILE = 'SHA256SUMS.txt'
-VAD_FILE = 'ggml-silero-v6.2.0.bin'             # small; bundled by both MSIs
+VAD_FILE = 'ggml-silero-v6.0.0.bin'             # small; in every package. Why v6.0: docs/whispercpp-backend.md
+EARLIER_VAD_FILES = ('ggml-silero-v6.2.0.bin',)     # what the packages carried before (up to 0.4)
 BUNDLED_FILE = 'ggml-whisper-turbo-zhtw.bin'    # the full MSI's model, under a variant-neutral name
 BUNDLED_RELATIVE = 'models/' + BUNDLED_FILE     # what the shipped default config says
 FULL_VARIANT = 'q8_0'                           # the model the full MSI carries

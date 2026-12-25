@@ -55,7 +55,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:model_options.whispercpp.model_path', 'Model path'),
     QT_TRANSLATE_NOOP('config:model_options.whispercpp.model_path', 'The ggml model file whisper-server loads (such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).'),
     QT_TRANSLATE_NOOP('config:model_options.whispercpp.vad_model_path', 'VAD model path'),
-    QT_TRANSLATE_NOOP('config:model_options.whispercpp.vad_model_path', 'The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while VAD filter is on, with the same thresholds faster-whisper uses: speech kept from 0 ms, a pause counts from 2000 ms, 400 ms of padding.'),
+    QT_TRANSLATE_NOOP('config:model_options.whispercpp.vad_model_path', 'The ggml Silero voice activity model (ggml-silero-v6.0.0.bin). Used only while VAD filter is on, with the same thresholds faster-whisper uses: speech kept from 0 ms, a pause counts from 2000 ms, 400 ms of padding.'),
     QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'Device'),
     QT_TRANSLATE_NOOP('config:model_options.whispercpp.device', 'Where whisper-server runs the model.\n• GPU: the graphics API it was built for (CUDA, Vulkan, Metal).\n• CPU: everything runs on the processor (-ng).'),
     QT_TRANSLATE_NOOP('config:model_options.whispercpp.flash_attn', 'Flash attention'),

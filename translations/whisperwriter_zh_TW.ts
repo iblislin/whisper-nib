@@ -1506,8 +1506,8 @@ The voice activity detector always uses 4 threads of its own.</source>
         <translation>VAD 模型路徑</translation>
     </message>
     <message>
-        <source>The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while VAD filter is on, with the same thresholds faster-whisper uses: speech kept from 0 ms, a pause counts from 2000 ms, 400 ms of padding.</source>
-        <translation>ggml 格式的 Silero 語音活動模型（ggml-silero-v6.2.0.bin）。只在「VAD 過濾」開啟時使用，門檻和 faster-whisper 相同：語音從 0 ms 起保留、停頓從 2000 ms 起算、前後各留 400 ms。</translation>
+        <source>The ggml Silero voice activity model (ggml-silero-v6.0.0.bin). Used only while VAD filter is on, with the same thresholds faster-whisper uses: speech kept from 0 ms, a pause counts from 2000 ms, 400 ms of padding.</source>
+        <translation>ggml 格式的 Silero 語音活動模型（ggml-silero-v6.0.0.bin）。只在「VAD 過濾」開啟時使用，門檻和 faster-whisper 相同：語音從 0 ms 起保留、停頓從 2000 ms 起算、前後各留 400 ms。</translation>
     </message>
 </context>
 <context>

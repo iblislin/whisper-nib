@@ -1301,7 +1301,7 @@ class WhisperCpp(Section):
             unset_text=QT_TRANSLATE_NOOP('config_models', 'Not set: no VAD'),
             applies_when=[VAD_FILTER_ON]),
         description=(
-            'The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while '
+            'The ggml Silero voice activity model (ggml-silero-v6.0.0.bin). Used only while '
             'VAD filter is on, with the same thresholds faster-whisper uses: speech kept from '
             '0 ms, a pause counts from 2000 ms, 400 ms of padding.'))
     # rc.6 item 6: was the bool `use_gpu` (migrate_stored carries an old file over). An

@@ -249,6 +249,10 @@ releases and their files are named. The workflow runs `ci.py fetch-models` and `
 (which read them, so the MSI bundles the newest round) and never spells them out; to add a round
 change `src/whisperwriter/models.py`, and keep every older release untouched (below).
 
+The VAD file belongs to no round. Its release and SHA-256 are pinned in `packaging/linux/pins.env`, for the
+AppImage and the Windows packages alike, and no `SHA256SUMS.txt` has to list it. To change it: a new pin,
+`models.VAD_FILE`, the old name into `models.EARLIER_VAD_FILES`, and `tools/make_vad_model.py`.
+
 ## Rounds of the model (#78)
 
 Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub release with its own
