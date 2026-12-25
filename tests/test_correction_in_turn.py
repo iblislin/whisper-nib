@@ -193,8 +193,7 @@ class TheUserIsTold(Case):
 
     def test_one_that_cannot_be_pasted_is_reported_and_its_text_is_there(self):
         self.front = str(MANAGER)
-        with mock.patch.object(input_simulation, 'activate_window', lambda window: None), \
-                mock.patch.object(input_simulation, 'WINDOWS_LOOK_AGAIN_S', -1):
+        with mock.patch.object(input_simulation, 'activate_window', lambda window: None):
             self.correct('corrected')
             self.done()
         self.assertEqual((self.reported, self.pasted), ([(input_simulation.PasteNotSent, 'paste')], []))

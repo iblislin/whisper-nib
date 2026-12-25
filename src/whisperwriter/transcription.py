@@ -17,6 +17,7 @@ Heavy or optional dependencies (faster_whisper, whispercpp_backend, the opencc p
 app_paths) are imported inside the functions that need them, so that importing this module
 never requires faster-whisper (the Windows MSI does not ship it).
 """
+import functools
 import io
 import json
 import os
@@ -35,6 +36,7 @@ import numpy as np
 import soundfile as sf
 
 from whisperwriter import api_timing
+from whisperwriter import api_watch
 from whisperwriter import audio_clip
 from whisperwriter import audio_gain
 from whisperwriter import config_models
@@ -77,7 +79,50 @@ def OpenAI(*args, **kwargs):
     from openai import OpenAI as client_class
     if 'http_client' not in kwargs:
         kwargs.update(_proxy_options(kwargs.get('base_url')))
-    return client_class(*args, **kwargs)
+    return _patient_client_class(client_class)(*args, **kwargs)
+
+
+@functools.lru_cache(maxsize=1)
+def _patient_client_class(client_class):
+    """`client_class` that waits longer before it sends a request again after a TIMEOUT (#357).
+
+    The library sends it again after 0.5, 1 and 2 seconds. A server that is only slow still works on
+    the one before, so that makes a busy server busier. Here the waits after a timeout are
+    `timeout_waits`, one for each further try, and then the timeout is raised. Everything else (a 503
+    with its Retry-After, a refused connection) stays with the library. A connection that is not
+    made in time is not tried again: the server is not there (api_watch). The hooks are private
+    methods of the library, because it has no public ones: tests/test_api_timeout_waits.py and
+    tests/test_api_watch.py run the real library and fail when an update moves them."""
+    class PatientClient(client_class):
+        timeout_waits = API_TIMEOUT_WAITS_S
+        timeouts = 0
+        watch = None            # the api_watch.Watch over this client's one request
+
+        def _prepare_request(self, request):
+            super()._prepare_request(request)
+            if self.watch is not None:
+                self.watch.prepare(request)
+
+        def _sleep_for_retry(self, **kwargs):
+            import httpx
+            error = sys.exc_info()[1]       # called from the library's `except`
+            if self.watch is not None:
+                self.watch.check()          # no further try after the wait was ended
+                final = self.watch.no_connection(error)
+                if final is None and not isinstance(error, httpx.TimeoutException):
+                    final = self.watch.too_late(kwargs.get('response'))
+                if final is not None:
+                    raise final from error
+            if not isinstance(error, httpx.TimeoutException):
+                return super()._sleep_for_retry(**kwargs)
+            if self.timeouts >= len(self.timeout_waits):
+                from openai import APITimeoutError
+                raise APITimeoutError(request=error.request) from error
+            wait = self.timeout_waits[self.timeouts]
+            self.timeouts += 1
+            _say(f'The transcription server did not answer in time; trying again in {wait:g} s.')
+            time.sleep(wait)
+    return PatientClient
 
 
 def _direct_http_client():
@@ -141,8 +186,46 @@ def _authentication_error():
     from openai import AuthenticationError
     return AuthenticationError
 
+# How long the app waits for an answer (#357). The limit is short because a request can hang in a dead
+# tunnel; sent again, it goes over a new connection. But a server that is only slow must not get the
+# same recording again and again, so:
+# - whether the server is THERE is asked beside the request and decided in seconds (api_watch):
+#   connecting takes at most 2 s for each address of its name, 4 s in all, and two health checks in
+#   a row without a reply end the wait. A server that promises a quick /health (our gateway from
+#   0.4.1) and answers these checks is waited for: the recording is sent once, and the limit below
+#   does not count. That ends after 5 minutes (api_watch.FAR_S), or after the recording's own length
+#   when that is longer; the user can end it before;
+# - for every other server the limit is 15 s, or the length of the recording when that is longer: a
+#   server that decodes in real time still answers in time. At most 120 s;
+# - after a timeout the app waits 5 s, then 10 s. A recording above 30 s is sent again only once.
+# The longest wait before an error, sending not counted (at most 15 s without progress):
+#     the server answers its checks, no text  300 s, or the recording's length when that is longer
+#     a proxy cuts the request off (504)      the proxy's limit, once (nginx: 60 s)
+#     the server is gone: no connection       2 s with one address, 4 s with two or more, 4 s when
+#                                             the name is not resolved (refused at once: tried 4
+#                                             times within 3.5 s)
+#     it connects and then says nothing       8 s (checks at 3 s and 6 s, 2 s each); 13 s when its
+#                                             first address is dead (2 s more for each connection)
+#     it promises nothing: slow or silent     to 15 s of recording   15+5+15+10+15 = 60 s
+#                                             30 s                   30+5+30+10+30 = 105 s
+#                                             60 s                   60+5+60       = 125 s
+#                                             from 120 s             120+5+120     = 245 s
 API_TIMEOUT_SECONDS = 15.0
-API_MAX_RETRIES = 3
+API_TIMEOUT_MAX_SECONDS = 120.0
+API_TIMEOUT_WAITS_S = (5.0, 10.0)
+API_ONE_RESEND_ABOVE_S = 30.0
+API_MAX_RETRIES = 3         # the library's own, for a 503, a refused connection and the like
+
+
+def _answer_limits(audio_seconds):
+    """(the client's `timeout`, the waits after a timeout) for a recording of that length."""
+    import httpx
+    answer = max(API_TIMEOUT_SECONDS, min(audio_seconds, API_TIMEOUT_MAX_SECONDS))
+    limit = httpx.Timeout(API_TIMEOUT_SECONDS, connect=api_watch.CONNECT_S, read=answer)
+    waits = API_TIMEOUT_WAITS_S
+    return limit, waits[:1] if audio_seconds > API_ONE_RESEND_ABOVE_S else waits
+
+
 # The most characters of the previous segment's text that go into the next prompt. It is an upper
 # limit only: Whisper keeps the END of a prompt longer than 223 tokens (PROMPT_TOKEN_CAP), and the
 # configured prompt stands in front of this text, so context_to_send() gives the text no more
@@ -1024,7 +1107,7 @@ def _post_processing_part(section):
     }, ensure_ascii=False)
 
 
-def _timed_api_request(client, request, base_url=None):
+def _timed_api_request(client, request, base_url=None, watch=None):
     """The transcription request to a self-hosted server, with a W3C `traceparent` (one trace
     id for this dictation, noted for decode.jsonl) and its time split into network / queue /
     decode from the reply's `Server-Timing` (api_timing, #47). Returns the parsed response; the
@@ -1036,8 +1119,8 @@ def _timed_api_request(client, request, base_url=None):
     header, trace_id = api_timing.make_traceparent()
     decode_log.add_note(trace_id=trace_id)
     started = time.monotonic()
-    raw = client.audio.transcriptions.with_raw_response.create(
-        **request, extra_headers={'traceparent': header})
+    raw = (watch or api_watch.Watch(base_url)).run(lambda: client.audio.transcriptions.with_raw_response.create(
+        **request, extra_headers={'traceparent': header}))
     total = time.monotonic() - started
     timing = api_timing.split(
         total, api_timing.parse_server_timing(raw.headers.get('server-timing')), trace_id)
@@ -1075,8 +1158,8 @@ def transcribe_api(audio_data, context=None):
     back, exactly as before. A reply without `raw_text` is raw whatever was asked.
 
     A new client per call, with a short timeout and a few retries, so a request stuck in a
-    stalled tunnel is resent rather than waiting out the SDK's long default. SDK errors
-    propagate.
+    stalled tunnel is resent rather than waiting out the SDK's long default. The numbers are at
+    API_TIMEOUT_SECONDS (#357). SDK errors propagate.
     Without a key (environment or credential store) (#129): the OpenAI API raises ApiKeyMissing
     before any request; any other server is sent the placeholder NO_KEY_PLACEHOLDER (a server of
     one's own may need no key), and a 401 from it is marked `server_needs_key` for error_log.
@@ -1116,12 +1199,15 @@ def transcribe_api(audio_data, context=None):
         if server_version.is_openai(base_url):
             raise ApiKeyMissing(API_KEY_MISSING)
         api_key = NO_KEY_PLACEHOLDER
+    timeout, timeout_waits = _answer_limits(len(audio_data) / SAMPLE_RATE)
     client_options = dict(api_key=api_key, base_url=base_url or OPENAI_DEFAULT_BASE_URL,
-                          timeout=API_TIMEOUT_SECONDS, max_retries=API_MAX_RETRIES)
+                          timeout=timeout, max_retries=API_MAX_RETRIES)
     if not server_version.is_openai(base_url):
         # #132: what the library would read from the environment is for OpenAI alone
         client_options['default_headers'] = _environment_headers_withheld(api_key)
     client = OpenAI(**client_options)
+    client.timeout_waits = timeout_waits
+    client.watch = watch = api_watch.Watch(base_url, len(audio_data) / SAMPLE_RATE)
     request = dict(
         model=api.get('model'),
         file=('audio.wav', _wav_bytes(levelled(audio_data)), 'audio/wav'),
@@ -1132,9 +1218,9 @@ def transcribe_api(audio_data, context=None):
     )
     try:
         if extension is None:   # OpenAI itself: no trace, no timing, the request as it always was
-            response = client.audio.transcriptions.create(**request)
+            response = watch.run(lambda: client.audio.transcriptions.create(**request))
         else:
-            response = _timed_api_request(client, request, base_url)
+            response = _timed_api_request(client, request, base_url, watch)
     except _authentication_error() as error:
         if key_source is None:
             # #129: no key was sent (the placeholder is not one), so the server did not refuse a
@@ -1150,6 +1236,11 @@ def transcribe_api(audio_data, context=None):
             # key is really refused (a fresh /health, then one authenticated call); the error
             # goes on
             key_health.report_unauthorized(base_url or OPENAI_DEFAULT_BASE_URL, key_source)
+        raise
+    except Exception as error:
+        # #357: "busy, come back later" (the gateway's queue has a limit of 60 s) at the last try too
+        if getattr(error, 'status_code', None) == 503 and watch.was_long():
+            error.server_too_slow = True
         raise
     raw_text = getattr(response, 'raw_text', None)
     if ask_server and isinstance(raw_text, str):

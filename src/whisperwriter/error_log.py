@@ -92,7 +92,9 @@ NOT_TYPED = 'not-typed'         # ydotool did not type the text, or not all of i
 PASTE_NOT_SET_UP = 'paste-not-set-up'   # GNOME on Wayland before "Set up": no key is tried (#180)
 PASTE_NOT_READ = 'paste-not-read'   # X11, Windows: no program read the text after the key (#263, #256)
 PASTE_OVERTAKEN = 'paste-overtaken'     # X11: something else came onto the clipboard before that (#301)
-ANOTHER_WINDOW = 'another-window'  # Windows: another window in front after a long wait for the clipboard
+ANOTHER_WINDOW = 'another-window'   # another window than the one meant is in front (#343, #353)
+INTERRUPTED = 'interrupted'     # a click or a key of the user while old text was being deleted (#353)
+PROGRAM_BUSY = 'program-busy'   # X11: the program in front has not taken the text before yet (#353)
 CLIPBOARD_NOT_KEPT = 'clipboard-not-kept'  # pasted, but the old clipboard is gone (#257)
 REPLACE_REFUSED = 'replace-refused'  # Shift+Enter could not replace, so it pasted new text (#84)
 SKILL_UNREADABLE = 'skill-unreadable'   # the program's own skill could not be read or prepared (#126)
@@ -106,9 +108,13 @@ LABELS_NOT_SAVED = 'labels-not-saved'       # of a whole continuous recording (#
 TRANSCRIPT_NOT_DELETED = 'transcript-not-deleted'   # its text, and a recording's sound, stayed (#354)
 RECORD_NOT_DELETED = 'record-not-deleted'           # nor all of a dictation (#354)
 TRANSCRIPT_NOT_SAVED = 'transcript-not-saved'       # it is in memory, and is tried again (#351)
-CODES = (TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
+# #357: the server answers its health checks, but no text came
+SERVER_TOO_SLOW = 'server-too-slow'     # within api_watch.FAR_S
+SERVER_CUT_OFF = 'server-cut-off'       # something in between ended the request first (a proxy's limit)
+CODES = (SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
-         NO_PASTE_KEY, NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN, ANOTHER_WINDOW, CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
+         NO_PASTE_KEY, NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN, ANOTHER_WINDOW, INTERRUPTED, PROGRAM_BUSY,
+         CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
 # A transcript that failed (#271, `report_transcript`). Not in CODES: it has no sentences in the
 # tables below, its words are those of ui.failure_words for the text that the entry keeps.
 TRANSCRIPT = 'transcript'
@@ -174,6 +180,8 @@ _TITLES = {
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     PASTE_OVERTAKEN: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP('error_log', 'Another window was in front'),
+    INTERRUPTED: QT_TRANSLATE_NOOP('error_log', 'The replacement was interrupted'),
+    PROGRAM_BUSY: QT_TRANSLATE_NOOP('error_log', 'The program was still busy'),
     CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP('error_log', 'The clipboard was not restored'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The font did not load'),
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'The file was not saved'),
@@ -188,6 +196,8 @@ _TITLES = {
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'No API key'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'This server needs an API key'),
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP('error_log', 'This server needs an API key'),
+    SERVER_TOO_SLOW: QT_TRANSLATE_NOOP('error_log', 'The server is too slow'),
+    SERVER_CUT_OFF: QT_TRANSLATE_NOOP('error_log', 'The connection to the server was cut'),
 }
 # one line for the table: what happened
 _SUMMARIES = {
@@ -224,6 +234,12 @@ _SUMMARIES = {
         'was not pasted'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP(
         'error_log', 'Another window came to the front just before the paste, so the text was not pasted'),
+    INTERRUPTED: QT_TRANSLATE_NOOP(
+        'error_log', 'You clicked or pressed a key while the old text was being deleted, so the corrected '
+        'text was not pasted'),
+    PROGRAM_BUSY: QT_TRANSLATE_NOOP(
+        'error_log', 'The program in front was still busy with the text before, so the corrected text was '
+        'not pasted'),
     CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP(
         'error_log', 'The text was pasted, but what you had copied before was too large, or too slow '
         'to read, or can only be read by its own program, so it is no longer on the clipboard'),
@@ -253,6 +269,10 @@ _SUMMARIES = {
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
         'error_log', 'The server refused the request: it needs an API key, and none is set for '
         'it. OPENAI_API_KEY from the environment is only sent to api.openai.com'),
+    SERVER_TOO_SLOW: QT_TRANSLATE_NOOP(
+        'error_log', 'The server is running, but it sent no text for several minutes'),
+    SERVER_CUT_OFF: QT_TRANSLATE_NOOP(
+        'error_log', 'The server was still working, but the connection was ended before the text came'),
 }
 # what to do, in full (the table)
 _ADVICE = {
@@ -300,6 +320,12 @@ _ADVICE = {
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window: paste it where '
         'you want it'),
+    INTERRUPTED: QT_TRANSLATE_NOOP(
+        'error_log', 'Look how much of the old text is left, then press Ctrl+V: the corrected text is on '
+        'the clipboard'),
+    PROGRAM_BUSY: QT_TRANSLATE_NOOP(
+        'error_log', 'Look at the text in the program first: it may have taken the corrected one by now. '
+        'It is on the clipboard too'),
     CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP('error_log', 'Copy it again when you need it'),
     FONT: QT_TRANSLATE_NOOP(
         'error_log', 'Nothing needs doing: dictation works. Restart the program; if the font '
@@ -340,6 +366,11 @@ _ADVICE = {
         'error_log', 'OPENAI_API_KEY from the environment is only sent to api.openai.com, never '
         'to another server. Enter the key this server gave you in Settings > API (or sign in, if '
         'the server has sign-in), then try again'),
+    SERVER_TOO_SLOW: QT_TRANSLATE_NOOP(
+        'error_log', 'Try again later. If it happens again, tell the person who runs the server'),
+    SERVER_CUT_OFF: QT_TRANSLATE_NOOP(
+        'error_log', 'Try a shorter recording. If it happens again, tell the person who runs the '
+        'server: a proxy in front of it probably has a time limit that is too short'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -365,6 +396,8 @@ _HINTS = {
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     PASTE_OVERTAKEN: QT_TRANSLATE_NOOP('error_log', 'The text is in the correction window'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
+    INTERRUPTED: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
+    PROGRAM_BUSY: QT_TRANSLATE_NOOP('error_log', 'Check the text; it is on the clipboard'),
     CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP('error_log', 'Copy it again when you need it'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The system font is used'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'Delete the old text by hand'),
@@ -381,6 +414,8 @@ _HINTS = {
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter its key in the settings'),
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
         'error_log', 'Enter its key in Settings > API; OPENAI_API_KEY is only sent to OpenAI'),
+    SERVER_TOO_SLOW: QT_TRANSLATE_NOOP('error_log', 'Try again later'),
+    SERVER_CUT_OFF: QT_TRANSLATE_NOOP('error_log', 'Try a shorter recording'),
 }
 # stands for the device's name when PortAudio would not say (the sentences above carry {device})
 UNKNOWN_DEVICE = QT_TRANSLATE_NOOP('error_log', 'unknown device')
@@ -506,7 +541,7 @@ def classify(exc, stage=None):
     for error in chain:
         if getattr(error, 'paste_blocked', None) in (SCREEN_LOCKED, OWN_WINDOW, NO_PASTE_KEY, NOT_TYPED,
                                                      PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN,
-                                                     ANOTHER_WINDOW):
+                                                     ANOTHER_WINDOW, INTERRUPTED, PROGRAM_BUSY):
             return PASTE, error.paste_blocked   # #141, #142, #256: likewise
     if any(getattr(error, 'clipboard_not_kept', False) for error in chain):
         return PASTE, CLIPBOARD_NOT_KEPT    # #257
@@ -518,6 +553,10 @@ def classify(exc, stage=None):
         if any(getattr(error, 'env_key_withheld', False) for error in chain):
             return TRANSCRIBE, SERVER_NEEDS_KEY_ENV     # #132
         return TRANSCRIBE, SERVER_NEEDS_KEY     # #129: a 401 to a request that carried no key
+    if any(getattr(error, 'server_too_slow', False) for error in chain):
+        return TRANSCRIBE, SERVER_TOO_SLOW      # #357: not "unreachable": it answers its checks
+    if any(getattr(error, 'server_cut_off', False) for error in chain):
+        return TRANSCRIBE, SERVER_CUT_OFF
     text =' | '.join(str(error) for error in chain)
     if _CUDA.search(text):
         if _NO_DEVICE.search(text):

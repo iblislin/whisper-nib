@@ -108,6 +108,7 @@ class DataControl:
         self.sources = {}                           # selection -> our source, while we own it
         self.contents = {}                          # source -> its content
         self.kept = {}                              # selection -> the user's content, while ours is there
+        self._were = {}                             # selection -> _types() when read() was asked last
         self.loan = None                            # the last one
         self.background = dict.fromkeys(BOTH, 0)    # see Loan
         self._last_count = dict.fromkeys(BOTH, 0)
@@ -143,6 +144,7 @@ class DataControl:
         """selection -> its content; None: empty; LOST: too large, or no answer in time."""
         self.client.sync()          # events that are on their way
         deadline = time.monotonic() + READ_TIMEOUT_S
+        self._were = {which: self._types(which) for which in BOTH}
         return {which: self._read(which, deadline) for which in selections}
 
     def _read(self, which, deadline):
@@ -150,7 +152,7 @@ class DataControl:
         if OURS in types:
             return self.kept.get(which)     # (a clipboard manager may have taken it over)
         content, left = {}, MAX_BYTES
-        text = next((name for name in TEXT_TYPES if name in types), None)
+        text = next((name for name in (*TEXT_TYPES, *types) if name in types and name in TEXT), None)
         for name in worth_keeping(types):
             if name in TEXT and name != text:
                 continue                # the same text once more
@@ -158,7 +160,7 @@ class DataControl:
             if data is None:
                 return LOST             # part of a copy would be worse than none
             left -= len(data)
-            content.update(dict.fromkeys(TEXT_TYPES if name == text else (name,), data))
+            content.update(dict.fromkeys((*TEXT_TYPES, name) if name == text else (name,), data))
         return content or None
 
     def _receive(self, offer, name, deadline, most):
@@ -201,7 +203,14 @@ class DataControl:
         self.client.sync()
 
     def lend(self, text, kept):
-        """Our text on both selections; `kept`: what read() found there. The Loan."""
+        """Our text on both selections; `kept`: what read() found there. The Loan. What somebody has copied
+        since then takes its place in `kept` (#353): it is what our text replaces."""
+        deadline = time.monotonic() + READ_TIMEOUT_S
+        for which in kept:
+            types = self._types(which)
+            if types is not self._were.get(which, types) and OURS not in types:     # (a list for each offer)
+                kept[which] = self._read(which, deadline)
+        self._were = {}
         for which, (since, count) in self._after.items():
             if time.monotonic() - since >= BACKGROUND_S:
                 self.background[which] = min(count, self._last_count[which])

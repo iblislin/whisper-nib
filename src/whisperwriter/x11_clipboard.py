@@ -33,6 +33,14 @@ class Late(Exception):
     """The owner did not answer in time."""
 
 
+class OwnerChanged(Exception):
+    """While read_text() waited for the owner's answer, the clipboard got another one, or none."""
+
+
+# So often read_text() looks whether the program that it waits for still has the clipboard.
+LOOK_AT_OWNER_S = 0.03
+
+
 class Selection:
     """A connection with an invisible window, for one selection."""
 
@@ -63,16 +71,26 @@ class Selection:
 
 
 class _Reader(Selection):
-    def __init__(self, seconds, selection):
+    def __init__(self, seconds, selection, changes=None):
         super().__init__(selection)
         self.end = time.monotonic() + seconds
         self.property = self.atom('WHISPERNIB_CLIPBOARD')
+        # `changes` (read_text): wait only while the owner of now has the clipboard
+        self.changes = changes
+        self.first_owner = self.owner_now() if changes else None
+
+    def owner_now(self):
+        """(its window, how often the clipboard got an owner): one that takes it anew has the same window."""
+        return getattr(self.display.get_selection_owner(self.clipboard), 'id', None), self.changes()
 
     def wait(self, wanted):
         while True:
-            event = self.event(self.end - time.monotonic())
+            left = self.end - time.monotonic()
+            event = self.event(min(left, LOOK_AT_OWNER_S) if self.changes else left)
             if event is not None and wanted(event):
                 return event
+            if event is None and self.changes and self.owner_now() != self.first_owner:
+                raise OwnerChanged
             if time.monotonic() >= self.end:
                 raise Late
 
@@ -118,28 +136,32 @@ def read(seconds, selection='CLIPBOARD'):
     return _with_reader(seconds, _everything, selection)
 
 
-def read_text(seconds, selection='CLIPBOARD'):
+def read_text(seconds, selection='CLIPBOARD', changes=lambda: 0):
     """The text alone, whatever other types its owner gives it; None when the clipboard is empty, or holds
     a picture, files or formatted text: those are not read, they may be large. None too when its owner
-    refuses every text type."""
+    refuses every text type. Raises OwnerChanged as soon as the program that is asked has the clipboard no
+    more, or has taken it anew: it may never answer. `changes`: a number that is another one after each time
+    that the clipboard gets an owner; without it one that takes it anew is not noticed."""
     def text(reader):
         names = _names(reader)
         if names is None or any(name.startswith(('image/', 'text/html', 'text/uri-list')) for name in names):
             return None
         found = _text(reader, [name for name in names if name in TEXT])
         return None if found == {} else found
-    return _with_reader(seconds, text, selection)
+    return _with_reader(seconds, text, selection, changes)
 
 
-def _with_reader(seconds, work, selection):
+def _with_reader(seconds, work, selection, changes=None):
     try:
-        reader = _Reader(seconds, selection)
+        reader = _Reader(seconds, selection, changes)
     except Exception:           # no display, or none that lets us in
         return None
     try:
         return work(reader)
     except Late:
         return _lost(f'its owner gave no answer within {seconds:g} s')
+    except OwnerChanged:
+        raise
     except Exception as error:      # the X server went away
         return _lost(f'the reading failed ({type(error).__name__})')
     finally:

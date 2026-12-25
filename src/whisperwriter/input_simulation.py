@@ -33,8 +33,9 @@ from typing import Callable, NamedTuple, Optional
 import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
-from whisperwriter import session_lock, simulate, win_clipboard, x11_clipboard, x11_loan
+from whisperwriter import session_lock, simulate, win_clipboard, x11_clipboard, x11_keys, x11_loan
 from whisperwriter.clipboard_types import LOST, TEXT
+from whisperwriter.key_listener import KeyCode
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
 from whisperwriter.wayland import data_control, remote_keys, session as wayland_session
@@ -88,9 +89,6 @@ WINDOWS_OWN_COPY_WAITS_S = 0.5
 # same rules as ever: CLIPBOARD_RESTORE_DELAY + WINDOWS_READ_TIMEOUT_S, and 0.4 s until the reader is through
 # (win_clipboard.QUIET_S), with some room. Shorter than the 5 s after which Windows calls a window hung.
 WINDOWS_LEAVE_S = 4.0
-# Windows: when it took longer than this to get the clipboard from its owner, the user has had the time to
-# go to another window, and the paste looks which one is in front.
-WINDOWS_LOOK_AGAIN_S = 0.3
 
 # Paste shortcut in xdotool key syntax, and per-window-class exceptions (lower-case class).
 # urxvt pastes the CLIPBOARD selection on Ctrl+Meta+V; Meta_L is spelled out because on the
@@ -100,6 +98,14 @@ PASTE_KEY_BY_WINDOW_CLASS = {'urxvt': 'ctrl+Meta_L+v'}
 # In a Wayland session the program in front is unknown; this one worked in all 13 programs tried
 # (docs/research/wayland-input.md, "Which paste key").
 WAYLAND_PASTE_KEY = 'shift+Insert'
+
+# X11 (#353): when somebody copies while the clipboard is being read, it is read again, at most so many times.
+COPIES_IN_A_ROW = 3
+# X11 (#353): so long the GUI thread waits for the program in front to take the text before (a correction).
+X11_GUI_WAITS_S = 0.5
+# X11 (#353): an answer to "which window is in front?" right before the key that took so long counts for none.
+# Usual are 2 ms, and 69 ms was the longest ever measured on a loaded computer.
+X11_LOOK_S = 0.5
 
 # Seconds allowed for each short xdotool query/command.
 _XDOTOOL_TIMEOUT_S = 3
@@ -126,8 +132,12 @@ PASTE_NOT_SET_UP = 'paste-not-set-up'
 PASTE_NOT_READ = 'paste-not-read'
 # X11 (#301): nor could anybody, because something else was put on the clipboard first
 PASTE_OVERTAKEN = 'paste-overtaken'
-# Windows: another window came to the front while the paste waited for the clipboard
+# Another window than the target is in front, and the target does not come back
 ANOTHER_WINDOW = 'another-window'
+# While old text was being deleted (#353): the user clicked, or held Ctrl, Alt or the Windows key
+INTERRUPTED = 'interrupted'
+# X11 (#353): the program in front has not taken the text before from the clipboard yet
+PROGRAM_BUSY = 'program-busy'
 
 
 class PasteResult(NamedTuple):
@@ -157,7 +167,7 @@ class Ending:
     def __init__(self):
         self.expected = False       # a thread is looking, and will settle it
         self._lock = threading.Lock()
-        self._known, self._error, self._then = False, None, None
+        self._known, self._error, self._then = False, None, []
 
     def settle(self, error=None):
         """`error`: why the text did not arrive; None: it did, as far as anybody can tell. The first
@@ -165,15 +175,15 @@ class Ending:
         with self._lock:
             if self._known:
                 return
-            self._known, self._error, then = True, error, self._then
-        if then is not None:
-            then(error)
+            self._known, self._error = True, error
+        for callback in self._then:
+            callback(error)
 
     def then(self, callback):
         """`callback(error)` once it is known, on whichever thread that is; now, when it is known now."""
         with self._lock:
             if not self._known:
-                self._then = callback
+                self._then.append(callback)
                 return
         callback(self._error)
 
@@ -198,8 +208,9 @@ class PasteNotSent(Exception):
     """A key would have gone to the lock screen or into a window of our own (`paste_blocked`:
     SCREEN_LOCKED or OWN_WINDOW), so none was sent (#141, #142); or none could be sent (NO_PASTE_KEY:
     Wayland #49, X11 #300; NOT_TYPED: ydotool, #300); or GNOME's paste permission is not set up
-    (PASTE_NOT_SET_UP, #180); or another window is in front after a long wait (ANOTHER_WINDOW). The text
-    is on the clipboard; error_log reports this as a paste failure with its own code."""
+    (PASTE_NOT_SET_UP, #180); or it would have gone somewhere else than meant (ANOTHER_WINDOW, INTERRUPTED,
+    PROGRAM_BUSY, #353). The text is on the clipboard; error_log reports this as a paste failure with its own
+    code."""
 
     text_gone = False       # is the text not even on the clipboard
 
@@ -231,7 +242,8 @@ class PasteNotRead(PasteNotSent):
 
 class PasteOvertaken(PasteNotSent):
     """X11 (#301): something else came onto the clipboard before the program in front had read the text. That
-    stays, because the user may have copied it; the text is in the correction window only."""
+    stays, because the user may have copied it; the text is in the correction window only. On Windows only the
+    message of a correction uses it (#353)."""
 
     text_gone = True
 
@@ -380,6 +392,13 @@ def read_clipboard_for_restore():
     if content is not None:
         return content
     return _read_x11_selection('clipboard')
+
+
+def _first_look_s():
+    """How long the first look at the clipboard may wait for an echo of our last text."""
+    if threading.current_thread() is threading.main_thread():
+        return x11_loan.ECHO_GUI_READ_S
+    return x11_loan.ECHO_FIRST_READ_S
 
 
 def _say_how_it_was_asked():
@@ -600,6 +619,24 @@ def _still_in_front(guard, target):
     return both
 
 
+def windows_modifiers_down():
+    """Windows: is Ctrl, Alt or the Windows key down? With one of them BackSpace is another command: a word is
+    deleted, or something is undone. (Shift changes nothing, and Shift+Enter has just been pressed.)"""
+    if _user32 is None:
+        return False
+    return any(_user32.GetAsyncKeyState(key) & 0x8000 for key in (0x11, 0x12, 0x5B, 0x5C))
+
+
+def _windows_modifiers_let_go():
+    """Wait for that, at most MODIFIER_RELEASE_TIMEOUT_S; whether they are."""
+    deadline = time.monotonic() + MODIFIER_RELEASE_TIMEOUT_S
+    while windows_modifiers_down():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(MODIFIER_POLL_S)
+    return True
+
+
 def paste_key_for_window(window_id):
     """The xdotool key chord that pastes the clipboard in `window_id`."""
     return PASTE_KEY_BY_WINDOW_CLASS.get(window_class(window_id), DEFAULT_PASTE_KEY)
@@ -635,19 +672,27 @@ class X11Route:
     _lending = False        # the next set_selections() is a paste's: it lends
     _loan = None            # the text of the paste under way
     _saved = _why = None    # what the user had, and for LOST the reason
+    _since = None           # x11_loan.Clipboard.moment() from before that was read
     report = staticmethod(lambda error: None)       # InputSimulator sets it for each paste
     deleted = 0             # how many characters of the old text the paste under way has deleted
-    ending = None           # the Ending of the replacement under way
+    ending = None           # the Ending of the paste under way
 
     def recording_started(self):
         """A recording began (on the key listener's thread): what must be ready for its paste."""
 
     def prepare(self):
         """Before anything else of a paste. A program that has not read the last text yet would paste this
-        one twice, so it gets the rest of its time. (Not from a correction: the GUI thread does not wait
-        for other programs.)"""
+        one twice, so it gets the rest of its time. A correction comes on the GUI thread, which waits for
+        X11_GUI_WAITS_S only: then PROGRAM_BUSY, and no key may be sent (#353)."""
         if threading.current_thread() is not threading.main_thread():
             _x11_clipboard.wait_for_the_last(X11_READ_TIMEOUT_S + 1)
+            return None
+        end = time.monotonic() + X11_GUI_WAITS_S
+        while _x11_clipboard.not_read_yet():
+            if time.monotonic() >= end:
+                return PROGRAM_BUSY
+            time.sleep(x11_loan.POLL_S)
+        return None
 
     def paste_over(self):
         """After a paste, whatever came of it (nothing to paste, refused, sent, failed)."""
@@ -677,13 +722,20 @@ class X11Route:
         """What the user had copied, for restore(); None when there is nothing to put back. LOST: there
         is something, and it cannot be kept. Our own last text is never it (#263): then what that paste
         kept is still what the user had."""
+        self._since = _x11_clipboard.moment()       # (first: what is copied from now on is newer)
         self._lending, last = True, _x11_clipboard.last()
-        if last is not None and (last.ours() or _x11_clipboard.echo(last) is not None):
+        ours = last is not None and (
+            last.ours() or _x11_clipboard.echo(last, _first_look_s()) is not None)
+        if not ours:
+            self._saved, self._why = read_clipboard_for_restore(), x11_clipboard.lost_because
+            # an echo that needed longer than that first look at it
+            ours = (last is not None and isinstance(self._saved, str)
+                    and _x11_clipboard.echo(last, found=self._saved) is not None)
+        if ours:
             self._saved, self._why = last.saved, last.why
             if last.told:           # it is gone, and the user knows
                 self._saved = None
             return self._saved
-        self._saved, self._why = read_clipboard_for_restore(), x11_clipboard.lost_because
         if self._saved == {}:       # an owner that gives nothing: there is nothing to put back
             self._saved, self._why = None, _OWNER_GAVE_NOTHING
         elif self._saved is None and not _x11_clipboard.is_empty():
@@ -694,13 +746,21 @@ class X11Route:
         self._loan, lending = None, self._lending
         if not lending:                 # no paste: the text is there for the user, and is still ours
             self.read_selections()
-        self._lending = False
         try:
-            loan = _x11_clipboard.lend(text, self._saved, self._why)
+            for _ in range(COPIES_IN_A_ROW):
+                try:
+                    loan = _x11_clipboard.lend(text, self._saved, self._why, self._since)
+                    break
+                except x11_loan.Newer:      # copied since it was read (#353)
+                    self.read_selections()
+            else:
+                loan = _x11_clipboard.lend(text, self._saved, self._why)
+            self._lending = False
             if lending:
                 self._loan = loan
             return
         except x11_loan.Busy as error:
+            self._lending = False
             ConfigManager.console_print(f'Clipboard: {error}, so nobody can tell who reads the text' + (
                 f'; the old content goes back after {CLIPBOARD_RESTORE_DELAY:g} s.' if lending else '.'))
         pyperclip.copy(text)
@@ -774,6 +834,25 @@ class X11Route:
             ending.settle()
             loan.over = True
 
+    def only_into(self, target, text, again=True):
+        """Right before a key: raise, with the text on the clipboard, unless `target` is in front (#353).
+        `again`: ask it to the front once more first. An answer that took X11_LOOK_S may be old by now: it
+        counts for none, and nothing else is asked."""
+        def look():
+            begun = time.monotonic()
+            front = active_window_id()
+            return front == target, time.monotonic() - begun < X11_LOOK_S
+        in_front, at_once = look()
+        if in_front and at_once:
+            return
+        there = not at_once or window_exists(target)
+        if there and again and at_once:
+            self.activate(target)
+            if all(look()):
+                return
+        self.set_selections(text)
+        raise PasteNotSent(ANOTHER_WINDOW) if there else TargetWindowGone(target)
+
     def press_paste(self, typist, text, target, paste_key, erase, replace, note):
         """Optional BackSpace burst, then the paste chord; returns (pasted, replaced, note). When the chord
         cannot be sent, the text stays on the clipboard and PasteNotSent says so (#300).
@@ -783,35 +862,52 @@ class X11Route:
         later real keystroke can disarm it.
 
         The screen may have locked since typewrite() asked (the settle pause alone is long
-        enough), so each run asks again right before it. A replacement also asks whether the target is
-        still in front (#343): a click on the panel in that pause is no reason to disarm, but the
-        BackSpaces, and then the correction, would go to another window.
+        enough), so each run asks again right before it. So it does whether the target is still in front
+        (#343, #353): a click on the panel in that pause is no reason to disarm, but the BackSpaces, and
+        then the text, would go to another window. Before each BackSpace x11_keys looks for that and for a
+        click or a key of the user; either ends the replacement, also when the target is in front again.
         """
         replaced = 0
         burst_failed = False
+        moves, ended = typist.last_paste.moves, None
         if erase:
             _stop_if_blocked(text, self)
             # (asked before the bracket, whose lock everybody waits for: xdotool takes its time)
             there = active_window_id() == target
             with typist.last_paste.synthetic(
-                    replace.guard if there else lambda: 'the target window lost the focus') as refusal:
+                    replace.guard if there else lambda: 'the target window lost the focus',
+                    only=KeyCode.BACKSPACE) as refusal:
                 if refusal:
                     note = f'the guard changed before the first BackSpace: {refusal}'
                 else:
-                    if _press_with_xdotool('BackSpace', '--repeat', str(erase),
-                                           '--delay', str(BACKSPACE_DELAY_MS),
-                                           timeout=_KEY_TIMEOUT_S + erase * BACKSPACE_DELAY_MS / 1000):
-                        replaced = self.deleted = erase
-                    else:
-                        note = 'the BackSpace burst failed part-way'
-                        burst_failed = True
+                    try:
+                        why = x11_keys.backspaces(
+                            erase, target, lambda: typist.last_paste.moves == moves,
+                            lambda sent: setattr(self, 'deleted', sent), BACKSPACE_DELAY_MS / 1000, X11_LOOK_S)
+                    except x11_keys.Failed as error:
+                        why, burst_failed = None, True
+                        note = 'the BackSpaces could not be sent'
+                        ConfigManager.console_print(f'BackSpace: {error}; {error.sent} of {erase} were sent.')
+                    replaced = self.deleted
+                    if burst_failed and replaced:       # half of the old text and the new one behind it: no
+                        ended = NO_PASTE_KEY
+                    elif why is not None and replaced:
+                        ended = ANOTHER_WINDOW if why == x11_keys.OTHER_WINDOW else INTERRUPTED
+                    elif why is not None:       # nothing is gone: a plain paste, as after a refusal
+                        note = ('the target window lost the focus' if why == x11_keys.OTHER_WINDOW
+                                else 'a key is held down, or came just now')
 
         try:
+            if ended:
+                self.set_selections(text)
+                raise PasteNotSent(ended)
             self._right_before_the_key(text, target)
             _stop_if_blocked(text, self)
-            if erase and active_window_id() != target:
+            if target:
+                self.only_into(target, text, again=not erase)
+            if replaced and typist.last_paste.moves != moves:       # a click only now
                 self.set_selections(text)
-                raise PasteNotSent(ANOTHER_WINDOW)
+                raise PasteNotSent(INTERRUPTED)
         except Exception:
             if replaced or burst_failed:
                 typist.last_paste.disarm('the paste did not go out cleanly')
@@ -900,7 +996,6 @@ class WindowsRoute(X11Route):
 
     def prepare(self):
         """The wait for the last text is in restore()."""
-        self._waited = False
 
     def leave(self):
         """Windows keeps the clipboard, but for an offer that nobody has read. A paste that is not over gets
@@ -924,7 +1019,6 @@ class WindowsRoute(X11Route):
     _loan = None            # the text of the paste under way
     _waiting = None         # that of a paste whose keys are out, while its old content is not back yet
     _broken = None          # that of a paste that broke off, only on offer: somebody kept the clipboard open
-    _waited = False         # this paste had to wait for the clipboard
     _taking = False         # it is waiting for it now
 
     def recording_started(self):
@@ -957,17 +1051,15 @@ class WindowsRoute(X11Route):
             self._clipboard(_windows_clipboard.put, text)
 
     def _lend(self, text):
-        began, self._taking = time.monotonic(), True
+        self._taking = True
         try:
             self._loan = self._clipboard(_windows_clipboard.lend, text)
         finally:
             self._taking = False
-        if time.monotonic() - began > WINDOWS_LOOK_AGAIN_S:
-            self._waited = True
 
     def _back_to_the_target(self, text, target):
-        """No key is down. When this paste had to wait for the clipboard and the user has gone to another
-        window: bring the target to the front, as at the start of the paste. When that does not work, raise,
+        """No key is down. When the target is not in front (Windows refused it at the start of the paste, #353,
+        or the user has gone to another window since): bring it there. When that does not work, raise,
         with the text on the clipboard for good: it must not go to a window it was not dictated into.
 
         A window of our own is not brought back from the worker: that needs the GUI thread, which may be
@@ -975,7 +1067,7 @@ class WindowsRoute(X11Route):
         if simulate.take(ANOTHER_WINDOW):       # (the dev switch: any paste, as if Windows had refused)
             self._leave_there(text)
             raise PasteNotSent(ANOTHER_WINDOW)
-        if not self._waited or not target or active_window_id() == target:
+        if not target or active_window_id() == target:
             return
         there = window_exists(target)
         if there and (threading.current_thread() is threading.main_thread()
@@ -1030,7 +1122,7 @@ class WindowsRoute(X11Route):
             crowded = self._loan.crowded
             self._lend(text)
             self._loan.crowded = crowded
-            if self._waited and target and active_window_id() != target:
+            if target and active_window_id() != target:
                 raise _AnotherWindow
         if self._hand_to_a_viewer(target):      # it came to the front only now, or the text is lent again
             self._loan.pause_before_key(0)
@@ -1058,7 +1150,7 @@ class WindowsRoute(X11Route):
         self._loan = None
         try:
             later = (threading.current_thread() is threading.main_thread() or loan.viewer
-                     or not self._take_back(loan, report, sure=False))
+                     or not self._take_back(loan, report, ending, sure=False))
         finally:
             if not later:
                 self._waiting = None
@@ -1068,7 +1160,7 @@ class WindowsRoute(X11Route):
                              name='clipboard-later', daemon=True).start()
 
     @staticmethod
-    def _take_back(loan, report, sure=True):
+    def _take_back(loan, report, ending, sure=True):
         """False: only with `sure` False, and nothing is done yet; nobody knows whether the target has
         read the text."""
         try:
@@ -1090,13 +1182,15 @@ class WindowsRoute(X11Route):
                 error = ClipboardBusy('another program changes the clipboard all the time')
                 error.text_gone = True
                 raise error
+            else:                       # somebody has: no failure to report, but the text did not arrive (#353)
+                ending.settle(PasteOvertaken())
         except win_clipboard.Busy as error:
             ConfigManager.console_print(f'{error}; the pasted text stays on the clipboard.')
         return True
 
     def _take_back_later(self, loan, report, ending):
         try:
-            self._take_back(loan, report)
+            self._take_back(loan, report, ending)
         except (PasteNotRead, ClipboardBusy) as error:
             ending.settle(error)
             report(error)
@@ -1135,25 +1229,40 @@ class WindowsRoute(X11Route):
 
         Same shape as X11Route.press_paste: every key we send is inside LastPaste.synthetic(), because
         the keyboard hook that watches the user reports our own SendInput keys too, and the
-        paste is armed inside the bracket. A replacement needs the target in front as there; here each
-        BackSpace is a key of its own, so that is asked before each.
+        paste is armed inside the bracket. The target must be in front as there; here each BackSpace is a
+        key of its own, so that is asked before each, and so are a click of the user and a key that would
+        make another command of it (#353, may_go_on).
 
         Nothing is deleted before the clipboard is free and holds our text (#352).
         """
-        replaced = 0
+        replaced, last = 0, typist.last_paste
         if erase:           # (not below: when this fails no key went out, and the user can try again)
             self._ready_to_paste(text, target)
+        moves = last.moves
+
+        def may_go_on():
+            """Between two keys of a replacement: raise when the next one would go somewhere else. Ctrl is not
+            waited for here: with it the user may have selected everything meanwhile."""
+            reason = (ANOTHER_WINDOW if active_window_id() != target else
+                      INTERRUPTED if windows_modifiers_down() or last.moves != moves else None)
+            if reason is not None:
+                self._leave_there(text)
+                raise PasteNotSent(reason)
+
         try:
             self._back_to_the_target(text, target)
             if erase:
-                with typist.last_paste.synthetic(_still_in_front(replace.guard, target)) as refusal:
+                # (before the bracket, whose lock everybody waits for)
+                let_go = _windows_modifiers_let_go()
+                with last.synthetic(_still_in_front(replace.guard, target) if let_go else
+                                    lambda: 'Ctrl, Alt or the Windows key is held down',
+                                    only=KeyCode.BACKSPACE) as refusal:
                     if refusal:
                         note = f'the guard changed before the first BackSpace: {refusal}'
                     else:
                         for sent in range(erase):
-                            if sent and active_window_id() != target:
-                                self._leave_there(text)
-                                raise PasteNotSent(ANOTHER_WINDOW)
+                            if sent:
+                                may_go_on()
                             typist.keyboard.press(Key.backspace)
                             replaced = self.deleted = sent + 1
                             typist.keyboard.release(Key.backspace)
@@ -1162,12 +1271,16 @@ class WindowsRoute(X11Route):
             # The sleeps of a held chord (#184) stay inside the bracket: the hook that reports
             # the user's keys sees ours at every step, and the echo margin starts only when the
             # last key (Ctrl up) has gone.
+            clicked = (lambda: last.moves != moves) if replaced else (lambda: False)
             try:
-                self._press_the_chord(typist, text, target, bool(erase))
+                self._press_the_chord(typist, text, target, clicked)
             except _AnotherWindow:              # Ctrl is up again
+                if erase:                       # (#343: a replacement ends here, nothing is brought back)
+                    self._leave_there(text)
+                    raise PasteNotSent(ANOTHER_WINDOW) from None
                 self._back_to_the_target(text, target)
                 try:
-                    self._press_the_chord(typist, text, target, bool(erase))
+                    self._press_the_chord(typist, text, target, clicked)
                 except _AnotherWindow:          # and again: the user wants to be there
                     self._leave_there(text)
                     raise PasteNotSent(ANOTHER_WINDOW) from None
@@ -1188,13 +1301,16 @@ class WindowsRoute(X11Route):
         if self._loan is not None and not self._loan.can_open(WINDOWS_FREE_TIMEOUT_S):
             raise ClipboardBusy('another program keeps the clipboard open')
 
-    def _press_the_chord(self, typist, text, target, only_there):
-        """`only_there` (a replacement): no V when another window than the target is in front, or nobody
-        can tell which."""
+    def _press_the_chord(self, typist, text, target, clicked):
+        """No V when another window than the target is in front, or nobody can tell which (#353; before, only
+        for a replacement). `clicked()`: the user has clicked since old text was deleted, no V either."""
         def right_before_v():
             self._right_before_v(text, target)
-            if only_there and active_window_id() != target:
+            if target and active_window_id() != target:
                 raise _AnotherWindow
+            if clicked():
+                self._leave_there(text)
+                raise PasteNotSent(INTERRUPTED)
         hold = paste_key_hold_s()
         self._before_the_chord(max(hold, 0), target)
         with typist.last_paste.synthetic():
@@ -1257,6 +1373,7 @@ class WaylandRoute(X11Route):
     _xwayland = None            # or the Loans of XWayland's two selections
     _last = ()                  # the Loans of the last paste, the clipboard's first
     _saved = None               # what read_selections() found
+    _since_which = {}           # selection -> the server's time before it was read through XWayland
 
     def __init__(self):
         self.compositor = Compositor()
@@ -1315,20 +1432,30 @@ class WaylandRoute(X11Route):
             # This compositor takes keys from the virtual keyboard only: xdotool reaches X11 windows,
             # and reports success when a Wayland window is in front and gets nothing.
             ConfigManager.console_print(f'Wayland: no virtual keyboard ({error}).')
-            self._press = _press_with_xdotool if self.target() else None
+            self._press = self._press_by_xdotool if self.target() else None
         except Exception:               # not offered here, or no connection at all
-            self._press = _press_with_xdotool
+            self._press = self._press_by_xdotool
 
-    def _press_by_portal(self, chord):
+    # `before()`: the last look (press_paste), right before the first key; it may raise PasteNotSent.
+
+    def _press_by_portal(self, chord, before):
         try:
-            if self.remote.press(chord):
+            if self.remote.press(chord, before=before):
                 return True
             ConfigManager.console_print('Wayland: the portal sent no paste key.')
+        except PasteNotSent:
+            raise
         except Exception as error:      # perhaps half of it arrived, so no other way is tried
             ConfigManager.console_print(f'Wayland: the paste key failed ({error!r}).')
         return False
 
-    def _press_virtually(self, chord):
+    @staticmethod
+    def _press_by_xdotool(chord, before):
+        before()
+        return _press_with_xdotool(chord)
+
+    def _press_virtually(self, chord, before):
+        before()
         try:
             self.compositor.press(chord)
             return True
@@ -1354,7 +1481,7 @@ class WaylandRoute(X11Route):
     def read_selections(self):
         """{'clipboard': ..., 'primary': ...}, each what set it, None or LOST. Our own last text is never
         it: then what that paste kept."""
-        self._lending = True
+        self._lending, self._since_which = True, {}
         # asked through the compositor, our own Qt could not answer while this thread waits
         own = {CLIPBOARD: _qt_owned_clipboard_text(), PRIMARY: _qt_owned_primary_text()}
         others = [which for which in own if own[which] is None]
@@ -1365,6 +1492,7 @@ class WaylandRoute(X11Route):
         except Exception as error:
             self._without_compositor('read the clipboard', error)
             for which in others:
+                self._since_which[which] = _xwayland_clipboards[which].moment()
                 saved[which] = _read_through_xwayland(which)
         self._saved = saved
         return saved
@@ -1381,14 +1509,24 @@ class WaylandRoute(X11Route):
             self._without_compositor('set the clipboard', error)
             self._by_compositor = False
         try:
-            self._xwayland = {which: _xwayland_clipboards[which].lend(text, _for_x11(self._saved[which]))
-                              for which in (CLIPBOARD, PRIMARY)}
+            self._xwayland = {which: self._lend_through_xwayland(which, text) for which in (CLIPBOARD, PRIMARY)}
             self._last = tuple(self._xwayland.values())
         except x11_loan.Busy as error:
             ConfigManager.console_print(f'Clipboard: {error}, so the old content goes back after '
                                         f'{CLIPBOARD_RESTORE_DELAY:g} s.')
             self._xwayland = None
             _set_x11_selections({CLIPBOARD: text, PRIMARY: text})
+
+    def _lend_through_xwayland(self, which, text):
+        """As X11Route.set_selections(): what is copied after the reading is read again (#353)."""
+        clipboard, since = _xwayland_clipboards[which], self._since_which.get(which)
+        for _ in range(COPIES_IN_A_ROW):
+            try:
+                return clipboard.lend(text, _for_x11(self._saved[which]), since=since)
+            except x11_loan.Newer:
+                since = clipboard.moment()
+                self._saved[which] = _read_through_xwayland(which)
+        return clipboard.lend(text, _for_x11(self._saved[which]))
 
     def settle(self):
         if not self._by_compositor:     # the compositor's answer was: it is in place
@@ -1398,7 +1536,7 @@ class WaylandRoute(X11Route):
         """Put back what was there once somebody has read the text (#267), on a thread of its own. Nobody can
         tell WHO has: the compositor does not say. So when nobody has, it goes back all the same after
         X11_READ_TIMEOUT_S, and nothing is reported."""
-        loans = self._last
+        loans, saved = self._last, self._saved      # (read again when somebody copied right before the key)
         if loans:
             threading.Thread(target=self._take_back, args=(loans, self._xwayland, saved, self.report),
                              name='clipboard-later', daemon=True).start()
@@ -1459,12 +1597,24 @@ class WaylandRoute(X11Route):
 
     def press_paste(self, typist, text, target, paste_key, erase, replace, note):
         """Shift+Insert into whatever is in front; returns (pasted, replaced, note). When it cannot
-        be sent the text stays on the clipboard and PasteNotSent says so."""
-        _stop_if_blocked(text, self)
-        for loan in self._last:
-            loan.key_is_next()
+        be sent the text stays on the clipboard and PasteNotSent says so.
+
+        Nobody can tell which window that is, unless it is one of ours. What can be looked at is looked at
+        right before the key, behind the wait for a portal session (#353): the lock, our own windows, and
+        whether our text is still on the clipboard."""
+        def before():
+            _stop_if_blocked(text, self)
+            if not all(loan.ours() for loan in self._last):     # copied just now; that goes back afterwards
+                self.read_selections()
+                self.set_selections(text)
+                self.settle()
+            for loan in self._last:
+                loan.key_is_next()
+
+        if self._press is None:
+            _stop_if_blocked(text, self)
         with typist.last_paste.synthetic():
-            if self._press is None or not self._press(paste_key):
+            if self._press is None or not self._press(paste_key, before):
                 # again: the selections end with a connection that was lost
                 self.set_selections(text)
                 raise PasteNotSent(self._not_sent if self._press is None else NO_PASTE_KEY)
@@ -1507,7 +1657,7 @@ def _read_through_xwayland(which):
     """A content in data-control's form, None or LOST; what our own last paste kept, when that is there."""
     clipboard = _xwayland_clipboards[which]
     last = clipboard.last()
-    if last is not None and (last.ours() or clipboard.echo(last) is not None):
+    if last is not None and (last.ours() or clipboard.echo(last, _first_look_s()) is not None):
         return None if last.told else _from_x11(last.saved)
     content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S, which.upper())
     _say_how_it_was_asked()
@@ -1517,6 +1667,8 @@ def _read_through_xwayland(which):
         content = _read_x11_selection(which)
         if content is None and not clipboard.is_empty():
             return LOST
+    if last is not None and isinstance(content, str) and clipboard.echo(last, found=content) is not None:
+        return None if last.told else _from_x11(last.saved)     # (it needed longer than that first look)
     return _from_x11(content)
 
 
@@ -1535,12 +1687,12 @@ def _for_x11(content):
     return {name: (name, 8, data) for name, data in content.items()}
 
 
-def _press_with_xdotool(chord, *options, timeout=_KEY_TIMEOUT_S):
+def _press_with_xdotool(chord):
     """Whether xdotool sent `chord`. It does not when it is missing, ends with an error (the X server has no
     room for another program, for example), or does not end."""
     try:
-        return subprocess.run(['xdotool', 'key', '--clearmodifiers', *options, chord],
-                              timeout=timeout).returncode == 0
+        return subprocess.run(['xdotool', 'key', '--clearmodifiers', chord],
+                              timeout=_KEY_TIMEOUT_S).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 
@@ -1680,6 +1832,11 @@ class InputSimulator:
         method = self.input_method
         if method == 'clipboard':
             return self._typewrite_clipboard(text, replace, target)
+        window = getattr(self, 'target_window_id', None) if target is REMEMBERED else target
+        if window and not wayland_session.is_wayland():     # (there most windows have no name)
+            # #353: these type into the window in front, whichever that is
+            self.route.activate(window)
+            self.route.only_into(window, text, again=False)
         if method == 'pynput':
             self._type_with_pynput(text, delay)
         elif method == 'ydotool':
@@ -1718,7 +1875,10 @@ class InputSimulator:
             ConfigManager.console_print(
                 'A modifier key is still held after 1.5 s; pasting anyway.')
         route = self.route
-        route.prepare()
+        not_now = route.prepare()
+        if not_now:
+            route.set_selections(text)
+            raise PasteNotSent(not_now)
         saved = route.read_selections()
 
         target = (self.target_window_id if target is REMEMBERED else target) or route.target()
@@ -1743,7 +1903,12 @@ class InputSimulator:
         route.set_selections(text)
         route.settle()
         route.report = self._report_paste
-        route.deleted, route.ending = 0, Ending() if erase else None
+        route.deleted, route.ending = 0, Ending()
+
+        def ended(error):       # (on any thread, perhaps after the next paste)
+            if error is not None and self.last_paste.text == text:
+                self.last_paste.disarm('no program read the pasted text')
+        route.ending.then(ended)
         try:
             pasted, replaced, note = route.press_paste(self, text, target, paste_key, erase, replace, note)
             route.deleted = replaced or route.deleted

@@ -61,7 +61,13 @@ QUIET_TIMEOUT_S = 1.5
 # user's. guard() looks out for one that comes after the old content has gone back.
 ECHO_S = 10.0
 GUARD_S = 3.0
-ECHO_READ_S = 0.5
+# So long such a program may take to hand its text over. Later, it is taken for a copy of the user's, and what
+# the user had is lost. 0.5 s was too short on a busy computer. Nobody waits for it after the paste; before the
+# next one a dictation waits, and the clipboard is read once more anyway (X11Route.read_selections). The GUI
+# thread, which pastes a correction, gives it less: the window stands still meanwhile.
+ECHO_READ_S = 2.0
+ECHO_FIRST_READ_S = 1.0
+ECHO_GUI_READ_S = 0.5
 # So often a paste puts its text back while it waits, when somebody empties the clipboard (#301). A program
 # that empties it each time is not fought any longer.
 EMPTIED_TIMES = 3
@@ -89,6 +95,10 @@ MANAGERS = frozenset({
 # read only when the page pastes.
 BROWSERS = frozenset({'chromium', 'chrome', 'brave', 'msedge', 'vivaldi-bin', 'opera'})
 LOOKED = 'looked'
+
+
+class Newer(Busy):
+    """Somebody has copied since the old content was read (Clipboard.lend)."""
 
 
 def text_content(text):
@@ -294,10 +304,19 @@ class Clipboard:
     def holds(self, loan):
         return self.loan() is loan
 
-    def lend(self, text, saved, why=''):
-        """Offer `text`; the Loan. Raises Busy when the clipboard cannot be had."""
+    def moment(self):
+        """The server's time now, for lend(); None when it cannot be had."""
+        try:
+            return self._ask(lambda _given_up: self._x.now())
+        except Busy:
+            return None
+
+    def lend(self, text, saved, why='', since=None):
+        """Offer `text`; the Loan. Raises Busy when the clipboard cannot be had. `since`: a moment() from
+        before `saved` was read. When somebody has copied after it, Newer: read again (#353). It is the
+        server that refuses, so nothing gets lost in between."""
         with self._handing:
-            return self._ask(self._lend, text, saved, why)
+            return self._ask(self._lend, text, saved, why, since)
 
     def hand_over(self, loan, start):
         """`loan` has given back a plain text: start(text) starts a tool that offers it from now on, and gives
@@ -349,18 +368,29 @@ class Clipboard:
         except Busy:
             return False
 
-    def echo(self, loan):
+    def echo(self, loan, seconds=None, found=None):
         """Has another program than the target taken the clipboard to offer the text of `loan`, the last one?
-        The time (the server's) at which that was so, for _give_back(); else None."""
-        if loan is not self._loan or time.monotonic() > (loan.key_at or loan.lent_at) + ECHO_S:
-            return None
-        try:
-            moment, owner = self._ask(lambda _given_up: (self._x.now(), self._x.owner()))
-        except Busy:
-            return None
-        if owner in (None, os.getpid()) or loan._target.has(owner):
-            return None                 # what is copied in the target or in our own window, the user copied
-        return moment if _same_text(x11_clipboard.read_text(ECHO_READ_S, self._selection), loan.dictated) else None
+        The time (the server's) at which that was so, for _give_back(); else None. It has `seconds`
+        (ECHO_READ_S) to hand the text over, and only while it has the clipboard: whoever empties it meanwhile
+        would else keep us waiting for nothing, and the program in front finds no text (#301). `found`: what
+        somebody has read there already."""
+        end = time.monotonic() + (seconds or ECHO_READ_S)
+        while loan is self._loan and time.monotonic() <= (loan.key_at or loan.lent_at) + ECHO_S:
+            try:
+                moment, owner = self._ask(lambda _given_up: (self._x.now(), self._x.owner()))
+            except Busy:
+                return None
+            if owner in (None, os.getpid()) or loan._target.has(owner):
+                return None             # what is copied in the target or in our own window, the user copied
+            if found is None:
+                try:
+                    found = x11_clipboard.read_text(end - time.monotonic(), self._selection, self.changes)
+                except x11_clipboard.OwnerChanged:
+                    if time.monotonic() < end:
+                        continue        # the next owner may be an echo as well
+                    return None
+            return moment if _same_text(found, loan.dictated) else None
+        return None
 
     def text_to_leave(self):
         """The text that should be on the clipboard once this program has ended; None: it is not ours, or
@@ -375,10 +405,15 @@ class Clipboard:
     def wait_for_the_last(self, seconds):
         """Until the program the last key went to has read its text, or the wait for it is over (at most
         `seconds` after that key): it would paste the next text twice."""
-        while ((loan := self._loan) is not None and loan.key_at is not None and loan.sent
-               and not loan.over and loan.verdict() in (UNREAD, LOOKED)
-               and time.monotonic() < loan.key_at + seconds):
+        while self.not_read_yet(seconds):
             time.sleep(POLL_S)
+
+    def not_read_yet(self, seconds=ECHO_S):
+        """Is the last key (not older than `seconds`) still on its way to a program that will read its text?"""
+        loan = self._loan
+        return (loan is not None and loan.key_at is not None and loan.sent
+                and not loan.over and loan.verdict() in (UNREAD, LOOKED)
+                and time.monotonic() < loan.key_at + seconds)
 
     # -- the thread ------------------------------------------------------------------------------
 
@@ -449,12 +484,12 @@ class Clipboard:
     def _lost(self):
         self._owner = False
 
-    def _lend(self, given_up, text, saved, why):
+    def _lend(self, given_up, text, saved, why, since):
         loan = Loan(self, text, saved, why)
         if given_up():
             return None
-        if not self._x.take(loan.content, self._x.now()):
-            raise Busy('another program keeps the clipboard')
+        if not self._x.take(loan.content, self._x.now() if since is None else since):
+            raise Busy('another program keeps the clipboard') if since is None else Newer('something was copied')
         self._loan, self._owner = loan, True
         return loan
 
@@ -484,7 +519,7 @@ class Clipboard:
             loan.back = self._x.let_go(moment)
             return loan.back
         if loan.saved is None:
-            # Empty, and we stay its owner: eight clipboard managers fill one that nobody owns, with the last text
+            # Empty, and we stay its owner: seven clipboard managers fill one that nobody owns, with the last text
             # they have read, which is the dictation (#298). Without a type there is nothing to read or to paste.
             content = {}
         else:
