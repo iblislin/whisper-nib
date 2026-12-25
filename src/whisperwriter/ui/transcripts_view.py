@@ -847,7 +847,8 @@ class TranscriptsView(QWidget):
     # -- deleting ----------------------------------------------------------------------------
 
     def delete_selected(self):
-        """Delete the ticked transcripts after asking; True when they were deleted."""
+        """Delete the ticked transcripts after asking; True when they were deleted. One that could
+        not be deleted is reported (#354), and stays in the list and ticked."""
         ids = sorted(self._checked)
         if not ids:
             return False
@@ -863,10 +864,14 @@ class TranscriptsView(QWidget):
         if self.source is not None and self.source.tid in ids:
             self._show_review(None)     # saves its drafts BEFORE the folder goes
         self._checked -= set(ids)
-        self.store.delete(ids)
-        for tid in ids:
+        failed = self.store.delete(ids)
+        for tid in set(ids) - set(failed):
             self._exports.pop(tid, None)
-        return True
+        if failed:
+            for tid in failed:
+                self.set_checked(tid)
+            error_log.report(self.store.delete_error, stage=error_log.TRANSCRIPT_DELETE)
+        return not failed
 
     # -- the review --------------------------------------------------------------------------
 

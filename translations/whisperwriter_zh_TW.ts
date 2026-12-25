@@ -3291,6 +3291,10 @@ This cannot be undone.</source>
         <translation>模型沒有刪除</translation>
     </message>
     <message>
+        <source>The transcript was not deleted</source>
+        <translation>逐字稿沒有刪除</translation>
+    </message>
+    <message>
         <source>The corrections were not saved</source>
         <translation>修正沒有存下來</translation>
     </message>
@@ -3399,6 +3403,10 @@ This cannot be undone.</source>
         <translation>有模型檔案無法刪除</translation>
     </message>
     <message>
+        <source>A transcript could not be deleted, and is still in the list</source>
+        <translation>有一份逐字稿無法刪除，還在清單裡</translation>
+    </message>
+    <message>
         <source>Not all labels of this continuous recording could be saved</source>
         <translation>這次連續錄音的標註沒有全部存下來</translation>
     </message>
@@ -3495,6 +3503,10 @@ This cannot be undone.</source>
         <translation>可能有其他程式開著這個檔案：關閉後再試一次；是哪個檔案請看詳細內容</translation>
     </message>
     <message>
+        <source>Another program may have a file of it open: close it and delete the transcript again; the details say where the files are</source>
+        <translation>可能有別的程式開著它的檔案：關掉那個程式，再刪除一次。檔案的位置寫在詳細資料裡</translation>
+    </message>
+    <message>
         <source>The text is pasted all the same. Check the space on the disk, then label the segments again; the details say which file</source>
         <translation>文字照常貼上。請檢查磁碟空間，再標註一次；詳細資料寫著是哪個檔案</translation>
     </message>
@@ -3577,6 +3589,10 @@ This cannot be undone.</source>
     <message>
         <source>Close the programs that use the file</source>
         <translation>請關閉使用這個檔案的程式</translation>
+    </message>
+    <message>
+        <source>Close the programs that use its files</source>
+        <translation>關掉使用這些檔案的程式</translation>
     </message>
     <message>
         <source>Check the space on the disk</source>
@@ -4456,8 +4472,16 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>another-window：另一個視窗跑到最前面（Windows）</translation>
     </message>
     <message>
+        <source>transcript-delete: a transcript cannot be deleted</source>
+        <translation>transcript-delete：無法刪除逐字稿</translation>
+    </message>
+    <message>
         <source>On Windows the next paste finds another window in front and leaves the text on the clipboard.</source>
         <translation>在 Windows 上，下一次貼上會發現最前面是另一個視窗，文字留在剪貼簿。</translation>
+    </message>
+    <message>
+        <source>The next deletion of a transcript fails as a folder that is in use does, and removes nothing.</source>
+        <translation>下次刪除逐字稿時會失敗，像資料夾正在使用中一樣，什麼都不會刪除。</translation>
     </message>
     <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>

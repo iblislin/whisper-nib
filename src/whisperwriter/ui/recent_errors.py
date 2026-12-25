@@ -71,6 +71,8 @@ _KIND_TITLES = {
         'recent_errors', 'clipboard-not-kept: the old clipboard cannot be restored'),
     'another-window': QT_TRANSLATE_NOOP(
         'recent_errors', 'another-window: another window comes to the front (Windows)'),
+    'transcript-delete': QT_TRANSLATE_NOOP(
+        'recent_errors', 'transcript-delete: a transcript cannot be deleted'),
 }
 _KIND_NOTES = {
     'cuda-oom': QT_TRANSLATE_NOOP(
@@ -114,6 +116,9 @@ _KIND_NOTES = {
     'another-window': QT_TRANSLATE_NOOP(
         'recent_errors',
         'On Windows the next paste finds another window in front and leaves the text on the clipboard.'),
+    'transcript-delete': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'The next deletion of a transcript fails as a folder that is in use does, and removes nothing.'),
 }
 
 

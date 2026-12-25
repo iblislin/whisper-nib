@@ -45,7 +45,7 @@ import transcript_job_support as support  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
 from test_correction_popup import FakeStream  # noqa: E402
 from test_theme import themed  # noqa: E402
-from whisperwriter import gui_thread  # noqa: E402
+from whisperwriter import gui_thread, simulate  # noqa: E402
 from whisperwriter.audio_player import AudioPlayer  # noqa: E402
 from whisperwriter.transcripts import queue as tqueue  # noqa: E402
 from whisperwriter.transcripts import recording_files, session_audio  # noqa: E402
@@ -1008,6 +1008,32 @@ class Lists(Case):
         self.assertEqual([t.id for t in self.store.list()], [keep.id])
         self.assertEqual(window.past_table.row_count(), 1)
         self.assertFalse(os.path.exists(os.path.join(self.store.root, drop_a.id)))
+
+    def test_one_that_cannot_be_deleted_is_reported_and_stays(self):            # #354
+        first, second = self.transcript(name='a.mp4'), self.transcript(name='b.mp4')
+        stays, goes = sorted((first.id, second.id))
+        window = self.window(None)
+        for tid in (stays, goes):
+            window.set_checked(tid)
+        simulate.arm('transcript-delete')
+        self.addCleanup(simulate.disarm)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
+                mock.patch.object(tw.error_log, 'report') as report:
+            self.assertFalse(window.delete_selected())
+        report.assert_called_once_with(self.store.delete_error, stage='transcript-delete')
+        self.assertIsInstance(self.store.delete_error, PermissionError)
+        self.assertEqual(window._past_ids, [stays])
+        self.assertEqual(window._checked, {stays})
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
+                mock.patch.object(tw.error_log, 'report') as report:
+            self.assertTrue(window.delete_selected(), 'the next try')
+        report.assert_not_called()
+        self.assertEqual(os.listdir(self.store.root), [])
+
+    def test_the_words_of_a_deletion_that_failed(self):
+        self.assertEqual(tw.error_log.classify(PermissionError(13, 'x'), tw.error_log.TRANSCRIPT_DELETE),
+                         ('export', 'transcript-not-deleted'))
+        self.assertEqual(tw.error_log.code_title('transcript-not-deleted'), '逐字稿沒有刪除')
 
     def test_what_entered_the_queue_during_the_question_is_not_deleted(self):
         plain, runs, waits = (self.transcript(name=f'{n}.mp4') for n in 'abc')
