@@ -120,9 +120,10 @@ POLL_S = 0.001
 QUIET_S = 0.4
 QUIET_TIMEOUT_S = 1.5
 # The same for a program that is known to read twice under its name: never sooner than in 0.4.0, where a fixed wait of
-# 0.4 s came first. Word: again up to 0.17 s later in 116 traced pastes, and once in 300 it pasted the old text, which
-# nobody traced, so how late it can be is not known (#256). Outlook writes its mails with Word (from memory, not
-# measured). And a window of Chromium up to 146, which reads at the key and again when the page pastes.
+# 0.4 s came first. So it counts from the last reading, but not before the keys of the paste are up. Word: again up to
+# 0.17 s later in 116 traced pastes, and once in 300 it pasted the old text, which nobody traced, so how late it can be
+# is not known (#256). Outlook writes its mails with Word (from memory, not measured). And a window of Chromium up to
+# 146, which reads at the key and again when the page pastes.
 QUIET_LONG_S = 0.8
 READ_AGAIN = frozenset({'winword.exe', 'outlook.exe'})
 CHROMIUM_WINDOW = 'chrome_widgetwin_'
@@ -374,8 +375,11 @@ class Loan:
     def _wait_until_through(self):
         """Until QUIET_S (or QUIET_LONG_S) after the last moment at which somebody was seen reading, which may be
         over already (#387: it used to begin only when this was called)."""
-        end = time.monotonic() + QUIET_TIMEOUT_S
-        quiet = QUIET_LONG_S if self._target.reads_again() else QUIET_S
+        begun = time.monotonic()
+        end, quiet = begun + QUIET_TIMEOUT_S, QUIET_S
+        if self._target.reads_again():
+            quiet = QUIET_LONG_S
+            self._read_at = max(self._read_at, begun)       # (0.4.0 began to count here, when the keys were up)
         while (now := time.monotonic()) < min(end, self._read_at + quiet):
             if self._api.open_window():
                 self._read_at = now

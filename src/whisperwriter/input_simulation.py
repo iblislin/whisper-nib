@@ -63,7 +63,7 @@ BACKSPACE_DELAY_MS = 8
 # Pause (s) between writing the clipboard and sending the paste shortcut.
 CLIPBOARD_SETTLE_DELAY = 0.15
 # Pause (s) between the paste shortcut and putting the old clipboard back (on X11: and looking whether the
-# text has been read; not on Windows, #387).
+# text has been read; on Windows only the least time until the next text when nobody knows who has read, #387).
 CLIPBOARD_RESTORE_DELAY = 0.4
 # X11 (#263): how long after the shortcut the program in front may take to read the text before we say
 # that it was not pasted; as on Windows.
@@ -1140,17 +1140,22 @@ class WindowsRoute(X11Route):
         What cannot be kept (#257) is not put back in part: the text stays, and `report` hears of it.
 
         After a paste into a remote viewer nobody can tell whether the text was read: the old content goes
-        back after WINDOWS_VIEWER_DELAY_S, behind the caller too, and no PasteNotRead comes."""
+        back after WINDOWS_VIEWER_DELAY_S, behind the caller too, and no PasteNotRead comes.
+
+        The typing worker sends the next text as soon as this returns. A page that has not pasted by then would paste
+        that one, and later once more, and this one would be missing (#387). So it returns not before
+        CLIPBOARD_RESTORE_DELAY, as in 0.4.0, unless the program in front is known to have read the text."""
         loan = self._loan
         if loan is None:
             return
+        begun = time.monotonic()
+        on_gui = threading.current_thread() is threading.main_thread()
         report = self.report
         ending = self.ending or Ending()
         self._waiting, later = loan, False      # (before `_loan` is cleared: see leave())
         self._loan = None
         try:
-            later = (threading.current_thread() is threading.main_thread() or loan.viewer
-                     or not self._take_back(loan, report, ending, sure=False))
+            later = on_gui or loan.viewer or not self._take_back(loan, report, ending, sure=False)
         finally:
             if not later:
                 self._waiting = None
@@ -1158,6 +1163,10 @@ class WindowsRoute(X11Route):
             ending.expected = True
             threading.Thread(target=self._take_back_later, args=(loan, report, ending),
                              name='clipboard-later', daemon=True).start()
+        # (after the start: that thread's own limit runs meanwhile. Not on the GUI thread, where the program pastes
+        # nothing on Windows. `lost`: _take_back() did not wait, there is nothing to give back.)
+        if (later or loan.lost) and not on_gui:
+            time.sleep(max(begun + CLIPBOARD_RESTORE_DELAY - time.monotonic(), 0))
 
     @staticmethod
     def _take_back(loan, report, ending, sure=True):

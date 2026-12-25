@@ -134,13 +134,81 @@ class Timed(Case):
         return self.back_at[-1] - self.read_at[-1]
 
 
+class TheNextDictation(Timed):
+    """The typing worker takes the next text from its queue as soon as the paste returns. A page that has not pasted by
+    then gets the next text twice, and the first one is missing. So a paste returns only CLIPBOARD_RESTORE_DELAY after
+    the keys when nobody can tell whether the program in front has read, as in 0.4.0."""
+
+    DELAY_S = 1.5           # in place of 0.4 s: room for a computer that stands still for a moment
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(input_simulation, 'CLIPBOARD_RESTORE_DELAY', self.DELAY_S)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_page_that_pastes_a_moment_after_the_key(self):
+        self.windows.classes[WORD] = 'Chrome_WidgetWin_1'
+        self.reads((0.01, WORD, False), (0.25, WORD, False))
+        for text in ('first', 'second'):
+            self.assertIsNone(self.type(text)[1])
+        self.finish()
+        self.assertEqual((self.pasted, self.windows.text()), (['first', 'first', 'second', 'second'], 'OLD'))
+
+    def returns_after(self, meanwhile):
+        """How long after V the paste returns; `meanwhile()` happens at V."""
+        downs = []
+
+        def on_v():
+            downs.append(time.monotonic())
+            meanwhile()
+        self.on_v = on_v
+        self.type()
+        returned = time.monotonic()
+        self.finish()
+        return returned - downs[0]
+
+    def test_whoever_took_the_text_when_it_was_not_the_program_in_front(self):
+        for named in (False, True):
+            with self.subTest(named=named), \
+                    mock.patch.object(input_simulation, 'WINDOWS_READ_TIMEOUT_S', 0.1):
+                self.assertGreaterEqual(self.returns_after(lambda: self.windows.paste(MANAGER, named=named)),
+                                        self.DELAY_S - CLOCK_S)
+
+    def test_a_remote_viewer(self):
+        self.windows.programs[WORD] = 'vncviewer.exe'
+        with mock.patch.object(input_simulation, 'WINDOWS_VIEWER_DELAY_S', 0.05):
+            self.assertGreaterEqual(self.returns_after(lambda: None), self.DELAY_S - CLOCK_S)
+
+    def test_an_old_content_that_is_lost(self):
+        def meanwhile():
+            self.sim._route._loan.saved.lose()
+            self.windows.paste(WORD, named=False)
+        with mock.patch.object(error_log, 'report', lambda error, stage: None):
+            self.assertGreaterEqual(self.returns_after(meanwhile), self.DELAY_S - CLOCK_S)
+
+    def test_a_program_that_gave_its_name_is_not_waited_for_so_long(self):
+        self.windows.programs[WORD] = 'notepad.exe'
+        with mock.patch.object(input_simulation, 'CLIPBOARD_RESTORE_DELAY', LONG_S):
+            self.assertLess(self.returns_after(lambda: self.windows.paste(WORD)), LONG_S)
+
+
 class WhoReadsAgain(Timed):
-    """A program that gives its name, and is known to read twice, keeps the time of 0.4.0: 0.8 s."""
+    """A program that gives its name, and is known to read twice, does not get the old content sooner than in 0.4.0."""
 
     def test_not_sooner_than_in_0_4_0(self):
-        # there: 0.4 s, and then 0.4 s in which nobody had the clipboard open
+        # there: V and Ctrl were let go, then 0.4 s, and then 0.4 s in which nobody had the clipboard open
         self.assertGreaterEqual(win_clipboard.QUIET_LONG_S, 0.8)
         self.assertGreater(win_clipboard.QUIET_TIMEOUT_S, win_clipboard.QUIET_LONG_S)
+        for hold in (0.05, 0.2):            # the default, and the longest that can be chosen
+            with self.subTest(hold=hold), mock.patch.object(input_simulation, 'paste_key_hold_s', lambda: hold):
+                ups = []
+                self.sim.keyboard.release.side_effect = lambda key: ups.append(time.monotonic())
+                self.on_v = lambda: self.windows.paste(WORD)        # at V, long before the keys are up
+                self.sim.keyboard.press.side_effect = lambda key: key == 'v' and self.on_v()
+                self.assertIsNone(self.type()[1])
+                self.finish()
+                self.assertGreaterEqual(self.back_at[-1] - ups[-1], 0.8 - CLOCK_S)
 
     def test_who_does_and_who_does_not(self):
         for program, kind, inside, again in (
