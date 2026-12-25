@@ -6402,6 +6402,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>把滑鼠停在這裡，會顯示詳細內容；回報問題時，可以到「診斷」頁的「最近的錯誤」複製。</translation>
     </message>
     <message>
+        <source>The file changed while it waited, so its text was not added to this one.</source>
+        <translation>排隊的時候檔案換了，所以沒有把它的文字接在後面。</translation>
+    </message>
+    <message>
         <source>There is no sound in it, so there is nothing to transcribe.</source>
         <translation>裡面沒有聲音，所以沒有內容可以轉寫。</translation>
     </message>
@@ -6516,6 +6520,14 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>The text is kept, but there is no audio to play until you point to the recording again.</source>
         <translation>文字都還在，但在重新指定錄音檔之前無法播放聲音。</translation>
+    </message>
+    <message>
+        <source>The source file is another file now</source>
+        <translation>原始檔已經不是同一個檔案</translation>
+    </message>
+    <message>
+        <source>Its size or its time is not what it was. The text is kept, but it cannot be played or resumed. If it is the same recording, choose it again.</source>
+        <translation>檔案的大小或時間和當時不同。文字都還在，但不能播放，也不能繼續。如果是同一份錄音，請重新指定。</translation>
     </message>
     <message>
         <source>Choose the file again</source>

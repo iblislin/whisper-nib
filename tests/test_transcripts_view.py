@@ -1596,6 +1596,30 @@ class Review(Case):
         self.assertTrue(window.missing_message.isVisible())
         self.assertIsNone(window.panel.player.source())
 
+    def test_another_file_in_the_place_of_the_source_is_called_that(self):       # #359
+        other = self.transcript(name='other.mp4', n=2, status=tstore.INTERRUPTED)
+        gone = self.transcript(name='gone.mp4', n=2, status=tstore.INTERRUPTED)
+        window = self.window(None)
+        window.open_transcript(other.id)
+        self.assertIn('按「繼續」', window.review_status.text())
+        os.utime(other.source_path, (1.0, 1.0))
+        os.remove(gone.source_path)
+        window.open_transcript(gone.id)
+        self.assertEqual(window.missing_message.header_text(), '找不到原始檔')
+        window.open_transcript(other.id)
+        message = window.missing_message
+        self.assertTrue(message.isVisible())
+        self.assertEqual(message.header_text(), '原始檔已經不是同一個檔案')
+        self.assertIn('不能繼續', message.text())
+        self.assertNotIn('按「繼續」', window.review_status.text())
+        cell = window.past_table.cell_widget(window._past_ids.index(other.id), tw.RESUME_COLUMN)
+        self.assertIsNone(cell)
+        # the same recording with another time: the user points at it, and it goes on
+        with mock.patch.object(QFileDialog, 'getOpenFileName', return_value=(other.source_path, '')):
+            self.assertTrue(window.relocate())
+        self.assertFalse(message.isVisible())
+        self.assertIn('按「繼續」', window.review_status.text())
+
 
 class Exporting(Case):
     def test_shift_range_export_uses_absolute_times_and_range_name(self):

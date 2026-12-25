@@ -6,6 +6,7 @@ Why a transcript failed, as its `error` in the store says it, and whether it can
 `error` has one of three forms:
 
     engine_lost                 the engine ended in a sentence, and once more after its restart
+    source_changed              the file was another one when its turn to go on came
     <code> or <code>: <detail>  the sound could not be read or recorded: media.MediaError
                                 (`no_audio`, `decode_failed`, `no_ffmpeg`), recording_files
                                 (`bad_file`, ...), live_session (`capture_failed`, ...)
@@ -22,6 +23,7 @@ import traceback
 from whisperwriter.transcripts import store as transcript_store
 
 ENGINE_LOST = 'engine_lost'
+SOURCE_CHANGED = 'source_changed'       # while it waited to go on (#359); it is interrupted, not failed
 
 # whispercpp_backend's messages of a lost engine, which were stored as they are.
 _LOST_BEFORE = re.compile(r'WhisperCppError: whisper-server '
@@ -92,7 +94,11 @@ def can_continue(store, transcript):
     """Whether `queue.resume` takes this transcript; the page offers 「繼續」 for exactly these.
 
     One that was interrupted, or that failed before its end for a reason that can pass. A recording
-    needs its sound, and a failed file its source; an interrupted file is not looked for, as before."""
+    needs its sound, and a file the source that its text is from: with another one of that name, the text
+    of two recordings would be joined (#359). `source_state` compares size and time, which cost
+    one look at the disk. The length needs FFmpeg, and adds nothing when both are the same. A file whose
+    time alone changed (copied to another disk) the user can choose again: `store.relocate` compares size
+    and length."""
     recording = transcript.kind == transcript_store.KIND_RECORDING
     failed = transcript.status == transcript_store.FAILED
     if not failed and transcript.status != transcript_store.INTERRUPTED:
@@ -104,4 +110,4 @@ def can_continue(store, transcript):
             return False
     if recording:
         return store.find_sound(transcript) is not None     # under either name: see there
-    return not failed or store.source_state(transcript) == 'ok'
+    return store.source_state(transcript) == 'ok'

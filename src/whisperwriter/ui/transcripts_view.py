@@ -161,6 +161,10 @@ MISSING_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Source file not found')
 MISSING_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'The text is kept, but there is no audio to play until you point to the '
                    'recording again.')
+CHANGED_HEADER = QT_TRANSLATE_NOOP('transcripts', 'The source file is another file now')
+CHANGED_TEXT = QT_TRANSLATE_NOOP(
+    'transcripts', 'Its size or its time is not what it was. The text is kept, but it cannot be played '
+                   'or resumed. If it is the same recording, choose it again.')
 RELOCATE = QT_TRANSLATE_NOOP('transcripts', 'Choose the file again')
 RELOCATE_CAPTION = QT_TRANSLATE_NOOP('transcripts', 'Choose the recording')
 RELOCATE_REFUSED = QT_TRANSLATE_NOOP('transcripts', 'This is not the same recording')
@@ -1106,7 +1110,12 @@ class TranscriptsView(QWidget):
         self.review_status.set_header(header)
         self.review_status.setText(text)
         self.review_status.setVisible(bool(header or text))
-        self.missing_message.setVisible(self.store.source_state(transcript) == 'missing')
+        missing = self.store.source_state(transcript) == 'missing'
+        if missing:
+            changed = os.path.isfile(transcript.source_path)
+            self.missing_message.set_header(translate(CONTEXT, CHANGED_HEADER if changed else MISSING_HEADER))
+            self.missing_message.setText(translate(CONTEXT, CHANGED_TEXT if changed else MISSING_TEXT))
+        self.missing_message.setVisible(missing)
 
     def relocate(self):
         """「重新指定位置」: point the transcript at the file again when it is the same one."""

@@ -287,6 +287,13 @@ class TranscriptQueue(QObject):
 
     def _start(self, entry):
         transcript = self._store.load(entry.tid)
+        if (entry.resume_after_s > 0 and not entry.recording
+                and self._store.source_state(transcript) != 'ok'):      # it can have waited for hours
+            self._store.set_status(entry.tid, store.INTERRUPTED, failure.SOURCE_CHANGED)
+            self.jobFinished.emit(entry.tid, store.INTERRUPTED)
+            self.queueChanged.emit()
+            self._pump()
+            return
         self._store.set_status(entry.tid, store.RUNNING)
         # The live job cannot read a FLAC.
         if entry.recording and transcript.live_text and transcript.audio == 'audio.wav':
