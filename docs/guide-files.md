@@ -57,6 +57,7 @@ WhisperNib 以前叫 WhisperWriter zh-TW。用過舊版的 Windows 電腦，繼�
 | `logs\whisper-server.log` | 辨識引擎：顯示卡、設定、字數與時間 | 沒有 |
 | `logs\updater.log` | 更新的步驟 | 沒有 |
 | `logs\msiexec-update.log` | Windows 安裝程式的細節 | 沒有 |
+| `logs\msiexec-update-2.log` | 同上，前一個被其他程式開著時 | 沒有 |
 
 打開「設定 › 其他」的「輸出到終端機」時，`whisperwriter.log` 會寫入你口述的文字。
 新安裝的版本預設關閉它。以前安裝的可能還開著，舊的文字也會留在檔案裡。

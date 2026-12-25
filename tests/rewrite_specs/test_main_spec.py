@@ -1864,6 +1864,7 @@ class UpdaterSpec(Base):
                                     # #144: the page, the clickable notice, what it waits for
                                     show_page=host.open_updates_page, notify_click=host.notify,
                                     find_blockers=mock.ANY,
+                                    hold_dictations=host.hold_dictations,       # #355
                                     installed=updater.load_build_info(main.app_paths.bundle_dir()).get('version'),
                                     install_dir=main.app_paths.install_dir(frozen=True))      # #130
         self.assertIs(host.update_controller, cls.return_value)

@@ -54,6 +54,7 @@ SERVICE = 'WhisperNib'
 APPIMAGE_SERVICE = 'WhisperNib-AppImage'
 FILE_NAME = 'credentials.json'
 ENV_VAR = 'OPENAI_API_KEY'
+EMPTY_MEANS = 'https://api.openai.com'       # the address an empty Base URL stands for
 KEYRING_TIMEOUT_S = 5.0
 BLOCKED_RETRY_S = 60.0
 
@@ -115,8 +116,9 @@ def file_path():
 
 
 def origin(base_url):
-    """`https://Whisper.Example.com:443/v1/` -> `https://whisper.example.com`."""
-    parts = urlsplit((base_url or '').strip())
+    """`https://Whisper.Example.com:443/v1/` -> `https://whisper.example.com`. An empty one is
+    the OpenAI API's, as it is for a dictation (#355)."""
+    parts = urlsplit((base_url or '').strip() or EMPTY_MEANS)
     scheme = (parts.scheme or '').lower()
     host = (parts.hostname or '').lower()
     if ':' in host:
@@ -216,6 +218,13 @@ def _system_store():
     return found
 
 
+def _no_store():
+    """True when it is known that this computer has no system store; False while one that is
+    there, or may be, is slow or left alone."""
+    with _lock:
+        return _probed and _probe is None
+
+
 def _block(reason):
     global _blocked_until
     _log.warning('the credential store failed (%s); using the file', reason)
@@ -224,8 +233,24 @@ def _block(reason):
 
 
 def _write_and_read(store, user, key):
+    """(what the store held before, what it holds after writing `key`)."""
+    previous = store.get_password(service(), user)
     store.set_password(service(), user, key)
-    return store.get_password(service(), user)
+    return previous, store.get_password(service(), user)
+
+
+def _set_back(store, user, previous):
+    """Put back what a write that did not read back had replaced (#355): its caller reports a
+    failure and goes on with the old key. Best effort, behind the same timeout."""
+    try:
+        if previous:
+            _call(store.set_password, service(), user, previous)
+        else:
+            _call(store.delete_password, service(), user)
+    except _Timeout:
+        _block('timeout')
+    except Exception as exc:        # the failure to report is the write's
+        _log.warning('the credential store could not be set back (%s)', type(exc).__name__)
 
 
 # --- the file fallback -------------------------------------------------------------------------
@@ -336,13 +361,14 @@ def store(base_url, key):
     if found is not None:
         store_, kind = found
         try:
-            stored = _call(_write_and_read, store_, user, key)
+            previous, stored = _call(_write_and_read, store_, user, key)
         except _Timeout:
             _block('timeout')
         except Exception as exc:
             _block(type(exc).__name__)
         else:
             if not _same(stored, key):
+                _set_back(store_, user, previous)
                 raise CredentialWriteError('the credential store did not return what was written')
             _drop_file_entry(user)
             with _lock:
@@ -363,7 +389,9 @@ def _lookup(origin_):
         return entries[user], Backend('file', file_path())
     found = _system_store()
     if found is None:
-        return None, backend()
+        # a store that was slow, or failed a moment ago, is asked again later (#355): "no key" is
+        # remembered only when there is no store to hold one
+        return None, (Backend('file', file_path()) if _no_store() else None)
     store_, kind = found
     try:
         value = _call(store_.get_password, service(), user)
@@ -412,31 +440,45 @@ def prefetch(base_url):
     return thread
 
 
+def _remove_from_store(store, origin_):
+    """CredentialError when the store keeps the key; what was cached of it then stays (#355)."""
+    with _lock:
+        held = _cache.get(origin_)
+        _forget(origin_)        # who asks during the removal reads the store
+    try:
+        _call(store.delete_password, service(), _user(origin_))
+        return
+    except _Timeout:
+        _block('timeout')
+        reason = 'the credential store did not answer'
+    except Exception as exc:
+        if type(exc).__name__ in ('PasswordDeleteError', 'NoKeyringError'):
+            return
+        reason = f'the credential store refused the removal ({type(exc).__name__})'
+    with _lock:
+        if held is not None:
+            _cache.setdefault(origin_, held)
+    raise CredentialError(reason)
+
+
 def delete(base_url):
-    """Remove the key for `base_url` from the file and the store. A key that is not there is not
-    an error; a store that cannot be reached is (CredentialError): the key is still there."""
+    """Remove the key for `base_url` from the store and the file. A key that is not there is not
+    an error; a store that cannot be reached is (CredentialError, also while a slow or failing
+    one is left alone, #355): the key is still there, and nothing here has let go of it."""
     origin_ = origin(base_url)
     user = _user(origin_)
+    found = _system_store()
+    if found is None:
+        if not _no_store():
+            raise CredentialError('the credential store did not answer')
+    else:
+        _remove_from_store(found[0], origin_)
     with _lock:
-        _forget(origin_)
         entries = _read_file()
         if entries and user in entries:
             del entries[user]
             _write_file(entries)
-    found = _system_store()
-    if found is None:
-        return
-    try:
-        _call(found[0].delete_password, service(), user)
-    except _Timeout:
-        _block('timeout')
-        raise CredentialError('the credential store did not answer')
-    except Exception as exc:
-        if type(exc).__name__ in ('PasswordDeleteError', 'NoKeyringError'):
-            return
-        raise CredentialError(f'the credential store refused the removal ({type(exc).__name__})')
-    finally:
-        _forget(origin_)        # a read that began before the removal was done has the old key
+        _forget(origin_)        # also: a read that began before the removal has the old key
 
 
 def _env_key(environ):
@@ -591,7 +633,7 @@ def adopt_file_entries():
         moved = 0
         for user, key in list(entries.items()):
             try:
-                stored = _call(_write_and_read, store_, user, key)
+                _previous, stored = _call(_write_and_read, store_, user, key)
             except _Timeout:
                 _block('timeout')
                 break

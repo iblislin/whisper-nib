@@ -185,6 +185,36 @@ class FileFallbackTest(CredentialsCase):
             self.assertEqual(self.fake.reads, reads, 'the blocked store was asked again')
             self.assertLess(time.monotonic() - started, 1.5)
 
+    def test_a_key_behind_a_slow_store_is_found_once_the_store_answers(self):
+        # #355: asked again while the slow store is left alone, the program remembered "no key"
+        self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL
+        self.fake.read_delay = 3.0
+        with mock.patch.object(credentials, 'KEYRING_TIMEOUT_S', 0.2):
+            self.assertIsNone(credentials.get(SERVER))      # the read timed out
+            self.assertIsNone(credentials.get(SERVER))      # the store is left alone
+        self.fake.read_delay = 0
+        with mock.patch.object(credentials, '_blocked_until', 0.0):     # BLOCKED_RETRY_S later
+            self.assertEqual(credentials.get(SERVER), SENTINEL)
+
+    def test_a_removal_while_the_store_is_left_alone_says_so_and_removes_nothing(self):
+        # #355: it said "done", and the key stayed in the store
+        credentials.store(SERVER, SENTINEL)
+        with mock.patch.object(credentials, '_blocked_until', time.monotonic() + 600):
+            with self.assertRaises(credentials.CredentialError):
+                credentials.delete(SERVER)
+            self.assertEqual(credentials.peek(SERVER)[0], SENTINEL, 'still known as saved')
+        credentials.delete(SERVER)                      # the store answers again
+        self.assertEqual(self.fake.data, {})
+        self.assertIsNone(credentials.get(SERVER))
+
+    def test_a_removal_that_the_store_refuses_leaves_the_key_known(self):
+        credentials.store(SERVER, SENTINEL)
+        with mock.patch.object(self.fake, 'delete_password',
+                               side_effect=keyring.errors.KeyringLocked('locked')):
+            with self.assertRaises(credentials.CredentialError):
+                credentials.delete(SERVER)
+        self.assertEqual(credentials.peek(SERVER)[0], SENTINEL)
+
     def test_the_file_entry_wins_over_an_older_one_in_the_store(self):
         self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL
         self.fake.fail_set = keyring.errors.KeyringLocked('locked')
@@ -230,6 +260,36 @@ class ReadBackTest(CredentialsCase):
         self.fake.altered_read = None
         self.fake.data.clear()
         self.assertIsNone(credentials.get(SERVER))
+
+    def garble_the_read_after_the_next_write(self):
+        """The store takes the next value but cannot give it back; what follows works again."""
+        real_set, real_get = self.fake.set_password, self.fake.get_password
+
+        def set_password(service, username, password):
+            real_set(service, username, password)
+            self.fake.set_password = real_set
+            self.fake.get_password = get_password
+
+        def get_password(service, username):
+            self.fake.get_password = real_get
+            return 'garbled'
+
+        self.fake.set_password = set_password
+
+    def test_a_new_key_that_cannot_be_read_back_leaves_the_old_one(self):
+        # #355: a second sign-in; the old key had been written over before the comparison
+        credentials.store(SERVER, SENTINEL)
+        self.garble_the_read_after_the_next_write()
+        with self.assertRaises(credentials.CredentialWriteError):
+            credentials.store(SERVER, SENTINEL_2)
+        credentials.reset_cache()                       # as after a restart
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+
+    def test_a_first_key_that_cannot_be_read_back_is_not_left_in_the_store(self):
+        self.garble_the_read_after_the_next_write()
+        with self.assertRaises(credentials.CredentialWriteError):
+            credentials.store(SERVER, SENTINEL)
+        self.assertEqual(self.fake.data, {})
 
     def test_the_comparison_is_by_sha256_digest(self):
         calls = []

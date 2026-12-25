@@ -530,6 +530,22 @@ class Controller(Files):
         self.spin(lambda: 'exit 0' in self.events)
         self.assertEqual(self.read(self.image), program(NEW, REPORTS))
 
+    def test_a_press_around_the_replacement_cannot_begin_a_dictation_that_is_cut_off(self):
+        # #355: here the last look is in install(), before the file is replaced
+        upd, update = self.offer(program(NEW))
+        ctl = self.make(upd=upd)
+        ctl.pending = update
+        held = []
+        ctl.hold_dictations = held.append
+        # begun between the look after the download and the last one
+        ctl.find_blockers = lambda: ['dictation'] if held[-1:] == [True] else []
+        ctl.start_update()
+        ctl.confirm()
+        self.spin(lambda: ctl.state == 'waiting' or 'released' in self.events)
+        self.assertEqual((ctl.state, self.events, held[:2]), ('waiting', [], [True, False]))
+        self.assertEqual(self.read(self.image), program(OLD))
+        ctl.cancel()
+
     def test_giving_up_a_waiting_update_removes_the_new_file(self):
         upd, update = self.offer(program(NEW))
         ctl = self.make(upd=upd)

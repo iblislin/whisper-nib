@@ -5412,6 +5412,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>無法儲存 API 金鑰</translation>
     </message>
     <message>
+        <source>Use https, or an address on your local network, or remove the key.</source>
+        <translation>請改用 https 或區域網路內的位址，或移除金鑰。</translation>
+    </message>
+    <message>
         <source>Choices for the configuration update</source>
         <translation>設定檔更新的選擇</translation>
     </message>

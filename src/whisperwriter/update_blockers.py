@@ -67,7 +67,8 @@ def find(app):
     downloads = [getattr(app, name, None) for name in ('model_controller', 'ct2_model_controller')]
     blockers = {
         # recording or recognising, or what was recognised is still being typed or pasted
-        'dictation': (recorder is not None and recorder.isRunning())
+        'dictation': getattr(app, '_activating', False)     # the key is down, the recorder not yet there
+        or (recorder is not None and recorder.isRunning())
         or (typist is not None and not typist.drain(0))
         or (popup is not None and popup.pastes_pending > 0)
         # the kept recording of it on the disk (#247): the end of an update joins no thread

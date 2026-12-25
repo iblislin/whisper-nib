@@ -1668,10 +1668,27 @@ class WhoStartsItAgain(unittest.TestCase):
         self.assertFalse(msiexec.old_log)
         self.assertEqual(self.starts, self.OURS)
         self.starts.clear()
-        write_old()                                 # and one that cannot be removed: leave at once
+        write_old()                                 # and none that can be removed: leave at once
         with mock.patch.object(updater.os, 'remove', side_effect=PermissionError('in use')):
             self.update(FakeMsiexec(self.starts, 1622, lines=None))
         self.assertEqual((self.starts, self.exits), ([], [0, 0]))
+
+    def test_a_locked_log_is_left_and_the_installation_is_still_watched(self):
+        # #355: msiexec gets another file, so that what it says can be read
+        with open(self.msi_log, 'wb') as f:
+            f.write(utf16_log(*HEAD, BEGUN))
+        remove = os.remove
+
+        def locked(path):
+            if path == self.msi_log:
+                raise PermissionError('in use')
+            remove(path)
+        msiexec = FakeMsiexec(self.starts, 1622, lines=(*HEAD,))
+        with mock.patch.object(updater.os, 'remove', side_effect=locked):
+            self.update(msiexec)
+        self.assertEqual((self.starts, self.exits), (self.OURS, [0]))
+        with open(updater.pending_path(self.dest), encoding='utf-8') as f:
+            self.assertEqual(os.path.basename(json.load(f)['msi_log']), updater.MSIEXEC_SECOND_LOG_FILE)
 
     def test_any_doubt_leaves_at_once(self):
         with mock.patch.object(updater, 'read_msiexec_log', side_effect=PermissionError('locked')):
@@ -2556,6 +2573,19 @@ class Wiring(unittest.TestCase):
                     mock.patch('whisperwriter.update_ui.UpdateController.__init__', return_value=None):
                 host.setup_updater()
             self.assertEqual(seen['channel'], configured)
+
+    def test_main_lets_the_updater_hold_the_activation_key(self):
+        # #355: without this the last look before the restart cannot keep a dictation out
+        from whisperwriter import main
+        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        host.notify = host.exit_app = lambda *a: None
+        with mock.patch('whisperwriter.app_paths.is_frozen', return_value=True), \
+                mock.patch('whisperwriter.updater.from_environment', return_value=(None, 'x')), \
+                mock.patch.object(main.ConfigManager, 'get_config_value', return_value=None), \
+                mock.patch('whisperwriter.update_ui.UpdateController.__init__',
+                           return_value=None) as init:
+            host.setup_updater()
+        self.assertEqual(init.call_args.kwargs['hold_dictations'], host.hold_dictations)
 
     def test_spec_bundles_build_info_and_no_token(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:

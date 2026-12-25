@@ -767,6 +767,23 @@ def _thread_running(thread):
     return bool(thread) and thread.isRunning()
 
 
+def _unless_held(start):
+    """A press of the activation key, on its way to a recording (#355). While `_dictations_held`
+    (an update is about to end the program) it starts nothing; while it runs `_activating` says so,
+    for update_blockers.find: the recorder is not there yet."""
+    @functools.wraps(start)
+    def press(self):
+        self._activating = True     # before the look at the flag: the updater sets it, then looks here
+        try:
+            if getattr(self, '_dictations_held', False):
+                ConfigManager.console_print('Activation ignored: WhisperNib is being updated.')
+                return
+            start(self)
+        finally:
+            self._activating = False
+    return press
+
+
 def _end_paste(host):
     """After the event loop, when something else ended the program (an installer, SIGTERM): what
     begin_cleanup() does for a paste under way. Without it the program in front, which has the key
@@ -2030,7 +2047,7 @@ class WhisperWriterApp(QObject):
             auto_check=ConfigManager.get_config_value('updates', 'auto_check') is not False,
             upd=upd, reason=reason, parent=self, exit_now=updater.hard_exit,
             show_page=self.open_updates_page, notify_click=self.notify,
-            find_blockers=lambda: update_blockers.find(self),
+            find_blockers=lambda: update_blockers.find(self), hold_dictations=self.hold_dictations,
             installed=updater.load_build_info(app_paths.bundle_dir()).get('version'))
         if app_paths.is_appimage_build():
             # #33: one file that replaces itself; the models are never inside it
@@ -2042,6 +2059,11 @@ class WhisperWriterApp(QObject):
         self.update_controller = update_ui.UpdateController(
             self.notify, self.exit_app, before_install=self.preserve_model,
             prepare_exit=self.prepare_update_exit, install_dir=app_paths.install_dir(), **common)
+
+    def hold_dictations(self, held):
+        """The updater, around its last look for something in the way (#355): from here on a press
+        of the activation key starts no recording, which the end of the program would cut off."""
+        self._dictations_held = held
 
     def prepare_appimage_exit(self):
         """#33: as prepare_update_exit, and out of sight and quiet: this process lives on for some
@@ -2601,6 +2623,7 @@ class WhisperWriterApp(QObject):
     # ----------------------------------------------------------------------------------
     # recording
     # ----------------------------------------------------------------------------------
+    @_unless_held
     def on_activation(self):
         """The activation chord went down (called on the key listener's own thread).
 

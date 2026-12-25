@@ -432,6 +432,16 @@ class TheDownload(Case):
         self.gate.set()
         assert_within(self, lambda: self.installed, 'the installation')
 
+    def test_retry_asks_again_when_another_version_was_found_meanwhile(self):
+        # #355: the answer was for 0.3.4; a check after the failure offers 0.3.5
+        self.download(updater.UpdateError('x'))
+        self.reach('failed')
+        self.ctl.on_check_finished(offer('0.3.5'), None, False)
+        self.assertEqual(self.ctl.state, 'failed')
+        self.block.row.retry_button.click()
+        self.assertEqual((self.ctl.state, self.upd.downloads), ('asking', 1))
+        self.assertEqual(self.block.message.header_text(), '要更新到 0.3.5 嗎？')
+
     def test_a_restart_that_breaks_the_program_keeps_its_window(self):
         self.ctl.warn_restart = mock.Mock()
         self.download(updater.RestartBreaks(['a.dll'], True))
@@ -592,6 +602,59 @@ class TheInstallation(Case):
 
     def pending_file(self):
         return os.path.exists(updater.pending_path(self.upd.folder))
+
+    def pressing_host(self):
+        """main's own press of the activation key, with everything around it quiet."""
+        class Host:
+            on_activation = main.WhisperWriterApp.on_activation
+            hold_dictations = main.WhisperWriterApp.hold_dictations
+
+            def __init__(self):
+                self.started = []
+                self.local_model, self.result_thread, self.input_simulator = object(), None, None
+                self._last_activation = float('-inf')
+
+            def start_result_thread(self):
+                self.started.append(1)
+                self.result_thread = SimpleNamespace(isRunning=lambda: True)
+
+        host = Host()
+        self.ctl.hold_dictations = host.hold_dictations
+        self.ctl.find_blockers = lambda: update_blockers.find(host)
+        return host
+
+    def test_a_press_after_the_last_look_starts_no_recording(self):
+        # #355: the key listener runs until begin_cleanup stops it
+        host = self.pressing_host()
+        release = self.ctl.prepare_exit
+
+        def pressed_then_released():
+            host.on_activation()
+            return release()
+        self.ctl.prepare_exit = pressed_then_released
+        self.rest.set()
+        self.download()
+        assert_within(self, lambda: 'exit' in self.order, 'the end of the program')
+        self.assertEqual(host.started, [])
+
+    def test_a_press_before_the_last_look_is_waited_for_and_the_key_works_again(self):
+        host = self.pressing_host()
+        self.ctl.prepare_exit = self.release
+        host.on_activation()                        # control: the key works before the update
+        self.assertEqual(host.started, [1])
+        self.download()
+        self.reach('waiting')
+        self.assertEqual((self.ctl.blockers, self.order), (['dictation'], []))
+
+    def test_the_keys_are_given_back_when_the_release_is_called_off(self):
+        held = []
+        self.ctl.hold_dictations = held.append
+        # something that begins between the look before the installation and the last one
+        self.ctl.find_blockers = lambda: ['dictation'] if held else []
+        self.download()
+        self.reach('waiting')
+        self.assertEqual((held[:2], self.order), ([True, False], []))
+        self.ctl.cancel()
 
     def test_the_page_goes_on_while_the_engine_is_closed(self):
         self.download()
@@ -915,6 +978,21 @@ class WhatCountsAsBusy(Case):
         panel.state.drafts.clear()
         self.assertEqual(self.found(), [])
 
+    def test_a_draft_of_another_row_than_the_shown_one(self):
+        # #355: typed, then another row chosen; the draft lives in memory only
+        self.window.show()
+        self.window.tabs.setCurrentIndex(self.window.correction_index)
+        panel = self.window.correction_page.panel
+        panel.state.entries = [('a.wav', 'one'), ('b.wav', 'two')]
+        panel._shown_wav = 'a.wav'
+        panel.state.drafts['b.wav'] = 'two, corrected'
+        self.assertEqual(self.found(), ['correction'])
+        panel.state.committed['b.wav'] = 'two, corrected'       # sent since: no draft any more
+        self.assertEqual(self.found(), [])
+        panel.state.committed.clear()
+        panel.state.drafts = {'gone.wav': 'x'}                  # a row no list can show
+        self.assertEqual(self.found(), [])
+
     def test_an_open_dialog(self):
         dialog = QDialog()
         dialog.setModal(True)
@@ -931,7 +1009,8 @@ class WhatCountsAsBusy(Case):
                 ('model', {'model_controller': SimpleNamespace(downloading=True)}),
                 ('model', {'ct2_model_controller': SimpleNamespace(downloading=True)}),
                 ('engine', {'_backend_reloading': True}),
-                ('engine', {'_engine_loading': True})):
+                ('engine', {'_engine_loading': True}),
+                ('dictation', {'_activating': True})):      # #355: the key is down, no recorder yet
             with self.subTest(part=part):
                 self.assertEqual(update_blockers.find(SimpleNamespace(**part)), [name])
 

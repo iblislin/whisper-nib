@@ -737,7 +737,7 @@ offered to the status page as the fact `last_api_timing`.
   installed=<updater.load_build_info(app_paths.bundle_dir()).get('version')>,
   install_dir=app_paths.install_dir())` (the last one since #130), and since #144
   `show_page=self.open_updates_page, notify_click=self.notify, find_blockers=<a function that
-  returns update_blockers.find(self)>`. `auto_check` is
+  returns update_blockers.find(self)>`, and since #355 `hold_dictations=self.hold_dictations`. `auto_check` is
   true unless the setting is exactly `False` (`None` → true). The channel is read once per run.
   In the Linux AppImage (#33, `app_paths.is_appimage_build()`) the controller is
   `appimage_update_ui.controller(...)` with the same arguments except `before_install` and
@@ -885,6 +885,10 @@ offered to the status page as the fact `last_api_timing`.
 ## 17. Activation key handling
 
 ### 17.1 `on_activation()` — the activation chord was pressed
+
+Around all of it (#355): `_activating` is true while it runs, for `update_blockers.find`; while
+`_dictations_held` is true (`hold_dictations(held)`, which the updater calls around its last look at the
+blockers) it prints `Activation ignored: WhisperNib is being updated.` and does nothing else.
 
 In this order; the first rule that applies ends the call:
 

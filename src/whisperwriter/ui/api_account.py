@@ -445,6 +445,7 @@ class ApiAccountPanel(QWidget):
         window = self.setting.window if self.setting is not None else None
         if window is not None and hasattr(window, 'clear_secret_fields'):
             window.clear_secret_fields()
+            window.refresh_validation()     # #355: whether there is a key is part of it
         self.changed.emit()
 
 

@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 
 from whisperwriter import app_sign_in  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
+from whisperwriter import connection_file  # noqa: E402
 from whisperwriter import cpu_threads  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
@@ -79,6 +80,9 @@ KEY_ENV_HINT = QT_TRANSLATE_NOOP(
     'settings_window',
     'OPENAI_API_KEY from the environment is in use; a key saved here does not take effect.')
 KEY_STORE_FAILED_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Cannot save the API key')
+# under the connection file's words about a public http address, where a key goes with it (#355)
+PLAIN_HTTP_WHAT = QT_TRANSLATE_NOOP(
+    'settings_window', 'Use https, or an address on your local network, or remove the key.')
 
 
 def key_placeholder(base_url=None):
@@ -1505,10 +1509,28 @@ class SettingsWindow(Window):
             errors.setdefault(path, message)
         return errors
 
+    def _plain_http_errors(self):
+        """{Base URL's path: message} for an address that would carry a key unencrypted over a
+        public network (#355): the connection file's rule and words. Without a key, typed or
+        saved, such an address stays as it was."""
+        url = (self.shown_value('model_options.api.base_url') or '').strip()
+        try:
+            connection_file.check_url(url)
+        except connection_file.ConnectionFileError as error:
+            if error.kind != connection_file.INSECURE:
+                return {}           # empty, or not a URL: the field's own check says that
+            cached = credentials.peek(url)
+            if (self.shown_value('model_options.api.api_key') or (cached and cached[0])
+                    or credentials.env_key_applies(url)):
+                return {'model_options.api.base_url': '\n'.join((
+                    setting_actions.import_error_text(error), translate('settings_window', PLAIN_HTTP_WHAT)))}
+        return {}
+
     def invalid_settings(self):
         """[(Setting, message)] of the shown, enabled settings in error; every setting's field
         shows its own error, a hidden or greyed one just does not block."""
         errors = self.model_errors()
+        errors.update(self._plain_http_errors())
         invalid = []
         for setting in self.settings.values():
             message = setting.validate() or errors.get(setting.path)

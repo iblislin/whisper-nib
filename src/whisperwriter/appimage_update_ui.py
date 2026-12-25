@@ -73,10 +73,18 @@ class AppImageUpdateController(update_ui.UpdateController):
     def install(self, path):
         """Replace the file, let go of everything, start the new version and wait for its report
         before this process ends (appimage_update, steps 4 to 7)."""
+        # #355: the last look, and no dictation may begin from here to the end of the program
+        self.hold_dictations(True)
+        blockers = self._blockers()
+        if blockers:
+            self.hold_dictations(False)
+            self._wait_for(blockers)
+            return
         try:
             image = appimage_update.replace(self.running, path, self.pending.version,
                                             self.installed, self.updates_dir)
         except updater.UpdateError as error:        # nothing was released: the program goes on
+            self.hold_dictations(False)
             print(f'updater: could not replace the AppImage: {error}')
             self._fail(html.escape(str(error)))
             self._notify_failure(error)

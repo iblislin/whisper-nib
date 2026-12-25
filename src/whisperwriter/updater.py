@@ -155,6 +155,7 @@ RESULT_FILE = 'last-update.json'
 # Written by install_and_exit() before msiexec starts, read (and removed) by the next start (#77).
 PENDING_FILE = 'pending-update.json'
 MSIEXEC_LOG_FILE = 'msiexec-update.log'
+MSIEXEC_SECOND_LOG_FILE = 'msiexec-update-2.log'    # when the first is held open (#355)
 # The public MSI property that asks the MSI to start the installed program after a successful
 # install (packaging/windows/WhisperWriter.wxs RelaunchApp); only install_and_exit() sets it.
 RELAUNCH_PROPERTY = 'WWRELAUNCH'
@@ -1386,6 +1387,17 @@ def start_after_no_install(dest_dir, code, start_again=None):
     return start_again([UPDATE_FAILED_FLAG])
 
 
+def _fresh_msi_log(log_dir):
+    """(path, whether the old content is out of the way) of the log to give msiexec. A log that
+    cannot be removed (another program holds it open) is left and the second name is taken (#355):
+    in the old one, what an earlier installation wrote would be read as this one's."""
+    first = os.path.join(log_dir, MSIEXEC_LOG_FILE)
+    if _removed(first):
+        return first, True
+    second = os.path.join(log_dir, MSIEXEC_SECOND_LOG_FILE)
+    return second, _removed(second)
+
+
 def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_exit=None,
                      on_launch_failed=None, popen=None, exit_=hard_exit, log=print,
                      install_dir=None, elevate=None, on_step=None, before_start=None, times=None,
@@ -1436,6 +1448,8 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     check_package(msi)                                              # #211: the same
     try:
         os.makedirs(log_dir, exist_ok=True)
+        msi_log, fresh = _fresh_msi_log(log_dir)
+        argv = install_command(msi, msi_log)
         write_pending(dest_dir, version, installed, msi, msi_log)
     except OSError as e:
         raise UpdateError(_safe_reason(e)) from None
@@ -1464,7 +1478,6 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
                 before_start()
             except Exception as e:      # noqa: BLE001 -- a notification must not stop an update
                 say(f'updater: before the start of msiexec: {type(e).__name__}: {e}', log)
-        old_log = not _removed(msi_log)     # it could hold the line that is looked for
         proc = launch_installer(argv, popen=popen, elevate=elevate)
     except Exception as e:              # noqa: BLE001 -- see above
         drop_pending(dest_dir)
@@ -1476,7 +1489,8 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     say('msiexec started', times.done)
     say(f'updater: msiexec pid {getattr(proc, "pid", "?")} installs {msi} '
         f'({installed} -> {version})', log)
-    code = None if old_log else install_never_began(proc, msi_log)
+    # a log with old content could hold the line that is looked for
+    code = install_never_began(proc, msi_log) if fresh else None
     if code is not None:
         say(f'updater: msiexec ended with {code} before the installation began', log)
         failure = None

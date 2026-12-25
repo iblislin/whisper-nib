@@ -652,6 +652,7 @@ class InTheSettingsWindowTest(PanelCase):
         patch.start()
         self.addCleanup(patch.stop)
         ConfigManager.set_config_value(self.base, 'model_options', 'api', 'base_url')
+        ConfigManager.set_config_value(True, 'model_options', 'use_api')     # the block is shown
         window = sw.SettingsWindow()
         self.addCleanup(self.dispose, window)
         window.show()
@@ -688,6 +689,54 @@ class InTheSettingsWindowTest(PanelCase):
         widget = window.settings[self.API_KEY].widget
         self.assertEqual(widget.text(), '')
         self.assertEqual(widget.echoMode(), QLineEdit.Password)
+
+    def test_a_public_http_address_is_refused_with_a_key_in_the_connection_files_words(self):
+        # #355
+        window = self.window()
+        base = window.settings[self.BASE_URL]
+        key = window.settings[self.API_KEY].widget
+        base.widget.setText('http://whisper.example.com/v1')
+        self.assertEqual(window.invalid_settings(), [], 'no key: the address stays allowed')
+        key.setText('sk-SENTINEL')
+        self.assertEqual([(s.path, message) for s, message in window.invalid_settings()], [(
+            self.BASE_URL,
+            '伺服器位址對 whisper.example.com 使用不加密的 http，而它不是這台電腦或你的區域網路。'
+            '這種位址只接受 https。\n請改用 https 或區域網路內的位址，或移除金鑰。')])
+        self.assertIsNone(window.apply_settings())
+        self.assertEqual(self.fake.data, {}, 'no key was stored')
+        base.widget.setText('http://192.168.1.5:8000/v1')
+        self.assertEqual(window.invalid_settings(), [], 'the local network')
+
+    def test_a_saved_key_refuses_it_too_until_the_key_is_cleared(self):
+        credentials.store('http://whisper.example.com/v1', KEY)
+        window = self.window()
+        window.settings[self.BASE_URL].widget.setText('http://whisper.example.com/v1')
+        self.assertEqual([s.path for s, _ in window.invalid_settings()], [self.BASE_URL])
+        panel = window.settings[self.API_KEY].panel
+        self.assertTrue(wait_until(lambda: panel.state == 'key_saved'))
+        self.assertFalse(window.ok_button.isEnabled())
+        panel.remove_button.click()
+        self.assertTrue(window.ok_button.isEnabled())
+
+    def test_a_key_saved_with_an_empty_address_is_the_one_a_dictation_takes(self):
+        # #355: an empty Base URL means the OpenAI API
+        window = self.window()
+        window.settings[self.BASE_URL].widget.setText('')
+        window.settings[self.API_KEY].widget.setText(KEY)
+        window.apply_settings()
+        self.assertEqual(credentials.effective_key('https://api.openai.com/v1')[0], KEY)
+
+    def test_a_key_that_cannot_be_removed_stays_on_the_page_which_says_so(self):
+        # #355: the keyring is left alone after a slow answer
+        credentials.store(self.base, KEY)
+        window = self.window()
+        panel = window.settings[self.API_KEY].panel
+        self.assertTrue(wait_until(lambda: panel.state == 'key_saved'))
+        with mock.patch.object(credentials, '_blocked_until', time.monotonic() + 600):
+            panel.remove_button.click()
+            self.assertEqual(panel.state, 'key_saved')
+            self.assertIn('無法從認證儲存區移除金鑰', panel.notice.text())
+        self.assertEqual(list(self.fake.data.values()), [KEY])
 
     def test_signing_in_refreshes_the_key_field_placeholder(self):
         window = self.window()
