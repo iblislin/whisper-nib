@@ -378,6 +378,19 @@ class WhatAModelSaysIsFollowed(Requests):
         self.assertEqual(len(rows), 3)
         self.assertNotIn('prompt', [part[0] for part in rows[2]])
 
+    def test_an_answer_that_comes_while_the_request_is_put_together_does_not_split_it(self):
+        """Half of one answer and half of the other: what is said is read once."""
+        real, read = server_details.details, []
+
+        def details(*args):
+            read.append(real(*args))
+            self.answers(self.NOTHING)      # from here on
+            return read[-1]
+        self.answers(self.EVERY)
+        with mock.patch.object(server_details, 'details', details):
+            now, was = self.parts('with the text before')
+        self.assertEqual((now, len(read)), (was, 1))
+
 
 class TheTableSeesOneField(Requests):
     """The controls: one field more, less or different in what is sent, and the rows are red."""
