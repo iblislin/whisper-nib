@@ -471,6 +471,12 @@ retry on the CPU after a CUDA failure (#69) and `local_backend()` are gone.
    - `hotwords`: `common.hotwords`, only if it is truthy.
    Otherwise `extra_body=None`. These are the four fields the self-hosted whisper-server reads to
    decode the way local mode does.
+   **(0.5.0, #383)** What the server says about its model (`server_details.details`) is read once for
+   each request. Of these four, `prompt` and `temperature`, those that the model has no use for are
+   left out, which the log says once for each server, model and set of fields. The text before is cut to
+   the limit of the model's prompt. A server that says nothing, and OpenAI, get the request as it was.
+   `transcribe` does not send a recording that is longer than the server says it takes
+   (`RecordingTooLong`), when it is kept with its sign: `failed too-long` (#296). A 413 has the same words.
 4. Request: `client.audio.transcriptions.create(model=api.model, file=…, language=common.language,
    prompt=common.initial_prompt, temperature=common.temperature, extra_body=…)` — `temperature` is
    the scalar, not the ladder. Return `response.text`.

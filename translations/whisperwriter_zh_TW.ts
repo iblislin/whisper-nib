@@ -2310,6 +2310,10 @@ This cannot be undone.</source>
         <translation>聲音還在。</translation>
     </message>
     <message>
+        <source>The server says it is too long. You can send it all the same.</source>
+        <translation>伺服器說它太長。你還是可以送出。</translation>
+    </message>
+    <message>
         <source>The program ended during the transcription. The audio is still here.</source>
         <translation>程式結束時還在轉寫。聲音還在。</translation>
     </message>
@@ -3347,6 +3351,10 @@ This cannot be undone.</source>
         <translation>逐字稿的副本沒有刪除</translation>
     </message>
     <message>
+        <source>The recording is too long for the server</source>
+        <translation>錄音太長，伺服器不收</translation>
+    </message>
+    <message>
         <source>You clicked or pressed a key while the old text was being deleted, so the corrected text was not pasted</source>
         <translation>刪除原本的文字時，你按了滑鼠或鍵盤，所以沒有貼上修正後的文字</translation>
     </message>
@@ -3421,6 +3429,10 @@ This cannot be undone.</source>
     <message>
         <source>The server was still working, but the connection was ended before the text came</source>
         <translation>伺服器還在工作，但是文字送到之前連線就被切斷了</translation>
+    </message>
+    <message>
+        <source>The server says that it takes no recording of this length</source>
+        <translation>伺服器說它不收這麼長的錄音</translation>
     </message>
     <message>
         <source>Close other programs that use the GPU, or reload the model</source>
@@ -3551,6 +3563,10 @@ This cannot be undone.</source>
         <translation>請錄短一點再試。如果又發生，請告訴管理伺服器的人：伺服器前面的 proxy 時間限制可能太短</translation>
     </message>
     <message>
+        <source>Make shorter recordings, or use the continuous mode. If the program keeps your recordings, this one is on the Corrections page, where you can send it all the same</source>
+        <translation>請錄短一點，或改用連續模式。如果程式有保留錄音，這一段就在「修正」頁，你還是可以在那裡送出</translation>
+    </message>
+    <message>
         <source>Close other GPU programs</source>
         <translation>請關閉其他 GPU 程式</translation>
     </message>
@@ -3657,6 +3673,10 @@ This cannot be undone.</source>
     <message>
         <source>Try a shorter recording</source>
         <translation>請錄短一點再試</translation>
+    </message>
+    <message>
+        <source>Make shorter recordings</source>
+        <translation>請錄短一點</translation>
     </message>
     <message>
         <source>unknown device</source>

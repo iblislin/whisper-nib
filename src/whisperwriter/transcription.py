@@ -45,8 +45,10 @@ from whisperwriter import error_log
 from whisperwriter import key_health
 from whisperwriter import line_files
 from whisperwriter import local_http
+from whisperwriter import model_details
 from whisperwriter import postprocess
 from whisperwriter import record_delete
+from whisperwriter import server_details
 from whisperwriter import server_version
 from whisperwriter import simulate
 from whisperwriter import transcribe_progress
@@ -543,20 +545,42 @@ def _whispercpp_token_counter(model, bpe=True):
         vocabulary, text.encode('utf-8', 'replace'), bpe)
 
 
-def _server_context(prompt, context):
+def _server_context(prompt, context, details=None, hotwords=None):
     """context_to_send() for a server (or OpenAI): `prompt` is the initial prompt and the text
     before; the hotwords go in a field of their own. Counted with the tokeniser shipped with the
     program, since the server's model is not here. Without an initial prompt nothing can be
-    pushed out but the old end of the text itself, so the request stays as it was."""
+    pushed out but the old end of the text itself, so the request stays as it was.
+
+    `details`: what the model says about itself (#383): how much its prompt holds, in which unit, and
+    whether the `hotwords` that are sent take their part of it first. Not said: 223 tokens, without
+    them."""
+    said = details.prompt if details is not None else None
+    if said is False:
+        return ''
     if not (prompt and context):
         return context_to_send(prompt, context)
     from whisperwriter import prompt_budget
-    try:
-        tokenizer = prompt_budget.load_tokenizer(prompt_budget.bundled_tokenizer_file())
-    except prompt_budget.TokenizerUnavailable:
-        return context_to_send(prompt, context, _byte_bound)
-    return context_to_send(prompt, context,
-                           lambda text: prompt_budget.count_tokens(text, tokenizer))
+    room = prompt_budget.room_for('prompt', details, True) if said else None
+    if room is not None and room.characters:
+        length = len
+    else:
+        try:
+            tokenizer = prompt_budget.load_tokenizer(prompt_budget.bundled_tokenizer_file())
+        except prompt_budget.TokenizerUnavailable:
+            length = _byte_bound
+        else:
+            if room is None:
+                return context_to_send(prompt, context,
+                                       lambda text: prompt_budget.count_tokens(text, tokenizer))
+
+            def length(text):
+                return prompt_budget.token_length(text, tokenizer)
+    if room is None:
+        return context_to_send(prompt, context, length)
+    if not hotwords or not prompt_budget.in_one_prompt(details, True):
+        return context_to_send(prompt, context, length, room.cap)
+    return context_to_send(prompt, context, lambda text: length(' ' + text),    # behind the hotwords
+                           max(room.cap - length(hotwords), 0))
 
 
 def _context_note(sent):
@@ -736,6 +760,58 @@ def _extension_fields(base_url, model_options):
     return fields
 
 
+def _not_taken(details):
+    """The request fields that the model says it has no use for (#383). None that it says nothing about."""
+    names = set()
+    if details.word_list is False:
+        names.add('hotwords')
+    if details.prompt is False:
+        names.add('prompt')
+    if details.request_fields is not None:
+        names.update(set(model_details.REQUEST_FIELDS) - details.request_fields)
+    return names
+
+
+_told_left_out = set()      # (address, model, names) of what `_tell_left_out` has said in this run
+
+
+def _tell_left_out(base_url, model, names):
+    """One line in the log, once for each server, model and set of fields."""
+    if names and (base_url, model, names) not in _told_left_out:
+        _told_left_out.add((base_url, model, names))
+        _say(f'The server says that its model {model} does not use these, so they are not sent: '
+             f'{", ".join(sorted(names))}.')
+
+
+KEPT_WAIT_S = 30.0      # for the writer to have a long recording on the disk
+
+
+class RecordingTooLong(Exception):
+    """The server says that it takes no recording of this length, so it was not sent (#383). It is kept, and
+    the list on the correction page can send it all the same: what a server says may be wrong."""
+    recording_too_long = True
+
+
+def _refuse_too_long(seconds, saved):
+    """Raise RecordingTooLong before the upload of a recording that the server would refuse after it. Only
+    for one that is on the disk with its sign (#296): any other is sent, for it would be lost here."""
+    if saved is None or not ConfigManager.get_config_value('model_options', 'use_api'):
+        return
+    api = ConfigManager.get_config_section('model_options')['api']
+    if server_version.is_openai(api.get('base_url')):
+        return
+    longest = server_details.details(api.get('base_url'), api.get('model')).max_audio_s
+    if longest is None or seconds <= longest:
+        return
+    try:
+        stays = unfinished.has(saved.folder, saved.result(KEPT_WAIT_S))
+    except Exception:       # noqa: BLE001 -- not written, or not in time
+        stays = False
+    if stays:
+        raise RecordingTooLong(f'the recording is {seconds:.0f} s long, and the server says that it takes '
+                               f'{longest:.0f} s at most; it was not sent')
+
+
 def _post_processing_part(section):
     """The `post_processing` request field (docs/api/openapi.yaml, schema PostProcessing): the
     content steps' settings as a JSON object. The typing steps are not part of it: they stay in
@@ -811,6 +887,10 @@ def transcribe_api(audio_data, context=None):
     An OPENAI_API_KEY of the environment is the key of the OpenAI API only (#132): another server
     gets its own stored key or none, and when the variable is set a 401 is also marked
     `env_key_withheld`, so the words can say why it was not sent.
+
+    What the server says about its model (server_details, #383) is read once, here: a field that the
+    model has no use for is left out, and said in the log. An answer that comes later is for the next
+    request. OpenAI, and a server that says nothing, get every field as before.
     """
     model_options = ConfigManager.get_config_section('model_options')
     api = model_options['api']
@@ -819,16 +899,29 @@ def transcribe_api(audio_data, context=None):
     extension = _extension_fields(base_url, model_options)
     ask_server = (extension is not None
                   and 'post_processing' in server_version.capabilities(base_url))
-    sent = _server_context(common.get('initial_prompt'), context)
+    details, not_taken = None, frozenset()
+    if extension is not None:
+        details = server_details.details(base_url, api.get('model'))
+        # those that this request would have
+        not_taken = frozenset(_not_taken(details) & {
+            *extension, *(['prompt'] if common.get('initial_prompt') or context else []),
+            *(['temperature'] if common.get('temperature') is not None else [])})
+        extension = {name: value for name, value in extension.items() if name not in not_taken}
+        _tell_left_out(base_url, api.get('model'), not_taken)
+    taken = {name: None if name in not_taken else common.get(setting)
+             for name, setting in (('prompt', 'initial_prompt'), ('temperature', 'temperature'))}
+    sent = _server_context(taken['prompt'], context, details, (extension or {}).get('hotwords'))
+
+    def switched_on(field):
+        """As sent; None where it is not sent (OpenAI ignores the extension fields)."""
+        return extension[field] == 'true' if extension and field in extension else None
     decode_log.note_decode(
         backend='api', model=api.get('model'), language=common.get('language'),
-        temperature=common.get('temperature'),
-        # only a self-hosted whisper-server gets the extension fields (OpenAI ignores them)
-        condition_on_previous_text=(extension['condition_on_previous_text'] == 'true'
-                                    if extension else None),
-        vad=(extension['vad_filter'] == 'true' if extension else None),
+        temperature=taken['temperature'],
+        condition_on_previous_text=switched_on('condition_on_previous_text'),
+        vad=switched_on('vad_filter'),
         **_context_note(sent),
-        _initial_prompt=common.get('initial_prompt'),
+        _initial_prompt=taken['prompt'],
         _hotwords=(extension or {}).get('hotwords'))
     if ask_server:
         extension['post_processing'] = _post_processing_part(
@@ -861,6 +954,8 @@ def transcribe_api(audio_data, context=None):
         temperature=common.get('temperature'),
         extra_body=extension,
     )
+    for name in not_taken & {'prompt', 'temperature'}:      # the others are in extra_body
+        del request[name]
     try:
         if extension is None:   # OpenAI itself: no trace, no timing, the request as it always was
             response = watch.run(lambda: client.audio.transcriptions.create(**request))
@@ -888,6 +983,8 @@ def transcribe_api(audio_data, context=None):
         # #357: "busy, come back later" (the gateway's queue has a limit of 60 s) at the last try too
         if getattr(error, 'status_code', None) == 503 and watch.was_long():
             error.server_too_slow = True
+        if getattr(error, 'status_code', None) == 413:
+            error.recording_too_long = True
         raise
     raw_text = getattr(response, 'raw_text', None)
     if ask_server and isinstance(raw_text, str):
@@ -1259,6 +1356,7 @@ def transcribe(audio_data, local_model=None, context=None, session=None, origina
     api_timing.take()               # likewise the API timing of a dictation nobody reported
     progress = transcribe_progress.current()
     try:
+        _refuse_too_long(len(audio_data) / SAMPLE_RATE, saved)
         # The whole engine call sits inside the gate: transcribe_local rewrites the shared
         # backend's options (hotwords, context) per call, so a transcript sentence must never
         # interleave with any part of it. An idle gate is entered without waiting.
@@ -1267,10 +1365,11 @@ def transcribe(audio_data, local_model=None, context=None, session=None, origina
                 progress.start(engine_key())
             raw = _engine_text(audio_data, local_model, **extra)
         result = _finished_text(raw)
-    except Exception:
+    except Exception as error:
         if saved is not None:           # #296: it stands in the list, with a button
-            saved.add_done_callback(lambda done: done.exception() is None
-                                    and unfinished.mark_failed(saved.folder, done.result(), window))
+            reason = unfinished.reason_of(error)
+            saved.add_done_callback(lambda done: done.exception() is None and unfinished.mark_failed(
+                saved.folder, done.result(), window, reason))
         raise
     decoded_with = decode_log.take_note()
 
@@ -1334,7 +1433,10 @@ def transcribe_waiting(wav, engine, unavailable, cancelled):
     `engine()` and `unavailable()` are asked with the gate held, so that the engine is not taken down under
     this (main._build_engine closes the old one behind the same gate). `unavailable()` is true while there is
     something to wait for; it raises what is not worth waiting for. It has the place of a transcript at the
-    gate: every dictation goes first, but not into the middle of it. `cancelled()`: the program ends."""
+    gate: every dictation goes first, but not into the middle of it. `cancelled()`: the program ends.
+
+    Its length is not held against what the server says it takes (`_refuse_too_long`): somebody has pressed
+    the button, and the server may be wrong about itself."""
     folder = recordings_dir()
     if not _waits(folder, wav):
         return None

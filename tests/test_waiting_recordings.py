@@ -478,6 +478,18 @@ class AFailedOne(Waiting):
         self.assertTrue(note.button.isEnabled())
         self.assertEqual(self.panel.list.currentItem().text()[7:], '沒有轉寫成功')
 
+    def test_one_that_is_too_long_for_the_server(self):
+        """#383: it says why, and can be sent all the same."""
+        self.show({self.wav: {'failed': True, 'reason': 'too-long'}})
+        self.select(self.wav)
+        note = self.panel.waiting_note
+        self.assertEqual((note.message.header_text(), note.text()),
+                         ('這段沒有轉寫成功', '伺服器說它太長。你還是可以送出。'))
+        note.button.click()
+        self.assertEqual(self.asked, [self.wav])
+        self.state.transcribed(self.wav, late_transcription.FAILED)
+        self.assertEqual(note.text(), '這次沒有成功，聲音還在。')
+
     def test_without_its_audio(self):
         self.show({self.wav: {'failed': True}})
         os.remove(os.path.join(self.tmp, self.wav))
@@ -518,9 +530,10 @@ popup.open_popup()
 popup._free = True
 popup._set_size(popup._smallest)
 out = []
-for name in (waiting_note.NOT_YET, waiting_note.FAILED, waiting_note.SILENT):
-    state.update_waiting({wav: {'failed': True} if name == waiting_note.FAILED else {}})
-    state.set_waiting_state(wav, name)
+for name in (waiting_note.NOT_YET, 'too long', waiting_note.FAILED, waiting_note.SILENT):
+    state.update_waiting({wav: {waiting_note.FAILED: {'failed': True},
+                                'too long': {'failed': True, 'reason': 'too-long'}}.get(name, {})})
+    state.set_waiting_state(wav, waiting_note.NOT_YET if name == 'too long' else name)
     for kind, view in (('page', page.panel), ('popup', popup.panel)):
         view.list.setCurrentRow(next(r for r in range(view.list.count()) if view._entries_wav(r) == wav))
         for _ in range(5):
@@ -549,7 +562,7 @@ class TheRoom(unittest.TestCase):
                                       env=dict(os.environ, QT_QPA_PLATFORM='offscreen'))
             self.assertEqual(done.returncode, 0, done.stderr[-2000:])
             found = json.loads(done.stdout.splitlines()[-1])
-            self.assertEqual(len(found), 6)
+            self.assertEqual(len(found), 8)
             for place in found:
                 with self.subTest(place['where']):
                     self.assertEqual((place['above'], place['whole'], place['label']), (place['gap'], True, True))

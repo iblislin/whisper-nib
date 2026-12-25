@@ -425,6 +425,10 @@ from 0.4.1 **before** anything is changed.
 the preview's state stays in `.preview`. Only the bridge in `tests/` writes the answer, without `streaming_preview`.
 `start_prompt` has no member in the entry, because `prompt` is the text before as well; step 5 reads `.features` for it.
 
+**As built in step 5 (2026-12-26):** the length is held against `max_audio_s` only for a recording that is on the disk
+with its sign (#296); any other is sent, because it would be lost here. The button on the correction page sends one that
+was refused all the same. OpenAI gets every request as before: its own 780 s are not used, OpenAI refuses by itself.
+
 **Not dependent on #305:** 1 to 5, and the local part of 7. So the contract can land first, and #305 is written against it from the start.
 #305 should then **not** give `WhisperCppBackend` a fixed set of capabilities as `SpeachesBackend` has.
 **#377** (new name of the package) comes after all of this.

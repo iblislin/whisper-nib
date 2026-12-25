@@ -20,12 +20,14 @@ from whisperwriter.ui.widgets.message import Message
 
 NOT_YET, RUNNING, FAILED, SILENT = 'not yet', 'running', 'failed', 'silent'
 # `state`: one of the four; `refusal`: why the button cannot be pressed now ('' when it can); `failed`: the
-# recognition failed before, the program did not just end under it
-Facts = namedtuple('Facts', 'state refusal failed', defaults=(NOT_YET, '', False))
+# recognition failed before, the program did not just end under it; `too_long`: because of the length
+Facts = namedtuple('Facts', 'state refusal failed too_long', defaults=(NOT_YET, '', False, False))
 
 HEADER = QT_TRANSLATE_NOOP('correction_popup', 'This recording has no text yet')
 FAILED_HEADER = QT_TRANSLATE_NOOP('correction_popup', 'This recording could not be transcribed')
 AUDIO_HERE = QT_TRANSLATE_NOOP('correction_popup', 'The audio is still here.')
+TOO_LONG = QT_TRANSLATE_NOOP(
+    'correction_popup', 'The server says it is too long. You can send it all the same.')
 TEXTS = {
     NOT_YET: QT_TRANSLATE_NOOP(
         'correction_popup', 'The program ended during the transcription. The audio is still here.'),
@@ -72,7 +74,7 @@ class WaitingNote(QWidget):
         """`readable`: whether the recording's audio is there and can be read."""
         source = TEXTS[facts.state] if readable or facts.state == SILENT else NO_AUDIO
         if facts.failed and facts.state in (NOT_YET, RUNNING):
-            source = AUDIO_HERE if readable else ''
+            source = (TOO_LONG if facts.too_long else AUDIO_HERE) if readable else ''
         elif facts.failed and not readable:
             source = ''
         header = FAILED_HEADER if facts.failed and facts.state != SILENT else HEADER

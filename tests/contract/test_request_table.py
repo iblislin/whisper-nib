@@ -249,30 +249,134 @@ class TheRequestsOf041(Requests):
                 self.assertEqual(now[name], was[name])
 
 
-class WhatAModelSaysChangesNothingYet(Requests):
-    """Step 5 of the design makes the program follow it; until then the requests are those of the table,
-    whatever the server says. That step replaces this class."""
+class WhatAModelSaysIsFollowed(Requests):
+    """#383, step 5: a field that the model has no use for is not sent, the text before fits its limit, and
+    everything else is as in the table."""
 
-    ENTRIES = {
-        'it can do nothing': {'id': 'whisper-1', 'languages': ['en'], 'punctuation': False,
-                              'word_list': False, 'prompt': False, 'request_fields': [], 'window_s': False,
-                              'max_audio_s': 0.1, 'timestamps': False, 'corrections': False},
-        'it has little room': {'id': 'whisper-1', 'word_list': {'limit': 5, 'unit': 'characters'},
-                               'prompt': {'limit': 5, 'unit': 'characters',
-                                          'shared_with_word_list': True}},
-    }
+    NOTHING = {'id': 'whisper-1', 'languages': ['en'], 'punctuation': False, 'word_list': False,
+               'prompt': False, 'request_fields': [], 'window_s': False, 'max_audio_s': 0.1,
+               'timestamps': False, 'corrections': False}
+    EVERY = {'id': 'whisper-1', 'word_list': {'limit': 223, 'unit': 'tokens'},
+             'prompt': {'limit': 223, 'unit': 'tokens'},
+             'request_fields': ['temperature', 'temperature_fallback', 'vad_filter',
+                                'condition_on_previous_text']}
 
-    def test_the_requests_are_those_of_the_table(self):
-        for name, entry in self.ENTRIES.items():
-            with self.subTest(name):
-                body = {'model_details': [entry]}
-                kept = server_details._Kept(None, body)
-                with mock.patch.dict(server_details._kept, {OWN: kept}), \
-                        mock.patch.object(server_details, '_key_now', lambda base_url: None):
-                    server_version.record(OWN, SERVERS['our server 0.4.x'][1])
-                    self.assertIsNotNone(server_details.details(OWN, 'whisper-1').word_list,
-                                         'the control: it is said, and can be read')
-                    self.assertEqual(self.changed(), [])
+    def setUp(self):
+        super().setUp()
+        self.said = []
+        for patch in (mock.patch.dict(server_details._kept, clear=True),
+                      mock.patch.object(server_details, '_key_now', lambda base_url: None),
+                      mock.patch.object(tr, '_told_left_out', set()),
+                      mock.patch.object(tr, '_say', lambda line: line.startswith('API timing')
+                                        or self.said.append(line))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        with open(TABLE, encoding='utf-8') as f:
+            self.was = json.load(f)
+
+    def answers(self, entry, base_url=OWN):
+        server_details._kept[base_url] = server_details._Kept(None, {'model_details': [entry]})
+
+    def parts(self, settings, server='our server, every field'):
+        row = json.loads(json.dumps(self.api_row(server, settings)))
+        was = self.was[f'{server} | {settings}']
+        self.assertEqual({**row, 'parts': 0}, {**was, 'parts': 0})
+        return row['parts'], was['parts']
+
+    def prompt(self, settings='with the text before'):
+        return next(part[3] for part in self.parts(settings)[0] if part[0] == 'prompt')
+
+    def test_one_that_can_do_everything_gets_the_requests_of_the_table(self):
+        for entry in (self.EVERY, {'id': 'whisper-1'}, {'id': 'another', 'word_list': False}):
+            self.answers(entry)
+            self.assertEqual(self.changed(), [], entry)
+        self.assertEqual(self.said, [])
+
+    def test_openai_gets_the_requests_of_the_table_whatever_is_kept_for_it(self):
+        self.answers(self.NOTHING, OPENAI)
+        self.assertEqual(self.changed(), [])
+        self.assertEqual(self.said, [])
+
+    def test_the_engine_here_does_not_ask_a_server(self):
+        self.answers(self.NOTHING)
+        self.assertEqual({name for name in self.changed() if name.startswith('whisper.cpp')}, set())
+
+    def test_each_field_is_left_out_by_itself_and_the_others_keep_their_place(self):
+        cases = [({'word_list': False}, {'hotwords'}), ({'prompt': False}, {'prompt'}),
+                 (self.NOTHING, {'hotwords', 'prompt', *self.EVERY['request_fields']})]
+        cases += [({'request_fields': [other for other in self.EVERY['request_fields'] if other != name]},
+                   {name}) for name in self.EVERY['request_fields']]
+        for said, gone in cases:
+            with self.subTest(sorted(gone)):
+                self.answers({'id': 'whisper-1', **said})
+                now, was = self.parts('with the text before')
+                self.assertLessEqual(gone, {part[0] for part in was}, 'the control: they were sent')
+                self.assertEqual(now, [part for part in was if part[0] not in gone])
+
+    def test_the_log_says_it_once(self):
+        self.answers(self.NOTHING)
+        for _ in range(3):
+            self.parts('with the text before')
+        self.assertEqual(self.said, ['The server says that its model whisper-1 does not use these, so they are '
+                                     'not sent: condition_on_previous_text, hotwords, prompt, temperature, '
+                                     'temperature_fallback, vad_filter.'])
+        self.answers({'id': 'whisper-1', 'prompt': False})      # another model behind the same name
+        self.parts('with the text before')
+        self.assertEqual((len(self.said), self.said[-1][-7:]), (2, 'prompt.'))
+
+    def test_what_would_not_have_been_sent_is_not_in_the_log(self):
+        self.answers({'id': 'whisper-1', 'word_list': False, 'prompt': False})
+        self.parts('nothing set')
+        self.assertEqual(self.said, [])
+
+    def test_the_text_before_fits_the_limit_of_the_model(self):
+        first, whole = FULL['initial_prompt'], self.prompt()
+        self.assertTrue(whole.startswith(first) and whole.endswith(BEFORE))
+        for limit in (len(first) + 6, len(whole) - 1, len(whole)):
+            self.answers({'id': 'whisper-1', 'prompt': {'limit': limit, 'unit': 'characters'}})
+            sent = self.prompt()
+            self.assertTrue(sent.startswith(first) and whole.endswith(sent[len(first):].strip()))
+            self.assertEqual(len(sent), limit)
+        self.answers({'id': 'whisper-1', 'prompt': {'limit': 5, 'unit': 'characters'}})
+        self.assertEqual(self.prompt(), first, 'the words of the user are never cut')
+
+    def test_a_list_in_the_same_prompt_takes_its_part_first(self):
+        room = {'limit': 40, 'unit': 'characters'}
+        shared = {'id': 'whisper-1', 'word_list': room, 'prompt': {**room, 'shared_with_word_list': True}}
+        self.answers({**shared, 'prompt': room})
+        alone = self.prompt()
+        self.answers(shared)
+        together = self.prompt()
+        words = next(part[3] for part in self.parts('with the text before')[0] if part[0] == 'hotwords')
+        self.assertLess(len(together), len(alone))
+        self.assertLessEqual(len(words) + 1 + len(together), 40)
+
+    def test_an_answer_that_comes_meanwhile_is_for_the_next_request(self):
+        """Also for the second try of the same one (openai's SDK sends it again after a 503)."""
+        settings = 'with the text before'
+        full = self.was[f'our server, every field | {settings}']['parts']
+        options = self.settings(SETTINGS[settings][0])
+        options['use_api'] = True
+        options['api'].update(model='whisper-1', base_url=OWN)
+        server_version.record(*SERVERS['our server, every field'])
+        rows = []
+
+        def handler(request):
+            rows.append(json.loads(json.dumps(
+                row_of(request.method, str(request.url), request.headers, request.content)))['parts'])
+            self.answers(self.NOTHING)
+            return httpx.Response(503 if len(rows) == 1 else 200, json={'text': 'x'},
+                                  headers={'retry-after-ms': '1'})
+
+        def client(**kwargs):
+            return openai.OpenAI(
+                **kwargs, http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+        with mock.patch.object(tr, 'OpenAI', client):
+            for _ in range(2):
+                tr.transcribe_api(AUDIO, context=SETTINGS[settings][1])
+        self.assertEqual(rows[:2], [full, full])
+        self.assertEqual(len(rows), 3)
+        self.assertNotIn('prompt', [part[0] for part in rows[2]])
 
 
 class TheTableSeesOneField(Requests):

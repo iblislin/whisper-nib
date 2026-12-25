@@ -10,8 +10,9 @@ version, or somebody else put it there, or the disk refused the sign.
 
 In it is the place in a continuous recording, `{"session": id, "number": n}`, because the line in
 sessions.tsv is written only with the text; `{}` for a single dictation. One that cannot be read is a single
-dictation. A second line `failed` says that the recognition failed. The name does not end in .wav: it would
-count as a recording.
+dictation. A line `failed` behind it says that the recognition failed, `failed too-long` that the recording is
+longer than the server takes; the last one counts. The name does not end in .wav: it would count as a
+recording.
 
 No Qt: transcription.py, record_delete.py and the start use it.
 """
@@ -22,6 +23,7 @@ from whisperwriter import audio_clip
 
 PREFIX, SUFFIX = '.transcribing-', '.open'
 FAILED_LINE = '\nfailed'
+TOO_LONG = 'too-long'       # a reason of a failure (`reason_of`)
 # So many of the newest recordings with a sign do not count for the limit of kept recordings
 # (transcription._prune). Older ones count like all others: with a server that is away for a day every
 # dictation leaves one, and a small limit would mean nothing.
@@ -46,20 +48,26 @@ def write(folder, wav, session=None):
         pass
 
 
-def mark_failed(folder, wav, window=None):
+def reason_of(error):
+    """What the list tells of the failure besides that it failed: TOO_LONG, or None."""
+    return TOO_LONG if getattr(error, 'recording_too_long', False) else None
+
+
+def mark_failed(folder, wav, window=None, reason=None):
     """The recognition of the recording failed, which is another thing to tell the user than that the program
     ended. A line of its own behind the first: one that is cut off takes nothing away. Nothing while the
-    program ends: the engine is stopped under the last dictation then, and that is no failure of it. Only
-    the first failure is written: the button can be pressed again and again.
+    program ends: the engine is stopped under the last dictation then, and that is no failure of it. The
+    same failure is written once: the button can be pressed again and again.
 
     `window`: the one it was dictated in. It is only told, as 'window' in the place, never written: after the
     next start the number may be that of another window."""
     if program_ends or not has(folder, wav):
         return
-    if not read(folder, wav).get('failed'):
+    known = read(folder, wav)
+    if not known.get('failed') or known.get('reason') != reason:
         try:
             with open(path(folder, wav), 'a', encoding='utf-8') as f:
-                f.write(FAILED_LINE)
+                f.write(FAILED_LINE + (f' {reason}' if reason else ''))
         except OSError:
             pass
     place = dict(read(folder, wav), failed=True)
@@ -85,13 +93,15 @@ def remove(folder, wav):
 
 def read(folder, wav):
     """{'session': id, 'number': n}, or {} for a single dictation; with 'failed': True when the recognition
-    failed (mark_failed)."""
+    failed (mark_failed), and its 'reason' when it is TOO_LONG."""
     try:
         with open(path(folder, wav), encoding='utf-8') as f:
             first, _, rest = f.read().partition('\n')
     except (OSError, ValueError):
         return {}
     found = {'failed': True} if rest.startswith(FAILED_LINE.strip()) else {}
+    if found and rest.split('\n')[-1] == f'{FAILED_LINE.strip()} {TOO_LONG}':
+        found['reason'] = TOO_LONG
     try:
         place = json.loads(first)
     except ValueError:

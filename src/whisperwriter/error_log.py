@@ -113,7 +113,8 @@ TRANSCRIPT_NOT_SAVED = 'transcript-not-saved'       # it is in memory, and is tr
 # #357: the server answers its health checks, but no text came
 SERVER_TOO_SLOW = 'server-too-slow'     # within api_watch.FAR_S
 SERVER_CUT_OFF = 'server-cut-off'       # something in between ended the request first (a proxy's limit)
-CODES = (SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, COPY_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
+RECORDING_TOO_LONG = 'recording-too-long'   # the server says so, before the upload or after it (#383)
+CODES = (RECORDING_TOO_LONG, SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, COPY_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
          NO_PASTE_KEY, NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN, ANOTHER_WINDOW, INTERRUPTED, PROGRAM_BUSY,
          CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
@@ -201,6 +202,7 @@ _TITLES = {
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP('error_log', 'This server needs an API key'),
     SERVER_TOO_SLOW: QT_TRANSLATE_NOOP('error_log', 'The server is too slow'),
     SERVER_CUT_OFF: QT_TRANSLATE_NOOP('error_log', 'The connection to the server was cut'),
+    RECORDING_TOO_LONG: QT_TRANSLATE_NOOP('error_log', 'The recording is too long for the server'),
 }
 # one line for the table: what happened
 _SUMMARIES = {
@@ -278,6 +280,8 @@ _SUMMARIES = {
         'error_log', 'The server is running, but it sent no text for several minutes'),
     SERVER_CUT_OFF: QT_TRANSLATE_NOOP(
         'error_log', 'The server was still working, but the connection was ended before the text came'),
+    RECORDING_TOO_LONG: QT_TRANSLATE_NOOP(
+        'error_log', 'The server says that it takes no recording of this length'),
 }
 # what to do, in full (the table)
 _ADVICE = {
@@ -379,6 +383,9 @@ _ADVICE = {
     SERVER_CUT_OFF: QT_TRANSLATE_NOOP(
         'error_log', 'Try a shorter recording. If it happens again, tell the person who runs the '
         'server: a proxy in front of it probably has a time limit that is too short'),
+    RECORDING_TOO_LONG: QT_TRANSLATE_NOOP(
+        'error_log', 'Make shorter recordings, or use the continuous mode. If the program keeps your '
+        'recordings, this one is on the Corrections page, where you can send it all the same'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -425,6 +432,7 @@ _HINTS = {
         'error_log', 'Enter its key in Settings > API; OPENAI_API_KEY is only sent to OpenAI'),
     SERVER_TOO_SLOW: QT_TRANSLATE_NOOP('error_log', 'Try again later'),
     SERVER_CUT_OFF: QT_TRANSLATE_NOOP('error_log', 'Try a shorter recording'),
+    RECORDING_TOO_LONG: QT_TRANSLATE_NOOP('error_log', 'Make shorter recordings'),
 }
 # stands for the device's name when PortAudio would not say (the sentences above carry {device})
 UNKNOWN_DEVICE = QT_TRANSLATE_NOOP('error_log', 'unknown device')
@@ -564,6 +572,8 @@ def classify(exc, stage=None):
         return TRANSCRIBE, SERVER_TOO_SLOW      # #357: not "unreachable": it answers its checks
     if any(getattr(error, 'server_cut_off', False) for error in chain):
         return TRANSCRIBE, SERVER_CUT_OFF
+    if any(getattr(error, 'recording_too_long', False) for error in chain):
+        return TRANSCRIBE, RECORDING_TOO_LONG   # #383
     text =' | '.join(str(error) for error in chain)
     if _CUDA.search(text):
         if _NO_DEVICE.search(text):

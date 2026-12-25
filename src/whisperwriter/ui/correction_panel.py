@@ -63,7 +63,7 @@ from shiboken6 import isValid
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths
 from whisperwriter import audio_clip
-from whisperwriter import error_log, late_transcription, line_files, record_delete, training_exclusion
+from whisperwriter import error_log, late_transcription, line_files, record_delete, training_exclusion, unfinished
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.continuous_session import stitch
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -1209,7 +1209,9 @@ class CorrectionState(CorrectionSource):
         refusal = self.transcriber_refusal()
         if not refusal and waiting_note.RUNNING in self.waiting_states.values() and state != waiting_note.RUNNING:
             refusal = tr(ANOTHER_RUNS)
-        return waiting_note.Facts(state, refusal, bool(self.waiting.get(key, {}).get('failed')))
+        place = self.waiting.get(key, {})
+        return waiting_note.Facts(state, refusal, bool(place.get('failed')),
+                                  place.get('reason') == unfinished.TOO_LONG)
 
     def ask_transcribe(self, key):
         facts = self.waiting_facts(key)
