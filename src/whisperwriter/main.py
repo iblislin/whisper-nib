@@ -876,8 +876,8 @@ def _end_long_wait(thread):
 def _end_dictation(thread):
     """After the event loop (#285): cancel the dictation that still runs, if any, and wait
     DICTATION_EXIT_WAIT_S for its thread. False when it runs on: the wait for a server ends at once
-    (#357), but a transcription on this computer cannot be broken off. The process must not end in the usual way then, where Qt destroys the thread: that aborts
-    it, and systemd (Restart=on-failure) starts the program again after an Exit."""
+    (#357), but a transcription on this computer cannot be broken off. The process must not end in
+    the usual way then, where Qt destroys the thread: that aborts it, and systemd (Restart=on-failure) starts the program again after an Exit."""
     if not _thread_running(thread):
         return True
     thread.cancel()

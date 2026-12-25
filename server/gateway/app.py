@@ -517,9 +517,11 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
             wait_span = trace.begin('queue')      # ends when a slot is taken, or the wait fails
             try:
                 queued = time.monotonic()
-                waited = queue.must_wait
                 # A client that hangs up ends this block at whatever it waits for (ClientGone).
                 async with limits.Caller(request.receive) as caller:
+                    # Asked here and not above: Caller lets another request run, and that one may
+                    # take the slot. Between here and the queue nothing does.
+                    waited = queue.must_wait
                     async with queue:    # only the decode holds a slot; post-processing does not
                         # Its turn has come. Until hold(), a hang-up still gives the slot back.
                         # A key may have been revoked while the request waited: ask again, past
