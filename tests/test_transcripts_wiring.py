@@ -402,6 +402,30 @@ class Exit(HostCase):
         self.host.cleanup.assert_not_called()
         self.quit.assert_not_called()
 
+    def test_a_no_to_a_later_question_leaves_the_transcript_running(self):
+        """#400: the first yes stopped it, and "keep editing" in the settings then kept the program."""
+        self.modal.confirm.return_value = True
+        for way in (self.host.exit_app, self.host.restart_app):
+            for later in ('_confirm_settings_exit', '_confirm_unsaved_exit'):
+                with self.subTest(way.__name__, no=later), \
+                        mock.patch.object(self.host, later, lambda *_args: False):
+                    way()
+                    self.assertEqual((self.queue.cancel_all_calls, self.queue.active()), (0, True))
+                    self.host.cleanup.assert_not_called()
+        self.host.exit_app()            # the control: with every yes it is stopped
+        self.assertEqual((self.queue.cancel_all_calls, self.queue.active()), (1, False))
+
+    def test_a_transcript_that_was_finished_under_the_questions_is_not_stopped(self):
+        self.modal.confirm.return_value = True
+
+        def meanwhile():
+            self.queue._active = False
+            return True
+        self.host._confirm_settings_exit = meanwhile
+        self.host.exit_app()
+        self.assertEqual(self.queue.cancel_all_calls, 0)
+        self.host.cleanup.assert_called_once_with()
+
     def test_an_idle_queue_exits_without_asking(self):
         self.queue._active = False
         self.host.exit_app()
@@ -571,6 +595,19 @@ class ExitUnsaved(HostCase):
             self.host.cleanup.assert_called_once_with()
             main._save_open_text(self.host)         # what cleanup() does
         self.assertEqual(self.draft_at_the_next_start(), {})
+
+    def test_changes_given_up_are_kept_when_the_program_stays(self):
+        """#400: only the end of the program takes them, not a question before "keep editing"."""
+        with self.disk(self.dir.name):
+            self.type('typed')
+            self.host._confirm_settings_exit = lambda: False
+            for way in (self.host.exit_app, self.host.restart_app):
+                self.answers = ['discard']
+                way()
+                self.assertEqual(self.store.unsaved(), [self.tid])
+        self.host.cleanup.assert_not_called()
+        self.store.retry()              # there is room again
+        self.assertEqual(self.draft_at_the_next_start(), {0: 'typed'})
 
     def test_an_end_that_asks_nobody_uses_the_temporary_folder_too(self):
         real = FullDisk(self.dir.name)
