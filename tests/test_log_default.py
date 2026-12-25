@@ -113,13 +113,11 @@ class AFailedPasteCommand(unittest.TestCase):
         with mock.patch.object(ConfigManager, '_instance', cm), \
                 mock.patch.object(input_simulation.subprocess, 'run', fail), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            with self.assertRaises(SystemExit):
-                input_simulation.run_command_or_exit_on_failure(
-                    ['ydotool', 'type', '--', SENTENCE])
+            self.assertFalse(input_simulation.run_command(['ydotool', 'type', '--', SENTENCE]))
             simulator = input_simulation.InputSimulator.__new__(input_simulation.InputSimulator)
             simulator.input_method = 'ydotool'
             simulator._route = mock.Mock()
-            with self.assertRaises(SystemExit), \
+            with self.assertRaises(input_simulation.PasteNotSent), \
                     mock.patch.object(input_simulation, '_stop_if_blocked'):
                 simulator._typewrite(SENTENCE, None)
         self.assertIn(SENTENCE, commands[-1])          # the control: the command did hold it

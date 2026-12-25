@@ -536,30 +536,29 @@ class WindowHelpersWindowsSpec(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------------------------
-# run_command_or_exit_on_failure
+# run_command
 # --------------------------------------------------------------------------------------------
 
 class RunCommandSpec(unittest.TestCase):
     def test_success_runs_with_check(self):
         run = mock.Mock(return_value=SimpleNamespace(returncode=0))
         with mock.patch.object(sim_mod.subprocess, 'run', run):
-            self.assertIsNone(sim_mod.run_command_or_exit_on_failure(['true']))
+            self.assertIs(sim_mod.run_command(['true']), True)
         run.assert_called_once_with(['true'], check=True)
 
-    def test_failure_prints_and_exits_with_status_1(self):
+    def test_failure_prints_and_is_false(self):
         err = subprocess.CalledProcessError(2, ['ydotool'])
         with mock.patch.object(sim_mod.subprocess, 'run', mock.Mock(side_effect=err)), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
-            with self.assertRaises(SystemExit) as cm:
-                sim_mod.run_command_or_exit_on_failure(['ydotool'])
-        self.assertEqual(cm.exception.code, 1)
+            self.assertIs(sim_mod.run_command(['ydotool']), False)
         self.assertTrue(out.getvalue().startswith('Error running command: '))
 
-    def test_quirk_missing_program_is_not_handled(self):
+    def test_a_missing_program_is_a_failure_too(self):
         with mock.patch.object(sim_mod.subprocess, 'run',
-                               mock.Mock(side_effect=FileNotFoundError('ydotool'))):
-            with self.assertRaises(FileNotFoundError):
-                sim_mod.run_command_or_exit_on_failure(['ydotool'])
+                               mock.Mock(side_effect=FileNotFoundError('ydotool'))), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertIs(sim_mod.run_command(['ydotool']), False)
+        self.assertTrue(out.getvalue().startswith('Error running command: '))
 
 
 # --------------------------------------------------------------------------------------------
@@ -691,20 +690,19 @@ class TypedMethodsSpec(Base):
 
     def test_ydotool_command(self):
         sim = self.make('ydotool')
-        with mock.patch.object(sim_mod, 'run_command_or_exit_on_failure') as run:
+        with mock.patch.object(sim_mod, 'run_command') as run:
             result = sim.typewrite('hi there')
         run.assert_called_once_with(['ydotool', 'type', '--key-delay', '5.0', '--', 'hi there'])
         self.assertEqual(result, PasteResult(True, 0, None))
         self.assertEqual(self.effects(), [('unsupported', 'input_method ydotool cannot be replaced')])
 
-    def test_ydotool_failure_exits(self):
+    def test_ydotool_failure_leaves_the_text_and_says_so(self):
         sim = self.make('ydotool')
-        self.desktop.key_rc = {}
-        with mock.patch.object(sim_mod.subprocess, 'run',
-                               mock.Mock(side_effect=subprocess.CalledProcessError(1, 'ydotool'))), \
-                contextlib.redirect_stdout(io.StringIO()):
-            with self.assertRaises(SystemExit):
-                sim.typewrite('x')
+        with mock.patch.object(sim_mod, 'run_command', return_value=False), \
+                self.assertRaises(sim_mod.PasteNotSent) as caught:
+            sim.typewrite('x')
+        self.assertEqual(caught.exception.paste_blocked, 'not-typed')
+        self.assertIn(('copy', 'x'), self.events)
 
     def test_dotool_writes_two_lines_and_flushes(self):
         sim = self.make('dotool')
@@ -724,7 +722,7 @@ class TypedMethodsSpec(Base):
         for method in ('pynput', 'ydotool', 'dotool'):
             sim = self.make(method)
             guard = mock.Mock(return_value=None)
-            with mock.patch.object(sim_mod, 'run_command_or_exit_on_failure'):
+            with mock.patch.object(sim_mod, 'run_command'):
                 result = sim.typewrite('x', replace=ReplaceRequest(5, guard))
             self.assertEqual(result, PasteResult(True, 0, f'input_method is {method}, not clipboard'))
             guard.assert_not_called()
@@ -833,14 +831,15 @@ class ClipboardX11Spec(Base):
         sim.typewrite('x')
         self.assertEqual([e for e in self.events if e[0] == 'copy'], [('copy', 'x'), ('copy', '')])
 
-    def test_failed_paste_keystroke_disarms_and_reports_not_pasted(self):
+    def test_failed_paste_keystroke_disarms_and_leaves_the_text(self):
         sim = self.make()
         self.desktop.key_rc[tuple(PASTE)] = 1
-        result = sim.typewrite('x')
-        self.assertEqual(result, PasteResult(False, 0, None))
+        with self.assertRaises(sim_mod.PasteNotSent) as caught:
+            sim.typewrite('x')
+        self.assertEqual(caught.exception.paste_blocked, 'no-paste-key')
         self.assertIn(('disarm', 'the paste did not go out cleanly'), self.events)
         self.assertFalse(any(e[0] == 'arm' for e in self.events))
-        self.assertEqual(self.events[-1], ('copy', 'OLD'))   # restored anyway
+        self.assertNotIn(('copy', 'OLD'), self.events)
 
     def test_held_modifier_timeout_is_reported_and_the_paste_goes_on(self):
         sim = self.make()

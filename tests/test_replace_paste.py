@@ -40,7 +40,7 @@ from whisperwriter import error_log, input_simulation
 from whisperwriter import last_paste as lp
 from whisperwriter.ui import correction_popup as cp
 from whisperwriter.correction_paste import ReplaceRefused, paste_correction
-from whisperwriter.input_simulation import InputSimulator, ReplaceRequest
+from whisperwriter.input_simulation import InputSimulator, PasteNotSent, ReplaceRequest
 from whisperwriter.key_listener import AnyKeyChord, KeyChord, KeyCode, KeyListener, PynputBackend
 from whisperwriter.last_paste import LastPaste
 from fake_windows_clipboard import RecordingClipboard
@@ -313,9 +313,10 @@ class ReplaceSequenceTests(unittest.TestCase):
 
     def test_a_failed_paste_keystroke_does_not_arm(self):
         self.rig.returncodes[tuple(PASTE)] = 1
-        result = self.rig.sim.typewrite(NEWEST)
-        self.assertFalse(result.pasted)
+        with self.assertRaises(PasteNotSent):
+            self.rig.sim.typewrite(NEWEST)
         self.assertFalse(self.rig.sim.last_paste.armed)
+        self.assertEqual(self.rig.sends()[-2:], [('copy', NEWEST), ('run', PASTE)], 'the text stays')
 
     def test_replace_sends_one_backspace_burst_then_pastes(self):
         self.rig.dictate()
@@ -468,6 +469,7 @@ class ReplaceSequenceTests(unittest.TestCase):
         self.rig.correct()
         self.assertEqual(len(self.rig.messages), 1)
         self.assertTrue(self.rig.messages[0].startswith('[plain] deleted 18 chars but the paste failed'))
+        self.assertEqual(self.rig.sends()[-1], ('run', PASTE), 'the text stays on the clipboard, as it says')
         self.assertFalse(self.rig.sim.last_paste.armed)
 
     def test_our_own_sends_do_not_disarm_through_the_echo(self):
@@ -497,7 +499,7 @@ class ReplaceSequenceTests(unittest.TestCase):
     def test_other_input_methods_disarm_and_say_so(self):
         self.rig.dictate()
         self.rig.sim.input_method = 'ydotool'
-        with mock.patch.object(input_simulation, 'run_command_or_exit_on_failure'):
+        with mock.patch.object(input_simulation, 'run_command'):
             result = self.rig.sim.typewrite('typed ', replace=ReplaceRequest(3, lambda: None))
         self.assertEqual((result.pasted, result.replaced), (True, 0))
         self.assertIn('not clipboard', result.note)
@@ -1007,7 +1009,7 @@ class RefusalNoticeTests(unittest.TestCase):
 
     def type_with(self, method):
         self.rig.sim.input_method = method
-        with mock.patch.object(input_simulation, 'run_command_or_exit_on_failure'):
+        with mock.patch.object(input_simulation, 'run_command'):
             self.rig.sim.typewrite('typed ')
         self.rig.events.clear()
 

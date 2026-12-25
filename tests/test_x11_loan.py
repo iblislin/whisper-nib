@@ -520,15 +520,25 @@ class TheOldContent(Case):
             self.assertNotIn(text, ''.join(self.lines))
 
     def test_a_key_that_was_not_sent(self):
-        program, real = Program(self, 'never'), subprocess.run
-
-        def run(command, **named):
-            return real(['false'] if command[:2] == ['xdotool', 'key'] else command, **named)
-        with mock.patch.object(sim_mod.subprocess, 'run', run):
-            self.paste(program)
-            self.join()
+        # #300: xdotool ends with an error, does not end, or is not there
+        self.typist.target_window_id = Program(self, 'never').window
+        real = subprocess.run
+        for instead in (['false'], ['sleep', '60'], ['no-such-program-300']):
+            def run(command, **named):
+                return real(instead if command[:2] == ['xdotool', 'key'] else command, **named)
+            with self.subTest(instead), mock.patch.object(sim_mod.subprocess, 'run', run), \
+                    mock.patch.object(sim_mod._press_with_xdotool, '__kwdefaults__', {'timeout': 0.3}):
+                self.lines.clear()
+                with self.assertRaises(sim_mod.PasteNotSent) as caught:
+                    self.typist.typewrite(NEW)
+                self.assertEqual(caught.exception.paste_blocked, sim_mod.NO_PASTE_KEY)
+                self.join()
+                self.assertEqual(self.on_the_clipboard(), NEW)
+                self.assertIn('the key could not be sent', self.verdicts()[0])
+        # what the user had comes back with the next paste
+        self.paste(Program(self, '0'), NEXT)
+        self.join()
         self.assertEqual((self.on_the_clipboard(), self.reported), (OLD, []))
-        self.assertIn('the key could not be sent', self.verdicts()[0])
 
     def test_a_plain_text_goes_back_to_a_tool_that_stays(self):
         # a crash of ours costs nothing then

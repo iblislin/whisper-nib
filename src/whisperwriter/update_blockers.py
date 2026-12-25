@@ -20,6 +20,7 @@ from whisperwriter import transcription
 
 # The failures that leave a text on the clipboard instead of pasting it (input_simulation.py).
 LEFT_ON_THE_CLIPBOARD = (error_log.SCREEN_LOCKED, error_log.OWN_WINDOW, error_log.NO_PASTE_KEY,
+                         error_log.NOT_TYPED,
                          error_log.PASTE_NOT_SET_UP, error_log.TARGET_GONE, error_log.ANOTHER_WINDOW)
 TIME_TO_PASTE_S = 120
 

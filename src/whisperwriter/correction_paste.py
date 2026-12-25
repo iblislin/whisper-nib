@@ -10,7 +10,7 @@ import functools
 
 from whisperwriter.i18n import translate
 from whisperwriter.input_simulation import (EXACT_CARET_BEHIND, EXACT_DONE, EXACT_UNKNOWN,
-                                            ReplaceRequest)
+                                            PasteNotSent, ReplaceRequest)
 from whisperwriter.last_paste import NOT_SUPPORTED, SESSION_MISMATCH, TEXT_MISMATCH
 
 
@@ -103,8 +103,17 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
 
     # Either guard has just proved last.text == expected, so this is the pasted length. The BackSpace
     # guard is asked again before the first one, so a caret that moved gets none.
-    result = typewrite(
-        text, replace=ReplaceRequest(len(expected), guard, expected if exact else None))
+    try:
+        result = typewrite(
+            text, replace=ReplaceRequest(len(expected), guard, expected if exact else None))
+    except PasteNotSent as error:
+        if not error.replaced:
+            raise
+        # The BackSpaces went out and the paste did not: that is more than the notice of a PasteNotSent says.
+        announce('plain', translate(
+            'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
+                                'is on the clipboard, press Ctrl+V').format(count=error.replaced))
+        return
     remember_correction(result)
     if result.exact == EXACT_UNKNOWN:
         refused(result.note, translate(
@@ -125,11 +134,6 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     if result.replaced and result.pasted:
         announce('replaced', translate('correction_paste', 'replaced {count} chars').format(
             count=result.replaced))
-    elif result.replaced:
-        # The BackSpaces went out and the paste did not: say so rather than claim success.
-        announce('plain', translate(
-            'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
-                                'is on the clipboard, press Ctrl+V').format(count=result.replaced))
     elif result.pasted:
         reason = result.note or 'replace was not attempted'
         refused(reason, _plain(result.note or translate('correction_paste',

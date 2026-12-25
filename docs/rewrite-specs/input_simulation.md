@@ -216,19 +216,15 @@ a reason the whole text is put on the clipboard (`pyperclip.copy`), no further k
 clipboard is not put back, and `PasteNotSent` is raised with the reason in `paste_blocked`.
 `error_log.classify` gives `('paste', <reason>)`.
 
-### 4.8 `run_command_or_exit_on_failure(command) -> None`
+### 4.8 `run_command(command) -> bool`
 
 Runs `command` (an argv list) with `subprocess.run(command, check=True)`. On a non-zero exit it
 prints `Error running command: <program> exited with status <n>` to stdout (never the
-arguments: they can be the dictated text, #310) and terminates the process with exit status 1
-(raises `SystemExit(1)`).
+arguments: they can be the dictated text, #310) and returns `False`; so it does, with another line, when
+the program cannot be started. Otherwise `True`.
 
-- **[QUIRK]** Only a non-zero exit is handled; a missing program raises `FileNotFoundError` to the
-  caller unhandled.
-- **[QUIRK]** The exit uses the interactive `exit` builtin that the `site` module installs, not
-  `sys.exit`. Under an interpreter started without `site` (some frozen builds) that name does not
-  exist and the failure would surface as a `NameError` instead. A rewrite may use `sys.exit(1)`;
-  the observable contract (process exits with status 1) is the same.
+Until #300 a failure called `sys.exit(1)`. Dictations are typed on a worker thread, which that ended
+without a word: this text and every later one were lost until the next start of the program.
 
 ## 5. `class InputSimulator`
 
@@ -282,9 +278,9 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
    - `clipboard` → §6; its `PasteResult` is returned as is.
    - `pynput` → for each character: press it, release it, then sleep the delay (also after the last
      character).
-   - `ydotool` → `run_command_or_exit_on_failure(['ydotool', 'type', '--key-delay', D, '--',
-     text])` where `D` is `str(delay * 1000)` — the millisecond value formatted from a float, so a
-     delay of `0.005` gives `'5.0'`.
+   - `ydotool` → `run_command(['ydotool', 'type', '--key-delay', D, '--', text])` where `D` is `str(delay * 1000)` — the millisecond value formatted from a float, so a
+     delay of `0.005` gives `'5.0'`. `False` (#300): the text goes to the clipboard and
+     `PasteNotSent('not-typed')` is raised; part of it may have been typed.
    - `dotool` → write two lines to the dotool child's stdin, `typedelay D` and `type <text>` (same
      `D` formatting), then flush.
    - any other value → nothing is typed (see the quirk below).
@@ -366,10 +362,13 @@ The observable sequence, in order:
      checked). Exit 0 → `replaced = chars`. Non-zero → note `'the BackSpace burst failed part-way'`,
      `replaced = 0`, and the burst is marked failed.
 9. `blocked_reason()` again (§4.7a; after a burst a reason also disarms `last_paste`). Then inside
-   `last_paste.synthetic()` (no guard): run `xdotool key --clearmodifiers <paste_key>` (not
-   checked). `pasted` is whether it exited 0. If it was sent and no BackSpace burst failed,
+   `last_paste.synthetic()` (no guard): run `xdotool key --clearmodifiers <paste_key>`. It was sent
+   when it exited 0; not when it exited otherwise, could not be started, or did not end within 10 s (it is
+   ended then; a BackSpace burst gets 8 ms more for each). If it was sent and no BackSpace burst failed,
    `last_paste.arm(text, target)`; otherwise `last_paste.disarm('the paste did not go out
    cleanly')`. Arming happens *inside* the bracket so that only a later real keystroke can disarm.
+   A chord that was not sent (#300) ends the paste here: the text stays on the clipboard and
+   `PasteNotSent('no-paste-key')` is raised, its `replaced` the number of characters already deleted.
 10. If `previous` is not `None`: sleep `CLIPBOARD_RESTORE_DELAY`, then `pyperclip.copy(previous)`.
     A `None` previous (unreadable or non-text clipboard) is not restored.
 11. Return `PasteResult(pasted, replaced, note)`.
@@ -422,7 +421,7 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
   - Somebody has copied something else: it stays, and nothing is reported. The X server itself refuses to
     give the selection back to us then.
   - There was nothing to put back (step 10 of §6 is skipped): whether it was read counts all the same.
-  - A key that was not sent (exit status not 0): the old content goes back at once.
+  - A key that was not sent (§6 step 9): the text stays, and the old content comes back after the next paste.
 - One log line a paste says who read the text and after how many ms, and when the old content went back
   or why not. No text is ever in it.
 - A text of more than 200,000 bytes goes in pieces (INCR); there is no limit to its length.
