@@ -28,11 +28,12 @@ import math
 import shiboken6
 from fomantic_qt import table as fomantic_table
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QImage, QPainter, QPainterPath, QRegion
+from PySide6.QtGui import QPainter, QPainterPath, QRegion
 from PySide6.QtWidgets import QApplication, QWidget
 
 from whisperwriter.ui import motion, tokens
 from .live_animation import live_animation, while_alive
+from .page_picture import WindowPicture, to_window_pixels
 
 _MODIFIERS = (Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_AltGr,
               Qt.Key.Key_Meta)
@@ -45,29 +46,18 @@ def _row(value):
     return math.floor(value + 0.5)
 
 
-class _Picture:
-    """The rows `top` to `bottom` (in the page's own coordinates) of a scrolled page, one pixel for
-    each pixel of the screen."""
+class _Picture(WindowPicture):
+    """The rows `top` to `bottom` (in the page's own coordinates) of a scrolled page."""
 
     def __init__(self, area, top, bottom):
         page, view = area.widget(), area.viewport()
         self.scroll = -page.y()
-        self.ratio = view.devicePixelRatioF()
         self.origin = view.mapTo(view.window(), QPoint(0, 0))
-        self.left = math.floor(self.origin.x() * self.ratio)
-        self.first = math.floor((self.origin.y() + top - self.scroll) * self.ratio)
-        right = math.ceil((self.origin.x() + view.width()) * self.ratio)
-        last = math.ceil((self.origin.y() + bottom - self.scroll) * self.ratio)
-        # no alpha, as the window's own surface: the text gets the same antialiasing
-        self.image = QImage(right - self.left, max(1, last - self.first), QImage.Format.Format_RGB32)
-        self.image.fill(Qt.GlobalColor.white)
-        painter = QPainter(self.image)
-        painter.translate(-self.left, -self.first)
-        painter.scale(self.ratio, self.ratio)
-        page.render(painter, self.origin + QPoint(0, top - self.scroll),
-                    QRegion(0, top, view.width(), bottom - top),
-                    QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren)
-        painter.end()
+        at = self.origin + QPoint(0, top - self.scroll)
+        super().__init__(view.window(), QRect(at.x(), at.y(), view.width(), bottom - top),
+                         lambda painter: page.render(
+                             painter, at, QRegion(0, top, view.width(), bottom - top),
+                             QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren))
 
     def row(self, y):
         """The screen's row (of the window, in device pixels) that showed the page's `y`."""
@@ -75,10 +65,10 @@ class _Picture:
 
     def draw(self, painter, top, bottom, shift):
         """The screen's rows `top` to `bottom`, moved down by `shift`."""
-        top, bottom = max(top, self.first), min(bottom, self.first + self.image.height())
+        top, bottom = max(top, self.top), min(bottom, self.top + self.image.height())
         if bottom > top:
             painter.drawImage(QPoint(self.left, top + shift), self.image,
-                              QRect(0, top - self.first, self.image.width(), bottom - top))
+                              QRect(0, top - self.top, self.image.width(), bottom - top))
 
 
 def prepare(area):
@@ -316,8 +306,7 @@ class FoldSlide(QWidget):
         ratio, origin = folded.ratio, folded.origin
         p = QPainter(self)
         # from here on: the window's device pixels
-        p.scale(1.0 / ratio, 1.0 / ratio)
-        p.translate(-origin.x() * ratio, -origin.y() * ratio)
+        to_window_pixels(p, self, ratio)
         at, height = self._at(), self._part * self._grown
         above = _row((folded.scroll - at) * ratio)              # how far the rows above have moved
         below = _row((folded.scroll - at + height) * ratio)     # and those below
@@ -325,7 +314,7 @@ class FoldSlide(QWidget):
         first, cut = seam + above, seam + below                 # the group's rows, as far as they show
         rows = first - unfolded.row(self._seam)                 # how far they have moved
         radius = math.ceil(self._radius * ratio)
-        folded.draw(p, folded.first, seam, above)
+        folded.draw(p, folded.top, seam, above)
         if self._turned < 1.0:
             self._paint_chevron(p, above)
         if cut > first:
@@ -341,7 +330,7 @@ class FoldSlide(QWidget):
                 p.setOpacity(1.0)
             if self._last:
                 self._paint_corners(p, seam, below, radius)
-        folded.draw(p, seam, folded.first + folded.image.height(), below)
+        folded.draw(p, seam, folded.top + folded.image.height(), below)
         p.end()
 
     def _paint_corners(self, p, seam, below, radius):
@@ -368,7 +357,7 @@ class FoldSlide(QWidget):
         size = 2 * _row(half * folded.ratio)
         left = _row((folded.origin.x() + x) * folded.ratio) - size // 2
         top = folded.row(y) - size // 2
-        square = folded.image.copy(left - folded.left, top - folded.first, size, size)
+        square = folded.image.copy(left - folded.left, top - folded.top, size, size)
         p.save()
         p.setClipRect(QRect(left, top + above, size, size))
         p.fillRect(QRect(left, top + above, size, size), square.pixelColor(0, 0))

@@ -53,7 +53,7 @@ from whisperwriter.ui import model_list, motion, rec_indicator  # noqa: E402
 from whisperwriter.ui import recent_errors, settings_window, status_page, transcripts_view  # noqa: E402
 from whisperwriter.ui import typing_preview  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
-from whisperwriter.ui.widgets import attached_segment, fold_slide, table as our_table  # noqa: E402
+from whisperwriter.ui.widgets import attached_segment, fold_slide, modal, table as our_table  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 
@@ -84,6 +84,11 @@ def fault_fold_layouts():
         self.table.relayout()
         our_table.grow_at_once(self.table)
     fold_slide.FoldSlide._step = laid_out
+
+
+def fault_question_over_the_page():
+    """#345: each frame of a question that opens or closes painted the whole page."""
+    modal.Modal._over_picture = lambda self: None
 
 
 def fault_breath():
@@ -282,6 +287,21 @@ for _name in NAMES:
 def fold_older_rounds():
     panel, _area = models_page()
     return counted(lambda: panel.table.toggle_group(panel.fold_row))
+
+
+@interaction
+def ask_and_answer():
+    models_page()
+    question = modal.Modal('Delete it?', 'It cannot be brought back.', window)
+    question.add_action('Delete', modal.ACCEPT, primary=True)
+
+    def act():
+        question.show_modal()
+        rest()
+        question.accept()
+    work = counted(act)
+    question.deleteLater()
+    return work
 
 
 @interaction

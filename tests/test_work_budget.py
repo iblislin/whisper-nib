@@ -50,6 +50,10 @@ BUDGETS = {
     # one opening or closing, 23 frames; the resizes are those of the hidden pages, once in a window
     'fold_older_rounds': {'field_heights': 65, 'layouts': 78, 'painted_px': 29952526, 'paints': 331,
                           'polishes': 2, 'resizes': 811, 'table_layouts': 2},
+    # a question opens and closes, 72 frames: 803 million pixels until 0.4.0-rc.10 (#345). What is left is
+    # the picture of the page and the dimmer over it; the hidden pages when it is the first in a window
+    'ask_and_answer': {'blurred_px': 813208, 'field_heights': 17, 'layouts': 78, 'painted_px': 176762232,
+                       'paints': 634, 'polishes': 4, 'resizes': 851, 'table_layouts': 1},
     'unfold_an_error': {'layouts': 4, 'painted_px': 11581460, 'paints': 31, 'resizes': 15},
     # ten steps
     'scroll_model_page': {'painted_px': 102570519, 'paints': 636},
@@ -96,6 +100,7 @@ FAULTS = {      # the name in the probe: (interaction, the kind that must go ove
     'progress_refreshes': ('download_ticks', 'refreshes'),              # 0.3.6-rc.1
     'page_shadow': ('resize_model_page', 'blurred_px'),                 # #328 (a fold has two heights now)
     'fold_layouts': ('fold_older_rounds', 'field_heights'),             # #328
+    'question_over_the_page': ('ask_and_answer', 'painted_px'),         # #345
     'breath': ('record_a_minute', 'painted_px'),                        # #260
     'history_rows': ('dictation_ends_on_history', 'rows_made'),         # #320
     'typing_preview': ('typing_preview_runs', 'layouts'),               # 7c418bf2
