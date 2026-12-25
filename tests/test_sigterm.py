@@ -20,7 +20,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 PROGRAM = textwrap.dedent('''
-    import atexit, ctypes, hashlib, os, signal, sys, threading, time
+    import atexit, ctypes, glob, hashlib, os, signal, sys, threading, time
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication, QWidget
     from whisperwriter import signal_wakeup, sigterm
@@ -68,6 +68,15 @@ PROGRAM = textwrap.dedent('''
         app.aboutToQuit.connect(keeps_the_gil)
     if case == 'atexit':
         atexit.register(hangs_here)
+    if case == 'systemd':                   # sends SIGTERM to every process of the service
+        atexit.register(hangs_here)
+        def all_of_them():
+            for path in glob.glob('/proc/self/task/*/children'):
+                with open(path) as f:
+                    for pid in f.read().split():
+                        said('child')
+                        os.kill(int(pid), signal.SIGTERM)
+        atexit.register(all_of_them)
     if case == 'a thread':
         threading.Thread(target=hangs_here).start()
     if case == 'a destructor':
@@ -111,11 +120,13 @@ class Sigterm(unittest.TestCase):
                 ('a slot', 'in hangs_here', 'clock_nanosleep'),
                 ('C code with the GIL', 'in keeps_the_gil', 'sleep'),
                 ('atexit', 'in hangs_here', 'clock_nanosleep'),
+                ('systemd', 'in hangs_here', 'clock_nanosleep'),
                 ('a thread', 'in _shutdown', 'Py_RunMain'),
                 ('a destructor', 'in __del__', 'clock_nanosleep'),
                 ('after Python', None, 'pause')):
             with self.subTest(case):
-                status, _said, _s = self.run_case(case, limit_s=3)
+                status, said, _s = self.run_case(case, limit_s=3)
+                self.assertEqual(said.count('child'), int(case == 'systemd'))
                 self.assertEqual(status, -signal.SIGALRM, self.stderr)
                 stacks, found, threads = self.stderr.partition('The end of process')
                 self.assertTrue(found, self.stderr)
