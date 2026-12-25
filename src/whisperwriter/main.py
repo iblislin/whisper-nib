@@ -495,8 +495,7 @@ def _finish_deletions(host):
     try:
         from whisperwriter.transcripts import folders, unsaved_copies
         root = folders.transcripts_dir()
-        for stray in folders.finish(root, unsaved_copies.places(root)):
-            print(f'transcripts: no transcript in {stray}; it is left as it is')
+        folders.finish(root, unsaved_copies.places(root), at_start=True)
     except Exception as error:  # noqa: BLE001
         print(f'Startup: the open deletions of transcripts failed: {type(error).__name__}')
 

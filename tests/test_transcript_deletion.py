@@ -204,6 +204,27 @@ class TheNextStart(DeletionCase):
         self.assertGreaterEqual(len(texts), 1)
         self.assertTrue(all(type(n) is int for text in texts for n in text), texts)
 
+    def test_once_the_page_has_looked_the_worker_of_the_start_leaves_transcripts_alone(self):
+        """The page can hold a change that is not written yet, and nobody would tell it."""
+        self.fail()
+        with self.held('audio.wav'):
+            page = self.make_store()
+            self.assertIn(self.gone, [t.id for t in page.list()])
+        opened = page.load(self.gone)
+        with mock.patch('builtins.open', side_effect=OSError(28, 'No space left on device')):
+            page.set_edit(self.gone, 0, 'EDITED')
+        self.assertEqual((page.unsaved(), opened.cues[0].edited), ([self.gone], 'EDITED'))
+        self.assertEqual(folders.finish(self.root, page._copy_places, at_start=True), [])
+        page.retry()
+        self.assertIn(self.gone, self.start())
+        self.assertEqual(self.on_disk(self.gone)['cues'][0]['edited'], 'EDITED')
+
+    def test_the_worker_of_the_start_finishes_it_when_the_page_was_not_open(self):
+        self.fail()
+        folders._looked.clear()                     # another run of the program
+        folders.finish(self.root, self.store._copy_places, at_start=True)
+        self.assertEqual(self.left(), [])
+
     def test_one_that_breaks_does_not_stop_the_others(self):
         self.fail()
         real, seen = folders._delete, []

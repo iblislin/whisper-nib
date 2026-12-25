@@ -23,6 +23,7 @@ FILE_NAME = 'transcript.json'
 MARK = '.deleting'
 ID_PATTERN = re.compile(r'^[0-9a-f-]+$')
 _LOCK = threading.Lock()        # the start-up worker, and the page that is opened meanwhile
+_looked = set()                 # the folders that a store shows in this run
 
 
 def transcripts_dir(environ=None):
@@ -44,15 +45,23 @@ def delete(root, tid, copy_places):
         return _delete(folder, tid, copy_places)
 
 
-def finish(root, copy_places):
+def finish(root, copy_places, at_start=False):
     """Finish each deletion that an earlier run did not get to the end of. Returns the folders that hold
     something but no transcript, although nobody deleted them: they are left alone.
+
+    The store calls it before it reads anything, and the worker of the start (`at_start`) for a run in
+    which nobody opens the page. The worker does nothing once the store has looked: the page shows the
+    transcripts then, and can hold a change of one that is not written yet.
 
     A start deletes a transcript only when the user has deleted it and nobody has written it since: the
     mark tells the size and time of each of its texts then, and another text, or a mark that says
     nothing, keeps it."""
     strays = []
     with _LOCK:
+        if at_start and os.path.abspath(root) in _looked:
+            return strays
+        if not at_start:
+            _looked.add(os.path.abspath(root))
         try:
             names = sorted(name for name in os.listdir(root) if ID_PATTERN.match(name))
         except OSError:
@@ -63,6 +72,7 @@ def finish(root, copy_places):
                 since = os.stat(os.path.join(folder, MARK)).st_mtime_ns
             except OSError:
                 if _is_stray(folder):
+                    print(f'transcripts: no transcript in {folder}; it is left as it is')
                     strays.append(folder)
                 continue
             try:                    # OSError: nothing says whether the user has gone on with it

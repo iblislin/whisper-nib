@@ -626,11 +626,12 @@ class TempSweep(HostCase):
                 os.makedirs(rec, exist_ok=True)
                 os.makedirs(os.path.join(root, tid), exist_ok=True)
                 for path, text in ((os.path.join(rec, 'index.tsv'), f'{wav}\t1.00\tsecret\n'),
-                                   (os.path.join(rec, main.record_delete._note_name(wav)), ''),
-                                   (os.path.join(root, tid, folders.FILE_NAME), 'secret'),
-                                   (os.path.join(root, tid, folders.MARK), '')):
+                                   (os.path.join(root, tid, folders.FILE_NAME), 'secret')):
                     with open(path, 'w', encoding='utf-8') as f:
                         f.write(text)
+                    os.utime(path, (1, 1))
+                main.record_delete._write_note(rec, wav)
+                folders._mark(os.path.join(root, tid), tid, [])
                 host._engine_ready_callbacks = []
                 host.finishes_deletions = ours
                 with mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': rec}), \
