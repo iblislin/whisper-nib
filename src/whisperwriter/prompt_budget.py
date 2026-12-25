@@ -28,6 +28,7 @@ import functools
 import glob
 import os
 import threading
+from typing import NamedTuple
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP
 
@@ -43,29 +44,60 @@ RECOMMENDED_TOTAL = PROMPT_CAP * ORANGE_ABOVE // 100
 CONTEXT_SETTINGS = {
     'use_api': 'model_options.use_api',
     'base_url': 'model_options.api.base_url',
+    'api_model': 'model_options.api.model',
     'backend': 'model_options.local.backend',
     'whispercpp_model_path': 'model_options.whispercpp.model_path',
 }
 
 LEVELS = ('normal', 'warning', 'error')
-# `ui(token_budget=...)` says which end of an over-long text the model keeps: 'end' or 'start',
-# or a mapping {backend: 'end' | 'start'} where the backends differ (#73: the hotwords).
-KEPT_END = {'end': 'end', 'start': 'start'}
-# What a mapping resolves to in API mode: the server's engine decides, so no end is named.
+# Which end of a word list that is too long is kept, when a server does not say it: its engine
+# decides (speaches keeps the head, LocalAI ignores the list), so no end is named.
 KEPT_BY_SERVER = 'server'
 
 
-def kept_end(budget, backend, use_api):
-    """The end of an over-long text the model keeps, from a field's `token_budget` metadata.
+class Room(NamedTuple):
+    """How much of a text the model of the current settings takes."""
+    cap: int                    # tokens, or characters
+    kept: str                   # the end of a longer text that is kept: 'start', 'end' or KEPT_BY_SERVER
+    characters: bool = False    # the unit: a model whose tokenizer is not here is counted in characters
+    said: bool = False          # the model says it; else it is what the program always took for granted
 
-    A plain 'end' / 'start' holds for every backend. A mapping names the end per local backend;
-    in API mode the engine behind the address is not known (speaches keeps the head, LocalAI
-    ignores hotwords), so it resolves to `KEPT_BY_SERVER`."""
-    if not isinstance(budget, dict):
-        return KEPT_END[budget]
+
+def details_for(use_api, base_url, api_model, model_path):
+    """What the model of these settings says about itself (model_details, #383): the server's kept
+    answer, or the header of the local file. Reads a file, so not on the GUI thread; asks no server."""
+    from whisperwriter import model_details
     if use_api:
-        return KEPT_BY_SERVER
-    return KEPT_END[budget[backend]]
+        from whisperwriter import server_details
+        return server_details.details(base_url or '', api_model)
+    from whisperwriter import models
+    path = models.resolve_model(model_path).path
+    return model_details.of_whisper_file(path) if path else model_details.unknown('')
+
+
+def room_for(member, details, use_api):
+    """The Room of a text, `member` its place in ModelDetails ('prompt' or 'word_list'), or None when
+    the model does not take it. A model that says nothing has 223 tokens for each, as every Whisper
+    model; which end of a word list stays is known for the local engine only."""
+    value = getattr(details, member)
+    if value is False:
+        return None
+    kept = 'end' if member == 'prompt' or not use_api else KEPT_BY_SERVER
+    if value is None:
+        return Room(PROMPT_CAP, kept)
+    from whisperwriter import model_details
+    return Room(value.limit, getattr(value, 'keeps', None) or kept,
+                value.unit == model_details.CHARACTERS, said=True)
+
+
+def in_one_prompt(details, use_api):
+    """Whether the word list and the initial prompt share one limit, the list first: with the local
+    engine, and with a server that says so."""
+    prompt, words = details.prompt, details.word_list
+    if prompt is False or words is False or (prompt and words and prompt.unit != words.unit):
+        return False
+    shared = prompt.shared_with_word_list if prompt else None
+    return not use_api if shared is None else shared
 
 REASON_NO_PACKAGE = QT_TRANSLATE_NOOP(
     'prompt_budget', 'The tokenizers package is not installed in this program')

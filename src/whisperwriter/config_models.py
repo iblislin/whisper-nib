@@ -135,17 +135,13 @@ def ui(**meta):
                      does -- nothing is stored before 套用; 'api_account' (#48,
                      ui/api_account.py) is the sign-in / sign-out / where-is-the-key block under
                      the API key)
-      token_budget  'end' | 'start': a text the model reads as a Whisper prompt; the window
-                     shows a live token counter under it (ui/token_budget.py), and the value
-                     says which end of a text over the cap the model keeps ('end': the last
-                     223 tokens; 'start': the first 223). A mapping {backend: 'end' | 'start'}
-                     where the backends differ (#73, the hotwords); in API mode the counter
-                     then names no end, the server's engine decides
+      token_budget  'prompt' | 'word_list': a text the model reads before the sound; the window
+                     shows a live counter under it (ui/token_budget.py), and the value names the
+                     member of model_details.ModelDetails that says how much of it the model takes
+                     and which end of a longer one it keeps
       budget_after   the path of another `token_budget` setting that comes first in the same
-                     prompt: with a local engine this text gets only the tokens that one leaves,
-                     and the counter says so (#315)
-      openai_unsupported  True: api.openai.com does not receive this text (the counter says so
-                     in API mode to that address)
+                     prompt: with a local engine, and with a server that says so, this text gets
+                     only the tokens that one leaves, and the counter says so (#315)
       edited_in      'words' | 'rules': a list that a tab of the 「詞庫」 page edits, each change stored
                      at once (#224). The form has no widget for it, only its title and a button that
                      opens that tab; it is loaded, saved, exported and imported like any other
@@ -1040,7 +1036,7 @@ class Common(Section):
     initial_prompt: Optional[str] = Field(
         None, title='Initial prompt',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, rows=4,
-                             token_budget='end', budget_after='model_options.common.hotwords'),
+                             token_budget='prompt', budget_after='model_options.common.hotwords'),
         description=(
             'Text that the model reads right before a recording, as if it had just been said. It '
             'steers spelling, punctuation and style.\n\n'
@@ -1053,8 +1049,7 @@ class Common(Section):
     hotwords: StringList = Field(
         [], title='Hotwords',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, list='ordered',
-                             token_budget={'whispercpp': 'end'},    # a server's engine decides
-                             openai_unsupported=True, edited_in='words'),
+                             token_budget='word_list', edited_in='words'),
         description=(
             'Words the model tends to mis-hear, given to it again for every 30-second window. '
             'Unlike the initial prompt, this list is never pushed out by text already '

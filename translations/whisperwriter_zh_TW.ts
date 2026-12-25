@@ -5976,8 +5976,32 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>無法計算：{reason}</translation>
     </message>
     <message>
-        <source>Hotwords are not sent to api.openai.com: its API has no such field</source>
-        <translation>自訂詞彙不會送到 api.openai.com：它的 API 沒有這個欄位</translation>
+        <source>{used} / {cap} characters used, {left} left</source>
+        <translation>已用 {used} / {cap} 字，剩 {left}</translation>
+    </message>
+    <message>
+        <source>{used} / {cap} characters used, {left} left: almost full</source>
+        <translation>已用 {used} / {cap} 字，剩 {left}：快滿了</translation>
+    </message>
+    <message>
+        <source>{used} / {cap} characters used, {over} over: the start is dropped, only the last {cap} characters are kept</source>
+        <translation>已用 {used} / {cap} 字，超出 {over}：開頭會被丟掉，只保留最後 {cap} 個字</translation>
+    </message>
+    <message>
+        <source>{used} / {cap} characters used, {over} over: the words at the end are dropped, only the first {cap} characters are kept; put the important words first</source>
+        <translation>已用 {used} / {cap} 字，超出 {over}：結尾的詞會被丟掉，只保留最前面 {cap} 個字；重要的詞請放在前面</translation>
+    </message>
+    <message>
+        <source>Over {cap} characters: which part the server keeps depends on its engine.</source>
+        <translation>超過 {cap} 個字：保留哪一段由伺服器的引擎決定。</translation>
+    </message>
+    <message>
+        <source>The model in use does not read this text, so it has no effect.</source>
+        <translation>目前的模型不讀這段文字，所以它沒有作用。</translation>
+    </message>
+    <message>
+        <source>This whisper-server does not read this text. The one that comes with WhisperNib does.</source>
+        <translation>這個 whisper-server 不讀這段文字。WhisperNib 附的那一個才會讀。</translation>
     </message>
     <message>
         <source>Together {total} tokens. Staying within about {recommended} is recommended: the same {window}-token window also holds the text the model writes.</source>

@@ -131,7 +131,9 @@ def build_token_budget():
     prompt_budget.tokenizer_for = tokenizer
     window = Window()
     token_budget.TokenBudget.snapshot = lambda self: {
-        'texts': {}, 'unsent': set(), 'kept': {}, 'after': {}, 'model_dir': None, 'model_name': None}
+        'texts': {'a': 'x'}, 'members': {'a': 'prompt'}, 'after': {}, 'features': None, 'leading_space': False,
+        'model': {'use_api': True, 'base_url': '', 'api_model': '', 'model_path': None},
+        'model_dir': None, 'model_name': None}
     window.budget = token_budget.TokenBudget(window)
     window.budget.start_count()
     return window, Threads()

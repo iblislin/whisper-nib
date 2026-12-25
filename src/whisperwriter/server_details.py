@@ -23,6 +23,7 @@ import json
 import logging
 import threading
 import time
+import weakref
 from typing import NamedTuple, Optional
 from urllib.parse import urlsplit, urlunsplit
 
@@ -52,6 +53,7 @@ class _Kept(NamedTuple):
 _lock = threading.Lock()
 _kept = {}              # base_url -> _Kept
 _asking = set()         # base URLs being asked now
+_told = weakref.WeakSet()       # what `tell` was given, as long as its owner keeps it
 
 
 def _digest(key):
@@ -128,6 +130,16 @@ def _ask(base_url):
         with _lock:
             _asking.discard(base_url)
             _kept[base_url] = _Kept(digest, body, None if final else _clock() + RETRY_AFTER_S)
+            told = list(_told)
+        for relay in told:
+            relay.send('serverAnswered')
+
+
+def tell(relay):
+    """Call `relay.send('serverAnswered')` (a WorkerRelay: this module has no Qt) on the asking thread
+    each time a server has answered, or has not: what `details` gives may be another now."""
+    with _lock:
+        _told.add(relay)
 
 
 def prefetch(base_url):

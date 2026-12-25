@@ -94,6 +94,22 @@ class WhatIsKept(Case):
         self.assertEqual(sd.details(base, MODEL), BARE)
         self.assertEqual(sv.capabilities(base), frozenset())    # and /health is kept as before
 
+    def test_who_wants_to_know_is_told_after_each_answer_and_each_fault(self):
+        class Relay:
+            def __init__(self):
+                self.seen = []
+
+            def send(self, name):
+                self.seen.append((name, sd.details(base, MODEL).word_list))
+        relay = Relay()
+        server, base = self.serve()
+        sd.tell(relay)
+        self.ask(base)
+        self.assertEqual(relay.seen, [('serverAnswered', False)])       # after it was kept
+        _, base = self.serve(answers={ROUTE: (500, (), b'')})
+        self.ask(base)
+        self.assertEqual(relay.seen[1:], [('serverAnswered', None)])
+
     def test_a_model_that_the_server_does_not_name(self):
         _, base = self.serve()
         self.ask(base)

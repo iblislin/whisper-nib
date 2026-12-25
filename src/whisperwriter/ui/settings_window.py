@@ -1164,6 +1164,7 @@ class SettingsWindow(Window):
         self.upgrade_asked = False
         self.build_schema_notice()
         self.build_tabs()
+        self.running_engine = lambda: None      # set_engine_provider
         self.token_budget = TokenBudget(self)
         self.build_restart_message()
         self.build_action_bar()
@@ -2124,6 +2125,7 @@ class SettingsWindow(Window):
     def set_engine_provider(self, provider):
         """`provider()` -> the engine that is running, for the panels that say what works with it
         (#235)."""
+        self.running_engine = provider
         for panel in self.panels:
             if hasattr(panel, 'set_engine_provider'):
                 panel.set_engine_provider(provider)
@@ -2131,6 +2133,7 @@ class SettingsWindow(Window):
 
     def engine_changed(self):
         """Another engine is running, or none any more."""
+        self.token_budget.set_engine(self.running_engine())
         for panel in self.panels:
             if hasattr(panel, 'engine_changed'):
                 panel.engine_changed()
