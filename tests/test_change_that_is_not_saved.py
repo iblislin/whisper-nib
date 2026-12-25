@@ -128,6 +128,18 @@ class SavedChange(overrides.Case):
         self.assertEqual(self.saved()['model_options']['common']['hotwords'], ['Darker'])
 
 
+    def test_a_key_that_only_the_profile_has_stays_out_of_the_file_after_a_failed_save(self):
+        """The mark "the file had nothing here" is compared by identity; a copy of it would be written."""
+        self.write({'only_here': 1}, name=os.path.join('profiles', 'work.yaml'))
+        cm = self.load({}, profile='work')
+        self.assertEqual(cm.config['only_here'], 1, 'the control: the profile is in force')
+        with no_save(), self.assertRaises(OSError), ConfigManager.saved_change():
+            pass
+        with ConfigManager.saved_change():
+            pass
+        self.assertNotIn('only_here', self.saved())
+
+
 class UpgradeAnswers(schema_version.Case):
     def test_answers_that_cannot_be_saved_are_asked_for_again(self):
         self.with_asking_step()

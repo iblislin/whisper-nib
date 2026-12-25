@@ -121,11 +121,26 @@ class Candidates(candidate_tests.Case):
                 press(self.edit, key, text=text, held=True)
                 press(self.edit, key, text=text, held=True)
                 self.assertEqual((self.edit.toPlainText(), submits), (after, []))
-        press(self.edit, Qt.Key_1, text='1')            # the controls: pressed again, and held as text
+        press(self.edit, Qt.Key_Return)                 # the control: pressed again
+        self.assertEqual(submits, [1])
+
+    def test_the_key_that_picked_types_again_once_it_is_pressed_again(self):
+        self.double_click(3)
+        self.list_open()
+        press(self.edit, Qt.Key_1, text='1')
+        press(self.edit, Qt.Key_1, text='1', held=True)
+        self.assertNotIn('1', self.edit.toPlainText())
+        press(self.edit, Qt.Key_1, text='1')
         press(self.edit, Qt.Key_1, text='1', held=True)
         self.assertEqual(self.edit.toPlainText().count('1'), 2)
-        press(self.edit, Qt.Key_Return)
-        self.assertEqual(submits, [1])
+
+    def test_a_held_arrow_goes_on_through_the_list(self):
+        self.double_click(3)
+        popup, steps = self.list_open(), []
+        popup.step = steps.append
+        press(self.edit, Qt.Key_Down)
+        press(self.edit, Qt.Key_Down, held=True)
+        self.assertEqual(steps, [1, 1])
 
 
 class Rows(unittest.TestCase):
