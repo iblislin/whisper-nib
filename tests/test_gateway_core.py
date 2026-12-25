@@ -270,9 +270,11 @@ class HealthTest(GatewayCase):
 
     def test_health_without_an_accounts_url_has_no_accounts_member_or_capability(self):
         # the body is what it was before #48: nothing is advertised unless the operator asked
+        # (`quick`: #357)
         _, backend = self.speaches()
         body = self.client(backend).get('/health').json()
-        self.assertEqual(set(body), {'status', 'version', 'ready', 'capabilities'})
+        self.assertEqual(set(body), {'status', 'version', 'ready', 'capabilities', 'quick'})
+        self.assertIs(body['quick'], True)
         self.assertNotIn('accounts', body['capabilities'])
         for empty in ('', None):          # Compose without the overlay passes nothing / empty
             with self.subTest(value=empty):
@@ -287,7 +289,8 @@ class HealthTest(GatewayCase):
                                             'app_sign_in': True})
         self.assertEqual(body['capabilities'],
                          ['accounts', 'hotwords', 'post_processing', 'vad_filter'])
-        self.assertEqual(set(body), {'status', 'version', 'ready', 'capabilities', 'accounts'})
+        self.assertEqual(set(body), {'status', 'version', 'ready', 'capabilities', 'quick',
+                                     'accounts'})
 
     def test_the_advertised_account_address_is_the_origin_only(self):
         _, backend = self.speaches()

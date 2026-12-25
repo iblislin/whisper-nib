@@ -343,7 +343,11 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
     @app.get('/health')
     async def health():
         body = {'status': 'ok', 'version': VERSION, 'ready': await backend.ready(),
-                'capabilities': capabilities}
+                'capabilities': capabilities,
+                # Always answered well within 2 s, also while a decode runs or the backend is stuck
+                # (READY_TIMEOUT_S). Only then does the app take silence here for a server that is
+                # gone (#357); a gateway that cannot promise it must not say so.
+                'quick': True}
         if settings.default_model:
             body['model'] = settings.default_model
         if accounts_origin:

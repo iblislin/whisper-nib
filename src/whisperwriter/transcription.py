@@ -188,12 +188,12 @@ def _authentication_error():
 #   connecting takes at most 2 s, and two health checks in a row without a reply end the wait;
 # - the limit is 15 s, or the length of the recording when that is longer: a server that decodes in
 #   real time still answers in time. At most 120 s. It is the last net, and the only one for a
-#   server without our /health;
+#   server that does not promise a quick /health (another service, our gateway before 0.4.1);
 # - after a timeout the app waits 5 s, then 10 s. A recording above 30 s is sent again only once.
 # The longest wait before an error, sending not counted (at most 15 s without progress):
 #     the server is gone: no connection       2 s (refused at once: tried 4 times within 3.5 s)
 #     it connects and then says nothing       8 s (checks at 3 s and 6 s, 2 s each)
-#     it is slow, or silent without /health   to 15 s of recording   15+5+15+10+15 = 60 s
+#     it is slow, or silent and no promise    to 15 s of recording   15+5+15+10+15 = 60 s
 #                                             30 s                   30+5+30+10+30 = 105 s
 #                                             60 s                   60+5+60       = 125 s
 #                                             from 120 s             120+5+120     = 245 s

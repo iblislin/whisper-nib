@@ -11,10 +11,11 @@ Two seconds decide whether a server answers at all, not how long it may decode:
   PING_EVERY_S, over a connection of its own, for at most PING_S. Two pings in a row without an
   answer end the wait at once. One lost ping is no failure.
 
-Only a server that is KNOWN to have our /health is judged by its pings. Another service may be
-unable to answer while it decodes, and then a healthy request would be cut. What a server is, is
-found out once and kept for the life of the program: server_version may know it already, else the
-first ping asks. A 404, a refusal, a redirect or any answer that is not ours means "no pings". A
+Only a server that PROMISES a quick /health (`"quick": true`, our gateway from 0.4.1) is judged by its
+pings. Another service, and an older gateway of ours, may be slow to answer while it decodes, and
+then a healthy request would be cut; so app and server can be updated in any order. What a server
+promises is found out once and kept for the life of the program: server_version may know it already,
+else the first ping asks. A 404, a refusal, a redirect or any other answer means "no pings". A
 first ping without any answer says nothing about the address: the next request asks again, one ping
 each, and after UNKNOWN_PINGS of them there are no more. The OpenAI API is never pinged.
 
@@ -43,10 +44,10 @@ UNKNOWN_PINGS = 3           # first pings without any answer, then no more to th
 SLICE_S = 0.25
 MAX_HEALTH_BYTES = 65536
 
-OURS, OTHER, BROKEN, SILENT = 'ours', 'other', 'broken', 'silent'
+QUICK, OTHER, BROKEN, SILENT = 'quick', 'other', 'broken', 'silent'
 
 _lock = threading.Lock()
-_has_health = {}            # base URL -> True (answers our /health) or False (no pings)
+_quick = {}                 # base URL -> True (promises a quick /health) or False (no pings)
 _unanswered = {}            # base URL -> first pings without any answer
 _asking = set()             # base URLs whose first ping is under way
 
@@ -54,7 +55,7 @@ _asking = set()             # base URLs whose first ping is under way
 def reset():
     """Forget every server (the tests' clean slate)."""
     with _lock:
-        _has_health.clear()
+        _quick.clear()
         _unanswered.clear()
         _asking.clear()
 
@@ -64,9 +65,9 @@ def _known(base_url):
     if server_version.is_openai(base_url):
         return False
     with _lock:
-        known = _has_health.get(base_url)
+        known = _quick.get(base_url)
     if known is None:
-        known = server_version.known_ours(base_url)
+        known = server_version.known_quick(base_url)
     return known
 
 
@@ -85,13 +86,13 @@ def _remember(base_url, answer):
         if answer == SILENT:
             _unanswered[base_url] = _unanswered.get(base_url, 0) + 1
             if _unanswered[base_url] >= UNKNOWN_PINGS:
-                _has_health[base_url] = False
+                _quick[base_url] = False
         else:
-            _has_health[base_url] = answer == OURS
+            _quick[base_url] = answer == QUICK
 
 
 def _ask(url):
-    """One ping: OURS, OTHER (somebody answers, but not our health), BROKEN (a server error: a
+    """One ping: QUICK, OTHER (somebody answers, but without that promise), BROKEN (a server error: a
     proxy whose server is gone answers 502) or SILENT (nobody). Never raises."""
     end = time.monotonic() + PING_S
     try:
@@ -112,7 +113,8 @@ def _ask(url):
             whole = httpx.Response(200, content=body)
     except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError):
         return SILENT
-    return OURS if server_version.is_ours(server_version.health_from_response(whole)) else OTHER
+    health = server_version.health_from_response(whole)
+    return QUICK if server_version.answers_quickly(health) else OTHER
 
 
 class _Ping:
@@ -265,7 +267,7 @@ class Watch:
             if ping.first:
                 self._asked = True          # this request does not ask an unknown server twice
             else:
-                self._lost = 0 if ping.answer in (OURS, OTHER) else self._lost + 1
+                self._lost = 0 if ping.answer in (QUICK, OTHER) else self._lost + 1
                 if self._lost >= PINGS_LOST:
                     self._gave_up = f'{PINGS_LOST} health checks in a row got no reply'
                     return 0

@@ -34,7 +34,8 @@ from whisperwriter import transcription as tr  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
 WAIT = 20
-HEALTH = {'status': 'ok', 'version': '0.4.1', 'capabilities': []}
+HEALTH = {'status': 'ok', 'version': '0.4.1', 'capabilities': [], 'quick': True}
+OLD_GATEWAY = {'status': 'ok', 'version': '0.4.0', 'capabilities': [], 'ready': True}
 KEY = 'dummy-key-for-tests'
 
 
@@ -319,6 +320,8 @@ class NoHealthAddressTest(WatchCase):
         for name, answer in (('404', reply(404, {})), ('401', reply(401, {})),
                              ('redirect', reply(302, {}, 'Location: /elsewhere\r\n')),
                              ('another health', reply(200, {'status': 'ok'})),
+                             ('an older gateway of ours', reply(200, OLD_GATEWAY)),
+                             ('quick, but not true', reply(200, {**HEALTH, 'quick': 'no'})),
                              ('not json', reply(200, 'hello')), ('500', reply(500, {}))):
             with self.subTest(name):
                 server = self.server(answer)
@@ -333,6 +336,21 @@ class NoHealthAddressTest(WatchCase):
                     thread.join(WAIT)
                     self.assertEqual(outcome, {'text': 'the text'})
                 self.assertEqual((len(server.pings), server.posts), (1, 3))
+
+    def test_an_older_gateway_known_from_the_start_is_not_pinged_and_not_cut(self):
+        # Its /health may need longer than a ping waits, when its backend is slow to answer.
+        # The control: the same silence of a server that promised to be quick ends the wait
+        # (ServerIsSilentTest).
+        server = self.server(SILENCE)
+        server_version.record(server.url, OLD_GATEWAY)
+        self.seconds(PING_S=0.05, PING_EVERY_S=0.05)
+        thread, outcome = self.start(server.url)
+        self.until(lambda: server.posts == 1, 'the recording to arrive')
+        time.sleep(1)
+        self.assertEqual((outcome, server.pings), ({}, []))
+        server.text_ready.set()
+        thread.join(WAIT)
+        self.assertEqual(outcome, {'text': 'the text'})
 
     def test_two_requests_at_once_ask_once(self):
         server = self.server(reply(404, {}))

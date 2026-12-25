@@ -508,7 +508,7 @@ class HealthBesideADecodeTest(HangUpCase):
         self.addCleanup(silent.close)
         self.serve(backends.SpeachesBackend('http://127.0.0.1:%d' % silent.getsockname()[1]))
         status, body = self.health()
-        self.assertEqual((status, body['ready']), (200, False))
+        self.assertEqual((status, body['ready'], body['quick']), (200, False, True))
         self.assertLessEqual(backends.READY_TIMEOUT_S, 1.0, 'the app gives a ping 2 s in all')
 
 

@@ -87,15 +87,18 @@ def _is_ours(health):
     return isinstance(health, dict) and ('version' in health or is_snapshot(health))
 
 
-is_ours = _is_ours          # for api_watch's pings
+def answers_quickly(health):
+    """True when `health` is a WhisperNib server's and promises that /health is answered quickly
+    whatever the server does (`quick`, 0.4.1; #357). An older one of ours does not promise it."""
+    return _is_ours(health) and health.get('quick') is True
 
 
-def known_ours(base_url):
-    """What an earlier probe found, from the cache only: True for a WhisperNib server, False for
-    another one that answers /health, None when nothing usable came back or nobody asked."""
+def known_quick(base_url):
+    """`answers_quickly` of what an earlier probe found, from the cache only; None when nothing
+    usable came back or nobody asked."""
     with _lock:
         health = _cache.get(base_url, (None, 0))[0]
-    return None if health is None else _is_ours(health)
+    return None if health is None else answers_quickly(health)
 
 
 def classify(app_version, health):

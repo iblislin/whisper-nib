@@ -499,9 +499,10 @@ last updates of the longest take need 11 ms.
    SDK call on a thread of its own; the caller waits). Connecting (name, TCP and TLS together) takes
    at most 2 s. While the answer is awaited, `GET /health` is asked every 3 s, 2 s each, without key
    or cookie; two in a row without a health answer end the wait and close the connection. Both raise
-   `APIConnectionError('The server does not answer: ...')`, with no further try. Only a server known
-   to have our `/health` is judged so: known from `server_version`, or found out by the first ping.
-   Any other answer (404, 401, a redirect, 5xx, another health) means that it is never pinged again
+   `APIConnectionError('The server does not answer: ...')`, with no further try. Only a server
+   whose `/health` says `"quick": true` (our gateway from 0.4.1) is judged so: known from
+   `server_version`, or found out by the first ping. Any other answer (404, 401, a redirect, 5xx,
+   another health, an older gateway's) means that it is never pinged again
    in this process; a first ping without any answer is repeated by the next requests, 3 in all. The
    OpenAI API is never pinged.
 2. Body: the samples (after `levelled`, #83: peak-normalised to -1 dBFS unless
