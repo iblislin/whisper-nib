@@ -1,0 +1,411 @@
+From 1218b9feb1e568e3b3777193023bf92d51524fbe Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 06:25:06 +0800
+Subject: [PATCH] server : a thread that cannot be made does not end the server
+
+A server on a machine with 80 cores and 16 threads ended in the middle of a
+request: "terminate called without an active exception", after the voice
+detection.
+
+- The spectrogram, the sampling and whisper_full_parallel each make n - 1
+  std::thread. When the system gives no more, the constructor throws, and
+  the threads that run already are destroyed without a join, which ends the
+  process. whisper_run_parallel joins them in every case, and does the part
+  of the missing ones on the calling thread. The result is the same.
+- It ran out because httplib answers on cores - 1 threads and OpenMP keeps a
+  team for each thread that has ever computed: 81 threads grew to 1266 in 79
+  requests. /inference and the feeds of the streaming preview now compute on
+  one thread each (compute-thread.h). The httplib threads stay as many: a
+  request that waits holds one, and /health has to be answered.
+
+Not covered: ggml and OpenMP end the process themselves when they get no
+threads for their own teams.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/CMakeLists.txt   |   2 +-
+ examples/server/compute-thread.h |  68 ++++++++++++++++++
+ examples/server/server.cpp       |   8 ++-
+ examples/server/stream-routes.h  |  52 ++++++++------
+ src/whisper.cpp                  | 115 ++++++++++++++-----------------
+ 5 files changed, 158 insertions(+), 87 deletions(-)
+ create mode 100644 examples/server/compute-thread.h
+
+diff --git a/examples/server/CMakeLists.txt b/examples/server/CMakeLists.txt
+index 2eec6ea..618b3f0 100644
+--- a/examples/server/CMakeLists.txt
++++ b/examples/server/CMakeLists.txt
+@@ -2,7 +2,7 @@ set(CMAKE_CXX_STANDARD 17)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+ 
+ set(TARGET whisper-server)
+-add_executable(${TARGET} server.cpp httplib.h stream-routes.h)
++add_executable(${TARGET} server.cpp compute-thread.h httplib.h stream-routes.h)
+ 
+ include(DefaultTargetOptions)
+ 
+diff --git a/examples/server/compute-thread.h b/examples/server/compute-thread.h
+new file mode 100644
+index 0000000..cfd6a79
+--- /dev/null
++++ b/examples/server/compute-thread.h
+@@ -0,0 +1,68 @@
++#pragma once
++
++// One thread for the work of the model; the thread that calls run() waits for it.
++//
++// httplib answers a request on any of its threads, one less than the machine has cores. OpenMP keeps a
++// team of threads for each thread that has ever computed, and never lets go of it. So with every request
++// on another thread the process grew to cores * --threads threads (80 cores, 16 threads: 1266), until the
++// system gave no more and the server ended. Fewer httplib threads would be no way out: a request that
++// waits for its turn holds one, and /health has to be answered meanwhile.
++
++#include <condition_variable>
++#include <deque>
++#include <functional>
++#include <future>
++#include <mutex>
++#include <thread>
++
++class compute_thread {
++public:
++    compute_thread() : thread([this] { loop(); }) {}
++
++    compute_thread(const compute_thread &) = delete;
++    compute_thread & operator=(const compute_thread &) = delete;
++
++    ~compute_thread() {
++        {
++            std::lock_guard<std::mutex> lock(mutex);
++            ending = true;
++        }
++        wake.notify_one();
++        thread.join();
++    }
++
++    // runs work() after what was given before it; throws what it throws
++    void run(const std::function<void()> & work) {
++        std::packaged_task<void()> task(work);
++        std::future<void> done = task.get_future();
++        {
++            std::lock_guard<std::mutex> lock(mutex);
++            tasks.push_back(std::move(task));
++        }
++        wake.notify_one();
++        done.get();
++    }
++
++private:
++    void loop() {
++        for (;;) {
++            std::packaged_task<void()> task;
++            {
++                std::unique_lock<std::mutex> lock(mutex);
++                wake.wait(lock, [this] { return ending || !tasks.empty(); });
++                if (tasks.empty()) {
++                    return;
++                }
++                task = std::move(tasks.front());
++                tasks.pop_front();
++            }
++            task();
++        }
++    }
++
++    std::mutex mutex;
++    std::condition_variable wake;
++    std::deque<std::packaged_task<void()>> tasks;
++    bool ending = false;
++    std::thread thread; // the last member: it uses the others
++};
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index d3aae9a..ccfc3c1 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -2,6 +2,7 @@
+ #include "common-whisper.h"
+ 
+ #include "whisper.h"
++#include "compute-thread.h"
+ #include "httplib.h"
+ #include "json.hpp"
+ #include "stream-routes.h"
+@@ -851,6 +852,8 @@ int main(int argc, char ** argv) {
+     </html>
+     )";
+ 
++    compute_thread compute; // every /inference runs here, whichever thread took the request
++
+     // store default params so we can reset after each inference request
+     whisper_params default_params = params;
+ 
+@@ -863,7 +866,7 @@ int main(int argc, char ** argv) {
+     svr->Options(sparams.request_path + sparams.inference_path, [&](const Request &, Response &){
+     });
+ 
+-    svr->Post(sparams.request_path + sparams.inference_path, [&](const Request &req, Response &res){
++    const auto inference = [&](const Request &req, Response &res){
+         // acquire whisper model mutex lock
+         std::lock_guard<std::mutex> lock(whisper_mutex);
+ 
+@@ -1218,6 +1221,9 @@ int main(int argc, char ** argv) {
+             res.set_content(jres.dump(-1, ' ', false, json::error_handler_t::replace),
+                             "application/json");
+         }
++    };
++    svr->Post(sparams.request_path + sparams.inference_path, [&](const Request &req, Response &res){
++        compute.run([&] { inference(req, res); });
+     });
+     svr->Post(sparams.request_path + "/load", [&](const Request &req, Response &res){
+         std::lock_guard<std::mutex> lock(whisper_mutex);
+diff --git a/examples/server/stream-routes.h b/examples/server/stream-routes.h
+index 01faaba..deb221d 100644
+--- a/examples/server/stream-routes.h
++++ b/examples/server/stream-routes.h
+@@ -34,6 +34,7 @@
+ //   take, cancelled             atomics, so that cancel and the decoder's abort callback need no lock.
+ // The model's weights are shared and only read after loading.
+ 
++#include "compute-thread.h"
+ #include "httplib.h"
+ #include "json.hpp"
+ 
+@@ -458,6 +459,33 @@ private:
+ 
+         json steps = json::array();
+         int rc = WHISPER_STREAM_OK;
++        compute.run([&] { take_steps(pcm, current, steps, rc); });
++        if (rc == WHISPER_STREAM_OK && is_cancelled(current)) {
++            rc = WHISPER_STREAM_ERR_ABORTED; // during the last step: its text is not wanted any more
++        }
++        if (rc != WHISPER_STREAM_OK) {
++            cancel_up_to(current); // the take is over in every case; begin or reset starts the next
++            if (rc == WHISPER_STREAM_ERR_ABORTED) {
++                refuse(res, 409, "cancelled", "the take was cancelled");
++            } else {
++                fprintf(stderr, "whispernib-stream: step failed %d: %s\n", rc, whisper_stream_status_str(rc));
++                refuse_failed(res, rc);
++            }
++            return;
++        }
++        whisper_stream_text t;
++        whisper_stream_get_text(stream, &t); // cannot fail: the stream decodes
++        answer(res, 200, json{
++            {"status",      "ok"},
++            {"take",        current},
++            {"committed",   t.committed},
++            {"provisional", t.provisional},
++            {"steps",       steps},
++        });
++    }
++
++    // on `compute`, while feed holds stream_mutex
++    void take_steps(const std::vector<float> & pcm, int64_t current, json & steps, int & rc) {
+         if (!is_cancelled(current)) {
+             rc = whisper_stream_feed(stream, pcm.data(), (int) pcm.size());
+         }
+@@ -485,27 +513,7 @@ private:
+                 {"passes",     t.n_passes},
+             });
+         }
+-        if (rc == WHISPER_STREAM_OK && is_cancelled(current)) {
+-            rc = WHISPER_STREAM_ERR_ABORTED; // during the last step: its text is not wanted any more
+-        }
+-        if (rc != WHISPER_STREAM_OK) {
+-            cancel_up_to(current); // the take is over in every case; begin or reset starts the next
+-            if (rc == WHISPER_STREAM_ERR_ABORTED) {
+-                refuse(res, 409, "cancelled", "the take was cancelled");
+-            } else {
+-                fprintf(stderr, "whispernib-stream: step failed %d: %s\n", rc, whisper_stream_status_str(rc));
+-                refuse_failed(res, rc);
+-            }
+-            return;
+-        }
+-        whisper_stream_text t;
+-        whisper_stream_get_text(stream, &t); // cannot fail: the stream decodes
+-        answer(res, 200, json{
+-            {"status",      "ok"},
+-            {"take",        current},
+-            {"committed",   t.committed},
+-            {"provisional", t.provisional},
+-            {"steps",       steps},
+-        });
+     }
++
++    compute_thread compute; // its own: a feed and /inference run at the same time
+ };
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 0c3f21b..32b911b 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -43,6 +43,7 @@
+ #include <regex>
+ #include <set>
+ #include <string>
++#include <system_error>
+ #include <thread>
+ #include <tuple>
+ #include <vector>
+@@ -3254,6 +3255,36 @@ static void fft(float* in, int N, float* out) {
+     }
+ }
+ 
++// Runs work(0) ... work(n - 1) at the same time, work(0) on the calling thread. When the system gives no
++// more threads, the rest is done here, after work(0). All of them have ended when this returns or throws:
++// a std::thread that is destroyed while it runs ends the process.
++template <typename F>
++static void whisper_run_parallel(int n, const F & work) {
++    struct joined_threads {
++        std::vector<std::thread> v;
++        ~joined_threads() {
++            for (auto & t : v) {
++                t.join();
++            }
++        }
++    } threads;
++    threads.v.reserve(std::max(n - 1, 0));
++
++    int n_running = 1;
++    try {
++        for (; n_running < n; ++n_running) {
++            threads.v.emplace_back(std::cref(work), n_running);
++        }
++    } catch (const std::system_error & e) {
++        WHISPER_LOG_WARN("%s: %d of %d threads: %s\n", __func__, n_running, n, e.what());
++    }
++
++    work(0);
++    for (int i = n_running; i < n; ++i) {
++        work(i);
++    }
++}
++
+ static void log_mel_spectrogram_worker_thread(int ith, const float * hann, const std::vector<float> & samples,
+                                               int n_samples, int frame_size, int frame_step, int n_threads,
+                                               const whisper_filters & filters, whisper_mel & mel) {
+@@ -3376,22 +3407,9 @@ static bool log_mel_spectrogram(
+     mel.n_len_org = 1 + (n_samples + stage_2_pad - frame_size) / frame_step;
+     mel.data.resize(mel.n_mel * mel.n_len);
+ 
+-    {
+-        std::vector<std::thread> workers(n_threads - 1);
+-        for (int iw = 0; iw < n_threads - 1; ++iw) {
+-            workers[iw] = std::thread(
+-                    log_mel_spectrogram_worker_thread, iw + 1, hann, std::cref(samples_padded),
+-                    n_samples + stage_2_pad, frame_size, frame_step, n_threads,
+-                    std::cref(filters), std::ref(mel));
+-        }
+-
+-        // main thread
+-        log_mel_spectrogram_worker_thread(0, hann, samples_padded, n_samples + stage_2_pad, frame_size, frame_step, n_threads, filters, mel);
+-
+-        for (int iw = 0; iw < n_threads - 1; ++iw) {
+-            workers[iw].join();
+-        }
+-    }
++    whisper_run_parallel(n_threads, [&](int ith) {
++        log_mel_spectrogram_worker_thread(ith, hann, samples_padded, n_samples + stage_2_pad, frame_size, frame_step, n_threads, filters, mel);
++    });
+ 
+     // clamping and normalization
+     double mmax = -1e20;
+@@ -9042,21 +9060,7 @@ int whisper_full_with_state(
+ 
+                     const int n_threads = std::min(params.n_threads, n_decoders_cur);
+ 
+-                    if (n_threads == 1) {
+-                        process();
+-                    } else {
+-                        std::vector<std::thread> threads(n_threads - 1);
+-
+-                        for (int t = 0; t < n_threads - 1; ++t) {
+-                            threads[t] = std::thread(process);
+-                        }
+-
+-                        process();
+-
+-                        for (int t = 0; t < n_threads - 1; ++t) {
+-                            threads[t].join();
+-                        }
+-                    }
++                    whisper_run_parallel(n_threads, [&](int) { process(); });
+                 }
+ 
+                 beam_candidates.clear();
+@@ -9299,21 +9303,7 @@ int whisper_full_with_state(
+ 
+                         const int n_threads = std::min(params.n_threads, n_decoders_cur);
+ 
+-                        if (n_threads == 1) {
+-                            process();
+-                        } else {
+-                            std::vector<std::thread> threads(n_threads - 1);
+-
+-                            for (int t = 0; t < n_threads - 1; ++t) {
+-                                threads[t] = std::thread(process);
+-                            }
+-
+-                            process();
+-
+-                            for (int t = 0; t < n_threads - 1; ++t) {
+-                                threads[t].join();
+-                            }
+-                        }
++                        whisper_run_parallel(n_threads, [&](int) { process(); });
+                     }
+ 
+                     state->t_sample_us += ggml_time_us() - t_start_sample_us;
+@@ -9632,11 +9622,24 @@ int whisper_full_parallel(
+     // the calling thread will process the first chunk
+     // while the other threads will process the remaining chunks
+ 
+-    std::vector<std::thread> workers(n_processors - 1);
+     for (int i = 0; i < n_processors - 1; ++i) {
+         // create a new state for each thread
+         states.push_back(whisper_init_state(ctx));
++    }
++
++    whisper_run_parallel(n_processors, [&](int ith) {
++        if (ith == 0) {
++            auto params_cur = params;
++
++            // We need to disable the print real-time for this one as well, otherwise it will show only for the first chunk.
++            params_cur.print_realtime = false;
++
++            // Run the first transformation using default state but only for the first chunk.
++            ret = whisper_full_with_state(ctx, ctx->state, std::move(params_cur), samples, offset_samples + n_samples_per_processor);
++            return;
++        }
+ 
++        const int i = ith - 1;
+         const int start_samples = offset_samples + (i + 1)*n_samples_per_processor;
+         const int n_samples_cur = (i == n_processors - 2) ? n_samples - start_samples : n_samples_per_processor;
+ 
+@@ -9654,22 +9657,8 @@ int whisper_full_parallel(
+ 
+         params_cur.start_prompt = nullptr; // only the first chunk has the start of the audio
+ 
+-        workers[i] = std::thread(whisper_full_with_state, ctx, states[i], std::move(params_cur), samples + start_samples, n_samples_cur);
+-    }
+-
+-    {
+-        auto params_cur = params;
+-
+-        // We need to disable the print real-time for this one as well, otherwise it will show only for the first chunk.
+-        params_cur.print_realtime = false;
+-
+-        // Run the first transformation using default state but only for the first chunk.
+-        ret = whisper_full_with_state(ctx, ctx->state, std::move(params_cur), samples, offset_samples + n_samples_per_processor);
+-    }
+-
+-    for (int i = 0; i < n_processors - 1; ++i) {
+-        workers[i].join();
+-    }
++        whisper_full_with_state(ctx, states[i], std::move(params_cur), samples + start_samples, n_samples_cur);
++    });
+ 
+     const int64_t offset_t = (int64_t) params.offset_ms/10.0;
+ 
+-- 
+2.56.1
+
