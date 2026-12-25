@@ -144,6 +144,17 @@ class TheOldEngine(Folders):
         self.assertTrue(os.path.exists(model))
         self.assertTrue(os.path.islink(self.ct2('small')))
 
+    def test_nothing_behind_a_junction_of_windows(self):
+        """It leads elsewhere as a link does, and os.path.islink says no."""
+        path = self.put('model.bin', self.ct2('small'))
+        for junction in (self.ct2('small'), self.ct2()):
+            with self.subTest(junction), mock.patch.object(
+                    os.path, 'isjunction', lambda p, junction=junction: os.fspath(p) == junction):
+                self.assertEqual(model_delete.old_engine_files(), [])
+                model_delete.delete_old_engine()
+                self.assertTrue(os.path.exists(path))
+        self.assertEqual(model_delete.old_engine_files(), [path])       # the control
+
     def test_a_file_that_cannot_be_removed_is_told(self):
         path = self.put('model.bin', self.ct2('small'))
         self.addCleanup(simulate.disarm)

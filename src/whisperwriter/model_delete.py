@@ -89,12 +89,18 @@ def delete(spec, environ=None):
 
 # -- what the faster-whisper engine left (#272) ------------------------------------------------
 
+def _leads_elsewhere(path):
+    """A link, or a junction of Windows, which os.path.islink does not know."""
+    return os.path.islink(path) or os.path.isjunction(path)
+
+
 def _old_engine_folders(environ):
-    """The folders of its downloads, whole or broken off (`<key>.part`); a link is not one."""
+    """The folders of its downloads, whole or broken off (`<key>.part`), below a models directory;
+    none that leads elsewhere, itself or through its parent."""
     parents = [os.path.join(d, CT2_SUBDIR) for d in models.model_dirs(environ)]
     folders = [os.path.join(parent, key + suffix) for parent in parents
-               if not os.path.islink(parent) for key in CT2_KEYS for suffix in ('', models.PART_SUFFIX)]
-    return [f for f in folders if os.path.isdir(f) and not os.path.islink(f)]
+               if not _leads_elsewhere(parent) for key in CT2_KEYS for suffix in ('', models.PART_SUFFIX)]
+    return [f for f in folders if os.path.isdir(f) and not _leads_elsewhere(f)]
 
 
 def old_engine_files(environ=None):
