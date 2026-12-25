@@ -1273,7 +1273,9 @@ class InTheApplication(unittest.TestCase):
         host = self.host()
         host.error_toaster = mock.Mock()
         host.show_error({'code': 'screen-locked', 'category': 'paste', 'stage': 'paste'})
-        with mock.patch.object(update_blockers.session_lock, 'is_locked', return_value=True):
+        # (a recording of an earlier module may count as being written)
+        with mock.patch.object(update_blockers.session_lock, 'is_locked', return_value=True), \
+                mock.patch.object(update_blockers.transcription, 'writing_recordings', return_value=False):
             self.assertEqual(update_blockers.find(host), ['clipboard'])
 
     def test_a_click_on_a_notification(self):

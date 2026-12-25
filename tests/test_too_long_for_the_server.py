@@ -20,7 +20,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from test_kept_recordings import AUDIO, WAIT, Folder  # noqa: E402
-from whisperwriter import credentials, error_log, server_details, server_version, unfinished  # noqa: E402
+from whisperwriter import (credentials, engine_gate, error_log, server_details, server_version,  # noqa: E402
+                           unfinished)
 from whisperwriter import transcription as tr  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
@@ -46,6 +47,7 @@ class Server(Folder):
                       mock.patch.object(server_details, '_key_now', lambda base_url: None),
                       mock.patch.object(credentials, 'effective_key', lambda *a, **k: ('dummy', 'file')),
                       mock.patch.object(unfinished, 'program_ends', False),
+                      mock.patch.object(engine_gate, 'GATE', engine_gate.EngineGate()),
                       mock.patch.object(tr, 'OpenAI', self.client)):
             patch.start()
             self.addCleanup(patch.stop)

@@ -19,7 +19,9 @@ import tempfile
 import textwrap
 import unittest
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from wait_support import assert_within  # noqa: E402
+
+REPO =os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 PROGRAM = textwrap.dedent('''
     import ctypes, os, signal, sys, threading, time
@@ -115,7 +117,8 @@ class SigtermEndsLikeExit(unittest.TestCase):
             with open(os.path.join(root, name), 'rb') as f:
                 self.assertEqual(f.read(), b'whole', name)
         pid = int(text.split('server ')[1].split()[0])
-        self.assertFalse(self.runs(pid), 'whisper-server is gone')
+        # when the clean-up fails, the system ends it (pdeathsig): that comes behind our own end
+        assert_within(self, lambda: not self.runs(pid), 'whisper-server to be gone')
         self.assertTrue(self.lock_is_free(os.path.join(root, 'lock')))
         return text
 
