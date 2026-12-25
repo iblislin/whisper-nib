@@ -65,16 +65,15 @@ def finish(root, copy_places):
                 if _is_stray(folder):
                     strays.append(folder)
                 continue
-            try:
-                untouched = _untouched(folder, tid, copy_places, since)
-            except OSError:         # nothing says whether the user has gone on with it: the next start
-                continue
-            if not untouched:
-                _remove_file(os.path.join(folder, MARK))
-                continue
-            error = _delete(folder, tid, copy_places)
+            try:                    # OSError: nothing says whether the user has gone on with it
+                if not _untouched(folder, tid, copy_places, since):
+                    _remove_file(os.path.join(folder, MARK))
+                    continue
+                error = _delete(folder, tid, copy_places)
+            except Exception as e:  # noqa: BLE001 -- one that breaks does not stop the others
+                error = e
             if error is not None:
-                print(f'transcripts: the deletion of {tid} could not be finished: error {error.errno}')
+                print(f'transcripts: the deletion of {tid} could not be finished: {type(error).__name__}')
     return strays
 
 

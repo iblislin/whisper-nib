@@ -662,6 +662,19 @@ class TheNoteOfAnOpenDeletion(Folder):
                     shutil.rmtree(self.rec)
                     os.makedirs(self.rec)
 
+    def test_one_that_breaks_does_not_stop_the_others(self):
+        """A name in a damaged row that no file can have is a ValueError of the system, not an OSError."""
+        self.open_deletion()
+        with self.held(B), self.assertRaises(PermissionError):
+            record_delete.delete_record(self.rec, B)
+        with open(self.path('evalset', 'evalset.jsonl'), 'a', encoding='utf-8') as f:
+            f.write(json.dumps({'id': 'free-009', 'wav': 'a\0b.wav', 'source_wav': A, 'created': None}) + '\n')
+        record_delete._write_note(self.rec, A)          # the row was there when it was deleted
+        self.assertLess(A, B, 'the damaged one is the first')
+        self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
+        indexed = record_delete._indexed(self.rec)
+        self.assertEqual((A in indexed, B in indexed), (True, False))
+
     def test_names_that_are_no_recording_are_left_alone(self):
         self.fill()
         for name in ('.deleting-notes.txt.open', '.deleting-.open', '.deleting-..wav', '.deleting-x.wav'):

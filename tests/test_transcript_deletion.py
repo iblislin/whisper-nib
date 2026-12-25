@@ -204,6 +204,22 @@ class TheNextStart(DeletionCase):
         self.assertGreaterEqual(len(texts), 1)
         self.assertTrue(all(type(n) is int for text in texts for n in text), texts)
 
+    def test_one_that_breaks_does_not_stop_the_others(self):
+        self.fail()
+        real, seen = folders._delete, []
+
+        def breaks(folder, tid, places):
+            seen.append(tid)
+            if len(seen) == 1:
+                raise ValueError('something else')
+            return real(folder, tid, places)
+        folders._mark(self.path(self.keep), self.keep, self.store._copy_places)
+        with mock.patch.object(folders, '_delete', breaks):
+            folders.finish(self.root, self.store._copy_places)
+        self.assertEqual(sorted(seen), sorted([self.keep, self.gone]))
+        self.assertTrue(os.path.exists(self.path(seen[0], 'audio.wav')))
+        self.assertFalse(os.path.exists(self.path(seen[1])))
+
     def test_when_nothing_says_whether_it_was_written_it_waits(self):
         self.fail()
         real, path = os.stat, self.path(self.gone, 'transcript.json')

@@ -490,17 +490,13 @@ def finish_open_deletions(rec_dir):
             continue
         note = os.path.join(rec_dir, name)
         with WRITE_LOCK:
-            try:
-                keep = not _in_list(rec_dir, wav) or not _untouched(rec_dir, wav)
-            except OSError:         # nothing says whether it is in the list, or labelled: the next start
-                continue
-            if keep:
-                _remove_note(note)
-                continue
-            try:
+            try:                    # OSError: nothing says whether it is in the list, or labelled
+                if not _in_list(rec_dir, wav) or not _untouched(rec_dir, wav):
+                    _remove_note(note)
+                    continue
                 delete_record(rec_dir, wav)
                 gone += 1
-            except OSError as error:
+            except Exception as error:  # noqa: BLE001 -- one that breaks does not stop the others
                 print(f'recordings: a deletion could not be finished: {type(error).__name__}')
     return gone
 
