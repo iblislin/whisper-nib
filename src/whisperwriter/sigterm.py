@@ -22,8 +22,12 @@ import sys
 
 from PySide6.QtCore import QCoreApplication, QThread, QTimer
 
+from whisperwriter import end_watch
+
 # A recording still being written gets as long at an ordinary exit (main.RECORDINGS_EXIT_WAIT_S).
 LIMIT_S = 5
+# After this part of the limit the program says where it stands (#318).
+SAY_AT = 0.8
 
 
 def _on_sigterm(signum, _frame):
@@ -52,6 +56,7 @@ def limit(signum):
     if signum == signal.SIGTERM and not _limited:
         _limited = True
         signal.alarm(LIMIT_S)           # SIGALRM's default action ends the process
+        end_watch.start(LIMIT_S * SAY_AT, LIMIT_S)
 
 
 _limited = False
