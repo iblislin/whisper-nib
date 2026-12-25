@@ -35,6 +35,7 @@ from pynput.keyboard import Controller as PynputController, Key
 
 from whisperwriter import session_lock, simulate, win_clipboard, x11_clipboard, x11_loan
 from whisperwriter.clipboard_types import LOST, TEXT
+from whisperwriter.key_listener import KeyCode
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
 from whisperwriter.wayland import data_control, remote_keys, session as wayland_session
@@ -834,7 +835,8 @@ class X11Route:
             # (asked before the bracket, whose lock everybody waits for: xdotool takes its time)
             there = active_window_id() == target
             with typist.last_paste.synthetic(
-                    replace.guard if there else lambda: 'the target window lost the focus') as refusal:
+                    replace.guard if there else lambda: 'the target window lost the focus',
+                    only=KeyCode.BACKSPACE) as refusal:
                 if refusal:
                     note = f'the guard changed before the first BackSpace: {refusal}'
                 while not refusal and replaced < erase and not ended:
@@ -1189,9 +1191,10 @@ class WindowsRoute(X11Route):
         moves = last.moves
 
         def may_go_on():
-            """Between two keys of a replacement: raise when the next one would go somewhere else."""
+            """Between two keys of a replacement: raise when the next one would go somewhere else. Ctrl is not
+            waited for here: with it the user may have selected everything meanwhile."""
             reason = (ANOTHER_WINDOW if active_window_id() != target else
-                      INTERRUPTED if last.moves != moves or not _windows_modifiers_let_go() else None)
+                      INTERRUPTED if windows_modifiers_down() or last.moves != moves else None)
             if reason is not None:
                 self._leave_there(text)
                 raise PasteNotSent(reason)
@@ -1202,7 +1205,8 @@ class WindowsRoute(X11Route):
                 # (before the bracket, whose lock everybody waits for)
                 let_go = _windows_modifiers_let_go()
                 with last.synthetic(_still_in_front(replace.guard, target) if let_go else
-                                    lambda: 'Ctrl, Alt or the Windows key is held down') as refusal:
+                                    lambda: 'Ctrl, Alt or the Windows key is held down',
+                                    only=KeyCode.BACKSPACE) as refusal:
                     if refusal:
                         note = f'the guard changed before the first BackSpace: {refusal}'
                     else:

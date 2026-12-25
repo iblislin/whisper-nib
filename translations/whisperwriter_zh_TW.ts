@@ -3391,8 +3391,8 @@ This cannot be undone.</source>
         <translation>貼上之前，另一個視窗跑到最前面，所以沒有貼上文字</translation>
     </message>
     <message>
-        <source>You clicked or held a key down while the old text was being deleted, so the corrected text was not pasted</source>
-        <translation>刪除原本的文字時，你按了滑鼠或按住按鍵，所以沒有貼上修正後的文字</translation>
+        <source>You clicked or pressed a key while the old text was being deleted, so the corrected text was not pasted</source>
+        <translation>刪除原本的文字時，你按了滑鼠或鍵盤，所以沒有貼上修正後的文字</translation>
     </message>
     <message>
         <source>The program in front was still busy with the text before, so the corrected text was not pasted</source>

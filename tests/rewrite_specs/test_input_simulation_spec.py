@@ -120,7 +120,7 @@ class RecordingLastPaste:
         self.events.append(('unsupported', reason))
 
     @contextlib.contextmanager
-    def synthetic(self, guard=None):
+    def synthetic(self, guard=None, only=None):
         reason = guard() if guard else None
         self.events.append(('synthetic-enter', guard is not None, reason))
         try:

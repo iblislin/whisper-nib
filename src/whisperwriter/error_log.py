@@ -88,7 +88,7 @@ NO_PASTE_KEY = 'no-paste-key'   # a Wayland desktop offered no way to press the 
 PASTE_NOT_SET_UP = 'paste-not-set-up'   # GNOME on Wayland before "Set up": no key is tried (#180)
 PASTE_NOT_READ = 'paste-not-read'   # X11, Windows: no program read the text after the key (#263, #256)
 ANOTHER_WINDOW = 'another-window'   # another window than the one meant is in front (#343, #353)
-INTERRUPTED = 'interrupted'     # a click, or Ctrl held down, while old text was being deleted (#353)
+INTERRUPTED = 'interrupted'     # a click or a key of the user while old text was being deleted (#353)
 PROGRAM_BUSY = 'program-busy'   # X11: the program in front has not taken the text before yet (#353)
 CLIPBOARD_NOT_KEPT = 'clipboard-not-kept'  # pasted, but the old clipboard is gone (#257)
 REPLACE_REFUSED = 'replace-refused'  # Shift+Enter could not replace, so it pasted new text (#84)
@@ -216,7 +216,7 @@ _SUMMARIES = {
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP(
         'error_log', 'Another window came to the front just before the paste, so the text was not pasted'),
     INTERRUPTED: QT_TRANSLATE_NOOP(
-        'error_log', 'You clicked or held a key down while the old text was being deleted, so the corrected '
+        'error_log', 'You clicked or pressed a key while the old text was being deleted, so the corrected '
         'text was not pasted'),
     PROGRAM_BUSY: QT_TRANSLATE_NOOP(
         'error_log', 'The program in front was still busy with the text before, so the corrected text was '

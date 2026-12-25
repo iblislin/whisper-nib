@@ -131,6 +131,7 @@ class LastPaste:
         self.session_id = None
         self._depth = 0
         self._quiet_until = 0.0
+        self._only = None           # the one key that the last burst of ours sends, see synthetic()
         self._meta_down = {}
         self._held = {}             # Alt and Ctrl keys that are down -> since when
         self._pressed = {}          # mouse buttons whose press was excused -> where that was
@@ -154,7 +155,7 @@ class LastPaste:
             self.session_segments, self.session_id = 1, None
             self._switch = None
             if self._depth and self.moves != self._moves_before:
-                self._disarm_locked('the mouse was clicked while the text was pasted')
+                self._disarm_locked('a click or a key came while the text was pasted')
 
     def replaced_in_place(self, text, target):
         """`text` was put in the place of the last paste (#85), wherever that is: it is the last paste
@@ -211,9 +212,13 @@ class LastPaste:
             self.armed, self.disarm_reason = False, reason
 
     @contextmanager
-    def synthetic(self, guard=None):
+    def synthetic(self, guard=None, only=None):
         """
         Bracket a burst of our own xdotool keystrokes so their echo does not disarm.
+
+        `only`: the one key the burst sends. Then any other key is the user's, and counts as ever (#353:
+        Ctrl + A between two BackSpaces selects everything, and the next one deletes it). None: a burst whose
+        keys are not told apart.
 
         Yields None when the burst may proceed. If `guard` is given it is evaluated
         atomically with entering the bracket and returns None (go) or a reason (refuse);
@@ -225,7 +230,7 @@ class LastPaste:
             reason = guard() if guard else None
             if reason is None:
                 self._depth += 1
-                self._moves_before = self.moves
+                self._moves_before, self._only = self.moves, only
         try:
             yield reason
         finally:
@@ -251,7 +256,8 @@ class LastPaste:
     # Called for EVERY key and mouse-button event the system shows pynput. key_code: a KeyCode, or None for
     # a key or button we do not map. Anything not excused below disarms. The excuses, and why each is safe:
     # - a release never moves the caret (one exception: what was dragged out of an excused press);
-    # - our own synthetic sends and the echo window after them (keys only: we never click);
+    # - our own synthetic sends and the echo window after them (keys only: we never click; and only BackSpace
+    #   while that is all we send);
     # - the correction popup has the keyboard: the keys are for its text box;
     # - a bare modifier, and any key while Super/Meta is held: those are window-manager chords (Mod4+q
     #   opens the popup; awesome grabs it, but XRecord still sees it);
@@ -275,7 +281,7 @@ class LastPaste:
                 if key_code in ALT_KEYS and not self._alt_held() and self._switch is not None:
                     self._start_watch(self._switch)
                 return
-            if self._depth > 0 or now < self._quiet_until:
+            if (self._depth > 0 or now < self._quiet_until) and self._only in (None, key_code):
                 return
             switching = key_code in SWITCH_KEYS and self._alt_held(now)
             target = self.target

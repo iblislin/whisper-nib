@@ -373,7 +373,8 @@ The observable sequence, in order:
      checked) for `BACKSPACES_AT_ONCE` characters at a time, because one call cannot be stopped (#353). Exit 0 →
      `replaced += n`. Non-zero → note `'the BackSpace burst failed part-way'`, no further one, and the
      burst is marked failed. After each: when `active_window_id()` is not `target`
-     (`'another-window'`), or `last_paste.moves` has changed, which is a click of the user (`'interrupted'`),
+     (`'another-window'`), or `last_paste.moves` has changed, which is a click or a key of the user
+     (`'interrupted'`; this bracket is `synthetic(guard, only=KeyCode.BACKSPACE)`: another key is not ours),
      the replacement ends there, also when the window is back at once: the text goes to the clipboard, no
      key is sent, `PasteNotSent` of that reason, with `replaced`.
 9. `blocked_reason()` again (§4.7a; after a burst a reason also disarms `last_paste`). With a known target,
@@ -511,10 +512,11 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     after each; `replaced = chars`. Before the second and each later one, and when Ctrl is down and `v` is
     next (also after a refusal), `active_window_id()` must still be `target` (#343); else no further key
     is sent, the text is on the clipboard, and `PasteNotSent('another-window')` is raised;
-  - Ctrl, Alt or the Windows key makes another command of BackSpace (#353; `windows_modifiers_down()`). While one is
-    down no BackSpace goes out, for `MODIFIER_RELEASE_TIMEOUT_S` at most. Before the first one: then it is a
-    refusal as above. Later: `PasteNotSent('interrupted')`. So it is when the user has clicked
-    (`last_paste.moves`) since the first BackSpace, up to `v`;
+  - Ctrl, Alt or the Windows key makes another command of BackSpace (#353; `windows_modifiers_down()`). Before the
+    first BackSpace that key is waited for, `MODIFIER_RELEASE_TIMEOUT_S` at most, and then it is a refusal as
+    above. Later nobody waits, because the user may select everything meanwhile: `PasteNotSent('interrupted')`
+    at once. So it is when the user has clicked, or pressed another key than BackSpace (`last_paste.moves`),
+    since the first BackSpace, up to `v`. While Ctrl is down for `v`, the user's keys are not told from ours;
   - inside `last_paste.synthetic()` (no guard): the chord Ctrl down, wait *h*, `v` down, wait *h*,
     `v` up, wait *h*, Ctrl up (#184), with *h* = `post_processing.paste_key_hold_ms` read for each
     paste (default 50 ms, 0 to 200; the pynput keys are the same as before: the virtual key plus

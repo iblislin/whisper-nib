@@ -182,6 +182,37 @@ class AReplacementOnWindows(OnWindows):
         self.not_pasted(error)
         self.assertEqual((self.deleted(), error.replaced), (2, 2))
 
+    def test_nobody_waits_for_ctrl_in_the_middle(self):
+        # Ctrl + A, and both are up again: everything is selected, and the next BackSpace would delete it
+        def select_all(count):
+            if count == 2:
+                self.held.add('ctrl')
+                threading.Timer(0.03, self.held.clear).start()
+        self.on_backspace = select_all
+        error = self.replace()
+        self.not_pasted(error)
+        self.assertEqual((self.deleted(), error.replaced), (2, 2))
+
+    def test_a_key_of_the_user_in_the_middle(self):
+        # so fast that Ctrl is up again when we look
+        for key in (KeyCode.A, KeyCode.LEFT, None):
+            with self.subTest(key):
+                self.keys.clear()
+                self.on_backspace = lambda count, key=key: (
+                    self.sim.last_paste.on_activity('key', KeyCode.BACKSPACE, True),        # our own, told to us
+                    count == 2 and self.sim.last_paste.on_activity('key', key, True))
+                error = self.replace()
+                self.not_pasted(error)
+                self.assertEqual((self.deleted(), error.replaced), (2, 2))
+                self.assertEqual(error.paste_blocked, input_simulation.INTERRUPTED)
+
+    def test_control_our_own_keys_do_not_end_it(self):
+        self.on_backspace = lambda count: self.sim.last_paste.on_activity('key', KeyCode.BACKSPACE, True)
+        self.on_ctrl = lambda: self.sim.last_paste.on_activity('key', KeyCode.CTRL_LEFT, True)
+        result = self.replace()
+        self.assertEqual((result.pasted, result.replaced), (True, 5))
+        self.assertTrue(self.sim.last_paste.armed)
+
 
 class OnX11(unittest.TestCase):
     def setUp(self):
@@ -303,6 +334,19 @@ class AReplacementOnX11(OnX11):
             self.correct(lambda n: n == 1 and click(self.rig.sim.last_paste))
         self.assertEqual(self.not_pasted(caught.exception, 'fixed text'), input_simulation.INTERRUPTED)
         self.assertEqual((self.bursts(), caught.exception.replaced), ([10], 10))
+
+    def test_a_key_of_the_user_in_the_middle_ends_it(self):
+        last = self.rig.sim.last_paste
+
+        def after(n):
+            last.on_activity('key', KeyCode.BACKSPACE, True)        # our own, told to us
+            if n == 2:
+                last.on_activity('key', KeyCode.CTRL_LEFT, True)
+                last.on_activity('key', KeyCode.A, True)
+        with self.assertRaises(PasteNotSent) as caught:
+            self.correct(after)
+        self.assertEqual(self.not_pasted(caught.exception, 'fixed text'), input_simulation.INTERRUPTED)
+        self.assertEqual((self.bursts(), caught.exception.replaced), ([10, 10], 20))
 
     def test_a_click_during_the_last_piece(self):
         with self.assertRaises(PasteNotSent) as caught:
