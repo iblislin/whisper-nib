@@ -865,7 +865,9 @@ def run_import_connection(field):
     setting.set_value(connection.server_url)
     _skill_feedback(field, None)
     field.set_hint(imported_hint(connection, os.path.basename(path)))
-    print(f'settings: connection file: imported {path}: {connection.server_url}, '
+    # without query and fragment (#355): some addresses carry a key there
+    address = connection.server_url.split('#')[0].split('?')[0]
+    print(f'settings: connection file: imported {path}: {address}, '
           f'sign-in {"yes" if connection.sign_in else "no"}')
 
 
