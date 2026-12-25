@@ -481,6 +481,52 @@ class AToolThatIsWriting(Folder):
                         self.assertEqual(os.stat(self.path(name)).st_ino, inode)
 
 
+@unittest.skipIf(sys.platform == 'win32', 'the tool is a script for Linux (fcntl)')
+class AToolThatMakesDrafts(Folder):
+    """tools/refresh_drafts.py has decoded a recording, or has its old draft, when it is deleted."""
+    ENGINE = '''
+import os, sys, types
+sys.path.insert(0, {src!r})
+from whisperwriter import record_delete
+class WhisperModel:
+    def __init__(self, *_args, **_more):
+        pass
+    def transcribe(self, path, **_more):
+        folder, name = os.path.split(path)
+        if name == {last!r}:
+            for wav in {gone!r}:
+                record_delete.delete_record(folder, wav)
+        text = {texts!r}[name]
+        return [types.SimpleNamespace(text=text, avg_logprob=0.0, compression_ratio=1.0, no_speech_prob=0.0)], \\
+            types.SimpleNamespace(duration=1.0)
+'''
+
+    def test_the_text_does_not_come_back(self):
+        texts = {wav: f'文字{number}號' for number, wav in enumerate((A, C, D, B))}
+        for wav in texts:
+            self.write_wav(wav)
+        self.write('index.tsv', ''.join(f'{wav}\t1.00\t{text}\n' for wav, text in texts.items()))
+        self.write_rows('drafts.jsonl', {'wav': A, 'draft': texts[A]}, {'wav': B, 'draft': texts[B]})
+        fake = os.path.join(self.tmp, 'fake')
+        os.makedirs(fake)
+        with open(os.path.join(fake, 'faster_whisper.py'), 'w', encoding='utf-8') as f:
+            f.write(self.ENGINE.format(src=os.path.join(REPO, 'src'), last=D, gone=[A, C], texts=texts))
+        config = os.path.join(self.tmp, 'config.yaml')
+        with open(config, 'w', encoding='utf-8') as f:
+            f.write('{}\n')
+        run = subprocess.run(
+            [sys.executable, os.path.join(REPO, 'tools', 'refresh_drafts.py')], capture_output=True, text=True,
+            timeout=120, env={**os.environ, 'PYTHONPATH': fake, 'PATH': fake, 'WHISPER_REFRESH_AUDIO_DIR': self.rec,
+                              'WHISPER_REFRESH_DRAFTS': self.path('drafts.jsonl'), 'WHISPER_REFRESH_CONFIG': config,
+                              'WHISPER_REFRESH_LOCK': os.path.join(self.tmp, 'lock')})
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn(C, run.stdout, 'the control: it was decoded')
+        self.assertEqual(self.holding(texts[A]) + self.holding(texts[C]), [])
+        with open(self.path('drafts.jsonl'), encoding='utf-8') as f:
+            self.assertEqual({row['wav']: row['draft'] for row in map(json.loads, f)},
+                             {D: texts[D], B: texts[B]})
+
+
 class TheNeighbours(Folder):
     """#354: never more than what belongs to the deleted recording."""
 
