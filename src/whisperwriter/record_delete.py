@@ -362,7 +362,9 @@ def _scrub_eval_rows(folder, names, wav, ids):
         return (obj.get('source_wav') == wav or obj.get('skipped') == wav
                 or (isinstance(obj.get('id'), str) and obj['id'] in ids))
     removed = 0
-    for path in _with_backups(folder, names, 'evalset.jsonl'):
+    # evalset.jsonl itself last: as long as the row is in it, the number is not given again
+    # (store._next_number). When a backup is held open, the deletion goes on another time (#358).
+    for path in reversed(_with_backups(folder, names, 'evalset.jsonl')):
         removed += _rewrite(path, _without_jsonl_rows(match, wav))
     for path in _with_backups(folder, names, 'drafts.jsonl'):
         removed += _rewrite(path, _without_jsonl_rows(lambda obj: obj.get('wav') == wav, wav))

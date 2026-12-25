@@ -392,6 +392,53 @@ class CutShort(Folder):
         self.again()
 
 
+class TheNumberOfAClip(Folder):
+    """#358: the number of an evaluation clip can be given again. The clip that has it then belongs to
+    another recording, whatever a deletion that is still open knew of the old one."""
+
+    def backup_held(self):
+        real = os.replace
+
+        def replace(src, dst):
+            if dst.endswith('.bak-20261130-000000'):
+                raise PermissionError(13, 'in use', dst)
+            return real(src, dst)
+        return mock.patch.object(os, 'replace', replace)
+
+    def half_deleted(self):
+        """A is deleted while another program holds a backup of evalset.jsonl open."""
+        self.fill()
+        for name in os.listdir(self.path('evalset', 'runs')):
+            os.remove(self.path('evalset', 'runs', name))
+        self.write_rows('evalset/evalset.jsonl.bak-20261130-000000',
+                        {'id': 'free-001', 'wav': 'free-001.wav', 'source_wav': A, 'ref': TEXT})
+        self.write_rows('evalset/evalset.jsonl', {'id': 'free-001', 'wav': 'free-001.wav', 'source_wav': A,
+                                                  'ref': TEXT})
+        os.remove(self.path('evalset', 'free-002.wav'))
+        with self.backup_held(), self.assertRaises(PermissionError):
+            record_delete.delete_record(self.rec, A)
+        self.assertFalse(os.path.exists(self.path('evalset', 'free-001.wav')))
+
+    def test_it_is_not_given_again_while_the_deletion_is_open(self):
+        self.half_deleted()
+        clip = store.save_clip(self.rec, kind='free', ref='別的', source_wav=D)
+        self.assertNotEqual(clip['id'], 'free-001')
+
+    def test_a_clip_that_has_it_all_the_same_stays_byte_for_byte(self):
+        self.half_deleted()
+        self.write_rows('evalset/evalset.jsonl', {'id': 'free-001', 'wav': 'free-001.wav', 'source_wav': D,
+                                                  'ref': '別的'})       # as an earlier version left it
+        os.link(self.path(D), self.path('evalset', 'free-001.wav'))
+        self.write_rows('evalset/runs/new.jsonl', {'id': 'free-001', 'hyp': '別的', 'raw': '別的'})
+        before = {name: data for name, data in self.tree().items()
+                  if name.startswith('evalset') and '.bak-' not in name and 'drafts' not in name}
+        self.assertEqual(len(before), 3, 'the control')
+        record_delete.delete_record(self.rec, A)
+        after = self.tree()
+        self.assertEqual({name: after.get(name) for name in before}, before)
+        self.assertEqual(self.holding(END), [])
+
+
 class HalfOfARewrite(Folder):
     """The temporary file of a rewrite that was killed holds the text of the other records."""
     NAMES = ('index.tsv.tmp-delete', 'evalset/evalset.jsonl.tmp-delete',
