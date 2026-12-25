@@ -31,7 +31,7 @@ from fomantic_qt import icon as fomantic_icon
 from fomantic_qt.button import Button as FomanticButton
 from fomantic_qt.button import LabeledButton as FomanticLabeledButton
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLayout, QSizePolicy, QWidget
 
 from whisperwriter import app_paths
 from whisperwriter.ui.widgets.equal_columns_layout import RowOrStackLayout
@@ -239,7 +239,8 @@ class ButtonGroup(QWidget):
         self._refresh_corners()
         self.set_value(value if value in self._values else (self._values[0] if self._values else None))
 
-    def _make_layout(self):
+    def _make_layout(self) -> QLayout:
+        """Of the members. An attached group stretches them, which only a box layout can."""
         return QHBoxLayout(self)
 
     def _make_member(self, label):
@@ -376,7 +377,7 @@ class LabeledButtonGroup(ButtonGroup):
         self._index = -1
         self._select(value if value in self._values else self._values[0], user=False)
 
-    def _make_layout(self):
+    def _make_layout(self) -> QLayout:
         return RowOrStackLayout(self)
 
     def _make_member(self, label):
