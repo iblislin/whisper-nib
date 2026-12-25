@@ -593,6 +593,8 @@ class ExitUnsaved(HostCase):
             self.type('typed')
             self.host.exit_app()
             self.host.cleanup.assert_called_once_with()
+            self.assertEqual(self.store.unsaved(), [])
+        with self.disk(self.root):                  # a place for a copy has come meanwhile
             main._save_open_text(self.host)         # what cleanup() does
         self.assertEqual(self.draft_at_the_next_start(), {})
 
@@ -606,7 +608,13 @@ class ExitUnsaved(HostCase):
                 way()
                 self.assertEqual(self.store.unsaved(), [self.tid])
         self.host.cleanup.assert_not_called()
-        self.store.retry()              # there is room again
+        # the next time there is a place for a copy: the "give up" of before does not count any more
+        self.host._confirm_settings_exit = lambda: True
+        self.answers = [True]
+        with self.disk(self.root):
+            self.host.exit_app()
+            self.host.cleanup.assert_called_once_with()
+            self.assertEqual(self.store.unsaved(), [self.tid])
         self.assertEqual(self.draft_at_the_next_start(), {0: 'typed'})
 
     def test_an_end_that_asks_nobody_uses_the_temporary_folder_too(self):
