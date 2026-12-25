@@ -25,6 +25,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+import shiboken6  # noqa: E402
 from PySide6.QtCore import QEvent, QObject, Qt, Signal  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
@@ -239,9 +240,19 @@ class ALine(Base):
             self.after(100)
         self.assertEqual(len(self.lines), pause_watch.LINES + 1)
         self.assertEqual(self.lines[-1], 'ui: the window stood still 47 more times in that minute, '
-                                         '23500 ms together, the longest 500 ms')
+                                         '23500 ms together, the longest 500 ms (computing 0 ms)')
         self.after(600)                             # a new minute has lines of its own again
         self.assertIn('at least 500 ms', self.lines[-1])
+
+    def test_the_sum_says_how_much_of_the_longest_one_was_computing(self):
+        """0.4.0-rc.11 on a user's computer: 4505 ms in a sum line, and nobody could tell whether it computed or waited."""
+        self.watch()
+        for ms, computing_s in ((600, 0),) * 3 + ((700, 0.5), (4605, 0.9), (800, 0.7)):
+            self.cpu += computing_s
+            self.after(ms)
+        self.app.become(INACTIVE)
+        self.assertEqual(self.lines[-1], 'ui: the window stood still 3 more times in that minute, '
+                                         '5805 ms together, the longest 4505 ms (computing 900 ms)')
 
     def test_the_sum_is_not_lost_when_the_window_loses_the_keyboard(self):
         self.watch()
@@ -333,6 +344,28 @@ class InTheProgram(unittest.TestCase):
         self.assertEqual(watch._page(), 'page 3')
         window.isVisible.return_value = False       # the correction popup alone
         self.assertEqual(watch._page(), '-')
+
+    def test_a_window_that_has_been_deleted_has_no_page(self):
+        """The watch notes a pause inside an event filter, which must not raise. The program never deletes
+        its window; a watch that a test had left behind made a test of another module fail."""
+        window = QWidget()
+        window.show()
+        handler, clock = Lines(), [100.0, 500.0]
+        host = mock.MagicMock(app=FakeApp(ACTIVE), settings_window=window)
+        watch = main._watch_pauses(host)
+        self.addCleanup(watch.stop)
+        watch._log = logging.Logger('test')
+        watch._log.addHandler(handler)
+        watch._read = lambda: tuple(clock)
+        watch._timer.stop()
+        watch._wake()
+        shiboken6.delete(window)
+        with self.assertRaises(RuntimeError):       # the control
+            watch._page()
+        clock[:] = [101.0, 501.0]
+        self.assertFalse(watch.eventFilter(None, QEvent(QEvent.Type.Resize)))
+        line, = handler.lines
+        self.assertIn("page '-'", line)
 
 
 if __name__ == '__main__':

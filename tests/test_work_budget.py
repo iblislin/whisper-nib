@@ -79,8 +79,9 @@ BUDGETS = {
                           'painted_px': 61495163, 'paints': 422, 'resizes': 775, 'table_layouts': 5},
     'resize_history': {'painted_px': 45263040, 'paints': 310, 'resizes': 180},
     'resize_transcripts': {'painted_px': 57672806, 'paints': 387, 'resizes': 285, 'table_layouts': 5},
-    # 13 frames of the row that leaves (#346); the file calls are the deletion itself
-    'delete_an_entry': {'file_calls': 25, 'layouts': 9, 'list_layouts': 1, 'painted_px': 6017510,
+    # 13 frames of the row that leaves (#346); the file calls are the deletion itself. #358: 4 more for its
+    # note, which says what labels and sounds there were; the same number however many rows there are
+    'delete_an_entry': {'file_calls': 29, 'layouts': 9, 'list_layouts': 1, 'painted_px': 6017510,
                         'paints': 53, 'refreshes': 1, 'resizes': 5, 'rows_made': 1},
 }
 SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'polishes': 3,

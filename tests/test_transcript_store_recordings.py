@@ -13,7 +13,6 @@ import sandboxed  # noqa: E402,F401
 import gc
 import json
 import os
-import shutil
 import unittest
 import uuid
 import weakref
@@ -222,16 +221,16 @@ class Delete(RecordingCase):
     def test_a_folder_that_cannot_be_removed_is_reported_and_stays(self):
         stays, goes = self.record(), self.create()
         self.store.set_status(stays.id, store.DONE)
-        real = shutil.rmtree
+        folder, real = self.store.folder(stays.id), os.rmdir
 
-        def rmtree(path, ignore_errors=False):
-            if os.path.basename(path) != stays.id:
-                return real(path, ignore_errors=ignore_errors)
-            os.remove(os.path.join(path, 'transcript.json'))        # removed only in part
+        def rmdir(path, *args, **kwargs):               # all is removed but the folder itself
+            if path == folder:
+                raise PermissionError(13, 'in use', path)
+            return real(path, *args, **kwargs)
 
-        with mock.patch.object(store.shutil, 'rmtree', rmtree):
+        with mock.patch.object(os, 'rmdir', rmdir):
             self.assertEqual(self.store.delete([stays.id, goes.id]), [stays.id])
-        self.assertEqual(self.store.delete_error.filename, os.path.join(self.root, stays.id))
+        self.assertEqual(self.store.delete_error.filename, folder)
         self.assertEqual([t.id for t in self.store.list()], [stays.id])
         self.assertEqual([t.id for t in self.make_store().list()], [stays.id])      # next start
         self.assertEqual(self.store.delete([stays.id]), [])

@@ -12,6 +12,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import ctypes
 import functools
 import threading
 import time
@@ -21,6 +22,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
 from fake_windows_clipboard import MANAGER, RDPCLIP, SERVICE, WORD, FakeWindows  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 from whisperwriter import win_clipboard  # noqa: E402
 from whisperwriter.win_clipboard import (CF_UNICODETEXT, READ, UNREAD, UNSURE, Busy,  # noqa: E402
                                          Clipboard, encode)
@@ -347,6 +349,36 @@ class NobodyHasToAskUsAfterwards(Case):
             self.clipboard.lend(NEW)
         self.assertEqual((self.windows.made, self.windows.left_behind()), (1, set()))
 
+    def somebody_reads_right_after(self):
+        """From our next change of the clipboard on, somebody has it open, until `opened` is None again."""
+        def opens():
+            self.windows.on_change, self.windows.opened = None, WORD
+        self.windows.on_change = opens
+
+    def test_while_somebody_reads_the_window_stays_and_nobody_waits(self):
+        # #372: the reader may be another thread of ours, and destroying the window then damages the memory.
+        # The fake writes down each window that is destroyed without the clipboard in our own hands; see end().
+        self.somebody_reads_right_after()
+        began = time.monotonic()
+        self.clipboard.put(NEW)
+        self.assertLess(time.monotonic() - began, win_clipboard.OPEN_S, 'nobody waits for the reader')
+        self.assertEqual((self.windows.text(), self.windows.left_behind()), (NEW, {101}))
+        self.assertFalse(self.clipboard.nobody_asks_us())
+        self.windows.opened = None
+        assert_within(self, self.clipboard.nobody_asks_us, 'the end of the window')
+        self.assertEqual((self.windows.text(), self.windows.left_behind()), (NEW, set()))
+        self.assertTrue(self.clipboard.is_owner(), 'the text is still known as ours')
+
+    def test_one_that_reads_for_very_long_leaves_it_to_the_next_change(self):
+        self.somebody_reads_right_after()
+        with mock.patch.object(win_clipboard, 'OPEN_S', SHORT_S):
+            self.clipboard.put(NEW)
+            self.clipboard._ask(lambda given_up: None)      # (a second job: the first has given up)
+        self.assertEqual(self.windows.left_behind(), {101})
+        self.windows.opened = None
+        self.clipboard.put('next')
+        self.assertEqual((self.windows.text(), self.windows.left_behind()), ('next', set()))
+
     def test_what_stays_is_still_ours(self):
         loan = self.clipboard.lend(NEW)
         loan.keep()
@@ -502,6 +534,36 @@ class NoCallWaitsWithoutALimit(Case):
             with mock.patch.object(win_clipboard, 'ANSWER_S', LONG_S):
                 self.clipboard.put('newer')         # behind the late one
         self.assertNotIn(OLD, self.windows.closed_with)
+
+
+class TheHandleOfAFormat(unittest.TestCase):
+    """The real Win32.read(), with the calls into Windows played. The handle is Windows' own and dead as soon as the
+    clipboard is closed (GetClipboardData's page), and _interrupt() may close it inside that very call (#372)."""
+
+    def setUp(self):
+        self.api = win_clipboard.Win32.__new__(win_clipboard.Win32)
+        self.api._user, self.api._kernel, self.api._gdi = mock.Mock(), mock.Mock(), mock.Mock()
+        self.open = True
+        self.data = ctypes.create_string_buffer(b'data', 4)
+        self.api._user.GetClipboardData.side_effect = self.owner_gives
+        self.api._kernel.GlobalSize.return_value = 4
+        self.api._kernel.GlobalLock.return_value = ctypes.addressof(self.data)
+        self.gives_up = False
+
+    def owner_gives(self, _number):
+        self.open = not self.gives_up
+        return 77
+
+    def test_it_is_copied_while_the_clipboard_is_open(self):
+        self.assertEqual(self.api.read(CF_UNICODETEXT, 100, lambda: self.open), b'data')
+
+    def test_it_is_not_touched_when_the_clipboard_was_closed_meanwhile(self):
+        self.gives_up = True
+        for number in (CF_UNICODETEXT, win_clipboard.CF_ENHMETAFILE):
+            with self.subTest(number):
+                self.open = True
+                self.assertIsNone(self.api.read(number, 100, lambda: self.open))
+                self.assertEqual((self.api._kernel.mock_calls, self.api._gdi.mock_calls), ([], []))
 
 
 if __name__ == '__main__':
