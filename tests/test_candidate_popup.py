@@ -40,7 +40,7 @@ from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whisperwriter.ui.widgets import anchored_popup, candidate_popup  # noqa: E402
 from whisperwriter.ui.widgets.candidate_popup import CandidatePopup  # noqa: E402
-from wait_support import assert_within  # noqa: E402
+from wait_support import assert_within, wait_out_timers  # noqa: E402
 from test_correction_popup import FakeStream, read_jsonl, write_wav  # noqa: E402
 from test_homophone_candidates import CEDICT_LINES, FakeRanker  # noqa: E402
 
@@ -649,6 +649,77 @@ class DictionaryOnItsWay(Case):
         self.double_click(3)
         self.settle()
         self.assertEqual(self.selected(), '間')
+
+
+class ThePageComesFirst(Case):
+    """#373: the dictionary is read after the page is on the screen, and nobody waits for a slow reading."""
+    dictionary_is_read = False
+
+    def make_engine(self):
+        self.reading, self.release = threading.Event(), threading.Event()
+        self.addCleanup(self.release.set)
+        self.painted_before = []
+
+        def load():
+            self.painted_before.append(bool(self.painted))
+            self.reading.set()
+            self.release.wait(10)
+            return hc.Lexicon(hc.parse_cedict(CEDICT_LINES))
+        self.engine = hc.CandidateEngine(load, FakeRanker)
+        return self.engine
+
+    def build(self):
+        self.painted = painted = []
+
+        class Panel(cpn.CorrectionPanel):
+            def paintEvent(self, event):    # noqa: N802
+                super().paintEvent(event)
+                painted.append(1)
+        self.panel = Panel(state=self.state, pastes=False, shortcuts=False, player=player(),
+                           candidates=self.make_engine())
+        self.window = self.panel
+        self.window.resize(700, 700)
+        with mock.patch.object(cpn, '_candidate_pool') as pool:
+            self.window.show()
+            self.asked_by_the_showing = pool.called
+
+    def test_it_is_read_once_after_the_first_paint(self):
+        self.assertFalse(self.asked_by_the_showing)
+        assert_within(self, self.reading.is_set, 'the dictionary is read')
+        self.assertEqual(self.painted_before, [True])
+        self.release.set()
+        self.settle()
+        self.window.hide()
+        with mock.patch.object(cpn, '_candidate_pool') as pool:
+            self.window.show()
+            wait_out_timers(self, cpn.WARM_AFTER_MS)
+            pool.assert_not_called()
+
+    def test_a_page_left_at_once_reads_nothing_until_it_is_there_again(self):
+        self.release.set()
+        assert_within(self, self.reading.is_set, 'the first panel has read its own')
+        asked = threading.Event()
+
+        def load():
+            asked.set()
+            return hc.Lexicon(hc.parse_cedict(CEDICT_LINES))
+        panel = cpn.CorrectionPanel(state=self.state, pastes=False, shortcuts=False, player=player(),
+                                    candidates=hc.CandidateEngine(load, FakeRanker))
+        self.addCleanup(panel.deleteLater)
+        panel.show()
+        panel.hide()
+        wait_out_timers(self, cpn.WARM_AFTER_MS)
+        self.settle()
+        self.assertFalse(asked.is_set())
+        panel.show()
+        assert_within(self, asked.is_set, 'the control: it is read when the page stays')
+
+    def test_a_double_click_hurries_the_reading(self):
+        assert_within(self, self.reading.is_set, 'the dictionary is read')
+        self.assertFalse(self.engine.wanted())
+        self.double_click(4)
+        QApplication.processEvents()
+        self.assertTrue(self.engine.wanted())
 
 
 class NothingToOffer(Case):

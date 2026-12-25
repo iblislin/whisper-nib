@@ -1312,6 +1312,9 @@ def cursor_position(text, index):
     return len(text[:index].encode('utf-16-le')) // 2
 
 
+# The dictionary of the candidates is read this long after a view is shown, when its first picture is on the
+# screen: beside the reading each event of the GUI thread waits for the interpreter lock (#373).
+WARM_AFTER_MS = 500
 _CANDIDATE_ENGINE = []
 _CANDIDATE_POOL = []
 
@@ -1625,7 +1628,8 @@ class CorrectionPanel(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._render_icons()    # the screen (and so its pixel ratio) is known only now
-        self._warm_candidates()
+        if self.candidates is not None and not self._warmed:
+            self._warm_timer.start()
         motion.ask_for_reduced_motion()     # so that the first deletion has an answer
         if self._stale:
             self._stale = False
@@ -1633,6 +1637,8 @@ class CorrectionPanel(QWidget):
 
     def hideEvent(self, event):
         super().hideEvent(event)
+        if self.candidates is not None:
+            self._warm_timer.stop()
         self.player.stop()      # a hidden view never keeps talking
         self._set_play_when_read(False)     # nor starts to
         if not self._empty:
@@ -2462,12 +2468,16 @@ class CorrectionPanel(QWidget):
         self._mouse_timer.setSingleShot(True)
         self._mouse_timer.setInterval(0)
         self._mouse_timer.timeout.connect(self._mouse_selected)
+        self._warm_timer = QTimer(self)     # #373: the page first, see WARM_AFTER_MS
+        self._warm_timer.setSingleShot(True)
+        self._warm_timer.setInterval(WARM_AFTER_MS)
+        self._warm_timer.timeout.connect(self._warm_candidates)
         self.edit.installEventFilter(self)
         self.edit.viewport().installEventFilter(self)
         self.edit.selectionChanged.connect(self._selection_changed)
 
     def _warm_candidates(self):
-        """Read the dictionary and the model when the view is first shown, so the first list does
+        """Read the dictionary and the model soon after the view is first shown, so the first list does
         not wait for them."""
         if self.candidates is not None and not self._warmed:
             self._warmed = True
@@ -2500,6 +2510,7 @@ class CorrectionPanel(QWidget):
         self._asked_at = position
         self._suggestions = []
         if self.candidates.lexicon is None:
+            self.candidates.hurry()
             self._open_candidates([], tr(CANDIDATES_LOADING))
         if position is not None:
             start = end = position
