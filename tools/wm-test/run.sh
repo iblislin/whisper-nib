@@ -9,18 +9,32 @@
 #
 # awesome-free is awesome told not to obey size hints (`size_hints_honor = false`).
 #
+#   tools/wm-test/run.sh --label [--shots DIR] [awesome|i3|i3-click|openbox|openbox-follow ...]
+#
+# The small label of a window's recording (#376) instead: does another program keep the keyboard while it
+# appears, glides and lies under the pointer, with the focus that follows the mouse and with a click.
+#
 # Needs docker. The source is mounted read-only; the container has no network and is removed after
 # the run. It uses synthetic sentences only. Exit 0 when every check of every manager passed.
 set -euo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 repo=$(cd "$here/../.." && pwd -P)
-shots=
+shots= script=check.py
+if [ "${1:-}" = --label ]; then
+    script=check_label.py
+    shift
+fi
 if [ "${1:-}" = --shots ]; then
     shots=$(readlink -f "$2")
     mkdir -p "$shots"
     shift 2
 fi
-[ $# -gt 0 ] || set -- awesome awesome-free i3 openbox
+if [ $# -eq 0 ]; then
+    case $script in
+        check.py) set -- awesome awesome-free i3 openbox ;;
+        *) set -- awesome i3 i3-click openbox openbox-follow ;;
+    esac
+fi
 
 context=$(mktemp -d)
 trap 'rm -rf "$context"' EXIT
@@ -51,6 +65,6 @@ for manager in "$@"; do
     docker run --init --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -v /etc/passwd:/etc/passwd:ro -v "$repo:/src:ro" ${shots:+-v "$shots:/shots"} whisper-nib-wm-test \
         dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1200x24' \
-        python -B /src/tools/wm-test/check.py "$manager" ${shots:+--shots /shots} || failed=1
+        python -B "/src/tools/wm-test/$script" "$manager" ${shots:+--shots /shots} || failed=1
 done
 exit $failed
