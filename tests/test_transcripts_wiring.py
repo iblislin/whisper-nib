@@ -633,7 +633,7 @@ class TempSweep(HostCase):
                     with open(path, 'w', encoding='utf-8') as f:
                         f.write(text)
                     os.utime(path, (1, 1))
-                main.record_delete._write_note(rec, wav)
+                main.record_delete._begin_note(rec, wav)
                 folders._mark(os.path.join(root, tid), tid, [])
                 host._engine_ready_callbacks = []
                 host.finishes_deletions = ours

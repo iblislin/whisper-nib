@@ -561,6 +561,47 @@ class TheNoteOfAnOpenDeletion(Folder):
                 self.label(A, ts)
                 self.assert_kept()
 
+    def test_a_label_that_comes_while_the_deletion_fails_is_no_old_one(self):
+        """bin/whisper-review saves one after its file was rewritten and before the deletion gives up: the
+        note that is written again must not take it for one that was there."""
+        ts = '2026-12-25T10:00:00+00:00'
+        for start in (False, True):         # the deletion of the user, and the one of a start
+            with self.subTest(start=start):
+                self.fill()
+                self.label(A, ts)
+                if start:
+                    self.killed('remove', A)
+
+                def prune(*_args):
+                    self.label(A, '2026-12-25T10:00:07+00:00')
+                    raise PermissionError(13, 'in use')
+                with mock.patch.object(decode_log, 'prune', prune):
+                    if start:
+                        self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+                    else:
+                        with self.assertRaises(PermissionError):
+                            record_delete.delete_record(self.rec, A)
+                self.assertIn('corrections.jsonl', self.holding(A), 'the control')
+                self.assert_kept()
+
+    def test_a_label_that_comes_between_the_look_and_the_deletion_of_a_start(self):
+        """The note says what was there when the user deleted, not when a start tried again."""
+        self.fill()
+        self.killed('remove', A)
+        real = record_delete.delete_record
+
+        def late(*args, **kwargs):
+            self.label(A, '2026-12-25T10:00:07+00:00')
+            return real(*args, **kwargs)
+
+        def replace(src, dst, real=os.replace):
+            if os.path.basename(dst) == 'corrections.jsonl':
+                raise PermissionError(13, 'in use', dst)
+            return real(src, dst)
+        with mock.patch.object(record_delete, 'delete_record', late), mock.patch.object(os, 'replace', replace):
+            self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+        self.assert_kept()
+
     def test_the_time_of_a_label_is_the_same_number_in_every_time_zone(self):
         """A computer that travels between the deletion and the next start."""
         self.assertEqual([record_delete._seconds(when) for when in (
@@ -715,7 +756,7 @@ class TheNoteOfAnOpenDeletion(Folder):
             record_delete.delete_record(self.rec, B)
         with open(self.path('evalset', 'evalset.jsonl'), 'a', encoding='utf-8') as f:
             f.write(json.dumps({'id': 'free-009', 'wav': 'a\0b.wav', 'source_wav': A, 'created': None}) + '\n')
-        record_delete._write_note(self.rec, A)          # the row was there when it was deleted
+        record_delete._begin_note(self.rec, A)          # the row was there when it was deleted
         self.assertLess(A, B, 'the damaged one is the first')
         self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
         indexed = record_delete._indexed(self.rec)

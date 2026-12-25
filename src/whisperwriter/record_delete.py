@@ -432,13 +432,20 @@ def _work_on(rec_dir, wav):
     return work
 
 
-def _write_note(rec_dir, wav):
-    """Its name says which record; in it is _work_on, numbers only. On a disk that does not take it the
-    deletion goes on; the record is then in the list until the end all the same."""
+def _begin_note(rec_dir, wav):
+    """Look what the user has made of the record, once for a deletion, and note it. Returns it; None when
+    it cannot be read: then nothing can be compared, and the next start keeps the record."""
     try:
         work = _work_on(rec_dir, wav)
     except OSError:
-        work = None             # cannot be compared: the record is kept
+        work = None
+    _write_note(rec_dir, wav, work)
+    return work
+
+
+def _write_note(rec_dir, wav, work):
+    """Its name says which record; in it is `work`, numbers only. On a disk that does not take it the
+    deletion goes on; the record is then in the list until the end all the same."""
     try:
         fd = os.open(os.path.join(rec_dir, _note_name(wav)), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, 'w', encoding='ascii') as f:
@@ -447,19 +454,29 @@ def _write_note(rec_dir, wav):
         pass
 
 
-def _untouched(rec_dir, wav):
-    """Whether what the user has made of the record is what it was when the deletion began, less what
-    the deletion has taken away since: all rows of a file at once. False when the note was read and does not
-    say. OSError when the note or a file with labels cannot be read now."""
+def _less(work, gone):
+    """`work` after a deletion that failed: the rows of the files `gone` are taken away. Nobody looks again:
+    a row that came meanwhile, from bin/whisper-review, is not one that the user has deleted."""
+    if work is None:
+        return None
+    return {name: [] if name in gone and times is not None else times for name, times in work.items()}
+
+
+def _still_as_noted(rec_dir, wav):
+    """What the note says, when what the user has made of the record is that, less what the deletion has
+    taken away since: all rows of a file at once. None when it is not, or when the note was read and does
+    not say. OSError when the note or a file with labels cannot be read now."""
     with open(os.path.join(rec_dir, _note_name(wav)), 'rb') as f:
         raw = f.read()
     try:
         before = json.loads(raw)
     except ValueError:
-        return False
+        return None
     now = _work_on(rec_dir, wav)
-    return (isinstance(before, dict) and before.keys() == now.keys()
-            and all(now[name] in (before[name], []) for name in now))
+    if (isinstance(before, dict) and before.keys() == now.keys()
+            and all(now[name] in (before[name], []) for name in now)):
+        return before
+    return None
 
 
 def _remove_note(path):
@@ -492,10 +509,11 @@ def finish_open_deletions(rec_dir):
         note = os.path.join(rec_dir, name)
         with WRITE_LOCK:
             try:                    # OSError: nothing says whether it is in the list, or labelled
-                if not _in_list(rec_dir, wav) or not _untouched(rec_dir, wav):
+                noted = _still_as_noted(rec_dir, wav) if _in_list(rec_dir, wav) else None
+                if noted is None:
                     _remove_note(note)
                     continue
-                delete_record(rec_dir, wav)
+                delete_record(rec_dir, wav, noted)
                 gone += 1
             except Exception as error:  # noqa: BLE001 -- one that breaks does not stop the others
                 print(f'recordings: a deletion could not be finished: {type(error).__name__}')
@@ -504,8 +522,9 @@ def finish_open_deletions(rec_dir):
 
 # -- deleting -----------------------------------------------------------------------------------
 
-def delete_record(rec_dir, wav):
-    """Delete the record `wav` of the recordings folder `rec_dir` as the module docstring says.
+def delete_record(rec_dir, wav, noted=None):
+    """Delete the record `wav` of the recordings folder `rec_dir` as the module docstring says. `noted`:
+    what the note of an open deletion says, for the start that finishes it.
     Returns {what: count} of what was removed (files, lines). Raises ValueError for a name that
     is not a bare wav name and OSError when a file cannot be removed or rewritten; what was
     removed before stays removed, and running it again finishes the job, as the next start of the
@@ -513,18 +532,22 @@ def delete_record(rec_dir, wav):
     if not _is_bare_wav(wav):
         raise ValueError(f'not a record name: {wav!r}')
     simulate.fire('record-delete')
-    done, errors = {}, []
+    done, errors, gone = {}, [], set()
 
     def step(name, work, *args):
-        """A step that fails does not keep the text and the sound in the other places."""
+        """A step that fails does not keep the text and the sound in the other places. True when it did
+        not fail."""
         try:
             done[name] = done.get(name, 0) + work(*args)
+            return True
         except OSError as error:
             errors.append(error)
+            return False
 
     note = os.path.join(rec_dir, _note_name(wav))
     with WRITE_LOCK:
-        _write_note(rec_dir, wav)
+        if noted is None:
+            noted = _begin_note(rec_dir, wav)
         evalset = os.path.join(rec_dir, EVAL_SUBDIR)
         runs = os.path.join(evalset, RUNS_SUBDIR)
         here, clips_there = _names(rec_dir), _names(evalset)
@@ -545,17 +568,19 @@ def delete_record(rec_dir, wav):
             step('evalset' if folder == EVAL_SUBDIR else 'audio', _remove_file,
                  os.path.join(rec_dir, folder, name))
         step('runs', _scrub_runs, runs, runs_there, ids)
-        if not errors:      # only these rows say which clip and which lines are the record's
-            step('evalset', _scrub_eval_rows, evalset, clips_there, wav, ids)
+        # only these rows say which clip and which lines are the record's
+        if not errors and step('evalset', _scrub_eval_rows, evalset, clips_there, wav, ids):
+            gone.add('evalset/evalset.jsonl')
         for name in WAV_KEYED_JSONL:
             done[name] = 0
             for path in _with_backups(rec_dir, here, name):
-                step(name, _rewrite, path,
-                     _without_jsonl_rows(lambda obj: obj.get('wav') == wav, wav))
+                if step(name, _rewrite, path, _without_jsonl_rows(lambda obj: obj.get('wav') == wav, wav)) \
+                        and os.path.basename(path) == name:
+                    gone.add(name)
         step('decode', decode_log.prune, rec_dir, [wav])
         step('sessions', _scrub_sessions, rec_dir, wav, carried)
         if errors:
-            _write_note(rec_dir, wav)       # what is left now: a label like one that has gone is a new one
+            _write_note(rec_dir, wav, _less(noted, gone))   # a label like one that has gone is a new one
             raise errors[0]
         # Only now: 「只看還沒標註的」 does not list what is excluded, and a record of which something is
         # left has to be seen. Without its sound it was no label in the meantime.
@@ -567,7 +592,7 @@ def delete_record(rec_dir, wav):
         except OSError:
             if mark:
                 training_exclusion.set_excluded(rec_dir, wav, False)
-            _write_note(rec_dir, wav)
+            _write_note(rec_dir, wav, _less(noted, gone))
             raise
         _remove_note(note)
     return done
