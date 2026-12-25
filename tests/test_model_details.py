@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 import fake_bare_backend  # noqa: E402
 from whisperwriter import model_details as md  # noqa: E402
+from whisperwriter import models  # noqa: E402
 from whisperwriter.transcripts import context_window  # noqa: E402
 
 GOOD = {
@@ -148,11 +149,24 @@ class FixedEntries(unittest.TestCase):
         self.assertIsNone(got.prompt, 'the program goes on as it does')
 
 
+class ToEntry(unittest.TestCase):
+    def test_from_answer_reads_it_back(self):
+        full = md.ModelDetails('m', **{name: result for name, (_, result) in GOOD.items()})
+        bare = md.from_answer({'model_details': [fake_bare_backend.DETAILS]}, fake_bare_backend.MODEL)
+        half = NOT_SAID._replace(word_list=md.WordList(9, 'characters'), request_fields=frozenset())
+        for details in (full, bare, half, NOT_SAID):
+            entry = json.loads(json.dumps(md.to_entry(details)))
+            self.assertEqual(read([entry], details.id), details)
+        self.assertEqual(md.to_entry(NOT_SAID), {'id': 'm'})
+        self.assertEqual(md.to_entry(bare), fake_bare_backend.DETAILS)
+
+
 class WhisperFile(unittest.TestCase):
-    def file(self, n_vocab=51866, n_audio_ctx=1500, n_text_ctx=448, magic=0x67676d6c, size=None):
+    def file(self, n_vocab=51866, n_audio_ctx=1500, n_text_ctx=448, magic=0x67676d6c, size=None,
+             name='ggml-x-q8_0.bin'):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        path = os.path.join(folder.name, 'ggml-x-q8_0.bin')
+        path = os.path.join(folder.name, name)
         with open(path, 'wb') as f:
             f.write(struct.pack('<I11i', magic, n_vocab, n_audio_ctx, 1280, 20, 32, n_text_ctx, 1280, 20, 4,
                                 128, 7)[:size])
@@ -167,6 +181,11 @@ class WhisperFile(unittest.TestCase):
             request_fields=frozenset({'temperature', 'vad_filter', 'condition_on_previous_text'}),
             window_s=30.0, timestamps='segment', corrections=False))
         self.assertEqual(got.window_s, context_window.context_window_s(path, 'whispercpp'))
+
+    def test_every_model_of_ours_writes_punctuation(self):
+        names = {name for asset in models.MODEL_ASSETS for name in models.asset_names(asset)}
+        for name in (*names, models.BUNDLED_FILE):
+            self.assertIs(md.of_whisper_file(self.file(name=name)).punctuation, True, name)
 
     def test_the_numbers_come_from_the_file(self):
         got = md.of_whisper_file(self.file(n_audio_ctx=750, n_text_ctx=1024))

@@ -16,11 +16,14 @@ PRIVACY. The audio may be a private recording, so what the server transcribed is
 dropped, never printed or stored: failure messages name a field or a status, never a value, and
 every validator message is redacted of any string that came out of the response body.
 """
+import concurrent.futures
+import contextlib
 import functools
 import json
 import os
 import re
 import secrets
+import struct
 import sys
 import time
 import unittest
@@ -46,6 +49,9 @@ EXTENSION_VALUES = {
     'condition_on_previous_text': 'false',
     'temperature_fallback': '0.0,0.2,0.4',
 }
+# A valid value for each name that `request_fields` may have.
+REQUEST_VALUES = {**{name: value for name, value in EXTENSION_VALUES.items() if name != 'hotwords'},
+                  'temperature': '0.2'}
 # The replacement the post-processing cases ask for; the sample audio (whisper.cpp's jfk.wav)
 # contains the word.
 PP_FROM, PP_TO = 'country', 'COUNTRY'
@@ -269,6 +275,125 @@ class ServerContract(unittest.TestCase):
             self.fail('GET /v1/capabilities: transcription_models is not the list of GET /v1/models')
         if body['version'] != self.body_json(self.http('GET', HEALTH, key=NO_KEY)).get('version'):
             self.fail('GET /v1/capabilities: version is not the one of GET /health')
+
+    # ---- what the model says about itself (`model_details`, #383) ---------------------------
+    #
+    # Only what is claimed is asked for: a member that is not there skips its case. That a word list
+    # helps is not shown here; it needs speech, a right text and a measurement.
+
+    def said(self):
+        """The body of GET /v1/capabilities; {} from a server without the route."""
+        reply = self.http('GET', CAPABILITIES)
+        if reply.status == 404:
+            return {}
+        self.check(reply, 'GET', CAPABILITIES, 200)
+        return self.body_json(reply)
+
+    def claim(self, member):
+        """The value of `member` for the model that the suite's requests go to."""
+        entries = self.said().get('model_details') or []
+        name = self.settings.model or self.body_json(self.http('GET', HEALTH, key=NO_KEY)).get('model')
+        entry = next((e for e in entries if name in (e['id'], *e.get('aliases', ()))), None)
+        if entry is None and name is None and len(entries) == 1:
+            entry = entries[0]
+        if entry is None:
+            self.skipTest('the server says nothing about this model')
+        if member not in entry:
+            self.skipTest('the server does not say `%s`' % member)
+        return entry[member]
+
+    def accepts(self, fields, what):
+        """The body of a transcription with these fields, which has to succeed."""
+        try:
+            reply = self.transcribe(fields)
+            self.check(reply, 'POST', TRANSCRIBE, 200)
+        except AssertionError as err:
+            self.fail('%s: %s' % (what, err))
+        return self.body_json(reply)
+
+    def test_model_details_are_of_listed_models(self):
+        body = self.said()
+        if 'model_details' not in body:
+            self.skipTest('the server does not say what its models can do')
+        ids = [entry['id'] for entry in body['model_details']]
+        if len(set(ids)) != len(ids):
+            self.fail('GET /v1/capabilities: model_details has two entries for one id')
+        if not set(ids) <= set(body['transcription_models']):
+            self.fail('GET /v1/capabilities: model_details names a model that is not in transcription_models')
+
+    def test_a_word_list_up_to_its_limit_and_beyond(self):
+        claim = self.claim('word_list')
+        if claim is False:
+            self.skipTest('the model takes no word list')
+        for times in (1, 2):
+            # one token and one character for each `a`, with a space or without
+            words = {'whisper_tokens': ' a', 'characters': 'a'}.get(claim['unit'])
+            if words is None:
+                self.skipTest('the suite does not know the unit')
+            self.accepts({'hotwords': (words * claim['limit'] * times).strip()},
+                         'word_list: a list of %d times the limit' % times)
+
+    def test_a_field_the_model_does_not_take_changes_nothing(self):
+        asked = 0
+        for member, name in (('word_list', 'hotwords'), ('prompt', 'prompt')):
+            with contextlib.suppress(unittest.SkipTest):
+                if self.claim(member) is False:
+                    asked += 1
+                    plain = self.accepts({}, 'no field')
+                    if self.accepts({name: 'JFK'}, name)['text'] != plain['text']:
+                        self.fail('%s is false, and the field `%s` changes the text' % (member, name))
+        if not asked:
+            self.skipTest('neither word_list nor prompt is false')
+
+    def test_the_languages_and_no_other(self):
+        listed = self.claim('languages')
+        for code in listed:
+            self.accepts({'language': code}, 'languages: %s' % code)
+        other = next(code for code in ('is', 'mt', 'sw') if code not in listed)
+        reply = self.transcribe({'language': other})
+        self.check(reply, 'POST', TRANSCRIBE, 422)
+        if 'language' not in self.body_json(reply)['error']['message']:
+            self.fail('languages: the 422 for another language does not name the field')
+
+    def test_the_listed_request_fields(self):
+        for name in self.claim('request_fields'):
+            if name in REQUEST_VALUES:
+                self.accepts({name: REQUEST_VALUES[name]}, 'request_fields: %s' % name)
+
+    def test_time_stamps(self):
+        claim = self.claim('timestamps')
+        segments = self.accepts({'response_format': 'verbose_json'}, 'verbose_json').get('segments')
+        if claim is False:
+            if segments is not None:
+                self.fail('timestamps is false, and the answer has segments')
+        elif claim == 'segment':
+            if not segments:
+                self.fail('timestamps says segment, and the answer has no segments')
+            times = [t for segment in segments for t in (segment['start'], segment['end'])]
+            if times != sorted(times):
+                self.fail('segments: the times go back')
+
+    def test_a_recording_longer_than_the_longest_413(self):
+        samples = int((self.claim('max_audio_s') + 1) * 16000)
+        head = b'RIFF' + struct.pack('<I', 36 + 2 * samples) + b'WAVEfmt ' + struct.pack(
+            '<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) + b'data' + struct.pack('<I', 2 * samples)
+        self.check(self.transcribe(audio=head + bytes(2 * samples)), 'POST', TRANSCRIBE, 413)
+
+    def test_as_many_at_once_as_it_says(self):
+        """For the backend itself. A gateway in front of it has a queue, and may refuse a key's second."""
+        n = self.said().get('parallel_transcriptions')
+        if n is None:
+            self.skipTest('the server does not say `parallel_transcriptions`')
+        with concurrent.futures.ThreadPoolExecutor(n) as pool:
+            replies = list(pool.map(lambda _: self.transcribe(), range(n)))
+        for reply in replies:
+            self.check(reply, 'POST', TRANSCRIBE, 200)
+
+    def test_no_punctuation_when_it_says_so(self):
+        if self.claim('punctuation') is not False:
+            self.skipTest('the text has punctuation')
+        if any(mark in self.accepts({}, 'no field')['text'] for mark in ',.!?;:，。！？；：、'):
+            self.fail('punctuation is false, and the text has some')
 
     # ---- /v1/audio/transcriptions ----------------------------------------------------------
 

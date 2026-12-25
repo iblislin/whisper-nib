@@ -181,6 +181,18 @@ def from_answer(body, model, default=None):
                                         if name in entry})
 
 
+def to_entry(details):
+    """The entry of `model_details` that from_answer reads as `details`: what is not said is left out."""
+    def plain(value):
+        if isinstance(value, tuple) and hasattr(value, '_asdict'):
+            return {name: item for name, item in value._asdict().items() if item is not None}
+        return sorted(value) if isinstance(value, frozenset) else list(value) if isinstance(value, tuple) else value
+    return {name: plain(value) for name, value in details._asdict().items() if value is not None and value != ()}
+
+
+# The start of the file names of our own models, now and before their new name: they write punctuation.
+_WITH_PUNCTUATION = ('ggml-whisper-turbo-zhtw', 'ggml-breeze-turbo-r32')
+
 # The start of a ggml file of Whisper (whisper.cpp v1.9.6, whisper_model_load): the magic, then n_vocab,
 # n_audio_ctx, n_audio_state, n_audio_head, n_audio_layer, n_text_ctx and five more.
 _HEAD = struct.Struct('<I11i')
@@ -204,6 +216,7 @@ def of_whisper_file(path):
         return unknown(name)
     details = ModelDetails(
         name, request_fields=frozenset({'temperature', 'vad_filter', 'condition_on_previous_text'}),
+        punctuation=True if name.startswith(_WITH_PUNCTUATION) else None,
         window_s=n_audio_ctx * _AUDIO_CTX_S, timestamps=SEGMENT, corrections=False)
     if n_vocab < _MULTILINGUAL_FROM:
         return details._replace(languages=('en',))      # its tokenizer is another one: no unit fits

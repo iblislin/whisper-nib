@@ -331,7 +331,7 @@ tools/build-whispercpp-fork.sh [--out DIR] [--test-programs] [--cache DIR]
 
 - 需要 docker 與 git，主機上不安裝任何東西；在 AppImage 的 build 容器（Ubuntu 22.04）裡建，所以結果可以在 glibc 2.35 以上的系統執行。建置包含 Vulkan 與每一個 CPU 變體，沒有 CUDA；第一次要下載約 0.5 GB 的 Vulkan SDK（放在快取，之後重用）。
 - 預設輸出到 `~/.local/share/whispernib/whisper.cpp-fork/`：`whisper.cpp/whisper-server` 與同資料夾的函式庫（RPATH 是 `$ORIGIN`，整個資料夾可以搬動），`whisper.cpp/fork.txt` 記錄建置用的 tag、commit、tree 與 patch 名稱。
-- 腳本最後印出 `server_path: …`，把它填進設定：
+- 腳本最後印出 `server_path: …`。用預設的輸出位置時，程式自己找得到。用了 `--out` 才要填進設定：
 
   ```yaml
   model_options:
@@ -340,7 +340,7 @@ tools/build-whispercpp-fork.sh [--out DIR] [--test-programs] [--cache DIR]
   ```
 
 - `--test-programs` 另外建 `whisper-stream-encode` 與 `whisper-stream-decode`（patch 加的測試程式，放在 `whisper.cpp/test-programs/`，帶自己的函式庫：它們不呼叫 `ggml_backend_load_all()`，所以用另一次把 backend 連結進去的建置，而不是 server 那份 `GGML_BACKEND_DL` 的建置）。發版前用真的模型手動跑 `--api-test`（CI 只用很小的合成模型跑，見下面的「用 sanitizer 檢查 fork」；真的模型要下載約 1 GB）：`test-programs/whisper-stream-decode -m <r6 的 ggml 模型> --adapter <adapter.gguf> --api-test`，應該是 61/61。這兩個程式不會進 MSI 或 AppImage。
-- 指到舊的原版 `whisper-server`（沒有 fork）的 `server_path` 仍然照舊可用，只是沒有即時預覽。app 把它當成「沒有預覽」，開關下方的訊息會說這個 `whisper-server` 是沒有即時預覽的版本；要預覽就用這個腳本建 fork，再把 `server_path` 指過去。要在原始碼執行上用預覽，還要設 `model_options.local.backend: whispercpp`。
+- 指到舊的原版 `whisper-server`（沒有 fork）的 `server_path` 仍然照舊可用，只是沒有即時預覽。app 把它當成「沒有預覽」，開關下方的訊息會說這個 `whisper-server` 是沒有即時預覽的版本；要預覽就用這個腳本建 fork，再把 `server_path` 指過去。
 - Windows：`build-whispercpp.ps1 -TestPrograms` 另外建一份 backend 連結進去的版本，把兩個測試程式與它們的 DLL 放在輸出資料夾的 `test-programs\`；`ci.py stage` 一律不把它們放進 MSI，而且 stage 會讀 `whisper.cpp-fork.txt`，與 checkout 的 patch 清單不同（例如快取了舊的原版建置）就失敗。MSVC 建置在 #168 之前從未編譯過這些 patch 的 C++。
 
 ### 用 sanitizer 檢查 fork（#269）
@@ -352,9 +352,15 @@ tools/native-sanitizers.sh asan      # 釋放後使用、越界、記憶體洩�
 tools/native-sanitizers.sh tsan      # 執行緒之間的資料競爭
 ```
 
-- 需要 git、cmake、ninja、有 sanitizer 函式庫的 gcc，以及有 numpy 的 Python（不是 `python3` 時用 `--python` 指定）。只用 CPU。預設用掉所有核心，`--jobs N` 限制編譯時的數量；`--work DIR` 指定原始碼、建置結果與 `logs/` 放哪裡，不指定就用新的暫存資料夾，用完要自己刪。
+- 需要 git、cmake、ninja、有 sanitizer 函式庫的 gcc，以及裝了程式套件的 Python（不是 `python3` 時用 `--python` 指定）。只用 CPU。預設用掉所有核心，`--jobs N` 限制編譯時的數量；`--work DIR` 指定原始碼、建置結果與 `logs/` 放哪裡，不指定就用新的暫存資料夾，用完要自己刪。
 - 只下載固定版本的 whisper.cpp 原始碼（commit 與套完 patch 的 tree hash 都會檢查；`--source DIR` 改用已有的 clone）。不下載模型：`tools/streaming-d/tiny_model.py` 用 whisper.cpp 的 repository 裡的詞彙檔做一個約 10 MB 的合成模型。它聽不懂任何話，只用來執行每一條程式路徑。
 - 結束碼 0 表示沒有任何回報，而且每一項檢查都通過；有回報時內容會印出來。`tsan` 若一開始就停在 `unexpected memory mapping`，是核心的位址隨機化位元太多，先執行 `sudo sysctl vm.mmap_rnd_bits=28`（CI 也這樣做）。
+
+同一個腳本也檢查程式的引擎有沒有遵守 `docs/api/openapi.yaml`（#383）。`tests/local_engine_bridge.py` 把本機引擎放在伺服器的 API 後面，再跑每個伺服器都要通過的那組測試。發版前可以用真的模型手動跑：
+
+```bash
+python tests/local_engine_bridge.py --server <whisper-server> --model <ggml 模型> --vad <VAD 模型> --audio <有人說話的 wav>
+```
 
 改了 patch、測試或腳本之後，用對照組確認 sanitizer 還抓得到錯。它把一個已知的錯放回去，**抓到了才算通過**：
 

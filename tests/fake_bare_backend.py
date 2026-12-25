@@ -9,12 +9,18 @@ Whisper.
         server.url          'http://127.0.0.1:<port>', without /v1
         server.seen         [(method, path, headers)] of every request
 
-It ignores every field and answers any sound with the same words. `details=False`: the same server without
-GET /v1/capabilities, as one from before the route. `answers`: {path: (status, headers, bytes)} that stand in
-for what a GET would get, for the tests of a server that does something wrong.
+It refuses a language it does not list, ignores every other field and answers any sound with the same words.
+`details=False`: the same server without GET /v1/capabilities, as one from before the route. For the tests of
+another server, or of one that does something wrong:
+
+    answers     {path: (status, headers, bytes)} that stand in for what a GET would get
+    said        members put over those of GET /v1/capabilities
+    transcribe  transcribe(fields, audio) -> (status, body as a dict) in place of the one below
 """
 import json
 import threading
+from email.parser import BytesParser
+from email.policy import HTTP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 KEY = 'bare-key-for-tests'
@@ -25,18 +31,42 @@ DETAILS = {'id': MODEL, 'languages': ['zh'], 'punctuation': False, 'word_list': 
            'request_fields': [], 'window_s': False, 'timestamps': False, 'corrections': False}
 
 
+def refusal(kind, message):
+    return {'error': {'message': message, 'type': kind}}
+
+
+def transcribe(fields, audio):
+    if fields.get('language', 'zh') != 'zh':
+        return 422, refusal('invalid_request_error', 'invalid field: language')
+    return 200, {'text': TEXT}
+
+
+def form_of(headers, body):
+    """({name: text}, the bytes of the file) of a multipart request."""
+    message = BytesParser(policy=HTTP).parsebytes(
+        b'Content-Type: ' + headers['Content-Type'].encode() + b'\r\n\r\n' + body)
+    fields, audio = {}, b''
+    for part in message.iter_parts():
+        name, payload = part.get_param('name', header='content-disposition'), part.get_payload(decode=True)
+        if name == 'file':
+            audio = payload
+        else:
+            fields[name] = payload.decode('utf-8')
+    return fields, audio
+
+
 class BareBackend:
-    def __init__(self, details=True, answers=None, version=VERSION):
+    def __init__(self, details=True, answers=None, version=VERSION, model=MODEL, said=None, transcribe=transcribe):
         self.seen = []
         self.answers = answers or {}
         self.gets = {
             '/health': {'status': 'ok', 'version': version, 'ready': True, 'quick': True,
                         'capabilities': []},
-            '/v1/models': {'object': 'list', 'data': [{'id': MODEL, 'object': 'model'}]},
+            '/v1/models': {'object': 'list', 'data': [{'id': model, 'object': 'model'}]},
         }
         if details:
-            self.gets['/v1/capabilities'] = {'version': version, 'transcription_models': [MODEL],
-                                             'model_details': [DETAILS]}
+            self.gets['/v1/capabilities'] = {'version': version, 'transcription_models': [model],
+                                             'model_details': [DETAILS], **(said or {})}
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -54,7 +84,7 @@ class BareBackend:
                 self.wfile.write(data)
 
             def refused(self, status, kind, message):
-                self.send(status, {'error': {'message': message, 'type': kind}})
+                self.send(status, refusal(kind, message))
 
             def allowed(self):
                 if self.path == '/health' or self.headers.get('Authorization') == 'Bearer ' + KEY:
@@ -78,10 +108,12 @@ class BareBackend:
                 if self.path != '/v1/audio/transcriptions':
                     self.refused(404, 'invalid_request_error', 'not found')
                 elif self.allowed():
-                    if b'name="response_format"\r\n\r\ntext\r\n' in body:
-                        self.send(200, TEXT.encode(), 'text/plain; charset=utf-8')
+                    fields, audio = form_of(self.headers, body)
+                    status, answer = transcribe(fields, audio)
+                    if status == 200 and fields.get('response_format') == 'text':
+                        self.send(200, answer['text'].encode(), 'text/plain; charset=utf-8')
                     else:
-                        self.send(200, {'text': TEXT})
+                        self.send(status, answer)
 
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.server.daemon_threads = True

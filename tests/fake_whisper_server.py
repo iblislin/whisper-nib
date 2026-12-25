@@ -11,6 +11,7 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
                   fields of every /inference request)
     exit_on_start int: print a load error to stderr and exit with this code
     loading_s     float: answer /health with 503 for this long before 200
+    health        str: the body of that 200; without it a stock server's (patch 0030 adds `features`)
     prompt_tokens int: the token count the probe should see; logged the way
                   whisper_full_with_state does when max_context is too small
     die_times     int: the first N non-probe /inference requests (counted across restarts
@@ -324,7 +325,7 @@ def main():
                 if time.monotonic() - started < control.get('loading_s', 0):
                     self._send(503, '{"status":"loading model"}', 'application/json')
                 else:
-                    self._send(200, '{"status":"ok"}', 'application/json')
+                    self._send(200, control.get('health', '{"status":"ok"}'), 'application/json')
             elif self.path == '/stream/info' and info is not None:
                 if control.get('info_while'):
                     record({'info_asked': time.monotonic()})

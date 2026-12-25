@@ -263,6 +263,7 @@ class BackendStagesSpec(twb.FakeServerCase):
             port = 1
             device_log = wcpp.DeviceLog()
             line_hook = None
+            features = frozenset()
 
             def __init__(self, opts, server_log=None):
                 pass

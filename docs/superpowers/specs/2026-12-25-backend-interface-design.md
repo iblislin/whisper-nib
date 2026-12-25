@@ -420,6 +420,11 @@ from 0.4.1 **before** anything is changed.
 | 6 | Server: the backend service fills in the entry, the gateway passes it on, cuts it to the key, adds aliases and length, sets its queue | M | **#305** (T5 and T8) |
 | 7 | `corrections` in the request, the entry and the page | M, inside #224 | 4, the measurement of #224; for the server also 6 |
 
+**As built in step 4 (2026-12-26):** `WhisperCppBackend.details` is the entry, `.features` what the server's
+`/health` names (patch 0030). The program does not assemble the whole answer of section 5: nobody reads it there, and
+the preview's state stays in `.preview`. Only the bridge in `tests/` writes the answer, without `streaming_preview`.
+`start_prompt` has no member in the entry, because `prompt` is the text before as well; step 5 reads `.features` for it.
+
 **Not dependent on #305:** 1 to 5, and the local part of 7. So the contract can land first, and #305 is written against it from the start.
 #305 should then **not** give `WhisperCppBackend` a fixed set of capabilities as `SpeachesBackend` has.
 **#377** (new name of the package) comes after all of this.
