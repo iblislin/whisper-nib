@@ -1041,9 +1041,6 @@ class CorrectionSource(QObject):
         while picks and picks[-1][0] == text:
             picks.pop()
 
-    def typed(self, key):
-        """The user has typed in the box of `key`."""
-
     def reload(self):
         """Re-read the rows and labels, then emit historyChanged."""
         raise NotImplementedError
@@ -1135,8 +1132,8 @@ class CorrectionState(CorrectionSource):
         self.sessions = {}      # wav -> SessionInfo, for the segments of continuous sessions
         self._segment_count = (None, {})    # see is_segment
         self.excluded = set()   # wavs excluded from training (#186), read with the history
-        # Rows whose draft is older than their 「這段沒有說話」 mark (#350): typing takes a key out.
-        self.drafts_before_mark = set()
+        # key -> the draft that was there when the row was marked 「這段沒有說話」 (#350, #361)
+        self.drafts_before_mark = {}
 
     def reload(self):
         """Re-read the recent dictations and their labels from the recordings folder."""
@@ -1148,9 +1145,6 @@ class CorrectionState(CorrectionSource):
         self.sessions = read_sessions(wavs)
         self.excluded = training_exclusion.excluded_wavs(recordings_dir()) & set(wavs)
         self.historyChanged.emit()
-
-    def typed(self, key):
-        self.drafts_before_mark.discard(key)
 
     # -- #186 ----------------------------------------------------------------------------------
 
@@ -1176,8 +1170,9 @@ class CorrectionState(CorrectionSource):
             return self.statuses.get(key)
         if on:
             record_silence(key, original)
+            self.drafts_before_mark.pop(key, None)
             if key in self.drafts:
-                self.drafts_before_mark.add(key)
+                self.drafts_before_mark[key] = self.drafts[key]
         else:
             undo_silence(key)
         self.statuses.pop(key, None)
@@ -1201,7 +1196,7 @@ class CorrectionState(CorrectionSource):
         try:
             record_delete.delete_record(recordings_dir(), key)
             self.drafts.pop(key, None)
-            self.drafts_before_mark.discard(key)
+            self.drafts_before_mark.pop(key, None)
             self.picks.pop(key, None)
         finally:
             self.reload()
@@ -1961,10 +1956,12 @@ class CorrectionPanel(QWidget):
             self.state.drafts.pop(wav, None)    # what was submitted is no draft any more
 
     def _draft_of_a_mark(self, wav):
-        """Whether `wav` has a draft and is marked 「這段沒有說話」. Then the draft stays, also when it
-        is the recognised text: the mark hides the correction it differs from, and undoing the mark
-        brings that one back."""
-        return wav in self.state.drafts and self.state.is_silent(wav)
+        """Whether `wav` has a draft that was there when it was marked 「這段沒有說話」. Then the draft
+        stays, also when it is the recognised text: the mark hides the correction it differs from, and
+        undoing the mark brings that one back. Without such a draft the recognised text is only what
+        the mark shows, and no draft: a letter was typed and undone (#361)."""
+        return (wav in self.state.drafts and self.state.is_silent(wav)
+                and wav in self.state.drafts_before_mark)
 
     def _keep_draft(self):
         """Remember the text box as the draft of the row it belongs to, unless it holds nothing
@@ -1994,7 +1991,6 @@ class CorrectionPanel(QWidget):
         if self._loading or self._shown_wav is None:
             return
         self.state.drop_undone_picks(self._shown_wav, self.edit.toPlainText())
-        self.state.typed(self._shown_wav)
         self._keep_draft()
         self.state.draftTyped.emit(self._shown_wav, self.edit.toPlainText(), self)
 
@@ -2803,7 +2799,8 @@ class CorrectionPanel(QWidget):
             draft = (new if key == wav else state.drafts.get(key, '')).strip()
             text = texts[key] = draft or self._seed_text(key, indexed).strip()
             if state.is_silent(key) and (text == original.strip() or (
-                    key != wav and key in state.drafts_before_mark)):
+                    key != wav and key in state.drafts
+                    and state.drafts[key] == state.drafts_before_mark.get(key))):
                 continue        # its right text is nothing; the label stays, also of the selected one
             # (an unchanged one exactly as it was pasted, and the space behind it stays)
             pieces.append(indexed if text == original.strip()
