@@ -1638,6 +1638,12 @@ class Review(Case):
         message = window.missing_message
         self.assertTrue(message.isVisible())
         self.assertEqual(message.header_text(), '原始檔已經不是同一個檔案')
+        window.panel.list.setCurrentRow(1)
+        self.assertEqual(window.panel.timeline.message(), message.header_text(), 'one reason')
+        window.toolbox.set_whole(True)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=False) as confirm:
+            self.assertIsNone(window.export_audio())
+        self.assertEqual(confirm.call_args.args[1:3], (message.header_text(), message.text()))
         self.assertIn('不能繼續', message.text())
         self.assertNotIn('按「繼續」', window.review_status.text())
         cell = window.past_table.cell_widget(window._past_ids.index(other.id), tw.RESUME_COLUMN)
@@ -2787,7 +2793,7 @@ class TheClipIsNotHereYet(Case):
         self.choose_and_press(1)
         self.gate.set()
         wait_until(lambda: self.panel.timeline.message(), what='the message')
-        self.assertIn('decode_failed', self.panel.timeline.message())
+        self.assertEqual(self.panel.timeline.message(), '無法讀取原始檔的這一段')
         self.assertFalse(self.panel.timeline.isPlaying())
         self.assertFalse(self.panel._clip_awaited)
         self.panel.list.setCurrentRow(2)            # and the next line is as usual
@@ -2939,7 +2945,7 @@ class Source(Case):
         source.load_audio('0', lambda key, data, message: answers.append((data, message)))
         wait_until(lambda: answers, what='the failure')
         self.assertIsNone(answers[0][0])
-        self.assertIn('decode_failed', answers[0][1])
+        self.assertEqual(answers[0][1], '無法讀取原始檔的這一段', 'no word of the program')
 
     def test_a_request_the_user_has_left_is_not_decoded(self):
         record = self.transcript()
