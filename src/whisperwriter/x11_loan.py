@@ -146,6 +146,11 @@ class Loan:
         """Nobody has put anything else on the clipboard, nor have we."""
         return self._clipboard.holds(self)
 
+    def follows(self, before):
+        """This Loan takes the place of `before` in the same paste, whose key has not gone out yet: who has read
+        the text there has read it before the key (#301)."""
+        self._early |= before._early
+
     def key_is_next(self, target=None):
         """The paste key goes out now, to the window `target`."""
         self._clipboard._ask(self._clipboard._key_is_next, self, target)

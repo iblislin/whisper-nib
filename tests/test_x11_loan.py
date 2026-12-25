@@ -248,6 +248,12 @@ class Case(unittest.TestCase):
     def verdicts(self):
         return [line for line in self.lines if line.startswith('Clipboard:')]
 
+    def echoed_before_the_key(self):
+        """The key waits until another program has the clipboard, on a busy computer too: so our text is put
+        there a second time, right before the key."""
+        return mock.patch.object(sim_mod.X11Route, 'settle', lambda _route: self.within(
+            lambda: sim_mod._x11_clipboard.loan() is None, 'the echo'))
+
 
 class WhatTheProgramGets(Case):
     def slow(self, delay):
@@ -347,6 +353,19 @@ class OtherReaders(Case):
                 loan.key_is_next(program.window)
                 for process in late:
                     loan.asked(process, True)
+                self.assertEqual(loan.verdict(), verdict)
+
+    def test_who_read_it_before_the_key_and_again_when_it_was_put_there_a_second_time(self):
+        program, watcher = Program(self, 'never'), 2 ** 22 + 1      # (no such process)
+        for told, verdict in ((True, x11_loan.UNREAD), (False, x11_loan.UNSURE)):       # (False: the control)
+            with self.subTest(told=told):
+                before = sim_mod._x11_clipboard.lend(NEW, OLD)
+                before.asked(watcher, True)
+                loan = sim_mod._x11_clipboard.lend(NEW, OLD)
+                if told:
+                    loan.follows(before)
+                loan.key_is_next(program.window)
+                loan.asked(watcher, True)
                 self.assertEqual(loan.verdict(), verdict)
 
     def test_the_first_look_of_a_chromium_browser_is_not_the_paste(self):
@@ -512,8 +531,8 @@ class SomebodyEmptiesTheClipboard(Case):
             seen.append(real(clipboard, loan))
             return seen[-1]
 
-        Program(self, '--echo', '0')
-        with mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', 2.5), \
+        Program(self, '--echo', '0.05')
+        with mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', 2.5), self.echoed_before_the_key(), \
                 mock.patch.object(x11_loan.Clipboard, 'echo', echo):
             self.paste(Program(self, 'never'))
             self.within(lambda: any(seen), 'the wait to know of the echo')
