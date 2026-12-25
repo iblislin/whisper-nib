@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication
 from whisperwriter import error_log
 from whisperwriter import session_lock
 from whisperwriter import transcription
+from whisperwriter.ui.widgets.modal import Modal
 
 # The failures that leave a text on the clipboard instead of pasting it (input_simulation.py).
 LEFT_ON_THE_CLIPBOARD = (error_log.SCREEN_LOCKED, error_log.OWN_WINDOW, error_log.NO_PASTE_KEY,
@@ -77,7 +78,8 @@ def find(app):
         'clipboard': unpasted is not None and unpasted.waits(),
         'settings': window is not None and window.has_unsaved_changes(),
         'correction': any(panel.has_draft_in_view() for panel in panels),
-        'dialog': QApplication.activeModalWidget() is not None,
+        # a question of ours that waits for its answer is no modal window of Qt (#375)
+        'dialog': (Modal.running() or QApplication.activeModalWidget()) is not None,
         'transcripts': queue is not None and queue.active(),
         'unsaved': store is not None and bool(store.unsaved()),     # #351
         'export': view is not None and view.audio_exporting(),

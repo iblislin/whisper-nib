@@ -48,6 +48,7 @@ from whisperwriter import update_ui  # noqa: E402
 from whisperwriter import update_toast  # noqa: E402
 from whisperwriter import updater  # noqa: E402
 from whisperwriter.input_simulation import OWN_WINDOW, SCREEN_LOCKED, PasteNotSent  # noqa: E402
+from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 from whisperwriter.ui.widgets.table import Table  # noqa: E402
 from whisperwriter.tray import Tray  # noqa: E402
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
@@ -1008,6 +1009,39 @@ class WhatCountsAsBusy(Case):
         dialog.show()
         self.assertEqual(self.found(), ['dialog'])
         dialog.close()
+        self.assertEqual(self.found(), [])
+
+    def test_a_question_of_our_own_holds_the_update_back_until_it_is_answered(self):
+        # #375: a Modal of ours is no modal window of Qt, and the update went over the open question
+        self.REAL_MODALS = True         # tests/modal_guard.py
+        self.window.show()
+        for where, parent in (('over the window', self.window), ('in a window of its own', None)):
+            with self.subTest(where):
+                self.installed.clear()
+                self.ctl.find_blockers = lambda: update_blockers.find(self.app)
+                seen = []
+
+                def while_it_is_open():
+                    try:
+                        self.ctl._ready = 'x.msi'
+                        self.ctl.pending = offer()
+                        self.ctl._install_when_free()
+                        seen.append((self.ctl.state, self.ctl.blockers, list(self.installed)))
+                    finally:
+                        Modal.running().reject()
+                QTimer.singleShot(0, while_it_is_open)
+                question = Modal('Delete?', 'This transcript', parent)
+                self.addCleanup(question.dispose)
+                question.add_action('Cancel')
+                question.exec()
+                self.assertEqual(seen, [('waiting', ['dialog'], [])])
+                assert_within(self, lambda: self.installed, 'the installation, after the answer')
+
+    def test_a_notice_that_nobody_waits_for_does_not_hold_it_back(self):
+        self.window.show()
+        notice = Modal('A notice', 'It stays while the program goes on', self.window, blocking=False)
+        self.addCleanup(notice.dispose)
+        notice.show_modal()
         self.assertEqual(self.found(), [])
 
     def test_work_in_the_background(self):
