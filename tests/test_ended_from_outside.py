@@ -203,7 +203,8 @@ class EndedFromOutside(unittest.TestCase):
             with self.subTest(way):
                 status, cleaned, found, sound = self.end(way)
                 self.check_text(found)
-                self.assertEqual((status, cleaned, sound), (0, [], 5))
+                # as at Exit (#318)
+                self.assertEqual((status, cleaned, sound), (0, CLEANED, 5))
 
     def test_the_session_ends_and_windows_stops_it_at_once(self):
         status, cleaned, found, sound = self.end('session')
