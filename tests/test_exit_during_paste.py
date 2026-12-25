@@ -22,16 +22,31 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import subprocess
+import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 import test_x11_loan  # noqa: E402
 
-READS_AFTER_S = 2.5         # after the key; longer than main.DICTATION_EXIT_WAIT_S
+READS_AFTER_S = 2.5         # (Windows) after the key; longer than main.DICTATION_EXIT_WAIT_S
 OLD, NEW = test_x11_loan.OLD, test_x11_loan.NEW
+
+# The program in front, which can also be given a file instead of a number of seconds: it reads when that is there.
+SLEEPS = 'time.sleep(float(delay))'
+assert test_x11_loan.PROGRAM.count(SLEEPS) == 1
+WAITS_FOR_A_FILE = '''
+import os, time
+def wait(delay):
+    if not os.path.isabs(delay):
+        time.sleep(float(delay))
+    else:
+        while not os.path.exists(delay):
+            time.sleep(0.01)
+''' + test_x11_loan.PROGRAM.replace(SLEEPS, 'wait(delay)')
 
 PROGRAM = textwrap.dedent('''
     import atexit, os, signal, sys, threading, time, types
@@ -41,7 +56,7 @@ PROGRAM = textwrap.dedent('''
     from fake_windows_clipboard import WORD, FakeWindows
     from whisperwriter import input_simulation as sim, main, result_thread, sigterm, updater, win_clipboard, x11_loan
     from whisperwriter.last_paste import LastPaste
-    system, during, way, window, reads_after, old, new = sys.argv[1:]
+    system, during, way, window, reads_after, end_after, old, new = sys.argv[1:]
     said = lambda *words: print(*words, flush=True)
     key_is_out = threading.Event()
 
@@ -50,6 +65,10 @@ PROGRAM = textwrap.dedent('''
     sim.blocked_reason = lambda: None
     sim.activate_window = lambda _window: None
     if system == 'windows':
+        # How long a paste waits for its reader is not the question here (test_windows_clipboard_bounded.py has
+        # it): with the 3.4 s of the program the reader, which comes after 2.5 s, had 0.9 s for a machine that
+        # stands still, and then nobody had read the text and it stayed, as it should.
+        sim.WINDOWS_READ_TIMEOUT_S = sim.WINDOWS_LEAVE_S = 25
         windows, pasted = FakeWindows(old), []
         sim._windows_clipboard = win_clipboard.Clipboard(windows)
         sim.active_window_id = lambda: str(WORD)
@@ -114,9 +133,14 @@ PROGRAM = textwrap.dedent('''
 
     def look():
         if system == 'x11':
-            loan = sim._x11_clipboard.loan()
+            loan = sim._x11_clipboard.last()
             if loan is not None and loan.sent:
                 key_is_out.set()
+            if end_after == 'read':         # at once: the old content is not back yet, the end has to do it
+                if loan is not None and loan.sent and loan.verdict() == x11_loan.READ:
+                    timer.stop()
+                    end()
+                return
         if key_is_out.is_set():
             timer.stop()
             QTimer.singleShot(300, end)
@@ -136,11 +160,12 @@ PROGRAM = textwrap.dedent('''
 ''')
 
 
-def end_during_a_paste(system, during, way, window='', reads_after=READS_AFTER_S):
+def end_during_a_paste(system, during, way, window='', reads_after=READS_AFTER_S, end_after='key'):
+    """`end_after`: the program ends 0.3 s after the 'key', or as soon as the text was 'read' (X11)."""
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONUNBUFFERED='1',
                PYTHONPATH=os.pathsep.join((os.path.join(REPO, 'src'), os.path.join(REPO, 'tests'))))
-    return subprocess.run([sys.executable, '-c', PROGRAM, system, during, way, window, str(reads_after), OLD, NEW],
-                          capture_output=True, text=True, timeout=50, env=env)
+    return subprocess.run([sys.executable, '-c', PROGRAM, system, during, way, window, str(reads_after), end_after,
+                           OLD, NEW], capture_output=True, text=True, timeout=50, env=env)
 
 
 class OnWindows(unittest.TestCase):
@@ -162,24 +187,37 @@ class OnWindows(unittest.TestCase):
 
 
 class OnX11(test_x11_loan.Case):
-    def check(self, during, way, reads_after, stays):
-        program = test_x11_loan.Program(self, str(reads_after))
-        done = end_during_a_paste('x11', during, way, program.window)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.within(lambda: program.pasted, 'the paste')
+    def check(self, during, way, stays, reads_after=0, end_after='key'):
+        """With `end_after` 'key' the program in front reads only when ours has ended."""
+        with tempfile.TemporaryDirectory() as folder:
+            ended = os.path.join(folder, 'ended')
+            # (not SIGSTOP: tests/stall_helper.py lets every process go on again)
+            with mock.patch.object(test_x11_loan, 'PROGRAM', WAITS_FOR_A_FILE):
+                program = test_x11_loan.Program(self, ended if end_after == 'key' else str(reads_after))
+            done = end_during_a_paste('x11', during, way, program.window, end_after=end_after)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertTrue(end_after == 'read' or not program.pasted, 'the control: not read before the end')
+            with open(ended, 'w', encoding='utf-8'):
+                pass
+            self.within(lambda: program.pasted, 'the paste')
         self.assertEqual((program.pasted, self.on_the_clipboard()), ([NEW], stays), done.stdout)
 
     def test_exit_and_sigterm_before_it_was_read(self):
+        """Until 2026-12-25 the reader came 2.5 s after the key. The end by SIGTERM gives the clipboard away
+        after 2.3 s when a dictation is being transcribed: on a slow machine it had been read by then, and the
+        old content went back, as it should."""
         for during, way in (('alone', 'exit'), ('session', 'exit'), ('alone', 'sigterm'), ('dictation', 'sigterm')):
             with self.subTest(way=way, during=during):
                 self.copy(OLD)
-                self.check(during, way, READS_AFTER_S, NEW)
+                self.check(during, way, NEW)
 
     def test_when_it_was_read_the_old_content_stays(self):
-        for way in ('exit', 'sigterm'):
-            with self.subTest(way):
+        """However long the reader takes. Until 2026-12-25 the end came 0.3 s after the key: a reader that was
+        slower than that had read nothing yet, and then the new text stays, as it should."""
+        for way, reads_after in (('exit', 0), ('sigterm', 0), ('exit', 0.6), ('sigterm', 0.6)):
+            with self.subTest(way, reads_after=reads_after):
                 self.copy(OLD)
-                self.check('alone', way, 0, OLD)
+                self.check('alone', way, OLD, reads_after, end_after='read')
 
 
 if __name__ == '__main__':
