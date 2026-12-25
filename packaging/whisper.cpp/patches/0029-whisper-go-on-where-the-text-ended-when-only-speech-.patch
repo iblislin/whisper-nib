@@ -1,0 +1,80 @@
+From a2a8b30e3774f9ebac3d40f49952c979161cf263 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Fri, 25 Dec 2026 11:42:23 +0800
+Subject: [PATCH] whisper : go on where the text ended when only speech is left
+
+Two rules skip the rest of a window of 30 s, and speech with it:
+
+- a text that ends early in one time stamp means "no speech after it"
+  (#2629), so the next window begins 30 s later. After the voice detection
+  there is no long silence, and the model had stopped too soon;
+- a text without an end time failed. It was decoded five more times at
+  higher temperatures, and then the next window began 30 s later too.
+  That happens when one long sentence fills the window.
+
+With the voice detection on, a full window that ends 1 s or more early is
+now continued from its last time stamp. A text without an end time is
+taken, and ends at the time stamp that the model holds most likely there,
+if that is 25 s or later; an earlier one is not believed.
+
+Without the voice detection nothing changes: there the first rule keeps
+text out that would be invented in silence.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_015Nrt2UfHrsuygLYcoyUFMc
+---
+ src/whisper.cpp | 22 +++++++++++++++++++++-
+ 1 file changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index cbd1473..0c3f21b 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -8751,6 +8751,12 @@ int whisper_full_with_state(
+ 
+     int seek = seek_start;
+ 
++    // After the voice detection there is no long silence left. What a full window did not reach, or gave no end
++    // time, is then speech, so the next window begins where the text ended and not 30 s later.
++    const bool speech_only     = state->has_vad_segments;
++    const int  seek_delta_min  = 100;  //  1 s: what counts as stopping early, and the least step
++    const int  seek_delta_full = 2500; // 25 s: a text without an end time fills the window, else it is not believed
++
+     std::vector<whisper_token> prompt;
+     prompt.reserve(whisper_n_text_ctx(ctx));
+ 
+@@ -9169,8 +9175,15 @@ int whisper_full_with_state(
+                            (has_ts && seek + seek_delta + delta_min >= seek_end)       // end of audio reached (100ms)
+                            ) {
+                             if (result_len == 0 && !params.no_timestamps) {
++                                // the end time that the model holds most likely at this place
++                                const int seek_delta_eot = 2*(token.tid - whisper_token_beg(ctx));
++
+                                 if (seek + seek_delta + delta_min >= seek_end) {
+                                     result_len = i + 1;
++                                } else if (speech_only && token.id == whisper_token_eot(ctx) && i > 0 && seek_delta_eot >= seek_delta_full) {
++                                    WHISPER_LOG_DEBUG("%s: decoder %d: no end time, go on from %d\n", __func__, j, seek_delta_eot);
++                                    seek_delta = seek_delta_eot;
++                                    result_len = i; // without the end of text
+                                 } else {
+                                     WHISPER_LOG_DEBUG("%s: decoder %d failed (result_len = 0)\n", __func__, j);
+                                     failed = true;
+@@ -9535,7 +9548,14 @@ int whisper_full_with_state(
+                 !max_tokens_timestamp_ending &&
+                 tokens_cur[tokens_cur.size() - 2].id < whisper_token_beg(ctx) &&
+                 tokens_cur[tokens_cur.size() - 1].id > whisper_token_beg(ctx);
+-            if (single_timestamp_ending) {
++
++            // a full window that ends early although only speech is left: the text stopped too soon
++            const bool stopped_early = speech_only &&
++                seek_end - seek > WHISPER_CHUNK_SIZE*100 &&
++                seek_delta >= seek_delta_min &&
++                seek_delta <= WHISPER_CHUNK_SIZE*100 - seek_delta_min;
++
++            if (single_timestamp_ending && !stopped_early) {
+                 WHISPER_LOG_DEBUG("single timestamp ending - skip entire chunk\n");
+                 seek_delta = std::min(seek_end - seek, WHISPER_CHUNK_SIZE * 100);
+             }
+-- 
+2.56.1
+

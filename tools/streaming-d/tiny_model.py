@@ -51,7 +51,9 @@ def read_vocabulary(path):
         return n_vocab, n_mels, f.read(end - 48)
 
 
-def write_model(path, vocabulary, seed):
+def write_model(path, vocabulary, seed, said=None):
+    """`said`: what the model writes in every window in place of random words, a list of (token, token held second most
+    likely or None), from the first place after the three start tokens on. Then comes the end."""
     n_vocab, n_mels, head = vocabulary
     r, w = np.random.default_rng(seed), WIDTH
 
@@ -71,7 +73,12 @@ def write_model(path, vocabulary, seed):
         words /= np.linalg.norm(words, axis=1, keepdims=True)
         text = r.choice(np.arange(5000, 20000), TEXT_CTX, replace=False)        # ordinary words
         text[TEXT_PLACES:] = END_OF_TEXT
-        tensor('decoder.positional_embedding', 20 * words[text])
+        places = 20 * words[text]
+        for i, (token, second) in enumerate(said or []):
+            places[2 + i] = 20 * words[token] + (0 if second is None else 11 * words[second])
+        if said:
+            places[2 + len(said):] = 20 * words[END_OF_TEXT]
+        tensor('decoder.positional_embedding', places)
         tensor('encoder.positional_embedding', noise(AUDIO_CTX, w))
         tensor('decoder.token_embedding.weight', 2 * words, f16=True)
         tensor('encoder.conv1.weight', noise(w, n_mels, 3), f16=True)

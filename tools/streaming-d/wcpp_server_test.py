@@ -73,7 +73,7 @@ STEPS = ['model', 'inference', 'adapter', 'stream', 'buffers', 'warmup']
 START = [f'{what} {step}' for step in STEPS for what in ('allocating', 'allocated')] + ['ready']
 ERR_MEMORY, ERR_ADAPTER = -4, -7
 MAX_FEED = 60 * SAMPLE_RATE * 2
-CASES = ('off', 'tokens', 'start_prompt', 'detection', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
+CASES = ('off', 'tokens', 'start_prompt', 'detection', 'windows', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
 NO_VAD = [(k, v) for k, v in FIELDS if not k.startswith('vad')] + [('vad', 'false')]
 
 # From the Nth on (counted from 1), fails every allocation of at least FAIL_MIN bytes that ggml's CPU backend makes
@@ -289,6 +289,34 @@ class Suite:
         want = [(512 * (first + 1) / SAMPLE_RATE, 512 * (last + 2) / SAMPLE_RATE)]
         c(len(kept) == 1 and max(abs(x - y) for x, y in zip(kept[0], want[0])) < 0.05,
           'the windows after a loud end are speech', (kept, want))
+
+    def case_windows(self):
+        """After the voice detection a window that stops early, or has no end time, is not left 30 s later: the next one
+        begins where the text ended (patch 0029, #306)."""
+        c = self.check
+        vocabulary = tiny_model.read_vocabulary(self.a.model)
+        begin = 50364 + (vocabulary[0] >= 51866)        # <|0.00|>
+        words = [(t, None) for t in range(6000, 6010)]
+        vad = os.path.join(self.tmp, 'windows-vad.bin')
+        tiny_model.write_voice_detection(vad, always=True)
+        pcm = np.resize(self.clip, 40 * SAMPLE_RATE)
+        fields = [(k, {'prompt': '', 'carry_initial_prompt': 'false', 'max_context': '0',
+                       'temperature_inc': '0.00'}.get(k, v)) for k, v in FIELDS]
+        for name, said, ends in (
+                ('early', [(begin, None), *words, (begin + 900, None)], 18.0),
+                ('no-end', [(begin, None), *words, (tiny_model.END_OF_TEXT, begin + 1350)], 27.0),
+                ('doubtful', [(begin, None), *words, (tiny_model.END_OF_TEXT, begin + 600)], None)):
+            model = os.path.join(self.tmp, f'windows-{name}.bin')
+            tiny_model.write_model(model, vocabulary, 7, said)
+            with self.server('windows-' + name, model=model, vad=vad) as s:
+                for detection, want in (('true', [0.0, ends]), ('false', [0.0, 30.0])):
+                    status, r = s.infer(pcm, [(k, detection if k == 'vad' else v) for k, v in fields])
+                    c.same(status, 200, f'{name}: /inference of 40 s')
+                    begins = [round(x['start'], 1) for x in r.get('segments', [])]
+                    if want[1] is None:     # an end far from the window's own is not believed: that text has failed
+                        c(len(begins) == 2 and begins[1] != 12.0, f'{name}: where the windows begin', begins)
+                    else:
+                        c.same(begins, want, f'{name}: where the windows begin, detection {detection}')
 
     def case_api(self):
         c = self.check
@@ -574,7 +602,7 @@ def main():
         p.add_argument(k, required=True)
     p.add_argument('--vad')
     p.add_argument('--alloc-failures', action='store_true')
-    p.add_argument('--only', choices=('off', 'tokens', 'start_prompt', 'detection', 'kv_growth'), help='one case that needs no other case before it')
+    p.add_argument('--only', choices=('off', 'tokens', 'start_prompt', 'detection', 'windows', 'kv_growth'), help='one case that needs no other case before it')
     p.add_argument('--settle', type=float, default=0.3, help='seconds until a feed is surely running (default 0.3)')
     p.add_argument('--slow', type=float, default=1.0, help='factor on the time limits, for a sanitizer build')
     p.add_argument('--kv-min', type=int, default=50000000, metavar='BYTES')
