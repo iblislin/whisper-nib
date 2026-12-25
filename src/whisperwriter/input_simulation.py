@@ -1321,13 +1321,20 @@ class WindowsRoute(X11Route):
         """Ctrl+V over a selected text (#85). `guard()`: None, or why not; asked with Ctrl already down,
         and then nothing is sent: _NotOverTheSelection."""
         def right_before_v():
+            moves = typist.last_paste.moves
             refusal = guard()
             if refusal:
                 raise _NotOverTheSelection(refusal)
             try:
                 self._right_before_v(text, target)
+                # that may have waited for the clipboard (#389). Not the whole guard once more: it asks
+                # the other program, which takes time
+                if active_window_id() != target:
+                    raise _AnotherWindow
             except _AnotherWindow:      # the ordinary paste, which comes now, brings the target back
                 raise _NotOverTheSelection('the target window lost the focus') from None
+            if typist.last_paste.moves != moves:
+                raise _NotOverTheSelection('a key or a click came while the paste waited')
         hold = paste_key_hold_s()
         self._before_the_chord(max(hold, 0), target)
         with typist.last_paste.synthetic():

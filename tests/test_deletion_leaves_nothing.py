@@ -482,6 +482,7 @@ class TheNoteOfAnOpenDeletion(Folder):
         there = json.loads(self.tree()[note])
         self.assertEqual({part: sorted(names) for part, names in there.items()}, {
             'work': ['corrections-weak.jsonl', 'corrections.jsonl', 'evalset/evalset.jsonl'],
+            'choice': ['training-exclusions.jsonl'],
             'sound': ['', 'evalset', 'labeled']})
         numbers = [n for times in there['work'].values() for n in times] + [
             n for sounds in there['sound'].values() for sound in sounds for n in sound]
@@ -512,6 +513,57 @@ class TheNoteOfAnOpenDeletion(Folder):
                 self.open_deletion()
                 does()
                 self.assert_kept()
+
+    def test_a_choice_about_training_since_keeps_it(self):
+        """#389: left out of training, deleted, a file was held; then 「用於訓練」."""
+        excluded = training_exclusion.set_excluded
+        for name, before, since in (('used again', [True], [False]), ('left out', [], [True]),
+                                    ('there and back', [], [True, False]), ('and there', [True], [False, True])):
+            with self.subTest(name):
+                self.fill()
+                for choice in before:
+                    excluded(self.rec, A, choice)
+                with self.held(A), self.assertRaises(PermissionError):
+                    record_delete.delete_record(self.rec, A)
+                self.new_run()
+                for choice in since:
+                    excluded(self.rec, A, choice)
+                self.assert_kept()
+
+    def test_a_choice_from_before_the_deletion_and_one_about_another_do_not(self):
+        for before in ([], [True], [True, False]):
+            with self.subTest(before):
+                self.fill()
+                for choice in before:
+                    training_exclusion.set_excluded(self.rec, A, choice)
+                with self.held(A), self.assertRaises(PermissionError):
+                    record_delete.delete_record(self.rec, A)
+                self.new_run()
+                training_exclusion.set_excluded(self.rec, C, True)
+                self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
+                self.assertEqual(self.holding(END), [])
+
+    def test_what_the_deletion_itself_leaves_out_is_no_choice(self):
+        """Its last two steps: out of training, then the line in index.tsv. That line is held, twice, or the
+        program is killed between the two."""
+        def held(src, dst, real=os.replace):
+            if os.path.basename(dst) == 'index.tsv':
+                raise PermissionError(13, 'in use', dst)
+            return real(src, dst)
+        for name in ('held', 'killed'):
+            with self.subTest(name):
+                self.fill()
+                if name == 'killed':
+                    self.killed('replace', 'index.tsv')
+                else:
+                    with mock.patch.object(os, 'replace', held):
+                        with self.assertRaises(PermissionError):
+                            record_delete.delete_record(self.rec, A)
+                        self.new_run()
+                        self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+                self.assertIn(A, record_delete._indexed(self.rec), 'control')
+                self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
+                self.assertEqual(self.holding(END), [])
 
     def killed(self, before_op, name):
         """The deletion ends for good right before `before_op` of the file `name`."""

@@ -682,6 +682,11 @@ caller either (§13).
    - `'discard'`: `ConfigManager.reload_config()` (back to the last applied configuration),
      `update_widgets_from_config()`, `mark_clean()`, then close;
    - anything else (`'keep'`): ignore the close event; nothing changes.
+
+   Steps 2 and 3 are `settle_unapplied(program_ends=False)`: true when nothing is unapplied any more.
+   `main.py` calls it with `program_ends=True` before an exit or restart (#389); `'restart'` counts as
+   settled then, because the settings are saved and the program ends. The close that `quit()` brings
+   afterwards finds no edit and asks nothing.
 4. Closing: emit `settings_closed`, then the base class's close handling. The window is not
    destroyed: it can be shown again, and the application keeps running (the tray's Exit quits;
    `main.py` sets that policy).

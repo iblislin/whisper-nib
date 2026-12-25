@@ -2598,6 +2598,13 @@ class WhisperWriterApp(QObject):
             _write_open_text(self)
         return True
 
+    def _confirm_settings_exit(self):
+        """True to go on with an exit or restart: no edit in the settings window waits to be applied, or the
+        user has said what becomes of them. Asked here and not by the window's own close (#389), which
+        quit() brings only after the clean-up: whoever stayed had a program without hotkey and typing."""
+        window = getattr(self, 'settings_window', None)
+        return window is None or bool(window.settle_unapplied(program_ends=True))
+
     def _stop_transcripts(self, queue):
         """Cancel every job and wait (at most TRANSCRIPT_STOP_WAIT_S, the event loop running so
         the job's last events reach the queue) until the running one has reported, then write
@@ -2694,7 +2701,9 @@ class WhisperWriterApp(QObject):
         return finish
 
     def exit_app(self, why='Exit was chosen in the tray menu'):
-        if not self._confirm_transcripts_exit() or not self._confirm_unsaved_exit(tr(UNSAVED_EXIT)):
+        if (not self._confirm_transcripts_exit()
+                or not self._confirm_unsaved_exit(tr(UNSAVED_EXIT))
+                or not self._confirm_settings_exit()):
             return
         _say_ending(self, why)
         self.cleanup()
@@ -2702,7 +2711,8 @@ class WhisperWriterApp(QObject):
 
     def restart_app(self):
         if (not self._confirm_transcripts_exit()
-                or not self._confirm_unsaved_exit(tr(UNSAVED_RESTART))):
+                or not self._confirm_unsaved_exit(tr(UNSAVED_RESTART))
+                or not self._confirm_settings_exit()):
             return
         _say_ending(self, 'a restart was chosen')
         self.cleanup()

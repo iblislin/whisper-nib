@@ -232,9 +232,15 @@ def _block(reason):
         _blocked_until = time.monotonic() + BLOCKED_RETRY_S
 
 
-def _write_and_read(store, user, key):
-    """(what the store held before, what it holds after writing `key`)."""
+def _write_and_read(store, user, key, seen=None):
+    """(what the store held before, what it holds after writing `key`). `seen`, a dict: gets
+    'previous' right before the write, for a caller that this never returns to; and no write is made
+    any more once the caller has set 'given up' in it."""
+    seen = {} if seen is None else seen
     previous = store.get_password(service(), user)
+    if seen.get('given up'):
+        return previous, None
+    seen['previous'] = previous
     store.set_password(service(), user, key)
     return previous, store.get_password(service(), user)
 
@@ -357,12 +363,13 @@ def store(base_url, key):
     CredentialWriteError when it could not be stored or did not read back the same."""
     origin_ = origin(base_url)
     user = _user(origin_)
-    found = _system_store()
+    found, seen = _system_store(), {}
     if found is not None:
         store_, kind = found
         try:
-            previous, stored = _call(_write_and_read, store_, user, key)
+            previous, stored = _call(_write_and_read, store_, user, key, seen)
         except _Timeout:
+            seen['given up'] = True
             _block('timeout')
         except Exception as exc:
             _block(type(exc).__name__)
@@ -370,11 +377,21 @@ def store(base_url, key):
             if not _same(stored, key):
                 _set_back(store_, user, previous)
                 raise CredentialWriteError('the credential store did not return what was written')
-            _drop_file_entry(user)
+            try:
+                _drop_file_entry(user)
+            except OSError as exc:      # the old key stays in the file, and that one is used (#389)
+                _set_back(store_, user, previous)
+                raise CredentialWriteError(
+                    f'cannot write the credentials file ({type(exc).__name__})') from None
             with _lock:
                 _cache[origin_] = (key, Backend(kind, None))
             return Backend(kind, None)
-    _store_in_file(user, key)
+    try:
+        _store_in_file(user, key)
+    except CredentialWriteError:
+        if 'previous' in seen:          # the store may have the new key although it failed (#389)
+            _set_back(found[0], user, seen['previous'])
+        raise
     used = Backend('file', file_path())
     with _lock:
         _cache[origin_] = (key, used)
@@ -464,9 +481,12 @@ def _remove_from_store(store, origin_):
 def delete(base_url):
     """Remove the key for `base_url` from the store and the file. A key that is not there is not
     an error; a store that cannot be reached is (CredentialError, also while a slow or failing
-    one is left alone, #355): the key is still there, and nothing here has let go of it."""
+    one is left alone, #355), and so is a file that cannot be read or written (#389): the key is
+    still there, and nothing here has let go of it."""
     origin_ = origin(base_url)
     user = _user(origin_)
+    if _read_file() is None:        # looked at first, so that the store keeps its key too
+        raise CredentialError('the credentials file exists but cannot be read')
     found = _system_store()
     if found is None:
         if not _no_store():
@@ -474,11 +494,17 @@ def delete(base_url):
     else:
         _remove_from_store(found[0], origin_)
     with _lock:
-        entries = _read_file()
-        if entries and user in entries:
-            del entries[user]
-            _write_file(entries)
         _forget(origin_)        # also: a read that began before the removal has the old key
+        entries = _read_file()
+        if entries is None:
+            raise CredentialError('the credentials file exists but cannot be read')
+        if user in entries:
+            del entries[user]
+            try:
+                _write_file(entries)
+            except OSError as exc:
+                raise CredentialError(
+                    f'cannot write the credentials file ({type(exc).__name__})') from None
 
 
 def _env_key(environ):
