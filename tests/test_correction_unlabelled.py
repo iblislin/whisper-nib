@@ -4,6 +4,7 @@
 #322: 「只看還沒標註的」 on the 「修正」 page. The list holds what has no label (weak evidence is
 none); a row that gets one leaves and hands the selection to the next older; a row being edited
 stays; session headers count what is shown; the Win+Q popup has no switch.
+#344: a continuous recording is listed whole while one of its segments has no label.
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_correction_unlabelled
 """
@@ -20,7 +21,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from test_correction_history import APP, Shown, cpn, wav_name  # noqa: E402
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 from whisperwriter.ui.app_window import CorrectionPage  # noqa: E402
@@ -37,7 +38,7 @@ class Filtered(Shown):
     @staticmethod
     def keys(panel):
         """The entry numbers listed, from the top."""
-        names = [wav_name(i) for i in range(20)]
+        names = [wav_name(i) for i in range(40)]
         return [names.index(panel._entries_wav(row)) for row in range(panel.list.count())
                 if panel._entries_wav(row) is not None]
 
@@ -47,7 +48,7 @@ class Filtered(Shown):
 
     def chosen(self, panel):
         key = panel._entries_wav(panel.list.currentRow())
-        return None if key is None else [wav_name(i) for i in range(20)].index(key)
+        return None if key is None else [wav_name(i) for i in range(40)].index(key)
 
 
 class WhatIsListed(Filtered):
@@ -66,7 +67,7 @@ class WhatIsListed(Filtered):
         panel.set_unlabelled_only(False)
         self.assertEqual(self.keys(panel), list(range(9, -1, -1)))
 
-    def test_a_header_counts_the_rows_that_are_shown_and_goes_with_the_last(self):
+    def test_a_header_counts_the_whole_recording_and_one_all_labelled_is_not_listed(self):
         self.write_index(10)
         self.write_sessions([[2, 3], [6, 7, 8]])
         cpn.record_verified(wav_name(7), '句子7')
@@ -76,7 +77,9 @@ class WhatIsListed(Filtered):
         panel.set_unlabelled_only(True)
         headers = [panel.list.item(row).text() for row in range(panel.list.count())
                    if panel.list.item(row).data(cpn.HEADER_ROLE)]
-        self.assertEqual(headers, [cpn.session_header(wav_name(6)[:-4], 2)])
+        self.assertEqual(headers, [cpn.session_header(wav_name(6)[:-4], 3)])
+        self.assertEqual(self.keys(panel), [9, 8, 7, 6, 5, 4, 1, 0])
+        self.assertEqual(panel.unlabelled_count(), 7)       # the labelled segment is not counted
 
 
 class ALabelGiven(Filtered):
@@ -148,6 +151,135 @@ class ALabelGiven(Filtered):
         self.choose(panel, 6)
         panel.edit.row_step.emit(1)
         self.assertEqual(self.chosen(panel), 4)     # over 5, and over the session's header
+
+
+class AContinuousRecording(Filtered):
+    def session(self, *groups, labelled=(), count=10, length=None):
+        self.write_index(count)
+        self.write_sessions(list(groups))
+        for i in labelled:
+            cpn.record_verified(wav_name(i), f'句子{i}')
+        panel = self.panel(length or count)
+        panel.set_unlabelled_only(True)
+        return panel
+
+    @staticmethod
+    def headers(panel):
+        return [panel.list.item(row).text() for row in range(panel.list.count())
+                if panel.list.item(row).data(cpn.HEADER_ROLE)]
+
+    def header(self, first, count):
+        return cpn.session_header(wav_name(first)[:-4], count)
+
+    def test_a_labelled_segment_stays_marked_and_the_selection_goes_to_one_that_waits(self):
+        panel = self.session([3, 4, 5, 6], labelled=[5])
+        self.choose(panel, 6)
+        panel.label_only()
+        self.assertEqual(self.keys(panel), list(range(9, -1, -1)))
+        self.assertEqual(self.headers(panel), [self.header(3, 4)])
+        self.assertEqual(self.chosen(panel), 4)                  # not 5, which has its label
+        self.assertEqual(panel.edit.toPlainText(), '句子4')
+        row = panel._row_of_entry([wav for wav, _ in panel.entries].index(wav_name(6)))
+        self.assertEqual(panel._row_specs[row][3], 'accept')     # the mark
+        self.assertEqual(panel.unlabelled_count(), 8)
+
+    def test_with_none_older_in_the_recording_it_goes_beyond_it_else_above(self):
+        panel = self.session([3, 4, 5], labelled=[4, 2])
+        self.choose(panel, 3)
+        panel.label_only()
+        self.assertEqual(self.chosen(panel), 1)                  # 2 is labelled and not listed
+        for i in (1, 0):
+            panel.label_only()
+        self.assertEqual(self.chosen(panel), 5)                  # above, over 4 and 3
+
+    def test_the_last_label_takes_all_rows_and_the_header_and_the_place_holds(self):
+        panel = self.session(list(range(20, 30)), labelled=range(21, 30), count=40)
+        panel.resize(600, 500)
+        APP.processEvents()
+        bar = panel.list.verticalScrollBar()
+        self.choose(panel, 20)
+        # the recording's header and first segments are above the view, its end is in it
+        bar.setValue(panel._row_of_entry(
+            [wav for wav, _ in panel.entries].index(wav_name(22))))
+        panel.label_only()
+        self.assertEqual(self.headers(panel), [])
+        self.assertEqual(panel.list.count(), 30)
+        self.assertEqual(self.chosen(panel), 19)
+        top = panel.list.itemAt(QPoint(panel.list.viewport().width() // 2, panel.row_px() // 2))
+        self.assertEqual(panel._entries_wav(panel.list.row(top)), wav_name(19))
+
+    def test_the_place_holds_when_the_recording_leaves_around_the_top_of_the_view(self):
+        panel = self.session(list(range(20, 30)), labelled=range(21, 30), count=40)
+        panel.resize(600, 500)
+        APP.processEvents()
+        bar = panel.list.verticalScrollBar()
+        self.choose(panel, 0)                   # far from the view: only the place holds it
+        bar.setValue(panel._row_of_entry(
+            [wav for wav, _ in panel.entries].index(wav_name(22))))
+        cpn.record_verified(wav_name(20), '句子20')
+        panel.state.set_label(wav_name(20), 'accept', '句子20')
+        self.assertEqual(self.chosen(panel), 0)
+        top = panel.list.itemAt(QPoint(panel.list.viewport().width() // 2, panel.row_px() // 2))
+        self.assertEqual(panel._entries_wav(panel.list.row(top)), wav_name(19))
+
+    def test_a_label_taken_away_brings_the_recording_back(self):
+        panel = self.session([3, 4], labelled=[3])
+        self.choose(panel, 4)
+        panel.state.set_no_speech(wav_name(4), '句子4', True)
+        self.assertEqual(self.headers(panel), [])
+        panel.state.set_no_speech(wav_name(4), '句子4', False)
+        self.assertEqual(self.headers(panel), [self.header(3, 2)])
+        self.assertEqual(self.keys(panel), list(range(9, -1, -1)))
+        self.assertEqual(self.chosen(panel), 2)                  # the selection does not jump back
+
+    def test_a_labelled_segment_that_the_user_selects_stays_selected(self):
+        panel = self.session([3, 4, 5], labelled=[4])
+        self.choose(panel, 4)
+        self.append(10, '新的')
+        panel.state.reload()
+        cpn.record_verified(wav_name(8), '句子8')
+        panel.state.set_label(wav_name(8), 'accept', '句子8')
+        self.assertEqual(self.chosen(panel), 4)
+        for step, expected in ((1, 3), (-1, 4), (-1, 5), (-1, 6)):
+            panel.edit.row_step.emit(step)
+            self.assertEqual(self.chosen(panel), expected)
+
+    def test_a_deletion_inside_a_recording_goes_to_one_that_waits(self):
+        panel = self.session([3, 4, 5, 6], labelled=[4])
+        self.choose(panel, 5)
+        panel.ask_delete = lambda: True
+        panel.delete_record(wav_name(5))
+        self.assertEqual(self.headers(panel), [self.header(3, 3)])
+        self.assertEqual(self.chosen(panel), 3)
+
+    def test_a_recording_that_gets_a_segment_comes_back_whole(self):
+        panel = self.session([8, 9], labelled=[8, 9], length=20)
+        self.assertEqual(self.headers(panel), [])
+        self.append(10, '新的')
+        self.write_sessions([[8, 9, 10]])
+        panel.state.reload()
+        self.assertEqual(self.headers(panel), [self.header(8, 3)])
+        self.assertEqual(self.keys(panel), list(range(10, -1, -1)))
+
+    def test_two_runs_of_one_recording_are_both_whole(self):
+        panel = self.session([2, 3, 6, 7], labelled=[2, 3, 6])
+        self.assertEqual(self.headers(panel), [self.header(2, 2), self.header(2, 2)])
+
+    def test_unsent_texts_are_kept_when_the_recording_leaves(self):
+        panel = self.session([3, 4, 5], labelled=[3, 4])
+        self.choose(panel, 4)
+        panel.edit.setPlainText('沒送出的四')
+        self.choose(panel, 3)
+        panel.edit.setPlainText('沒送出的三')
+        cpn.record_verified(wav_name(5), '句子5')         # labelled in the other view
+        panel.state.set_label(wav_name(5), 'accept', '句子5')
+        # the row being typed in stays, alone; the other draft waits
+        self.assertEqual(self.headers(panel), [self.header(3, 1)])
+        self.assertEqual(self.chosen(panel), 3)
+        self.assertEqual(panel.edit.toPlainText(), '沒送出的三')
+        panel.set_unlabelled_only(False)
+        self.choose(panel, 4)
+        self.assertEqual(panel.edit.toPlainText(), '沒送出的四')
 
 
 class TheRowBeingEdited(Filtered):
@@ -231,6 +363,17 @@ class TheSwitchOnThePage(Shown):
 
 
 class ALongHistory(Filtered):
+    def test_a_label_in_a_recording_among_5000_makes_no_row_new(self):
+        self.write_index(5000)
+        self.write_sessions([[n, n + 1, n + 2] for n in range(0, 4998, 3)])
+        panel = self.panel(5000)
+        panel.set_unlabelled_only(True)
+        rows = panel.list.count()
+        self.choose(panel, 2)               # a segment in the middle of the list
+        self.assertEqual(self.made_new(panel, panel.label_only), 1)      # its mark
+        self.assertEqual(panel.list.count(), rows)
+
+
     def test_a_label_given_among_5000_touches_one_row(self):
         self.write_index(5000)
         for i in range(0, 5000, 2):

@@ -5,6 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+### 改變
+
+- **「只看還沒標註的」會顯示整段連續錄音**（#344）：只要有一段還沒標註，整段都列出來。全部標註完，整段才離開清單。
+
 ## 0.4.0-rc.10
 
 第十個 0.4.0 候選版（測試版）：多了找出畫面卡頓的工具，長錄音會參考前面的文字。

@@ -380,16 +380,21 @@ def session_layout(entries, sessions):
     return rows
 
 
-def filtered_layout(layout, listed):
+def filtered_layout(layout, unlabelled, listed):
     """`layout` (session_layout's rows) with only the entries `listed(index)` is true for (#322).
-    A session's header counts what is left of its rows, and goes with the last one."""
+    A continuous session with an entry that `unlabelled(index)` is true for keeps all its rows
+    (#344), also those of another run of it. A session's header counts what is left of its rows,
+    and goes with the last one."""
+    whole = {row[1] for position, row in enumerate(layout) if row[0] == 'header'
+             and any(unlabelled(member[1])
+                     for member in layout[position + 1:position + 1 + row[2]])}
     rows = []
     position = 0
     while position < len(layout):
         row = layout[position]
         if row[0] == 'header':
             members = layout[position + 1:position + 1 + row[2]]
-            kept = [member for member in members if listed(member[1])]
+            kept = [member for member in members if row[1] in whole or listed(member[1])]
             if kept:
                 rows.append(('header', row[1], len(kept)))
                 rows += kept
@@ -1614,23 +1619,26 @@ class CorrectionPanel(QWidget):
             self._stale = True
 
     def set_unlabelled_only(self, on):
-        """「只看還沒標註的」 (#322): list only the entries without a label (GIVEN_LABELS). The
-        selected one also stays while a correction is being typed in it. Not kept or stored."""
+        """「只看還沒標註的」 (#322): list only the entries without a label (GIVEN_LABELS), and a
+        continuous session whole while one of its segments has none (#344). The selected one also
+        stays while a correction is being typed in it. Not kept or stored."""
         if on == self._unlabelled_only:
             return
         self._unlabelled_only = on
         if not on:
             self.empty_label.setText(translate('correction_popup', 'no recent dictation'))
-        self._icons_for = None  # all rows made new: comparing thousands that come or go costs more
-        self._rebuild()
+        self._rebuild(switched=True)
 
-    def _rebuild(self, select_newest=False, labelled_now=None):
+    def _rebuild(self, select_newest=False, labelled_now=None, switched=False):
         """Fill the list from the state. The selected entry stays selected (it may shift down a
         row) and its text box is left exactly as it is, so an edit in progress is never
         overwritten; only if nothing was selected, or `select_newest`, is the newest selected.
         A selected entry that leaves the list (deleted, labelled with only the unlabelled listed,
         pushed out by the limit) hands the selection on (next_listed), and the list stays where it
-        stands (#327). `labelled_now`: the entry whose label has just been written."""
+        stands (#327). `labelled_now`: the entry whose label has just been written. With only the
+        unlabelled listed, a selection handed on goes to an entry without a label, and the one
+        just labelled hands on also when its session keeps its row (#344). `switched`: 「只看還沒
+        標註的」 was just turned."""
         self._stale = False     # so that showEvent does not fill the list a second time
         entries = self.state.entries
         row = self.list.currentRow()
@@ -1642,13 +1650,15 @@ class CorrectionPanel(QWidget):
         in_view = self.list.currentItem() is not None and self.list.viewport().rect().contains(
             self.list.visualItemRect(self.list.currentItem()).center())
         layout = self.state.layout()
+        def unlabelled(index):
+            return self.state.statuses.get(entries[index][0]) not in GIVEN_LABELS
+
         if self._unlabelled_only:
             def listed(index):
                 wav = entries[index][0]
-                if self.state.statuses.get(wav) not in GIVEN_LABELS:
-                    return True
-                return wav == selected and wav != labelled_now and wav in self.state.drafts
-            layout = filtered_layout(layout, listed)
+                return unlabelled(index) or (
+                    wav == selected and wav != labelled_now and wav in self.state.drafts)
+            layout = filtered_layout(layout, unlabelled, listed)
         self._empty = not layout
         if self._unlabelled_only:       # else the source's own text stays (逐字稿 sets one)
             self.empty_label.setText(translate('correction_popup', 'no recent dictation')
@@ -1661,14 +1671,26 @@ class CorrectionPanel(QWidget):
         self._layout_rows = layout
         self._entry_rows = {value: row for row, (kind, value, _extra)
                             in enumerate(self._layout_rows) if kind == 'entry'}
-        self._fill_list([self._row_spec(*row) for row in self._layout_rows])
+        specs = [self._row_spec(*row) for row in self._layout_rows]
+        # Comparing thousands of rows that come or go costs more than making all new. Where the
+        # recordings stay whole (#344) few do, and those that stay are cheaper kept.
+        if switched and abs(len(specs) - len(self._row_specs)) > len(specs) // 10:
+            self._icons_for = None
+        self._fill_list(specs)
         wavs = [wav for wav, _ in entries]
         listed_keys = {wavs[index]: index for index in self._entry_rows}
         follow = selected is not None and not select_newest and not was_empty
-        keep = follow and selected in listed_keys
+        keep = follow and selected in listed_keys and not (
+            self._unlabelled_only and selected == labelled_now)
+        # what a selection goes to, if there is one
+        wanted = listed_keys
+        if self._unlabelled_only:
+            wanted = {wav: index for wav, index in listed_keys.items() if unlabelled(index)}
         after = None
         if follow and not keep:
-            after = next_listed([s[1] for s in old_specs if s[0] == 'entry'], selected, listed_keys)
+            order = [s[1] for s in old_specs if s[0] == 'entry']
+            after = (next_listed(order, selected, wanted)
+                     or next_listed(order, selected, listed_keys))
         if keep or after is not None:
             self._stay_at(old_specs, top)
         if keep:
@@ -1685,27 +1707,36 @@ class CorrectionPanel(QWidget):
         if keep:
             self._show_what_is_sent()       # a segment may have come to the session
             return
-        entry = listed_keys[after] if after is not None else min(self._entry_rows)
+        entry = (listed_keys[after] if after is not None
+                 else min((wanted or listed_keys).values()))
         target = self._row_of_entry(entry)
         self.list.setCurrentRow(-1)
         self.list.setCurrentRow(target)     # fires _on_row_changed to fill the box
         if after is None:
             self.list.scrollToTop()         # the newest, with its session's header in sight
-        else:
-            self.list.scrollToItem(self.list.item(target))
+        self.list.scrollToItem(self.list.item(target))
         # the signal fires only on a change: fill by hand when that row was already current
         if self._shown_wav != wavs[entry] or select_newest:
             self._on_row_changed(target)
 
     def _stay_at(self, old_specs, top):
         """Put the list, just filled again, where it stood with row `top` of `old_specs` first:
-        what came or went above it moves the scroll value with it, the rest does not (#327)."""
+        what came or went above it moves the scroll value with it, the rest does not (#327).
+        Where rows from `top` on went together with rows above it (a whole session, #344), the
+        first row left of them is at the top."""
         if top > 0:
+            old_top = top
             rows = {spec[1]: row for row, spec in enumerate(self._row_specs) if spec[0] == 'entry'}
             for row in range(min(top, len(old_specs)) - 1, -1, -1):     # the nearest one above
                 spec = old_specs[row]
                 if spec[0] == 'entry' and spec[1] in rows:
                     top += rows[spec[1]] - row
+                    break
+            for row in range(old_top, len(old_specs)):      # the nearest one from there on
+                spec = old_specs[row]
+                if spec[0] == 'entry' and spec[1] in rows:
+                    header_in_view = row > old_top and old_specs[row - 1][0] == 'header'
+                    top = min(top, rows[spec[1]] - header_in_view)
                     break
         self.list.doItemsLayout()           # the scroll bar's range is that of the new rows
         self.list.verticalScrollBar().setValue(top)
