@@ -129,18 +129,18 @@ class TheNextStart(DeletionCase):
         """The list that the user sees."""
         return [t.id for t in self.make_store().list()]
 
-    def fail(self, name='audio.wav'):       # noqa: D102 -- the deletion fails
+    def cut_short(self, name='audio.wav'):
         with self.held(name):
             self.assertEqual(self.store.delete([self.gone]), [self.gone])
 
     def test_it_is_finished(self):
-        self.fail()
+        self.cut_short()
         self.assertEqual(self.start(), [self.keep])
         self.assertEqual(self.left(), [])
         self.check_the_neighbour()
 
     def test_what_is_still_held_waits(self):
-        self.fail()
+        self.cut_short()
         with self.held('audio.wav'):
             self.assertIn(self.gone, self.start())
         self.assertEqual(self.start(), [self.keep])
@@ -167,7 +167,7 @@ class TheNextStart(DeletionCase):
         for where, path in edits.items():
             for later in (5, -3600):
                 with self.subTest(where, later=later):
-                    self.fail()
+                    self.cut_short()
                     then = os.stat(self.path(self.gone, folders.MARK)).st_mtime + later
                     os.makedirs(os.path.dirname(path), exist_ok=True)
                     if not os.path.exists(path):
@@ -176,7 +176,7 @@ class TheNextStart(DeletionCase):
                     self.assert_kept()
 
     def test_the_same_time_with_another_length_is_another_text(self):
-        self.fail()
+        self.cut_short()
         path = self.path(self.gone, 'transcript.json')
         when = os.stat(path).st_mtime_ns
         with open(path, 'ab') as f:
@@ -186,15 +186,44 @@ class TheNextStart(DeletionCase):
 
     def test_the_time_of_the_mark_itself_is_kept(self):
         """A file system with a time of whole seconds: before or after cannot be told."""
-        self.fail()
+        self.cut_short()
         path, mark = self.path(self.gone, 'transcript.json'), self.path(self.gone, folders.MARK)
         when = os.stat(path).st_mtime_ns
         os.utime(mark, ns=(when, when))
         self.assert_kept()
 
+    def test_a_sound_that_was_put_back_is_kept(self):
+        """Any file more than the deletion had seen, or one that had gone already."""
+        for name, same in (('audio.wav', False), ('audio.wav', True), ('other.flac', False)):
+            with self.subTest(name, same=same):
+                kept = os.path.join(self.tmp, 'backup.wav')
+                shutil.copy2(self.path(self.gone, 'audio.wav'), kept)
+                self.cut_short('transcript.json')
+                self.assertFalse(os.path.exists(self.path(self.gone, 'audio.wav')), 'the control')
+                shutil.copy2(kept, self.path(self.gone, name))
+                if not same:
+                    os.utime(self.path(self.gone, name), (1, 1))
+                for _ in range(2):
+                    self.assertIn(self.gone, self.start())
+                    self.assertTrue(os.path.exists(self.path(self.gone, name)))
+                shutil.copy2(kept, self.path(self.gone, 'audio.wav'))
+
+    def test_what_comes_while_the_deletion_runs_is_not_taken_along(self):
+        real, late = os.remove, self.path(self.gone, 'a folder', 'late.wav')
+
+        def remove(path, *args, **kwargs):
+            if path == self.path(self.gone, 'audio.wav'):
+                self.write(late, b'late')
+            return real(path, *args, **kwargs)
+        with mock.patch.object(os, 'remove', remove):
+            self.assertEqual(self.store.delete([self.gone]), [self.gone])
+        self.assertTrue(os.path.exists(late))
+        self.assertIn(self.gone, self.start())
+        self.assertTrue(os.path.exists(late))
+
     def test_a_mark_that_cannot_be_read_now_waits(self):
         import builtins
-        self.fail()
+        self.cut_short()
         real, mark = builtins.open, self.path(self.gone, folders.MARK)
 
         def held(path, *args, **kwargs):
@@ -210,12 +239,12 @@ class TheNextStart(DeletionCase):
     def test_when_it_cannot_be_decided_it_is_kept(self):
         for content in (b'', b'[[1, 2', b'{}', b'null', b'\xff', b'[1]', b'[]'):
             with self.subTest(content):
-                self.fail()
+                self.cut_short()
                 self.write(self.path(self.gone, folders.MARK), content)
                 self.assert_kept()
 
     def test_the_mark_holds_numbers_and_no_text(self):
-        self.fail()
+        self.cut_short()
         with open(self.path(self.gone, folders.MARK), encoding='ascii') as f:
             texts = json.load(f)
         self.assertGreaterEqual(len(texts), 1)
@@ -223,7 +252,7 @@ class TheNextStart(DeletionCase):
 
     def test_once_the_page_has_looked_the_worker_of_the_start_leaves_transcripts_alone(self):
         """The page can hold a change that is not written yet, and nobody would tell it."""
-        self.fail()
+        self.cut_short()
         with self.held('audio.wav'):
             page = self.make_store()
             self.assertIn(self.gone, [t.id for t in page.list()])
@@ -239,20 +268,20 @@ class TheNextStart(DeletionCase):
         self.assertEqual(self.on_disk(self.gone)['cues'][0]['edited'], 'EDITED')
 
     def test_the_worker_of_the_start_finishes_it_when_the_page_was_not_open(self):
-        self.fail()
+        self.cut_short()
         folders._looked.clear()                     # another run of the program
         folders.finish(self.root, self.store._copy_places, at_start=True)
         self.assertEqual(self.left(), [])
 
     def test_one_that_breaks_does_not_stop_the_others(self):
-        self.fail()
+        self.cut_short()
         real, seen = folders._delete, []
 
-        def breaks(folder, tid, places):
+        def breaks(folder, tid, *args):
             seen.append(tid)
             if len(seen) == 1:
                 raise ValueError('something else')
-            return real(folder, tid, places)
+            return real(folder, tid, *args)
         folders._mark(self.path(self.keep), self.keep, self.store._copy_places)
         with mock.patch.object(folders, '_delete', breaks):
             folders.finish(self.root, self.store._copy_places)
@@ -261,21 +290,21 @@ class TheNextStart(DeletionCase):
         self.assertFalse(os.path.exists(self.path(seen[1])))
 
     def test_when_nothing_says_whether_it_was_written_it_waits(self):
-        self.fail()
-        real, path = os.stat, self.path(self.gone, 'transcript.json')
+        self.cut_short()
+        real, path = os.lstat, self.path(self.gone, 'transcript.json')
 
         def held(target, *args, **kwargs):
             if target == path:
                 raise PermissionError(13, 'in use', target)
             return real(target, *args, **kwargs)
         before = self.tree()
-        with mock.patch.object(folders.os, 'stat', held):
+        with mock.patch.object(folders.os, 'lstat', held):
             folders.finish(self.root, [])
         self.assertEqual(self.tree(), before)
         self.assertEqual(self.start(), [self.keep])
 
     def test_an_edit_in_the_program_is_such_a_change(self):
-        self.fail()
+        self.cut_short()
         self.store.set_edit(self.gone, 0, 'EDITED')
         self.assertIn(self.gone, self.start())
         self.assertEqual(self.on_disk(self.gone)['cues'][0]['edited'], 'EDITED')
