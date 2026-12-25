@@ -163,6 +163,19 @@ class ProxyTest(SlowCase):
                 error, posts = self.cut_off(answer)
                 self.assertEqual((error_log.classify(error), posts), (('transcribe', 'server-cut-off'), 2))
 
+    def test_nor_a_third_time_when_the_second_waited_in_the_queue_behind_the_first(self):
+        class Second(CutOffServer):
+            def _hold(self, sock, until):
+                if until is self.text_ready and self.posts == 2:
+                    self.answer = reply(503, {})
+                return super()._hold(sock, until)
+        self.seconds(LATE_S=0.3)
+        server = Second(None, 0.5)
+        self.addCleanup(server.close)
+        with mock.patch('openai._base_client.time.sleep'):
+            error = self.outcome(self.known(server=server)).get('error')
+        self.assertEqual((error_log.classify(error), server.posts), (('transcribe', 'server-cut-off'), 2))
+
     def test_control_early_ones_stay_with_the_library(self):
         for name, answer in (('504', reply(504, {})), ('closed', None)):
             with self.subTest(name):

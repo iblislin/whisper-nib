@@ -278,7 +278,9 @@ class Watch:
                 return None
             if response is None:
                 why = 'the connection was lost'
-            elif response.status_code in CUT_OFF_STATUS + LOST_STATUS:
+            elif response.status_code in CUT_OFF_STATUS + LOST_STATUS or (
+                    # The one more try waited in the queue behind the decode of the lost one.
+                    response.status_code == 503 and self._lost_late):
                 why = f'HTTP {response.status_code}'
             else:
                 return None
