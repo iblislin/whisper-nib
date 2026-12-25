@@ -47,7 +47,7 @@ for patcher in (mock.patch.object(models, 'model_dirs', lambda environ=None: [fo
     patcher.start()
 os.chdir(repo)
 ConfigManager.initialize()
-from whisperwriter.ui import model_list  # noqa: E402
+from whisperwriter.ui import model_list, motion  # noqa: E402
 from whisperwriter.ui.app_window import AppWindow  # noqa: E402
 from whisperwriter.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
 
@@ -69,6 +69,7 @@ for key in keys:
         ConfigManager.set_config_value(path, 'model_options', 'whispercpp', 'model_path')
 ConfigManager.set_config_value('whispercpp', 'model_options', 'local', 'backend')
 
+motion.motion_reduced = lambda: False      # else Linux asks the desktop
 clock = FrameClock(app)
 clock.__enter__()
 window = AppWindow()
@@ -104,7 +105,7 @@ def slide():
         while panel.fold_phase() in ('opening', 'closing'):
             clock.frame()
             frames += 1
-            heights.add(table.height())
+            heights.add(area.verticalScrollBar().maximum())     # it follows the height that is shown
             assert frames < 100, 'the slide did not end'
         clock.run()
     segments = [s for s in window.findChildren(AttachedSegment) if s.isVisible()]

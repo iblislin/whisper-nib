@@ -115,6 +115,7 @@ SLIDER_MIN_WIDTH_EM = 8
 FIELD_MARGIN_EM = 1.0                    # .ui.form .field { margin: 0 0 1em }
 FIELD_LABEL_GAP_REM = 0.28571429         # .field > label { margin: 0 0 .28571429rem }
 FOCUS_FADE_MS = 100                      # transition: color .1s ease, border-color .1s ease
+FOLD_CHEVRON_MS = 100                    # accordion.css, .title .dropdown.icon: transition: transform .1s
 # .ui.form .field.error input / textarea / .ui.dropdown
 ERROR_BACKGROUND = '#FFF6F6'
 ERROR_BORDER = '#E0B4B4'
