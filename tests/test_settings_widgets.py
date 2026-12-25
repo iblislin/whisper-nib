@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
 import sys
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -760,6 +761,21 @@ class BaseUrlPlaceholder(unittest.TestCase):
 
 
 # -- sound device ------------------------------------------------------------------------------
+
+class ModelPath(unittest.TestCase):
+    def test_a_folder_is_no_model_file(self):
+        from test_settings_conformance import ENVIRONMENTS, env_window
+        window = env_window(self, ENVIRONMENTS['linux (all tools)'])
+        field = window.settings['model_options.whispercpp.model_path'].widget
+        with tempfile.TemporaryDirectory() as folder:
+            field.set_value(folder)
+            self.assertEqual(field.problem(), '找不到這個檔案')
+            path = os.path.join(folder, 'ggml-x.bin')
+            with open(path, 'wb') as f:
+                f.write(b'x')
+            field.set_value(path)
+            self.assertEqual(field.problem(), '')
+
 
 class FakeSd:
     def __init__(self):
