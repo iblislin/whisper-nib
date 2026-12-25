@@ -20,7 +20,8 @@ Since 0.3.4 (#144) an update opens no window: `UpdateController.state` says wher
                  it, and the installation begins by itself once it is empty; cancel() gives it up
     installing   the program ends now: a worker lets go of the files and starts the installer
                  (#250); `step` says which of the two it is at, and `programs` who else holds a file
-    failed      `failure` is the reason; confirm() (「重試」) tries again
+    failed      `failure` is the reason; retry() (「重試」) downloads the agreed version again, and
+                asks again when a check has found another one since
     cancelled    by the user; start_update() asks again
 
 The page may not exist, or be hidden, in any of them: it reads the state when it is shown. The
@@ -349,7 +350,8 @@ class UpdateController(QObject):
         # ('latest', installed version) or ('error', message); None before the first check.
         self.last_check = None
         self._phase = None           # the states from ASKING on; None: `state` is the check's
-        self._confirmed = False      # the question was answered: 「重試」 does not ask it again
+        # the version the question was answered for: 「重試」 downloads that one without asking again
+        self._confirmed = None
         self.progress = (0, 0)       # bytes of the download, as reported last
         self.failure = ''            # why it failed, as rich text
         self.blockers = []           # what a waiting update waits for (BLOCKERS)
@@ -516,7 +518,7 @@ class UpdateController(QObject):
         print(f'updater: {pending.version} is not offered on the {channel} channel any more')
         self.announced.discard(pending.version)
         self.pending = None
-        self._confirmed = False
+        self._confirmed = None
         self._phase = None
         if self.last_check and self.last_check[0] == 'available':
             self.last_check = None
@@ -670,7 +672,7 @@ class UpdateController(QObject):
         page asks. With an update under way, or one that is just being cancelled, it only comes
         to the front."""
         if self.pending is not None and self.state not in UNDER_WAY and not self.stopping:
-            self._confirmed = False
+            self._confirmed = None
             self._ask()
         self.show_page()
 
@@ -691,14 +693,15 @@ class UpdateController(QObject):
         """「更新」 under the question."""
         if self._phase == ASKING:
             print(f'updater: update to {self.pending.version} confirmed')
-            self._confirmed = True
+            self._confirmed = self.pending.version
             self._download()
 
     def retry(self):
-        """「重試」 after a failure: download again, or ask when nothing was confirmed yet."""
+        """「重試」 after a failure: download again, or ask when nothing was confirmed yet, or when a
+        check has offered another version since (#355)."""
         if self._phase != FAILED or self.pending is None:
             return
-        if self._confirmed and self.refusal() is None:
+        if self._confirmed == self.pending.version and self.refusal() is None:
             self._download()
         else:
             self._ask()

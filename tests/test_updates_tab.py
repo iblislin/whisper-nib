@@ -432,6 +432,16 @@ class TheDownload(Case):
         self.gate.set()
         assert_within(self, lambda: self.installed, 'the installation')
 
+    def test_retry_asks_again_when_another_version_was_found_meanwhile(self):
+        # #355: the answer was for 0.3.4; a check after the failure offers 0.3.5
+        self.download(updater.UpdateError('x'))
+        self.reach('failed')
+        self.ctl.on_check_finished(offer('0.3.5'), None, False)
+        self.assertEqual(self.ctl.state, 'failed')
+        self.block.row.retry_button.click()
+        self.assertEqual((self.ctl.state, self.upd.downloads), ('asking', 1))
+        self.assertEqual(self.block.message.header_text(), '要更新到 0.3.5 嗎？')
+
     def test_a_restart_that_breaks_the_program_keeps_its_window(self):
         self.ctl.warn_restart = mock.Mock()
         self.download(updater.RestartBreaks(['a.dll'], True))
