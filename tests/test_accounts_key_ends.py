@@ -220,7 +220,7 @@ class DayTest(EndsCase):
     def test_the_last_second_of_today_makes_no_key_and_no_error_page(self):
         client = self.sign_in('entra', 'late', self.browser())
         self.clock.now = float(at('2027-01-15T19:59:59+00:00'))
-        self.assertRefused(self.on('2027-01-15', 'Asia/Dubai', client), 'from 2027-01-15')
+        self.assertRefused(self.on('2027-01-15', 'Asia/Dubai', client), 'from 2027-01-16')
 
     def test_a_day_that_ends_between_the_check_and_the_write(self):
         real = keys.KeyStore.issue

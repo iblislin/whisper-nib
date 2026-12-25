@@ -1088,7 +1088,9 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         else:
             day = today + timedelta(days=int(end))
         if not today <= day <= last or key_ends.last_second(day, zone) <= now:
-            return None, _('The last day must be from {first} to {last}.').format(first=today,
+            # in today's last second the first day that can still be chosen is tomorrow
+            first = today if key_ends.last_second(today, zone) > now else today + timedelta(days=1)
+            return None, _('The last day must be from {first} to {last}.').format(first=first,
                                                                                   last=last)
         return key_ends.last_second(day, zone), None
 
