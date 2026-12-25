@@ -21,7 +21,6 @@ Without the voice detection nothing changes: there the first rule keeps
 text out that would be invented in silence.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_015Nrt2UfHrsuygLYcoyUFMc
 ---
  src/whisper.cpp | 22 +++++++++++++++++++++-
  1 file changed, 21 insertions(+), 1 deletion(-)

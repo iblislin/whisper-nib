@@ -16,7 +16,6 @@ The context is kept in whisper_vad_context, so that
 whisper_vad_detect_speech_no_reset() goes on from the call before.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_015Nrt2UfHrsuygLYcoyUFMc
 ---
  src/whisper.cpp | 39 +++++++++++++++++++++------------------
  1 file changed, 21 insertions(+), 18 deletions(-)

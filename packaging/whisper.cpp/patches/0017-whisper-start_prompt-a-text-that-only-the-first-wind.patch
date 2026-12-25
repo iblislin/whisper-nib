@@ -17,7 +17,6 @@ The server takes it as the form field start_prompt. Without it nothing
 changes.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_015Nrt2UfHrsuygLYcoyUFMc
 ---
  examples/server/server.cpp |  6 ++++++
  include/whisper.h          |  5 +++++
