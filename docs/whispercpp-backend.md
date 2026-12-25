@@ -38,7 +38,7 @@ model_options:
 
 `server_path` 或 `vad_model_path` 指向不存在的檔案、而安裝版附有該檔案時（例如安裝資料夾改過名稱），這次執行改用內附的檔案。只有指向本程式安裝資料夾（`WhisperNib`、`WhisperWriter`、`WhisperWriter zh-TW`、`WhisperWriter-zhTW` 或目前的安裝位置）裡內附檔案的路徑，啟動時才把預設值寫回設定檔一次；網路路徑（UNC）與不存在的磁碟機一律不寫回。存在的路徑不會更動。兩者都沒有時通知一次，「診斷」頁寫出原因，並提供改用內附檔案的按鈕（#252）。
 
-`model_options.common` 的 `language`、`temperature`、`hotwords` 照常使用；`initial_prompt` 這個 backend 不用（與 iOS app 相同，prompt 只放 hotwords）。`local` 底下的 `backend`、`vad_filter`、`condition_on_previous_text`（0.3.0 起，見「參考前文」）兩個 backend 都用；其他鍵（`model`、`device`、`compute_type`、`without_timestamps`、`model_path`）只屬於 faster-whisper。
+`model_options.common` 的 `language`、`temperature`、`hotwords` 照常使用；`initial_prompt` 從 #315 起也用（見「初始提示詞」）。`local` 底下的 `backend`、`vad_filter`、`condition_on_previous_text`（0.3.0 起，見「參考前文」）兩個 backend 都用；其他鍵（`model`、`device`、`compute_type`、`without_timestamps`、`model_path`）只屬於 faster-whisper。
 
 ## 從 faster-whisper 換過來
 
@@ -57,7 +57,7 @@ faster-whisper（`backend: ctranslate2`）將在 0.5.0 移除（#272），現在
 | OpenAI 原版（tiny 到 large-v3-turbo） | 清單裡沒有。到 whisper.cpp 的[模型集合](https://huggingface.co/ggerganov/whisper.cpp)下載 ggml 檔，在「模型路徑」選它 |
 | 自己轉成 CTranslate2 的模型 | CTranslate2 的資料夾不能直接轉。需要原本的 Hugging Face 權重，用 whisper.cpp 的 `models/convert-h5-to-ggml.py` 轉。沒有原本權重的話，請留在 0.4.x：它會照常運作，模型和設定都不必改 |
 
-`initial_prompt` 在 whisper.cpp 沒有作用，要寫進詞彙（`hotwords`）。
+`initial_prompt` 需要我們的 whisper-server（內附的就是）。原版的 server 會忽略它。
 
 ## 運作方式
 
@@ -79,6 +79,7 @@ faster-whisper（`backend: ctranslate2`）將在 0.5.0 移除（#272），現在
 | 不加 `-nt` | `no_timestamps` | false |
 | `--prompt <hotwords>` | `prompt` | `common.hotwords`（前後空白去掉） |
 | `--carry-initial-prompt` | `carry_initial_prompt` | true（沒有 hotwords 時 false） |
+| （只有我們的 server） | `start_prompt` | 一個空格加 `common.initial_prompt`；沒有設定時不送這個欄位 |
 | `-mc <N+1>` | `max_context` | `local.condition_on_previous_text` 開（預設）：224；關：hotwords 的 whisper.cpp token 數 + 1（上限 224），沒有 hotwords 時 0。見下方「參考前文」 |
 | `--vad -vm …` | `vad` ＋ 啟動旗標 `-vm` | `vad_model_path` 有設**且** `local.vad_filter` 為 true |
 | `-vt 0.5 -vspd 0 -vsd 2000 -vp 400` | `vad_threshold` 等四個欄位 | 0.5、0、2000、400 |
@@ -87,6 +88,23 @@ faster-whisper（`backend: ctranslate2`）將在 0.5.0 移除（#272），現在
 - **`-mc` 的 N 怎麼算**（#49 起不送請求）：server 沒有 tokenize 的 endpoint，而 whisper.cpp 不論音檔多短都跑完整的 30 秒 encoder 視窗，所以舊做法（啟動時送 1 秒靜音、`carry_initial_prompt=true`、`max_context=2`，從 stderr 的 `initial prompt is too long (N tokens)` 讀 N）在只有 CPU 的機器上要 35～47 秒。現在 `src/whisperwriter/whispercpp_tokens.py` 直接算：詞彙表讀自 ggml 模型檔本身（`whisper_model_load` 的 vocab 區塊，所以 English-only、large-v3 等任何模型都對），演算法是 whisper.cpp `tokenize()` 的移植——**不是 BPE**：先用 GPT-2 風格的 regex（C locale，非 ASCII 位元組都算「非字母非數字」）切字，再對每個字貪婪取最長的詞彙表前綴。因此不能拿設定視窗用的 Hugging Face `tokenizers` 計數代替（兩者在這批測資上常不同）。驗證：5509 筆 prompt 對真正的 `whisper_tokenize()`（v1.9.6）零差異；41 筆對真正 server 的 log 行零差異；`tests/fixtures/whispercpp_token_counts.json` 收 314 筆黃金值。模型檔讀不出來時才退回舊的探測請求（`PromptTokenProbe`，載入階段「準備中」，依 hotwords 快取），`prompt_source` 會是 `server probe`，CI 的 `--load-only` 會因此失敗。改了 hotwords 時重新計算，不重啟 server。
 - **不能用 `max_context=1` 探測**：v1.9.6 在 `n_max_text_ctx = 1` 時 `n_take1` 變成 −1，server 回 500（`vector::_M_range_insert`，實測）。`max_context=0` 則會連 prompt 一起丟掉（STEP1-EVAL 已記錄）。
 - server 與 CLI 的預設 `no_context` 都是 true，每次請求不會帶到上一次聽寫的內容。
+
+### 初始提示詞（`initial_prompt`，#315）
+
+原版的 server 只有一個 `prompt` 欄位，我們拿它放詞彙。patch 0017 加了第二個欄位 `start_prompt`。沒有這個欄位時，結果和以前逐位元組相同。
+
+| 情況 | 結果 |
+|---|---|
+| 第一個窗格 | 讀詞彙，後面接初始提示詞 |
+| 之後的窗格 | 不讀，換成前一個窗格辨識出的文字（「參考前文」關著時沒有） |
+| 「參考前文」關著 | 第一個窗格照樣讀。`max_context` 不限制它 |
+| 詞彙很長 | 初始提示詞只用 223 個 token 裡剩下的，保留結尾。沒有剩就不讀 |
+| 溫度 0.6 以上的重試 | 不讀，和所有的提示一樣 |
+| 開了 VAD | 照樣讀。第一個窗格從第一段語音開始 |
+| 即時預覽 | 不讀。預覽的解碼器沒有提示 |
+| 連續模式的第二段起、轉錄的第二句起 | 不送。前一段的真實文字取代它（下一節） |
+
+最後一列的理由：引擎會把 `start_prompt` 放在最後面，也就是夾在前一段的文字和聲音中間。如果前一段的文字沒有空間可送，初始提示詞照樣送。
 
 ### 前一段的文字（連續模式、轉錄，#283）
 

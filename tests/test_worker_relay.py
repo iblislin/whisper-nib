@@ -390,7 +390,7 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
             window = Window()
             window.budget = token_budget.TokenBudget(window)
             with mock.patch.object(window.budget, 'snapshot', lambda: {
-                    'texts': {}, 'unsent': set(), 'kept': {}, 'model_dir': None,
+                    'texts': {}, 'unsent': set(), 'kept': {}, 'after': {}, 'model_dir': None,
                     'model_name': None}):
                 patcher = mock.patch.object(prompt_budget, 'tokenizer_for', work)
                 patcher.start()
