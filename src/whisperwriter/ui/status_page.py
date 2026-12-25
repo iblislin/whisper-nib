@@ -421,7 +421,8 @@ class StatusPage(QWidget):
         # #53: the facts table has no use for a share column; the memory section (its own
         # heading and table) does. The item column takes only the width its labels need, the
         # same in both (`_align_item_columns`), so the value columns start at one x.
-        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT)])
+        # a model or device name breaks where it must (#374: the page has no horizontal scroll bar)
+        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT)], overflow_wrap='anywhere')
         self.memory_header = DividingHeader(tr(HEADING_MEMORY))
         self.memory_table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT), tr(HEADER_SHARE)])
         self.dot = StatusDot()
