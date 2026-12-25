@@ -124,6 +124,8 @@ NOT_TYPED = 'not-typed'             # ydotool did not type the text, or not all 
 PASTE_NOT_SET_UP = 'paste-not-set-up'
 # X11 and Windows (#263, #256): the keys went out, and nobody read the text
 PASTE_NOT_READ = 'paste-not-read'
+# X11 (#301): nor could anybody, because something else was put on the clipboard first
+PASTE_OVERTAKEN = 'paste-overtaken'
 # Windows: another window came to the front while the paste waited for the clipboard
 ANOTHER_WINDOW = 'another-window'
 
@@ -194,6 +196,15 @@ class PasteNotRead(PasteNotSent):
     def __init__(self):
         super().__init__(PASTE_NOT_READ)
         self.args = ('no program read the text after the paste keys; it is on the clipboard',)
+
+
+class PasteOvertaken(PasteNotSent):
+    """X11 (#301): something else came onto the clipboard before the program in front had read the text. That
+    stays, because the user may have copied it; the text is in the correction window only."""
+
+    def __init__(self):
+        super().__init__(PASTE_OVERTAKEN)
+        self.args = ('something else was put on the clipboard before a program had read the text',)
 
 
 class ReplaceRequest(NamedTuple):
@@ -684,12 +695,13 @@ class X11Route:
             unread = verdict == x11_loan.UNREAD
             back = not unread and loan.give_back()
             # (not when somebody has copied something else meanwhile)
-            ours = loan.ours() or not back and _x11_clipboard.echo(loan) is not None
+            ours = loan.still_there() if unread else (
+                loan.ours() or not back and _x11_clipboard.echo(loan) is not None)
             loan.told = ours and not unread and loan.saved is LOST
             loan.over = True
             ConfigManager.console_print(_what_became_of(loan, verdict, back, ours))
-            if unread and ours:
-                report(PasteNotRead())
+            if unread:
+                report(PasteNotRead() if ours else PasteOvertaken())
             elif loan.told:
                 report(ClipboardNotKept())
             if back:
@@ -745,7 +757,11 @@ class X11Route:
                 typist.last_paste.disarm('the paste did not go out cleanly')
         if not pasted:
             # #300: the text stays where the user can paste it, as after _stop_if_blocked()
-            ConfigManager.console_print('Clipboard: the key could not be sent; the text stays on the clipboard.')
+            there = self._loan is None or self._loan.still_there()
+            ConfigManager.console_print('Clipboard: the key could not be sent; ' + (
+                'the text stays on the clipboard.' if there else 'something newer is on the clipboard.'))
+            if not there:
+                raise PasteOvertaken
             error = PasteNotSent(NO_PASTE_KEY)
             error.replaced = replaced
             raise error
@@ -796,6 +812,8 @@ def _what_became_of(loan, verdict, back, ours):
         read = f'perhaps read ({who or "by the program in front, before the key"})'
     else:
         read = 'nobody read it'
+    if loan.emptied:
+        read += ', and another program emptied the clipboard meanwhile'
     if back:
         if loan.saved is not None:
             now = f'the old content is back, {passed}'
@@ -1742,7 +1760,7 @@ class InputSimulator:
         """What typewrite() does not raise (any thread): a PasteNotRead or ClipboardBusy that became known
         after it had returned, or a ClipboardNotKept, after which the paste is as good as any."""
         from whisperwriter import error_log
-        if isinstance(error, (PasteNotRead, ClipboardBusy)):
+        if isinstance(error, (PasteNotRead, PasteOvertaken, ClipboardBusy)):
             self.last_paste.disarm('no program read the pasted text')
         error_log.report(error, stage='paste')
 

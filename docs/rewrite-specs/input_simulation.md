@@ -418,10 +418,16 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
     the time is over, and nothing is reported. Who asked before the key too, and known clipboard managers
     and remote desktop clients (`MANAGERS`), count as nobody.
   - Nobody read it: the text stays, and `_report_paste` gets a `PasteNotRead`. No second key is sent.
-  - Somebody has copied something else: it stays, and nothing is reported. The X server itself refuses to
-    give the selection back to us then.
+  - Somebody has copied something else: it stays. The X server itself refuses to give the selection back to
+    us then. When nobody had read the text before that (#301), it is lost to the program in front, and
+    `_report_paste` gets a `PasteOvertaken` (`'paste-overtaken'`); else nothing is reported.
+  - The clipboard has no owner any more (#301; a password manager empties it when its time is over): that is
+    no newer copy. The text is put there again at once, at most 3 times (`EMPTIED_TIMES`), so a program
+    that is only slow still gets it; and once more at the end, before a `PasteNotRead`. The old content does
+    not go back after that, because it may be what was to be removed: the clipboard is empty again.
   - There was nothing to put back (step 10 of §6 is skipped): whether it was read counts all the same.
   - A key that was not sent (§6 step 9): the text stays, and the old content comes back after the next paste.
+    Something copied meanwhile stays, and `PasteOvertaken` is raised instead.
 - One log line a paste says who read the text and after how many ms, and when the old content went back
   or why not. No text is ever in it.
 - A text of more than 200,000 bytes goes in pieces (INCR); there is no limit to its length.

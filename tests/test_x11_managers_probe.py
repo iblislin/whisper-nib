@@ -61,6 +61,8 @@ class TheVerdicts(unittest.TestCase):
         for cell, pasted, back, notices, expected in (
                 ('text', 'right', 'right', [], 'right'),
                 ('text', 'right', 'right', ['PasteNotRead'], 'FALSE NOTICE'),
+                ('text', 'right', 'newer', ['PasteOvertaken'], 'FALSE NOTICE'),
+                ('newer', 'newer', 'newer', ['PasteOvertaken'], 'right'),
                 ('text', 'right', 'right', ['ClipboardNotKept'], 'FALSE NOTICE'),
                 ('text', 'right', 'THE DICTATION', ['ClipboardNotKept'], 'right'),
                 ('text', 'nothing', 'THE DICTATION', ['PasteNotRead'], 'right'),

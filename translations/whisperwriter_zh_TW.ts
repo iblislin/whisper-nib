@@ -3371,6 +3371,10 @@ This cannot be undone.</source>
         <translation>WhisperNib 按了 Ctrl+V，但前面的程式沒有取走文字</translation>
     </message>
     <message>
+        <source>Something else was copied before the program in front took the text, so the text was not pasted</source>
+        <translation>前面的程式還沒取走文字，剪貼簿就換成了別的內容，所以沒有貼上文字</translation>
+    </message>
+    <message>
         <source>The text was pasted, but what you had copied before was too large, or too slow to read, or can only be read by its own program, so it is no longer on the clipboard</source>
         <translation>文字已經貼上，但你先前複製的內容太大、讀取太慢，或只有原本的程式能讀，所以已經不在剪貼簿裡了</translation>
     </message>
@@ -3467,6 +3471,10 @@ This cannot be undone.</source>
         <translation>文字還在剪貼簿和修正視窗裡。在要輸入的地方按一下，先確認文字還沒有出現，再按 Ctrl+V</translation>
     </message>
     <message>
+        <source>The text is in the correction window: paste it from there. The clipboard keeps what was copied</source>
+        <translation>文字在修正視窗裡，請從那裡貼上。剪貼簿保留後來複製的內容</translation>
+    </message>
+    <message>
         <source>Copy it again when you need it</source>
         <translation>需要時請再複製一次</translation>
     </message>
@@ -3553,6 +3561,10 @@ This cannot be undone.</source>
     <message>
         <source>The text is on the clipboard; press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland</source>
         <translation>文字已放進剪貼簿；請到「設定 › 錄音 › Wayland」按「設定」</translation>
+    </message>
+    <message>
+        <source>The text is in the correction window</source>
+        <translation>文字在修正視窗裡</translation>
     </message>
     <message>
         <source>The system font is used</source>
