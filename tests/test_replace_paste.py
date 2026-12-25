@@ -46,6 +46,7 @@ from whisperwriter.input_simulation import InputSimulator, PasteNotSent, Replace
 from whisperwriter.key_listener import AnyKeyChord, KeyChord, KeyCode, KeyListener, PynputBackend
 from whisperwriter.last_paste import LastPaste
 from fake_windows_clipboard import RecordingClipboard
+import fake_x11_keys
 from fake_x11_clipboard import NoX11Clipboard
 from test_correction_popup import make_recordings
 from wait_support import assert_within
@@ -117,14 +118,10 @@ class Rig:
         sim.last_paste = LastPaste(clock=self.clock.now, monitor_ok=lambda: True)
         self.sim = sim
 
-        self.bursts = []    # how many BackSpaces each call of xdotool sent (#353: they go in short pieces)
-
         def run(argv, **kwargs):
             before = self.events[-1] if self.events else ('', [''])
-            if argv[-1] == 'BackSpace':
-                self.bursts.append(int(argv[4]))
             if argv[-1] == 'BackSpace' and before[0] == 'run' and before[1][-1] == 'BackSpace':
-                before[1][4] = str(int(before[1][4]) + int(argv[4]))    # one event for all pieces
+                before[1][4] = str(int(before[1][4]) + 1)       # one event for the whole deletion
             else:
                 self.events.append(('run', list(argv)))
             if self.on_run:
@@ -137,6 +134,9 @@ class Rig:
 
         patches = [
             mock.patch.object(input_simulation.subprocess, 'run', run),
+            mock.patch.object(input_simulation.x11_keys, 'backspaces', fake_x11_keys.keyboard(
+                lambda _number: run(fake_x11_keys.deleted(1)).returncode == 0,
+                lambda: input_simulation.active_window_id())),
             # (a correction panel asks the desktop for less motion, with a program of its own)
             mock.patch.object(motion, 'client_animations_enabled', lambda: None),
             mock.patch.object(input_simulation, '_xdotool', xdotool),
@@ -530,19 +530,37 @@ class ReplaceSequenceTests(unittest.TestCase):
                 self.assertEqual([e for e in self.rig.sends() if e[0] == 'run'], [])
 
     def test_no_paste_if_the_window_changed_after_the_backspaces(self):
-        # (looks: after the activation, before the first BackSpace, after each of the two pieces)
-        self.correct_while_the_window_changes(['111'] * 4 + ['999'])
+        # (looks: after the activation, before the deletion, before each BackSpace)
+        self.correct_while_the_window_changes(['111'] * (2 + len(NEWEST)) + ['999'])
         self.assertIn(('run', BACKSPACE), self.rig.events)
         self.assertFalse(self.rig.sim.last_paste.armed)
 
-    def test_a_failed_backspace_burst_still_pastes_but_disarms(self):
+    def test_backspaces_that_fail_half_way_are_followed_by_no_paste(self):
+        # #353: a part of the old text, and the new one behind it
         self.rig.dictate()
-        piece = [*BACKSPACE[:4], '10', *BACKSPACE[5:]]
+
+        def run(argv):
+            if argv == fake_x11_keys.deleted(1):
+                sent.append(1)
+                self.rig.returncodes[tuple(argv)] = int(len(sent) > 3)
+        sent, self.rig.on_run = [], run
+        with self.assertRaises(input_simulation.PasteNotSent) as caught:
+            self.rig.correct()
+        self.assertEqual((caught.exception.paste_blocked, caught.exception.replaced),
+                         (input_simulation.NO_PASTE_KEY, 3))
+        self.assertNotIn(('run', PASTE), self.rig.events)
+        self.assertEqual(self.rig.sends()[-1], ('copy', 'fixed text '))
+        self.assertIn('deleted 3 chars but the paste failed', self.rig.messages[0])
+        self.assertFalse(self.rig.sim.last_paste.armed)
+
+    def test_when_not_even_the_first_backspace_goes_out_it_pastes_but_disarms(self):
+        self.rig.dictate()
+        piece = fake_x11_keys.deleted(1)
         self.rig.returncodes[tuple(piece)] = 1
         self.rig.correct()
         self.assertEqual(self.rig.sends()[1:3], [('run', piece), ('run', PASTE)])
         self.assertFalse(self.rig.sim.last_paste.armed)
-        self.assertIn('BackSpace burst failed', self.rig.messages[0])
+        self.assertIn('the BackSpaces could not be sent', self.rig.messages[0])
 
     def test_backspaces_sent_but_paste_failed_is_not_reported_as_a_replace(self):
         self.rig.dictate()
@@ -622,7 +640,7 @@ class ReplaceSequenceTests(unittest.TestCase):
         self.rig.correct()
         # The paste burst starts only after the BackSpace burst's echo has been reported:
         # that echo must not have disarmed anything in between.
-        self.assertEqual(armed_when_each_burst_starts, [True, True, True])      # (two pieces)
+        self.assertEqual(armed_when_each_burst_starts, [True] * (len(NEWEST) + 1))
         self.assertTrue(self.rig.sim.last_paste.armed)
         self.assertEqual(self.rig.messages, [f'[replaced] replaced {len(NEWEST)} chars'])
 

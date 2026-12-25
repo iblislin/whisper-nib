@@ -33,7 +33,7 @@ from typing import Callable, NamedTuple, Optional
 import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
-from whisperwriter import session_lock, simulate, win_clipboard, x11_clipboard, x11_loan
+from whisperwriter import session_lock, simulate, win_clipboard, x11_clipboard, x11_keys, x11_loan
 from whisperwriter.clipboard_types import LOST, TEXT
 from whisperwriter.key_listener import KeyCode
 from whisperwriter.last_paste import LastPaste
@@ -99,9 +99,6 @@ PASTE_KEY_BY_WINDOW_CLASS = {'urxvt': 'ctrl+Meta_L+v'}
 # (docs/research/wayland-input.md, "Which paste key").
 WAYLAND_PASTE_KEY = 'shift+Insert'
 
-# X11 (#353): so many BackSpaces go out with one call of xdotool, which nothing can stop; between two calls we
-# look whether they still go to the right place. A call costs some 10 ms.
-BACKSPACES_AT_ONCE = 10
 # X11 (#353): when somebody copies while the clipboard is being read, it is read again, at most so many times.
 COPIES_IN_A_ROW = 3
 # X11 (#353): so long the GUI thread waits for the program in front to take the text before (a correction).
@@ -824,8 +821,8 @@ class X11Route:
         The screen may have locked since typewrite() asked (the settle pause alone is long
         enough), so each run asks again right before it. So it does whether the target is still in front
         (#343, #353): a click on the panel in that pause is no reason to disarm, but the BackSpaces, and
-        then the text, would go to another window. Between the pieces of a burst it looks for that and for
-        a click of the user; either ends the replacement, also when the target is in front again.
+        then the text, would go to another window. Before each BackSpace x11_keys looks for that and for a
+        click or a key of the user; either ends the replacement, also when the target is in front again.
         """
         replaced = 0
         burst_failed = False
@@ -839,20 +836,23 @@ class X11Route:
                     only=KeyCode.BACKSPACE) as refusal:
                 if refusal:
                     note = f'the guard changed before the first BackSpace: {refusal}'
-                while not refusal and replaced < erase and not ended:
-                    piece = min(erase - replaced, BACKSPACES_AT_ONCE)
-                    burst = subprocess.run(
-                        ['xdotool', 'key', '--clearmodifiers', '--repeat', str(piece),
-                         '--delay', str(BACKSPACE_DELAY_MS), 'BackSpace'])
-                    if burst.returncode != 0:
-                        note = 'the BackSpace burst failed part-way'
-                        burst_failed = True
-                        break
-                    replaced = self.deleted = replaced + piece
-                    if active_window_id() != target:
-                        ended = ANOTHER_WINDOW
-                    elif typist.last_paste.moves != moves:
-                        ended = INTERRUPTED
+                else:
+                    try:
+                        why = x11_keys.backspaces(
+                            erase, target, lambda: typist.last_paste.moves == moves,
+                            lambda sent: setattr(self, 'deleted', sent), BACKSPACE_DELAY_MS / 1000, X11_LOOK_S)
+                    except x11_keys.Failed as error:
+                        why, burst_failed = None, True
+                        note = 'the BackSpaces could not be sent'
+                        ConfigManager.console_print(f'BackSpace: {error}; {error.sent} of {erase} were sent.')
+                    replaced = self.deleted
+                    if burst_failed and replaced:       # half of the old text and the new one behind it: no
+                        ended = NO_PASTE_KEY
+                    elif why is not None and replaced:
+                        ended = ANOTHER_WINDOW if why == x11_keys.OTHER_WINDOW else INTERRUPTED
+                    elif why is not None:       # nothing is gone: a plain paste, as after a refusal
+                        note = ('the target window lost the focus' if why == x11_keys.OTHER_WINDOW
+                                else 'a key is held down, or came just now')
 
         try:
             if ended:

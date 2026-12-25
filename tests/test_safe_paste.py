@@ -46,6 +46,7 @@ from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from wait_support import assert_within, sleep_pump, wait_out_timers  # noqa: E402
 from fake_windows_clipboard import RecordingClipboard  # noqa: E402
+import fake_x11_keys  # noqa: E402
 from fake_loan import FakeLoan, no_threads  # noqa: E402
 from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 import test_correction_popup  # noqa: E402
@@ -382,6 +383,8 @@ class PasteCase(unittest.TestCase):
                 (sim_mod, 'own_window_has_focus', answer('own')),
                 (sim_mod.wayland_session, 'is_wayland', lambda: self.wayland),
                 (sim_mod.subprocess, 'run', run),
+                (sim_mod.x11_keys, 'backspaces', fake_x11_keys.keyboard(
+                    lambda number: number > 1 or self.events.append(fake_x11_keys.deleted(1)), lambda: '111')),
                 (sim_mod, '_xdotool', lambda *a: ''),
                 (sim_mod, 'window_class', lambda w: ''),
                 (sim_mod, 'active_window_id', lambda: '111'),

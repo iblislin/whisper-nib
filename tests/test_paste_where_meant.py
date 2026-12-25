@@ -23,7 +23,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from fake_windows_clipboard import MANAGER, WORD  # noqa: E402
 from test_replace_paste import NEWEST, PASTE, Rig  # noqa: E402
 from test_windows_clipboard_bounded import RETURNS_WITHIN_S, HeldChord  # noqa: E402
-from whisperwriter import input_simulation  # noqa: E402
+from whisperwriter import input_simulation, x11_keys  # noqa: E402
 from whisperwriter.input_simulation import PasteNotSent, ReplaceRequest, TargetWindowGone  # noqa: E402
 from whisperwriter.key_listener import (  # noqa: E402
     AnyKeyChord, InputEvent, KeyChord, KeyCode, KeyListener, parse_key_names)
@@ -260,9 +260,9 @@ class OnX11(unittest.TestCase):
         if self.obeys and not self.closed:
             self.rig.active = window
 
-    def bursts(self):
-        """How many BackSpaces each call of xdotool sent."""
-        return self.rig.bursts
+    def deleted(self):
+        """How many BackSpaces went out."""
+        return sum(int(event[1][4]) for event in self.rig.events if event[0] == 'run' and event[1][-1] == 'BackSpace')
 
     def not_pasted(self, error, text):
         self.assertNotIn(('run', PASTE), self.rig.events)
@@ -318,6 +318,7 @@ class ADictationOnX11(OnX11):
 
 
 class AReplacementOnX11(OnX11):
+    """What the route makes of the answers of x11_keys.py; that one is asked itself in tests/test_x11_keys.py."""
     LONG = 'x' * 34
 
     def setUp(self):
@@ -325,7 +326,7 @@ class AReplacementOnX11(OnX11):
         self.rig.dictate(self.LONG)
 
     def correct(self, after):
-        """The correction; `after(n)` happens during the n-th burst."""
+        """The correction; `after(n)` happens with the n-th BackSpace."""
         count = [0]
 
         def on_run(argv):
@@ -335,9 +336,10 @@ class AReplacementOnX11(OnX11):
         self.rig.on_run = on_run
         self.rig.correct(original=self.LONG, add_space=False)
 
-    def test_it_goes_in_short_pieces(self):
-        self.correct(lambda n: None)
-        self.assertEqual((self.bursts(), sum(self.bursts())), ([10, 10, 10, 4], len(self.LONG)))
+    def test_it_goes_one_by_one(self):
+        numbers = []
+        self.correct(numbers.append)
+        self.assertEqual((numbers, self.deleted()), (list(range(1, 35)), len(self.LONG)))
         self.assertEqual(self.rig.messages, [f'[replaced] replaced {len(self.LONG)} chars'])
 
     def test_another_window_in_the_middle_ends_it(self):
@@ -347,26 +349,26 @@ class AReplacementOnX11(OnX11):
         with self.assertRaises(PasteNotSent) as caught:
             self.correct(after)
         self.assertEqual(self.not_pasted(caught.exception, 'fixed text'), input_simulation.ANOTHER_WINDOW)
-        self.assertEqual((self.bursts(), caught.exception.replaced), ([10, 10], 20))
-        self.assertIn('deleted 20 chars', self.rig.messages[0])
+        self.assertEqual((self.deleted(), caught.exception.replaced), (2, 2))
+        self.assertIn('deleted 2 chars', self.rig.messages[0])
 
     def test_it_ends_also_when_the_window_is_back_at_once(self):
         looks = []
 
         def front():
             looks.append(1)
-            return B if len(looks) == 3 else A          # one look in the middle of the burst sees it
+            return B if len(looks) == 9 else A          # one look in the middle sees it
         with mock.patch.object(input_simulation, 'active_window_id', front):
             with self.assertRaises(PasteNotSent) as caught:
                 self.correct(lambda n: None)
         self.not_pasted(caught.exception, 'fixed text')
-        self.assertLess(sum(self.bursts()), len(self.LONG))
+        self.assertIn(self.deleted(), range(1, 9))
 
     def test_a_click_in_the_middle_ends_it(self):
         with self.assertRaises(PasteNotSent) as caught:
             self.correct(lambda n: n == 1 and click(self.rig.sim.last_paste))
         self.assertEqual(self.not_pasted(caught.exception, 'fixed text'), input_simulation.INTERRUPTED)
-        self.assertEqual((self.bursts(), caught.exception.replaced), ([10], 10))
+        self.assertEqual((self.deleted(), caught.exception.replaced), (1, 1))
 
     def test_a_key_of_the_user_in_the_middle_ends_it(self):
         last = self.rig.sim.last_paste
@@ -379,29 +381,36 @@ class AReplacementOnX11(OnX11):
         with self.assertRaises(PasteNotSent) as caught:
             self.correct(after)
         self.assertEqual(self.not_pasted(caught.exception, 'fixed text'), input_simulation.INTERRUPTED)
-        self.assertEqual((self.bursts(), caught.exception.replaced), ([10, 10], 20))
+        self.assertEqual((self.deleted(), caught.exception.replaced), (2, 2))
 
-    def test_what_is_left_after_ctrl_a_between_two_pieces(self):
-        # (inside a piece nothing helps: xdotool does not ask us. Measured on a real X server for #353.)
+    def test_a_key_before_the_first_backspace_makes_it_a_plain_paste(self):
+        # x11_keys sees a key that is held, and nothing is gone yet
+        with mock.patch.object(input_simulation.x11_keys, 'backspaces', lambda *_a: x11_keys.USER):
+            self.correct(lambda n: None)
+        self.assertEqual(self.deleted(), 0)
+        self.assertIn(('run', PASTE), self.rig.events)
+        self.assertIn('plain paste (reason: a key is held down', self.rig.messages[0])
+
+    def test_what_is_left_after_ctrl_a(self):
         field = Field(self.LONG)
 
         def after(n):
-            field.backspace(self.bursts()[-1])
+            field.backspace()
             if n == 2:
                 field.select_all(self.rig.sim.last_paste)
         with self.assertRaises(PasteNotSent):
             self.correct(after)
-        self.assertEqual(field.text, 'the text of the user, ' + 'x' * (34 - 20))
+        self.assertEqual(field.text, 'the text of the user, ' + 'x' * (34 - 2))
 
-    def test_a_click_during_the_last_piece(self):
+    def test_a_click_with_the_last_backspace(self):
         with self.assertRaises(PasteNotSent) as caught:
-            self.correct(lambda n: n == 4 and click(self.rig.sim.last_paste))
+            self.correct(lambda n: n == 34 and click(self.rig.sim.last_paste))
         self.not_pasted(caught.exception, 'fixed text')
         self.assertEqual(caught.exception.replaced, len(self.LONG))
 
-    def test_a_click_between_the_last_piece_and_the_paste_key(self):
+    def test_a_click_between_the_last_backspace_and_the_paste_key(self):
         def blocked():
-            if sum(self.bursts()) == len(self.LONG):
+            if self.deleted() == len(self.LONG):
                 click(self.rig.sim.last_paste)
         with mock.patch.object(input_simulation, 'blocked_reason', blocked):
             with self.assertRaises(PasteNotSent) as caught:

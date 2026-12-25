@@ -1,0 +1,210 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#353: x11_keys.py deletes one character at a time and stops when the user does anything. On an X server of its
+own (Xvfb), never the user's display. The user is a second client with XTEST, and the text field is a window of a
+third one, which gets the keys as any program does.
+
+Run:  python -m unittest tests.test_x11_keys -v      (needs Xvfb)
+"""
+import os
+import signal
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import shutil
+import subprocess
+import time
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
+
+from wait_support import assert_within  # noqa: E402
+from whisperwriter import x11_keys  # noqa: E402
+
+BACKSPACE, ANSWER_S = x11_keys.BACKSPACE, 0.5
+
+
+@unittest.skipUnless(sys.platform.startswith('linux'), 'X11')
+class OnAnXServer(unittest.TestCase):
+    def setUp(self):
+        # not a skip: nobody would notice that this is not tested any more
+        self.assertTrue(shutil.which('Xvfb'), 'these tests need Xvfb')
+        read_end, write_end = os.pipe()
+        self.server = subprocess.Popen(
+            ['Xvfb', '-displayfd', str(write_end), '-screen', '0', '200x200x24', '-nolisten', 'tcp', '-noreset'],
+            pass_fds=[write_end], stderr=subprocess.DEVNULL)
+        self.addCleanup(self.server.wait)
+        self.addCleanup(self.server.kill)
+        os.close(write_end)
+        with open(read_end) as pipe:
+            number = pipe.readline().strip()
+        self.assertTrue(number, 'Xvfb did not start')
+        patch = mock.patch.dict(os.environ, {'DISPLAY': f':{number}', 'XAUTHORITY': os.devnull})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+        from Xlib import X, Xatom, display
+        from Xlib.ext import xtest
+        self.X, self.Xatom, self.xtest = X, Xatom, xtest
+        self.field, self.user = display.Display(), display.Display()
+        for client in (self.field, self.user):
+            self.addCleanup(client.display.socket.close)        # (the server may be gone by then)
+        self.root = self.field.screen().root
+        self.window = self.root.create_window(0, 0, 100, 100, 0, X.CopyFromParent,
+                                              event_mask=X.KeyPressMask | X.StructureNotifyMask)
+        self.window.map()
+        while self.field.next_event().type != X.MapNotify:
+            pass
+        self.window.set_input_focus(X.RevertToParent, X.CurrentTime)
+        self.in_front(self.window.id)
+        self.sent = []
+
+    def in_front(self, number):
+        """What a window manager would say."""
+        self.root.change_property(self.field.intern_atom('_NET_ACTIVE_WINDOW'), self.Xatom.WINDOW, 32, [number])
+        self.field.sync()
+
+    def key(self, keysym, press=True, release=True):
+        code = self.user.keysym_to_keycode(keysym)
+        for kind, wanted in ((self.X.KeyPress, press), (self.X.KeyRelease, release)):
+            if wanted:
+                self.xtest.fake_input(self.user, kind, code)
+        self.user.sync()                # (the server has it now)
+
+    def select_all(self):
+        self.key(0xFFE3, release=False)         # Control_L
+        self.key(ord('a'))
+        self.key(0xFFE3, press=False)
+
+    def button(self, number):
+        for kind in (self.X.ButtonPress, self.X.ButtonRelease):
+            self.xtest.fake_input(self.user, kind, number)
+        self.user.sync()
+
+    def delete(self, count=10, after=(0, None), may_go_on=lambda: True):
+        """`after`: (n, what happens after the n-th BackSpace)."""
+        def sent(number):
+            self.sent.append(number)
+            if number == after[0]:
+                after[1]()
+        return x11_keys.backspaces(count, str(self.window.id), may_go_on, sent, 0.002, ANSWER_S)
+
+    def typed(self):
+        """The keysyms that came to the text field."""
+        self.field.sync()
+        found = []
+        while self.field.pending_events():
+            event = self.field.next_event()
+            if event.type == self.X.MappingNotify:
+                self.field.refresh_keyboard_mapping(event)
+            elif event.type == self.X.KeyPress:
+                found.append(self.field.keycode_to_keysym(event.detail, 0))
+        return found
+
+
+class Deleting(OnAnXServer):
+    def test_every_backspace_arrives(self):
+        self.assertIsNone(self.delete(25))
+        self.assertEqual((self.typed(), self.sent), ([BACKSPACE] * 25, list(range(1, 26))))
+
+    def test_ctrl_a_ends_it_before_the_next_backspace(self):
+        # both keys are up again when we look
+        self.assertEqual(self.delete(after=(4, self.select_all)), x11_keys.USER)
+        self.assertEqual((self.typed().count(BACKSPACE), self.sent), (4, [1, 2, 3, 4]))
+
+    def test_a_click_ends_it_and_the_wheel_does_not(self):
+        self.assertEqual(self.delete(after=(4, lambda: self.button(1))), x11_keys.USER)
+        self.assertEqual(self.sent, [1, 2, 3, 4])
+        self.sent.clear()
+        self.assertIsNone(self.delete(after=(4, lambda: self.button(5))))
+        self.assertEqual(len(self.sent), 10)
+
+    def test_a_modifier_that_is_held_from_before(self):
+        # xdotool lifted it, and pressed it again after the key
+        for keysym in (0xFFE3, 0xFFE9, 0xFFEB, 0xFFE1):         # Ctrl, Alt, Super, Shift
+            with self.subTest(hex(keysym)):
+                self.key(keysym, release=False)
+                self.assertEqual(self.delete(), x11_keys.USER)
+                self.key(keysym, press=False)
+                self.assertNotIn(BACKSPACE, self.typed())
+        self.assertEqual(self.sent, [])
+        self.assertIsNone(self.delete(), 'and once all are up')
+
+    def test_another_window_or_none(self):
+        self.assertEqual(self.delete(after=(3, lambda: self.in_front(1))), x11_keys.OTHER_WINDOW)
+        self.assertEqual(self.sent, [1, 2, 3])
+        self.root.delete_property(self.field.intern_atom('_NET_ACTIVE_WINDOW'))
+        self.field.sync()
+        self.assertEqual(self.delete(), x11_keys.OTHER_WINDOW)
+
+    def test_who_calls_may_end_it(self):
+        self.assertEqual(self.delete(may_go_on=lambda: len(self.sent) < 5), x11_keys.USER)
+        self.assertEqual(self.typed(), [BACKSPACE] * 5)
+
+
+class TheKeyboard(OnAnXServer):
+    def layout(self, **codes):
+        """Give these keys (by the letter that they are now) another keysym, on every level."""
+        width = len(self.user.get_keyboard_mapping(38, 1)[0])
+        for letter, keysym in codes.items():
+            code = 22 if letter == 'backspace' else self.user.keysym_to_keycode(ord(letter))
+            self.user.change_keyboard_mapping(code, [[keysym] * width])
+        self.user.sync()
+
+    def test_backspace_on_another_key(self):
+        self.assertEqual(self.user.keysym_to_keycode(BACKSPACE), 22, 'control: the usual one')
+        self.layout(backspace=ord('q'), j=BACKSPACE)
+        self.assertIsNone(self.delete(3))
+        self.assertEqual(self.typed(), [BACKSPACE] * 3)
+
+    def test_a_keyboard_without_it(self):
+        self.layout(backspace=ord('q'))
+        with self.assertRaises(x11_keys.Failed) as caught:
+            self.delete()
+        self.assertEqual((self.typed(), caught.exception.sent), ([], 0))
+
+    def test_one_that_has_it_with_shift_only(self):
+        self.user.change_keyboard_mapping(22, [[ord('q'), BACKSPACE] * 2])      # pressed alone it is a q
+        self.user.sync()
+        with self.assertRaises(x11_keys.Failed):
+            self.delete()
+        self.assertEqual(self.typed(), [])
+
+
+class TheServer(OnAnXServer):
+    def test_it_goes_away_in_the_middle(self):
+        def gone():
+            self.server.kill()
+            self.server.wait()
+        with self.assertRaises(x11_keys.Failed) as caught:
+            self.delete(after=(3, gone))
+        self.assertEqual((caught.exception.sent, self.sent), (3, [1, 2, 3]))
+
+    def test_it_stands_still(self):
+        # (not under tests/stall_helper.py: that wakes every process up again, the server too)
+        self.addCleanup(self.server.send_signal, signal.SIGCONT)
+        begun = time.monotonic()
+        with self.assertRaises(x11_keys.Failed) as caught:
+            self.delete(after=(3, lambda: self.server.send_signal(signal.SIGSTOP)))
+        self.assertGreaterEqual(time.monotonic() - begun, ANSWER_S)
+        self.assertEqual(caught.exception.sent, 3)
+        self.server.send_signal(signal.SIGCONT)
+        self.assertEqual(self.typed(), [BACKSPACE] * 3, 'and nothing comes later')
+
+    def test_nobody_is_left_behind(self):
+        import threading
+        self.delete(2)
+        assert_within(self, lambda: not any(t.name == 'x11-keys' for t in threading.enumerate()),
+                      'the end of the thread that watches the server')
+
+    def test_no_server(self):
+        with mock.patch.dict(os.environ, {'DISPLAY': ':65000'}):
+            with self.assertRaises(x11_keys.Failed) as caught:
+                self.delete()
+        self.assertEqual((caught.exception.sent, self.sent), (0, []))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -53,7 +53,6 @@ small window/clipboard helpers that other modules use directly.
 | `WINDOWS_VIEWER_SETTLE_S` | `0.25` | Windows, remote viewers (#256): how long the text is on the clipboard before Ctrl goes down. |
 | `WINDOWS_VIEWER_DELAY_S` | `5.0` | Windows, remote viewers (#256): how long after V the old content goes back. |
 | `WINDOWS_OWN_COPY_WAITS_S` | `0.5` | Windows (#278): how long after V a copy in our own window waits for the program in front to read the text first (`let_the_paste_arrive()`). |
-| `BACKSPACES_AT_ONCE` | `10` | X11 (#353): BackSpaces in one call of `xdotool`; between two calls the paste looks where they go. |
 | `COPIES_IN_A_ROW` | `3` | X11 (#353): how often the clipboard is read again because somebody copied meanwhile. |
 | `X11_GUI_WAITS_S` | `0.5` | X11 (#353): how long a correction waits for the program that has not read the text before. |
 | `X11_LOOK_S` | `0.5` | X11 (#353): an answer to "which window is in front?" that took so long, right before the key, is none. |
@@ -369,16 +368,19 @@ The observable sequence, in order:
    `active_window_id()` that must still be `target` (#343; else `'the target window lost the focus'`).
    - If it yields a reason, send nothing; note becomes `'the guard changed before the first
      BackSpace: <reason>'`.
-   - Otherwise run `xdotool key --clearmodifiers --repeat <n> --delay 8 BackSpace` (not
-     checked) for `BACKSPACES_AT_ONCE` characters at a time, because one call cannot be stopped (#353). Exit 0 →
-     `replaced += n`. Non-zero → note `'the BackSpace burst failed part-way'`, no further one, and the
-     burst is marked failed. After each: when `active_window_id()` is not `target`
-     (`'another-window'`), or `last_paste.moves` has changed, which is a click or a key of the user
-     (`'interrupted'`; this bracket is `synthetic(guard, only=KeyCode.BACKSPACE)`: another key is not ours;
-     inside a piece it comes too late: Ctrl + A at a random moment still lost the whole text in 46 of 60 runs,
-     30 of 30 before),
-     the replacement ends there, also when the window is back at once: the text goes to the clipboard, no
-     key is sent, `PasteNotSent` of that reason, with `replaced`.
+   - Otherwise `x11_keys.backspaces()` presses them one at a time over a connection of its own (XTEST), with
+     `BACKSPACE_DELAY_MS` between (#353). Not xdotool, which nobody can stop: Ctrl + A at a random moment lost the
+     whole text in 30 of 30 runs, now in 1 of 500. Before each it asks the X server, and the presses of the
+     user are here with the answer (raw events of XInput2). It ends when the window in front is not `target`
+     (`'another-window'`); when the user pressed a key or a button of the mouse (not the wheel), a
+     modifier is down, or `last_paste.moves` has changed (`'interrupted'`; this bracket is
+     `synthetic(guard, only=KeyCode.BACKSPACE)`: another key is not ours). Then the replacement ends there, also
+     when the window is back at once: the text goes to the clipboard, no key is sent, `PasteNotSent` of that
+     reason, with `replaced`. When not one had gone out yet, it is a refusal instead (a note, and the plain
+     paste). An X server that goes away, or takes longer than `X11_LOOK_S` for an answer: no further one, and
+     the burst is marked failed. When some had gone out, the replacement ends as above, with `'no-paste-key'`:
+     a part of the old text with the new one behind it helps nobody. When none had: note
+     `'the BackSpaces could not be sent'`, and the plain paste.
 9. `blocked_reason()` again (§4.7a; after a burst a reason also disarms `last_paste`). With a known target,
    `active_window_id()` must be it now (#353; before, only for a replacement, #343). When it is not, a plain
    paste activates it once more and looks again. Still not: the text goes to the clipboard, no key is
