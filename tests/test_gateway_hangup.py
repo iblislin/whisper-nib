@@ -479,6 +479,39 @@ class RealBackendsTest(HangUpCase):
         self.until_queue(0, 0)
 
 
+class HealthBesideADecodeTest(HangUpCase):
+    """The app asks /health while it waits for its text, and takes a server that needs 2 s for one
+    that is gone (src/whisperwriter/api_watch.py)."""
+
+    def health(self):
+        with socket.create_connection(('127.0.0.1', self.port), timeout=WAIT) as sock:
+            sock.sendall(b'GET /health HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n')
+            data = b''
+            while chunk := sock.recv(65536):
+                data += chunk
+        head, _, body = data.partition(b'\r\n\r\n')
+        return int(head.split()[1]), json.loads(body)
+
+    def test_it_answers_while_a_decode_runs_and_needs_no_key(self):
+        db = os.path.join(self.tmp.name, 'keys.db')
+        key = keys.KeyStore(db, create=True).issue(('test', 'someone'), 'health')
+        self.serve(StandIn(), key_db=db)
+        self.decoding('long', key=key)
+        self.waiting('behind-it', key=key)
+        status, body = self.health()
+        self.assertEqual((status, body['status'], body['ready']), (200, 'ok', True))
+        self.assertIn('version', body)
+        self.assertEqual((self.queue.running, self.queue.waiting), (1, 1))
+
+    def test_a_backend_that_says_nothing_does_not_hold_it_up(self):
+        silent = socket.create_server(('127.0.0.1', 0))     # takes connections, answers nothing
+        self.addCleanup(silent.close)
+        self.serve(backends.SpeachesBackend('http://127.0.0.1:%d' % silent.getsockname()[1]))
+        status, body = self.health()
+        self.assertEqual((status, body['ready']), (200, False))
+        self.assertLessEqual(backends.READY_TIMEOUT_S, 1.0, 'the app gives a ping 2 s in all')
+
+
 @unittest.skipIf(MISSING, MISSING)
 class CallerTest(unittest.IsolatedAsyncioTestCase):
     """limits.Caller with the queue, at the moments that sockets cannot be made to hit."""

@@ -479,7 +479,7 @@ last updates of the longest take need 11 ms.
    `OPENAI_API_KEY` of the environment, else the key stored for that server (#132: for any other
    server the stored key only), or, if there is neither, the placeholder or an error (#129, see the
    end of this section)>, base_url=<api.base_url, or
-   'https://api.openai.com/v1' if empty or null>, timeout=15.0, max_retries=3)`. A new client per
+   'https://api.openai.com/v1' if empty or null>, timeout=httpx.Timeout(15.0, connect=2.0), max_retries=3)`. A new client per
    call. (#86: null is the default of `api.base_url`; the settings window shows OpenAI's address
    as the empty field's placeholder.) **(0.3.2, #132)** For a server that is not the OpenAI API the
    client also gets `default_headers` that cancel what the openai library would read from the
@@ -493,8 +493,17 @@ last updates of the longest take need 11 ms.
    resent instead of hanging for the SDK's 600 s default. **(0.4.1, #357)** A server that is only
    slow must not get the same recording again at once: after a TIMEOUT the client waits 5 s, then
    10 s, and then raises the timeout; a recording above 30 s is sent again only once. For a
-   recording above 15 s, `timeout` is `httpx.Timeout(15.0, read=<its length in seconds, at most
-   120>)`. Every other retry stays with the SDK (a 503 waits for its `Retry-After`).
+   recording above 15 s, the timeout's `read` is its length in seconds, at most 120. Every other
+   retry stays with the SDK (a 503 waits for its `Retry-After`).
+   **Whether the server is there** is decided beside the request (`api_watch.Watch`, which runs the
+   SDK call on a thread of its own; the caller waits). Connecting (name, TCP and TLS together) takes
+   at most 2 s. While the answer is awaited, `GET /health` is asked every 3 s, 2 s each, without key
+   or cookie; two in a row without a health answer end the wait and close the connection. Both raise
+   `APIConnectionError('The server does not answer: ...')`, with no further try. Only a server known
+   to have our `/health` is judged so: known from `server_version`, or found out by the first ping.
+   Any other answer (404, 401, a redirect, 5xx, another health) means that it is never pinged again
+   in this process; a first ping without any answer is repeated by the next requests, 3 in all. The
+   OpenAI API is never pinged.
 2. Body: the samples (after `levelled`, #83: peak-normalised to -1 dBFS unless
    `recording_options.normalise_audio` is off) written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile
    default for int16 data), uploaded as `file=('audio.wav', <bytes stream>, 'audio/wav')`.

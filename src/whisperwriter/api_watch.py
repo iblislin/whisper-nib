@@ -1,0 +1,291 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Is the server THERE while an API-mode dictation waits for its text? (#357)
+
+Two seconds decide whether a server answers at all, not how long it may decode:
+
+* connecting (the name, TCP, TLS) takes at most CONNECT_S together. The library's own limit counts
+  each address and TLS anew and does not cover the name, so the clock is kept here;
+* while the answer is awaited, `GET /health` of the same server is asked beside it every
+  PING_EVERY_S, over a connection of its own, for at most PING_S. Two pings in a row without an
+  answer end the wait at once. One lost ping is no failure.
+
+Only a server that is KNOWN to have our /health is judged by its pings. Another service may be
+unable to answer while it decodes, and then a healthy request would be cut. What a server is, is
+found out once and kept for the life of the program: server_version may know it already, else the
+first ping asks. A 404, a refusal, a redirect or any answer that is not ours means "no pings". A
+first ping without any answer says nothing about the address: the next request asks again, one ping
+each, and after UNKNOWN_PINGS of them there are no more. The OpenAI API is never pinged.
+
+A ping carries no key, no cookie and nothing about the recording. It uses the proxy and the
+certificates that the request uses (local_http.trust_env, #157).
+
+`Watch.run(call)` runs the request on a thread and waits for it on the caller's, which is never the
+GUI thread. When the wait is given up, the request's thread sees it at its next step (it reads in
+pieces of SLICE_S), closes its connection and ends, so the server learns that nobody listens. A
+name lookup cannot be interrupted: its thread ends when the lookup does, and sends nothing. No new
+ping starts after the request has ended; one under way ends by its own limits.
+"""
+import threading
+import time
+
+import httpx
+
+from whisperwriter import local_http
+from whisperwriter import server_version
+
+CONNECT_S = 2.0
+PING_S = 2.0
+PING_EVERY_S = 3.0          # from the start of one ping to the start of the next
+PINGS_LOST = 2              # in a row: the server is not there
+UNKNOWN_PINGS = 3           # first pings without any answer, then no more to that server
+SLICE_S = 0.25
+MAX_HEALTH_BYTES = 65536
+
+OURS, OTHER, BROKEN, SILENT = 'ours', 'other', 'broken', 'silent'
+
+_lock = threading.Lock()
+_has_health = {}            # base URL -> True (answers our /health) or False (no pings)
+_unanswered = {}            # base URL -> first pings without any answer
+_asking = set()             # base URLs whose first ping is under way
+
+
+def reset():
+    """Forget every server (the tests' clean slate)."""
+    with _lock:
+        _has_health.clear()
+        _unanswered.clear()
+        _asking.clear()
+
+
+def _known(base_url):
+    """True: pings judge this server. False: it is never pinged. None: not found out yet."""
+    if server_version.is_openai(base_url):
+        return False
+    with _lock:
+        known = _has_health.get(base_url)
+    if known is None:
+        known = server_version.known_ours(base_url)
+    return known
+
+
+def _claim_first(base_url):
+    """True for the one request that may send the first ping now."""
+    with _lock:
+        if base_url in _asking:
+            return False
+        _asking.add(base_url)
+        return True
+
+
+def _remember(base_url, answer):
+    with _lock:
+        _asking.discard(base_url)
+        if answer == SILENT:
+            _unanswered[base_url] = _unanswered.get(base_url, 0) + 1
+            if _unanswered[base_url] >= UNKNOWN_PINGS:
+                _has_health[base_url] = False
+        else:
+            _has_health[base_url] = answer == OURS
+
+
+def _ask(url):
+    """One ping: OURS, OTHER (somebody answers, but not our health), BROKEN (a server error: a
+    proxy whose server is gone answers 502) or SILENT (nobody). Never raises."""
+    end = time.monotonic() + PING_S
+    try:
+        with httpx.Client(timeout=PING_S, follow_redirects=False,
+                          trust_env=local_http.trust_env(url)) as client, \
+                client.stream('GET', url) as reply:
+            if reply.status_code >= 500:
+                return BROKEN
+            if reply.status_code != 200:
+                return OTHER
+            body = b''
+            for piece in reply.iter_bytes():
+                body += piece
+                if time.monotonic() > end:
+                    return SILENT
+                if len(body) > MAX_HEALTH_BYTES:
+                    return OTHER
+            whole = httpx.Response(200, content=body)
+    except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError):
+        return SILENT
+    return OURS if server_version.is_ours(server_version.health_from_response(whole)) else OTHER
+
+
+class _Ping:
+    def __init__(self, first):
+        self.first = first          # it finds out what the server is, and judges nothing
+        self.started = time.monotonic()
+        self.answer = None
+
+
+class Watch:
+    """The watch over one transcription request, its further tries included."""
+
+    def __init__(self, base_url):
+        self._base_url = base_url
+        self._changed = threading.Condition()   # guards everything below
+        self._request = None                    # of the try that runs
+        self._connecting_since = None
+        self._awaiting = False                  # sent whole, no answer yet
+        self._next_ping = 0.0
+        self._ping = None
+        self._asked = False                     # an unknown server, and it did not answer
+        self._lost = 0
+        self._gave_up = None                    # why, or None
+        self._done = False
+
+    # -- on the request's thread ---------------------------------------------------------------
+
+    def prepare(self, request):
+        """Before each try (the client's `_prepare_request`): follow this httpx request."""
+        with self._changed:
+            self._request = request
+            self._connecting_since = None
+            self._awaiting = False
+        self.check()
+        request.extensions = {**request.extensions, 'trace': self._trace}
+
+    def no_answer(self, why):
+        """The error of a server that is not there. openai's own class, so it is classified and
+        worded like every other lost connection and the library does not try again."""
+        from openai import APIConnectionError
+        return APIConnectionError(message='The server does not answer: ' + why,
+                                  request=self._request)
+
+    def check(self):
+        """Raise when the wait was given up."""
+        with self._changed:
+            why = self._gave_up
+        if why is not None:
+            raise self.no_answer(why)
+
+    def _trace(self, event, info):
+        """httpx's `trace` extension: what the connection does, step by step."""
+        name = event.partition('.')[2]
+        request = info.get('request')
+        if getattr(request, 'method', None) == b'CONNECT':
+            return                  # the way through a proxy is still connecting
+        with self._changed:
+            told = True
+            if name == 'connect_tcp.started':
+                self._connecting_since = time.monotonic()
+            elif name in ('connect_tcp.failed', 'start_tls.failed',
+                          'send_request_headers.started'):
+                self._connecting_since = None
+            elif name == 'send_request_body.complete' and self._connecting_since is None:
+                self._awaiting = True
+                self._lost, self._ping = 0, None
+                self._next_ping = time.monotonic() + PING_EVERY_S
+            elif name in ('receive_response_headers.complete', 'receive_response_headers.failed'):
+                self._awaiting = False
+            else:
+                told = False
+            if told:
+                self._changed.notify_all()
+        if event.endswith(('connect_tcp.complete', 'start_tls.complete')):
+            stream = info.get('return_value')
+            try:
+                self.check()
+            except Exception:
+                stream.close()
+                raise
+            self._read_in_slices(stream)
+        elif name in ('connect_tcp.started', 'start_tls.started', 'send_request_headers.started',
+                      'receive_response_headers.started'):
+            self.check()            # never at `response_closed`: that is the hang-up itself
+
+    def _read_in_slices(self, stream):
+        """Let a read of `stream` (an httpcore NetworkStream) notice that the wait was given up."""
+        import httpcore
+        read = stream.read
+
+        def sliced(max_bytes, timeout=None):
+            end = None if timeout is None else time.monotonic() + timeout
+            while True:
+                self.check()
+                left = SLICE_S if end is None else min(SLICE_S, end - time.monotonic())
+                try:
+                    return read(max_bytes, timeout=max(left, 0.001))
+                except httpcore.ReadTimeout:
+                    if end is not None and time.monotonic() >= end:
+                        raise
+        stream.read = sliced
+
+    # -- on the caller's thread ----------------------------------------------------------------
+
+    def run(self, call):
+        """What `call()` returns or raises, or the error of a server that is not there."""
+        outcome = {}
+
+        def work():
+            try:
+                outcome['value'] = call()
+            except BaseException as error:      # handed to the caller, whatever it is
+                outcome['error'] = error
+            with self._changed:
+                self._done = True
+                self._changed.notify_all()
+
+        threading.Thread(target=work, name='api-request', daemon=True).start()
+        try:
+            with self._changed:
+                while not self._done and self._gave_up is None:
+                    self._changed.wait(self._step())
+        except BaseException:
+            with self._changed:
+                self._gave_up = 'the wait was ended'
+            raise
+        if not self._done:
+            raise self.no_answer(self._gave_up)
+        if 'error' in outcome:
+            raise outcome['error']
+        return outcome['value']
+
+    def _step(self):
+        """Do what is due (the lock is held); the seconds until something is due again, None when
+        nothing is, 0 when the wait has just been given up."""
+        now = time.monotonic()
+        if self._connecting_since is not None:
+            left = self._connecting_since + CONNECT_S - now
+            if left <= 0:
+                self._gave_up = f'no connection within {CONNECT_S:g} s'
+            return max(left, 0)
+        if not self._awaiting:
+            return None
+        ping = self._ping
+        if ping is not None:
+            left = ping.started + PING_S - now
+            if ping.answer is None and left > 0:
+                return left
+            self._ping = None
+            if ping.first:
+                self._asked = True          # this request does not ask an unknown server twice
+            else:
+                self._lost = 0 if ping.answer in (OURS, OTHER) else self._lost + 1
+                if self._lost >= PINGS_LOST:
+                    self._gave_up = f'{PINGS_LOST} health checks in a row got no reply'
+                    return 0
+        known = _known(self._base_url)
+        if known is False or (known is None and self._asked):
+            return None
+        if now < self._next_ping:
+            return self._next_ping - now
+        self._next_ping = now + PING_EVERY_S
+        if known is None and not _claim_first(self._base_url):
+            return PING_EVERY_S             # another request is finding out
+        self._ping = ping = _Ping(first=known is None)
+        threading.Thread(target=self._run_ping, args=(ping,), name='api-ping', daemon=True).start()
+        return PING_S
+
+    def _run_ping(self, ping):
+        answer = _ask(server_version.health_url(self._base_url))
+        # Remembered here, so that an answer counts also when the request has ended meanwhile.
+        if ping.first or answer == OTHER:   # OTHER of a known one: another server lives there now
+            _remember(self._base_url, answer)
+        with self._changed:
+            ping.answer = answer
+            self._changed.notify_all()

@@ -33,7 +33,9 @@ from gateway import telemetry
 
 log = logging.getLogger('whispernib.gateway')
 
-READY_TIMEOUT_S = 2.0
+# In all, not for each step: the app takes a server whose /health needs 2 s for one that is gone (#357),
+# and a backend that is busy or stuck must not make the gateway look like that.
+READY_TIMEOUT_S = 1.0
 # httpx failures that prove the request body never reached the upstream.
 _NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
@@ -102,9 +104,9 @@ class _HttpBackend:
 
     async def ready(self):
         try:
-            async with self._client(READY_TIMEOUT_S) as client:
+            async with asyncio.timeout(READY_TIMEOUT_S), self._client(READY_TIMEOUT_S) as client:
                 reply = await client.get(self.ready_path)
-        except httpx.HTTPError:
+        except (httpx.HTTPError, TimeoutError):
             return False
         return reply.status_code == 200
 

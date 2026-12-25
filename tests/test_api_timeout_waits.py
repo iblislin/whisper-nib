@@ -110,7 +110,8 @@ class AfterATimeoutTest(WaitsCase):
                     self.dictate(seconds, HANGS)
                 self.assertEqual((self.sent, self.now), (sent, total))
                 self.assertEqual({limit['read'] for limit in self.limits}, {read})
-                self.assertEqual({limit['connect'] for limit in self.limits}, {15})
+                self.assertEqual({limit['connect'] for limit in self.limits}, {2})
+                self.assertEqual({limit['write'] for limit in self.limits}, {15})
 
 
 class EverythingElseTest(WaitsCase):

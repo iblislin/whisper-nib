@@ -87,6 +87,17 @@ def _is_ours(health):
     return isinstance(health, dict) and ('version' in health or is_snapshot(health))
 
 
+is_ours = _is_ours          # for api_watch's pings
+
+
+def known_ours(base_url):
+    """What an earlier probe found, from the cache only: True for a WhisperNib server, False for
+    another one that answers /health, None when nothing usable came back or nobody asked."""
+    with _lock:
+        health = _cache.get(base_url, (None, 0))[0]
+    return None if health is None else _is_ours(health)
+
+
 def classify(app_version, health):
     """'supported', 'server_older', 'not_ours' or 'unknown' for the server whose /health is `health`.
 
