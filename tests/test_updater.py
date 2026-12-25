@@ -1668,10 +1668,27 @@ class WhoStartsItAgain(unittest.TestCase):
         self.assertFalse(msiexec.old_log)
         self.assertEqual(self.starts, self.OURS)
         self.starts.clear()
-        write_old()                                 # and one that cannot be removed: leave at once
+        write_old()                                 # and none that can be removed: leave at once
         with mock.patch.object(updater.os, 'remove', side_effect=PermissionError('in use')):
             self.update(FakeMsiexec(self.starts, 1622, lines=None))
         self.assertEqual((self.starts, self.exits), ([], [0, 0]))
+
+    def test_a_locked_log_is_left_and_the_installation_is_still_watched(self):
+        # #355: msiexec gets another file, so that what it says can be read
+        with open(self.msi_log, 'wb') as f:
+            f.write(utf16_log(*HEAD, BEGUN))
+        remove = os.remove
+
+        def locked(path):
+            if path == self.msi_log:
+                raise PermissionError('in use')
+            remove(path)
+        msiexec = FakeMsiexec(self.starts, 1622, lines=(*HEAD,))
+        with mock.patch.object(updater.os, 'remove', side_effect=locked):
+            self.update(msiexec)
+        self.assertEqual((self.starts, self.exits), (self.OURS, [0]))
+        with open(updater.pending_path(self.dest), encoding='utf-8') as f:
+            self.assertEqual(os.path.basename(json.load(f)['msi_log']), updater.MSIEXEC_SECOND_LOG_FILE)
 
     def test_any_doubt_leaves_at_once(self):
         with mock.patch.object(updater, 'read_msiexec_log', side_effect=PermissionError('locked')):
