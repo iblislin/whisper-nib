@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import json
 import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -31,6 +32,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from fold_page import FoldPage, difference  # noqa: E402
+from subpixel_text import environment  # noqa: E402
 from whisperwriter.ui import motion  # noqa: E402
 from whisperwriter.ui.widgets import fold_slide  # noqa: E402
 from whisperwriter.ui.widgets import table as our_table  # noqa: E402
@@ -45,17 +47,32 @@ class WhatItShows(unittest.TestCase):
     def setUpClass(cls):
         cls.found = {}
         for scale in ('1', '1.25', '1.5'):
+            cls.found.update(cls.probe(scale, coloured=False))
+
+    @staticmethod
+    def probe(scale, coloured):
+        with tempfile.TemporaryDirectory() as folder:
             run = subprocess.run([sys.executable, PROBE], capture_output=True, text=True, timeout=240,
-                                 env=dict(os.environ, QT_SCALE_FACTOR=scale))
-            lines = [line for line in run.stdout.splitlines() if line.startswith('{')]
-            if run.returncode or not lines:
-                raise AssertionError(f'the probe failed at {scale}:\n{run.stderr[-4000:]}')
-            for case, slides in json.loads(lines[-1]).items():
-                for name, slide in slides.items():
-                    cls.found[f'{case}, {name}, scale {scale}'] = slide
+                                 env=environment(folder, coloured, QT_SCALE_FACTOR=scale))
+        lines = [line for line in run.stdout.splitlines() if line.startswith('{')]
+        if run.returncode or not lines:
+            raise AssertionError(f'the probe failed at {scale}:\n{run.stderr[-4000:]}')
+        return {f'{case}, {name}, scale {scale}': slide
+                for case, slides in json.loads(lines[-1]).items() for name, slide in slides.items()}
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'fontconfig decides this only on Linux')
+    def test_it_begins_and_ends_with_the_page_when_text_has_coloured_edges(self):
+        found = self.probe('1.5', True)
+        for which, slide in found.items():
+            self.assertGreater(slide['coloured'], self.found[which]['coloured'] + 1000,
+                               'control: the text has coloured edges')
+        self.assert_begins_and_ends_with_the_page(found)
 
     def test_it_begins_and_ends_with_the_page_itself(self):
-        for which, slide in self.found.items():
+        self.assert_begins_and_ends_with_the_page(self.found)
+
+    def assert_begins_and_ends_with_the_page(self, found):
+        for which, slide in found.items():
             with self.subTest(which):
                 self.assertEqual(slide['phase'], 'open' if ', open' in which else 'closed')
                 self.assertGreater(slide['apart'], slide['width'], 'control: the two pages differ')
