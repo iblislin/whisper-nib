@@ -8,7 +8,7 @@ decoder, and write every step's text and time.
               --clips MANIFEST --audio DIR [--long N] --out OUT.jsonl
   eval_ctc.py --engine bc1 --base HF --encoder encoder.pt --clips ... --out OUT.jsonl
 
-Both engines use src/whisperwriter/whisper_stream_engine.py itself (Model, Blocks, Piece), so the encoder
+Both engines use tools/whisper_stream_engine.py itself (Model, Blocks, Piece), so the encoder
 is the app's: live step k reads need(k) s of sound and finishes blocks up to k; the last step reads the
 whole clip.
   ctc  committed = the head over the finished blocks (never changes later: the head is block causal);
@@ -36,14 +36,14 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(HERE, '..', '..', 'src'))
+sys.path.insert(1, os.path.join(HERE, '..'))
 import ctc_common as cc  # noqa: E402
 
 SR = cc.SR
 
 
 def need(k):
-    from whisperwriter.whisper_stream import need as app_need
+    from whisper_stream import need as app_need
     return app_need(k)
 
 
@@ -145,8 +145,8 @@ def main():
     ap.add_argument('--out', required=True)
     a = ap.parse_args()
     import torch
-    from whisperwriter import whisper_stream_engine as wse
-    from whisperwriter.whisper_stream import RULE_DEFAULTS
+    import whisper_stream_engine as wse
+    from whisper_stream import RULE_DEFAULTS
     free, total = torch.cuda.mem_get_info()
     torch.cuda.set_per_process_memory_fraction(min(1.0, a.gpu_gb * 2 ** 30 / total))
     m = wse.Model(a.base)

@@ -6,9 +6,9 @@ Live preview while recording, made by our whisper.cpp fork's server (#208).
 The whisper-server that transcribes the take also serves /stream/* when it was started with the
 preview's adapter (whispercpp_backend, whispercpp_preview). `ServerPreviewWorker` sends it the sound
 of the take that is being recorded and hands on the text it answers with: the committed part, which
-no longer changes, and the provisional part after it. Like whisper_stream's worker it takes frames
-through feed(), reset() and close(), and what it shows is never typed: the recorder still hands the
-whole take to transcribe().
+no longer changes, and the provisional part after it. It takes frames through feed(), reset() and
+close(), and what it shows is never typed: the recorder still hands the whole take to transcribe().
+(The PyTorch preview it was written after is in tools/whisper_stream.py, for research.)
 
 What the server does, and this module does not: the cut at 30 s, the encoder, the decoder, local
 agreement. This module only decides WHEN to send: at the moment the next step has its sound, so
@@ -33,11 +33,19 @@ import threading
 
 import numpy as np
 
-from whisperwriter import whisper_stream
 from whisperwriter import whispercpp_preview
-from whisperwriter.whisper_stream import CUT_AFTER, SAMPLE_RATE, SLOW_STEPS, STEP_BUDGET_S, need
 
 log = logging.getLogger('whisper_stream')
+
+SAMPLE_RATE = 16000
+# The server's schedule: blocks of 2 s with 2 s of look-ahead and EDGE s of sound after them, and a
+# piece is closed by the step that reads CUT_AFTER + 2 s of it.
+BLOCK_S = 2.0
+LOOK_S = 2.0
+EDGE_S = 0.03
+CUT_AFTER = 24.0
+STEP_BUDGET_S = BLOCK_S         # one step per 2 s of sound
+SLOW_STEPS = 3                  # steps over budget in a row that end the preview for the take
 
 MAX_FEED = 60 * SAMPLE_RATE     # samples in one request (the server's max_feed_bytes)
 RETRY = SAMPLE_RATE // 10       # more sound before asking again for a step that was not due yet
@@ -259,6 +267,11 @@ class ServerPreviewWorker:
             self._emit(committed, provisional)
 
 
+def need(step):
+    """Seconds of a piece's sound that its step `step` (1-based) reads."""
+    return step * BLOCK_S + LOOK_S + EDGE_S
+
+
 def _need(step):
     return int(round(need(step) * SAMPLE_RATE))
 
@@ -266,9 +279,9 @@ def _need(step):
 def state(engine):
     """The whispercpp_preview.State for the recording about to start with `engine`. Never raises."""
     try:
-        if not whisper_stream.setting_on():
-            return whispercpp_preview.State(False, whispercpp_preview.OFF)
         from whisperwriter.utils import ConfigManager
+        if not ConfigManager.get_config_value('misc', 'whisper_stream_preview'):
+            return whispercpp_preview.State(False, whispercpp_preview.OFF)
         return whispercpp_preview.state(ConfigManager.get_config_section('model_options'), True, engine)
     except Exception:
         log.exception('whisper stream: could not check the setting / engine')

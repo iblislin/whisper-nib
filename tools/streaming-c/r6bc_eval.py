@@ -34,7 +34,7 @@ import time
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', '..', 'src'))
+sys.path.insert(0, os.path.join(HERE, '..'))
 
 SR = 16000
 # part2_train.py's LoRA (round 1's recipe): rank 32, alpha 64, these modules of the encoder.
@@ -66,7 +66,7 @@ def clip_id(row):
 
 def schedule(n):
     """eval_ctc.schedule: live steps while the piece holds need(k) s (and need(k) <= 29.5), then the last."""
-    from whisperwriter.whisper_stream import need
+    from whisper_stream import need
     k, out = 1, []
     while need(k) * SR <= n and need(k) <= 29.5:
         out.append((k, int(round(need(k) * SR)), False))
@@ -78,7 +78,7 @@ def schedule(n):
 def causal_pieces(x, cut_after=None):
     """The pieces the live stream cuts x into (live_eval.causal_split): step k closes a piece at the quietest
     100 ms it has read once need(k) reaches cut_after + 2 s or 30 s; no cut looks past the step deciding it."""
-    from whisperwriter.whisper_stream import CUT_AFTER, closes, need, quiet_cut
+    from whisper_stream import CUT_AFTER, closes, need, quiet_cut
     cut_after = CUT_AFTER if cut_after is None else cut_after
     out, k = [], 1
     while len(x) >= need(k) * SR:
@@ -241,8 +241,8 @@ def run_piece(m, wse, mode, piece, rule):
 
 def evaluate(a):
     import torch
-    from whisperwriter import whisper_stream_engine as wse
-    from whisperwriter.whisper_stream import RULE_DEFAULTS
+    import whisper_stream_engine as wse
+    from whisper_stream import RULE_DEFAULTS
     m = wse.Model(a.base, a.device, torch.float16 if a.device.startswith('cuda') else torch.float32)
     if a.encoder:
         m.load_encoder(a.encoder)

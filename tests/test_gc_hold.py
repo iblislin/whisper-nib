@@ -1,16 +1,15 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The cycle collector is held off by two places on two threads (#71): the widget lists (GUI
-thread) and the live preview's model load (preload thread). Both go through
-whisperwriter/gc_hold.py, which must never leave the collector off.
+The cycle collector is held off by the widget lists (GUI thread), and may be by another thread, as the
+live preview's model load did until #272. All go through whisperwriter/gc_hold.py, which must never
+leave the collector off.
 
 Pinned here:
   - the collector is off inside, back on after, and stays off when it was off before;
   - holders nest, and the collector comes back only when the last one leaves;
-  - the interleaving that used to leave it off for good, driven through the two real call sites
-    (`widget_lists._collector_held` and `whisper_stream._load_out_of_collections`): the second
-    holder reads `gc.isenabled()` while the first one has it off, the first one leaves, and only
+  - the interleaving that used to leave it off for good (#71), with the real call site
+    `widget_lists._collector_held` and a model load on another thread: the second holder reads `gc.isenabled()` while the first one has it off, the first one leaves, and only
     then does the second one disable.
 
 Run:  QT_QPA_PLATFORM=offscreen $PY -m unittest tests.test_gc_hold -v
@@ -29,7 +28,6 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from whisperwriter import gc_hold  # noqa: E402
-from whisperwriter import whisper_stream as ws  # noqa: E402
 from whisperwriter.ui.widgets import widget_lists  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
 
@@ -96,15 +94,15 @@ class TwoThreads(Base):
             return 'listed'
 
         def load():
-            load_in.set()
-            return 'engine'
+            with gc_hold.collector_held():
+                load_in.set()
 
         def run_widget():
             widget_lists._collector_held(take)
             widget_left.set()
 
         widget = threading.Thread(target=run_widget)
-        loader = threading.Thread(target=lambda: ws._load_out_of_collections(load))
+        loader = threading.Thread(target=load)
         load_thread.append(loader)
         self.addCleanup(widget_go.set)
         self.addCleanup(widget_left.set)

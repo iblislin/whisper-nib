@@ -28,7 +28,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import test_whispercpp_backend as twb  # noqa: E402
 import test_whispercpp_preview as twp  # noqa: E402
 from fake_whisper_server import FakeStream  # noqa: E402
-from whisperwriter import main, models, transcription, whisper_stream  # noqa: E402
+from whisperwriter import main, models, transcription  # noqa: E402
 from whisperwriter import result_thread as rt_mod  # noqa: E402
 from whisperwriter import streaming_partials  # noqa: E402
 from whisperwriter import whisper_stream_wcpp as wsw  # noqa: E402
@@ -314,16 +314,15 @@ class NextRecording(Case):
 
 
 class Choice(Case):
-    """start_preview: the server's stream, else PyTorch's, else the partials; never two."""
+    """start_preview: the server's stream, else the partials; never two."""
 
     def choose(self, engine):
         recorder = mock.Mock(local_model=engine)
-        with mock.patch.object(whisper_stream, 'start_for_take', return_value='PYTORCH') as torch, \
-                mock.patch.object(streaming_partials, 'start_for_take', return_value='PARTIALS'):
+        with mock.patch.object(streaming_partials, 'start_for_take', return_value='PARTIALS') as partials:
             got = rt_mod.start_preview(recorder)
         if isinstance(got, wsw.ServerPreviewWorker):
             self.addCleanup(got.close, 10.0)
-            torch.assert_not_called()
+            partials.assert_not_called()
         return got, recorder
 
     def test_the_servers_stream_comes_first_and_reaches_the_signal(self):
@@ -333,35 +332,24 @@ class Choice(Case):
         self.wait(lambda: recorder.previewSignal.emit.called, 'the preview')
         recorder.previewSignal.emit.assert_called_once_with(streaming_partials.current_take(), C, P)
 
-    def test_without_the_stream_pytorch_is_tried_and_then_the_partials(self):
+    def test_without_the_stream_the_partials_are_tried(self):
         engine = self.engine(stream={'*': {'fail': [-4, 'stream']}})
-        self.assertEqual(self.choose(engine)[0], 'PYTORCH')
-        self.assertEqual(self.choose(None)[0], 'PYTORCH')
+        self.assertEqual(self.choose(engine)[0], 'PARTIALS')
+        self.assertEqual(self.choose(None)[0], 'PARTIALS')
 
     def test_each_recording_reads_the_setting_and_the_language_again(self):
         engine = self.engine()
         self.cm.config['misc']['whisper_stream_preview'] = False
-        self.assertEqual(self.choose(engine)[0], 'PYTORCH')     # which reads the setting itself
+        self.assertEqual(self.choose(engine)[0], 'PARTIALS')
         self.cm.config['misc']['whisper_stream_preview'] = True
         self.cm.config['model_options']['common']['language'] = 'en'
         self.assertEqual(self.choose(engine)[0], 'PARTIALS')
         self.cm.config['model_options']['common']['language'] = None
         self.assertIsInstance(self.choose(engine)[0], wsw.ServerPreviewWorker)
 
-    def test_the_pytorch_model_is_not_loaded_beside_the_servers_stream(self):
-        with mock.patch.object(whisper_stream, 'preload') as preload:
-            main._preload_whisper_stream(self.engine())
-            preload.assert_not_called()
-            main._preload_whisper_stream(self.engine(stream={'*': {'fail': [-4, 'stream']}}))
-            preload.assert_called_once_with()
-
-    def test_the_status_page_speaks_of_the_server_only_when_pytorch_does_not_do_it(self):
+    def test_the_status_page_speaks_of_a_preview_that_failed(self):
         engine = self.engine(stream={'*': {'fail': [-7, 'adapter']}})
-        options = self.cm.config['model_options']
-        with mock.patch.object(whisper_stream, 'available', return_value=True):
-            self.assertEqual(main._preview_problem(options, engine), '')
-        with mock.patch.object(whisper_stream, 'available', return_value=False):
-            self.assertTrue(main._preview_problem(options, engine))
+        self.assertTrue(main._preview_problem(self.cm.config['model_options'], engine))
 
 
 class Language(Case):

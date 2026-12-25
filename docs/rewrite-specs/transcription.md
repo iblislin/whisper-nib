@@ -335,8 +335,8 @@ off when missing.
 #### 5.6.1 The same steps on the live preview (#238, `src/whisperwriter/preview_text.py`)
 
 The preview of a take goes through the same steps before it is shown, so that it looks like the
-text that will be pasted. `result_thread.start_preview` is the one place that does it, for all three
-previews (whisper-server's stream, PyTorch's, the partials), on the preview worker's thread.
+text that will be pasted. `result_thread.start_preview` is the one place that does it, for both
+previews (whisper-server's stream, the partials), on the preview worker's thread.
 
 An engine gives a committed part, which only grows, and a provisional part. What is shown is the
 result for both together; of it, the characters that no later sound can change are drawn as settled

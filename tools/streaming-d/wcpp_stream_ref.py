@@ -29,8 +29,8 @@ import sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', '..', 'src'))
-from whisperwriter.whisper_stream import CHUNK, LOOK, SAMPLE_RATE, closes, need, quiet_cut  # noqa: E402
+sys.path.insert(0, os.path.join(HERE, '..'))
+from whisper_stream import CHUNK, LOOK, SAMPLE_RATE, closes, need, quiet_cut  # noqa: E402
 
 MAX_FRAMES = 1500
 BLOCK, LOOK_REC, AHEAD, FINAL = 1, 2, 3, 4
@@ -82,7 +82,7 @@ class Reference:
     def __init__(self, hf, out, pad=50, final_frames=MAX_FRAMES, finish_frames=0, threads=16):
         import torch
         from transformers import WhisperFeatureExtractor, WhisperForConditionalGeneration
-        from whisperwriter import whisper_stream_engine as wse
+        import whisper_stream_engine as wse
         torch.set_num_threads(threads)
         self.torch, self.wse = torch, wse
         fe = WhisperFeatureExtractor.from_pretrained(hf)
@@ -193,7 +193,7 @@ def mel_check(a):
     """Every block step of the dump against Model.log_mel of the same sound."""
     import torch
     from transformers import WhisperFeatureExtractor
-    from whisperwriter import whisper_stream_engine as wse
+    import whisper_stream_engine as wse
     fe = WhisperFeatureExtractor.from_pretrained(a.hf)
     m = wse.Model.__new__(wse.Model)
     m.device, m.dtype = 'cpu', torch.float32

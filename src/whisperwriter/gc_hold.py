@@ -3,17 +3,17 @@
 """
 Hold Python's cycle collector off, from any thread, without ever leaving it off (#71).
 
-Two places turn the collector off for a stretch: the widget lists (ui/widgets/widget_lists.py,
-GUI thread) and the model load of the live preview (whisper_stream.py, a preload thread). Each
-used to do "remember `gc.isenabled()`, `gc.disable()`, ..., enable again if it was on". With two
-threads that is a race: the GUI thread remembers True and disables, the load remembers False,
-the GUI thread enables, the load disables, and the load ends having remembered False, so nothing
-turns the collector back on and the process runs without cycle collection for good.
+The widget lists (ui/widgets/widget_lists.py, GUI thread) turn the collector off for a stretch. Until
+#272 the model load of a live preview did so too, on a thread of its own, and each did "remember
+`gc.isenabled()`, `gc.disable()`, ..., enable again if it was on". With two threads that is a race: the
+first remembers True and disables, the second remembers False, the first enables, the second
+disables and ends having remembered False, so nothing turns the collector back on and the process
+runs without cycle collection for good.
 
 `collector_held()` is the one place that does it. A lock and a count of the holders inside:
 the first holder remembers the state that was there and disables, the last one to leave puts that
 state back. The collector is therefore off while any holder is inside and back as it was when none
-is. It imports nothing of the app, so both callers (one of them without Qt) can use it.
+is. It imports nothing of the app, so a caller without Qt can use it.
 """
 import contextlib
 import gc

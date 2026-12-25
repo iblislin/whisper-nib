@@ -7301,10 +7301,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>使用 API 時沒有即時預覽：伺服器必須在你還在說話時就送回文字，本程式支援的伺服器目前都還做不到。改用本機模型就可以。</translation>
     </message>
     <message>
-        <source>The live preview needs the engine whispercpp: choose it on the Model page, under Backend.</source>
-        <translation>即時預覽需要 whispercpp 引擎：請到「模型」頁的「後端」選擇它。</translation>
-    </message>
-    <message>
         <source>The live preview only works for Chinese, and Language on the Model page is set to another one.</source>
         <translation>即時預覽只支援中文，而「模型」頁的「語言」設定成另一種。</translation>
     </message>

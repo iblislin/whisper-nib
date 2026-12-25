@@ -40,6 +40,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tools'))
 sys.path.insert(0, os.path.join(REPO, 'tools', 'streaming-c', 'onnx'))
 
 HAVE_ORT = all(importlib.util.find_spec(m) is not None for m in ('onnxruntime', 'tokenizers'))
@@ -48,7 +49,7 @@ HAVE_QT = importlib.util.find_spec('PySide6') is not None
 if HAVE_ORT:
     import live_try as lt  # noqa: E402
     import ortstream as osr  # noqa: E402
-    from whisperwriter import whisper_stream as ws  # noqa: E402
+    import whisper_stream as ws  # noqa: E402
 
 SR = 16000
 

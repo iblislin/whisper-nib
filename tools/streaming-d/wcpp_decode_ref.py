@@ -27,9 +27,9 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(HERE, '..', '..', 'src'))
+sys.path.insert(1, os.path.join(HERE, '..'))
 from wcpp_stream_ref import schedule  # noqa: E402
-from whisperwriter.whisper_stream import RULE_DEFAULTS  # noqa: E402
+from whisper_stream import RULE_DEFAULTS  # noqa: E402
 
 
 def read_takes(path):
@@ -84,7 +84,7 @@ class Reference:
 
 def make(a):
     import torch
-    from whisperwriter import whisper_stream_engine as wse
+    import whisper_stream_engine as wse
     dtype = {'fp16': torch.float16, 'fp32': torch.float32}[a.dtype]
     if a.device == 'cpu':
         torch.set_num_threads(a.threads)

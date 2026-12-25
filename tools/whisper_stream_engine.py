@@ -8,8 +8,8 @@ live_mic.py's `Piece`), reduced to what the preview needs: Whisper large-v3-turb
 with the trained encoder weights, an encoder that keeps the keys and values of finished 2 s blocks,
 and greedy decoding with local agreement.
 
-Only whisper_stream imports this module, on its worker thread, and only when the setting is on and
-the capability is present: torch and transformers are never imported at start-up.
+For research since #272 (see whisper_stream.py). It needs torch and transformers, which the program
+does not have; whisper_stream alone needs neither.
 
 What the encoder sees: a block's output depends on its own frames, the earlier blocks and LOOK
 frames after it (the look-ahead is encoded with the block and thrown away). The log-mel floor is
@@ -22,7 +22,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from whisperwriter.whisper_stream import (
+from whisper_stream import (
     CHUNK, EDGE, FPS, LOOK, SAMPLE_RATE, Cancelled, need,
 )
 

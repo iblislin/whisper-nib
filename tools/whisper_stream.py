@@ -1,35 +1,25 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Live Whisper preview while recording (#71 stage 1, docs/research/streaming-integration.md).
+The PyTorch live preview (#71 stage 1, docs/research/streaming-integration.md): the reference that the
+one in whisper.cpp was written after, kept for research. Until 0.4 it was a part of the program, which
+has the preview of whisper-server alone since #272 (src/whisperwriter/whisper_stream_wcpp.py;
+tests/test_whisper_stream.py holds the two schedules together).
 
 A Whisper model with a block-wise encoder (whisper_stream_engine.py, PyTorch on an NVIDIA GPU)
-listens to the same 30 ms frames the recorder keeps. Every 2 s of sound one step runs: the new 2 s
-block is encoded once with its 2 s look-ahead, the decoder reads the finished blocks, and local
-agreement makes text final. The preview has two parts, sent together: the FINAL text (it no longer
-changes) and the PROVISIONAL text after it (it may still change). The transcript box beside the REC
-label draws the first in its normal colour and the second in grey.
-
-The preview is only a preview (option A of the design's section 1.3): it is never typed. The
-recorder still hands the whole take to `transcription.transcribe()` when the take ends, exactly as
-without this module, so the pasted text is unchanged.
-
-With `misc.whisper_stream_preview` on (the default since #235) it runs only on Linux when torch and
-transformers can be imported, an NVIDIA GPU is present and the model folder is complete
-(`available()`: no import, a few stat calls), and whisper-server does not make the preview itself
-(#208). The preview then replaces the small CPU model of `streaming_partials` for the take.
+listens to 30 ms frames. Every 2 s of sound one step runs: the new 2 s block is encoded once with its
+2 s look-ahead, the decoder reads the finished blocks, and local agreement makes text final. The
+preview has two parts, sent together: the FINAL text (it no longer changes) and the PROVISIONAL text
+after it (it may still change).
 
 The model folder is `<models dir>/whisper-stream/` (see `find_model`): `encoder.pt`, the trained
 encoder weights (a state dict of the encoder, as `tools/streaming-c` trains it), and `base/`, the
 stock Whisper large-v3-turbo in the transformers format (config, weights, tokenizer and
 preprocessor files). An optional `stream.json` holds the decoding rule (see RULE_DEFAULTS).
 
-Threading, as in streaming_partials: the recorder's loop only calls `PreviewWorker.feed()` (one
-queue put). Everything else runs on the worker's daemon thread. The model is loaded once per process
-(`shared_engine`), by the first take that wants it or by `preload()`; a failed load is remembered
-and not retried, so a GPU that is too full is not tried again on every take. An exception on the
-worker is logged once and ends the preview for that take; it never reaches the recorder. A step
-that takes longer than the 2 s of sound it covers SLOW_STEPS times in a row ends the preview for the
+Threading: the caller only calls `PreviewWorker.feed()` (one queue put). Everything else runs on the
+worker's daemon thread. An exception on the worker is logged once and ends the preview for that take;
+it never reaches the caller. A step that takes longer than the 2 s of sound it covers SLOW_STEPS times in a row ends the preview for the
 take as well: it would only fall further behind. `close()` never waits, and stops a step that is
 running at its next token.
 
@@ -37,19 +27,14 @@ The cut of a long take into pieces of at most 30 s is causal (the prototype's ru
 reads CUT_AFTER + 2 s of a piece closes it at the quietest 100 ms between CUT_AFTER s and the end of
 what that step reads, never later sound.
 """
-import gc
-import importlib.util
 import json
 import logging
 import os
 import queue
-import sys
 import threading
 import time
 
 import numpy as np
-
-from whisperwriter.gc_hold import collector_held
 
 log = logging.getLogger('whisper_stream')
 
@@ -72,8 +57,7 @@ RULE_DEFAULTS = {'pad': 1.0, 'empty': True, 'cut_after': CUT_AFTER}
 
 STEP_BUDGET_S = CHUNK / FPS     # one step per 2 s of sound
 SLOW_STEPS = 3                  # steps over budget in a row that end the preview for the take
-GPU_LIMIT_GB = 3.0              # the most GPU memory the preview may take, and the free memory it needs
-CLOSE_WAIT_S = 0.0              # the recorder never waits for the worker (the final text first)
+CLOSE_WAIT_S = 0.0              # the caller never waits for the worker
 
 _RESET = object()
 _STOP = object()
@@ -106,10 +90,10 @@ def quiet_cut(x, k, cut_after=CUT_AFTER):
     return lo + int(np.argmin(energy)) * w + w // 2
 
 
-# -- capability and setting ---------------------------------------------------------------------
+# -- the model folder ----------------------------------------------------------------------------
 
 def model_dir(environ=None):
-    from whisperwriter import models
+    from whisperwriter import models        # src/ is on the caller's path
     return os.path.join(models.models_dir(environ), MODEL_FOLDER)
 
 
@@ -133,110 +117,6 @@ def find_model(folder):
             log.warning('whisper stream: %s cannot be read; no model', RULE_FILE)
             return None
     return {'encoder': encoder, 'base': base, 'rule': rule}
-
-
-def nvidia_gpu_present():
-    """An NVIDIA GPU with its driver loaded (Linux: the driver lists it under /proc). No import."""
-    try:
-        return bool(os.listdir('/proc/driver/nvidia/gpus'))
-    except OSError:
-        return False
-
-
-def torch_importable():
-    return all(importlib.util.find_spec(m) is not None for m in ('torch', 'transformers'))
-
-
-def available(environ=None):
-    """Linux, torch and transformers importable, an NVIDIA GPU, a complete model folder (cheap:
-    no import, a few stat calls). Whether CUDA really works is known only when the model loads."""
-    return (sys.platform.startswith('linux') and torch_importable() and nvidia_gpu_present()
-            and find_model(model_dir(environ)) is not None)
-
-
-def setting_on():
-    from whisperwriter.utils import ConfigManager
-    return bool(ConfigManager.get_config_value('misc', 'whisper_stream_preview'))
-
-
-# -- the engine, once per process ---------------------------------------------------------------
-
-_engine_lock = threading.Lock()
-_engine = {}            # key -> engine, or the exception its load raised (not retried)
-
-
-def _load_out_of_collections(load):
-    """`load()` with the garbage collector off, and on success every object of the process moved
-    to the permanent generation, which later collections do not walk.
-
-    Why: a full collection walks every tracked object while it holds the GIL. torch, transformers
-    and the model add about 370 000 of them, and one full collection over them took 0.13 s. The
-    recorder's thread could not take its frames meanwhile, and the take lost blocks (1 in 4 real
-    runs; a collection forced in the middle of a take made the callback 97 ms late and lost 3
-    frames). While the model loads, the collections the load's own allocations set off grew to
-    0.18 s each.
-
-    The freeze is one list move, not a collection. It keeps the load's leftover cycles for the life
-    of the process; everything else is freed by reference counting as before. A failed load freezes
-    nothing, so its leftovers are collected.
-    Measured once, in a driver with transcribe() stubbed and no GUI (so no other thread made
-    garbage meanwhile): 5 228 small objects, lists, tuples, functions, no tensor, and collecting
-    them freed no resident memory. In the app it is more: the GUI and recorder threads run during
-    the 8-17 s load with the collector off, so their cyclic garbage of that window is kept too,
-    and so is any object alive at the freeze that later dies in a cycle (reviewed 2026-12, not
-    measured in the app). One freeze per process, so the cost is bounded, not growing.
-    The collector is held with `gc_hold.collector_held`, the same helper
-    ui/widgets/widget_lists.py uses on the GUI thread: the two overlap, and each saving and
-    restoring `gc.isenabled()` by itself could leave the collector off for good."""
-    with collector_held():
-        got = load()
-        gc.freeze()
-        return got
-
-
-def shared_engine(paths):
-    """The engine for `paths`, loaded once per process (about 10 s with the warm-up). Raises the
-    load's exception, then the same one again for every later take: a GPU that was too full is not
-    tried again until the program restarts. The loaded model is kept out of later garbage
-    collections (`_load_out_of_collections`)."""
-    key = (paths['encoder'], paths['base'], tuple(sorted(paths['rule'].items())))
-    with _engine_lock:
-        got = _engine.get(key)
-        if got is None:
-            try:
-                from whisperwriter import whisper_stream_engine
-                got = _load_out_of_collections(
-                    lambda: whisper_stream_engine.load(paths, gpu_gb=GPU_LIMIT_GB))
-            except Exception as e:      # noqa: BLE001 -- any failure means: no preview
-                got = e
-            _engine[key] = got
-    if isinstance(got, Exception):
-        raise got
-    return got
-
-
-def preload():
-    """Load the engine on a daemon thread when the setting is on and the capability is present, so
-    the first take does not wait for it. Called after the transcription engine has loaded, never
-    during its load (the two would compete for the disk and the GPU)."""
-    try:
-        if not setting_on():
-            return None
-        paths = find_model(model_dir())
-        if paths is None or not available():
-            return None
-    except Exception:
-        log.exception('whisper stream: could not check the setting / model')
-        return None
-
-    def load():
-        try:
-            shared_engine(paths)
-        except Exception:
-            log.exception('whisper stream: the model could not be loaded; no preview')
-    thread = threading.Thread(target=load, name='whisper-stream-preload', daemon=True)
-    thread.start()
-    return thread
 
 
 # -- one take ----------------------------------------------------------------------------------
@@ -400,27 +280,3 @@ class PreviewWorker:
         """Emit unless the take was cancelled meanwhile (a cancelled take never speaks again)."""
         if not self._cancelled.is_set():
             self._emit(final, provisional)
-
-
-def start_for_take(emit):
-    """A PreviewWorker for the take about to start, or None when the setting is off or the
-    capability is missing (then nothing is imported, no thread is started and no take id is used:
-    the caller falls back to streaming_partials, which begins the take).
-
-    With a worker, the take's id comes from `streaming_partials.begin_take()`, the one counter the
-    label checks: `emit(take, final, provisional)` gets it with each preview."""
-    try:
-        if not setting_on():
-            return None
-        paths = find_model(model_dir())
-        if paths is None or not available():
-            return None
-        cut_after = float(paths['rule']['cut_after'])
-    except Exception:
-        log.exception('whisper stream: could not check the setting / model')
-        return None
-    from whisperwriter import streaming_partials
-    take = streaming_partials.begin_take()
-    return PreviewWorker(lambda: shared_engine(paths),
-                         lambda final, provisional: emit(take, final, provisional),
-                         cut_after=cut_after)

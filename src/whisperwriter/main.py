@@ -1072,19 +1072,6 @@ def _prefetch_server_version():
         server_details.prefetch(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
 
 
-def _preload_whisper_stream(engine):
-    """#71: load the PyTorch live preview's model on its own thread when misc.whisper_stream_preview
-    is on and the capability is present, so the first take does not wait for it. Not when the
-    engine's whisper-server makes the preview (#208): it has everything loaded, and a second model
-    would only take GPU memory. Called once the first engine has loaded: the two loads would compete
-    for the disk and the GPU. A failed load only means no preview (whisper_stream logs it)."""
-    from whisperwriter import whisper_stream
-    from whisperwriter import whisper_stream_wcpp
-    from whisperwriter import whispercpp_preview
-    if whispercpp_preview.leaves_it_to_pytorch(whisper_stream_wcpp.state(engine)):
-        whisper_stream.preload()
-
-
 def _may_change_the_preview(changed):
     """Whether one of the settings saved decides if whisper-server gets the preview's adapter: the
     preview's own, and with the preview on the dictation language."""
@@ -1761,8 +1748,6 @@ class WhisperWriterApp(QObject):
             self.attach_backend_notices()
             _run_logged('the server version probe', _prefetch_server_version)
             _run_logged('the key expiry reminder', _remind_key_expiry)
-            # #71: after the engine, never during its load; nothing unless the setting is on
-            _run_logged('the live preview model', lambda: _preload_whisper_stream(model))
             _tray_status_if_any(self, 'idle')
             log_startup_phase('engine ready', _engine_load_detail(model))
             if getattr(self, '_say_ready', False):

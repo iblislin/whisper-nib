@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(REPO, 'tools'))
 
 import preview_text_bench as bench  # noqa: E402
 from whisperwriter import postprocess, preview_text, transcription  # noqa: E402
-from whisperwriter import result_thread, streaming_partials, whisper_stream  # noqa: E402
+from whisperwriter import result_thread, streaming_partials  # noqa: E402
 from whisperwriter import whisper_stream_wcpp, whispercpp_preview  # noqa: E402
 from whisperwriter.preview_text import PreviewText  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -215,35 +215,30 @@ class C_Updates(Case):
         self.assertEqual(preview.partial(long)[-16:], self.pasted(long)[-16:])
 
 
-class D_OnePlaceForAllThreePreviews(Case):
+class D_OnePlaceForBothPreviews(Case):
     """result_thread.start_preview post-processes whatever engine makes the preview."""
 
-    def started(self, ready=False, pytorch=False):
+    def started(self, ready=False):
         """(the recorder, the emit function the chosen engine was given)."""
         recorder, given = mock.Mock(), []
         state = whispercpp_preview.State(ready, whispercpp_preview.OFF)
         with mock.patch.object(whisper_stream_wcpp, 'state', return_value=state), \
                 mock.patch.object(whisper_stream_wcpp, 'start_for_take',
                                   side_effect=lambda engine, emit: given.append(emit) or 'W'), \
-                mock.patch.object(whisper_stream, 'start_for_take',
-                                  side_effect=lambda emit: pytorch and (given.append(emit) or 'P')
-                                  or None), \
                 mock.patch.object(streaming_partials, 'start_for_take', side_effect=given.append):
             result_thread.start_preview(recorder)
         self.assertEqual(len(given), 1)
         return recorder, given[0]
 
-    def test_all_three(self):
+    def test_both(self):
         section = mock.patch.object(ConfigManager, 'get_config_section', return_value=dict(OPTIONS))
         section.start()
         self.addCleanup(section.stop)
-        for how in ({'ready': True}, {'pytorch': True}):
-            with self.subTest(**how):
-                recorder, emit = self.started(**how)
-                emit(7, '', '这个软件')
-                emit(7, '', '這個軟體')         # the same text on the screen
-                recorder.previewSignal.emit.assert_called_once_with(7, '', '這個軟體')
-                recorder.partialSignal.emit.assert_not_called()
+        recorder, emit = self.started(ready=True)
+        emit(7, '', '这个软件')
+        emit(7, '', '這個軟體')         # the same text on the screen
+        recorder.previewSignal.emit.assert_called_once_with(7, '', '這個軟體')
+        recorder.partialSignal.emit.assert_not_called()
         recorder, emit = self.started()
         emit(7, '这个软件')
         recorder.partialSignal.emit.assert_called_once_with(7, '這個軟體')

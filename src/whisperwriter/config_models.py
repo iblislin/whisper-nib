@@ -1582,9 +1582,8 @@ class Misc(Section):
             'heard so far. It is only a preview: the text that is typed still comes from the '
             'full transcription when the recording ends.\n\n'
             'Runs on the processor. The next recording uses the new choice.'))
-    # #71 stage 1 (2026-12-18): the live preview of a block-wise Whisper: on whisper-server with the
-    # model's adapter (#208, whispercpp_preview.py) or with PyTorch on an NVIDIA GPU
-    # (whisper_stream.py). With it on it replaces the small model above for the take. MACHINE: it
+    # #71 stage 1 (2026-12-18): the live preview of a block-wise Whisper, on whisper-server with the
+    # model's adapter (#208, whispercpp_preview.py). With it on it replaces the small model above for the take. MACHINE: it
     # depends on this computer's graphics card. Live, because only whisper-server has to be started
     # again for it: main._preview_changes_engine.
     # On by default since schema version 6 (#235, config_upgrade.upgrade_5_to_6), and always shown

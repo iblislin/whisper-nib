@@ -92,7 +92,6 @@ NO_LIMIT_NEEDED = {
             'ui/widgets/modal.py:Modal._running': 'the dialogs open now; each takes itself out',
             'ui/widgets/scrollbar.py:_fades': 'one for each scroll bar alive; destroyed takes it out',
             'ui/widgets/worker_relay.py:_held': 'each new relay drops the ones nobody else holds',
-            'whisper_stream.py:_engine': 'one preview model folder',
         })) for name, reason in names.items()
 }
 

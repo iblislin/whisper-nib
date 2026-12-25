@@ -213,9 +213,8 @@ PROOFS = {
     'misc.streaming_partials':
         ('test_streaming_partials:StartForTake.test_each_take_reads_the_setting_again',),
     'misc.whisper_stream_preview':
-        ('test_whisper_stream:StartForTake.test_each_take_reads_the_setting_again',
-         'test_whisper_stream_wcpp:Choice.'
-         'test_each_recording_reads_the_setting_and_the_language_again'),
+        ('test_whisper_stream_wcpp:Choice.'
+         'test_each_recording_reads_the_setting_and_the_language_again',),
     'misc.noise_on_completion': ('test_apply_metadata:Misc.test_the_beep_follows_the_setting',),
     'misc.save_recordings':
         ('test_apply_metadata:Misc.test_saving_recordings_follows_the_setting',),
