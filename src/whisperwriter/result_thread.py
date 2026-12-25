@@ -218,7 +218,7 @@ class ResultThread(QThread):
     mark = staticmethod(lambda text: text)
     # The window that was in front when the recording began, set by main.py before the start when there is one:
     # a recording that fails is listed with it, for the text that it may get later (#296)
-    window = None
+    window: object = None
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     # #255: how loud each band of the voice is in each 30 ms frame (voice_spectrum.BandMeter), only
     # with `wants_bands`, which main.py sets before the start when the label shows the spectrum
@@ -571,7 +571,7 @@ class ContinuousRecorder(QThread):
     # One segment's text, as `mark` made it; see ResultThread. main.py's mark names the session (#287).
     resultSignal = Signal(object)
     mark = staticmethod(lambda report: report)
-    window = None                    # as ResultThread's
+    window: object = None            # as ResultThread's
     # Told the session's id once, on this thread, before anything is reported (#321).
     note_session_id = staticmethod(lambda session_id: None)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
