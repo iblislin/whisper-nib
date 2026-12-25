@@ -105,6 +105,7 @@ def install(language, app=None, directories=None):
                 _installed.append(translator)
                 loaded.append(catalog)
                 break
+            translator.deleteLater()        # nothing to read here; the application would keep it
     return loaded
 
 
@@ -117,6 +118,9 @@ def uninstall(app=None):
         translator = _installed.pop()
         if app is not None:
             app.removeTranslator(translator)
+        # The application is its parent and would keep it, with the whole file (on Windows Qt reads
+        # it into memory: 360 KB for each change to Chinese, #317).
+        translator.deleteLater()
 
 
 def apply(setting, app=None):

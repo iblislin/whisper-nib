@@ -233,6 +233,20 @@ class D_RenderedLanguage(unittest.TestCase):
         self.assertIn('qtbase', loaded)
         self.assertEqual(i18n.translate('QPlatformTheme', 'Cancel'), '取消')
 
+    def test_a_change_of_the_language_leaves_no_translator_behind(self):
+        # #317: each one keeps its whole file in memory on Windows
+        from i18n_support import use_language
+        from PySide6.QtCore import QTranslator
+        count = lambda: (APP.sendPostedEvents(None, QEvent.Type.DeferredDelete),
+                         len(APP.findChildren(QTranslator)))[1]
+        i18n.uninstall()
+        before = count()
+        for language in ('zh_TW', 'en', 'zh_TW'):
+            loaded = use_language(language)
+            self.assertEqual(count(), before + len(loaded))
+        i18n.uninstall()
+        self.assertEqual(count(), before)
+
 
 class E_Plurals(unittest.TestCase):
     """E: counts use %n plurals: one form in Chinese, singular / plural in English."""
