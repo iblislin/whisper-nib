@@ -312,6 +312,33 @@ class RequestBuilding(unittest.TestCase):
         self.assertEqual(f['vad'], 'false')
         self.assertNotIn('vad_min_silence_duration_ms', f)
 
+    def test_the_initial_prompt_is_a_field_of_its_own(self):      # #315
+        mo = model_options()
+        mo['common']['initial_prompt'] = ' 會議紀錄。\n'
+        for previous, words, context, carry in ((True, 'Kafka, Docker', '224', 'true'),
+                                                (False, 'Kafka, Docker', '10', 'true'),
+                                                (True, '', '224', 'false'), (False, '', '0', 'false')):
+            mo['local']['condition_on_previous_text'] = previous
+            mo['common']['hotwords'] = words
+            f = dict(wcpp.build_request_fields(wcpp.parse_options(mo), 9 if words else 0))
+            with self.subTest(previous=previous, words=words):
+                # max_context and the hotwords are as without it: the engine gives it its room
+                self.assertEqual((f['start_prompt'], f.get('prompt', ''), f['max_context'],
+                                  f['carry_initial_prompt']), (' 會議紀錄。', words, context, carry))
+
+    def test_without_an_initial_prompt_the_request_has_no_such_field(self):
+        mo = model_options()
+        for empty in (None, '', '  \n'):
+            mo['common']['initial_prompt'] = empty
+            fields = wcpp.build_request_fields(wcpp.parse_options(mo), 9)
+            self.assertNotIn('start_prompt', dict(fields))
+
+    def test_a_changed_initial_prompt_starts_no_new_server(self):
+        mo = model_options()
+        before = wcpp.build_server_command(wcpp.parse_options(mo), 0)
+        mo['common']['initial_prompt'] = '會議紀錄。'
+        self.assertEqual(wcpp.build_server_command(wcpp.parse_options(mo), 0), before)
+
     def test_multipart_round_trip(self):
         wav = wcpp.wav_bytes(SILENCE, 16000)
         body, ctype = wcpp.encode_multipart([('prompt', 'Kafka，繁體'), ('language', 'zh')], wav)

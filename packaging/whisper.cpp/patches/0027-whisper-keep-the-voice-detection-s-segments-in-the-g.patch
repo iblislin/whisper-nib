@@ -1,0 +1,57 @@
+From 9ecb1012646ebcceb241fa3c14fdd12e8a17b32e Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Fri, 25 Dec 2026 14:51:42 +0800
+Subject: [PATCH] whisper : keep the voice detection's segments in the given
+ state
+
+whisper_vad() is given a state, and clears it, but it wrote the list of
+speech segments into ctx->state. With another state than the context's own,
+that state had no segments, so the times of its tokens were not mapped back
+to the original sound; the context's state got a list that was not its own;
+and two threads with a state each wrote into the same vector.
+
+No caller does that today: whisper_full() and whisper_full_parallel() give
+ctx->state, and whisper_full_with_state() ignores params.vad. So nothing
+changes for them.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index c9411c3..0afb7ce 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -8379,6 +8379,8 @@ static bool whisper_vad(
+                    const float * samples,
+                            int   n_samples,
+             std::vector<float> & filtered_samples) {
++    GGML_UNUSED(ctx); // everything belongs to the state
++
+     WHISPER_LOG_INFO("%s: VAD is enabled, processing speech segments only\n", __func__);
+     int filtered_n_samples = 0;
+ 
+@@ -8407,8 +8409,8 @@ static bool whisper_vad(
+ 
+     if (vad_segments->data.size() > 0) {
+         state->has_vad_segments = true;
+-        ctx->state->vad_segments.clear();
+-        ctx->state->vad_segments.reserve(vad_segments->data.size());
++        state->vad_segments.clear();
++        state->vad_segments.reserve(vad_segments->data.size());
+ 
+         // Initialize the time mapping table
+         state->vad_mapping_table.clear();
+@@ -8481,7 +8483,7 @@ static bool whisper_vad(
+ 
+                 WHISPER_LOG_INFO("%s: vad_segment_info: orig_start: %.2f, orig_end: %.2f, vad_start: %.2f, vad_end: %.2f\n",
+                     __func__, segment.orig_start/100.0, segment.orig_end/100.0, segment.vad_start/100.0, segment.vad_end/100.0);
+-                ctx->state->vad_segments.push_back(segment);
++                state->vad_segments.push_back(segment);
+ 
+                 // Copy this speech segment
+                 memcpy(filtered_samples.data() + offset, samples + segment_start_samples, segment_length * sizeof(float));
+-- 
+2.56.1
+

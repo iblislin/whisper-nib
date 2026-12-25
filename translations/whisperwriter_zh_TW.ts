@@ -1146,8 +1146,20 @@ The local model always uses them; in API mode they are sent to any server except
         <translation>初始提示詞</translation>
     </message>
     <message>
-        <source>Text placed in front of every recording as if it had just been said, to steer spelling, punctuation and style. OpenAI explains how the model uses it: https://platform.openai.com/docs/guides/speech-to-text/prompting</source>
-        <translation>放在每段錄音前面、當作剛剛說過的文字，用來引導拼寫、標點和風格。OpenAI 對模型怎麼使用它的說明：https://platform.openai.com/docs/guides/speech-to-text/prompting</translation>
+        <source>Text that the model reads right before a recording, as if it had just been said. It steers spelling, punctuation and style.
+
+Write a sentence in the style you want, for example: &quot;The meeting starts at three this afternoon. Please be on time.&quot; Leave it empty if you do not need it.
+
+It works at the start: in a longer recording the recognized text takes its place. Names and terms belong in the Dictionary, which works for the whole recording.
+
+OpenAI explains how the model uses it: https://platform.openai.com/docs/guides/speech-to-text/prompting</source>
+        <translation>模型在每段錄音之前先讀的文字，就像剛剛說過這些話。它用來引導用字、標點和風格。
+
+請用你想要的風格寫一句話，例如：「今天下午三點開會，請大家準時參加。」不需要就留白。
+
+它在開頭有作用：錄音比較長時，辨識出的文字會取代它。人名和術語請放進「詞庫」，整段錄音都有作用。
+
+OpenAI 對模型怎麼使用它的說明：https://platform.openai.com/docs/guides/speech-to-text/prompting</translation>
     </message>
 </context>
 <context>
@@ -1498,8 +1510,8 @@ The voice activity detector always uses 4 threads of its own.</source>
         <translation>VAD 模型路徑</translation>
     </message>
     <message>
-        <source>The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while VAD filter is on, with the same thresholds faster-whisper uses: speech kept from 0 ms, a pause counts from 2000 ms, 400 ms of padding.</source>
-        <translation>ggml 格式的 Silero 語音活動模型（ggml-silero-v6.2.0.bin）。只在「VAD 過濾」開啟時使用，門檻和 faster-whisper 相同：語音從 0 ms 起保留、停頓從 2000 ms 起算、前後各留 400 ms。</translation>
+        <source>The ggml Silero voice activity model (ggml-silero-v6.0.0.bin). Used only while VAD filter is on, with the same thresholds faster-whisper uses: speech kept from 0 ms, a pause counts from 2000 ms, 400 ms of padding.</source>
+        <translation>ggml 格式的 Silero 語音活動模型（ggml-silero-v6.0.0.bin）。只在「VAD 過濾」開啟時使用，門檻和 faster-whisper 相同：語音從 0 ms 起保留、停頓從 2000 ms 起算、前後各留 400 ms。</translation>
     </message>
 </context>
 <context>
@@ -6114,6 +6126,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Over {cap} tokens: which part the server keeps depends on its engine.</source>
         <translation>超過 {cap} 個 token：保留哪一段由伺服器的引擎決定。</translation>
+    </message>
+    <message>
+        <source>The words of the Dictionary fill the prompt: no token is left for this text.</source>
+        <translation>詞庫的詞已經用滿提示的空間，這段文字不會送給模型。</translation>
     </message>
     <message>
         <source>Cannot count: {reason}</source>

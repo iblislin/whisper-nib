@@ -121,6 +121,7 @@ rm -rf "$work/logs"; status=0; start=$SECONDS
 [ "$kind" != asan ] || server_test+=(--alloc-failures)      # (not with tsan: its runtime needs the allocations)
 "$python" "$REPO/tools/streaming-d/wcpp_server_test.py" --server "$work/build/bin/whisper-server" --model "$work/model/model.bin" \
     --adapter "$work/model/adapter.gguf" --wrong-adapter "$work/model/wrong.gguf" --clip "$work/model/clip.wav" \
+    --vad "$src/models/for-tests-silero-v6.2.0-ggml.bin" \
     --logs "$work/logs" --slow 10 --kv-min 3000000 --alloc-min 200000 "${server_test[@]}" || status=$?
 echo "server test: exit $status after $((SECONDS - start)) s"
 reports="$(grep -hE 'SUMMARY: |runtime error: ' "$work"/logs/*.log | sort | uniq -c || true)"

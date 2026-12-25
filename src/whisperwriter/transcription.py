@@ -926,8 +926,8 @@ def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_c
     transcripts).
 
     The decode note is set from the configured options, then the end of `context` is appended to
-    the hotwords string, the engine's only prompt, in the tokens the hotwords leave of the 223
-    (#283, context_to_send). `drop_costly_context` (transcripts): leave the
+    the hotwords string, in the tokens the hotwords leave of the 223 (#283, context_to_send). The
+    initial prompt goes in a field of its own, and not at all beside such a context (#315). `drop_costly_context` (transcripts): leave the
     context out when the backend cannot count the prompt tokens itself, because every distinct
     prompt would then cost one extra full-window server request per sentence.
     """
@@ -947,14 +947,17 @@ def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_c
     if context:
         counter = _whispercpp_token_counter(model, getattr(local_model, 'prompt_bpe', True))
         sent = context_to_send(opts['hotwords'], context, counter)
-    # whisper.cpp has one prompt, the hotwords string: no separate initial_prompt.
-    # condition_on_previous_text chooses its max_context (whispercpp_backend.max_context_for)
+        if sent:
+            # #315: the initial prompt stands for the text before; here is the real one. The engine
+            # would put it between that text and the sound
+            opts['initial_prompt'] = ''
+    # condition_on_previous_text chooses max_context (whispercpp_backend.max_context_for)
     decode_log.note_decode(
         backend=BACKEND_WHISPERCPP, model=model,
         language=opts.get('language'), temperature=opts.get('temperature'),
         condition_on_previous_text=opts.get('condition_on_previous_text'),
         vad=opts.get('vad'), **_context_note(sent),
-        _initial_prompt=None, _hotwords=opts.get('hotwords') or None)
+        _initial_prompt=opts.get('initial_prompt') or None, _hotwords=opts.get('hotwords') or None)
     if sent:
         opts['hotwords'] = prompt_with_context(opts['hotwords'], sent)
     if opts != local_model.opts:

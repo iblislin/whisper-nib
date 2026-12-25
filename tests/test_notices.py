@@ -536,8 +536,10 @@ class ModelCard(unittest.TestCase):
                                                     'whisper-turbo-zhtw-r6.md')))
 
     def test_silero_vad_states_its_verified_licence(self):
+        from whisperwriter import models
         silero = next(e for e in self.entries() if 'Silero' in e.name)
         self.assertTrue(silero.licence.startswith('MIT'), silero.licence)
+        self.assertIn(models.VAD_FILE, silero.name)         # the file that the packages carry (#306)
 
     def test_the_mit_models_quote_their_full_text(self):
         # MIT's one condition: the copyright and permission notice go with every copy. The MSI
@@ -554,7 +556,7 @@ class ModelCard(unittest.TestCase):
             self.assertIn('Permission is hereby granted, free of charge', texts['LICENSE'], entry.name)
 
     def test_a_model_entry_without_its_text_is_a_problem(self):
-        bare = notices.Entry('Model: Silero VAD (ggml-silero-v6.2.0.bin)', 'v6.2.0', 'MIT', [], '')
+        bare = notices.Entry('Model: Silero VAD (ggml-silero-v6.0.0.bin)', 'v6.0.0', 'MIT', [], '')
         self.assertTrue(notices.hand_problems([bare]))
 
 

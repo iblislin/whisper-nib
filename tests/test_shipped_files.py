@@ -43,7 +43,8 @@ from whisperwriter.utils import ConfigManager  # noqa: E402
 
 WINDOWS_SERVER = 'whisper.cpp/whisper-server.exe'
 LINUX_SERVER = 'whisper.cpp/whisper-server'
-VAD = 'models/ggml-silero-v6.2.0.bin'
+VAD = 'models/ggml-silero-v6.0.0.bin'
+EARLIER_VAD = 'models/ggml-silero-v6.2.0.bin'      # what the packages carried up to 0.4 (#306)
 
 
 def forget_probes():
@@ -221,6 +222,64 @@ class WhichPathsAreOurs(Case):
                      '//nas/tools/WhisperNib/models/ggml-silero-v6.2.0.bin'):
             with self.subTest(path):
                 self.assertFalse(self.ours(path))
+
+
+class EarlierVadFile(Case):
+    """#306: the packages carry Silero v6.0 where they carried v6.2, and the configuration of an
+    installed copy names the old file."""
+    def saved_vad(self):
+        return self.saved()['model_options']['whispercpp']['vad_model_path']
+
+    def engine_vad(self):
+        return wcpp.parse_options(self.options())['vad_model_path']
+
+    def test_the_msi_took_the_old_file_away(self):
+        for configured in (EARLIER_VAD, os.path.join(self.install, EARLIER_VAD),
+                           os.path.join(self.old, EARLIER_VAD)):
+            with self.subTest(configured):
+                forget_probes()
+                self.start(server=WINDOWS_SERVER, vad=configured)
+                self.assertEqual(self.engine_vad(), os.path.join(self.install, VAD))
+                shipped_files.repair()
+                self.assertEqual(self.saved_vad(), VAD)
+                self.assertEqual(self.engine_vad(), os.path.join(self.install, VAD))
+
+    def test_the_old_file_still_lies_beside_the_new_one(self):
+        # a portable zip unpacked over an older one
+        self.touch(os.path.join(self.install, EARLIER_VAD))
+        for configured in (EARLIER_VAD, os.path.join(self.install, EARLIER_VAD)):
+            with self.subTest(configured):
+                self.start(server=WINDOWS_SERVER, vad=configured)
+                shipped_files.repair()
+                self.assertEqual(self.saved_vad(), VAD)
+                self.assertEqual(self.engine_vad(), os.path.join(self.install, VAD))
+                self.assertNotIn('找不到', self.rows()['VAD 模型'])
+        self.assertEqual(len(self.lines()), 2)
+        shipped_files.repair()                              # and once is enough
+        self.assertEqual(len(self.lines()), 2)
+        self.assertTrue(os.path.exists(os.path.join(self.install, EARLIER_VAD)))
+
+    def test_the_old_file_anywhere_else_was_chosen_by_somebody(self):
+        for folder in (os.path.join(self.tmp, 'mine'), self.old, self.install):
+            own = os.path.join(folder, 'models' if folder != self.install else 'other',
+                               os.path.basename(EARLIER_VAD))
+            with self.subTest(own):
+                self.touch(own)
+                self.start(server=WINDOWS_SERVER, vad=own)
+                before = self.raw()
+                shipped_files.repair()
+                self.assertEqual(self.raw(), before)
+                self.assertEqual(self.engine_vad(), own)
+        self.assertEqual(self.lines(), [])
+
+    def test_a_package_without_the_new_file_keeps_the_old_one(self):
+        os.remove(os.path.join(self.install, VAD))
+        self.touch(os.path.join(self.install, EARLIER_VAD))
+        self.start(server=WINDOWS_SERVER, vad=EARLIER_VAD)
+        before = self.raw()
+        shipped_files.repair()
+        self.assertEqual(self.raw(), before)
+        self.assertEqual(self.engine_vad(), os.path.join(self.install, EARLIER_VAD))
 
 
 class OwnPaths(Case):

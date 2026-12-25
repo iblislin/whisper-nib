@@ -1,0 +1,53 @@
+From b2ec5d4509433332bc5c4cf876dc8d347366f963 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Fri, 25 Dec 2026 10:53:49 +0800
+Subject: [PATCH] whisper : drop a sort in the beam search whose result nobody
+ reads
+
+whisper_sample_token_topk() copied all scores (51,866 for large-v3) and
+sorted the k highest of them to the front, for each beam and each step. The
+tokens are drawn from the probabilities after it, and the sorted list was
+never read. The result is the same in all bits.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 19 -------------------
+ 1 file changed, 19 deletions(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index e4ee4e0..7b174e4 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -8064,29 +8064,10 @@ static std::vector<whisper_token_data> whisper_sample_token_topk(
+     const auto & vocab = ctx.vocab;
+ 
+     const auto & probs    = decoder.probs;
+-    const auto & logits   = decoder.logits;
+     const auto & logprobs = decoder.logprobs;
+ 
+     const int n_logits = vocab.n_vocab;
+ 
+-    auto & logits_id = decoder.logits_id;
+-
+-    logits_id.resize(n_logits);
+-    for (int i = 0; i < n_logits; ++i) {
+-        logits_id[i].first = logits[i];
+-        logits_id[i].second = i;
+-    }
+-
+-    {
+-        using pair_type = std::remove_reference<decltype(logits_id)>::type::value_type;
+-        std::partial_sort(
+-                logits_id.begin(),
+-                logits_id.begin() + k, logits_id.end(),
+-                [](const pair_type & a, const pair_type & b) {
+-            return a.first > b.first;
+-        });
+-    }
+-
+     std::vector<whisper_token_data> result;
+     result.reserve(k);
+ 
+-- 
+2.56.1
+

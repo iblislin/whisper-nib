@@ -213,7 +213,32 @@ class Combined(CounterCase):
     def test_a_text_over_the_cap_counts_only_what_the_model_keeps(self):
         self.counters(**{HOTWORDS: 'a, b, c'})
         self.type_prompt(words(300))
-        self.assertIn('兩者合計 226 token', self.total().text())      # 223 + 3, not 303
+        self.assertIn('兩者合計 223 token', self.total().text())      # 3 + the 220 they leave, not 303
+
+    def test_the_initial_prompt_gets_what_the_words_leave(self):         # #315
+        for backend in ('whispercpp', 'ctranslate2'):
+            with self.subTest(backend=backend):
+                self.counters(**{HOTWORDS: 'a, b, c', 'model_options.local.backend': backend})
+                self.type_prompt(words(10))
+                self.assertEqual(self.note(PROMPT).text(), '已用 10 / 220 token，剩 210')
+                self.type_prompt(words(221))
+                self.assertIn('最後 220', self.note(PROMPT).text())
+                self.assertEqual(self.note(PROMPT).property('semanticLevel'), 'error')
+
+    def test_words_that_fill_the_prompt_leave_it_nothing(self):
+        self.counters(**{HOTWORDS: ', '.join(['a'] * 230)})
+        self.type_prompt(words(10))
+        self.assertEqual(self.note(PROMPT).text(), '詞庫的詞已經用滿提示的空間，這段文字不會送給模型。')
+        self.assertEqual(self.note(PROMPT).property('semanticLevel'), 'error')
+        self.assertIn('兩者合計 223 token', self.total().text())
+        self.type_prompt('')
+        self.assertEqual(self.note(PROMPT).property('semanticLevel'), 'normal')
+
+    def test_a_server_holds_each_text_against_the_whole_cap(self):
+        self.counters(**{'model_options.use_api': True, HOTWORDS: 'a, b, c',
+                         'model_options.api.base_url': 'http://10.0.0.5:9000/v1'})
+        self.type_prompt(words(10))
+        self.assertIn('/ 223', self.note(PROMPT).text())
 
     def test_it_sits_under_the_last_counter(self):
         w = self.counters()

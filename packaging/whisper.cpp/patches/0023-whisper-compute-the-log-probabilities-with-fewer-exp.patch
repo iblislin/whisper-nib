@@ -1,0 +1,136 @@
+From 1a0529ad805f6e3a5ad96f560a6363cb35ad9200 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Fri, 25 Dec 2026 10:53:50 +0800
+Subject: [PATCH] whisper : compute the log probabilities with fewer exp calls
+
+For each beam and step the sums over all tokens called expf 51,866 times, one
+after the other, though most terms are far too small to change a float sum.
+A term under 2^-25 of the sum so far is left out now: adding it would round
+back to the same sum. The order of the others does not change, so the sum is
+the same in all bits.
+
+The three searches for a maximum are done side by side (16 values), and
+the log probabilities are one plain subtraction: -INFINITY stays -INFINITY.
+The case that every token is suppressed is handled by itself.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 83 +++++++++++++++++++++++++++++++++++++------------
+ 1 file changed, 63 insertions(+), 20 deletions(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index fa77d02..0f444aa 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -7721,25 +7721,73 @@ static const std::vector<std::string> non_speech_tokens = {
+     "♪♪♪","♩", "♪", "♫", "♬", "♭", "♮", "♯"
+ };
+ 
++static float whisper_max(const float * x, int n) {
++    constexpr int W = 16;
++    float m[W];
++    std::fill(m, m + W, -INFINITY);
++    int i = 0;
++    for (; i + W <= n; i += W) {
++        for (int k = 0; k < W; ++k) {
++            m[k] = x[i + k] > m[k] ? x[i + k] : m[k];
++        }
++    }
++    for (; i < n; ++i) {
++        m[0] = x[i] > m[0] ? x[i] : m[0];
++    }
++    return *std::max_element(m, m + W);
++}
++
++// the i in [i0, i1) with x[i] >= lowest, in order; no branch, because which ones they are cannot be predicted
++static int whisper_at_least(const float * x, int i0, int i1, float lowest, int * ids) {
++    int n = 0;
++    for (int i = i0; i < i1; ++i) {
++        ids[n] = i;
++        n += x[i] >= lowest;
++    }
++    return n;
++}
++
++// the sum of expf(x[i] - x_max) in the order of i, rounded after each step as a plain loop rounds it.
++// A term under 2^-25 of the sum so far does not change it, so its expf is left out: exp(-17.5) = 0.84*2^-25,
++// and 0.001 is more than the rounding of the limit.
++static float whisper_sum_exp(const float * x, int n, float x_max) {
++    if (x_max == -INFINITY) {
++        return 0.0f;
++    }
++    constexpr int W = 512;
++    int ids[W];
++    float sum     = 0.0f;
++    float sum_old = 0.0f;
++    float lowest  = -INFINITY;
++    for (int i = 0; i < n; i += W) {
++        const int m = whisper_at_least(x, i, std::min(i + W, n), lowest, ids);
++        for (int k = 0; k < m; ++k) {
++            sum += expf(x[ids[k]] - x_max);
++        }
++        if (sum > 1.5f*sum_old) {
++            sum_old = sum;
++            lowest  = logf(sum) + x_max - 17.501f;
++        }
++    }
++    return sum;
++}
++
+ static void whisper_compute_logprobs(
+                 const std::vector<float> & logits,
+                               const int    n_logits,
+                       std::vector<float> & logprobs) {
+-    const float logit_max = *std::max_element(logits.begin(), logits.end());
+-    float logsumexp = 0.0f;
+-    for (int i = 0; i < n_logits; ++i) {
+-        if (logits[i] > -INFINITY) {
+-            logsumexp += expf(logits[i] - logit_max);
+-        }
++    const float logit_max = whisper_max(logits.data(), logits.size());
++    const float logsumexp = logf(whisper_sum_exp(logits.data(), n_logits, logit_max)) + logit_max;
++
++    if (logsumexp == -INFINITY) { // every token is suppressed
++        std::fill(logprobs.begin(), logprobs.begin() + n_logits, -INFINITY);
++        return;
+     }
+-    logsumexp = logf(logsumexp) + logit_max;
+ 
++    const float * src = logits.data();
++          float * dst = logprobs.data();
+     for (int i = 0; i < n_logits; ++i) {
+-        if (logits[i] > -INFINITY) {
+-            logprobs[i] = logits[i] - logsumexp;
+-        } else {
+-            logprobs[i] = -INFINITY;
+-        }
++        dst[i] = src[i] - logsumexp; // -INFINITY stays what it is
+     }
+ }
+ 
+@@ -7932,19 +7980,14 @@ static void whisper_process_logits(
+             // logsumexp over timestamps
+             float timestamp_logprob = -INFINITY;
+             {
+-                float logsumexp = 0.0f;
+-                const float logprob_max = *std::max_element(logprobs.begin() + vocab.token_beg, logprobs.end());
+-                for (int i = vocab.token_beg; i < n_logits; ++i) {
+-                    if (logprobs[i] > -INFINITY) {
+-                        logsumexp += expf(logprobs[i] - logprob_max);
+-                    }
+-                }
++                const float logprob_max = whisper_max    (logprobs.data() + vocab.token_beg, n_logits - vocab.token_beg);
++                const float logsumexp   = whisper_sum_exp(logprobs.data() + vocab.token_beg, n_logits - vocab.token_beg, logprob_max);
+                 if (logsumexp > 0.0f) {
+                     timestamp_logprob = logf(logsumexp) + logprob_max;
+                 }
+             }
+ 
+-            const float max_text_token_logprob = *std::max_element(logprobs.begin(), logprobs.begin() + vocab.token_beg);
++            const float max_text_token_logprob = whisper_max(logprobs.data(), vocab.token_beg);
+ 
+             //WHISPER_LOG_INFO("timestamp_logprob=%f max_text_token_logprob=%f\n", timestamp_logprob, max_text_token_logprob);
+ 
+-- 
+2.56.1
+

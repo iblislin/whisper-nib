@@ -157,6 +157,8 @@ Settings › Post processing changes the text before the paste.
 
 "OpenCC keep" lists words that must not change. Both settings work only for Chinese, Cantonese and auto-detect.
 
-**Initial prompt** (in Settings › Model options) has no effect on the local model of the Windows version and the AppImage. Use the dictionary.
+**Initial prompt** (in Settings › Model options) is a text that the model reads right before each recording. Write one sentence in the style you want, or leave it empty.
+
+It works at the start of a recording. Put names and terms in the dictionary, which works for the whole recording. The live preview does not use it.
 
 In `config.yaml`, the words, the replacements and the hotkeys are YAML lists, with one `- item` per line.
