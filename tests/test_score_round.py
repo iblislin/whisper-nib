@@ -65,6 +65,28 @@ class Counting(Folder):
         self.assertEqual((n['mer/new']['value'], n['mer/old']['value']), (round(pair['rate'], 2), round(pair['base_rate'], 2)))
         self.assertEqual((n['mer/against-old']['value'], n['mer/against-old']['range']), (round(pair['diff'], 2), [round(pair['lo'], 2), round(pair['hi'], 2)]))
 
+    def test_a_group_with_nothing_to_count_gives_no_figure(self):
+        self.put('cased.tsv', 'github\tGitHub\tproper\tsure\nmodel\tmodel\tcommon\tsure\n')
+        refs, texts = [{'text': '我用 github'}, {'text': '今天很好'}], {'new-a': ['我用', '今天很好'], 'old-a': ['我用 GitHub', '今天很好']}
+        job = self.job(refs, texts, [{'kind': 'capitals'}, {'kind': 'mer'}], capitals=['cased.tsv'])
+        n = self.numbers(job)
+        self.assertEqual((n['capitals/old']['value'], n['capitals/old']['counts']), (100.0, [[1, 1]]))
+        for key in ('capitals/new', 'capitals/against-old'):
+            self.assertIsNone(n[key]['value'])
+            self.assertTrue(n[key]['nothing_to_count'])
+            self.assertNotIn('range', n[key])
+        self.assertEqual(n['capitals/new']['counts'], [[0, 0]])
+        self.assertIsNotNone(n['mer/new']['value'])
+        # a figure made of it is not made
+        with self.assertRaisesRegex(score_round.Wrong, 'nothing to divide by'):
+            self.numbers({**job, 'combined': [{'key': 'mean', 'kind': 'mean', 'of': ['mer', 'capitals']}]})
+        with open(os.path.join(self.at, 'job.json'), 'w', encoding='utf-8') as f:
+            json.dump(job, f)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertEqual(score_round.main([os.path.join(self.at, 'job.json'), '--out', os.path.join(self.at, 'out.json')]), 0)
+        self.assertIn('nothing to count', said.getvalue())
+
     def test_numbers_in_one_form_stand_beside_the_plain_rate(self):
         refs, measure = [{'text': '他買了兩百個蘋果'}, {'text': '今天天氣很好'}], [{'kind': 'mer'}, {'kind': 'twice'}]
         texts = {'new-a': ['他買了兩百個蘋果', '今天天氣很號'], 'old-a': ['他買了200個蘋果', '今天天氣很好']}

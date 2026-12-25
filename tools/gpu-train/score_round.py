@@ -254,6 +254,10 @@ def spread_of(terms, times, scale):
 
 
 def summary(terms, times, scale):
+    """A group without anything to count gives no figure: `value` is null and `nothing_to_count` says why. Whoever needs the figure
+    has to refuse that; a mean over such a group (`combined`) is an error here."""
+    if any(not a[:, 1].sum() for _, a in terms):
+        return {'value': None, 'nothing_to_count': True}
     return number_of(*spread_of(terms, times, scale))
 
 
@@ -418,7 +422,7 @@ def main(argv=None):
     with open(args.out, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     for r in results + differences:
-        print(f'{r["key"]:44s} {r["value"]:>8}' + (f'  [{r["range"][0]:+.2f}, {r["range"][1]:+.2f}]' if 'range' in r else ''))
+        print(f'{r["key"]:44s} {"nothing to count" if r["value"] is None else r["value"]:>8}' + (f'  [{r["range"][0]:+.2f}, {r["range"][1]:+.2f}]' if 'range' in r else ''))
     return 0
 
 
