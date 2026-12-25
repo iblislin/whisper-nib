@@ -41,7 +41,7 @@ BUDGETS = {
     'open 逐字稿': {'layouts': 9, 'painted_px': 11060678, 'paints': 239},
     'open 診斷': {'file_calls': 12, 'layouts': 4, 'painted_px': 8779895, 'paints': 196, 'refreshes': 2},
     'open 關於': {'layouts': 6, 'painted_px': 9330395, 'paints': 207},
-    'open 模型': {'field_heights': 18, 'file_calls': 84, 'layouts': 15, 'painted_px': 10988302,
+    'open 模型': {'field_heights': 18, 'file_calls': 25, 'layouts': 15, 'painted_px': 10988302,
                 'paints': 240, 'refreshes': 1},
     'open 錄音': {'field_heights': 14, 'layouts': 7, 'painted_px': 9431082, 'paints': 271},
     'open 後處理': {'layouts': 4, 'painted_px': 8604059, 'paints': 251},
@@ -89,7 +89,6 @@ SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'pol
          'blurred_px': 100_000, 'list_layouts': 2, 'values_checked': 5}
 
 FINDINGS = {    # (interaction, kind): what is wrong
-    ('open 模型', 'file_calls'): 'each row looks for its files twice, for its state and for its size',
 }
 GROWS = {
     ('scroll_transcripts', 'paints'): 'the queue has widgets for each file, in view or not',
@@ -107,6 +106,7 @@ FAULTS = {      # the name in the probe: (interaction, the kind that must go ove
     'typing_preview': ('typing_preview_runs', 'layouts'),               # 7c418bf2
     'diagnostics_rebuilt': ('open 診斷', 'rows_made'),                   # #88
     'list_layout': ('delete_an_entry', 'list_layouts'),                 # #346, never shipped
+    'rows_look_again': ('open 模型', 'file_calls'),                      # #337
 }
 
 
