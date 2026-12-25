@@ -21,7 +21,7 @@ from test_correction_deletion import COUNT, Scrolled  # noqa: E402
 from test_correction_history import APP, cpn, wav_name  # noqa: E402
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QTimer, Qt  # noqa: E402
-from PySide6.QtGui import QCursor, QWheelEvent # noqa: E402
+from PySide6.QtGui import QContextMenuEvent, QCursor, QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QListWidget  # noqa: E402
 from shiboken6 import isValid  # noqa: E402
@@ -60,6 +60,30 @@ class Leaving(Scrolled):
         self.delete(panel)
         self.assertTrue(panel.leaving_rows.is_running())
         return panel.leaving_rows
+
+    @staticmethod
+    def spot(panel, row):
+        """The middle of the `row`th row in view."""
+        return QPoint(50, int((row + 0.5) * panel.row_px()))
+
+    @classmethod
+    def mouse(cls, panel, row, kind, button=Qt.LeftButton):
+        view, spot = panel.list.viewport(), cls.spot(panel, row)
+        held = Qt.NoButton if kind == QEvent.MouseButtonRelease else button
+        QApplication.sendEvent(view, QMouseEvent(
+            kind, QPointF(spot), QPointF(view.mapToGlobal(spot)),
+            Qt.NoButton if kind == QEvent.MouseMove else button, held, Qt.NoModifier))
+
+    @classmethod
+    def click(cls, panel, row, kind=QEvent.MouseButtonPress):
+        cls.mouse(panel, row, kind)
+        cls.mouse(panel, row, QEvent.MouseButtonRelease)
+
+    @classmethod
+    def menu(cls, panel, row):
+        view, spot = panel.list.viewport(), cls.spot(panel, row)
+        QApplication.sendEvent(view, QContextMenuEvent(
+            QContextMenuEvent.Mouse, spot, view.mapToGlobal(spot)))
 
     def keys(self, panel):
         return [self.number(panel, row) for row in range(panel.list.count())
@@ -301,12 +325,60 @@ class AnInputEndsIt(Leaving):
         self.ended()
         self.assertEqual(panel.edit.toPlainText(), '句子99x')
 
-    def test_a_click(self):
+    def test_a_click_in_the_list_does_nothing_else(self):
+        # the picture still shows entry 97 where the list has 96 already
         panel = self.shown_panel
-        QTest.mouseClick(panel.list.viewport(), Qt.LeftButton, Qt.NoModifier,
-                         QPoint(50, int(7.5 * panel.row_px())))
+        self.click(panel, 7)
         self.ended()
+        self.assertEqual(self.number(panel), 99)
+        self.assertEqual(panel.edit.toPlainText(), '句子99')
+        self.click(panel, 7)                # control: the next click is one like any other
         self.assertEqual(self.number(panel), self.number(panel, 95 + 7))
+
+    def test_a_double_click_in_the_list(self):
+        panel = self.shown_panel
+        double, sent = [], []
+        panel.list.doubleClicked.connect(lambda index: double.append(index.row()))
+        panel.submitted.connect(lambda *_: sent.append(1))
+        self.click(panel, 7)
+        self.click(panel, 7, QEvent.MouseButtonDblClick)
+        self.assertEqual((self.number(panel), double, sent), (99, [], []))
+        self.click(panel, 7)
+        self.click(panel, 7, QEvent.MouseButtonDblClick)
+        self.assertEqual(double, [95 + 7])      # control
+
+    def test_a_drag_that_begins_with_the_press(self):
+        panel = self.shown_panel
+        self.mouse(panel, 7, QEvent.MouseButtonPress)
+        self.mouse(panel, 5, QEvent.MouseMove)
+        self.mouse(panel, 5, QEvent.MouseButtonRelease)
+        self.assertEqual(self.number(panel), 99)
+
+    def test_a_right_click_opens_no_menu(self):
+        panel = self.shown_panel
+        for after in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease):      # Linux; Windows
+            with self.subTest(after=after):
+                panel.list.setCurrentRow(panel._row_of_entry(100))
+                self.cover = self.gone(panel, self.number(panel), 95)
+                chosen, opened = self.number(panel), []
+                with mock.patch.object(panel, 'open_record_menu',
+                                       lambda key, _pos, opened=opened: opened.append(key)):
+                    for kind in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease):
+                        self.mouse(panel, 7, kind, Qt.RightButton)
+                        if kind == after:
+                            self.menu(panel, 7)
+                    self.assertEqual((self.number(panel), opened), (chosen, []))
+                    self.mouse(panel, 7, QEvent.MouseButtonPress, Qt.RightButton)
+                    self.menu(panel, 7)
+                    self.assertEqual(len(opened), 1)        # control
+                    self.mouse(panel, 7, QEvent.MouseButtonRelease, Qt.RightButton)
+
+    def test_a_click_elsewhere_does_its_work(self):
+        panel = self.shown_panel
+        with mock.patch.object(panel.state, 'set_label') as label:
+            QTest.mouseClick(panel.verify_button, Qt.LeftButton)
+        label.assert_called_once()
+        self.ended()
 
     def test_the_cover_lets_the_mouse_through(self):
         panel = self.shown_panel
@@ -373,14 +445,17 @@ class AnInputEndsIt(Leaving):
 class AfterTheQuestion(Scrolled):
     REAL_MODALS = True          # tests/modal_guard.py
 
-    def test_the_row_stands_until_the_box_has_faded_out(self):
+    def setUp(self):
+        super().setUp()
         patcher = mock.patch.object(motion, 'motion_reduced', lambda: False)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def answered(self, seen):
+        """Entry 100 is deleted through the real box, which fades out now; `seen` gets its phases."""
         panel = self.shown()
         del panel.ask_delete
         self.stand(panel, 100, 95)
-        seen = []
 
         def answer():
             box = Modal.running()
@@ -389,11 +464,31 @@ class AfterTheQuestion(Scrolled):
                 return
             box.phaseChanged.connect(seen.append)
             box.accept()
+        QTimer.singleShot(0, answer)
+        self.assertTrue(panel.delete_record(panel._shown_wav))
+        return panel
+
+    def test_a_click_while_the_old_rows_stand_does_nothing_else(self):
+        seen = []
+        panel = self.answered(seen)
+        self.assertTrue(panel.leaving_rows.is_running())
+        self.assertEqual(seen, ['out'])
+        Leaving.click(panel, 7)
+        self.assertFalse(panel.leaving_rows.is_running())
+        self.assertEqual(self.number(panel), 99)
+        # as the mouse does it: whatever lies over the list may take the click, but it selects nothing
+        panel = self.answered(seen)
+        spot = panel.list.viewport().mapTo(panel, Leaving.spot(panel, 7))
+        self.assertTrue(panel.leaving_rows.is_running())
+        QTest.mouseClick(panel.windowHandle(), Qt.LeftButton, Qt.NoModifier, spot)
+        self.assertEqual(self.number(panel), 99)
+
+    def test_the_row_stands_until_the_box_has_faded_out(self):
+        seen = []
         go = cpn.LeavingRows._go
         with mock.patch.object(cpn.LeavingRows, '_go',
                                lambda rows: (seen.append('moves'), go(rows))):
-            QTimer.singleShot(0, answer)
-            self.assertTrue(panel.delete_record(panel._shown_wav))
+            panel = self.answered(seen)
             self.assertEqual(seen, ['out'])
             self.assertEqual(self.number(panel), 99)        # the data did not wait
             self.assertTrue(panel.leaving_rows.is_running())
