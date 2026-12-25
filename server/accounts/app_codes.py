@@ -18,7 +18,8 @@ nobody redeems therefore guards nothing.
         the verifier and the redirect URI checked. A wrong verifier therefore burns the code.
         A Refusal carries one fixed word, never the reason. Presenting a code that was already
         used is refused too and names the key the first redemption produced
-        (`reused_key_id`), so the caller can revoke it (RFC 6749 section 4.1.2).
+        (`reused_key_id`), so the caller can revoke it (RFC 6749 section 4.1.2). When that key is
+        still being made there is none to name: the row is marked and attach_key() refuses it.
     attach_key(code_hash, key_id)
         the caller records which key a Grant became.
     purge()
@@ -135,10 +136,14 @@ class AppCodes:
             row = db.execute('SELECT challenge, redirect_uri, owner_provider, owner_subject, '
                              'device_name, used, key_id FROM app_codes WHERE hash = ?',
                              (digest,)).fetchone()
+            if row is not None and not claimed and row[5]:
+                # presented again: 2 makes attach_key() refuse, should the first redemption
+                # still be on its way to its key
+                db.execute('UPDATE app_codes SET used = 2 WHERE hash = ?', (digest,))
         if row is None:
             return Refusal(reason='unknown')
         if not claimed:
-            if row[5] == 1:           # used before: name its key (if it got one) for revocation
+            if row[5]:                # used before: name its key (if it got one) for revocation
                 return Refusal(reused_key_id=row[6], reason='reused')
             return Refusal(reason='expired')
         challenge, stored_uri, provider, subject, device = row[:5]
@@ -150,9 +155,10 @@ class AppCodes:
         return Grant((provider, subject), device, digest)
 
     def attach_key(self, code_hash, key_id):
-        """Record that the redemption of `code_hash` produced key `key_id`. False when the code is
-        gone: the owner's access was cut while it was being redeemed (accounts/recheck.py
-        deletes the owner's codes), so the caller must not hand the key out."""
+        """Record that the redemption of `code_hash` produced key `key_id`. False, and the caller
+        must not hand the key out, when the code is gone (the owner's access was cut while it was
+        being redeemed: ending it deletes their codes) or was presented a second time
+        meanwhile."""
         with closing(self._connect()) as db, db:
             return db.execute('UPDATE app_codes SET key_id = ? WHERE hash = ? AND used = 1',
                               (int(key_id), code_hash)).rowcount == 1

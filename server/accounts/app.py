@@ -907,9 +907,10 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
             return invalid
         record = store.lookup(key, include_suspended=True)
         if record is None or not codes.attach_key(result.code_hash, record.id):
-            # the owner's access ended meanwhile, before or after the key was made. Nobody has
-            # seen the key: revoke it, also when the owner is only suspended
-            log.info('app token result=access_ended')
+            # the owner's access ended meanwhile, before or after the key was made, or the code
+            # was presented a second time. Nobody has seen the key: revoke it, also when the
+            # owner is only suspended
+            log.info('app token result=access_ended_or_reused')
             if record is not None:
                 store.revoke(record.id)
             return invalid

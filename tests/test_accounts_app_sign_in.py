@@ -669,6 +669,24 @@ class TokenRefusalTest(TokenCase):
         self.assertEqual([(r.target, r.detail.get('via')) for r in revoked],
                          [('key:%d' % first['key_id'], 'app')])
 
+    def test_a_reuse_while_the_first_use_makes_its_key_leaves_no_key(self):
+        # #355: the second redemption runs at the point where the first has claimed the code
+        # and has no key to name yet
+        code = self.get_code()
+        second_client, second = self.browser(), []
+        store_class = accounts_app.keys_mod.KeyStore
+        real = store_class.issue
+
+        def presented_again_first(store, *args, **kwargs):
+            second.append(self.token(code, client=second_client))
+            return real(store, *args, **kwargs)
+        with mock.patch.object(store_class, 'issue', presented_again_first):
+            first = self.token(code)
+        self.assertEqual(len(second), 1)
+        self.assertInvalid(second[0])
+        self.assertInvalid(first)
+        self.assertEqual([k.status(self.clock()) for k in self.store.list()], ['revoked'])
+
     def test_a_third_use_does_not_audit_the_revocation_again(self):
         code = self.get_code()
         self.token(code)
