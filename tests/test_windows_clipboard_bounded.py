@@ -536,6 +536,42 @@ class TheWindowAfterALongWait(HeldChord):
         self.assertEqual(self.keys, self.CTRL)
         route.paste_over()
 
+    def over_the_selection(self, meanwhile):
+        """The keys of a replacement in place; `meanwhile()` happens while it waits with Ctrl down for
+        another program that has the clipboard open, after the guard was asked. Nobody copies."""
+        route, wait = self.sim._route, self.sim._route._wait_until_free
+        self.keys.clear()
+        route.prepare()
+        route.read_selections()
+        route.set_selections('NEW')
+
+        def waits(seconds):
+            wait(seconds)
+            if self.keys:
+                meanwhile()
+        try:
+            with mock.patch.object(route, '_wait_until_free', waits):
+                route.press_over_selection(self.sim, 'NEW', str(WORD), lambda: None)
+        finally:
+            route.paste_over()
+
+    def test_nor_when_the_window_changes_while_it_waits_for_the_clipboard(self):
+        # #389: the window was looked at again only when the text had to be lent once more
+        self.over_the_selection(lambda: None)
+        self.assertEqual(self.keys, self.CHORD, 'control')
+
+        def nobody():
+            self.front = None
+
+        def clicks():
+            self.sim.last_paste.moves += 1
+        for meanwhile in (self.goes_away, nobody, clicks):
+            with self.subTest(meanwhile.__name__):
+                self.front = str(WORD)
+                with self.assertRaises(input_simulation._NotOverTheSelection):
+                    self.over_the_selection(meanwhile)
+                self.assertEqual(self.keys, self.CTRL)
+
     # -- our own window as the target --------------------------------------------------------------
 
     def our_own(self):
