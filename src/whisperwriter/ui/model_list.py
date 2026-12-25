@@ -95,6 +95,7 @@ from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
 from whisperwriter.ui.widgets.table import Block, Table, group
+from whisperwriter.ui.unused_line import UnusedLine
 from whisperwriter.ui import theme
 
 CONTEXT = 'model_list'
@@ -409,6 +410,9 @@ class ModelList(QWidget):
         self.freed_timer.setSingleShot(True)
         self.freed_timer.setInterval(FREED_SHOWN_MS)
         self.freed_timer.timeout.connect(self.freed.hide)
+        # #309: files that nobody has used for a long time, in either list
+        self.unused_line = UnusedLine()
+        layout.addWidget(self.unused_line)
         folder_row = QHBoxLayout()
         folder_row.setContentsMargins(0, 0, 0, 0)
         folder_row.setSpacing(theme.px(theme.LABELS_GAP_EM * 2, base))
@@ -572,6 +576,22 @@ class ModelList(QWidget):
                 # network and no hashing when none did (#233)
                 controller.start_checks()
         self.refresh()
+        self.unused_line.shown()
+
+    def hideEvent(self, event):
+        self.unused_line.left()
+        super().hideEvent(event)
+
+    def set_unused_models(self, unused):
+        """The unused_models.UnusedModels behind the line under the table (#309)."""
+        self.unused_line.set_source(unused)
+        self._tell_unused(self.in_use_key())
+
+    def _tell_unused(self, in_use):
+        """The model in the path field is about to be used, applied or not: not one to delete."""
+        if self.unused_line.source is not None:
+            self.unused_line.source.pick(type(self).__name__, in_use)
+            self.unused_line.refresh_buttons()
 
     # -- reading -----------------------------------------------------------------------------
     def keys(self):
@@ -886,6 +906,7 @@ class ModelList(QWidget):
         self._show_deletes()
         self._show_tips()
         self._show_hint(in_use)
+        self._tell_unused(in_use)
         self._show_rows()
         self._show_fold()
         folder = self.folder()

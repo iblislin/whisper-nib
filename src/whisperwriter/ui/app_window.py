@@ -809,6 +809,11 @@ class AppWindow(SettingsWindow):
         """`source(n)`: the last n output token rates, for the 「狀態」 page's chart (#27)."""
         self.status_page.set_token_rate_source(source)
 
+    def set_unused_models(self, unused):
+        """The line about models nobody uses (#309): on the 「狀態」 page too."""
+        super().set_unused_models(unused)
+        self.status_page.set_unused_models(unused)
+
     def set_resource_sampler(self, sampler):
         """The ResourceSampler (ui.status_page) that measures memory off the GUI thread."""
         self.status_page.set_sampler(sampler)

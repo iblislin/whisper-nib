@@ -2062,6 +2062,12 @@ class SettingsWindow(Window):
             if hasattr(panel, 'set_controller') and self.is_ct2_list(panel):
                 panel.set_controller(controller)
 
+    def set_unused_models(self, unused):
+        """The unused_models.UnusedModels behind the line under both lists (#309)."""
+        for panel in self.panels:
+            if hasattr(panel, 'set_unused_models'):
+                panel.set_unused_models(unused)
+
     def set_engine_provider(self, provider):
         """`provider()` -> the engine that is running, for the panels that say what works with it
         (#235)."""

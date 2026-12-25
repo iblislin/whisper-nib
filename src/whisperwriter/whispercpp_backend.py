@@ -1412,6 +1412,8 @@ class WhisperCppBackend:
                 state = state._replace(earlier=earlier)
         self._settled = (self._stream_key(), model, adapter, state)
         self.running_model, self.preview = model, state
+        from whisperwriter import model_use
+        model_use.note_start((model, adapter))      # the day, for the files nobody uses (#309)
         if state is None and self.vendor != 'cpu':
             self.serves_preview = whispercpp_preview.serves_preview(server.stream_info())
         self._count_prompt_for(server)

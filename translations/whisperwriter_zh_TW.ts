@@ -6695,6 +6695,64 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     </message>
 </context>
 <context>
+    <name>unused_line</name>
+    <message>
+        <source>{name} (not finished)</source>
+        <translation>{name}（沒下載完）</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <translation>保留</translation>
+    </message>
+</context>
+<context>
+    <name>unused_models</name>
+    <message>
+        <source>What is left of an unfinished model download has been here for {days} days and takes {size}.</source>
+        <translation>沒下載完的模型檔已經放了 {days} 天，佔 {size}。</translation>
+    </message>
+    <message>
+        <source>Model files of {rounds} have not been used for {days} days and take {size}.</source>
+        <translation>{rounds} 的模型已經 {days} 天沒有使用，佔 {size}。</translation>
+    </message>
+    <message>
+        <source>Model files of {rounds} have not been used for {days} days. With what is left of unfinished downloads they take {size}.</source>
+        <translation>{rounds} 的模型已經 {days} 天沒有使用。加上沒下載完的檔案，共佔 {size}。</translation>
+    </message>
+    <message>
+        <source>, </source>
+        <translation>、</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>刪除</translation>
+    </message>
+    <message numerus="yes">
+        <source>Delete %n file(s) ({size})</source>
+        <translation>
+            <numerusform>刪除 %n 個檔案（{size}）</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Delete %n model(s) ({size})</source>
+        <translation>
+            <numerusform>刪除 %n 個模型（{size}）</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Not every file could be deleted. {size} freed.</source>
+        <translation>有檔案沒有刪除。已釋出 {size}。</translation>
+    </message>
+    <message>
+        <source>Deleted. {size} freed.</source>
+        <translation>已刪除，釋出 {size}。</translation>
+    </message>
+    <message>
+        <source>Deleted. {size} freed. You can download the model again from &quot;Available models&quot; in the model settings.</source>
+        <translation>已刪除，釋出 {size}。需要時，可以在模型設定的「可用的模型」重新下載。</translation>
+    </message>
+</context>
+<context>
     <name>update_ui</name>
     <message>
         <source>Check for updates</source>
