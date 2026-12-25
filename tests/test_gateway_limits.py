@@ -610,6 +610,32 @@ class QueueEndpointTest(LimitsCase):
         self.assertEqual((outcome['first'].status_code, outcome['second'].status_code), (200, 200))
         self.assertEqual(post(client).status_code, 200)     # drained: admitted again
 
+    def test_a_key_revoked_while_its_request_waits_is_not_decoded(self):
+        # #355: the key was good when the request came in and is revoked before its turn
+        gate, started = threading.Event(), threading.Event()
+        backend = backends.FakeBackend(gate=gate, started=started)
+        db = os.path.join(self.tmp, 'keys.db')
+        elsewhere = keys.KeyStore(db)               # as keyctl: another process, another cache
+        revoked = elsewhere.issue(('corp', 'alice'), 'laptop')
+        client = self.client(backend, key_db=db, queue_max=2, queue_timeout_s=60)
+        self.hold(gate)
+        parked = self.parked(client)
+        outcome = {}
+        first = self.start(client, outcome, 'first')
+        self.assertTrue(started.wait(WAIT), 'the first decode never started')
+        second = threading.Thread(
+            target=lambda: outcome.__setitem__('second', post(client, key=revoked)), daemon=True)
+        self.threads.append(second)
+        second.start()
+        self.assertTrue(parked.wait(WAIT), 'the second request never queued')
+
+        self.assertEqual(len(elsewhere.revoke_owner(('corp', 'alice'))), 1)
+        gate.set()
+        first.join(WAIT)
+        second.join(WAIT)
+        self.assertEqual((outcome['first'].status_code, outcome['second'].status_code), (200, 401))
+        self.assertEqual(len(backend.calls), 1, 'the revoked key reached the backend')
+
     def test_a_queued_request_reports_its_wait_and_a_held_one_its_decode(self):
         # #47: Server-Timing splits the server's time into the wait for a slot and the decode
         gate, started = threading.Event(), threading.Event()

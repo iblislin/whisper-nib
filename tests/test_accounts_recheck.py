@@ -211,6 +211,31 @@ class EndedMeanwhileTest(RecheckCase):
         with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM app_codes').fetchone()[0], 0)
 
+    def test_keyctl_revoke_owner_stops_a_web_key_that_is_being_made(self):
+        self.sign_in('corp', 'alice')
+        form = {'csrf': self.csrf(self.client), 'name': 'laptop', 'expires_days': '30'}
+        real, ran = keys.KeyStore.issue, []
+
+        def revoked_first(store, *args, **kwargs):
+            ran.append(self.keyctl('revoke', '--owner', 'corp:alice'))
+            return real(store, *args, **kwargs)
+        with mock.patch.object(keys.KeyStore, 'issue', revoked_first):
+            response = self.client.post('/keys', data=form)
+        self.assertEqual(len(ran), 1)
+        self.assertEqual((response.status_code, response.headers['location']), (303, '/'))
+        self.assertEqual(self.store.list(), [])
+        self.assertFalse(self.signed_in())
+
+    def test_keyctl_revoke_owner_voids_a_code_that_has_no_key_yet(self):
+        self.sign_in('corp', 'alice')
+        codes = app_codes.AppCodes(self.db, clock=self.clock)
+        verifier, uri = 'v' * 64, 'http://127.0.0.1:49152/callback'
+        code = codes.issue(ALICE, oidc.pkce_challenge(verifier), uri, 'DESKTOP-01')
+        other = codes.issue(BOB, oidc.pkce_challenge(verifier), uri, 'DESKTOP-02')
+        self.keyctl('revoke', '--owner', 'corp:alice')
+        self.assertIsInstance(codes.redeem(code, verifier, uri), app_codes.Refusal)
+        self.assertIsInstance(codes.redeem(other, verifier, uri), app_codes.Grant)
+
 
 # ---- the ways access ends ---------------------------------------------------------------------
 
