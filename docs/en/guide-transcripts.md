@@ -64,6 +64,8 @@ If the program ends in the middle, the finished subtitles stay.
 2. Find the transcript with the mark "interrupted".
 3. Press "Resume".
 
+The program cannot go on when the source file is gone or is another file now. Press "Choose the file again" and choose the right one.
+
 ## When a transcript is not saved
 
 A full disk or a folder without write access stops the saving. The top of the page says which transcript it is.
