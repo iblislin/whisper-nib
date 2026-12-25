@@ -839,7 +839,7 @@ class PynputBackendSpec(unittest.TestCase):
         self.events, self.activity = [], []
         self.backend = kl.PynputBackend()
         self.backend.on_input_event = self.events.append
-        self.backend.on_activity = lambda *a: self.activity.append(a)
+        self.backend.on_activity = lambda *a, **where: self.activity.append((*a, where) if where else a)
         self.backend.start()
         self.kb, self.ms = FakeListener.instances[-2:]
 
@@ -919,8 +919,9 @@ class PynputBackendSpec(unittest.TestCase):
         self.click(self.mouse.Button.button8, True)
         self.assertEqual(self.events, [(K.MOUSE_LEFT, PRESS), (K.MOUSE_LEFT, RELEASE),
                                        (None, PRESS)])     # quirk: unmapped button delivered
-        self.assertEqual(self.activity, [('mouse', K.MOUSE_LEFT, True), ('mouse', K.MOUSE_LEFT, False),
-                                         ('mouse', None, True)])
+        self.assertEqual([each[:3] for each in self.activity], [
+            ('mouse', K.MOUSE_LEFT, True), ('mouse', K.MOUSE_LEFT, False), ('mouse', None, True)])
+        self.assertTrue(all(set(each[3]) == {'point'} for each in self.activity))      # #343
 
     def test_activity_errors_are_printed_and_swallowed(self):
         self.backend.on_activity = mock.Mock(side_effect=RuntimeError('boom'))
