@@ -255,6 +255,14 @@ class TheCheck(Case):
         self.assertIn('檢查更新失敗', self.said()[1])
         self.assertIn('&lt;img src=x&gt;', self.said()[1])
 
+    def test_why_nothing_was_checked_is_said_as_it_is(self):
+        """#401: the AppImage's old file under its second name; no word of a check that failed."""
+        self.ctl.last_check = ('told', 'rename <X.previous>')
+        self.ctl.stateChanged.emit()
+        self.assertEqual(self.said()[0], 'warning')
+        self.assertIn('rename &lt;X.previous&gt;', self.said()[1])
+        self.assertNotIn('檢查更新失敗', self.said()[1])
+
     def test_a_new_version_with_a_link_to_its_notes(self):
         self.available()
         self.assertEqual(self.ctl.state, 'available')

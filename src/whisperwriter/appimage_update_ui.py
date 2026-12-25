@@ -16,6 +16,7 @@ from whisperwriter import appimage_update
 from whisperwriter import updater
 from whisperwriter import update_ui
 from whisperwriter.i18n import translate
+from whisperwriter.ui.widgets.modal import Modal
 
 WATCH_INTERVAL_MS = 200
 
@@ -54,6 +55,19 @@ class AppImageUpdateController(update_ui.UpdateController):
         ok, message = result
         print(f'updater: previous update {"succeeded" if ok else "failed"}: {message}')
         return self._tell_outcome(ok, message)
+
+    def check(self, manual):
+        """Nothing is asked and nothing offered while the old file runs under its second name (#401): the
+        start has said what to do. Who asks is told that again."""
+        text = appimage_update.kept_file_text(self.updates_dir, self.installed, self._own_file())
+        if text is None:
+            super().check(manual)
+            return
+        print('updater: no check: this is the old file of an update, under its second name')
+        if manual:
+            self.last_check = ('told', text)
+            self.stateChanged.emit()
+            self.notify(update_ui.tr(update_ui.DIALOG_TITLE), text)
 
     def refusal(self):
         reason = appimage_update.problem(self.running)
@@ -123,10 +137,15 @@ class AppImageUpdateController(update_ui.UpdateController):
             self._exit_now(0)
 
     def _take_back(self, image, status):
-        """The old file returns and is started; it tells the user (outcome)."""
-        if appimage_update.put_back(image, self.updates_dir, status):
-            self._start(image)
-        self._exit_now(0)
+        """The old file returns and is started; it tells the user (outcome). When there is none to start,
+        this process does, which is the last one: its tray icon is gone, so in a box of its own (#401)."""
+        old = appimage_update.put_back(image, self.updates_dir, status)
+        try:
+            if old is None or self._start(old) is None:
+                Modal.message(None, update_ui.tr(update_ui.DIALOG_TITLE), appimage_update.nothing_runs_text(
+                    image, self.pending.version, self.pending.html_url or update_ui.DOWNLOAD_PAGE))
+        finally:
+            self._exit_now(0)
 
     def _exit_now(self, code=0):
         print('updater: quitting')

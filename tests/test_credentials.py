@@ -172,6 +172,22 @@ class FileFallbackTest(CredentialsCase):
         self.assertEqual(self.file_entries(), {'api:https://whisper.example.com': SENTINEL})
         self.assertEqual(credentials.get(SERVER), SENTINEL)
 
+    def test_a_full_disk_leaves_the_old_key_and_no_file_with_the_new_one(self):
+        """#378: the new key would stay readable in a temporary file that nobody looks for."""
+        self.use_no_keyring()
+        credentials.store(SERVER, SENTINEL)
+        folder, new, seen = os.path.dirname(self.file), 'sk-the-new-key', []
+
+        def full(_number):
+            seen.extend(name for name in os.listdir(folder) if name.endswith('.tmp'))
+            raise OSError(28, 'No space left on device')
+        with mock.patch.object(credentials.os, 'fsync', full), \
+                self.assertRaises(credentials.CredentialWriteError):
+            credentials.store(SERVER, new)
+        self.assertEqual(len(seen), 1, 'control: it was being written')
+        self.assertEqual([name for name in os.listdir(folder) if name.endswith('.tmp')], [])
+        self.assertEqual(list(self.file_entries().values()), [SENTINEL])
+
     def test_the_file_is_replaced_not_rewritten_in_place(self):
         self.use_no_keyring()
         credentials.store(SERVER, SENTINEL)

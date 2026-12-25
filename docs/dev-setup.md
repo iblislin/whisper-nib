@@ -219,6 +219,44 @@ tools/remote_suite.sh --host somehost --allow-dirty --include tests/test_new.py 
 - **看各份的紀錄**：`--pull-logs DIR` 把執行器的每份 log 與 JSON 結果複製回 DIR。
 - **耗時（2026-12-22，那台機器 80 邏輯核心）**：單獨一份用 40 顆核心，`--jobs 32` 約 7.5 分鐘；兩份同時各用 32 顆（兩個 worktree 同時開始）各約 8.3 分鐘，都是 `OK`。再多核心沒有幫助，最長的單一模組 `test_run_tests_parallel`（它自己再跑好幾輪執行器）要 400 秒，全程不會比它短。
 
+### 哪些程式碼沒有測試跑過（#378）
+
+這份報告列出每個檔案裡沒有任何測試跑過的行。它用來找漏掉的地方，沒有最低標準，也不會擋下修改。
+
+**每晚的報告**
+
+1. 開啟 GitHub Actions 的 `coverage`。它每晚跑一次，也可以按「Run workflow」。
+2. 看那次執行的摘要。每個檔案有比例和沒跑過的行。
+3. 要看程式碼，下載 `coverage-report`，開啟 `html/index.html`。
+
+**在自己的電腦上**
+
+1. 更新 venv。`coverage` 在 `test` 群組裡。
+2. 記錄。`/tmp/cov/run` 必須是新的資料夾：
+
+   ```sh
+   ~/venv/whisper-nib-314/bin/python tools/run_tests_parallel.py --coverage /tmp/cov/run
+   ```
+
+3. 做報告：
+
+   ```sh
+   ~/venv/whisper-nib-314/bin/python tools/coverage_report.py report /tmp/cov --out /tmp/cov-report
+   ```
+
+只跑幾個模組時，第 3 步加 `--partial`。
+
+**怎麼讀**
+
+- 跑過不等於檢查過。
+- 測試在 Linux 上跑。Windows 的程式碼只有一部分用替身跑過。
+- 測試啟動的 Python 程式也會記錄。
+- 被強制結束的程式寫不出資料。報告只說有幾個。
+- 測試給的環境變數不含 `COVERAGE_PROCESS_START` 時，那個程式不會記錄。用 `-S` 啟動的也不會。
+- 沒有資料的一份會讓執行失敗。對照用的檔案（`tests/fixtures/coverage_control/control.py`）結果不對時也會失敗。
+
+### 測試與使用者的資料
+
 測試不得寫到使用者真正的資料夾（曾有測試把合成的 token 速率寫進真正的 `~/.config/WhisperWriter/token-rate.bin`，狀態頁的圖表因此失真）。平行執行器替每份設好沙盒（`WW_TEST_SANDBOX`）；`python -m unittest tests.test_x` 與 `discover -s tests -t .` 會因為匯入 `tests/__init__.py` 而自動把 `HOME`／`XDG_*` 換成暫存目錄。直接執行單一模組（`cd tests && python -m unittest test_x`、`python tests/test_x.py`、不帶 `-t .` 的 `discover -s tests`）也有沙盒：每個測試模組開頭都先 `import sandboxed`（`tests/sandboxed.py`，三行寫法見該檔），在任何東西解析使用者路徑之前就換好暫存的 `HOME`／`XDG_*`；`tests/test_user_dirs_bootstrap.py` 會檢查每個 `tests/**/test*.py` 都有這個匯入，並在各種啟動方式下實測。新增測試模組時照其他模組開頭複製這幾行。測試裡建出整個 `WhisperWriterApp`（`initialize_components()`）時，要像 `daily_stats.default` 一樣把 `token_rate.default` 換掉。
 
 會起真正的程序或 socket 的測試（單一執行個體、修正視窗的 IPC）一律用 `WHISPERWRITER_IPC_NAME`／`WHISPERWRITER_TEST_PASSWD_HOME`／`WHISPERWRITER_TEST_HOST_ID` 指到自己的暫存目錄，不用固定名稱，平行跑時才不會互相撞到；新寫這類測試請照做。

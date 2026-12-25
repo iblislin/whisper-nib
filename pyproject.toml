@@ -139,6 +139,42 @@ jsonschema = "4.26.0"
 # without it they are skipped. The version of the group `tools`.
 onnxruntime = "1.28.0"
 protobuf = "7.35.1"
+# tools/run_tests_parallel.py --coverage: which lines no test runs (#378; dev-only, Apache-2.0)
+coverage = "7.18.0"
 
 [tool.poetry.group.build.dependencies]
 pyinstaller = "6.22.3"
+
+# Which lines no test runs (#378): tools/run_tests_parallel.py --coverage records, tools/coverage_report.py
+# joins and reports. Every process starts from this file by itself (coverage's own .pth file in
+# site-packages reads COVERAGE_PROCESS_START), wherever its current directory is: hence the variable.
+[tool.coverage.run]
+branch = true
+parallel = true
+# sys.monitoring: Python 3.14 has branches in it, and it sees threads that Qt started, which the C
+# tracer does not.
+core = "sysmon"
+# `tools` is recorded because each shard's own process runs a file of it: a shard that has no line at
+# all did not record. The report leaves it out.
+source = [
+    "${WN_COVERAGE_ROOT-.}/src",
+    "${WN_COVERAGE_ROOT-.}/server",
+    "${WN_COVERAGE_ROOT-.}/tools",
+    "${WN_COVERAGE_ROOT-.}/tests/fixtures/coverage_control",
+]
+# PySide's own files: they give a relative path, which looks like one of ours when the program runs in src/.
+omit = ["*/shibokensupport/*", "*/signature_bootstrap.py"]
+# The program ends with os._exit (updater.hard_exit), which runs no exit handler: write the data first.
+patch = ["_exit"]
+# They would go to the standard error of programs whose output a test reads.
+disable_warnings = ["no-data-collected", "module-not-measured", "module-not-imported"]
+
+# A job's checkout may lie elsewhere than the one the report is made in.
+[tool.coverage.paths]
+src = ["src", "*/src"]
+server = ["server", "*/server"]
+tools = ["tools", "*/tools"]
+control = ["tests/fixtures/coverage_control", "*/tests/fixtures/coverage_control"]
+
+[tool.coverage.report]
+omit = ["*/tools/*", "*/server/skill/*", "*/tests/fixtures/*"]

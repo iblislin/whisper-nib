@@ -21,8 +21,10 @@ somewhere, so an update is a rename in that folder. The steps, and what each is 
       6. the new version is started and REPORTS by removing pending-update.json once it is up, its
          tray icon there and its engine loaded or failed (finish); then the old program ends
       7. a new version that ends with an error before that is taken back: <name>.previous is renamed
-         over <name> and started, and says so. One that neither reports nor ends is left alone
-         after REPORT_TIMEOUT_S: killing it could hit a slow computer, and <name>.previous stays
+         over <name> and started, and says so. When that rename is refused, <name>.previous is
+         started under that name and says where it is (#401). One that neither reports nor ends is
+         left alone after REPORT_TIMEOUT_S: killing it could hit a slow computer, and
+         <name>.previous stays
 
 The file keeps its NAME, also when a version number is in it: menu entries, autostart entries,
 links and AppImageLauncher's own entry name the path, and an update must not break them.
@@ -194,8 +196,10 @@ def cli_install_main(argv, environ=None, sleep=time.sleep):
         code = 1 if state == FAILED else 0
         report.update(state=state, status=process.returncode)
         if state == FAILED:
-            report['put_back'] = put_back(image, dest_dir, process.returncode)
-            start(image, [], environ)
+            old = put_back(image, dest_dir, process.returncode)
+            report.update(put_back=old == image, started_again=old)
+            if old is not None:
+                start(old, [], environ)
     except (updater.UpdateError, OSError) as error:
         report['error'] = str(error)
         if running is not None and running.path():
@@ -257,19 +261,52 @@ def replace(running, new, version, installed, dest_dir):
 
 
 def put_back(image, dest_dir, status):
-    """The new version ended before it reported: the old file returns. True when it did."""
+    """The new version ended before it reported: the old file returns. The file to start now: `image`,
+    or the old one under its second name when it cannot get its own back (#401), or None when that one
+    is gone or cannot be executed."""
     record = _read_pending(dest_dir) or {'image': image}
+    old = image
     try:
         os.replace(backup_path(image), image)
         _sync_folder(image)
     except OSError as error:
-        print(f'updater: could not put {backup_path(image)} back: {_reason(error)}')
-        return False
+        old = backup_path(image)
+        print(f'updater: could not put {old} back: {_reason(error)}')
+        if not (os.path.isfile(old) and os.access(old, os.X_OK)):
+            old = None
     try:
         _write_pending(dest_dir, {**record, 'failed': status})
     except OSError as error:
         print(f'updater: could not record the failed update: {_reason(error)}')
-    return True
+    return old
+
+
+def kept_file_text(dest_dir, installed, image):
+    """Why no update is offered to a program that runs from an old file under its second name (#401), or
+    None: an update would replace that file and keep it as X.previous.previous. After a failed update
+    it is what the start said."""
+    if image is None or not image.endswith(BACKUP_SUFFIX):
+        return None
+    told = outcome(dest_dir, installed, image)
+    if told is not None:
+        return told[1]
+    return translate(
+        'appimage_update', 'This is the old version that an update kept: {path}. Rename it to {name}; then '
+                           'it can be updated.').format(
+            path=image, name=os.path.basename(image).removesuffix(BACKUP_SUFFIX))
+
+
+def nothing_runs_text(image, version, url):
+    """What the old program says before it ends when neither version could be started (#401)."""
+    text = translate(
+        'appimage_update', 'Version {version} did not start on this computer, and the old version could '
+                           'not be started again. WhisperNib ends now.\n\nDownload it here and put it in '
+                           'the place of {path}. Your settings and recordings are kept.\n{url}').format(
+            version=version, path=image, url=url)
+    if os.path.exists(backup_path(image)):
+        text += '\n\n' + translate('appimage_update', 'The file of the old version is still there: {path}').format(
+            path=backup_path(image))
+    return text
 
 
 def start(image, args, environ, popen=subprocess.Popen):
@@ -303,9 +340,12 @@ class Watch:
 
 def _own_record(dest_dir, image):
     """The record of an update of `image` (the running .AppImage file), or None. That of another file
-    (a second copy of WhisperNib on this computer) is left for that one, unless that file is gone."""
+    (a second copy of WhisperNib on this computer) is left for that one, unless that file is gone.
+    The old file of a failed update that runs under its second name (put_back) is such an `image` too."""
     record = _read_pending(dest_dir)
     if record is None or record['image'] == image:
+        return record
+    if 'failed' in record and image == backup_path(record['image']):
         return record
     if not os.path.exists(record['image']):
         updater.drop_pending(dest_dir)
@@ -315,8 +355,11 @@ def _own_record(dest_dir, image):
 def finish(dest_dir, image):
     """The report the old program waits for, and the end of the update that led here, if one did: the
     record and the files beside `image` are removed. Until then the old version can come back, so
-    this waits for the engine, while the outcome is told as soon as there is a tray icon."""
-    if _own_record(dest_dir, image) is None:
+    this waits for the engine, while the outcome is told as soon as there is a tray icon.
+    Nothing ends while the old file runs under its second name: that is the only one that works, and it is
+    told again at each start until the user has given it its name back (#401)."""
+    record = _own_record(dest_dir, image)
+    if record is None or record['image'] != image:
         return
     for leftover in (new_path(image), new_path(image) + '.part', backup_path(image)):
         updater._remove(leftover)
@@ -330,6 +373,13 @@ def outcome(dest_dir, installed, image):
     if record is None:
         return None
     version = record.get('version') or '?'
+    if record['image'] != image:
+        return False, translate(
+            'appimage_update', 'Version {version} did not start on this computer, and the old file could not '
+                               'get its name back. {installed} is running now, from {path}. Delete {name}, '
+                               'then rename {previous} to {name}.').format(
+                version=version, installed=installed, path=image, name=os.path.basename(record['image']),
+                previous=os.path.basename(image))
     if version == installed:
         message = translate('updater', 'Updated to {version}.').format(version=version)
         name = os.path.basename(image)
