@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#378: `run_tests_parallel.py --coverage` and tools/coverage_report.py. Needs the package
+#378: `run_tests_parallel.py --coverage`, tools/coverage_report.py and the nightly workflow. Needs the package
 `coverage` of the test group in the interpreter's own site-packages, where its .pth file is.
 
 Run:  python -m unittest tests.test_coverage_report -v
@@ -11,12 +11,15 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import json
+import re
 import shutil
 import subprocess
 import tempfile
 import textwrap
 import unittest
 from unittest import mock
+
+import yaml
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
@@ -242,6 +245,51 @@ class TheReport(Folder):
         done = self.report('--expect-jobs', '2')
         self.assertEqual(done.returncode, 1)
         self.assertIn('1 jobs, expected 2', done.stdout)
+
+
+class TheWorkflow(unittest.TestCase):
+    @staticmethod
+    def read(name):
+        with open(os.path.join(REPO, '.github', 'workflows', name), encoding='utf-8') as f:
+            return f.read()
+
+    def setUp(self):
+        self.text = self.read('coverage.yml')
+        self.workflow = yaml.safe_load(self.text)
+        self.jobs = self.workflow['jobs']
+
+    def test_nightly_and_by_hand_only(self):
+        self.assertEqual(set(self.workflow[True]), {'schedule', 'workflow_dispatch'})       # (yaml reads `on` as True)
+        self.assertEqual(self.workflow['permissions'], {'contents': 'read'})
+
+    def test_the_split_is_the_one_of_the_tests(self):
+        tests = yaml.safe_load(self.read('tests.yml'))
+        self.assertEqual(self.workflow['env']['SHARDS'], tests['env']['SHARDS'])
+        shards = self.jobs['shard']['strategy']['matrix']['shard']
+        self.assertEqual(shards, tests['jobs']['shard']['strategy']['matrix']['shard'])
+        self.assertEqual(shards, list(range(1, int(self.workflow['env']['SHARDS']) + 1)))
+
+    def test_every_test_job_records_and_the_report_waits_for_it(self):
+        recording = {name for name, job in self.jobs.items()
+                     if any('--coverage recorded' in step.get('run', '') for step in job['steps'])}
+        self.assertEqual(recording, {'shard', 'timing', 'server'})
+        self.assertEqual(set(self.jobs['report']['needs']), recording)
+
+    def test_the_servers_modules_are_the_ones_that_need_its_packages(self):
+        listed = re.search(r'--modules ((?:test_\w+ ?)+)', self.text)[1].split()
+        needing = []
+        for name in rtp.discover_modules():
+            with open(rtp.module_path(name), encoding='utf-8') as f:
+                if 'REQUIRE_GATEWAY_DEPS' in f.read() and name != 'test_coverage_report':
+                    needing.append(name)
+        self.assertGreater(len(needing), 5)
+        self.assertEqual(sorted(listed), needing)
+
+    def test_only_the_actions_of_the_other_workflows(self):
+        """Nothing uploads the report to a service outside."""
+        used = set(re.findall(r'uses: (\S+)', self.text))
+        self.assertTrue(used)
+        self.assertEqual(used - set(re.findall(r'uses: (\S+)', self.read('tests.yml') + self.read('server.yml'))), set())
 
 
 if __name__ == '__main__':

@@ -1,0 +1,213 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# Which lines of the program no test runs (#378): the whole suite once more, with branch coverage, each
+# night and by hand. Never on a push, no minimum that fails a change, no badge, and nothing is sent to a
+# service outside: the report is the artifact `coverage-report` and the summary of the run.
+#
+# The jobs are those of tests.yml (the same split), and one for the server with its packages, which the
+# app's environment does not have. The last job joins them. It fails when a job recorded nothing, and when
+# the control is wrong (tools/coverage_report.py).
+name: coverage
+
+on:
+  schedule:
+    - cron: '23 18 * * *'       # 02:23 in Taiwan
+  workflow_dispatch:
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  POETRY_VERSION: '2.3.2'
+  POETRY_EXPORT_VERSION: '1.10.2'
+  SHARDS: '8'           # how many jobs the matrix below lists
+  XVFB_ARGS: '-screen 0 1280x1024x24 -noreset'      # -noreset: see tests.yml
+
+jobs:
+  shard:
+    name: shard ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: true     # tests/test_readme_screenshots.py reads the pictures, not their pointers
+
+      - name: Set up the job
+        uses: ./.github/actions/test-env
+
+      - name: Run the shard and record
+        run: |
+          set -o pipefail
+          xvfb-run -a -s "$XVFB_ARGS" .venv/bin/python tools/run_tests_parallel.py \
+            --shard "${{ matrix.shard }}/$SHARDS" --jobs 4 --log-dir test-logs --coverage recorded 2>&1 | tee test-run.txt
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-logs-shard-${{ matrix.shard }}
+          path: |
+            test-logs
+            test-run.txt
+          retention-days: 14
+
+      - name: Upload what was recorded
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recorded-shard-${{ matrix.shard }}
+          path: recorded
+          if-no-files-found: error
+          retention-days: 3
+
+  timing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: true
+
+      - name: Set up the job
+        uses: ./.github/actions/test-env
+
+      - name: Run the modules that measure time and record
+        run: |
+          set -o pipefail
+          xvfb-run -a -s "$XVFB_ARGS" .venv/bin/python tools/run_tests_parallel.py \
+            --shard timing --log-dir test-logs --coverage recorded 2>&1 | tee test-run.txt
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-logs-timing
+          path: |
+            test-logs
+            test-run.txt
+          retention-days: 14
+
+      - name: Upload what was recorded
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recorded-timing
+          path: recorded
+          if-no-files-found: error
+          retention-days: 3
+
+  # The modules that need the server's packages; in the jobs above they are skipped. As `gateway-unit` in
+  # server.yml, plus coverage in the version and with the hashes of poetry.lock.
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+
+      - name: Install the server's locked dependencies and coverage
+        run: |
+          set -euo pipefail
+          python - > "$RUNNER_TEMP/coverage.txt" <<'PY'
+          import tomllib
+          with open('poetry.lock', 'rb') as f:
+              package, = (p for p in tomllib.load(f)['package'] if p['name'] == 'coverage')
+          print(f"coverage=={package['version']}", *(f"--hash={f['hash']}" for f in package['files']))
+          PY
+          python -m venv "$RUNNER_TEMP/server-venv"
+          "$RUNNER_TEMP/server-venv/bin/python" -m pip install --require-hashes --no-deps \
+            -r server/requirements-dev.txt -r "$RUNNER_TEMP/coverage.txt"
+
+      - name: Run the server's tests and record
+        env:
+          REQUIRE_GATEWAY_DEPS: '1'     # a missing package is a failure, not a skipped module
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/server-venv/bin/python" tools/run_tests_parallel.py --jobs 4 --log-dir test-logs --coverage recorded \
+            --modules test_gateway_core test_gateway_keys test_gateway_limits test_gateway_hangup test_gateway_accounting test_gateway_telemetry test_accounts test_accounts_app_codes test_accounts_app_sign_in test_accounts_i18n test_accounts_recheck test_app_sign_in_e2e \
+            2>&1 | tee test-run.txt
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-logs-server
+          path: |
+            test-logs
+            test-run.txt
+          retention-days: 14
+
+      - name: Upload what was recorded
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recorded-server
+          path: recorded
+          if-no-files-found: error
+          retention-days: 3
+
+  report:
+    needs: [shard, timing, server]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the job
+        uses: ./.github/actions/test-env
+
+      - name: Download what the jobs recorded
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: recorded-*
+          path: recorded
+
+      # The shards, the timing job and the server's.
+      - name: Join and report
+        run: |
+          status=0
+          .venv/bin/python tools/coverage_report.py report recorded --out coverage-report \
+            --expect-jobs "$((SHARDS + 2))" || status=$?
+          if [ -f coverage-report/summary.md ]; then cat coverage-report/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$status"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          path: coverage-report
+          retention-days: 30
+
+      # Last, so that there is a report also when a test failed: what that test did not reach is missing in it.
+      - name: Every job succeeded
+        if: always()
+        env:
+          RESULTS: ${{ needs.shard.result }} ${{ needs.timing.result }} ${{ needs.server.result }}
+        run: |
+          echo "shards, timing, server: $RESULTS"
+          [ "$RESULTS" = 'success success success' ]
