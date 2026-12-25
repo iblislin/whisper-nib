@@ -29,7 +29,8 @@ import x11_user  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
 from whisperwriter import input_simulation as sim_mod  # noqa: E402
 from whisperwriter import x11_clipboard, x11_loan  # noqa: E402
-from whisperwriter.input_simulation import ClipboardNotKept, InputSimulator, PasteNotRead  # noqa: E402
+from whisperwriter.input_simulation import (ClipboardNotKept, InputSimulator, PasteNotRead,  # noqa: E402
+                                            PasteOvertaken)
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
 OLD, NEW, NEXT = 'what the user had', '口述的文字 one', '口述的文字 two'
@@ -413,8 +414,29 @@ class MeanwhileSomethingElse(Case):
         self.paste(Program(self, 'never'))
         self.copy('newer')
         self.join()
-        self.assertEqual((self.on_the_clipboard(), self.reported), ('newer', []))
+        self.assertEqual(self.on_the_clipboard(), 'newer')
+        self.assertEqual([type(error) for error in self.reported], [PasteOvertaken])     # #301
         self.assertIn('something newer is on the clipboard', self.verdicts()[0])
+
+    def test_copied_once_the_text_was_read_brings_no_notice(self):
+        program = Program(self, '0')
+        with mock.patch.object(x11_loan, 'QUIET_S', LONG_S), mock.patch.object(x11_loan, 'QUIET_TIMEOUT_S', LONG_S):
+            self.paste(program)
+            self.within(lambda: program.pasted, 'the paste')
+            self.copy('newer')
+            self.join()
+        self.assertEqual((self.on_the_clipboard(), self.reported), ('newer', []))
+
+    def test_copied_while_the_key_could_not_be_sent(self):
+        self.typist.target_window_id = Program(self, 'never').window
+
+        def fails(_chord):
+            self.copy('newer')
+            self.within(lambda: sim_mod._x11_clipboard.loan() is None, 'us to hear of it')
+            return False
+        with mock.patch.object(sim_mod, '_press_with_xdotool', fails), self.assertRaises(PasteOvertaken):
+            self.typist.typewrite(NEW)
+        self.assertEqual(self.on_the_clipboard(), 'newer')
 
     def test_the_server_refuses_when_we_have_not_heard_of_it_yet(self):
         clipboard = sim_mod._x11_clipboard
@@ -433,6 +455,112 @@ class MeanwhileSomethingElse(Case):
             self.paste(program)
         self.join()
         self.assertEqual((program.pasted, self.on_the_clipboard()), ([NEW], 'newer'))
+
+
+class SomebodyEmptiesTheClipboard(Case):
+    """#301: a password manager whose time is over, while the program in front is still busy."""
+
+    def setUp(self):
+        super().setUp()
+        self.other = x11_loan.X11(lambda _target, _process: None, lambda: None)
+        self.addCleanup(self.other.close)
+
+    def clear(self):
+        """Another client leaves the clipboard without an owner."""
+        self.assertTrue(self.other.let_go(self.other.now()))
+
+    def clear_and_wait(self, times):
+        self.clear()
+        self.within(lambda: sim_mod._x11_clipboard.last().emptied == times, 'the text to be there again')
+
+    def test_a_slow_program_gets_the_text_all_the_same(self):
+        program = Program(self, '1.5')
+        self.paste(program)
+        self.assertEqual(program.pasted, [], 'control: it has not read the text yet')
+        self.clear_and_wait(1)
+        self.within(lambda: program.pasted, 'the paste')
+        self.join()
+        self.assertEqual((program.pasted, self.reported), ([NEW], []))
+        # what was to be removed (it may be the old content) does not come back
+        self.assertEqual(self.on_the_clipboard(), '')
+        self.assertIn('another program emptied the clipboard meanwhile', self.verdicts()[0])
+
+    def test_nobody_reads_it(self):
+        with mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', 1.5):
+            self.paste(Program(self, 'never'))
+            self.clear_and_wait(1)
+            self.join()
+        self.assertEqual([type(error) for error in self.reported], [PasteNotRead])
+        self.assertEqual(self.on_the_clipboard(), NEW)
+        self.paste(Program(self, '0'), NEXT)
+        self.join()
+        self.assertEqual(self.on_the_clipboard(), '', 'neither the old content nor the dictation')
+
+    def test_one_that_empties_it_again_and_again_is_not_fought(self):
+        self.paste(Program(self, 'never'))
+        for times in range(1, x11_loan.EMPTIED_TIMES + 1):
+            self.clear_and_wait(times)
+        self.clear()                        # ends the wait; the text is put there for the user once more
+        self.join()
+        self.assertEqual([type(error) for error in self.reported], [PasteNotRead])
+        self.assertEqual(self.on_the_clipboard(), NEW)
+
+    def test_it_empties_the_clipboard_of_a_program_that_had_echoed_the_text(self):
+        real, seen = x11_loan.Clipboard.echo, []
+
+        def echo(clipboard, loan):
+            seen.append(real(clipboard, loan))
+            return seen[-1]
+
+        Program(self, '--echo', '0')
+        with mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', 2.5), \
+                mock.patch.object(x11_loan.Clipboard, 'echo', echo):
+            self.paste(Program(self, 'never'))
+            self.within(lambda: any(seen), 'the wait to know of the echo')
+            self.clear_and_wait(1)
+            self.join()
+        self.assertEqual([type(error) for error in self.reported], [PasteNotRead])
+        self.assertEqual(self.on_the_clipboard(), NEW)
+
+    def test_what_was_deleted_before_a_key_that_failed_is_said(self):
+        window = self.typist.target_window_id = Program(self, 'never').window
+        keys = []
+
+        def newer():
+            self.copy('newer')
+            self.within(lambda: sim_mod._x11_clipboard.loan() is None, 'us to hear of it')
+
+        for meanwhile, locks, reason in ((newer, False, sim_mod.PASTE_OVERTAKEN),
+                                         (lambda: None, False, sim_mod.NO_PASTE_KEY),
+                                         (lambda: None, True, sim_mod.SCREEN_LOCKED)):
+            def press(chord, *_options, meanwhile=meanwhile, **_named):
+                keys.append(chord)
+                if chord == 'BackSpace':
+                    return True
+                meanwhile()
+                return False
+
+            def blocked(locks=locks):
+                return sim_mod.SCREEN_LOCKED if locks and keys else None
+
+            keys.clear()
+            with self.subTest(reason), mock.patch.object(sim_mod, '_press_with_xdotool', press), \
+                    mock.patch.object(sim_mod, 'active_window_id', lambda: window), \
+                    mock.patch.object(sim_mod, 'blocked_reason', blocked):
+                with self.assertRaises(sim_mod.PasteNotSent) as caught:
+                    self.typist.typewrite(NEW, replace=sim_mod.ReplaceRequest(7, lambda: None, None))
+                self.assertEqual(keys[0], 'BackSpace', 'control: something was deleted')
+                self.assertEqual((caught.exception.paste_blocked, caught.exception.replaced), (reason, 7))
+
+    def test_nothing_is_taken_from_somebody_who_copied(self):
+        loan = sim_mod._x11_clipboard.lend(NEW, OLD)
+        self.copy('newer')
+        self.assertFalse(loan.take_again())
+        with mock.patch.object(x11_loan.X11, 'owner', lambda _x: None):     # copied right after we looked
+            moment = loan._api.now
+            with mock.patch.object(loan._api, 'now', lambda: moment() - 1000):
+                self.assertFalse(loan.take_again())
+        self.assertEqual((self.on_the_clipboard(), loan.saved), ('newer', OLD))
 
 
 class TheOldContent(Case):
@@ -520,15 +648,25 @@ class TheOldContent(Case):
             self.assertNotIn(text, ''.join(self.lines))
 
     def test_a_key_that_was_not_sent(self):
-        program, real = Program(self, 'never'), subprocess.run
-
-        def run(command, **named):
-            return real(['false'] if command[:2] == ['xdotool', 'key'] else command, **named)
-        with mock.patch.object(sim_mod.subprocess, 'run', run):
-            self.paste(program)
-            self.join()
+        # #300: xdotool ends with an error, does not end, or is not there
+        self.typist.target_window_id = Program(self, 'never').window
+        real = subprocess.run
+        for instead in (['false'], ['sleep', '60'], ['no-such-program-300']):
+            def run(command, **named):
+                return real(instead if command[:2] == ['xdotool', 'key'] else command, **named)
+            with self.subTest(instead), mock.patch.object(sim_mod.subprocess, 'run', run), \
+                    mock.patch.object(sim_mod._press_with_xdotool, '__kwdefaults__', {'timeout': 0.3}):
+                self.lines.clear()
+                with self.assertRaises(sim_mod.PasteNotSent) as caught:
+                    self.typist.typewrite(NEW)
+                self.assertEqual(caught.exception.paste_blocked, sim_mod.NO_PASTE_KEY)
+                self.join()
+                self.assertEqual(self.on_the_clipboard(), NEW)
+                self.assertIn('the key could not be sent', self.verdicts()[0])
+        # what the user had comes back with the next paste
+        self.paste(Program(self, '0'), NEXT)
+        self.join()
         self.assertEqual((self.on_the_clipboard(), self.reported), (OLD, []))
-        self.assertIn('the key could not be sent', self.verdicts()[0])
 
     def test_a_plain_text_goes_back_to_a_tool_that_stays(self):
         # a crash of ours costs nothing then

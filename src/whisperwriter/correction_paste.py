@@ -10,7 +10,7 @@ import functools
 
 from whisperwriter.i18n import translate
 from whisperwriter.input_simulation import (EXACT_CARET_BEHIND, EXACT_DONE, EXACT_UNKNOWN,
-                                            ReplaceRequest)
+                                            PasteOvertaken, ReplaceRequest)
 from whisperwriter.last_paste import NOT_SUPPORTED, SESSION_MISMATCH, TEXT_MISMATCH
 
 
@@ -139,9 +139,6 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
             ended(None)
         else:
             result.ending.then(ended)       # (perhaps later, on another thread)
-    elif result.replaced:
-        # The BackSpaces went out and the paste did not: say so rather than claim success.
-        announce('plain', _deleted_only(result.replaced))
     elif result.pasted:
         reason = result.note or 'replace was not attempted'
         refused(reason, _plain(result.note or translate('correction_paste',
@@ -151,7 +148,11 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
                                     'nothing was pasted (the paste keystroke failed)'))
 
 
-def _deleted_only(count, error=None):
+def _deleted_only(count, error):
+    if isinstance(error, PasteOvertaken):       # (#301)
+        return translate(
+            'correction_paste', 'deleted {count} chars but the paste failed; something else is on the '
+                                'clipboard, the corrected text is in the correction window').format(count=count)
     if getattr(error, 'text_gone', False):
         return translate(
             'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '

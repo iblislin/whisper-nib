@@ -103,6 +103,9 @@ WAYLAND_PASTE_KEY = 'shift+Insert'
 
 # Seconds allowed for each short xdotool query/command.
 _XDOTOOL_TIMEOUT_S = 3
+# The same for one that sends keys (#300): long, because one that is ended half-way on a busy computer may
+# leave Ctrl down. But an X server that hangs must not hold up every later dictation.
+_KEY_TIMEOUT_S = 10
 # Pause (s) after raising the target window, before reading focus back or pasting.
 _ACTIVATE_SETTLE_S = 0.05
 # Windows focus wait: number of foreground checks and the pause (s) between them.
@@ -115,11 +118,14 @@ _TYPING_CHECK_S = 0.25
 # Why no key may be sent now (PasteNotSent.paste_blocked; error_log.py has the sentences).
 SCREEN_LOCKED = 'screen-locked'
 OWN_WINDOW = 'own-window'
-NO_PASTE_KEY = 'no-paste-key'       # Wayland: no way to press the paste key worked
+NO_PASTE_KEY = 'no-paste-key'       # Linux: no way to press the paste key worked (#49, #300)
+NOT_TYPED = 'not-typed'             # ydotool did not type the text, or not all of it (#300)
 # GNOME on Wayland before "Set up" (#180): no key is tried, see WaylandRoute.prepare
 PASTE_NOT_SET_UP = 'paste-not-set-up'
 # X11 and Windows (#263, #256): the keys went out, and nobody read the text
 PASTE_NOT_READ = 'paste-not-read'
+# X11 (#301): nor could anybody, because something else was put on the clipboard first
+PASTE_OVERTAKEN = 'paste-overtaken'
 # Windows: another window came to the front while the paste waited for the clipboard
 ANOTHER_WINDOW = 'another-window'
 
@@ -190,10 +196,12 @@ class TargetWindowGone(Exception):
 
 class PasteNotSent(Exception):
     """A key would have gone to the lock screen or into a window of our own (`paste_blocked`:
-    SCREEN_LOCKED or OWN_WINDOW), so none was sent (#141, #142); or a Wayland desktop gave us no way
-    to send one (NO_PASTE_KEY, #49); or GNOME's paste permission is not set up (PASTE_NOT_SET_UP,
-    #180); or another window is in front after a long wait (ANOTHER_WINDOW). The text is on the
-    clipboard; error_log reports this as a paste failure with its own code."""
+    SCREEN_LOCKED or OWN_WINDOW), so none was sent (#141, #142); or none could be sent (NO_PASTE_KEY:
+    Wayland #49, X11 #300; NOT_TYPED: ydotool, #300); or GNOME's paste permission is not set up
+    (PASTE_NOT_SET_UP, #180); or another window is in front after a long wait (ANOTHER_WINDOW). The text
+    is on the clipboard; error_log reports this as a paste failure with its own code."""
+
+    text_gone = False       # is the text not even on the clipboard
 
     def __init__(self, reason):
         self.paste_blocked = reason
@@ -219,6 +227,17 @@ class PasteNotRead(PasteNotSent):
     def __init__(self):
         super().__init__(PASTE_NOT_READ)
         self.args = ('no program read the text after the paste keys; it is on the clipboard',)
+
+
+class PasteOvertaken(PasteNotSent):
+    """X11 (#301): something else came onto the clipboard before the program in front had read the text. That
+    stays, because the user may have copied it; the text is in the correction window only."""
+
+    text_gone = True
+
+    def __init__(self):
+        super().__init__(PASTE_OVERTAKEN)
+        self.args = ('something else was put on the clipboard before a program had read the text',)
 
 
 class ReplaceRequest(NamedTuple):
@@ -561,13 +580,6 @@ def blocked_reason():
     return None
 
 
-def _not_read(still_there):
-    """The PasteNotRead for an Ending; `still_there`: is the text on the clipboard."""
-    error = PasteNotRead()
-    error.text_gone = not still_there
-    return error
-
-
 def _stop_if_blocked(text, route):
     """Directly before a key: raise PasteNotSent, with the whole `text` on the clipboard, when no
     key may be sent."""
@@ -593,17 +605,22 @@ def paste_key_for_window(window_id):
     return PASTE_KEY_BY_WINDOW_CLASS.get(window_class(window_id), DEFAULT_PASTE_KEY)
 
 
-def run_command_or_exit_on_failure(command):
-    """Run argv `command`; on a non-zero exit report it and end the process with status 1.
+def run_command(command):
+    """Run argv `command`; whether it could be started and ended well. A failure is printed.
 
-    A program that cannot be started at all raises to the caller (spec quirk, kept).
+    Until #300 a failure called sys.exit(1). On the typing worker that ended only the worker's thread, without
+    a word: this dictation and every later one were lost.
     """
+    # (the name only: the arguments of a typing command are the dictated text, #310)
     try:
         subprocess.run(command, check=True)
     except subprocess.CalledProcessError as err:
-        # the name only: the arguments of a typing command are the dictated text (#310)
         print(f'Error running command: {command[0]} exited with status {err.returncode}')
-        sys.exit(1)
+        return False
+    except OSError as err:
+        print(f'Error running command: {command[0]} could not be started ({type(err).__name__})')
+        return False
+    return True
 
 
 class X11Route:
@@ -722,17 +739,19 @@ class X11Route:
     @staticmethod
     def _take_back(loan, report, ending):
         try:
-            verdict = loan.wait_read(X11_READ_TIMEOUT_S) if loan.sent else x11_loan.UNREAD
-            unread = loan.sent and verdict == x11_loan.UNREAD
+            verdict = loan.wait_read(X11_READ_TIMEOUT_S)
+            unread = verdict == x11_loan.UNREAD
             back = not unread and loan.give_back()
             # (not when somebody has copied something else meanwhile)
-            ours = loan.ours() or not back and _x11_clipboard.echo(loan) is not None
+            ours = loan.still_there() if unread else (
+                loan.ours() or not back and _x11_clipboard.echo(loan) is not None)
             loan.told = ours and not unread and loan.saved is LOST
             loan.over = True
             ConfigManager.console_print(_what_became_of(loan, verdict, back, ours))
-            ending.settle(_not_read(ours) if unread else None)
-            if unread and ours:
-                report(PasteNotRead())
+            error = (PasteNotRead() if ours else PasteOvertaken()) if unread else None
+            ending.settle(error)
+            if unread:
+                report(error)
             elif loan.told:
                 report(ClipboardNotKept())
             if back:
@@ -748,7 +767,8 @@ class X11Route:
             loan.over = True
 
     def press_paste(self, typist, text, target, paste_key, erase, replace, note):
-        """Optional BackSpace burst, then the paste chord; returns (pasted, replaced, note).
+        """Optional BackSpace burst, then the paste chord; returns (pasted, replaced, note). When the chord
+        cannot be sent, the text stays on the clipboard and PasteNotSent says so (#300).
 
         Both keystroke runs happen inside LastPaste.synthetic() so the tracker does not take
         our own keys for user activity. Arming also happens inside the bracket, so only a
@@ -770,10 +790,9 @@ class X11Route:
                 if refusal:
                     note = f'the guard changed before the first BackSpace: {refusal}'
                 else:
-                    burst = subprocess.run(
-                        ['xdotool', 'key', '--clearmodifiers', '--repeat', str(erase),
-                         '--delay', str(BACKSPACE_DELAY_MS), 'BackSpace'])
-                    if burst.returncode == 0:
+                    if _press_with_xdotool('BackSpace', '--repeat', str(erase),
+                                           '--delay', str(BACKSPACE_DELAY_MS),
+                                           timeout=_KEY_TIMEOUT_S + erase * BACKSPACE_DELAY_MS / 1000):
                         replaced = self.deleted = erase
                     else:
                         note = 'the BackSpace burst failed part-way'
@@ -790,15 +809,20 @@ class X11Route:
                 typist.last_paste.disarm('the paste did not go out cleanly')
             raise
         with typist.last_paste.synthetic():
-            chord = subprocess.run(['xdotool', 'key', '--clearmodifiers', paste_key])
-            pasted = chord.returncode == 0
+            pasted = _press_with_xdotool(paste_key)
             if pasted and not burst_failed:
                 typist.last_paste.arm(text, target)
             else:
                 typist.last_paste.disarm('the paste did not go out cleanly')
+        if not pasted:
+            # #300: the text stays where the user can paste it, as after _stop_if_blocked()
+            there = self._loan is None or self._loan.still_there()
+            ConfigManager.console_print('Clipboard: the key could not be sent; ' + (
+                'the text stays on the clipboard.' if there else 'something newer is on the clipboard.'))
+            raise PasteNotSent(NO_PASTE_KEY) if there else PasteOvertaken()
         if self._loan is not None:
-            self._loan.sent = pasted
-        return pasted, replaced, note
+            self._loan.sent = True
+        return True, replaced, note
 
 
 # The tools that hold a clipboard text for us now; kept until they end, when somebody else copies.
@@ -835,9 +859,7 @@ def _what_became_of(loan, verdict, back, ours):
     passed = f'{(time.monotonic() - loan.key_at) * 1000:.0f} ms after the key'
     reader = loan.reader()
     who = '{} at {:.0f} ms'.format(reader[0], reader[1] * 1000) if reader else ''
-    if not loan.sent:
-        read = 'the key could not be sent'
-    elif verdict == x11_loan.READ:
+    if verdict == x11_loan.READ:
         read = f'read by {who}'
     elif verdict == x11_loan.LOOKED:
         read = f'looked at by {who}, perhaps not pasted'
@@ -845,6 +867,8 @@ def _what_became_of(loan, verdict, back, ours):
         read = f'perhaps read ({who or "by the program in front, before the key"})'
     else:
         read = 'nobody read it'
+    if loan.emptied:
+        read += ', and another program emptied the clipboard meanwhile'
     if back:
         if loan.saved is not None:
             now = f'the old content is back, {passed}'
@@ -1501,10 +1525,13 @@ def _for_x11(content):
     return {name: (name, 8, data) for name, data in content.items()}
 
 
-def _press_with_xdotool(chord):
+def _press_with_xdotool(chord, *options, timeout=_KEY_TIMEOUT_S):
+    """Whether xdotool sent `chord`. It does not when it is missing, ends with an error (the X server has no
+    room for another program, for example), or does not end."""
     try:
-        return subprocess.run(['xdotool', 'key', '--clearmodifiers', chord]).returncode == 0
-    except OSError:
+        return subprocess.run(['xdotool', 'key', '--clearmodifiers', *options, chord],
+                              timeout=timeout).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
         return False
 
 
@@ -1598,7 +1625,8 @@ class InputSimulator:
         correction where waits_for_the_clipboard(), else it comes from the GUI thread). One insertion at a
         time, so the keystrokes of two never interleave.
 
-        Raises PasteNotSent, with the text on the clipboard, when blocked_reason() forbids keys.
+        Raises PasteNotSent, with the text on the clipboard, when blocked_reason() forbids keys, or when they
+        could not be sent.
         """
         with _TYPING_LOCK:
             try:
@@ -1645,8 +1673,9 @@ class InputSimulator:
         if method == 'pynput':
             self._type_with_pynput(text, delay)
         elif method == 'ydotool':
-            run_command_or_exit_on_failure(
-                ['ydotool', 'type', '--key-delay', str(delay * 1000), '--', text])
+            if not run_command(['ydotool', 'type', '--key-delay', str(delay * 1000), '--', text]):
+                self.route.set_selections(text)
+                raise PasteNotSent(NOT_TYPED)
         elif method == 'dotool':
             self._type_with_dotool(text, delay)
         # Any other method value sends nothing yet still reports success (spec quirk, kept).
@@ -1826,7 +1855,7 @@ class InputSimulator:
         """What typewrite() does not raise (any thread): a PasteNotRead or ClipboardBusy that became known
         after it had returned, or a ClipboardNotKept, after which the paste is as good as any."""
         from whisperwriter import error_log
-        if isinstance(error, (PasteNotRead, ClipboardBusy)):
+        if isinstance(error, (PasteNotRead, PasteOvertaken, ClipboardBusy)):
             self.last_paste.disarm('no program read the pasted text')
         error_log.report(error, stage='paste')
 

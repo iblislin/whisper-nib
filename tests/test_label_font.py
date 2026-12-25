@@ -64,6 +64,8 @@ NOTICE_SOURCES = (
     ('correction_paste', 'replaced {count} chars'),
     ('correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
                          'is on the clipboard, press Ctrl+V'),
+    ('correction_paste', 'deleted {count} chars but the paste failed; something else is on the '
+                         'clipboard, the corrected text is in the correction window'),
     ('correction_paste', 'replace was not attempted'),
     ('correction_paste', 'nothing was pasted (the paste keystroke failed)'),
     ('correction_paste', 'plain paste (reason: {reason})'),

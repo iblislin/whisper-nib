@@ -61,6 +61,9 @@ QUIET_TIMEOUT_S = 1.5
 ECHO_S = 10.0
 GUARD_S = 3.0
 ECHO_READ_S = 0.5
+# So often a paste puts its text back while it waits, when somebody empties the clipboard (#301). A program
+# that empties it each time is not fought any longer.
+EMPTIED_TIMES = 3
 # Bytes in one request; every server takes at least 262,140. More goes in pieces.
 PIECE = 200_000
 # A receiver that asks for no more pieces is given up after this.
@@ -117,6 +120,7 @@ class Loan:
         self.content = text_content(text)       # what is served now: ours, then `saved`
         self.back = False                       # `saved` is served, or the clipboard is empty again
         self.told = False                       # the user knows that `saved` is LOST
+        self.emptied = 0                        # how often take_again() had to put the text back
         self.key_at = None                      # when the key went out
         self.lent_at = time.monotonic()
         self.sent = False                       # the key was sent
@@ -176,19 +180,44 @@ class Loan:
     def wait_read(self, seconds):
         """Was the text read since key_is_next()? Waits at most `seconds` after the key for the program
         it went to, and then until that is through. Ends at once when something newer is there. Whoever
-        echoes our text answers for it too, so UNREAD becomes UNSURE then."""
+        echoes our text answers for it too, so UNREAD becomes UNSURE then. When the clipboard was only
+        emptied, whoever had it, the text is put there again for the program that has yet to read it
+        (#301). From then on an echo excuses nothing: there is no old content to make room for, and the
+        text would go without a word."""
         end, echo = self.key_at + seconds, False
         while (verdict := self.verdict()) != READ and time.monotonic() < end:
-            if not self.ours() and not echo:
-                if self._clipboard.echo(self) is None:
-                    return verdict
-                echo = True
-            time.sleep(POLL_S)
+            if not self.ours() and (not echo or self._clipboard.is_empty()):
+                if self._clipboard.echo(self) is not None:
+                    echo = True
+                    continue
+                echo = False
+                if self.emptied >= EMPTIED_TIMES or not self.take_again():
+                    return self.verdict()       # (it may have been read right before it was replaced)
+            time.sleep(POLL_S * 10 if echo else POLL_S)     # (is_empty() asks the server)
         if verdict != UNREAD:
             end = time.monotonic() + QUIET_TIMEOUT_S
             while self.ours() and time.monotonic() < min(end, self.asked_at + QUIET_S):
                 time.sleep(POLL_S)
-        return UNSURE if echo and verdict == UNREAD else verdict
+        return UNSURE if echo and verdict == UNREAD and not self.emptied else verdict
+
+    def take_again(self):
+        """When nobody owns the clipboard: put our text there again; whether that was done. Nothing newer is
+        lost then, and the server refuses when somebody copies meanwhile.
+
+        A password manager empties it when its time is over (KeePassXC, #301). What it means to remove may
+        be `saved`, so that does not go back any more."""
+        try:
+            if not self._clipboard._ask(self._clipboard._take_again, self):
+                return False
+        except Busy:
+            return False
+        self.saved, self.why = None, ''
+        self.emptied += 1
+        return True
+
+    def still_there(self):
+        """Is our text on the clipboard, in our hands or in an echo's? Put there again when nothing is."""
+        return self.ours() or self._clipboard.echo(self) is not None or self.take_again()
 
     def reader(self):
         """(program, seconds after the key) of the reader that decided verdict(), its last time; or None."""
@@ -411,6 +440,16 @@ class Clipboard:
             raise Busy('another program keeps the clipboard')
         self._loan, self._owner = loan, True
         return loan
+
+    def _take_again(self, given_up, loan):
+        # (after a lost connection there is another _x: nobody has emptied anything then)
+        if given_up() or loan is not self._loan or loan.back or loan._api is not self._x:
+            return False
+        moment = self._x.now()          # first: a copy made after it makes the server refuse
+        if self._x.owner() is not None:
+            return False
+        self._owner = self._x.take(loan.content, moment)
+        return self._owner
 
     def _key_is_next(self, _given_up, loan, target):
         loan._target = Target(self._x, target)

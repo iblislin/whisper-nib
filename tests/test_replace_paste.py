@@ -343,9 +343,10 @@ class ReplaceSequenceTests(unittest.TestCase):
 
     def test_a_failed_paste_keystroke_does_not_arm(self):
         self.rig.returncodes[tuple(PASTE)] = 1
-        result = self.rig.sim.typewrite(NEWEST)
-        self.assertFalse(result.pasted)
+        with self.assertRaises(PasteNotSent):
+            self.rig.sim.typewrite(NEWEST)
         self.assertFalse(self.rig.sim.last_paste.armed)
+        self.assertEqual(self.rig.sends()[-2:], [('copy', NEWEST), ('run', PASTE)], 'the text stays')
 
     def test_replace_sends_one_backspace_burst_then_pastes(self):
         self.rig.dictate()
@@ -518,9 +519,11 @@ class ReplaceSequenceTests(unittest.TestCase):
     def test_backspaces_sent_but_paste_failed_is_not_reported_as_a_replace(self):
         self.rig.dictate()
         self.rig.returncodes[tuple(PASTE)] = 1
-        self.rig.correct()
+        with self.assertRaises(PasteNotSent):       # the caller tells why
+            self.rig.correct()
         self.assertEqual(len(self.rig.messages), 1)
         self.assertTrue(self.rig.messages[0].startswith('[plain] deleted 18 chars but the paste failed'))
+        self.assertEqual(self.rig.sends()[-1], ('run', PASTE), 'the text stays on the clipboard, as it says')
         self.assertFalse(self.rig.sim.last_paste.armed)
 
     def test_a_screen_that_locks_after_the_deletion_is_told_with_the_count(self):
@@ -541,8 +544,9 @@ class ReplaceSequenceTests(unittest.TestCase):
             if argv == PASTE:
                 raise FileNotFoundError('xdotool')
         self.rig.on_run = run
-        with self.assertRaises(FileNotFoundError):
+        with self.assertRaises(PasteNotSent) as raised:
             self.rig.correct()
+        self.assertEqual(raised.exception.paste_blocked, input_simulation.NO_PASTE_KEY)     # #300
         self.assertIn(f'deleted {len(NEWEST)} chars but the paste failed', self.rig.messages[0])
         self.assertFalse(self.rig.sim.last_paste.armed)
 
@@ -552,15 +556,20 @@ class ReplaceSequenceTests(unittest.TestCase):
                                       (x11_loan.UNREAD, False, True)):
             with self.subTest(verdict=verdict, ours=ours):
                 loan, ending, told = mock.Mock(sent=True, saved='OLD'), input_simulation.Ending(), []
+                reported = []
                 loan.wait_read.return_value, loan.ours.return_value = verdict, ours
-                loan.give_back.return_value = False
+                loan.still_there.return_value, loan.give_back.return_value = ours, False
                 ending.then(told.append)
                 self.assertEqual(told, [])
                 with mock.patch.object(input_simulation, '_x11_clipboard') as clipboard, \
                         mock.patch.object(input_simulation, '_what_became_of', lambda *a: ''):
                     clipboard.echo.return_value = None
-                    input_simulation.X11Route._take_back(loan, lambda error: None, ending)
+                    input_simulation.X11Route._take_back(loan, reported.append, ending)
                 self.assertEqual([None if e is None else e.text_gone for e in told], [wanted])
+                # and the notice of the paste says the same (#301)
+                self.assertEqual(reported, [e for e in told if e is not None])
+                self.assertEqual([isinstance(e, input_simulation.PasteOvertaken) for e in reported],
+                                 [wanted] if wanted is not None else [])
 
     def test_a_screen_that_is_locked_before_the_deletion_deletes_nothing(self):
         self.rig.dictate()
@@ -570,6 +579,26 @@ class ReplaceSequenceTests(unittest.TestCase):
                 self.rig.correct()
         self.assertEqual([e for e in self.rig.sends() if e[0] == 'run'], [])
         self.assertEqual(self.rig.messages, [])
+
+    def test_the_notice_does_not_offer_what_somebody_else_has_copied(self):
+        said = ('[plain] deleted 18 chars but the paste failed; something else is on the clipboard, the corrected '
+                'text is in the correction window')
+        self.rig.dictate()
+        overtaken = input_simulation.PasteOvertaken()
+        overtaken.replaced = 18
+        with mock.patch.object(self.rig.sim, 'typewrite', side_effect=overtaken), \
+                self.assertRaises(input_simulation.PasteOvertaken):     # the caller tells why
+            self.rig.correct()
+        self.assertEqual(self.rig.messages, [said])
+        # the key went out, and it is known only later that nobody read the text (#301 with #352)
+        self.rig.messages.clear()
+        ending = input_simulation.Ending()
+        result = input_simulation.PasteResult(True, 18, None, ending=ending)
+        with mock.patch.object(self.rig.sim, 'typewrite', return_value=result):
+            self.rig.correct()
+        self.assertEqual(self.rig.messages, [])
+        ending.settle(input_simulation.PasteOvertaken())
+        self.assertEqual(self.rig.messages, [said])
 
     def test_our_own_sends_do_not_disarm_through_the_echo(self):
         self.rig.dictate()
@@ -598,7 +627,7 @@ class ReplaceSequenceTests(unittest.TestCase):
     def test_other_input_methods_disarm_and_say_so(self):
         self.rig.dictate()
         self.rig.sim.input_method = 'ydotool'
-        with mock.patch.object(input_simulation, 'run_command_or_exit_on_failure'):
+        with mock.patch.object(input_simulation, 'run_command'):
             result = self.rig.sim.typewrite('typed ', replace=ReplaceRequest(3, lambda: None))
         self.assertEqual((result.pasted, result.replaced), (True, 0))
         self.assertIn('not clipboard', result.note)
@@ -1263,7 +1292,7 @@ class RefusalNoticeTests(unittest.TestCase):
 
     def type_with(self, method):
         self.rig.sim.input_method = method
-        with mock.patch.object(input_simulation, 'run_command_or_exit_on_failure'):
+        with mock.patch.object(input_simulation, 'run_command'):
             self.rig.sim.typewrite('typed ')
         self.rig.events.clear()
 

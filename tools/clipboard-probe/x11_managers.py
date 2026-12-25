@@ -137,7 +137,7 @@ def judge_back(offer, before, after, words):
 def judge_notice(cell, pasted, back, notices):
     """Was the user told exactly when something was lost?"""
     has_it = pasted in ('right', 'other characters')       # (what the remote program makes of Chinese: by-hand)
-    if 'PasteNotRead' in notices and has_it or 'ClipboardNotKept' in notices and back == 'right':
+    if {'PasteNotRead', 'PasteOvertaken'} & set(notices) and has_it or 'ClipboardNotKept' in notices and back == 'right':
         return 'FALSE NOTICE'
     not_pasted = not has_it and not (cell == 'newer' and pasted == 'newer')
     not_back = back not in ('right', 'an older text', 'changed before the dictation') and not (
