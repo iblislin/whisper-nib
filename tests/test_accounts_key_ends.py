@@ -222,6 +222,38 @@ class DayTest(EndsCase):
         self.clock.now = float(at('2027-01-15T19:59:59+00:00'))
         self.assertRefused(self.on('2027-01-15', 'Asia/Dubai', client), 'from 2027-01-15')
 
+    def test_a_day_that_ends_between_the_check_and_the_write(self):
+        real = keys.KeyStore.issue
+
+        def late(store, *args, **kw):           # parse_end() passed a second ago
+            self.clock.now = float(at('2027-01-15T23:59:59+00:00')) + 0.2
+            return real(store, *args, **kw)
+        self.clock.now = float(at('2027-01-15T23:59:58+00:00'))
+        client = self.sign_in('entra', 'late', self.browser())
+        csrf = self.csrf(client)
+        with mock.patch.object(keys.KeyStore, 'issue', late):
+            self.assertRefused(client.post('/keys', data={
+                'csrf': csrf, 'name': 'k', 'end': 'date', 'end_date': '2027-01-15',
+                'zone': 'UTC'}), 'from 2027-01-16')
+
+    def test_a_day_that_ends_just_after_the_write(self):
+        real = keys.KeyStore.issue
+
+        def slow(store, *args, **kw):
+            key = real(store, *args, **kw)
+            self.clock.now = float(at('2027-01-15T23:59:59+00:00')) + 0.2
+            return key
+        self.clock.now = float(at('2027-01-15T23:59:58+00:00'))
+        client = self.sign_in('entra', 'late', self.browser())
+        csrf = self.csrf(client)
+        with mock.patch.object(keys.KeyStore, 'issue', slow):
+            response = client.post('/keys', data={
+                'csrf': csrf, 'name': 'k', 'end': 'date', 'end_date': '2027-01-15',
+                'zone': 'UTC'})
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIn('from 2027-01-16', response.text)
+        self.assertEqual(base.KEY_RE.findall(response.text), [])
+
     def test_a_zone_that_is_not_on_the_list_is_refused(self):
         for zone in ('', 'Mars/Base', '../../etc/passwd', '/etc/localtime', 'localtime', 'EST5EDT',
                      'asia/taipei', 'Asia/Taipei\x00', '"><b>x</b>', 'Etc/GMT+12'):

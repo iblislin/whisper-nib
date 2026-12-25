@@ -55,6 +55,10 @@ class OwnerChangedError(ValueError):
     """The owner's sessions were ended after the caller looked (issue(generation=...))."""
 
 
+class KeyExpiredError(ValueError):
+    """The end asked for is not in the future (any more) when the key is written."""
+
+
 CACHE_TTL_S = 30
 KEY_PREFIX = 'wn_'
 _KEY_RE = re.compile(r'^wn_[A-Za-z0-9_-]{43}$')
@@ -258,7 +262,7 @@ class KeyStore:
             raise ValueError('a key needs a name')
         now = int(self._clock())
         if expires is not None and expires <= now:
-            raise ValueError('expires must be in the future')
+            raise KeyExpiredError('expires must be in the future')
         if allowed_models is not None:
             if isinstance(allowed_models, (str, bytes)) or \
                     not all(isinstance(m, str) and m for m in allowed_models):

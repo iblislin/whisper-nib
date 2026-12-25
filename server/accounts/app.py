@@ -1112,11 +1112,17 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         expires, problem = parse_end(end, end_date, zone)
         if problem:
             return keys_page(session, user, shown, error_notice(problem), 400, form=form)
+
+        def day_is_over():      # the chosen day ended while this request ran: say what may be chosen
+            return keys_page(session, user, shown,
+                             error_notice(parse_end(end, end_date, zone)[1]), 400, form=form)
         try:      # the count and the insert are one transaction: concurrent posts cannot all pass
             key = store.issue(user, name, expires=expires, max_active=settings.max_keys_per_user,
                               generation=session['user'].get('g', 0))
         except keys_mod.OwnerChangedError:      # their access ended while this request ran
             raise HTTPException(status_code=303, headers={'Location': '/'})
+        except keys_mod.KeyExpiredError:
+            return day_is_over()
         except keys_mod.KeyLimitError:
             return keys_page(session, user, shown, error_notice(
                 _('You already hold the most active keys allowed ({max}); revoke one first.')
@@ -1125,6 +1131,8 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         if record is None or record.status(clock()) != 'active':        # ... or just after it
             if record is not None:
                 store.revoke(record.id)         # nobody has seen it, so nobody could use it later
+            elif expires is not None and expires <= clock():    # lookup() leaves such a key out
+                return day_is_over()
             raise HTTPException(status_code=303, headers={'Location': '/'})
         audit(_label(*user), 'key_issued', 'key:%d' % record.id, prefix=record.display_prefix)
         ends = _('It has no end.') if expires is None else _('Its last day is {day}.').format(
