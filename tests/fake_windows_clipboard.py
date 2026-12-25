@@ -75,7 +75,7 @@ class FakeWindows:
         self.made = 0               # windows of ours that write; they are 101, 102 ...
         self.living = set()         # and those of them that are not destroyed
         self.owned = set()          # and those that have owned the clipboard at some time
-        self.damage = []            # and those destroyed at a moment that is not safe (#372): end() looks
+        self.damage = []            # what would damage the memory on a real Windows (#372): end() looks
         self.lock = threading.RLock()
         self.wakes = threading.Semaphore(0)
         self.over = False
@@ -184,9 +184,14 @@ class FakeWindows:
     def listed(self):
         return [(number, self.names.get(number, '')) for number in self.formats]
 
-    def read(self, number, most):
+    def read(self, number, most, still_open):
+        opening = self.openings
         data = self.promised(number)
         self.reads.append(number)
+        if still_open() and (self.opened is None or self.openings != opening):
+            self.damage.append(f'the handle of format {number}, used after the clipboard was closed')
+        if not still_open():
+            return None
         if data is not None and len(data) > most:
             raise TooLarge
         return data
@@ -277,7 +282,8 @@ class FakeWindows:
         if clipboard._thread is not None:
             clipboard._thread.join(10)
             assert not clipboard._thread.is_alive()
-        assert not self.damage, f'windows that owned the clipboard, destroyed while others could read: {self.damage}'
+        # (#372; a number: a window that owned the clipboard, destroyed while others could read)
+        assert not self.damage, f'this damages the memory: {self.damage}'
 
     def left_behind(self):
         """What of ours Windows would still have to ask (#278): windows that live or own the clipboard."""
