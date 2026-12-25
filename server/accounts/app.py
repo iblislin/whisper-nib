@@ -1007,7 +1007,8 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         return key_ends.zone_or_default(request.cookies.get(ZONE_COOKIE))
 
     def has_calendar(record):
-        return record.expires is not None and record.status(clock()) in REVOCABLE
+        return record.expires is not None and record.expires <= keys_mod.MAX_EXPIRES \
+            and record.status(clock()) in REVOCABLE
 
     def calendar_button(record, style):
         """The link that downloads the end of a key as a calendar file; nothing for a key that has
@@ -1031,8 +1032,12 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
                     'post_button.html', action='/keys/%d/revoke' % record.id,
                     csrf=session['csrf'], label=_('Revoke'), style=REVOKE_BUTTON))
             created = key_ends.local(record.created, zone).strftime('%Y-%m-%d %H:%M')
-            expires = _('Never') if record.expires is None else \
-                key_ends.local(record.expires, zone).date().isoformat()
+            if record.expires is None:
+                expires = _('Never')
+            elif record.expires > keys_mod.MAX_EXPIRES:     # an older keyctl took any number
+                expires = _('After the year 9999')
+            else:
+                expires = key_ends.local(record.expires, zone).date().isoformat()
             rows.append(render('key_row.html', name=record.name, prefix=record.display_prefix,
                                created=created, expires=expires,
                                status=_status_label(record.status(now)), action=action))

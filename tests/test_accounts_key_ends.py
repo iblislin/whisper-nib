@@ -12,7 +12,9 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
 import datetime
+import io
 import re
 import sqlite3
 import unittest
@@ -31,7 +33,7 @@ if not MISSING:
     from accounts import admins as admins_mod
     from accounts import app as accounts_app
     from accounts import config, key_ends
-    from gateway import keys
+    from gateway import keyctl, keys
 
 DAY = 86400
 FORM = {'max_days': '30', 'allow_never': 'no'}
@@ -301,6 +303,56 @@ class DayTest(EndsCase):
                 self.assertEqual(key_ends.zone_or_default('Asia/Taipei'), 'UTC')
             finally:
                 key_ends.zones.cache_clear()
+
+
+@unittest.skipIf(MISSING, MISSING)
+class FarEndTest(EndsCase):
+    """A key made on the command line may name any number of days; a date stops after 9999."""
+
+    def keyctl(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = keyctl.main(['--db', self.db, *args])
+        return status, out.getvalue(), err.getvalue()
+
+    def test_keyctl_refuses_an_end_after_the_year_9999(self):
+        for days in ('3000000', '1e12', '1e308', 'inf', 'nan'):
+            with self.subTest(days=days):
+                status, out, err = self.keyctl('issue', '--owner', 'entra:alice', '--name', 'k',
+                                               '--expires-days', days)
+                self.assertEqual((status, out), (2, ''))
+                self.assertIn('9999', err)
+        self.assertEqual(self.store.list(), [])
+        status, out, _err = self.keyctl('issue', '--owner', 'entra:alice', '--name', 'k',
+                                        '--expires-days', '2000000')       # the control
+        self.assertEqual(status, 0)
+
+    def test_a_key_that_an_older_keyctl_made_does_not_break_the_pages(self):
+        for name, expires in (('far', at('9999-12-31T23:00:00+00:00')), ('farther', 10 ** 15)):
+            self.issue(self.alice, name)
+            with closing(sqlite3.connect(self.db)) as db, db:
+                db.execute('UPDATE keys SET expires = ? WHERE name = ?', (expires, name))
+        page = self.alice.get('/keys')
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.text.count('data-label="Expires">After the year 9999</td>'), 2)
+        self.assertNotIn('/calendar', page.text)
+        for record in self.store.list():
+            self.assertEqual(self.alice.get('/keys/%d/calendar' % record.id).status_code, 404)
+        status, out, _err = self.keyctl('list')
+        self.assertEqual(status, 0)
+        self.assertEqual(out.count('after 9999'), 2)
+
+    def test_the_latest_end_there_is_shows_its_day_in_every_zone(self):
+        self.issue(self.alice, 'k')
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('UPDATE keys SET expires = ?', (keys.MAX_EXPIRES,))
+        for zone in ('Pacific/Kiritimati', 'Pacific/Pago_Pago'):
+            client = self.sign_in('entra', 'alice', self.browser())
+            client.cookies.set(accounts_app.ZONE_COOKIE, zone,
+                               domain='accounts.example.test', path='/')
+            self.assertIn('data-label="Expires">9999-12-', client.get('/keys').text, zone)
+            record = self.store.list()[0]
+            self.assertEqual(client.get('/keys/%d/calendar' % record.id).status_code, 200, zone)
 
 
 @unittest.skipIf(MISSING, MISSING)

@@ -60,6 +60,9 @@ class KeyExpiredError(ValueError):
 
 
 CACHE_TTL_S = 30
+# The latest end a key may get: 9999-12-30T00:00:00Z. Dates stop with the year 9999, and this
+# leaves room for the time zone it is shown in and for the day after it (a calendar file's DTEND).
+MAX_EXPIRES = 253402128000
 KEY_PREFIX = 'wn_'
 _KEY_RE = re.compile(r'^wn_[A-Za-z0-9_-]{43}$')
 ROLES = ('user', 'admin')
@@ -261,6 +264,9 @@ class KeyStore:
         if not isinstance(name, str) or not name.strip():
             raise ValueError('a key needs a name')
         now = int(self._clock())
+        if expires is not None and not expires <= MAX_EXPIRES:     # `not`: nan is refused too
+            raise ValueError('a key cannot end after the year 9999; leave the end out for a key '
+                             'that has none')
         if expires is not None and expires <= now:
             raise KeyExpiredError('expires must be in the future')
         if allowed_models is not None:

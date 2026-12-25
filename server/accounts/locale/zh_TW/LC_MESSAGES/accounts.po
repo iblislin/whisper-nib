@@ -47,6 +47,10 @@ msgid "Administration"
 msgstr "系統管理"
 
 #: accounts/app.py
+msgid "After the year 9999"
+msgstr "西元 9999 年之後"
+
+#: accounts/app.py
 msgid "After you renew or revoke a key, delete its events from your calendar yourself."
 msgstr "更新或撤銷金鑰之後，請自己刪除行事曆裡的舊事件。"
 
