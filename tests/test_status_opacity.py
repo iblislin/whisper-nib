@@ -30,6 +30,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
+from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtGui import QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -239,6 +241,69 @@ class TheLabel(unittest.TestCase):
     def test_the_old_constant_is_gone(self):
         self.assertFalse(hasattr(tokens, 'BADGE_BACKGROUND_OPACITY'))
         self.assertFalse(hasattr(rec_indicator, 'BADGE_BACKGROUND_OPACITY'))
+
+
+def on_screen(widget):
+    """The window's own picture: only what the paints asked for so far put there. (`grab` paints
+    everything anew and cannot see a part that was left as it was.)"""
+    APP.processEvents()
+    return QImage(widget.backingStore().paintDevice()).copy()
+
+
+class AChangeWhileTheLabelIsUp(unittest.TestCase):
+    """#356: the window holds what was painted last, so the whole of it is compared."""
+
+    def setUp(self):
+        self.percent = 80
+        self.badge = RecIndicator(opacity_source=lambda: self.percent,
+                                  cursor_source=lambda: QPoint(-9, -9))
+        self.addCleanup(self.badge.deleteLater)
+        self.addCleanup(self.badge.transcript_box().hide)
+        self.addCleanup(self.badge.hide)
+
+    def show_still(self, status):
+        self.badge.updateStatus(status)
+        self.badge._level_timer.stop()          # the tests move it by hand
+        self.badge.pulse.pause()
+
+    def assert_painted_as_new(self, widget, before):
+        after = on_screen(widget)
+        widget.update()
+        whole = on_screen(widget)
+        self.assertNotEqual(whole, before, 'control: the new opacity looks different')
+        self.assertEqual(after, whole)
+
+    def test_a_label_at_rest_is_painted_anew(self):
+        self.show_still('error')
+        before = on_screen(self.badge)
+        self.percent = 30
+        self.badge._repaint_levels()
+        self.assert_painted_as_new(self.badge, before)
+
+    def test_so_is_all_of_one_whose_icon_breathes(self):
+        self.show_still('recording')
+        before = on_screen(self.badge)
+        self.percent = 30
+        self.badge.pulse.setCurrentTime(self.badge.pulse.duration() // 4)    # asks for the icon
+        self.badge._repaint_levels()
+        self.assert_painted_as_new(self.badge, before)
+
+    def test_and_its_transcript_box(self):
+        self.show_still('recording')
+        self.badge.set_session_text('今天下午三點開會')
+        box = self.badge.transcript_box()
+        before = on_screen(box)
+        self.percent = 30
+        self.badge._repaint_levels()
+        self.assert_painted_as_new(box, before)
+
+    def test_an_unchanged_setting_asks_for_no_paint(self):
+        self.show_still('error')
+        on_screen(self.badge)
+        with mock.patch.object(self.badge, 'update') as asked:
+            for _ in range(5):
+                self.badge._repaint_levels()
+        asked.assert_not_called()
 
 
 class Preview(unittest.TestCase):
