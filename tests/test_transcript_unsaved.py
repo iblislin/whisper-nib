@@ -163,12 +163,12 @@ class Told(UnsavedCase):
 
     def test_the_error_holds_no_other_transcript_in_memory(self):
         """A traceback keeps the frames, and in them the transcript that the loop went on to."""
-        bad, good = self.finished(2), self.finished(2)
+        bad, *good = [self.finished(2) for _ in range(30)]      # their order in the loop is any order
         tracebacks = []
         self.store.saveFailed.connect(
             lambda tid: tracebacks.append(self.store.save_error(tid).__traceback__ is not None))
         with self.full_disk():
-            for tid in (bad, good):
+            for tid in (bad, *good):
                 self.store.set_edit(tid, 0, 'EDITED')
         with self.full_disk(os.path.join(self.root, bad)):
             self.store._write_held_back()
