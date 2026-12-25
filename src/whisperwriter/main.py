@@ -93,6 +93,7 @@ from whisperwriter import model_check  # noqa: E402
 from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import pause_watch  # noqa: E402
+from whisperwriter import record_delete  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
 from whisperwriter import shipped_files  # noqa: E402
@@ -483,11 +484,38 @@ def _sweep_transcript_temp():
         print(f'Startup: the transcript temp sweep failed: {error!r}')
 
 
-def _start_transcript_sweep():
+def _finish_deletions(host):
+    """What the user deleted in an earlier run and what did not go then, recordings and transcripts
+    (#358). On the sweep's worker; never raises."""
+    try:
+        if record_delete.finish_open_deletions(app_paths.recordings_dir()):
+            _run_on_gui(host, lambda: _reload_corrections(host))
+    except Exception as error:  # noqa: BLE001
+        print(f'Startup: the open deletions of recordings failed: {type(error).__name__}')
+    try:
+        from whisperwriter.transcripts import folders, unsaved_copies
+        root = folders.transcripts_dir()
+        for stray in folders.finish(root, unsaved_copies.places(root)):
+            print(f'transcripts: no transcript in {stray}; it is left as it is')
+    except Exception as error:  # noqa: BLE001
+        print(f'Startup: the open deletions of transcripts failed: {type(error).__name__}')
+
+
+def _reload_corrections(host):
+    """The lists of the correction window, when they were built before a deletion was finished."""
+    reload_ = getattr(getattr(getattr(host, 'settings_window', None), 'correction_state', None), 'reload', None)
+    if callable(reload_):
+        reload_()
+
+
+def _start_transcript_sweep(host=None):
     """Once per run, after the first engine is ready: the sweep on a thread of its own (not
-    `_run_off_gui`, which has no result to deliver here)."""
-    threading.Thread(target=_sweep_transcript_temp, name='transcript-temp-sweep',
-                     daemon=True).start()
+    `_run_off_gui`, which has no result to deliver here). `host`: also finish the open deletions."""
+    def work():
+        _sweep_transcript_temp()
+        if host is not None:
+            _finish_deletions(host)
+    threading.Thread(target=work, name='transcript-temp-sweep', daemon=True).start()
 
 
 def _model_client():
@@ -1078,6 +1106,9 @@ class WhisperWriterApp(QObject):
     # A guest (--replay) runs next to the real app without the single-instance lock, so it
     # neither removes nor takes the correction socket.
     guest = False
+    # Whether this is the program itself, which finishes the deletions of an earlier run (#358). Only the
+    # __main__ block says so: a test that loads the engine of a stand-in must not get to real recordings.
+    finishes_deletions = False
 
     # ----------------------------------------------------------------------------------
     # construction
@@ -1534,7 +1565,7 @@ class WhisperWriterApp(QObject):
         for callback in callbacks:
             _run_logged('a callback waiting for the engine', callback)
         _refresh_transcripts_engine(self)
-        _start_transcript_sweep()
+        _start_transcript_sweep(self if getattr(self, 'finishes_deletions', False) is True else None)
         self.reload_backend_if_pending()
         self._schedule_deferred_build()
 
@@ -3035,6 +3066,7 @@ if __name__ == '__main__':
         sigterm.install()       # #282; before the key listener, whose evdev backend hands on to it
         application = WhisperWriterApp(
             config_seeded=bool(frozen_paths and frozen_paths.get('seeded')), guest=guest)
+        application.finishes_deletions = not guest
         debug_trace.attach(application)
         _start_cursor_trace_if_asked(application)
         application.run()

@@ -41,6 +41,7 @@ from test_theme import themed  # noqa: E402
 from test_transcript_unsaved import REAL_OPEN, FullDisk  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import models  # noqa: E402
+from whisperwriter.transcripts import folders  # noqa: E402
 from whisperwriter.transcripts import store as tstore  # noqa: E402
 
 
@@ -606,6 +607,43 @@ class TempSweep(HostCase):
             host._engine_loaded(FakeEngine(), None)
             self.assertTrue(done.wait(5.0), 'the sweep never ran')
         self.assertEqual(calls, [False], 'ran once, on a worker thread')
+
+    def test_open_deletions_are_finished_by_the_program_itself_only(self):            # #358
+        rec = os.path.join(self.dir.name, 'recordings')
+        root = os.path.join(self.dir.name, 'transcripts')
+        wav, tid = '20261201-100000-001.wav', '1a2b-3c'
+        host = self.host
+        host._engine_lock = threading.Lock()
+        host._arriving_engine = None
+        for name in ('_show_reloading', 'refresh_model_review', 'attach_backend_notices',
+                     'reload_backend_if_pending'):
+            setattr(host, name, mock.Mock())
+        host._gui_job_connected = False
+        host._connect_gui_jobs()
+        host.settings_window = window = mock.Mock(name='window')
+        for ours in (False, True):
+            with self.subTest(ours):
+                os.makedirs(rec, exist_ok=True)
+                os.makedirs(os.path.join(root, tid), exist_ok=True)
+                for path, text in ((os.path.join(rec, 'index.tsv'), f'{wav}\t1.00\tsecret\n'),
+                                   (os.path.join(rec, main.record_delete._note_name(wav)), ''),
+                                   (os.path.join(root, tid, folders.FILE_NAME), 'secret'),
+                                   (os.path.join(root, tid, folders.MARK), '')):
+                    with open(path, 'w', encoding='utf-8') as f:
+                        f.write(text)
+                host._engine_ready_callbacks = []
+                host.finishes_deletions = ours
+                with mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': rec}), \
+                        mock.patch.object(folders, 'transcripts_dir', return_value=root):
+                    host._engine_loaded(FakeEngine(), None)
+                    for thread in threading.enumerate():
+                        if thread.name == 'transcript-temp-sweep':
+                            thread.join(20)
+                APP.processEvents()
+                with open(os.path.join(rec, 'index.tsv'), encoding='utf-8') as f:
+                    self.assertEqual('secret' in f.read(), not ours)
+                self.assertEqual(os.path.exists(os.path.join(root, tid)), not ours)
+                self.assertEqual(window.correction_state.reload.call_count, int(ours))
 
     def test_a_failing_sweep_never_reaches_the_user(self):
         from whisperwriter.transcripts import media
