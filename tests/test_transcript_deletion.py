@@ -199,16 +199,18 @@ class Deleted(DeletionCase):
         self.assertEqual(self.left(), [])
 
     def test_a_place_that_cannot_be_looked_at_counts_as_one_with_a_copy(self):
-        real = os.lstat
+        for name in ('lstat', 'listdir'):
+            real = getattr(os, name)
 
-        def lstat(path, *args, **kwargs):
-            if path == self.elsewhere:
-                raise PermissionError(13, 'denied', path)
-            return real(path, *args, **kwargs)
-        with mock.patch.object(unsaved_copies.os, 'lstat', lstat):
-            self.assertEqual(self.store.delete([self.gone]), [self.gone])
-        self.assertTrue(os.path.exists(os.path.join(self.elsewhere, f'{self.gone}.json')))
-        self.assertIn(self.gone, [t.id for t in self.make_store().list()])
+            def denied(path, *args, **kwargs):
+                if path == self.elsewhere:
+                    raise PermissionError(13, 'denied', path)
+                return real(path, *args, **kwargs)
+            with self.subTest(name):
+                with mock.patch.object(unsaved_copies.os, name, denied):
+                    self.assertEqual(self.store.delete([self.gone]), [self.gone])
+                self.assertTrue(os.path.exists(os.path.join(self.elsewhere, f'{self.gone}.json')))
+                self.assertIn(self.gone, [t.id for t in self.store.list()])
 
     def test_a_link_is_not_followed(self):
         theirs = os.path.join(self.tmp, 'theirs')
@@ -355,6 +357,21 @@ class TheNextStart(DeletionCase):
         with mock.patch.object(os, 'remove', remove):
             self.assertEqual(self.store.delete([self.gone]), [self.gone])
         self.assertTrue(os.path.exists(late))
+        self.assertIn(self.gone, self.start())
+        self.assertTrue(os.path.exists(late))
+
+    def test_what_comes_right_after_the_look_is_not_taken_along(self):
+        real, late = unsaved_copies.remove, self.path(self.gone, 'late.wav')
+        opened = self.store.load(self.gone)     # noqa: F841 -- puts the text beside it in its place
+        text = os.stat(self.path(self.gone, 'transcript.json')).st_ino
+
+        def remove(*args, **kwargs):
+            self.write(late, b'late')
+            return real(*args, **kwargs)
+        with mock.patch.object(unsaved_copies, 'remove', remove):
+            self.assertEqual(self.store.delete([self.gone]), [self.gone])
+        self.assertEqual(os.stat(self.path(self.gone, 'transcript.json')).st_ino, text,
+                         'the text was not removed and written again')
         self.assertIn(self.gone, self.start())
         self.assertTrue(os.path.exists(late))
 

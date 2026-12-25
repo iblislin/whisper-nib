@@ -116,7 +116,6 @@ def _walk(folder):
     paths = []
     for top, folders, names in os.walk(folder, onerror=stop):
         links = [name for name in folders if _is_link(os.path.join(top, name))]
-        folders[:] = [name for name in folders if name not in links]
         paths += [os.path.join(top, name) for name in sorted(names + links) if top != folder or name != MARK]
     return paths
 

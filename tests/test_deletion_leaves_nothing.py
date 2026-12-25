@@ -570,17 +570,18 @@ class TheNoteOfAnOpenDeletion(Folder):
         """bin/whisper-review saves one after its file was rewritten and before the deletion gives up: the
         note that is written again must not take it for one that was there."""
         ts = '2026-12-25T10:00:00+00:00'
-        for start in (False, True):         # the deletion of the user, and the one of a start
-            with self.subTest(start=start):
+        for start, where, last in ((start, *step) for step in ((decode_log, 'prune'), (record_delete, '_scrub_index'))
+                                   for start in (False, True)):     # the user's deletion, and that of a start
+            with self.subTest(last, start=start):
                 self.fill()
                 self.label(A, ts)
                 if start:
                     self.killed('remove', A)
 
-                def prune(*_args):
+                def fails(*_args):
                     self.label(A, '2026-12-25T10:00:07+00:00')
                     raise PermissionError(13, 'in use')
-                with mock.patch.object(decode_log, 'prune', prune):
+                with mock.patch.object(where, last, fails):
                     if start:
                         self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
                     else:
@@ -648,6 +649,18 @@ class TheNoteOfAnOpenDeletion(Folder):
                     if not same:
                         os.utime(path, (1, 1))
                     self.assert_kept()
+
+    def test_another_sound_in_the_place_of_the_old_one_is_kept(self):
+        """The program was killed before the sound went; one as long as it, with another time, is there now."""
+        for name in (A, os.path.join('labeled', A), os.path.join('evalset', 'free-001.wav')):
+            with self.subTest(name):
+                self.fill()
+                self.killed('remove', A)
+                os.remove(self.path(name))          # it can be a hard link of the others
+                with open(self.path(name), 'wb') as f:
+                    f.write(b'\0' * os.path.getsize(self.path(C)))
+                os.utime(self.path(name), (1, 1))
+                self.assert_kept()
 
     def test_a_note_that_cannot_be_read_now_waits(self):
         """Held for a moment is not empty: the deletion was forgotten without a word."""
