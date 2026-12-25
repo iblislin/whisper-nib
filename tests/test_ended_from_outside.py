@@ -122,7 +122,7 @@ PROGRAM = textwrap.dedent('''
         view.source.draftTyped.emit('1', 'typed', None)
         said('the page holds', sorted(view.source._pending_drafts), store.load(running.id).drafts)
         transcription._writer.submit(write_sound)
-        if way == 'term-unsaved':
+        if way in ('term-unsaved', 'term-asked'):
             os.chmod(store.folder(running.id), 0o500)
         said('ends by', way)
         if way == 'exit':
@@ -130,6 +130,17 @@ PROGRAM = textwrap.dedent('''
             return
         if way == 'tray':
             QCoreApplication.sendEvent(app.app, QEvent(QEvent.Type.Quit))
+            return
+        if way == 'term-asked':
+            def asked():
+                if main.Modal.running() is None:
+                    QTimer.singleShot(20, asked)
+                    return
+                said('the question is open')
+                os.kill(os.getpid(), signal.SIGTERM)
+            QTimer.singleShot(20, asked)
+            app.exit_app()
+            said('the question is answered')
             return
         if way.startswith('term'):      # while the loop waits, with no Python to run
             threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM)).start()
@@ -209,7 +220,18 @@ class EndedFromOutside(unittest.TestCase):
                 self.assertEqual((status, cleaned, sound), (0, CLEANED, 5))
 
     def test_what_cannot_be_saved_in_its_place_is_saved_in_another(self):       # #351
-        done, folder = self.run_program('term-unsaved')
+        self.saved_in_another('term-unsaved')
+
+    def test_sigterm_while_exit_asks_about_what_cannot_be_saved(self):      # #318, #351, #362
+        lines = self.saved_in_another('term-asked')
+        self.assertLess(lines.index('the question is open'), lines.index('the question is answered'))
+        # nobody has said yes to Exit: it is SIGTERM that ended the program
+        self.assertEqual([line for line in lines if line.startswith('Ending at')], [])
+        self.assertIn('SIGTERM: ending', lines)
+
+    def saved_in_another(self, way):
+        """What the program said, after the checks that hold for both ways."""
+        done, folder = self.run_program(way)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertNotIn('Traceback', done.stderr)
         copies = os.path.join(folder.name, 'transcripts-unsaved')
@@ -224,6 +246,7 @@ class EndedFromOutside(unittest.TestCase):
         self.assertNotIn('the last changes are lost', done.stdout)
         with open(os.path.join(folder.name, 'sound'), 'rb') as f:
             self.assertEqual(f.read(), b'whole')
+        return done.stdout.splitlines()
 
     def test_the_session_ends_and_windows_stops_it_at_once(self):
         status, cleaned, found, sound = self.end('session')
