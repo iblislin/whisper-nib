@@ -48,7 +48,7 @@ from difflib import SequenceMatcher
 
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QRectF, QSignalBlocker, Qt, QTimer, Signal
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QPoint, QSize
 from PySide6.QtGui import (
     QClipboard, QContextMenuEvent, QFont, QFontInfo, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor,
 )
@@ -71,9 +71,10 @@ from whisperwriter.ui.widgets.detach import detach
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.diff_highlight import DiffPlainTextEdit
 from whisperwriter.ui.widgets.fonts import base_font
+from whisperwriter.ui.widgets.leaving_rows import LeavingRows
 from whisperwriter.ui.widgets.waveform import AudioTimeline
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
-from whisperwriter.ui import theme
+from whisperwriter.ui import motion, theme
 
 BODY_SPACING_EM = 0.3
 
@@ -1398,6 +1399,8 @@ class CorrectionPanel(QWidget):
         self._icons_for = None
         self._unlabelled_only = False   # #322: see set_unlabelled_only
         self._leaving = None            # the key of the shown row while it is being deleted
+        self._deleting = False          # a record is being deleted: its row goes visibly (#346)
+        self._question = None           # the box that asked for it
         # Color the content like the popup always did, and the same wherever it sits.
         self.setStyleSheet(
             f'QLabel, QListWidget, QPlainTextEdit {{ color: {theme.TEXT};'
@@ -1437,6 +1440,7 @@ class CorrectionPanel(QWidget):
             f'QListWidget::item:hover {{ background: {theme.ROW_HOVER}; color: {theme.ROW_HOVER_TEXT}; }}'
             f'QListWidget::item:selected {{ background: {theme.SELECTION_BACKGROUND}; color: {theme.TEXT}; }}')
         self.list.setItemDelegate(_RowDelegate(base, self.list))   # session line + header
+        self.leaving_rows = LeavingRows(self.list, qcolor(theme.PAGE_BACKGROUND))      # #346
         self.list.ensurePolished()   # the frame width comes from the stylesheet
         self._set_visible_rows(VISIBLE_ROWS)
         layout.addWidget(self.list, 1 if stretch_list else 0)
@@ -1595,6 +1599,7 @@ class CorrectionPanel(QWidget):
         super().showEvent(event)
         self._render_icons()    # the screen (and so its pixel ratio) is known only now
         self._warm_candidates()
+        motion.ask_for_reduced_motion()     # so that the first deletion has an answer
         if self._stale:
             self._stale = False
             self._rebuild()
@@ -1617,6 +1622,7 @@ class CorrectionPanel(QWidget):
             self._rebuild()
         else:
             self._stale = True
+            self._deleting = False
 
     def set_unlabelled_only(self, on):
         """「只看還沒標註的」 (#322): list only the entries without a label (GIVEN_LABELS), and a
@@ -1640,6 +1646,10 @@ class CorrectionPanel(QWidget):
         just labelled hands on also when its session keeps its row (#344). `switched`: 「只看還沒
         標註的」 was just turned."""
         self._stale = False     # so that showEvent does not fill the list a second time
+        self.leaving_rows.finish()
+        # Only a deletion is animated (#346). Until the next entry is on the screen a label would take
+        # 4 to 7 ms of 80 longer (10,000 entries, 2026-12-25), and labelling must not get slower.
+        goes, self._deleting = self._deleting and not select_newest, False
         entries = self.state.entries
         row = self.list.currentRow()
         selected = self._leaving or (
@@ -1676,9 +1686,10 @@ class CorrectionPanel(QWidget):
         # recordings stay whole (#344) few do, and those that stay are cheaper kept.
         if switched and abs(len(specs) - len(self._row_specs)) > len(specs) // 10:
             self._icons_for = None
-        self._fill_list(specs)
         wavs = [wav for wav, _ in entries]
         listed_keys = {wavs[index]: index for index in self._entry_rows}
+        gap = self._rows_that_go(listed_keys) if goes else None
+        self._fill_list(specs)
         follow = selected is not None and not select_newest and not was_empty
         keep = follow and selected in listed_keys and not (
             self._unlabelled_only and selected == labelled_now)
@@ -1706,6 +1717,7 @@ class CorrectionPanel(QWidget):
             return
         if keep:
             self._show_what_is_sent()       # a segment may have come to the session
+            self._close_gap(gap, listed_keys)
             return
         entry = (listed_keys[after] if after is not None
                  else min((wanted or listed_keys).values()))
@@ -1718,6 +1730,58 @@ class CorrectionPanel(QWidget):
         # the signal fires only on a change: fill by hand when that row was already current
         if self._shown_wav != wavs[entry] or select_newest:
             self._on_row_changed(target)
+        self._close_gap(gap, listed_keys)
+
+    # Rows that leave go visibly (#346). The list is always in its final state first; what moves is a
+    # picture over it (LeavingRows).
+
+    def _rows_that_go(self, listed):
+        """Before the list is filled again: take the picture of the rows in view whose entries are not
+        in `listed` any more, one block with its session's header when that goes too. Returns the
+        entries that stay next to it, for _close_gap: [(key, how far its row is from the block)].
+        None when nothing in view goes."""
+        view, specs = self.list.viewport(), self._row_specs
+        if not self.list.count() or not view.isVisible() or motion.motion_reduced():
+            return None
+
+        def goes(row):
+            return specs[row][0] == 'entry' and specs[row][1] not in listed
+
+        def y(row):
+            return self.list.visualItemRect(self.list.item(row)).top()
+        first = max(0, self.list.indexAt(QPoint(0, 0)).row())
+        last = self.list.indexAt(QPoint(0, view.height() - 1)).row()
+        last = last if last >= 0 else len(specs) - 1
+        gone = [row for row in range(first, last + 1) if goes(row)]
+        if not gone or not all(goes(row) for row in range(gone[0], gone[-1] + 1)):
+            return None
+        start, stop = gone[0], gone[-1] + 1
+        while stop < len(specs) and goes(stop):         # out of view, but of the same block
+            stop += 1
+        while start > 0 and goes(start - 1):
+            start -= 1
+        if start > 0 and specs[start - 1][0] == 'header' and not (
+                stop < len(specs) and specs[stop][0] == 'entry' and specs[stop][4]):
+            start -= 1                                  # none of its rows is left
+        top, bottom = y(start), y(stop - 1) + self._row_px
+        beside = []
+        for rows, edge in ((range(stop, len(specs)), bottom), (range(start - 1, -1, -1), top)):
+            row = next((row for row in rows if specs[row][0] == 'entry' and specs[row][1] in listed), None)
+            if row is not None:
+                beside.append((specs[row][1], y(row) - edge))
+        self.leaving_rows.take(top, bottom)
+        return beside
+
+    def _close_gap(self, beside, listed):
+        """The list is in its final state: let the rows of _rows_that_go leave, unless it did more
+        than close their gap."""
+        question, self._question = self._question, None
+        if not beside:
+            return
+        gaps = {self.list.visualItemRect(self.list.item(self._row_of_entry(listed[key]))).top() - far
+                for key, far in beside}
+        if len(gaps) == 1:
+            self.leaving_rows.play(gaps.pop(), wait_for=question)
 
     def _stay_at(self, old_specs, top):
         """Put the list, just filled again, where it stood with row `top` of `old_specs` first:
@@ -1766,6 +1830,7 @@ class CorrectionPanel(QWidget):
                    if self.state.statuses.get(wav) not in GIVEN_LABELS)
 
     def _label_changed(self, wav):
+        self.leaving_rows.finish()
         if self._unlabelled_only:           # the row may leave the list, or come back
             if not self.isVisible():
                 self._stale = True
@@ -2175,21 +2240,25 @@ class CorrectionPanel(QWidget):
         try:
             return box.exec() == Modal.Accepted
         finally:
+            self._question = box        # it still fades out: the row goes after that (#346)
             box.dispose()
 
     def delete_record(self, key):
         """Ask, then delete the record `key`'s audio and text. True when it was deleted."""
-        if not self.ask_delete():
-            return False
         try:
+            if not self.ask_delete():
+                return False
             self.state.delete(key)
         except OSError as e:
             print(f'correction popup: could not delete the record: {e}')
             return False
+        finally:
+            self._question = None
         return True
 
     def _record_deleting(self, key):
         """The record shown here is going: let go of its audio and its text box."""
+        self._deleting = True
         if self._shown_wav == key:
             self._leaving = key         # the rebuild to come hands the selection on from here
             self.player.clearSource()

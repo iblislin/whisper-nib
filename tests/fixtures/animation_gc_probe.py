@@ -32,13 +32,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 
 from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QLineEdit, QScrollArea, QScrollBar, QVBoxLayout, QWidget,
+    QApplication, QLineEdit, QListWidget, QScrollArea, QScrollBar, QVBoxLayout, QWidget,
 )
 
 app = QApplication([])
 
 from whisperwriter.ui import app_window, motion, ratio_bar, rec_indicator, theme  # noqa: E402
-from whisperwriter.ui.widgets import fold_slide, form_state, scrollbar, table, vertical_tabs  # noqa: E402
+from whisperwriter.ui.widgets import (  # noqa: E402
+    fold_slide, form_state, leaving_rows, scrollbar, table, vertical_tabs,
+)
 
 DURATION_MS = 40
 LIMIT_MS = 1000             # for one window; 50 of them stay below the 240 s of the test
@@ -127,6 +129,14 @@ def fold(window):
                                       table.grow_at_once).animation
 
 
+def leaving(window):
+    rows = leaving_rows.LeavingRows(QListWidget(window), theme.qcolor(theme.PAGE_BACKGROUND))
+    rows._running = True                    # as `play` does for a list that is on the screen
+    app.installEventFilter(rows)
+    rows._go()
+    return rows.animation
+
+
 class Ticking(QWidget):
     """The control for a QTimer: a child of its widget, deleted inside its own timeout."""
 
@@ -145,7 +155,7 @@ def timer(window):
 
 
 ARMS = {'glide': glide, 'logo': logo, 'light': light, 'ratio': ratio, 'tab': tab, 'scroll': scroll, 'focus': focus,
-        'morph': morph, 'pulse': pulse, 'fold': fold, 'timer': timer}
+        'morph': morph, 'pulse': pulse, 'fold': fold, 'leaving': leaving, 'timer': timer}
 SLOTS = {'_tick', '_set_nib_angle', '_eased', '_fade_tick', '_apply', '_morph_frame', '_breathe',
          '_timer_slot', 'slot'}
 

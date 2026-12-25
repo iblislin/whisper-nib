@@ -63,8 +63,8 @@ BUDGETS = {
     # ten reports, a second
     'download_ticks': {'layouts': 6, 'painted_px': 382368, 'paints': 594},
     'transcript_ticks': {'layouts': 7, 'painted_px': 5053250, 'paints': 131, 'resizes': 2},
-    'dictation_ends_on_history': {'file_calls': 7, 'layouts': 7, 'painted_px': 2606616, 'paints': 34,
-                                  'refreshes': 1, 'resizes': 4, 'rows_made': 1},
+    'dictation_ends_on_history': {'file_calls': 7, 'layouts': 7, 'list_layouts': 1, 'painted_px': 2606616,
+                                  'paints': 34, 'refreshes': 1, 'resizes': 4, 'rows_made': 1},
     'dictation_ends_on_status': {'file_calls': 7, 'layouts': 2},
     # 1800 levels, 3600 frames of the label
     'record_a_minute': {'painted_px': 41140800, 'paints': 3600},
@@ -75,10 +75,13 @@ BUDGETS = {
                           'painted_px': 61495163, 'paints': 422, 'resizes': 775, 'table_layouts': 5},
     'resize_history': {'painted_px': 45263040, 'paints': 310, 'resizes': 180},
     'resize_transcripts': {'painted_px': 57672806, 'paints': 387, 'resizes': 285, 'table_layouts': 5},
+    # 13 frames of the row that leaves (#346); the file calls are the deletion itself
+    'delete_an_entry': {'file_calls': 25, 'layouts': 9, 'list_layouts': 1, 'painted_px': 6017510,
+                        'paints': 53, 'refreshes': 1, 'resizes': 5, 'rows_made': 1},
 }
 SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'polishes': 3,
          'refreshes': 1, 'rows_made': 1, 'table_layouts': 2, 'field_heights': 5, 'file_calls': 2,
-         'blurred_px': 100_000}
+         'blurred_px': 100_000, 'list_layouts': 2}
 
 FINDINGS = {    # (interaction, kind): what is wrong
     ('type_in_a_setting', 'refreshes'): 'each character validates and compares every setting',
@@ -100,6 +103,7 @@ FAULTS = {      # the name in the probe: (interaction, the kind that must go ove
     'history_rows': ('dictation_ends_on_history', 'rows_made'),         # #320
     'typing_preview': ('typing_preview_runs', 'layouts'),               # 7c418bf2
     'diagnostics_rebuilt': ('open 診斷', 'rows_made'),                   # #88
+    'list_layout': ('delete_an_entry', 'list_layouts'),                 # #346, never shipped
 }
 
 

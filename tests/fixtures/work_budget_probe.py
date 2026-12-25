@@ -42,7 +42,7 @@ from fomantic_qt.contrib import download  # noqa: E402
 from fomantic_qt.segment import Segment  # noqa: E402
 from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
+from PySide6.QtWidgets import QApplication, QListWidget, QScrollArea  # noqa: E402
 
 app = QApplication(sys.argv)
 app.setCursorFlashTime(0)       # a blinking caret paints by the clock
@@ -53,7 +53,8 @@ from whisperwriter.ui import model_list, motion, rec_indicator  # noqa: E402
 from whisperwriter.ui import recent_errors, settings_window, status_page, transcripts_view  # noqa: E402
 from whisperwriter.ui import typing_preview  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
-from whisperwriter.ui.widgets import attached_segment, fold_slide, table as our_table  # noqa: E402
+from whisperwriter.ui.widgets import attached_segment, fold_slide, leaving_rows  # noqa: E402
+from whisperwriter.ui.widgets import table as our_table  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 
@@ -115,6 +116,17 @@ def fault_diagnostics_rebuilt():
         self._shown = []
         refresh(self)
     app_window.DiagnosticsPage.refresh = rebuild
+
+
+def fault_list_layout():
+    """What #346 must not do (no fault of the past): the list is laid out in each frame of the row that
+    leaves."""
+    step = leaving_rows.LeavingRows._step
+
+    def with_layout(self, at):
+        self.parentWidget().parentWidget().doItemsLayout()
+        step(self, at)
+    leaving_rows.LeavingRows._step = with_layout
 
 
 FAULTS = {name[len('fault_'):]: value for name, value in list(globals().items())
@@ -218,6 +230,7 @@ METHODS = {
     'rows_made': [(correction_panel.CorrectionPanel, '_make_item'),
                   (fomantic_table.Table, 'set_rows', lambda table, rows, *a, **k: len(rows))],
     'table_layouts': [(fomantic_table, 'layout')],
+    'list_layouts': [(QListWidget, 'doItemsLayout')],
     # what a field of a form is asked while its page is laid out
     'field_heights': [(fomantic_form.FormField, 'heightForWidth')],
     'blurred_px': [(numpy, 'apply_along_axis', lambda f, axis, a, *r, **k: a.size)],
@@ -493,6 +506,23 @@ def resize_history():
 @interaction
 def resize_transcripts():
     return resized(lambda: go('逐字稿'))
+
+
+@interaction
+def delete_an_entry():
+    """One entry in the middle of what is in view; its row slides out and the gap closes (#346)."""
+    go('修正')
+    history.list.setCurrentRow(20)
+    history.list.verticalScrollBar().setValue(16)
+    history.ask_delete = lambda: True
+    moved = []
+
+    def act():
+        assert history.delete_record(history._shown_wav)
+        moved.append(history.leaving_rows.is_running())
+    work = counted(act)
+    assert moved == [True] and not history.leaving_rows.is_running()
+    return work
 
 
 result = {}

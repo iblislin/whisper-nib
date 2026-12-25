@@ -35,7 +35,8 @@ from whisperwriter.ui.widgets.live_animation import (  # noqa: E402
 )
 
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'animation_gc_probe.py')
-ARMS = ('glide', 'logo', 'light', 'ratio', 'tab', 'scroll', 'focus', 'morph', 'pulse', 'fold', 'timer')
+ARMS = ('glide', 'logo', 'light', 'ratio', 'tab', 'scroll', 'focus', 'morph', 'pulse', 'fold',
+        'leaving', 'timer')
 ROUNDS = 5
 
 
@@ -180,7 +181,7 @@ class EveryAnimationGoesThroughTheHelper(unittest.TestCase):
         self.assertEqual([what for _, what in unsafe(self.files[HELPER])], ['QVariantAnimation'])
         users = [name for name, text in self.files.items()
                  if name != HELPER and f'{MAKER}(self)' in text]
-        self.assertEqual(len(users), 8, users)      # a new one: give the probe an arm for it, too
+        self.assertEqual(len(users), 9, users)      # a new one: give the probe an arm for it, too
 
     def test_the_scan_catches_each_unsafe_way(self):
         for text in ('self.a = QVariantAnimation(self)', 'a = QtCore.QPropertyAnimation(w, b"pos")',
