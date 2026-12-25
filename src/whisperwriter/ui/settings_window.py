@@ -80,6 +80,9 @@ KEY_ENV_HINT = QT_TRANSLATE_NOOP(
     'settings_window',
     'OPENAI_API_KEY from the environment is in use; a key saved here does not take effect.')
 KEY_STORE_FAILED_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Cannot save the API key')
+# under the connection file's words about a public http address, where a key goes with it (#355)
+PLAIN_HTTP_WHAT = QT_TRANSLATE_NOOP(
+    'settings_window', 'Use https, or an address on your local network, or remove the key.')
 
 
 def key_placeholder(base_url=None):
@@ -1519,7 +1522,8 @@ class SettingsWindow(Window):
             cached = credentials.peek(url)
             if (self.shown_value('model_options.api.api_key') or (cached and cached[0])
                     or credentials.env_key_applies(url)):
-                return {'model_options.api.base_url': setting_actions.import_error_text(error)}
+                return {'model_options.api.base_url': '\n'.join((
+                    setting_actions.import_error_text(error), translate('settings_window', PLAIN_HTTP_WHAT)))}
         return {}
 
     def invalid_settings(self):

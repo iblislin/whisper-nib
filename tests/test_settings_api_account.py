@@ -697,7 +697,7 @@ class InTheSettingsWindowTest(PanelCase):
         self.assertEqual([(s.path, message) for s, message in window.invalid_settings()], [(
             self.BASE_URL,
             '伺服器位址對 whisper.example.com 使用不加密的 http，而它不是這台電腦或你的區域網路。'
-            '這種位址只接受 https。')])
+            '這種位址只接受 https。\n請改用 https 或區域網路內的位址，或移除金鑰。')])
         self.assertIsNone(window.apply_settings())
         self.assertEqual(self.fake.data, {}, 'no key was stored')
         base.widget.setText('http://192.168.1.5:8000/v1')
