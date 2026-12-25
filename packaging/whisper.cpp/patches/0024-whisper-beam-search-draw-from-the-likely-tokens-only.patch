@@ -1,7 +1,7 @@
-From 7c4e822a47b0f264e3b7e362b1a118b66abc6e89 Mon Sep 17 00:00:00 2001
+From 9954d8d970316aa8c27ff7bd8301a79442477a63 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Fri, 25 Dec 2026 10:53:50 +0800
-Subject: [PATCH 24/24] whisper : beam search: draw from the likely tokens only
+Subject: [PATCH 24/26] whisper : beam search: draw from the likely tokens only
 
 The beam search draws k tokens for each beam with std::discrete_distribution,
 which makes two tables of 51,866 doubles anew each time, and needs the
@@ -26,7 +26,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  1 file changed, 104 insertions(+), 11 deletions(-)
 
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index c5d49c8..af304a7 100644
+index 0f444aa..45acd44 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
 @@ -37,6 +37,7 @@
@@ -46,7 +46,7 @@ index c5d49c8..af304a7 100644
  
      mutable std::mt19937 rng; // used for sampling at t > 0.0
  };
-@@ -8023,8 +8026,10 @@ static void whisper_process_logits(
+@@ -8024,8 +8027,10 @@ static void whisper_process_logits(
          }
      }
  
@@ -59,7 +59,7 @@ index c5d49c8..af304a7 100644
  
  #if 0
      // print first 100 logits - token string : logit
-@@ -8152,13 +8157,85 @@ static whisper_token_data whisper_sample_token(
+@@ -8153,13 +8158,85 @@ static whisper_token_data whisper_sample_token(
      return result;
  }
  
@@ -146,7 +146,7 @@ index c5d49c8..af304a7 100644
      const auto & logprobs = decoder.logprobs;
  
      const int n_logits = vocab.n_vocab;
-@@ -8176,13 +8253,15 @@ static std::vector<whisper_token_data> whisper_sample_token_topk(
+@@ -8177,13 +8254,15 @@ static std::vector<whisper_token_data> whisper_sample_token_topk(
          double max_ts = 0.0;
  
          for (int i = vocab.token_beg; i < n_logits; i++) {
@@ -166,7 +166,7 @@ index c5d49c8..af304a7 100644
                  tid = i;
              }
          }
-@@ -8191,13 +8270,27 @@ static std::vector<whisper_token_data> whisper_sample_token_topk(
+@@ -8192,13 +8271,27 @@ static std::vector<whisper_token_data> whisper_sample_token_topk(
          ptsum = sum_ts;
      }
  

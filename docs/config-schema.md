@@ -13,6 +13,16 @@ version is `config_models.SCHEMA_VERSION`; the steps between versions are `confi
 | 4 → 5 | `upgrade_4_to_5` | 0.2.1 #13: the file may carry the top-level keys `model_overrides` and `model_reviews`; the step changes no content |
 | 5 → 6 | `upgrade_5_to_6` | 0.4.0 #235: a stored `misc.whisper_stream_preview: false` is dropped, so the new default (on) holds |
 | 6 → 7 | `upgrade_6_to_7` | #272: a stored `model_options.whispercpp.threads: 4` is dropped, so the new default (empty: automatic) holds |
+| 7 → 8 | `upgrade_7_to_8` | #315: a stored `model_options.common.initial_prompt` that is exactly a text we shipped is cleared |
+
+### Version 8: no prompt text of ours
+
+Up to version 7 our configurations came with a text in `initial_prompt`, and every save wrote it. It did
+nothing with the whisper.cpp engine; from 0.5.0 on that engine reads the setting. The step clears the
+value once, in the shared settings and in `model_overrides`, and only when it is character for character
+one of the four texts we ever shipped (`config_upgrade.SHIPPED_INITIAL_PROMPTS`). Any other text is the
+user's and stays, and so does one of the four in a version-8 file. A 0.4.0 program opens a version-8 file
+read-only; it works with it as before and saves nothing.
 
 ### Version 7: automatic threads
 

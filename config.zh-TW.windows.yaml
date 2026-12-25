@@ -33,7 +33,7 @@
 
 # The shape of this file (docs/config-schema.md). The program upgrades an older or unversioned
 # file one step at a time; raise this only together with a new step in src/whisperwriter/config_upgrade.py.
-schema_version: 7
+schema_version: 8
 
 model_options:
   use_api: true
@@ -41,47 +41,18 @@ model_options:
   common:
     language: zh
     temperature: 0.0
-    # Whisper treats initial_prompt as preceding context, not as an instruction, so
-    # this demonstrates the target style rather than describing it: Traditional
-    # characters, Taiwanese vocabulary, full-width punctuation, and Chinese prose
-    # carrying English technical terms.
+    # Text that the model reads right before a recording, as if it had just been said: a
+    # sentence in the style you want (characters, punctuation), not an instruction. Empty by
+    # default. Names and terms belong in `hotwords` below, which every 30-second window gets;
+    # in a longer recording the text that was recognised takes the place of this one.
     #
-    # Keep this SHORT and keep it a style demo. Vocabulary belongs in `hotwords`
-    # below, which is delivered per-window and cannot be evicted; words parked here
-    # are the first thing dropped from a long dictation. A sentence like the one
-    # below costs about a third of the 223 tokens available.
-    #
-    # Budget: 223 tokens. faster-whisper caps the prompt at `max_length // 2 - 1`
-    # with max_length = 448 (transcribe.py, get_prompt), and it keeps the TAIL —
-    # `previous_tokens[-(223):]` — so anything over the cap is dropped from the
-    # FRONT. Count the real number with the model's own tokenizer, not by eye:
-    #
-    #   venv/bin/python -c 'from tokenizers import Tokenizer; import glob; \
-    #     t=Tokenizer.from_file(glob.glob("~/.cache/huggingface/hub/models--*turbo*/snapshots/*/tokenizer.json")[0]); \
-    #     print(len(t.encode(" "+PROMPT).ids))'
-    #
-    # Every mis-heard word is worth one grep before guessing at it: the app logs
-    # every transcription, so the wrong form it actually produces is on record —
-    #
-    #   journalctl --user -u whispernib.service -u whisperwriter.service --output=cat \
-    #     | rg -o 'Post-processed line: (.*)' -r '$1'
-    #
-    # Do not invent the wrong form. A replacement built from a guessed mis-hearing
-    # fires on text that was never wrong.
-    initial_prompt: "以下是繁體中文的口述紀錄，內容中英夾雜。範例：我把會議資料放在 Google Drive，下午再用 email 寄給大家，順便確認一下 Wi-Fi 密碼。"
+    # Budget: 223 tokens together with the hotwords; of a longer text the END is kept.
+    initial_prompt: null
 
-    # The vocabulary list, as opposed to the style demo above. Local model only —
-    # the OpenAI API has no equivalent parameter, so this is ignored under use_api.
+    # The vocabulary list, as opposed to the style text above. The OpenAI API has no
+    # equivalent parameter, so it is not sent there.
     #
-    # Why both: get_prompt() concatenates hotwords and initial_prompt into the same
-    # <|startofprev|> region, but they are delivered differently. initial_prompt is
-    # prepended to the accumulated tokens once, and each window keeps only the LAST
-    # 223 of those — so a long dictation evicts it, and a temperature-ladder prompt
-    # reset (prompt_reset_on_temperature, 0.5) clears it outright. hotwords is passed
-    # in fresh on every 30s window and survives both.
-    #
-    # Budget: 223 tokens, truncated from the END ([:223]) — the opposite of
-    # initial_prompt — so the most important terms go FIRST here.
+    # Of a list over 223 tokens ctranslate2 keeps the START, whispercpp the END.
     #
     # The settings window shows how many of the 223 tokens the list uses, counted
     # with the model's own tokenizer. Empty by default: put the names and terms YOU
@@ -163,8 +134,8 @@ post_processing:
   # Deterministic repair for a word the recogniser keeps getting wrong even with it in
   # `hotwords`: one 'wrong=>right' rule per item, applied after decoding, each
   # substitution logged so a false positive is visible rather than silent. Add only
-  # forms you have actually seen in your own log (see initial_prompt above for how to
-  # grep it): a rule built from a guessed mis-hearing fires on text that was never wrong.
+  # forms you have actually seen in your own log (the 修正
+  # page keeps the last recordings with their text): a rule built from a guessed mis-hearing fires on text that was never wrong.
   #
   # This field is for the RECOGNISER's mistakes only. Damage done by the OpenCC
   # conversion belongs in opencc_keep below, which shields a word before conversion

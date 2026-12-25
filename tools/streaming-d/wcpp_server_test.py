@@ -72,7 +72,7 @@ STEPS = ['model', 'inference', 'adapter', 'stream', 'buffers', 'warmup']
 START = [f'{what} {step}' for step in STEPS for what in ('allocating', 'allocated')] + ['ready']
 ERR_MEMORY, ERR_ADAPTER = -4, -7
 MAX_FEED = 60 * SAMPLE_RATE * 2
-CASES = ('off', 'tokens', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
+CASES = ('off', 'tokens', 'start_prompt', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
 NO_VAD = [(k, v) for k, v in FIELDS if not k.startswith('vad')] + [('vad', 'false')]
 
 # From the Nth on (counted from 1), fails every allocation of at least FAIL_MIN bytes that ggml's CPU backend makes
@@ -221,6 +221,53 @@ class Suite:
                     wrong.append((text[:40], 'server', got, want))
             c(asked > 30, 'prompts were counted by the server', asked)
             c.same(wrong, [], "the server's counts, the program's and the tokenizer's")
+
+    def case_start_prompt(self):
+        """The start_prompt field (#315): the first window reads it behind the prompt, no later window does, and
+        max_context does not limit it. Without time stamps every window is 30 s long and one segment. The tiny
+        model's text is another one for each length of a prompt, so equal tokens mean a prompt of equal length."""
+        c = self.check
+        pcm = np.resize(self.clip, 40 * SAMPLE_RATE)        # two windows, and more than 5 s in the last one
+        words, start = dict(NO_VAD)['prompt'], ' 你好，今天。'
+        model = os.path.join(self.tmp, 'start-prompt-model.bin')
+        model_with_the_vocabulary(self.a.model, model)      # the tiny model's own lacks single bytes
+        vocabulary = whispercpp_tokens.read_vocabulary(model)
+        count = lambda text: whispercpp_tokens.count_tokens(vocabulary, text)   # noqa: E731
+        only_prompt = str(count(words) + 1)                 # room for the prompt and no text before
+
+        def ask(s, prompt, start=None, **more):
+            fields = dict(NO_VAD, no_timestamps='true', prompt=prompt, **more)
+            if start is not None:
+                fields['start_prompt'] = start
+            status, r = s.infer(pcm, list(fields.items()))
+            c.same(status, 200, '/inference of 40 s')
+            return [x['tokens'] for x in r['segments']]
+
+        with self.server('start-prompt', model=model) as s:
+            for room in ('224', only_prompt):
+                c.same(ask(s, words, '', max_context=room), ask(s, words, max_context=room),
+                       f'an empty field is no field (max_context {room})')
+            plain = ask(s, words, max_context=only_prompt)
+            both = ask(s, words, start, max_context=only_prompt)
+            joined = ask(s, words + start, max_context='224')
+            c.same((len(plain), len(both)), (2, 2), 'two windows (control)')
+            c(plain[0] != both[0], 'the field changes the first window')
+            c.same(both[0], joined[0], 'the first window reads the prompt and then the field, whatever max_context is')
+            c.same(both[1], plain[1], 'the second window does not read the field')
+            alone, nothing = ask(s, '', start, max_context='0'), ask(s, '', max_context='0')
+            c.same(alone[0], ask(s, start, max_context='224')[0], 'the field without a prompt')
+            c(alone[0] != nothing[0], 'the field without a prompt changes the first window (control)')
+            c.same(alone[1], nothing[1], 'the field without a prompt: not in the second window')
+            hot = [ask(s, words, x, temperature='0.60', temperature_inc='0.00') for x in (None, start)]
+            c.same(hot[0][0], hot[1][0], 'at temperature 0.6 no window reads it, as with every prompt')
+            if self.a.vad:
+                heard = ask(s, words, start, max_context=only_prompt, vad='true', vad_threshold='0.0')
+                c.same(heard, both, 'with voice detection it is the same')
+            before = len(s.log())
+            ask(s, words, start * 60, max_context=only_prompt)
+            found = re.search(r'start prompt is cut to its last (\d+) of (\d+) tokens', s.log()[before:])
+            c.same(found and (int(found[1]), int(found[2])), (223 - count(words), count(start * 60)),
+                   'a long one keeps its end, in what the prompt leaves of 223 tokens')
 
     def case_api(self):
         c = self.check
@@ -506,7 +553,7 @@ def main():
         p.add_argument(k, required=True)
     p.add_argument('--vad')
     p.add_argument('--alloc-failures', action='store_true')
-    p.add_argument('--only', choices=('off', 'tokens', 'kv_growth'), help='one case that needs no other case before it')
+    p.add_argument('--only', choices=('off', 'tokens', 'start_prompt', 'kv_growth'), help='one case that needs no other case before it')
     p.add_argument('--settle', type=float, default=0.3, help='seconds until a feed is surely running (default 0.3)')
     p.add_argument('--slow', type=float, default=1.0, help='factor on the time limits, for a sanitizer build')
     p.add_argument('--kv-min', type=int, default=50000000, metavar='BYTES')

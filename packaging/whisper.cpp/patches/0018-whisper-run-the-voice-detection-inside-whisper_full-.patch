@@ -1,7 +1,7 @@
-From afbbf35c6b4aba1e692b081a3df2c29114a45efb Mon Sep 17 00:00:00 2001
+From 1c04ef6b3afd27f4922708d6b58ed63485e72b96 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Fri, 25 Dec 2026 10:53:49 +0800
-Subject: [PATCH 18/24] whisper : run the voice detection inside whisper_full
+Subject: [PATCH 18/26] whisper : run the voice detection inside whisper_full
  on one thread
 
 The voice detection computes one small graph for each 32 ms of sound, about
@@ -18,10 +18,10 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  1 file changed, 1 insertion(+)
 
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index d9a684d..f475517 100644
+index 0ff9e66..e4ee4e0 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
-@@ -8201,6 +8201,7 @@ static bool whisper_vad(
+@@ -8202,6 +8202,7 @@ static bool whisper_vad(
  
      if (state->vad_context == nullptr) {
          struct whisper_vad_context_params vad_ctx_params = whisper_vad_default_context_params();

@@ -1,4 +1,4 @@
-From fd5d17365dc8b08831523f8638621666f2565180 Mon Sep 17 00:00:00 2001
+From 014349c2f68b38b901ce08edf2ab0973159e3dca Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Fri, 25 Dec 2026 11:18:43 +0800
 Subject: [PATCH 26/26] whisper : take the adapter's model fingerprint while
@@ -23,7 +23,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  1 file changed, 23 insertions(+), 14 deletions(-)
 
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index 9bc0c8d..50b6d22 100644
+index 9bb1dff..4d4c38b 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
 @@ -756,6 +756,8 @@ struct whisper_model {

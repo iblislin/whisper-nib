@@ -1,7 +1,7 @@
-From 761d336ad6e201539049bd3629caa392ed79bd04 Mon Sep 17 00:00:00 2001
+From 1a0529ad805f6e3a5ad96f560a6363cb35ad9200 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Fri, 25 Dec 2026 10:53:50 +0800
-Subject: [PATCH 23/24] whisper : compute the log probabilities with fewer exp
+Subject: [PATCH 23/26] whisper : compute the log probabilities with fewer exp
  calls
 
 For each beam and step the sums over all tokens called expf 51,866 times, one
@@ -20,10 +20,10 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  1 file changed, 63 insertions(+), 20 deletions(-)
 
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index ceb296b..c5d49c8 100644
+index fa77d02..0f444aa 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
-@@ -7720,25 +7720,73 @@ static const std::vector<std::string> non_speech_tokens = {
+@@ -7721,25 +7721,73 @@ static const std::vector<std::string> non_speech_tokens = {
      "♪♪♪","♩", "♪", "♫", "♬", "♭", "♮", "♯"
  };
  
@@ -109,7 +109,7 @@ index ceb296b..c5d49c8 100644
      }
  }
  
-@@ -7931,19 +7979,14 @@ static void whisper_process_logits(
+@@ -7932,19 +7980,14 @@ static void whisper_process_logits(
              // logsumexp over timestamps
              float timestamp_logprob = -INFINITY;
              {

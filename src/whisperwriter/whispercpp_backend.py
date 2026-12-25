@@ -19,8 +19,11 @@ All of these are per-request multipart fields of whisper-server v1.9.6
 exists as the server's -vm start flag; that is why the server is started per model and
 not shared.
 
-The prompt is the hotwords string only, exactly as the iOS app sends it; initial_prompt is
-not used by this backend. N is the number of tokens whisper.cpp itself makes of that string.
+The prompt is the hotwords string only, exactly as the iOS app sends it. The setting initial_prompt
+is a field of its own, `start_prompt`, that only our fork of the server has (patch 0017, #315; a stock
+server ignores it): the FIRST window reads it behind the hotwords, in the tokens they leave of the
+223, whatever max_context says, and no later window does. The live preview does not read it.
+N is the number of tokens whisper.cpp itself makes of that string.
 The server has no tokenize endpoint, so N is computed here with whisper.cpp's own tokenizer
 and the vocabulary read from the model file (whispercpp_tokens; no request, #49). Only when
 that file cannot be read is N read from the server's own log line
@@ -491,6 +494,7 @@ def parse_options(model_options):
               ('auto' | 'on' | 'off'), threads,
               suppress_nst, extra_args (list of str), vad (bool), language, temperature,
               hotwords (the hotword items joined with ', ', '' when unset),
+              initial_prompt (str, '' when unset),
               condition_on_previous_text (local's, on unless set to false). The three paths have ~ and
               environment variables expanded, and a relative path is resolved against the
               install dir (app_paths.install_dir: the repo root, or the directory of the
@@ -568,6 +572,7 @@ def parse_options(model_options):
         'language': common.get('language') or 'auto',
         'temperature': 0.0 if temperature is None else float(temperature),
         'hotwords': config_models.items_text(common.get('hotwords')),
+        'initial_prompt': (common.get('initial_prompt') or '').strip(),
         # the schema default is on; off keeps the -mc N + 1 of the iOS app (max_context_for)
         'condition_on_previous_text': local.get('condition_on_previous_text', True) is not False,
     }
@@ -736,7 +741,8 @@ def max_context_for(prompt, prompt_tokens, condition_on_previous_text=False):
     last min(N, budget - 1) tokens are fixed once per request and put into EVERY window first;
     previous-window text only fills what is left after them (the most recent tokens of the
     window before). Previous-window text therefore never pushes the hotwords out, whatever -mc
-    is. This says nothing about text the app joins to `prompt` itself: only the last 223 tokens
+    is. Two windows get no prompt at all: the last one when 5 s or less are left, and a retry at
+    temperature 0.5 or more (#326). This says nothing about text the app joins to `prompt` itself: only the last 223 tokens
     of `prompt` are kept (transcription.context_to_send keeps it within them, #283).
 
     Args:
@@ -798,6 +804,9 @@ def build_request_fields(opts, prompt_tokens, response_format=RESPONSE_TEXT):
         fields += [('prompt', prompt), ('carry_initial_prompt', 'true')]
     else:
         fields += [('carry_initial_prompt', 'false')]
+    start = opts.get('initial_prompt')
+    if start:       # with the space that every other engine puts there too (prompt_budget.count_tokens)
+        fields.append(('start_prompt', ' ' + start))
     fields.append(('vad', 'true' if opts['vad'] else 'false'))
     if opts['vad']:
         fields += list(VAD_FIELDS)

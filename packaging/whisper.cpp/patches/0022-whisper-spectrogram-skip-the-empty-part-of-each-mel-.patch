@@ -1,7 +1,7 @@
-From 5df15804d520070d19c12eb1207cdd8307653027 Mon Sep 17 00:00:00 2001
+From bb0221854a6953f72c86de3fad40fe8f242d0f0c Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Fri, 25 Dec 2026 10:53:50 +0800
-Subject: [PATCH 22/24] whisper : spectrogram: skip the empty part of each mel
+Subject: [PATCH 22/26] whisper : spectrogram: skip the empty part of each mel
  filter
 
 A mel filter has 201 values, and all but a few neighbours are zero, but the
@@ -22,7 +22,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  1 file changed, 44 insertions(+), 3 deletions(-)
 
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index 0f08cbf..ceb296b 100644
+index 764b246..fa77d02 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
 @@ -3093,8 +3093,20 @@ struct whisper_global_cache {

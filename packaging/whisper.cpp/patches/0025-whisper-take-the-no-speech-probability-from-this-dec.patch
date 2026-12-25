@@ -1,4 +1,4 @@
-From 34dde3b4556d1e4d8d6290b8917a3aa63c7ad3a5 Mon Sep 17 00:00:00 2001
+From 0efdd15d68de29ced4a73f4049d84883bd30f47a Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Fri, 25 Dec 2026 11:11:12 +0800
 Subject: [PATCH 25/26] whisper : take the no-speech probability from this
@@ -35,10 +35,10 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  1 file changed, 9 insertions(+), 2 deletions(-)
 
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index af304a7..9bc0c8d 100644
+index 45acd44..9bb1dff 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
-@@ -8895,6 +8895,11 @@ int whisper_full_with_state(
+@@ -8916,6 +8916,11 @@ int whisper_full_with_state(
  
                  whisper_batch_prep_legacy(state->batch, prompt.data(), prompt.size(), 0, 0);
  
@@ -50,7 +50,7 @@ index af304a7..9bc0c8d 100644
                  if (!whisper_decode_internal(*ctx, *state, state->batch, params.n_threads, false, params.abort_callback, params.abort_callback_user_data)) {
                      WHISPER_LOG_ERROR("%s: failed to decode\n", __func__);
                      return -8;
-@@ -8904,11 +8909,13 @@ int whisper_full_with_state(
+@@ -8925,11 +8930,13 @@ int whisper_full_with_state(
                  // This has to be done before any logit filtering. Hence we cannot use the probs from the whisper_process_logits.
                  {
                      const int n_logits = ctx->vocab.id_to_token.size();

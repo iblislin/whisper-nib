@@ -1,7 +1,7 @@
-From 92a00f4113d8a889b130f72b4d9d5a24b528bfcf Mon Sep 17 00:00:00 2001
+From b2ec5d4509433332bc5c4cf876dc8d347366f963 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Fri, 25 Dec 2026 10:53:49 +0800
-Subject: [PATCH 19/24] whisper : drop a sort in the beam search whose result
+Subject: [PATCH 19/26] whisper : drop a sort in the beam search whose result
  nobody reads
 
 whisper_sample_token_topk() copied all scores (51,866 for large-v3) and
@@ -15,10 +15,10 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  1 file changed, 19 deletions(-)
 
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index f475517..e251e72 100644
+index e4ee4e0..7b174e4 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
-@@ -8063,29 +8063,10 @@ static std::vector<whisper_token_data> whisper_sample_token_topk(
+@@ -8064,29 +8064,10 @@ static std::vector<whisper_token_data> whisper_sample_token_topk(
      const auto & vocab = ctx.vocab;
  
      const auto & probs    = decoder.probs;

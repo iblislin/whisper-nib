@@ -95,6 +95,7 @@ class Migration(unittest.TestCase):
         with open(self.config, encoding='utf-8') as f:
             data = yaml.safe_load(f)
         data['model_options']['local']['model_path'] = '/m/breeze-turbo-r32'
+        data['model_options']['common']['initial_prompt'] = '會議紀錄。'      # the profile has none
         with open(self.config, 'w', encoding='utf-8') as f:
             yaml.safe_dump(data, f, allow_unicode=True)
         report, equal = self.migrate()

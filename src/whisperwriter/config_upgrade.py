@@ -171,9 +171,52 @@ def upgrade_6_to_7(config, ask):
         del section['threads']
 
 
+# Every text that a configuration of ours (config.zh-TW.yaml, config.zh-TW.windows.yaml) ever had as
+# model_options.common.initial_prompt, oldest first (#315). Fixed here, like the step that uses it.
+SHIPPED_INITIAL_PROMPTS = (
+    ('以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後在 GitLab 開了一個 MR,'
+     '請幫我看 pipeline 有沒有過。'),
+    ('以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後用 glab 在 GitLab 開了一個 '
+     'MR,請幫我看 pipeline 有沒有過。我請 Claude Code 讀 CLAUDE.md 裡的規則,Claude 回完我就 commit。'),
+    ('以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後用 glab 在 GitLab 開了一個 '
+     'MR,請幫我看 pipeline 有沒有過。我請 Claude Code 讀 CLAUDE.md 裡的規則,Claude 回完我就 commit。'
+     '我的工作站是 Arch Linux,機器上跑 Ubuntu 跟 Debian,另外還有 Fedora、Alpine 跟 Rocky Linux 的容器。'),
+    ('以下是繁體中文的口述紀錄，內容中英夾雜。範例：我把會議資料放在 Google Drive，下午再用 email 寄給大家，'
+     '順便確認一下 Wi-Fi 密碼。'),
+)
+
+
+def upgrade_7_to_8(config, ask):
+    """#315: an initial prompt that we shipped is cleared, once.
+
+    Our configurations came with a text in model_options.common.initial_prompt that nobody had typed.
+    It did nothing with the local whisper.cpp engine; from this version on that engine reads the
+    setting. The text goes only when it is exactly one of SHIPPED_INITIAL_PROMPTS: one other character
+    makes it the user's own, and so does typing it again later (a version-8 file is not looked at).
+
+    A model's own value (`model_overrides`) is cleared in the same way. There, an empty value is
+    kept when the shared one still has a text, or the model would begin to use that."""
+    def common_of(node):
+        options = node.get('model_options') if isinstance(node, dict) else None
+        common = options.get('common') if isinstance(options, dict) else None
+        return common if isinstance(common, dict) else {}
+
+    shared = common_of(config)
+    if shared.get('initial_prompt') in SHIPPED_INITIAL_PROMPTS:
+        del shared['initial_prompt']
+    overrides = config.get('model_overrides')
+    for values in overrides.values() if isinstance(overrides, dict) else ():
+        own = common_of(values)
+        if own.get('initial_prompt') in SHIPPED_INITIAL_PROMPTS:
+            if shared.get('initial_prompt'):
+                own['initial_prompt'] = None
+            else:
+                del own['initial_prompt']
+
+
 # STEPS[i] takes a file from version i + 1 to i + 2. Append only; never edit a released step.
 STEPS = (upgrade_1_to_2, upgrade_2_to_3, upgrade_3_to_4, upgrade_4_to_5, upgrade_5_to_6,
-         upgrade_6_to_7)
+         upgrade_6_to_7, upgrade_7_to_8)
 
 
 # -- running the chain -----------------------------------------------------------------------
