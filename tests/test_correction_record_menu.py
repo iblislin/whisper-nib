@@ -331,6 +331,26 @@ class Delete(Case):
         self.assertFalse(os.path.exists(self.file(NEWEST)))
         self.assertEqual(self.panel.list.count(), rows - 1)
 
+    def test_the_row_of_a_deletion_that_failed_is_edited_as_before(self):       # #354
+        views = (self.panel, self.popup.panel)
+        for view in views:
+            view.list.setCurrentRow(0)
+            self.assertEqual(view.player.source(), self.file(NEWEST), 'control')
+        self.panel.edit.setPlainText('typed before')
+        self.panel.ask_delete = lambda: True
+        with mock.patch.object(cpn.error_log, 'report'), \
+                mock.patch.object(cpn.record_delete, 'delete_record', side_effect=PermissionError):
+            self.assertFalse(self.panel.delete_record(NEWEST))
+        for view in views:
+            self.assertEqual((view.list.currentRow(), view.edit.toPlainText()), (0, 'typed before'))
+            self.assertEqual(view.player.source(), self.file(NEWEST))
+            self.assertTrue(view.play_button.isEnabled())
+        self.panel.edit.setPlainText('typed after')
+        self.assertEqual(self.popup.panel.edit.toPlainText(), 'typed after')
+        self.panel.list.setCurrentRow(1)
+        self.panel.list.setCurrentRow(0)
+        self.assertEqual(self.panel.edit.toPlainText(), 'typed after')
+
     def test_the_words_of_a_deletion_that_failed(self):
         simulate.arm('record-delete')
         self.addCleanup(simulate.disarm)

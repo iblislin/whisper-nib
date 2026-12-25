@@ -1744,6 +1744,8 @@ class CorrectionPanel(QWidget):
                 self._let_go()
             return
         if keep:
+            if self._shown_wav is None:     # its deletion failed (#354): show it again, with its draft
+                self._on_row_changed(current)
             self._show_what_is_sent()       # a segment may have come to the session
             self._close_gap(gap, listed_keys)
             return
