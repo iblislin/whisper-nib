@@ -63,7 +63,7 @@ JOURNAL_FIXTURE = os.environ.get('WHISPER_REVIEW_JOURNAL_FIXTURE')
 # #186: a recording the user excluded from training in the correction window is never offered
 # and never labelled. training_exclusion is this checkout's own module (src/ next to bin/).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
-from whisperwriter import training_exclusion  # noqa: E402
+from whisperwriter import line_files, training_exclusion  # noqa: E402
 
 
 def excluded_wavs():
@@ -112,15 +112,18 @@ def load_jsonl(path):
     rows = []
     if not os.path.exists(path):
         return rows
-    with open(path, encoding='utf-8') as f:
+    # a line that was cut off, also inside a character, is skipped (#354)
+    with open(path, encoding='utf-8', errors='replace') as f:
         for line in f:
             line = line.strip()
             if not line:
                 continue
             try:
-                rows.append(json.loads(line))
+                row = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if isinstance(row, dict):
+                rows.append(row)
     return rows
 
 
@@ -367,8 +370,7 @@ class ReviewState:
             if action in ('accept', 'edit'):
                 protect_labeled_wav(wav)
             os.makedirs(os.path.dirname(CORRECTIONS), exist_ok=True)
-            with open(CORRECTIONS, 'a', encoding='utf-8') as f:
-                f.write(json.dumps(rec, ensure_ascii=False) + '\n')
+            line_files.append(CORRECTIONS, json.dumps(rec, ensure_ascii=False) + '\n')
             self.corrections[wav] = rec
         return rec
 

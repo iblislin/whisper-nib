@@ -27,6 +27,8 @@ import json
 import os
 import threading
 
+from whisperwriter import line_files
+
 DECODE_FILE = 'decode.jsonl'
 PROMPTS_FILE = 'prompts.jsonl'
 LABELED_DIR = 'labeled'     # where correction_panel.protect_labeled_wav links labelled WAVs
@@ -68,9 +70,10 @@ def _sha(text):
 
 
 def _read_jsonl(path):
-    """[(raw line, parsed object or None)] of a JSONL file; [] when there is none."""
+    """[(raw line, parsed object or None)] of a JSONL file; [] when there is none. A line that was
+    cut off inside a character stays what it is: _rewrite gives its bytes back."""
     try:
-        with open(path, encoding='utf-8') as f:
+        with open(path, encoding='utf-8', errors='surrogateescape') as f:
             lines = f.read().split('\n')
     except FileNotFoundError:
         return []
@@ -87,15 +90,14 @@ def _read_jsonl(path):
 
 
 def _append(path, obj):
-    with open(path, 'a', encoding='utf-8', newline='\n') as f:
-        f.write(json.dumps(obj, ensure_ascii=False) + '\n')
+    line_files.append(path, json.dumps(obj, ensure_ascii=False) + '\n')
 
 
 def _rewrite(path, lines):
     """Replace `path` with `lines` through a sibling temporary file (same default mode as an
     appended file, atomic replace)."""
     tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
+    with open(tmp, 'w', encoding='utf-8', errors='surrogateescape', newline='\n') as f:
         for line in lines:
             f.write(line + '\n')
     os.replace(tmp, path)
