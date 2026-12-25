@@ -1,8 +1,8 @@
 From b2ec5d4509433332bc5c4cf876dc8d347366f963 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Fri, 25 Dec 2026 10:53:49 +0800
-Subject: [PATCH 19/26] whisper : drop a sort in the beam search whose result
- nobody reads
+Subject: [PATCH] whisper : drop a sort in the beam search whose result nobody
+ reads
 
 whisper_sample_token_topk() copied all scores (51,866 for large-v3) and
 sorted the k highest of them to the front, for each beam and each step. The

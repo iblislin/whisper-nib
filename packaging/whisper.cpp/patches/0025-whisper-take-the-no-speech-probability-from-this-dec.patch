@@ -1,8 +1,8 @@
-From 0efdd15d68de29ced4a73f4049d84883bd30f47a Mon Sep 17 00:00:00 2001
+From e5c23f536296932ec4d9117db5cae742487f11f7 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Fri, 25 Dec 2026 11:11:12 +0800
-Subject: [PATCH 25/26] whisper : take the no-speech probability from this
- decode's own scores
+Subject: [PATCH] whisper : take the no-speech probability from this decode's
+ own scores
 
 The no-speech probability was computed from the first row of state->logits.
 But whisper_decode_internal() copies back only the rows that the batch asks
@@ -31,11 +31,11 @@ Upstream has the same repair in two open pull requests (whisper.cpp #3945 and
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- src/whisper.cpp | 11 +++++++++--
- 1 file changed, 9 insertions(+), 2 deletions(-)
+ src/whisper.cpp | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
 
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index 45acd44..9bb1dff 100644
+index 45acd44..04314c3 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
 @@ -8916,6 +8916,11 @@ int whisper_full_with_state(
@@ -65,6 +65,15 @@ index 45acd44..9bb1dff 100644
 +                    whisper_compute_probs(logits, n_logits, logprobs, probs);
                      state->no_speech_prob = probs[whisper_token_nosp(ctx)];
                  }
+ 
+@@ -9355,6 +9362,8 @@ int whisper_full_with_state(
+             // [EXPERIMENTAL] Token-level timestamps with DTW
+             const auto n_segments_before = state->result_all.size();
+ 
++            // large-v3-turbo and the models trained from it give a no_speech_prob of about 1e-10 for every sound, speech or
++            // not: with them the threshold does nothing here or in the fallback above; only params.vad keeps silence out
+             const bool is_no_speech = (state->no_speech_prob > params.no_speech_thold &&
+                 best_decoder.sequence.avg_logprobs < params.logprob_thold);
  
 -- 
 2.56.1

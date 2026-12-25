@@ -1,8 +1,8 @@
 From 8e3f1470fefed763a85343e690890557fa3c93e9 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Fri, 25 Dec 2026 10:53:49 +0800
-Subject: [PATCH 21/26] whisper : copy the decoder's positions and scores in
- one piece
+Subject: [PATCH] whisper : copy the decoder's positions and scores in one
+ piece
 
 whisper_decode_internal() wrote the positions to the backend one number at a
 time, and read the scores back one row at a time. Each read waits for the

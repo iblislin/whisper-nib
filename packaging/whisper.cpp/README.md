@@ -34,7 +34,7 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 | `0022-whisper-spectrogram-skip-the-empty-part-of-each-mel-.patch` | 計算頻譜時跳過 mel filter 裡是零的部分（#338） | `src/whisper.cpp` +44 / −3 |
 | `0023-whisper-compute-the-log-probabilities-with-fewer-exp.patch` | 計算機率時略過太小、加了也不會改變總和的項（#338） | `src/whisper.cpp` +63 / −20 |
 | `0024-whisper-beam-search-draw-from-the-likely-tokens-only.patch` | beam search 先只從可能的 token 裡抽；抽到的位置太靠近邊界時，才用全部的 token 重抽（#338） | `src/whisper.cpp` +104 / −11 |
-| `0025-whisper-take-the-no-speech-probability-from-this-dec.patch` | 「這一段沒有人說話」的機率改從這一次解碼自己的分數計算。以前讀到的是上一次解碼留下來的分數（#339）。**會改變結果**，見下面。上游有兩個相同修正的 PR（[#3945](https://github.com/ggml-org/whisper.cpp/pull/3945)、[#4068](https://github.com/ggml-org/whisper.cpp/pull/4068)）還沒合併；含它的版本出來後就可以拿掉 | `src/whisper.cpp` +9 / −2 |
+| `0025-whisper-take-the-no-speech-probability-from-this-dec.patch` | 「這一段沒有人說話」的機率改從這一次解碼自己的分數計算。以前讀到的是上一次解碼留下來的分數（#339）。**會改變結果**，見下面。上游有兩個相同修正的 PR（[#3945](https://github.com/ggml-org/whisper.cpp/pull/3945)、[#4068](https://github.com/ggml-org/whisper.cpp/pull/4068)）還沒合併；含它的版本出來後就可以拿掉。large-v3-turbo 與 r7.1 對任何聲音都給約 1e-10，所以這個門檻對它們沒有作用，靜音要靠語音偵測擋掉 | `src/whisper.cpp` +11 / −2 |
 | `0026-whisper-take-the-adapter-s-model-fingerprint-while-t.patch` | adapter 要比對的模型指紋，改在讀檔時計算。以前從記憶體讀回權重；在有 AVX2 的處理器上，q4_0 的權重被 ggml 重新排列過，不能讀回來，server 就崩潰（#295） | `src/whisper.cpp` +23 / −14 |
 
 26 個 patch，合計 16 個檔；ggml 沒有改。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
@@ -65,7 +65,7 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 **CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
 （`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
 這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
-`573cc768c8d0f8ad47d3c4d41da9c317d46538bf`，26 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`63e63643f6f25816317c24c848bd196f4c1115b4`，26 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
 `.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
 （`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
 

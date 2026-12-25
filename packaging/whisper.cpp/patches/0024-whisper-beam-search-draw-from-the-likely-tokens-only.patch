@@ -1,7 +1,7 @@
 From 9954d8d970316aa8c27ff7bd8301a79442477a63 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Fri, 25 Dec 2026 10:53:50 +0800
-Subject: [PATCH 24/26] whisper : beam search: draw from the likely tokens only
+Subject: [PATCH] whisper : beam search: draw from the likely tokens only
 
 The beam search draws k tokens for each beam with std::discrete_distribution,
 which makes two tables of 51,866 doubles anew each time, and needs the

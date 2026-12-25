@@ -1,8 +1,8 @@
-From 014349c2f68b38b901ce08edf2ab0973159e3dca Mon Sep 17 00:00:00 2001
+From 57e417af24e19519051e48bbe0be5ce1a37d6250 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Fri, 25 Dec 2026 11:18:43 +0800
-Subject: [PATCH 26/26] whisper : take the adapter's model fingerprint while
- the file is read
+Subject: [PATCH] whisper : take the adapter's model fingerprint while the file
+ is read
 
 whisper_lora_load() compares a fingerprint of the model file, two weights of
 the encoder, with the adapter's list. It read the weights back from their
@@ -23,7 +23,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  1 file changed, 23 insertions(+), 14 deletions(-)
 
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index 9bb1dff..4d4c38b 100644
+index 04314c3..1346cae 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
 @@ -756,6 +756,8 @@ struct whisper_model {
