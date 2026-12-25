@@ -154,6 +154,7 @@ class TheNextStart(DeletionCase):
         for where, name in edits.items():
             with self.subTest(where):
                 self.fail()
+                os.utime(self.path(self.gone, 'transcript.json'), (1, 1))       # not the one of the case before
                 mark = self.path(self.gone, folders.MARK)
                 then = os.stat(mark).st_mtime + 5
                 path = self.path(self.gone, name) if name else os.path.join(self.elsewhere, f'{self.gone}.json')
