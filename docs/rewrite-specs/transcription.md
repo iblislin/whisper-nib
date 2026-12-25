@@ -513,7 +513,9 @@ last updates of the longest take need 11 ms.
    502, 520 or lost connection then only once more: `server_cut_off`. `error_log` has words of
    their own for both. The caller's `api_watch.Waits` is told once that the wait goes past `read`,
    and can end it (`WaitEnded`, which nobody reports). The recording is kept or not as in every
-   failure: `misc.save_recordings` decides, and it has no row in index.tsv.
+   failure: `misc.save_recordings` decides, and it has no row in index.tsv. One that is kept has the
+   sign of `unfinished.py` with `failed`, also after a `WaitEnded` by the user, so it is listed with a
+   button that transcribes it again (#296).
 2. Body: the samples (after `levelled`, #83: peak-normalised to -1 dBFS unless
    `recording_options.normalise_audio` is off) written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile
    default for int16 data), uploaded as `file=('audio.wav', <bytes stream>, 'audio/wav')`.

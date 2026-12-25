@@ -192,6 +192,13 @@ LONG_WAIT_PRESSED = QT_TRANSLATE_NOOP(
 LONG_WAIT_GIVEN_UP = QT_TRANSLATE_NOOP('main', 'Given up: the text of the last dictation will not come.')
 LONG_WAIT_NOT_KEPT = QT_TRANSLATE_NOOP(
     'main', 'The recording is then gone too, because recordings are not kept.')
+# The same two notices when recordings are kept: the list has the recording then, with its button (#296).
+LONG_WAIT_KEPT = QT_TRANSLATE_NOOP(
+    'main', 'The recording then stays in the list on the page "Correction". You can press "Transcribe" there '
+            'later.')
+LONG_WAIT_GIVEN_UP_KEPT = QT_TRANSLATE_NOOP(
+    'main', 'Given up. The recording is in the list on the page "Correction". Press "Transcribe" there to get '
+            'its text.')
 NEW_MODEL_NOT_STARTED = QT_TRANSLATE_NOOP(
     'main', 'The new model was not downloaded (this build cannot download models). Use the model '
             'list in Settings.')
@@ -975,20 +982,24 @@ def _pressed_in_long_wait(host):
     press = getattr(host.result_thread, 'press_in_long_wait', None)
     answer = press() if press is not None else None
     if answer == api_watch.ASKED:
-        message = tr(LONG_WAIT_PRESSED).format(seconds=int(api_watch.PRESS_AGAIN_S)) + _recording_gone()
+        message = tr(LONG_WAIT_PRESSED).format(seconds=int(api_watch.PRESS_AGAIN_S)) + _then_the_recording()
     elif answer == api_watch.GIVEN_UP:
-        message = tr(LONG_WAIT_GIVEN_UP)
+        message = tr(LONG_WAIT_GIVEN_UP_KEPT if _recordings_kept() else LONG_WAIT_GIVEN_UP)
     else:
         return False
     _run_on_gui(host, lambda: host.notify(TRAY_HINT_TITLE, message))
     return True
 
 
-def _recording_gone():
-    """The sentence of a long wait's notice when nothing keeps the recording, else ''."""
-    if ConfigManager.get_config_value('misc', 'save_recordings'):
-        return ''
-    return '\n' + tr(LONG_WAIT_NOT_KEPT)
+def _recordings_kept():
+    """With 0 nothing of a dictation gets to the disk (transcription.keep_recording), also not one that has
+    no text."""
+    return bool(ConfigManager.get_config_value('misc', 'save_recordings'))
+
+
+def _then_the_recording():
+    """The sentence of a long wait's notice about the recording of a text that is given up."""
+    return '\n' + tr(LONG_WAIT_KEPT if _recordings_kept() else LONG_WAIT_NOT_KEPT)
 
 
 def _end_dictation(thread):
@@ -3118,7 +3129,7 @@ class WhisperWriterApp(QObject):
     def tell_long_wait(self):
         """#357: the wait for a slow server goes on, for minutes if need be; say so, and how to end it."""
         self.notify(TRAY_HINT_TITLE,
-                    tr(LONG_WAIT).format(seconds=int(api_watch.PRESS_AGAIN_S)) + _recording_gone())
+                    tr(LONG_WAIT).format(seconds=int(api_watch.PRESS_AGAIN_S)) + _then_the_recording())
 
     def stop_result_thread(self):
         if _thread_running(self.result_thread):

@@ -4034,6 +4034,14 @@ This cannot be undone.</source>
         <translation>放棄後錄音也會不見，因為目前沒有保留錄音。</translation>
     </message>
     <message>
+        <source>The recording then stays in the list on the page &quot;Correction&quot;. You can press &quot;Transcribe&quot; there later.</source>
+        <translation>放棄後，錄音會留在「修正」頁的清單裡。之後可以在那裡按「轉寫」。</translation>
+    </message>
+    <message>
+        <source>Given up. The recording is in the list on the page &quot;Correction&quot;. Press &quot;Transcribe&quot; there to get its text.</source>
+        <translation>已放棄。錄音在「修正」頁的清單裡，在那裡按「轉寫」就會補上文字。</translation>
+    </message>
+    <message>
         <source>The new model was not downloaded (this build cannot download models). Use the model list in Settings.</source>
         <translation>新模型沒有下載（這個版本無法下載模型）。請使用設定裡的模型清單。</translation>
     </message>
