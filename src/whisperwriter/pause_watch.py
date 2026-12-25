@@ -20,7 +20,8 @@ It does not say where the program stood; `--debug-trace` does (`debug_trace.Stal
 `faulthandler.dump_traceback_later`: that C watchdog crashed the program on Windows (#54), and a stack
 holds file paths.
 
-- After `LINES` lines in a minute the rest of that minute becomes one line with their number and sum.
+- After `LINES` lines in a minute the rest of that minute becomes one line with their number, their sum
+  and the longest one with its computing time.
 - A suspend of the computer is no pause: two clocks are read, and one of them stops meanwhile.
 - main.py starts the watch when the program has finished starting.
 - Only the page's name, the lengths and the time are written, never a text or a title.
@@ -76,7 +77,8 @@ class PauseWatch(QObject):
         self._last = None
         self._minute = None             # when the minute of the first line began
         self._written = 0
-        self._more, self._more_ms, self._more_longest = 0, 0.0, 0.0
+        # what became no line of its own: number, sum, the longest one with its computing time
+        self._more, self._more_ms, self._more_longest = 0, 0.0, (0.0, 0.0)
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.CoarseTimer)
         self._timer.setInterval(BEAT_MS)
@@ -183,7 +185,7 @@ class PauseWatch(QObject):
         if self._written >= LINES:
             self._more += 1
             self._more_ms += pause
-            self._more_longest = max(self._more_longest, pause)
+            self._more_longest = max(self._more_longest, (pause, busy))
             return
         self._written += 1
         at = time.strftime('%H:%M:%S', time.localtime(self._wall() - pause / 1000.0))
@@ -201,6 +203,6 @@ class PauseWatch(QObject):
     def _write_sum(self):
         if self._more:
             self._log.info('ui: the window stood still %d more times in that minute, %d ms together, '
-                           'the longest %d ms', self._more, round(self._more_ms),
-                           round(self._more_longest))
-        self._more, self._more_ms, self._more_longest = 0, 0.0, 0.0
+                           'the longest %d ms (computing %d ms)', self._more, round(self._more_ms),
+                           *(round(ms) for ms in self._more_longest))
+        self._more, self._more_ms, self._more_longest = 0, 0.0, (0.0, 0.0)

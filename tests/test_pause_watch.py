@@ -240,9 +240,19 @@ class ALine(Base):
             self.after(100)
         self.assertEqual(len(self.lines), pause_watch.LINES + 1)
         self.assertEqual(self.lines[-1], 'ui: the window stood still 47 more times in that minute, '
-                                         '23500 ms together, the longest 500 ms')
+                                         '23500 ms together, the longest 500 ms (computing 0 ms)')
         self.after(600)                             # a new minute has lines of its own again
         self.assertIn('at least 500 ms', self.lines[-1])
+
+    def test_the_sum_says_how_much_of_the_longest_one_was_computing(self):
+        """0.4.0-rc.11 on a user's computer: 4505 ms in a sum line, and nobody could tell whether it computed or waited."""
+        self.watch()
+        for ms, computing_s in ((600, 0),) * 3 + ((700, 0.5), (4605, 0.9), (800, 0.7)):
+            self.cpu += computing_s
+            self.after(ms)
+        self.app.become(INACTIVE)
+        self.assertEqual(self.lines[-1], 'ui: the window stood still 3 more times in that minute, '
+                                         '5805 ms together, the longest 4505 ms (computing 900 ms)')
 
     def test_the_sum_is_not_lost_when_the_window_loses_the_keyboard(self):
         self.watch()
