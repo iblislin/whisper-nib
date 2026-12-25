@@ -48,6 +48,7 @@ from whisperwriter.ui.widgets.buttons import Button, ButtonGroup, app_icon
 from whisperwriter.ui.widgets.field_row import FieldRow
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
 from whisperwriter.ui.widgets.inputs import TextInput
+from whisperwriter.ui.widgets.left_click_menu import left_click_only
 from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.tab_menu import TabMenu
 from whisperwriter.ui.widgets.table import Table
@@ -512,7 +513,7 @@ class DictionaryPage(QWidget):
 
     def _build_menu(self):
         """The same actions on a right click, or with the keyboard's menu key on the chosen row."""
-        self.menu = QMenu(self)
+        self.menu = left_click_only(QMenu(self))
         self.menu.setObjectName('dictionary_word_menu')
         self.menu_actions = {}
         for name, text, icon, slot in (

@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.clipboard_calls import copy_text
+from whisperwriter.ui.widgets.left_click_menu import left_click_only
 from whisperwriter import error_log, simulate
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import error_list, theme
@@ -366,7 +367,7 @@ class RecentErrorsBlock(QWidget):
     def _make_trigger(self, buttons):
         self.trigger_button = Button(tr(TRIGGER))
         self.trigger_button.setObjectName('recent_errors_trigger_button')
-        self._trigger_menu = QMenu(self.trigger_button)
+        self._trigger_menu = left_click_only(QMenu(self.trigger_button))
         for kind in simulate.KINDS:
             action = QAction(kind_title(kind), self._trigger_menu)
             action.setData(kind)

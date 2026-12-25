@@ -26,6 +26,7 @@ from whisperwriter import icons
 from whisperwriter import tray_icon
 from whisperwriter import win_tray_select
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.ui.widgets.left_click_menu import left_click_only
 
 # English source texts (context 'main', where they were before the tray moved out of it).
 OPEN_LOGS_LABEL = QT_TRANSLATE_NOOP('main', 'Open log folder')
@@ -122,7 +123,7 @@ class Tray(QObject):
         self._on_message_click = None       # what a click on the last message does
         self.icon.messageClicked.connect(self._message_clicked)
 
-        self.menu = QMenu()
+        self.menu = left_click_only(QMenu())
         self._add_item(SETTINGS_LABEL, 'gear-six', on_open_window, app)
         self._add_item(CORRECT_LABEL, 'pencil-simple', on_correct, app)
         if on_transcripts is not None:
