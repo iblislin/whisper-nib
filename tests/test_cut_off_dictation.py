@@ -300,6 +300,58 @@ class TheProgramStarts(LeftBehind):
         main._finish_deletions(SimpleNamespace(settings_window=window))
         self.assertEqual(shown, [])
 
+    def test_the_deletions_come_first(self):
+        wav, kept = self.cut_off(), self.cut_off()
+        with mock.patch.object(record_delete, '_remove_file', side_effect=PermissionError(13, 'held')), \
+                self.assertRaises(OSError):
+            record_delete.delete_record(self.dir, wav)
+        window, shown = self.window()
+        main._finish_deletions(SimpleNamespace(settings_window=window))
+        self.assertEqual(shown, [{kept: {}}])
+        self.assertEqual(self.clips(), [kept])
+
+
+class ADeletionWins(LeftBehind):
+    """#358: a recording that waits for its text has no line, so its sign says that it is in the list."""
+
+    def test_a_deletion_leaves_nothing(self):
+        for session in (None, SEGMENT):
+            wav = self.cut_off(session)
+            record_delete.delete_record(self.dir, wav)
+            left = [name for name in os.listdir(self.dir) if wav in name]
+            self.assertEqual((left, unfinished.look(self.dir)), ([], {}))
+
+    @unittest.skipUnless(hasattr(os, 'fork'), 'the probe forks')
+    def test_one_that_is_killed_at_any_step_is_finished_by_the_next_start(self):
+        for row in (False, True):       # True: with its line, and the sign that a kill left beside it
+            with self.subTest(row=row), tempfile.TemporaryDirectory() as results:
+                wav = self.cut_off(SEGMENT, row=row)
+                kept = self.cut_off()
+                done = subprocess.run([sys.executable, DELETION_PROBE, self.dir, wav, results],
+                                      capture_output=True, text=True, timeout=300)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                steps = int(done.stdout)
+                self.assertGreater(steps, 3)
+                half = 0
+                for step in range(1, steps + 1):
+                    path = os.path.join(results, str(step))
+                    os.utime(unfinished.path(path, wav), (1, 1)) if unfinished.has(path, wav) else None
+                    begun = os.path.exists(os.path.join(path, record_delete._note_name(wav)))
+                    half += begun and not os.path.exists(os.path.join(path, wav))
+                    intact = os.path.exists(os.path.join(path, wav))
+                    record_delete.finish_open_deletions(path)
+                    waiting = unfinished.look(path)
+                    names = [name for name in os.listdir(path) if wav in name]
+                    if names:       # killed before the note was whole: nothing was taken away
+                        self.assertTrue(intact, step)
+                        self.assertEqual(wav in waiting, not row)
+                    else:
+                        self.assertNotIn(wav, waiting)
+                        self.assertNotIn(wav, [r[0] for r in rows_of(path)])
+                    self.assertIn(kept, waiting)
+                    self.assertTrue(os.path.exists(os.path.join(path, kept)))
+                self.assertTrue(half, 'the control: some kill leaves the sign and no sound')
+
 
 if __name__ == '__main__':
     unittest.main()

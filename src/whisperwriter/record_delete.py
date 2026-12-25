@@ -48,7 +48,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from whisperwriter import audio_clip, decode_log, line_files, simulate, training_exclusion
+from whisperwriter import audio_clip, decode_log, line_files, simulate, training_exclusion, unfinished
 
 WRITE_LOCK = threading.RLock()
 
@@ -469,6 +469,8 @@ def _remove_note(path):
 
 
 def _in_list(rec_dir, wav):
+    if unfinished.has(rec_dir, wav):    # it is listed without a line there, as it has no text yet (#296)
+        return True
     with open(os.path.join(rec_dir, INDEX_FILE), 'rb') as f:
         return any(line.split(b'\t', 1)[0] == wav.encode('utf-8') for line in f.read().split(b'\n'))
 
@@ -569,6 +571,7 @@ def delete_record(rec_dir, wav):
             _write_note(rec_dir, wav)
             raise
         _remove_note(note)
+        unfinished.remove(rec_dir, wav)     # last (#296): as long as the note is there, it is _in_list
     return done
 
 
