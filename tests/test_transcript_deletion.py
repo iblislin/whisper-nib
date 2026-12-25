@@ -147,6 +147,17 @@ class Deleted(DeletionCase):
                 for path in self.left()[:-1]:
                     os.utime(path, (os.stat(path).st_mtime - 60,) * 2)
 
+    def test_one_that_is_only_a_copy(self):
+        """Never saved in its place: no folder says that it is still there."""
+        held = self.store.load(self.gone)       # noqa: F841 -- as one that could not be saved is
+        shutil.rmtree(self.path(self.gone))
+        with self.copies_held():
+            self.assertEqual(self.store.delete([self.gone]), [self.gone])
+        self.assertIsInstance(self.store.delete_error, PermissionError)
+        self.assertIn(self.gone, [t.id for t in self.store.list()])
+        self.assertEqual(self.store.delete([self.gone]), [])
+        self.assertEqual(self.left(), [])
+
     def test_a_place_that_cannot_be_looked_at_counts_as_one_with_a_copy(self):
         real = os.lstat
 

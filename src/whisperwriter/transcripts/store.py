@@ -629,7 +629,7 @@ class TranscriptStore(QObject):
         self.transcriptChanged.emit(tid)
 
     def delete(self, ids):
-        """Returns the ids whose folder could not be removed: those stay in the list, and
+        """Returns the ids of which something could not be removed: those stay in the list, and
         `delete_error` is the OSError to report (#354). The next start tries those again (folders.finish,
         #358), unless they are written again before."""
         gui_thread.assert_gui_thread('TranscriptStore.delete')
@@ -642,16 +642,14 @@ class TranscriptStore(QObject):
                 transcript = self.load(tid)         # before: a removal in part takes the file
             except (KeyError, OSError, ValueError):
                 transcript = None
-            folder = os.path.join(self.root, tid)
             try:
                 simulate.fire('transcript-delete')
                 error = folders.delete(self.root, tid, self._copy_places)
             except OSError as e:
                 error = e
-            if os.path.lexists(folder):
+            if error is not None:
                 failed.append(tid)
-                self.delete_error = self.delete_error or error or OSError(
-                    errno.ENOTEMPTY, 'the folder could not be removed', folder)
+                self.delete_error = self.delete_error or error
                 if transcript is not None and not os.path.lexists(self._path(tid)):
                     self._write(transcript)     # a new file came in the last moment: it stays in the list
                 continue
