@@ -2557,6 +2557,19 @@ class Wiring(unittest.TestCase):
                 host.setup_updater()
             self.assertEqual(seen['channel'], configured)
 
+    def test_main_lets_the_updater_hold_the_activation_key(self):
+        # #355: without this the last look before the restart cannot keep a dictation out
+        from whisperwriter import main
+        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        host.notify = host.exit_app = lambda *a: None
+        with mock.patch('whisperwriter.app_paths.is_frozen', return_value=True), \
+                mock.patch('whisperwriter.updater.from_environment', return_value=(None, 'x')), \
+                mock.patch.object(main.ConfigManager, 'get_config_value', return_value=None), \
+                mock.patch('whisperwriter.update_ui.UpdateController.__init__',
+                           return_value=None) as init:
+            host.setup_updater()
+        self.assertEqual(init.call_args.kwargs['hold_dictations'], host.hold_dictations)
+
     def test_spec_bundles_build_info_and_no_token(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
             spec = f.read()

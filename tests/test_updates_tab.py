@@ -603,6 +603,59 @@ class TheInstallation(Case):
     def pending_file(self):
         return os.path.exists(updater.pending_path(self.upd.folder))
 
+    def pressing_host(self):
+        """main's own press of the activation key, with everything around it quiet."""
+        class Host:
+            on_activation = main.WhisperWriterApp.on_activation
+            hold_dictations = main.WhisperWriterApp.hold_dictations
+
+            def __init__(self):
+                self.started = []
+                self.local_model, self.result_thread, self.input_simulator = object(), None, None
+                self._last_activation = float('-inf')
+
+            def start_result_thread(self):
+                self.started.append(1)
+                self.result_thread = SimpleNamespace(isRunning=lambda: True)
+
+        host = Host()
+        self.ctl.hold_dictations = host.hold_dictations
+        self.ctl.find_blockers = lambda: update_blockers.find(host)
+        return host
+
+    def test_a_press_after_the_last_look_starts_no_recording(self):
+        # #355: the key listener runs until begin_cleanup stops it
+        host = self.pressing_host()
+        release = self.ctl.prepare_exit
+
+        def pressed_then_released():
+            host.on_activation()
+            return release()
+        self.ctl.prepare_exit = pressed_then_released
+        self.rest.set()
+        self.download()
+        assert_within(self, lambda: 'exit' in self.order, 'the end of the program')
+        self.assertEqual(host.started, [])
+
+    def test_a_press_before_the_last_look_is_waited_for_and_the_key_works_again(self):
+        host = self.pressing_host()
+        self.ctl.prepare_exit = self.release
+        host.on_activation()                        # control: the key works before the update
+        self.assertEqual(host.started, [1])
+        self.download()
+        self.reach('waiting')
+        self.assertEqual((self.ctl.blockers, self.order), (['dictation'], []))
+
+    def test_the_keys_are_given_back_when_the_release_is_called_off(self):
+        held = []
+        self.ctl.hold_dictations = held.append
+        # something that begins between the look before the installation and the last one
+        self.ctl.find_blockers = lambda: ['dictation'] if held else []
+        self.download()
+        self.reach('waiting')
+        self.assertEqual((held[:2], self.order), ([True, False], []))
+        self.ctl.cancel()
+
     def test_the_page_goes_on_while_the_engine_is_closed(self):
         self.download()
         assert_within(self, lambda: self.block.steps.isVisible() and self.order == ['release'],
@@ -941,7 +994,8 @@ class WhatCountsAsBusy(Case):
                 ('model', {'model_controller': SimpleNamespace(downloading=True)}),
                 ('model', {'ct2_model_controller': SimpleNamespace(downloading=True)}),
                 ('engine', {'_backend_reloading': True}),
-                ('engine', {'_engine_loading': True})):
+                ('engine', {'_engine_loading': True}),
+                ('dictation', {'_activating': True})):      # #355: the key is down, no recorder yet
             with self.subTest(part=part):
                 self.assertEqual(update_blockers.find(SimpleNamespace(**part)), [name])
 

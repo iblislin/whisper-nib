@@ -311,10 +311,12 @@ class UpdateController(QObject):
     def __init__(self, notify, quit_app, auto_check=True, upd=None, reason='', parent=None,
                  updates_dir=None, before_install=None, prepare_exit=None, exit_now=None,
                  installed=None, install_dir=None, show_page=None, find_blockers=None,
-                 notify_click=None, installer_busy=msi_ready.installer_busy):
+                 notify_click=None, installer_busy=msi_ready.installer_busy, hold_dictations=None):
         super().__init__(parent)
         self.show_page = show_page or (lambda: None)
         self.find_blockers = find_blockers or (lambda: ())
+        # #355: True before the last look at the blockers: no dictation may begin after it
+        self.hold_dictations = hold_dictations or (lambda _held: None)
         self._other_installation = msi_ready.BusyWait(installer_busy)       # #211
         self.notify_click = notify_click or (lambda title, message, _on_click: notify(title, message))
         # #130: the folder whose files an update must find free, and whose files Windows may have
@@ -936,7 +938,9 @@ class UpdateController(QObject):
         program cannot go on."""
         if handover.answered():             # 「結束」 was first
             return
+        self.hold_dictations(True)          # first, so that nothing begins after the look (#355)
         if self._blockers():
+            self.hold_dictations(False)
             handover.answer(error=updater.Cancelled('begun meanwhile'))
             return
         handover.released = True
