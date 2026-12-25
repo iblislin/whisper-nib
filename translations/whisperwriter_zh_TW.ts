@@ -746,10 +746,14 @@ The environment variable WHISPER_RECORDINGS_DIR, when set, takes precedence over
 • 0: keeps none.
 • Unlimited (-1 in the configuration file): keeps all and never deletes one.
 
+Only the sound of old recordings goes; their text stays in the list.
+
 How much space a recording takes depends on Recording quality.</source>
         <translation>在錄音資料夾裡保留最近這麼多筆錄音，並把文字和耗時列在 index.tsv，錯的或慢的結果就能重新播放、重新轉寫。
 • 0：都不保留。
 • 「不限」（設定檔裡寫成 -1）：全部保留，絕不刪除。
+
+舊錄音只刪除聲音，文字會留在清單裡。
 
 一筆錄音佔多少空間，看「錄音的音質」。</translation>
     </message>

@@ -1911,6 +1911,7 @@ class Misc(Section):
             'played and transcribed again.\n'
             '• 0: keeps none.\n'
             '• Unlimited (-1 in the configuration file): keeps all and never deletes one.\n\n'
+            'Only the sound of old recordings goes; their text stays in the list.\n\n'
             'How much space a recording takes depends on Recording quality.'))
     # #247 (maintainer, 2026-12-22). A new key with a default: no schema step. The sizes are
     # measured (docs/original-quality-recordings.md). `original` also decides the rate the
