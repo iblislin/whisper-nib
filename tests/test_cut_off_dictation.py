@@ -1,0 +1,197 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+A dictation that was cut off while it was being transcribed (#296): its sound has a sign beside it, and the
+next start finds it. All sound and all text is made up.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_cut_off_dictation
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import subprocess
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+
+from test_kept_recordings import AUDIO, ORIGINAL, WAIT, Folder  # noqa: E402
+from whisperwriter import audio_clip, unfinished  # noqa: E402
+from whisperwriter import transcription as tr  # noqa: E402
+
+PROBE = os.path.join(REPO, 'tests', 'fixtures', 'cut_off_kill_probe.py')
+SEGMENT = tr.SessionSegment('20261225-101112-000', 3)
+
+
+def rows_of(folder, name='index.tsv'):
+    try:
+        with open(os.path.join(folder, name), encoding='utf-8') as f:
+            return [line.split('\t') for line in f.read().splitlines()]
+    except FileNotFoundError:
+        return []
+
+
+class TheSign(Folder):
+    """It is there from before the sound until after the row."""
+
+    def signs(self):
+        return unfinished.signs(self.dir)
+
+    def test_it_is_there_while_the_engine_works_and_gone_after_the_row(self):
+        seen = []
+
+        def engine(*_args, **_kwargs):
+            self.assertTrue(tr.finish_recordings(WAIT))
+            seen.append((self.signs(), self.clips(), self.rows()))
+            return 'text'
+        for more in ({}, {'original': ORIGINAL}, {'session': SEGMENT}):
+            with self.subTest(more=list(more)), mock.patch.object(tr, 'transcribe_local', engine):
+                before = len(self.rows())
+                tr.transcribe(AUDIO, **more)
+                self.assertTrue(tr.finish_recordings(WAIT))
+                signs, clips, rows = seen.pop()
+                self.assertEqual((signs, len(rows)), ([clips[-1]], before))
+                self.assertEqual((self.signs(), self.rows()[-1][0]), ([], clips[-1]))
+
+    def test_it_comes_before_the_sound(self):
+        gate, begun = self.hold_the_disk()
+        saved = tr.hand_in_recording(AUDIO, 5)
+        self.assertTrue(begun.wait(WAIT))
+        self.assertEqual((len(self.signs()), self.clips()), (1, []))
+        gate.set()
+        self.assertEqual(self.signs(), [saved.result(WAIT)])
+
+    def test_it_knows_the_place_in_a_continuous_recording(self):
+        tr.hand_in_recording(AUDIO, 5, session=SEGMENT).result(WAIT)
+        single = tr.hand_in_recording(AUDIO, 5).result(WAIT)
+        segment = next(wav for wav in self.signs() if wav != single)
+        self.assertEqual(unfinished.read(self.dir, segment), {'session': SEGMENT.session_id, 'number': 3})
+        self.assertEqual(unfinished.read(self.dir, single), {})
+        for torn in ('', '{"session": "2026', '[1]', '{"session": 5, "number": "x"}'):
+            with open(unfinished.path(self.dir, segment), 'w', encoding='utf-8') as f:
+                f.write(torn)
+            self.assertEqual(unfinished.read(self.dir, segment), {}, torn)
+
+    def test_an_empty_result_leaves_none_and_a_failed_engine_leaves_it(self):
+        with mock.patch.object(tr, 'transcribe_local', return_value=''):
+            tr.transcribe(AUDIO)
+        self.assertTrue(tr.finish_recordings(WAIT))
+        self.assertEqual((len(self.clips()), self.signs()), (1, []))
+        with mock.patch.object(tr, 'transcribe_local', side_effect=RuntimeError('no engine')), \
+                self.assertRaises(RuntimeError):
+            tr.transcribe(AUDIO)
+        self.assertTrue(tr.finish_recordings(WAIT))
+        self.assertEqual((len(self.clips()), self.signs()), (2, self.clips()[1:]))
+
+    def test_a_row_that_cannot_be_written_keeps_it(self):
+        with mock.patch.object(tr, 'log_recording', side_effect=OSError(28, 'full')):
+            tr.transcribe(AUDIO)
+            self.assertTrue(tr.finish_recordings(WAIT))
+        self.assertEqual(self.signs(), self.clips())
+
+    def test_a_sound_that_cannot_be_written_leaves_none(self):
+        with mock.patch.object(tr, '_write_whole', side_effect=OSError(28, 'full')):
+            self.assertEqual(tr.transcribe(AUDIO).strip(), 'text')
+            self.assertTrue(tr.finish_recordings(WAIT))
+        self.assertEqual(os.listdir(self.dir), [])
+
+    def test_a_disk_that_refuses_it_does_not_stop_the_dictation(self):
+        with mock.patch.object(unfinished, 'open', side_effect=OSError(13, 'no'), create=True):
+            self.assertEqual(tr.transcribe(AUDIO).strip(), 'text')
+            self.assertTrue(tr.finish_recordings(WAIT))
+        self.assertEqual([row[0] for row in self.rows()], self.clips())
+
+    def test_the_limit_takes_the_sign_with_the_sound(self):
+        first = tr.hand_in_recording(AUDIO, 1).result(WAIT)
+        second = tr.hand_in_recording(AUDIO, 1).result(WAIT)
+        self.assertNotEqual(first, second)
+        self.assertEqual((self.clips(), self.signs()), ([second], [second]))
+
+    def test_no_reader_of_the_folder_takes_it_for_a_recording(self):
+        wav = tr.hand_in_recording(AUDIO, 5, original=ORIGINAL).result(WAIT)
+        [name] = [name for name in os.listdir(self.dir) if name != wav]
+        self.assertFalse(audio_clip.is_clip_name(name))
+
+
+class NothingIsKept(Folder):
+    """「保留錄音數」 0: no sound and no sign, whatever happens."""
+
+    def left(self, keep, engine, session=None):
+        self.misc['save_recordings'] = keep
+        with mock.patch.object(tr, 'transcribe_local', engine):
+            try:
+                tr.transcribe(AUDIO, session=session)
+            except RuntimeError:
+                pass
+        self.assertTrue(tr.finish_recordings(WAIT))
+        return sorted(os.listdir(self.dir))
+
+    def test_not_after_a_text_and_not_after_a_failure(self):
+        for engine in (mock.Mock(return_value='text'), mock.Mock(side_effect=RuntimeError('no engine'))):
+            for session in (None, SEGMENT):
+                self.assertEqual(self.left(0, engine, session), [])
+        self.assertTrue(self.left(1, engine))           # the control
+
+    def test_not_while_the_engine_works(self):
+        begun, gate = threading.Event(), threading.Event()
+
+        def engine(*_args, **_kwargs):
+            begun.set()
+            gate.wait(WAIT)
+            return 'text'
+        for keep, wanted in ((0, 0), (1, 2)):           # 1 is the control: a sound and a sign
+            begun.clear(), gate.clear()
+            self.misc['save_recordings'] = keep
+            with mock.patch.object(tr, 'transcribe_local', engine):
+                thread = threading.Thread(target=tr.transcribe, args=(AUDIO,))
+                thread.start()
+                self.assertTrue(begun.wait(WAIT))
+                self.assertTrue(tr.finish_recordings(WAIT))
+                self.assertEqual(len(os.listdir(self.dir)), wanted)
+                gate.set()
+                thread.join(WAIT)
+
+
+@unittest.skipUnless(hasattr(os, 'fork'), 'the probe forks')
+class KilledAtEachStep(unittest.TestCase):
+    """The program is killed before each operation on a file, once: no whole sound is ever left that has
+    neither a row nor a sign."""
+
+    def kill(self, kind):
+        """[(what is left after a kill: clips, signs, names with a row)], and the same of the whole run."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        done = subprocess.run([sys.executable, PROBE, folder.name, kind], capture_output=True, text=True, timeout=200)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+        def state(name):
+            path = os.path.join(folder.name, name)
+            return ([n for n in os.listdir(path) if audio_clip.is_clip_name(n)], unfinished.signs(path),
+                    [row[0] for row in rows_of(path)])
+        return [state(str(n)) for n in range(1, int(done.stdout) + 1)], state('whole')
+
+    def test_a_sound_has_a_row_or_a_sign(self):
+        for kind in ('single', 'segment', 'empty'):
+            with self.subTest(kind):
+                killed, (clips, signs, rows) = self.kill(kind)
+                self.assertEqual((len(clips), signs, rows), (1, [], clips))
+                for clips, signs, rows in killed:
+                    self.assertEqual([wav for wav in clips if wav not in signs + rows], [])
+                # nothing yet; the sign; the sound, which waits; its row, and the sign still
+                steps = [tuple(map(len, state)) for state in killed]
+                self.assertEqual(list(dict.fromkeys(steps)), [(0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 1, 1)])
+
+    def test_a_failure_keeps_the_sign(self):
+        killed, (clips, signs, rows) = self.kill('fails')
+        self.assertEqual((len(clips), signs, rows), (1, clips, []))
+        self.assertTrue(killed)
+        for clips, signs, rows in killed:
+            self.assertEqual([wav for wav in clips if wav not in signs], [])
+
+
+if __name__ == '__main__':
+    unittest.main()

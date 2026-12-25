@@ -50,6 +50,7 @@ from whisperwriter import record_delete
 from whisperwriter import server_version
 from whisperwriter import simulate
 from whisperwriter import transcribe_progress
+from whisperwriter import unfinished
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.postprocess import (  # noqa: F401
     OPENCC_CLI_TIMEOUT_SECONDS, REPLACEMENT_LOOSE_NON_ASCII, REPLACEMENT_MALFORMED,
@@ -1300,8 +1301,9 @@ def _write_whole(path, samples, rate):
         raise
 
 
-def save_recording(audio_data, keep, original=None, folder=None, name=None):
-    """Write a recording, prune to the last `keep`, return the name.
+def save_recording(audio_data, keep, original=None, folder=None, name=None, waits=False, session=None):
+    """Write a recording, prune to the last `keep`, return the name. `waits`: it has no text yet, so it gets
+    the sign of unfinished.py, with its place in the `session` (#296).
 
     The samples as a timestamped 16 kHz WAV, or `original` (capture.Original, #247) as a FLAC at
     the microphone's own rate. transcribe() runs this on the writer's thread, with the folder and
@@ -1317,7 +1319,13 @@ def save_recording(audio_data, keep, original=None, folder=None, name=None):
     try:
         _sweep_parts(folder)
         samples, rate = (audio_data, SAMPLE_RATE) if original is None else original
-        _write_whole(os.path.join(folder, name), samples, rate)
+        if waits:
+            unfinished.write(folder, name, session)     # before the sound: no moment has one without it
+        try:
+            _write_whole(os.path.join(folder, name), samples, rate)
+        except BaseException:
+            unfinished.remove(folder, name)
+            raise
     finally:
         _writer.release(folder, name)
     if keep < 0:       # misc.save_recordings -1 (rc.6 item 9): keep all, nothing is pruned
@@ -1339,6 +1347,7 @@ def save_recording(audio_data, keep, original=None, folder=None, name=None):
                      'trying again after each recording.')
             continue
         _not_removed.discard(path)
+        unfinished.remove(folder, stale)
         removed.append(stale)
     removed += _rows_left.pop(folder, [])
     try:        # issue #46: a deleted WAV takes its decode.jsonl row with it
@@ -1349,16 +1358,16 @@ def save_recording(audio_data, keep, original=None, folder=None, name=None):
     return name
 
 
-def hand_in_recording(audio_data, keep, original=None):
-    """Give a recording to the writer's thread; the Future of `save_recording`'s name. A failure is
-    logged there: the dictation goes on without a kept recording. Never raises OSError."""
+def hand_in_recording(audio_data, keep, original=None, session=None):
+    """Give a recording that has no text yet to the writer's thread; the Future of `save_recording`'s name.
+    A failure is logged there: the dictation goes on without a kept recording. Never raises OSError."""
     folder = recordings_dir()
     name = _writer.reserve(folder, '.wav' if original is None else '.flac')
 
     def report(done):
         if done.exception() is not None:
             _say(f'could not save the recording ({done.exception()}); transcribing anyway.')
-    saved = _writer.submit(lambda: save_recording(audio_data, keep, original, folder, name))
+    saved = _writer.submit(lambda: save_recording(audio_data, keep, original, folder, name, True, session))
     saved.add_done_callback(report)
     return saved
 
@@ -1468,7 +1477,8 @@ def transcribe(audio_data, local_model=None, context=None, session=None, origina
     keep = ConfigManager.get_config_value('misc', 'save_recordings') or 0
     saved = None
     if keep != 0:      # N > 0 keeps the latest N, -1 keeps all (save_recording prunes only N)
-        saved = hand_in_recording(audio_data, keep, original)
+        folder = recordings_dir()
+        saved = hand_in_recording(audio_data, keep, original, session)
 
     started = time.monotonic()
     extra = {'context': context} if context else {}
@@ -1501,14 +1511,17 @@ def transcribe(audio_data, local_model=None, context=None, session=None, origina
 
         def write_rows(done):
             if done.exception() is None:        # else hand_in_recording has said so
-                _write_rows(done.result(), elapsed, result, context, session, decoded_with)
+                if _write_rows(done.result(), elapsed, result, context, session, decoded_with):
+                    unfinished.remove(folder, done.result())        # last: it has its text now (#296)
         # Here and now when the file is complete, else on the writer's thread once it is
         saved.add_done_callback(write_rows)
     return result
 
 
 def _write_rows(name, seconds, text, context, session, decoded_with):
-    """The rows of a kept recording: sessions.tsv, index.tsv, decode.jsonl."""
+    """The rows of a kept recording: sessions.tsv, index.tsv, decode.jsonl. Whether index.tsv, the one that
+    holds the text, has its row."""
+    listed = True
     if session is not None:
         # Before the index row, so a reader that sees the row always finds the session too.
         try:
@@ -1522,6 +1535,8 @@ def _write_rows(name, seconds, text, context, session, decoded_with):
     try:
         log_recording(name, seconds, text)
     except OSError as error:
+        listed = False
         _say(f'could not update recordings/index.tsv ({error}).')
     if decoded_with is not None:
         log_decode(name, decoded_with)
+    return listed
