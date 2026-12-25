@@ -714,6 +714,14 @@ class InTheSettingsWindowTest(PanelCase):
         panel.remove_button.click()
         self.assertTrue(window.ok_button.isEnabled())
 
+    def test_a_key_saved_with_an_empty_address_is_the_one_a_dictation_takes(self):
+        # #355: an empty Base URL means the OpenAI API
+        window = self.window()
+        window.settings[self.BASE_URL].widget.setText('')
+        window.settings[self.API_KEY].widget.setText(KEY)
+        window.apply_settings()
+        self.assertEqual(credentials.effective_key('https://api.openai.com/v1')[0], KEY)
+
     def test_signing_in_refreshes_the_key_field_placeholder(self):
         window = self.window()
         widget = window.settings[self.API_KEY].widget

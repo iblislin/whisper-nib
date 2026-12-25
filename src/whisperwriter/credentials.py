@@ -54,6 +54,7 @@ SERVICE = 'WhisperNib'
 APPIMAGE_SERVICE = 'WhisperNib-AppImage'
 FILE_NAME = 'credentials.json'
 ENV_VAR = 'OPENAI_API_KEY'
+EMPTY_MEANS = 'https://api.openai.com'       # the address an empty Base URL stands for
 KEYRING_TIMEOUT_S = 5.0
 BLOCKED_RETRY_S = 60.0
 
@@ -115,8 +116,9 @@ def file_path():
 
 
 def origin(base_url):
-    """`https://Whisper.Example.com:443/v1/` -> `https://whisper.example.com`."""
-    parts = urlsplit((base_url or '').strip())
+    """`https://Whisper.Example.com:443/v1/` -> `https://whisper.example.com`. An empty one is
+    the OpenAI API's, as it is for a dictation (#355)."""
+    parts = urlsplit((base_url or '').strip() or EMPTY_MEANS)
     scheme = (parts.scheme or '').lower()
     host = (parts.hostname or '').lower()
     if ':' in host:
