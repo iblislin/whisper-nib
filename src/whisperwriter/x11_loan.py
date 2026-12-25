@@ -491,7 +491,7 @@ class Clipboard:
             loan.back = self._x.let_go(moment)
             return loan.back
         if loan.saved is None:
-            # Empty, and we stay its owner: eight clipboard managers fill one that nobody owns, with the last text
+            # Empty, and we stay its owner: seven clipboard managers fill one that nobody owns, with the last text
             # they have read, which is the dictation (#298). Without a type there is nothing to read or to paste.
             content = {}
         else:

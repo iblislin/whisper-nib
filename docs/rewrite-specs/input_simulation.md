@@ -438,10 +438,10 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
 - One log line a paste says who read the text and after how many ms, and when the old content went back
   or why not. No text is ever in it.
 - A text of more than 200,000 bytes goes in pieces (INCR); there is no limit to its length.
-- "Empty again" on X11: we stay the owner and offer no type (#298). Eight clipboard managers fill a clipboard that
+- "Empty again" on X11: we stay the owner and offer no type (#298). Seven clipboard managers fill a clipboard that
   nobody owns with the last text they have read, the dictation. It reads and pastes as an empty one, the next
-  paste finds nothing of the user's in it, and nothing is handed over at the end of the program; six of
-  those managers fill it then. Through XWayland nobody owns it, as before: a compositor hands an owner on.
+  paste finds nothing of the user's in it, and nothing is handed over at the end of the program; five of
+  the seven fill it then (Clipman both as a program and as a panel plugin). Through XWayland nobody owns it, as before: a compositor hands an owner on.
 - An old content that is plain text goes on to xclip, else xsel, as soon as it is back: the tool
   outlives this program, so a crash costs nothing. The next paste waits until the tool has the clipboard. We
   stay the owner of several types at once, which no tool holds, of a dictation that has to stay, and of a

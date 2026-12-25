@@ -44,7 +44,7 @@ LONG_S = 20             # a wait that ends by what it waits for, never by this
 # every change, as a clipboard manager does. With --echo DELAY it also takes the clipboard so long after
 # each change to offer the same text, as a remote desktop client that syncs both ways does; --echo DELAY LATE:
 # and hands it over only LATE seconds after it was asked, as on a busy computer. With --refill it
-# only reads, and takes the clipboard with the last text when nobody owns it any more, as eight clipboard
+# only reads, and takes the clipboard with the last text when nobody owns it any more, as seven clipboard
 # managers do (#298). With --hang it owns the clipboard and answers nobody.
 PROGRAM = r'''
 import select, subprocess, sys, time
@@ -1148,7 +1148,7 @@ class AnEcho(Case):
 
 
 class AnEmptyClipboard(Case):
-    """#298: eight clipboard managers fill a clipboard that nobody owns with their last text, which was the
+    """#298: seven clipboard managers fill a clipboard that nobody owns with their last text, which was the
     dictation. So we stay its owner and offer nothing. Everything that asks "is it empty, and why" has to go on
     meaning the same."""
 
