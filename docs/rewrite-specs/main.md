@@ -870,6 +870,10 @@ offered to the status page as the fact `last_api_timing`.
   recording is still written. At most `LIMIT_S` (5 s) after the signal `alarm()` ends the process; a thread
   of `signal_wakeup` sets it, because no handler runs while the main thread stands in C code. A second
   SIGTERM, and one before the loop runs, end the process at once.
+  After the loop (#318), when `sigterm.received()` and `_shutting_down` is not set, `_end_after_sigterm(self)`
+  follows `_end_dictation()`: `begin_cleanup()`, the wait for every thread pool, the function that
+  `begin_cleanup()` returned, and `updater.hard_exit(0)`, also when one of them fails. No exit function or
+  destructor of a C library runs.
 - `_about_to_quit()`, the slot of `aboutToQuit` (#281): `_save_open_text(self)`, then a line in the log when
   `_shutting_down` is not set. It is what is left when nobody called `cleanup()`: an installer closes
   the program, or the Windows session ends (`WM_ENDSESSION`, which `_end_window` hears). Windows may

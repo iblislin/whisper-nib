@@ -790,6 +790,41 @@ def _end_dictation(thread):
     return thread.wait(int(DICTATION_EXIT_WAIT_S * 1000))
 
 
+def _end_after_sigterm(host):
+    """After the event loop, when SIGTERM ended it (#318): what cleanup() does, then the end of the
+    process itself. Its usual end hung three times out of three, after Python was gone: the exit functions
+    and destructors of the C libraries ran with the engine still loaded. Never returns, whatever fails.
+
+    What hard_exit() skips, and who does it here:
+    - the interpreter's wait for its thread pools: _finish_pools(). They write the day's counts, the token
+      rates, a change of the dictionary and the recordings.
+    - our atexit functions: WhisperCppBackend.close() is in cleanup(); worker_relay's only protects
+      objects that the interpreter would destroy
+    - child processes: cleanup() ends whisper-server; the kernel ends it and FFmpeg with us in any case
+      (pdeathsig)
+    - lines of the log: hard_exit() flushes them itself"""
+    from whisperwriter import updater
+    try:
+        finish = lambda: _run_logged('the recordings', _finish_recordings)  # noqa: E731 -- without cleanup()
+        try:
+            finish = host.begin_cleanup()
+        finally:
+            # before finish(): the engine may take the rest of sigterm.LIMIT_S
+            _run_logged('the files written in the background', _finish_pools)
+            _run_logged('the clean-up', finish)
+    except Exception as error:  # noqa: BLE001 -- nothing may stop the end
+        print(f'Exit: the clean-up failed: {error!r}')
+    finally:
+        updater.hard_exit(0)
+
+
+def _finish_pools():
+    """What the interpreter does at its end: every ThreadPoolExecutor ends its queue. Python has no public
+    name for it, and not every pool has an owner that can be asked."""
+    from concurrent.futures import thread
+    thread._python_exit()
+
+
 def _warm_opencc_in_background():
     """Build the OpenCC converter for the current settings on a daemon thread.
 
@@ -2552,9 +2587,13 @@ class WhisperWriterApp(QObject):
         code = self.app.exec()
         if not getattr(self, '_shutting_down', False):
             _end_paste(self)        # cleanup() did it otherwise, before the loop ended
-        if not _end_dictation(getattr(self, 'result_thread', None)):
-            from whisperwriter import updater
+        dictation_ended = _end_dictation(getattr(self, 'result_thread', None))
+        if not dictation_ended:
             print('Exit: a dictation was still being transcribed; its text is dropped')
+        if sigterm.received() and not getattr(self, '_shutting_down', False):
+            _end_after_sigterm(self)
+        if not dictation_ended:
+            from whisperwriter import updater
             _run_logged('the recordings', _finish_recordings)
             updater.hard_exit(code)
         sys.exit(code)
