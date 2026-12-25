@@ -35,7 +35,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.dont_write_bytecode = True
 
-from whisperwriter import app_paths, decode_log, record_delete, training_exclusion  # noqa: E402
+from whisperwriter import app_paths, decode_log, line_files, record_delete, training_exclusion  # noqa: E402
 from whisperwriter import transcription as tr  # noqa: E402
 from whisperwriter.evalset import score, store  # noqa: E402
 
@@ -249,6 +249,22 @@ class WrittenAfterTheDeletion(Folder):
         record_delete.delete_record(self.rec, D)
         tr.log_session_segment(B, '20261203-000000-000', 5, '第四段 ')
         self.assertEqual(self.contexts()[B], '第四段 ')
+
+    def test_it_is_not_written_when_nobody_can_say_whose_text_it_is(self):
+        """#378: with index.tsv out of reach nothing says that somebody else said it."""
+        import builtins
+        self.fill()
+        record_delete.delete_record(self.rec, A)
+        real = builtins.open
+
+        def held(path, *args, **kwargs):
+            if path == self.path('index.tsv'):
+                raise PermissionError(13, 'in use', path)
+            return real(path, *args, **kwargs)
+        self.assertEqual(record_delete.context_to_log(self.rec, SESSION, 5, END), END,
+                         'control: C spoke since, so this is its text')
+        with mock.patch.object(builtins, 'open', held):
+            self.assertEqual(record_delete.context_to_log(self.rec, SESSION, 5, END), '')
 
     def test_a_profile_that_is_being_scored(self):
         """The recording goes while the scorer is at its clip, after it, or before it gets there."""
@@ -1007,6 +1023,74 @@ class HalfOfARewrite(Folder):
                                  sorted([*stays, 'notes.tmp', 'transcript.json.tmp']))
                 shutil.rmtree(self.rec)
                 os.makedirs(self.rec)
+
+
+class SomebodyWritesInTheMiddle(Folder):
+    """#378: a program that takes no lock adds a label while the deletion writes the file again, between
+    its reading and the rename."""
+
+    def adds(self, times):
+        """Before the second look at the file (the one right before the rename), `times` times."""
+        path, real, looks, new = self.path('corrections.jsonl'), record_delete._read_stat, [], []
+
+        def look(looked):
+            if looked == path:
+                looks.append(looked)
+                if len(looks) % 2 == 0 and len(new) < times:
+                    new.append(json.dumps({'wav': C, 'corrected': f'new {len(new)}'}).encode() + b'\n')
+                    with open(path, 'ab') as f:
+                        f.write(new[-1])
+            return real(looked)
+        return new, mock.patch.object(record_delete, '_read_stat', look)
+
+    def test_the_new_label_stays_and_the_deleted_one_goes(self):
+        self.fill()
+        new, adding = self.adds(2)
+        with adding:
+            record_delete.delete_record(self.rec, A)
+        self.assertEqual(len(new), 2, 'control: two came in the middle')
+        for line in new:
+            self.assertEqual(self.holding(line), ['corrections.jsonl'])
+        self.assertEqual(self.holding(END), [])
+
+    def test_one_that_never_stops_is_an_error_and_loses_nothing(self):
+        self.fill()
+        before = self.tree()['corrections.jsonl']
+        new, adding = self.adds(1000)
+        with adding, self.assertRaises(record_delete.FileChanged):
+            record_delete.delete_record(self.rec, A)
+        self.assertEqual(self.tree()['corrections.jsonl'], before + b''.join(new))
+        self.assertIn('index.tsv', self.holding(A), 'it is still in the list')
+        self.assertFalse([name for name in self.tree() if name.endswith(record_delete.TMP_SUFFIX)])
+
+
+@unittest.skipUnless(os.path.isdir('/proc/self/fd'), 'it looks there for the files that are open')
+class AsOnWindows(Folder):
+    """#378: Windows does not replace a file that is open, and there the program takes no lock."""
+
+    def test_no_file_is_open_when_it_is_replaced(self):
+        self.fill()
+        real, replaced = os.replace, []
+
+        def is_open(path):
+            for number in os.listdir('/proc/self/fd'):
+                with contextlib.suppress(OSError):      # (that of the listing itself has gone)
+                    if os.path.samefile(f'/proc/self/fd/{number}', path):
+                        return True
+            return False
+
+        def replace(source, target):
+            if is_open(target):
+                raise PermissionError(13, 'in use', target)
+            replaced.append(os.path.basename(target))
+            return real(source, target)
+        with open(self.path('index.tsv'), 'rb'), self.assertRaises(PermissionError):
+            replace(self.path('index.tsv'), self.path('index.tsv'))         # control: it sees an open one
+        with mock.patch.object(line_files, 'LOCKS', False), mock.patch.object(os, 'replace', replace):
+            record_delete.delete_record(self.rec, A)
+        self.assertIn('index.tsv', replaced)
+        self.assertIn('corrections.jsonl', replaced)
+        self.assertEqual(self.holding(END), [])
 
 
 class AToolThatIsWriting(Folder):
