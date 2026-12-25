@@ -1037,7 +1037,10 @@ class CorrectionSource(QObject):
         self.views = weakref.WeakSet()      # the panels that show this source
 
     def in_view(self):
-        """Whether a panel that shows this source is open (a minimised window counts)."""
+        """Whether a panel that shows this source is open (a minimised window counts). Only panels are
+        asked. LabelStats hears historyChanged too, and is covered because it is on the page of a panel:
+        a view of this source WITHOUT a panel beside it would not hear of a dictation (`dictated`)
+        until it adds itself to `views`."""
         return any(isValid(view) and view.isVisible() for view in self.views)
 
     def pick(self, key, before, choice):
