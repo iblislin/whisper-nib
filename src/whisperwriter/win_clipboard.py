@@ -570,7 +570,7 @@ class Clipboard:
     def _ask_owner(self, number, most):
         opening, self._waits, inside = self._opening, True, self._inside
         try:
-            return self._api.read(number, most)
+            return self._api.read(number, most, lambda: opening is self._opening)
         finally:
             if opening is not self._opening:
                 self._stuck -= 1
@@ -990,11 +990,13 @@ class Win32:
             found.append((number, name.value if known else ''))
         return found
 
-    def read(self, number, most):
+    def read(self, number, most, still_open):
         """The bytes of one format, or None when its owner gives nothing; TooLarge above `most`. Waits
-        for an owner that makes the data only now."""
+        for an owner that makes the data only now. `still_open()`: false when _interrupt() has closed the clipboard
+        during that wait. Then the handle, if one comes at all, is Windows' own again and may be freed already
+        ("must not use the handle after ... CloseClipboard", says GetClipboardData's page): it is not touched (#372)."""
         handle = self._user.GetClipboardData(number)
-        if not handle:
+        if not handle or not still_open():
             return None
         if number == CF_ENHMETAFILE:                    # a handle of its own kind, not global memory
             size = self._gdi.GetEnhMetaFileBits(handle, 0, None)
