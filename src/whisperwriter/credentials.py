@@ -39,6 +39,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import threading
 import time
 from urllib.parse import urlsplit
@@ -57,6 +58,7 @@ ENV_VAR = 'OPENAI_API_KEY'
 EMPTY_MEANS = 'https://api.openai.com'       # the address an empty Base URL stands for
 KEYRING_TIMEOUT_S = 5.0
 BLOCKED_RETRY_S = 60.0
+_SENDABLE = re.compile(r'[!-~]+')            # visible ASCII
 
 # name: 'windows' | 'secret_service' | 'file' | 'other' (a store keyring found that is neither);
 # path: the file, set for 'file' only
@@ -358,9 +360,32 @@ def known_backend():
     return Backend(found[1], None) if found else Backend('file', file_path())
 
 
+def sendable(key):
+    """`key` without the white space around it, or None when there is none or an HTTP header cannot hold
+    it (a line break, a space or a character that is not ASCII inside).
+
+    Every key that this module takes in or hands out goes through here (#383): the HTTP library refuses
+    such a header and repeats it, with the key, in its exception and in its debug log."""
+    key = key.strip() if isinstance(key, str) else ''
+    return key if _SENDABLE.fullmatch(key) else None
+
+
+def _read_key(key):
+    """A key as it was read, as sendable() gives it; one that cannot be sent is told, not shown."""
+    clean = sendable(key)
+    if key and clean is None:
+        _log.warning('the stored API key has a character that cannot be sent; it is not used')
+    return clean
+
+
 def store(base_url, key):
     """Keep `key` for the server at `base_url`; returns the Backend that holds it. Raises
-    CredentialWriteError when it could not be stored or did not read back the same."""
+    CredentialWriteError when it cannot be sent (sendable), could not be stored or did not read back
+    the same."""
+    key = sendable(key)
+    if key is None:
+        raise CredentialWriteError('the key is empty or has a character that cannot be sent '
+                                   '(a space, a line break, or one that is not ASCII)')
     origin_ = origin(base_url)
     user = _user(origin_)
     found, seen = _system_store(), {}
@@ -403,7 +428,7 @@ def _lookup(origin_):
     user = _user(origin_)
     entries = _read_file() or {}
     if entries.get(user):
-        return entries[user], Backend('file', file_path())
+        return _read_key(entries[user]), Backend('file', file_path())
     found = _system_store()
     if found is None:
         # a store that was slow, or failed a moment ago, is asked again later (#355): "no key" is
@@ -418,7 +443,7 @@ def _lookup(origin_):
     except Exception as exc:
         _log.info('credential store read failed (%s)', type(exc).__name__)
         return None, None
-    return (value or None), Backend(kind, None)
+    return _read_key(value), Backend(kind, None)
 
 
 def _get(base_url):
@@ -508,7 +533,7 @@ def delete(base_url):
 
 
 def _env_key(environ):
-    return (os.environ if environ is None else environ).get(ENV_VAR) or None
+    return sendable((os.environ if environ is None else environ).get(ENV_VAR))
 
 
 def env_key_applies(base_url, environ=None):

@@ -213,7 +213,7 @@ ModelDetails:
 3. It follows no redirect. A 401 or any other fault means "nothing said". It is no notice, and it says nothing about the key.
 4. The answer is kept for address, key and model. A dictation reads only what is kept and never waits, as with `/health` (`server_version.py:8`).
 5. An answer holds for its address and key until the program ends. Another address or key is asked when settings are applied. A fault of the server is asked again then too, after a minute at the earliest.
-6. A key that cannot stand in a header is not sent: the HTTP library writes the header it refuses into its log. A host name that urllib and httpx read differently is not asked.
+6. A key that cannot stand in a header is not sent, here and everywhere (`credentials.sendable`): the HTTP library writes the header it refuses into its log and its exception. A host name that urllib and httpx read differently is not asked.
 
 ## 4. The local `whisper-server`
 

@@ -21,7 +21,6 @@ route (4xx) is an answer too; any other fault is asked again at the next `prefet
 import hashlib
 import json
 import logging
-import re
 import threading
 import time
 from typing import NamedTuple, Optional
@@ -39,7 +38,6 @@ _log = logging.getLogger(__name__)
 RETRY_AFTER_S = 60.0
 WHOLE_S = 15.0          # the whole answer; the client's own limits are for each step
 LARGEST = 1_000_000     # bytes of an answer
-_SENDABLE = re.compile(r'[!-~]+')       # visible ASCII
 
 _clock = time.monotonic
 
@@ -119,9 +117,6 @@ def _ask(base_url):
         if url is None:
             return
         key = credentials.effective_key(base_url)[0]
-        if key and not _SENDABLE.fullmatch(key):    # the library would log the header it refuses
-            _log.info('the server was not asked about its models: the key cannot stand in a header')
-            return
         digest = _digest(key)
         with _lock:
             if base_url in _asking or _answered(base_url, digest):

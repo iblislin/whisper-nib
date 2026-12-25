@@ -107,6 +107,49 @@ class RoundTripTest(CredentialsCase):
         self.assertIsNone(used.path)
 
 
+class KeyThatCannotBeSentTest(CredentialsCase):
+    """#383: the HTTP library refuses such a header and writes it, with the key, into its exception and
+    its log. So no key leaves this module that a header cannot hold; what stands around one goes."""
+
+    AROUND = (SENTINEL + '\n', SENTINEL + '\r\n', f'  {SENTINEL} ', '\t' + SENTINEL)
+    INSIDE = (SENTINEL + '\nx', SENTINEL + ' x', SENTINEL + '字', SENTINEL + '\x00', SENTINEL + '\u200b')
+
+    def test_what_stands_around_a_key_is_not_stored(self):
+        for key in self.AROUND:
+            credentials.store(SERVER, key)
+            self.assertEqual(list(self.fake.data.values()), [SENTINEL])
+            self.assertEqual(credentials.get(SERVER), SENTINEL)
+
+    def test_one_that_no_header_holds_is_refused_and_the_old_one_stays(self):
+        credentials.store(SERVER, SENTINEL_2)
+        for key in (*self.INSIDE, '', ' \n'):
+            with self.assertRaises(credentials.CredentialWriteError) as caught:
+                credentials.store(SERVER, key)
+            self.assertFalse(SENTINEL in str(caught.exception), 'the key is in the message')
+            self.assertEqual(credentials.get(SERVER), SENTINEL_2)
+
+    def test_one_that_an_earlier_version_stored(self):
+        entry = ('WhisperNib', 'api:https://whisper.example.com')
+        for keys, want in ((self.AROUND, SENTINEL), (self.INSIDE, None)):
+            for key in keys:
+                self.fake.data[entry] = key
+                credentials.reset_cache()
+                self.assertEqual(credentials.get(SERVER), want, 'the store')
+                self.assertEqual(credentials.effective_key(SERVER, {})[0], want)
+        self.use_no_keyring()
+        for keys, want in ((self.AROUND, SENTINEL), (self.INSIDE, None)):
+            for key in keys:
+                with open(self.file, 'w', encoding='utf-8') as handle:
+                    json.dump({'entries': {entry[1]: key}}, handle)
+                credentials.reset_cache()
+                self.assertEqual(credentials.get(SERVER), want, 'the file')
+
+    def test_one_of_the_environment(self):
+        for keys, want in ((self.AROUND, (SENTINEL, 'env')), (self.INSIDE, (None, None))):
+            for key in keys:
+                self.assertEqual(credentials.effective_key(OPENAI, {'OPENAI_API_KEY': key}), want)
+
+
 class FileFallbackTest(CredentialsCase):
     def test_no_keyring_stores_in_a_file_that_is_0600_from_the_first_byte(self):
         if os.name == 'nt':

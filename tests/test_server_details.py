@@ -46,7 +46,7 @@ OTHER_KEY = 'another-key-for-tests'
 
 class Case(unittest.TestCase):
     def setUp(self):
-        fake_keyring.install(self)
+        self.fake = fake_keyring.install(self)
         self.addCleanup(sd.reset)
         self.addCleanup(sv.reset)
         self.addCleanup(self.join)
@@ -74,6 +74,10 @@ class Case(unittest.TestCase):
             credentials.store(base, key)
         sd.prefetch(base)
         self.join()
+
+    def store_as_it_is(self, base, key):
+        """Put `key` into the credential store past the check of credentials.store."""
+        self.fake.data[(credentials.service(), 'api:' + credentials.origin(base))] = key
 
     def asked(self, server):
         return [headers for _, path, headers in server.seen if path == ROUTE]
@@ -244,11 +248,13 @@ class TheKey(Case):
                 self.ask(base)
                 self.assertFalse(KEY in repr(sd.details(base, MODEL)), 'the key is in the details')
                 self.assertFalse(KEY in repr(sd._kept), 'the key is kept')
-            for key in (KEY + '\n', KEY + ' x', KEY + '字'):     # what no header should hold
+            for key in (KEY + '\n', KEY + '\nx', KEY + ' x', KEY + '字'):
+                # an earlier version stored what no header holds; `credentials` cleans it or drops it
                 server, base = self.serve()
-                self.ask(base, key)
-                self.assertEqual(self.asked(server), [])
-                self.assertEqual(sd.details(base, MODEL), md.unknown(MODEL))
+                self.store_as_it_is(base, key)
+                self.ask(base, None)
+                sent = [headers.get('Authorization') for headers in self.asked(server)]
+                self.assertTrue(sent == (['Bearer ' + KEY] if key.strip() == KEY else [None]), 'another key')
             _, base = self.serve()
             with mock.patch.object(httpx.Client, 'stream', broken):
                 self.ask(base)
