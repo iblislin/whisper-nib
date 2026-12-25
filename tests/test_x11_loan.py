@@ -368,6 +368,20 @@ class OtherReaders(Case):
                 loan.asked(watcher, True)
                 self.assertEqual(loan.verdict(), verdict)
 
+    def test_the_target_that_read_only_the_first_offer_may_have_pasted_it(self):
+        """A remote viewer in front, as Remmina, sends each new clipboard over at once and need not ask again:
+        "nobody read it" would be a false message."""
+        program = Program(self, 'never')
+        for told, verdict in ((True, x11_loan.UNSURE), (False, x11_loan.UNREAD)):       # (False: the control)
+            with self.subTest(told=told):
+                before = sim_mod._x11_clipboard.lend(NEW, OLD)
+                before.asked(program.process.pid, True)
+                loan = sim_mod._x11_clipboard.lend(NEW, OLD)
+                if told:
+                    loan.follows(before)
+                loan.key_is_next(program.window)
+                self.assertEqual(loan.verdict(), verdict)
+
     def test_the_first_look_of_a_chromium_browser_is_not_the_paste(self):
         # it reads when Ctrl+V comes, and again when the page, which may be busy, pastes
         me = mock.patch.object(x11_loan, 'BROWSERS', {os.path.basename(os.path.realpath(sys.executable))})
