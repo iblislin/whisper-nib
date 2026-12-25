@@ -287,7 +287,9 @@ whatever is set while an X11 window has the focus, also by a second `wl-copy --p
    restart it is `not_asked` again. The state and the token are one file, `wayland-remote-desktop.json`
    in the data folder. A request is waited for without a limit on a thread of its own; a `Start`
    with a token that has not answered after 1.5 s counts as the dialog (`allowed` → `asking`), and
-   a paste waits at most 3 s for a session. The mock is a fake in the tests
+   a paste waits at most 3 s for a session. What has to hold for the key (no lock screen, no window of
+   ours in front, our text still on the clipboard) is looked at after that wait, right before the key
+   (#353). The mock is a fake in the tests
    (`tests/test_remote_keys.py`, `tests/test_portal.py`), not a service on a private bus. Not built:
    "failed twice in a row, fall through" (section 8), and the "Test" button.
 7. **The settings block** with the paste permission. Built: `ui/wayland_block.py` at the top of

@@ -273,8 +273,13 @@ class BetweenTheSelectionAndV(Case):
         def front():
             seen.append(1)
             return str(WORD) if len(seen) < 2 else '999'
-        with mock.patch.object(input_simulation, 'active_window_id', front):
-            self.refused()
+        # #353: the ordinary paste that comes instead does not go into the other window either
+        with mock.patch.object(input_simulation, 'active_window_id', front), \
+                mock.patch.object(input_simulation, 'window_exists', lambda window: True):
+            self.assertIsInstance(self.correct(), input_simulation.PasteNotSent)
+        self.assertIn(('cancel',), self.exact.calls)
+        self.assertEqual((self.backspaces(), self.windows.text()), (0, FIXED))
+        self.assertIn(SAID.strip(), self.field, 'the old text is still there')
 
     def test_a_selection_that_is_gone(self):
         self.exact.on_select = lambda: setattr(self, 'selected', None)

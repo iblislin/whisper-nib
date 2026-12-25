@@ -21,5 +21,11 @@ class NoX11Clipboard:
     def wait_for_the_last(self, seconds):
         pass
 
-    def lend(self, text, saved, why=''):
+    def not_read_yet(self):
+        return False
+
+    def moment(self):
+        return None
+
+    def lend(self, text, saved, why='', since=None):
         raise Busy('not in this test')

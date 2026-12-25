@@ -377,6 +377,33 @@ class Dictation(RemoteKeysCase):
         self.assertEqual(desktop.keys, SHIFT_INSERT)
         self.assertEqual(desktop.selected[1]['restore_token'], ('s', 'second'))
 
+    def test_the_last_look_comes_after_every_wait_for_a_session(self):
+        # #353: the session may take up to 3 s, and the screen may lock or another window come meanwhile
+        desktop = FakeDesktop(answers=['second', 'third'])
+        keys, order = self.make(desktop, kept={'token': 'first'}), []
+        desktop.on_key = lambda: order.append(f'key in {desktop.sessions}')
+        self.assertTrue(keys.press(before=lambda: order.append(f'look in {desktop.sessions}')))
+        self.assertEqual(order[:2], ['look in 1', 'key in 1'])
+
+    def test_and_after_the_second_one_too(self):
+        desktop = FakeDesktop(answers=['second', 'third'])
+        keys, order = self.make(desktop, kept={'token': 'first'}), []
+        keys.recording_started()
+        self.settled(keys)
+        desktop.closed.add('/session/1')
+        self.assertTrue(keys.press(before=lambda: order.append(desktop.sessions)))
+        self.assertEqual(order, [1, 2])
+
+    def test_a_look_that_raises_sends_nothing(self):
+        desktop = FakeDesktop(answers=['second'])
+        keys = self.make(desktop, kept={'token': 'first'})
+
+        def locked():
+            raise RuntimeError('locked')
+        with self.assertRaises(RuntimeError):
+            keys.press(before=locked)
+        self.assertEqual(desktop.keys, [])
+
     def test_a_key_that_failed_after_the_first_is_not_sent_again(self):
         desktop = FakeDesktop(answers=['second', 'third'])
         keys = self.make(desktop, kept={'token': 'first'})

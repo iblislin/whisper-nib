@@ -240,16 +240,20 @@ class RemoteKeys:
             opening.wait(OPEN_WAIT_S)
         return self._session
 
-    def press(self, chord='shift+Insert'):
+    def press(self, chord='shift+Insert', before=lambda: None):
         """Press and release `chord` in whatever is in front. True when it went out; False when no
         key was sent (no session in time, or none could be had). An error after the first key
-        means part of it arrived: it is not sent again, and False is returned."""
+        means part of it arrived: it is not sent again, and False is returned.
+
+        `before()` is called when the session is there, right before the first key: the wait for it may take
+        OPEN_WAIT_S, and what was looked at before that may have changed (#353). When it raises, no key goes out."""
         if self._state not in PASTES:
             return False
         for attempt in (1, 2):
             session = self._wait_for_session()
             if session is None:
                 return False
+            before()
             sent = 0
             try:
                 for code, down in self._keys(chord):

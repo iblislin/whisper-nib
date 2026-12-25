@@ -87,6 +87,7 @@ class HoldCase(unittest.TestCase):
         self.sleeps = []
         self.values = {('post_processing', 'paste_key_hold_ms'): self.hold_ms}
         for target, name, value in (
+                (sim_mod, 'active_window_id', lambda: '42'),        # the target of paste()
                 (ConfigManager, 'get_config_value', lambda *keys: self.values.get(keys)),
                 (sim_mod.time, 'sleep', self.sleep)):
             patcher = mock.patch.object(target, name, value)

@@ -136,6 +136,11 @@ class KeyChord:
                 return False
         return True
 
+    def holds(self, key):
+        """True when the chord is complete and `key` is one of its own keys."""
+        return self.is_active() and any(
+            key in element if isinstance(element, frozenset) else key == element for element in self.keys)
+
 
 class AnyKeyChord:
     """Alternative chords: active while at least one of ``chords`` is active."""
@@ -151,6 +156,9 @@ class AnyKeyChord:
 
     def is_active(self):
         return any(chord.is_active() for chord in self.chords)
+
+    def holds(self, key):
+        return any(chord.holds(key) for chord in self.chords)
 
 
 class InputBackend(ABC):
@@ -324,10 +332,11 @@ class KeyListener:
             self._fire('on_deactivate')
 
     def on_activity(self, kind, key_code, is_press, point=None):
-        """Forward raw activity, adding whether the activation chord is currently held. `point`: where a
-        mouse button was used, passed on when there is one."""
+        """Forward raw activity, adding whether it is a key of the activation chord while that is held. Another
+        key does what it always does, whatever is held: Right Ctrl is a hotkey, and Right Ctrl + A selects
+        everything (#353). `point`: where a mouse button was used, passed on when there is one."""
         where = {} if point is None else {'point': point}
-        activation_active = self.key_chord.is_active() if self.key_chord is not None else False
+        activation_active = self.key_chord.holds(key_code) if self.key_chord is not None else False
         for callback in self.callbacks['on_activity']:
             callback(kind, key_code, is_press, activation_active, **where)
 
