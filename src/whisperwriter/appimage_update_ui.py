@@ -16,6 +16,7 @@ from whisperwriter import appimage_update
 from whisperwriter import updater
 from whisperwriter import update_ui
 from whisperwriter.i18n import translate
+from whisperwriter.ui.widgets.modal import Modal
 
 WATCH_INTERVAL_MS = 200
 
@@ -123,10 +124,15 @@ class AppImageUpdateController(update_ui.UpdateController):
             self._exit_now(0)
 
     def _take_back(self, image, status):
-        """The old file returns and is started; it tells the user (outcome)."""
-        if appimage_update.put_back(image, self.updates_dir, status):
-            self._start(image)
-        self._exit_now(0)
+        """The old file returns and is started; it tells the user (outcome). When there is none to start,
+        this process does, which is the last one: its tray icon is gone, so in a box of its own (#401)."""
+        old = appimage_update.put_back(image, self.updates_dir, status)
+        try:
+            if old is None or self._start(old) is None:
+                Modal.message(None, update_ui.tr(update_ui.DIALOG_TITLE), appimage_update.nothing_runs_text(
+                    image, self.pending.version, self.pending.html_url or update_ui.DOWNLOAD_PAGE))
+        finally:
+            self._exit_now(0)
 
     def _exit_now(self, code=0):
         print('updater: quitting')

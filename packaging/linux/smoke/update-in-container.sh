@@ -110,6 +110,20 @@ if [ "$(id -u)" != 0 ]; then
     [ "$(update "/next/$(name "$broken")" "$broken" read-only.json)" = 2 ] || die 'a read-only folder'
     grep -q 'cannot be written' /out/read-only.json || die 'it does not say why'
     chmod 755 "$folder"
+
+    # 6. the folder is closed right behind the replacement: the old file cannot get its name back, so it is
+    # started where it is and says so (#401); renamed by hand, as it asks, all is as before
+    inode="$(stat -c %i "$file")"
+    { while [ "$(stat -c %i "$file")" = "$inode" ]; do sleep 0.02; done; chmod 555 "$folder"; } &
+    [ "$(update "/next/$(name "$broken")" "$broken" kept.json)" = 1 ] || die 'the broken version, not put back'
+    wait $!
+    grep -q '"started_again": ".*\.previous"' /out/kept.json || die 'the old file was put back all the same'
+    wait_until 60 'the old version does not say where it is' grep -q "previous update failed.*$broken.*\.previous" /out/app.log
+    one_runs || die 'the old version is not running from its second name'
+    chmod 755 "$folder"
+    kill $(running); wait_until 20 'the old version did not end, 6' none_runs
+    mv -f "$file.previous" "$file"
+    [ "$(version)" = "$next" ] && alone || die 'the file that was renamed by hand'
 fi
 
 [ "$(planted)" = "$before" ] || die 'the data of the source install changed'

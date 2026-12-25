@@ -599,6 +599,24 @@ The third-party components shipped with the program and the full texts of their 
         <translation>新版在這台電腦上無法啟動（{reason}）</translation>
     </message>
     <message>
+        <source>Version {version} did not start on this computer, and the old version could not be started again. WhisperNib ends now.
+
+Download it here and put it in the place of {path}. Your settings and recordings are kept.
+{url}</source>
+        <translation>{version} 版在這台電腦上無法啟動，舊版也沒辦法重新啟動。WhisperNib 即將結束。
+
+請從下面的網址下載，放到 {path} 的位置。設定與錄音都會保留。
+{url}</translation>
+    </message>
+    <message>
+        <source>The file of the old version is still there: {path}</source>
+        <translation>舊版的檔案還在：{path}</translation>
+    </message>
+    <message>
+        <source>Version {version} did not start on this computer, and the old file could not get its name back. {installed} is running now, from {path}. Delete {name}, then rename {previous} to {name}.</source>
+        <translation>{version} 版在這台電腦上無法啟動，舊檔案也沒辦法換回原來的檔名。現在執行的是 {installed} 版，檔案在 {path}。請刪除 {name}，再把 {previous} 改名為 {name}。</translation>
+    </message>
+    <message>
         <source>The file is still called {name}, so that links to it keep working.</source>
         <translation>檔名維持 {name}，原本指向它的捷徑才能繼續使用。</translation>
     </message>
