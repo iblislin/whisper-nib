@@ -23,6 +23,7 @@ hold nobody up.
 `FrameClock` steps every animation started from Python by hand, 16 ms a frame. Qt's own timer would
 give a slow machine fewer steps, and so another count. Never measure time with a WorkCounter on.
 """
+import sys
 import threading
 from collections import Counter
 from unittest import mock
@@ -39,6 +40,19 @@ KINDS = {
     QEvent.Type.StyleChange: 'polishes',
     QEvent.Type.UpdateRequest: 'updates',
 }
+
+
+def _asked_by_coverage():
+    """Whether the recording of the lines that run (#378) makes this call: it reads each source file once,
+    in the middle of the program's work, and that is not the program's."""
+    if 'coverage' not in sys.modules:
+        return False
+    frame = sys._getframe(2)
+    while frame is not None:
+        if frame.f_globals.get('__name__', '').partition('.')[0] == 'coverage':
+            return True
+        frame = frame.f_back
+    return False
 
 
 class WorkCounter(QObject):
@@ -68,7 +82,7 @@ class WorkCounter(QObject):
         original, key = getattr(owner, name), (label, f'{getattr(owner, "__name__", owner)}.{name}')
 
         def wrapper(*args, **kwargs):
-            if threading.current_thread() is threading.main_thread():
+            if threading.current_thread() is threading.main_thread() and not _asked_by_coverage():
                 self.counts[key] += 1 if amount is None else amount(*args, **kwargs)
             return original(*args, **kwargs)
         return wrapper

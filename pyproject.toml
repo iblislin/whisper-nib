@@ -152,6 +152,8 @@ source = [
     "${WN_COVERAGE_ROOT-.}/tools",
     "${WN_COVERAGE_ROOT-.}/tests/fixtures/coverage_control",
 ]
+# PySide's own files: they give a relative path, which looks like one of ours when the program runs in src/.
+omit = ["*/shibokensupport/*", "*/signature_bootstrap.py"]
 # The program ends with os._exit (updater.hard_exit), which runs no exit handler: write the data first.
 patch = ["_exit"]
 # They would go to the standard error of programs whose output a test reads.

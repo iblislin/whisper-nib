@@ -175,6 +175,21 @@ class Joining(Folder):
         self.assertEqual(done.returncode, 1)
         self.assertIn('the shard itself recorded no line', done.stdout)
 
+    def test_a_program_that_was_killed_while_it_wrote_counts_as_lost(self):
+        self.shard(1)
+        folder = self.path('run', 'shard-01')
+        whole, = (name for name in os.listdir(folder) if '.pid' in name)
+        with open(os.path.join(folder, whole), 'rb') as f:
+            half = f.read()[:5000]
+        for pid, content in ((8001, half), (8002, b'')):
+            with open(os.path.join(folder, f'data.host.pid{pid}.Xabc'), 'wb') as f:
+                f.write(content)
+            with open(os.path.join(folder, coverage_report.PROCESS_LOG), 'a', encoding='utf-8') as f:
+                f.write(f"New process: pid={pid}, executable: 'python'\nNew process: cmd: ['{pid}.py']\n")
+        done = self.tool('join', self.path('run'))
+        self.assertEqual((done.returncode, done.stderr), (0, ''), done.stdout)
+        self.assertIn('3 Python programs, 2 of them ended without writing', done.stdout)
+
     def test_the_log_of_processes(self):
         log = ("New process: pid=12, executable: 'python'\nNew process: cmd: ['a.py']\nNew process parent pid: 1\n"
                'Coverage._init\nNew process: forked 12 -> 34\natexit: pid: 34\n')
@@ -216,6 +231,18 @@ class TheReport(Folder):
         self.assertEqual(summary.count('numerals.py'), 1)
         self.assertNotIn('coverage\\_control', summary)
         self.assertTrue(os.path.isfile(self.path('out', 'html', 'index.html')))
+
+    def test_a_recorded_file_that_is_not_in_the_checkout_is_named_and_left_out(self):
+        self.job('one')
+        from coverage import CoverageData
+        data = CoverageData(basename=self.path('jobs', 'one', coverage_report.DATA))
+        data.read()
+        data.add_arcs({os.path.join(REPO, 'src', 'whisperwriter', 'gone.py'): {(-1, 1)}})
+        data.write()
+        data.close()
+        done = self.report()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('1 recorded files are not in this checkout: src/whisperwriter/gone.py', done.stdout)
 
     def test_a_known_line_that_is_missing_fails(self):
         self.job('one', control=(('in_a_child',), ()))

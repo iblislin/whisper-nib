@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -53,6 +54,18 @@ def lines_run(path):
     return {name: count for name, count in found.items() if count}
 
 
+def is_whole(path):
+    """Whether a data file can be read to its end."""
+    from coverage.exceptions import CoverageException
+    if not os.path.getsize(path):       # (to coverage an empty file is a new one)
+        return False
+    try:
+        lines_run(path)
+    except (CoverageException, sqlite3.Error):
+        return False
+    return True
+
+
 def started_processes(text):
     """[(pid, its command)] from coverage's log, in the order they started; a forked one is `fork of PID`."""
     found = []
@@ -78,9 +91,11 @@ def read_shard(folder):
         started = []
     files = {}
     for name in os.listdir(folder):
-        pid = re.search(r'\.pid(\d+)\.', name)
-        if pid:
-            files.setdefault(int(pid[1]), []).append(os.path.join(folder, name))
+        pid, path = re.search(r'\.pid(\d+)\.', name), os.path.join(folder, name)
+        if pid and is_whole(path):
+            files.setdefault(int(pid[1]), []).append(path)
+        elif pid:               # killed while it wrote: lost like the ones that wrote nothing
+            os.remove(path)
     lost, left = [], {pid: len(paths) for pid, paths in files.items()}
     for pid, command in started:        # a number is used again after some ten thousand processes
         if left.get(pid):
@@ -199,6 +214,10 @@ def report(root, out, expect_jobs=None, partial=False):
         if not faults:
             text.append('control: every line known to be run is shown as run, the one known not to be is not')
     text.append(f'{len(jobs)} jobs, {started} Python programs; {lost} ended without writing what they ran')
+    absent = sorted(os.path.relpath(name, REPO) for name in cov.get_data().measured_files() if not os.path.isfile(name))
+    if absent:                      # its lines cannot be told: said, and left out
+        text.append(f'{len(absent)} recorded files are not in this checkout: {", ".join(absent[:5])}')
+        cov.set_option('report:ignore_errors', True)
     cov.json_report(outfile=os.path.join(out, 'coverage.json'))
     cov.html_report(directory=os.path.join(out, 'html'), title='WhisperNib: lines that no test runs')
     with open(os.path.join(out, 'summary.md'), 'w', encoding='utf-8') as handle:
