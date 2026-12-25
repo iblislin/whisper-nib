@@ -253,7 +253,8 @@ the proxy would route to it while it lives.)
        python -m accounts.bootstrap_admin --provider entra --subject <your sub>
    ```
 
-   The administrator sees every key and its usage and can revoke any of them at `/admin`.
+   The administrator sees every key and its usage and can revoke any of them at `/admin`,
+   and sets there how long new keys may last.
 
 People then either use the app, or the web page. **In the app** (0.3.0 and later), they enter the
 server's address in Settings › API and press 「登入」 ("Sign in"): the browser opens
@@ -262,9 +263,10 @@ credential store without being shown or copied (signing out in the app revokes i
 web page**, they open `PUBLIC_URL`, sign in, press "Create key" (the key is shown once) and put it
 into WhisperNib by hand. The gate is checked at sign-in only, unless you switch the re-check on
 (next section); to cut someone off at once run
-`python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT`. Otherwise a web key lives at most
-`ACCOUNTS_MAX_KEY_DAYS` days (leave it unset for the default of 90; `0` allows keys that never
-expire), and a key the WhisperNib app obtains by signing in lives `ACCOUNTS_APP_KEY_DAYS` days
+`python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT`. Otherwise a web key lives until
+the day its owner chose, at most `ACCOUNTS_MAX_KEY_DAYS` days ahead. Leave that unset and the limit is
+365 days, and an administrator can change it and allow keys without an end on `/admin`. Set it and
+the page cannot change it (`0` allows keys that never expire). A key the WhisperNib app obtains by signing in lives `ACCOUNTS_APP_KEY_DAYS` days
 (180 by default; an `ACCOUNTS_MAX_KEY_DAYS` you set to a smaller non-zero value caps it too).
 `PUBLIC_URL` is also given to the gateway, which advertises it on `/health` so the app can offer
 "sign in" (only when it is on the same address as the API, as it is behind the Traefik overlay).

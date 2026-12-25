@@ -9,18 +9,31 @@ $rows
 </tbody>
 </table>
 </div>
+<p>{{Time zone of this list: $zone.}}</p>
 $usage
 <h2 class="ui dividing header">{{Create a key}}</h2>
 <p>{{The full key is shown once, right after you create it. Only a hash is kept, so it cannot be shown again.}}$limit_note</p>
-<form class="ui form initial" method="post" action="/keys">
+<form class="ui form initial" method="post" action="/keys" novalidate>
 <input type="hidden" name="csrf" value="$csrf">
 <div class="required field">
-<label>{{Name}}</label>
-<input name="name" maxlength="100" required>
+<label for="key-name">{{Name}}</label>
+<input id="key-name" name="name" maxlength="100" required value="$name">
 </div>
-<div class="$expiry_field">
-<label>$expiry_label</label>
-<input name="expires_days" inputmode="decimal"$expiry_required>
+<div class="required field">
+<label for="key-end">{{Expires}}</label>
+<select id="key-end" name="end">
+$ends
+</select>
+</div>
+<div class="required field app-end-date">
+<label for="key-end-date">{{Last day}}</label>
+<input id="key-end-date" name="end_date" type="date" min="$first_day" max="$last_day" value="$end_date">
+</div>
+<div class="field">
+<label for="key-zone">{{Your time zone (the key works until the end of its last day there)}}</label>
+<select id="key-zone" name="zone">
+$zones
+</select>
 </div>
 <button class="ui primary button" type="submit">{{Create key}}</button>
 </form>

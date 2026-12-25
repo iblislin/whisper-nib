@@ -207,6 +207,23 @@ class AccessEndsTest(RecheckCase):
             ('recheck', 'access_ended', 'corp:alice', {'reason': 'gate_lost'})])
         self.assertIsNone(self.row())                         # the refresh token went too
 
+    def test_a_key_without_an_end_is_suspended_and_revoked_like_any_other(self):
+        self.restart(max_key_days=0)                    # keys that never expire are allowed (#342)
+        self.sign_in('corp')
+        key = base.KEY_RE.search(self.issue(self.client, 'endless', end='never').text).group(0)
+        self.assertIsNone(self.store.lookup(key).expires)
+        self.tick_after(INTERVAL)
+        self.assertTrue(self.works_fresh(key))
+        self.rechecks.sign_in_refused(ALICE, {'sub': 'alice', 'tid': base.TENANT})   # no proof
+        self.assertEqual(self.status(), 'suspended')
+        self.assertFalse(self.works_fresh(key))
+        self.sign_in('corp', client=self.browser(max_key_days=0))
+        self.assertTrue(self.works_fresh(key))
+        self.leave_group()
+        self.tick_after(INTERVAL)
+        self.assertFalse(self.works_fresh(key))
+        self.assertEqual(self.revoked(), [('key:1', 'gate_lost')])
+
     def test_an_empty_group_list_is_proof(self):
         # GitLab sends `groups_direct: []` for somebody who is in no group: the claim is there
         self.sign_in('corp')
@@ -280,7 +297,7 @@ class AccessEndsTest(RecheckCase):
         def cut_first(store, *args, **kwargs):
             self.tick_after(INTERVAL)                 # the access ends between check and insert
             return real(store, *args, **kwargs)
-        form = {'csrf': self.csrf(self.client), 'name': 'late', 'expires_days': '30'}
+        form = {'csrf': self.csrf(self.client), 'name': 'late', 'end': '30', 'zone': 'UTC'}
         with mock.patch.object(keys.KeyStore, 'issue', cut_first):
             answer = self.client.post('/keys', data=form)
         self.assertEqual((answer.status_code, answer.headers['location']), (303, '/'))
@@ -294,7 +311,7 @@ class AccessEndsTest(RecheckCase):
             self.refused_sign_in()
             return key
         self.sign_in('corp')
-        form = {'csrf': self.csrf(self.client), 'name': 'late', 'expires_days': '30'}
+        form = {'csrf': self.csrf(self.client), 'name': 'late', 'end': '30', 'zone': 'UTC'}
         with mock.patch.object(keys.KeyStore, 'issue', cut_after):
             answer = self.client.post('/keys', data=form)
         self.assertEqual((answer.status_code, answer.headers['location']), (303, '/'))
@@ -465,7 +482,7 @@ class SuspendedAtOnceTest(RecheckCase):
             key = real(store, *args, **kwargs)
             self.rechecks.sign_in_refused(ALICE, {'sub': 'alice', 'tid': base.TENANT})
             return key
-        form = {'csrf': self.csrf(self.client), 'name': 'late', 'expires_days': '30'}
+        form = {'csrf': self.csrf(self.client), 'name': 'late', 'end': '30', 'zone': 'UTC'}
         with mock.patch.object(keys.KeyStore, 'issue', suspend_after):
             answer = self.client.post('/keys', data=form)
         self.assertEqual((answer.status_code, answer.headers['location']), (303, '/'))

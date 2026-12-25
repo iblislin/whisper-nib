@@ -110,7 +110,7 @@ jobs:
             -r server/requirements-dev.txt
 
       - name: Gateway tests
-        run: REQUIRE_GATEWAY_DEPS=1 "$RUNNER_TEMP/gateway-venv/bin/python" -m unittest tests.test_gateway_core tests.test_gateway_keys tests.test_gateway_limits tests.test_gateway_accounting tests.test_gateway_telemetry tests.test_accounts tests.test_accounts_app_codes tests.test_accounts_app_sign_in tests.test_accounts_i18n tests.test_accounts_recheck tests.test_app_sign_in_e2e -v
+        run: REQUIRE_GATEWAY_DEPS=1 "$RUNNER_TEMP/gateway-venv/bin/python" -m unittest tests.test_gateway_core tests.test_gateway_keys tests.test_gateway_limits tests.test_gateway_accounting tests.test_gateway_telemetry tests.test_accounts tests.test_accounts_app_codes tests.test_accounts_app_sign_in tests.test_accounts_i18n tests.test_accounts_key_ends tests.test_accounts_recheck tests.test_app_sign_in_e2e -v
 
   # api-compat: oasdiff compares docs/api/openapi.yaml with the spec of the last release tag and
   # fails a patch or minor release that breaks the API (#22, docs/api/compatibility.md).
@@ -575,7 +575,7 @@ jobs:
           csrf="$(grep -oE 'name="csrf" value="[^"]+"' "$page" | head -1 | sed -E 's/.*value="([^"]+)"/\1/')"
           test -n "$csrf"
           curl -fsS -b "$jar" -c "$jar" -o "$page" -X POST "$site/keys" \
-            --data-urlencode "csrf=$csrf" --data-urlencode name=ci-portal --data-urlencode expires_days=1
+            --data-urlencode "csrf=$csrf" --data-urlencode name=ci-portal --data-urlencode end=30 --data-urlencode zone=UTC
           grep -oE 'wn_[A-Za-z0-9_-]{43}' "$page" | head -1 > "$RUNNER_TEMP/portal-key"
           grep -Eq '^wn_[A-Za-z0-9_-]{43}$' "$RUNNER_TEMP/portal-key"
           echo "portal key: $(wc -c < "$RUNNER_TEMP/portal-key") bytes"

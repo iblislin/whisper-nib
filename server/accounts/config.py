@@ -39,7 +39,6 @@ from gateway import keys
 
 KeyConfigError = keys.KeyConfigError
 
-WEB_KEY_DAYS = 90               # the web form's limit when the operator sets none
 APP_KEY_DAYS = 180              # the app key lifetime when the operator sets none
 
 PROVIDER_ID = re.compile(r'^[a-z0-9][a-z0-9_-]{0,31}$')
@@ -63,11 +62,12 @@ class Settings(BaseSettings):
     # process, so a restart signs everybody out and several workers cannot share a session.
     session_secret_file: str | None = None
     session_hours: float = 8.0
-    # Most active keys one person may hold, and the longest expiry they may pick on the web page.
-    # The sign-in gate is checked only at sign-in, so a key lives at most this long after somebody
-    # leaves the group: the default is finite. 0 allows keys that never expire. UNSET (None, also
-    # an empty value) means the default web limit of WEB_KEY_DAYS, and it is NOT the same as an
-    # operator writing 90: an app key is capped by this setting only when the operator set it.
+    # Most active keys one person may hold, and the farthest end they may pick on the web page, in
+    # days. Without the re-check the sign-in gate is checked only at sign-in, so a key lives at most
+    # this long after somebody leaves the group: the default is finite. 0 allows keys that never
+    # expire. UNSET (None, also an empty value) leaves the limit to the administrators' page, which
+    # starts at a year (accounts/key_ends.py, #342), and it is NOT the same as an operator writing
+    # 365: a value set here cannot be changed on that page, and only then does it cap an app key.
     max_keys_per_user: int = 20
     max_key_days: int | None = None
     # How long a key obtained through the app's browser sign-in lasts (#48 decision 7), at least 1.
@@ -106,11 +106,6 @@ class Settings(BaseSettings):
     def _empty_means_unset(cls, value):
         # Compose passes `${ACCOUNTS_MAX_KEY_DAYS:-}`, which arrives as '' when nobody set it
         return None if isinstance(value, str) and not value.strip() else value
-
-
-def web_key_days(settings):
-    """The web form's expiry limit in days, or 0 for "keys may never expire"."""
-    return WEB_KEY_DAYS if settings.max_key_days is None else settings.max_key_days
 
 
 def app_key_lifetime_days(settings):
