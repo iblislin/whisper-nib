@@ -58,6 +58,8 @@ class RouteCase(unittest.TestCase):
 
 
 class FakeRoute:
+    ending, deleted = None, 0           # as X11Route: what a paste that is refused at once finds there
+
     def __init__(self, events, window='7', saved='OLD'):
         self.events, self.window, self.saved = events, window, saved
 
