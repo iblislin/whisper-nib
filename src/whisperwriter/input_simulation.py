@@ -709,8 +709,11 @@ class X11Route:
         if self._loan is None:
             return
         if not self._loan.ours():       # copied just now; that one goes back afterwards
+            before = self._loan
             self.read_selections()
             self.set_selections(text)
+            if self._loan is not None:
+                self._loan.follows(before)
         if self._loan is not None:
             try:
                 self._loan.key_is_next(target)
