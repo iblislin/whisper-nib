@@ -4,7 +4,7 @@
 The exact request that the program sends, for each kind of backend and four sets of settings (#383).
 
 tests/fixtures/backend_requests.json was written by the program of 0.4.1, before a model could say what it
-can do. A server that says nothing about its model must go on getting these requests. So a row changes only
+can do; since #315 whisper.cpp here also gets the initial prompt (`start_prompt`). A server that says nothing about its model must go on getting these requests. So a row changes only
 in a commit that means to change what is sent, and says so.
 
 A row holds the address, the headers that are ours and every part of the form in its order: name, type, file
