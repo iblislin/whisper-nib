@@ -248,6 +248,7 @@ class LastPasteStateTests(unittest.TestCase):
 
     def test_a_key_while_the_popup_is_in_use_does_not_disarm(self):
         self.popup_open = True
+        self.lp.desktop = Desktop(front='222')
         self.lp.on_activity('key', KeyCode.A, True)
         self.assertTrue(self.lp.armed)
         self.popup_open = False
@@ -632,7 +633,7 @@ class PopupIntegrationTests(unittest.TestCase):
     def test_keys_for_the_popup_do_not_disarm_but_keys_elsewhere_do(self):
         self.popup.open_popup()
         self.set_keyboard(True)
-        self.rig.sim.last_paste.desktop = Desktop(at=OWN)
+        self.rig.sim.last_paste.desktop = Desktop(at=OWN, front='222')
         self.rig.key(KeyCode.A)
         self.rig.click()
         self.assertTrue(self.rig.sim.last_paste.armed)
@@ -920,6 +921,7 @@ class WindowsReplaceTests(unittest.TestCase):
     def test_typing_in_the_popup_keeps_the_paste_armed_and_the_replace_goes_ahead(self):
         self.rig.dictate()
         self.rig.popup_open = True
+        self.rig.sim.last_paste.desktop = Desktop(front='222')
         for code in (KeyCode.A, KeyCode.BACKSPACE, KeyCode.ENTER):
             self.rig.key(code)
         self.rig.correct()

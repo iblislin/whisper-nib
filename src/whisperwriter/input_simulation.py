@@ -719,7 +719,10 @@ class X11Route:
         burst_failed = False
         if erase:
             _stop_if_blocked(text, self)
-            with typist.last_paste.synthetic(_still_in_front(replace.guard, target)) as refusal:
+            # (asked before the bracket, whose lock everybody waits for: xdotool takes its time)
+            there = active_window_id() == target
+            with typist.last_paste.synthetic(
+                    replace.guard if there else lambda: 'the target window lost the focus') as refusal:
                 if refusal:
                     note = f'the guard changed before the first BackSpace: {refusal}'
                 else:

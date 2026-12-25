@@ -130,6 +130,7 @@ class LastPaste:
         # An Alt+Tab that has not been seen to change the window yet: a number of its own, else None.
         self._switch = None
         self._switches = 0
+        self._in_question = 0       # presses that are being judged now
         # Counts what may have moved the caret, armed or not: the exact replacement (#85) looks whether
         # it changed between its selection and its paste.
         self.moves = 0
@@ -230,10 +231,11 @@ class LastPaste:
     def on_activity(self, kind, key_code, is_press, activation_active=False, point=None):
         """Fail closed: if the handling below ever raises, the paste is disarmed first."""
         try:
-            if kind == 'mouse':
-                self._on_mouse(key_code, is_press, point)
-            else:
-                self._on_key(key_code, is_press, activation_active)
+            with self._looking():
+                if kind == 'mouse':
+                    self._on_mouse(key_code, is_press, point)
+                else:
+                    self._on_key(key_code, is_press, activation_active)
         except Exception:
             self.disarm('the activity handler failed')
             raise
@@ -266,9 +268,15 @@ class LastPaste:
                 return
             if self._depth > 0 or now < self._quiet_until:
                 return
-            if self.popup_active():
-                return
             switching = key_code in SWITCH_KEYS and self._alt_held(now)
+            target = self.target
+        # Nothing is asked while the lock is held: on X11 it is a question to the server, and everybody else
+        # would wait with us.
+        if self._popup_has_keyboard(target):
+            return
+        front = self.desktop.foreground() if switching and self.armed else None
+        unseen = switching and self.armed and self.desktop.unseen_input()
+        with self._lock:
             if switching:
                 # for the exact replacement (#85) the window must stay the same, so this counts
                 self.moves += 1
@@ -282,18 +290,28 @@ class LastPaste:
             if not switching:
                 if key_code not in MODIFIER_KEYS - META_KEYS:
                     self._not_switched_locked()
-                return
-            if not self.armed:
-                return
-            target = self.target
-        # (outside the lock: on X11 this is a question to the server)
-        front, unseen = self.desktop.foreground(), self.desktop.unseen_input()
-        with self._lock:
-            if front is None or unseen:
+            elif front is None or unseen:
                 self._disarm_locked('a key was pressed after the paste')
             elif front == target:
                 self._switches += 1
                 self._switch = self._switches
+
+    @contextmanager
+    def _looking(self):
+        """A key or a click is being judged. Until it is, no replacement may begin (replace_blocker): it may
+        have moved the caret already."""
+        with self._lock:
+            self._in_question += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._in_question -= 1
+
+    def _popup_has_keyboard(self, target):
+        """popup_active() goes on for a moment after the popup has lost the keyboard, so the window in front
+        is asked as well: a key pressed in the target in that moment is the target's."""
+        return self.popup_active() and self.desktop.foreground() not in (None, target)
 
     def _not_switched_locked(self):
         """A press while nobody has seen yet that the Alt+Tab changed the window: it may be this press that
@@ -335,30 +353,37 @@ class LastPaste:
         """point: where it was, on the screen; None when nobody said."""
         if not is_press and button not in self._pressed:
             return
-        if is_press:
-            with self._lock:
-                self._not_switched_locked()
-        place = None if point is None else self.desktop.at(*point, self.target)
         with self._lock:
-            if not is_press:
-                pressed = self._pressed.pop(button, None)
-                if place is None and (pressed != OWN or self.desktop.dragging()):
-                    self.moves += 1
-                    self._disarm_locked('something was dragged to another window after the paste')
-                return
-            # (Our own burst is no excuse here: it is keys, so a click is always the user's.)
-            # The popup having the keyboard says nothing about where a click goes: one into the target's
-            # text moves the caret and takes the keyboard back there.
-            if self.popup_active():
-                excused = place is not None
-            else:
-                excused = ((place == OWN or place == TASKBAR and button in TASKBAR_BUTTONS)
-                           and not self.desktop.unseen_input())
-            if excused:
+            target = self.target
+            if is_press:
+                self._not_switched_locked()
+        # (nothing is asked under the lock, see _on_key)
+        place = None if point is None else self.desktop.at(*point, target)
+        why = None
+        if is_press:
+            why = self._why_a_press_counts(button, place, target)
+            if why is None:
                 self._pressed[button] = place
-                return
-            self.moves += 1
-            self._disarm_locked('the mouse was clicked after the paste')
+        else:
+            pressed = self._pressed.pop(button)
+            if place is None and (pressed != OWN or self.desktop.dragging()):
+                why = 'something was dragged to another window after the paste'
+        if why is not None:
+            with self._lock:
+                self.moves += 1
+                self._disarm_locked(why)
+
+    def _why_a_press_counts(self, button, place, target):
+        """None: it is excused. (Our own burst is no excuse: it is keys, so a click is always the user's.)"""
+        if place is not None:
+            # The popup having the keyboard says nothing about where a click goes: one into the target's text
+            # moves the caret and takes the keyboard back there. That is why `place` comes first.
+            if self._popup_has_keyboard(target):
+                return None
+            if ((place == OWN or place == TASKBAR and button in TASKBAR_BUTTONS)
+                    and not self.desktop.unseen_input()):
+                return None
+        return 'the mouse was clicked after the paste'
 
     # -- the decision ----------------------------------------------------------
 
@@ -418,6 +443,8 @@ class LastPaste:
                 return f'disarmed ({self.disarm_reason})'
             if self._switch is not None:
                 return 'disarmed (Alt+Tab was not seen to change the window)'
+            if self._in_question:
+                return 'disarmed (a key or a click came just now)'
             if expected_text != self.text:
                 return f'{TEXT_MISMATCH} (the newest entry is not what was last pasted)'
             if not target or target != self.target:

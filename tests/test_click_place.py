@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import shutil
 import subprocess
+import threading
 import time
 import unittest
 from unittest import mock
@@ -145,7 +146,7 @@ class AClick(Rules):
         self.refused()
 
     def test_elsewhere_while_the_popup_has_the_keyboard_keeps_the_paste(self):
-        self.popup = True           # the candidates of an input method are a window of its own
+        self.popup, self.desktop.front = True, POPUP    # an input method's candidates: a window of its own
         self.click(OTHER)
         self.kept()
 
@@ -157,7 +158,7 @@ class AClick(Rules):
             self.refused()
 
     def test_with_a_touch_screen_the_popup_can_still_be_used(self):
-        self.desktop.touch = self.popup = True
+        self.desktop.touch, self.popup, self.desktop.front = True, True, POPUP
         self.click(OWN)
         self.kept()
 
@@ -204,6 +205,69 @@ class AClickWhileWePaste(Rules):
         with self.paste.synthetic():
             self.paste.arm('text ', TARGET)
         self.kept(moves=1)
+
+
+class ThePopupHasJustLostTheKeyboard(Rules):
+    """popup_active() goes on for 250 ms after that (IN_USE_GRACE_S)."""
+
+    def setUp(self):
+        super().setUp()
+        self.popup = True
+
+    def test_a_key_in_the_target_refuses(self):
+        self.tap(K.LEFT)
+        self.click(OWN)
+        self.refused('key was pressed')
+
+    def test_a_key_while_nobody_can_tell_the_window_refuses(self):
+        self.desktop.front = None
+        self.tap(K.LEFT)
+        self.refused('key was pressed')
+
+    def test_a_key_in_the_popup_keeps_the_paste(self):
+        self.desktop.front = POPUP
+        for key in (K.LEFT, K.ENTER, K.TAB):
+            self.tap(key)
+        self.kept()
+
+    def test_a_click_on_the_candidates_of_an_input_method_for_the_target_refuses(self):
+        self.click(OTHER)
+        self.refused()
+
+
+class NobodyWaitsForTheDesktop(Rules):
+    """#343: the X server is asked without the lock, and what is asked for stops a replacement meanwhile."""
+
+    def setUp(self):
+        super().setUp()
+        self.asked = []
+        for name in ('at', 'foreground', 'dragging', 'unseen_input'):
+            setattr(self.desktop, name, self.slow(name, getattr(self.desktop, name)))
+
+    def slow(self, name, answer):
+        def ask(*arguments):
+            free = []
+
+            def look():
+                free.append(self.paste._lock.acquire(blocking=False))
+                if free[0]:
+                    self.paste._lock.release()
+            thread = threading.Thread(target=look)
+            thread.start()
+            thread.join()
+            self.asked.append((name, free[0], self.paste.replace_blocker('text ', TARGET, 0)))
+            return answer(*arguments)
+        return ask
+
+    def test_each_question(self):
+        self.click(TASKBAR)
+        self.mouse(OWN)
+        self.mouse(None, False)
+        self.popup = True
+        self.tap(K.A)
+        self.assertEqual({name for name, _, _ in self.asked}, {'at', 'foreground', 'dragging', 'unseen_input'})
+        self.assertEqual({free for _, free, _ in self.asked}, {True})
+        self.assertNotIn(None, [blocker for _, _, blocker in self.asked])
 
 
 class ADrag(Rules):
