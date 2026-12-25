@@ -638,7 +638,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
     system's double click time the page takes no press and no Enter or Space, with or without a glide.
   - **An end that nobody asked for is said** (`failure_words.ended_words`: what happened, what is kept,
     what to do) as a `Message` in the block until 「我知道了」 or the next recording, and as a notice that
-    opens the page. The disk is looked at when a program is chosen and at each press of 「開始錄製」; with
+    opens the page. Orange where something went wrong; blue when the program was closed or the longest
+    time is over. The disk is looked at when a program is chosen and at each press of 「開始錄製」; with
     too little room the press says how much to free, and the button is not greyed.
   - **The small label outside the page** (`ui/capture_label.py`): one look for every style of the status
     label, the grey, the font and the ink of its transcribing, at 0.75 of its size; orange when no sound

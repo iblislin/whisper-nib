@@ -10,12 +10,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import unittest
+from unittest import mock
 
 import numpy as np
 
 import test_transcript_queue as tq
 from wait_support import assert_within
-from whisperwriter import app_capture, audio_clip
+from whisperwriter import app_capture, audio_clip, config_models
 from whisperwriter.app_capture import fake
 from whisperwriter.transcripts import live_session as ls
 
@@ -28,6 +29,18 @@ class WhichOne(unittest.TestCase):
                                       (['--fake-capture'], {'WHISPERNIB_DEV': '1'}, True)):
             with self.subTest(argv, environ=environ):
                 self.assertEqual(isinstance(app_capture.backend(argv, environ), fake.FakeCapture), wanted)
+                self.assertEqual(app_capture.available(argv, environ), wanted, 'the setting follows it')
+
+    def test_its_setting_is_not_shown_where_no_program_can_be_recorded(self):
+        path = ('misc', 'capture_max_hours')
+        for platform in ('linux', 'win32'):
+            for there in (False, True):
+                environment = config_models.Environment(platform, frozenset({'app_capture'} if there else ()))
+                verdict = config_models.applicability(path, lambda _path: None, environment)
+                self.assertEqual((verdict.applies, verdict.hidden), (there, not there), platform)
+        for there in (False, True):
+            with mock.patch.object(app_capture, 'available', return_value=there):
+                self.assertEqual('app_capture' in config_models.detect_capabilities(), there)
 
 
 class TheInventedPrograms(tq.QueueCase):

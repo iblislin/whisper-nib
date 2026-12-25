@@ -587,7 +587,7 @@ class TranscriptsView(QWidget):
     def _recording_ended(self, tid, reason):
         words = recording_end(self.store, tid, reason)
         if words is not None:
-            self.capture_block.show_end(*words)
+            self.capture_block.show_end(words)
 
     def _start_recording(self, source):
         def start():

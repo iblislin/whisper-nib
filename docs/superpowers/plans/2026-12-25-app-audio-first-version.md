@@ -176,7 +176,8 @@ Each step can be joined alone. Until step 6 (Windows) or 5 (Linux) is in, `avail
 - As built: `misc.capture_max_hours` (whole hours, 0 to 24, 0 = no limit), under 「其他」. `ProgramRecording.room()` looks at the disk when a program is chosen and at each press of 「開始錄製」, never on a timer. Too little room: the button stays enabled, so the press after the clean-up looks again.
 - The words are `failure_words.ended_words(reason, status)`, the same on the page and in the notice. A recording without any sound says 「沒有錄到聲音」 and the reason. The message stays until it is read or the next recording begins.
 - A recording whose sound file is gone says so and offers no file to choose: the file was in the program's own folder.
-- The setting is there before any system can record. Steps 5 and 6 land together with it.
+- The setting is hidden as long as this computer cannot record (`app_capture.available()`, which steps 5 and 6 have to extend together with `backend()`).
+- The message is orange where something went wrong, and blue when the program was closed or the longest time is over.
 
 ### Step 8: the sign outside the page
 

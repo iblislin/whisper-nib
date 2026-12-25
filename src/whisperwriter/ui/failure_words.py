@@ -8,6 +8,7 @@ What happens to dictations too is said in the same words, those of error_log. Th
 shown as the reason: `detail` gives it to the page, which has it as a tooltip, for a bug report.
 """
 import sys
+from typing import NamedTuple
 
 from whisperwriter import error_log
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -108,17 +109,24 @@ KEPT_WAITS = QT_TRANSLATE_NOOP(
 NOTHING_RECORDED = QT_TRANSLATE_NOOP('transcripts', 'No sound was recorded')
 
 
+class Ended(NamedTuple):
+    header: str
+    text: str
+    wrong: bool         # something went wrong, so it is said in orange
+
+
 def ended_words(reason, status):
-    """(header, text) for a recording that has ended for `reason`; `status` is that of its transcript now.
+    """The Ended of a recording that has ended for `reason`; `status` is that of its transcript now.
     None for an end that the user asked for."""
     if reason not in ENDED:
         return None
     if status == 'failed':          # it had no sound
-        return translate(CONTEXT, NOTHING_RECORDED), failure_text(reason)
+        return Ended(translate(CONTEXT, NOTHING_RECORDED), failure_text(reason), True)
     header, advice = ENDED[reason]
     kept = translate(CONTEXT, KEPT_WAITS if status == 'interrupted' else KEPT)
-    return translate(CONTEXT, header), '\n'.join(
-        [kept] + ([translate(CONTEXT, advice)] if advice else []))
+    return Ended(translate(CONTEXT, header),
+                 '\n'.join([kept] + ([translate(CONTEXT, advice)] if advice else [])),
+                 reason not in ('target_exited', 'limit'))
 
 
 def recording_end(store, tid, reason):

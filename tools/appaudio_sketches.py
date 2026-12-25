@@ -192,7 +192,7 @@ def draw(app, state, size, language, out):
         if state in (CHOSEN, FIRST) or state in ROOMS:
             block.dropdown.set_value('program-0')
         if state in ENDS:
-            block.show_end(*ended_words(*ENDS[state]))
+            block.show_end(ended_words(*ENDS[state]))
         elif state == GONE:
             view.open_transcript(store.list()[0].id)
         elif state == SETTING:
@@ -271,8 +271,9 @@ def render(out, language, jobs):
         sys.path.insert(0, os.path.join(REPO, 'src'))
         from PySide6.QtWidgets import QApplication
 
-        from whisperwriter import i18n
+        from whisperwriter import app_capture, i18n
         from whisperwriter.ui import theme
+        app_capture.available = lambda: True        # the setting is hidden where nothing can record
         app = QApplication.instance() or QApplication(sys.argv)
         if 'whisperwriter' not in i18n.install(language, app, [os.path.join(REPO, 'translations')]):
             raise RuntimeError(f'translations/whisperwriter_{language}.qm did not load')

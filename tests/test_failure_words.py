@@ -152,13 +152,20 @@ class HowARecordingEnded(unittest.TestCase):
                 if reason in self.ASKED_FOR:
                     self.assertIsNone(said)
                     continue
-                header, text = said
+                header, text, _wrong = said
                 self.assertTrue(re.search('[\u4e00-\u9fff]', header), header)
                 self.assertIn('已經錄到的聲音會留著', text)
                 self.assertNotIn(reason, header + text)
                 self.assertLessEqual(max(map(len, re.split('[。\n]', header + '。' + text))), 40, text)
                 seen.setdefault(header, []).append(reason)
         self.assertEqual({len(reasons) for reasons in seen.values()} - {1, 2}, set())
+
+    def test_which_of_them_are_a_fault(self):
+        for reason in self.reasons() - self.ASKED_FOR:
+            for status in ('queued', 'interrupted'):
+                self.assertEqual(words.ended_words(reason, status).wrong,
+                                 reason not in ('target_exited', 'limit'), reason)
+            self.assertTrue(words.ended_words(reason, 'failed').wrong, 'nothing was recorded')
 
     def test_what_becomes_of_the_text(self):
         for status, said in (('queued', '並轉成逐字稿'), ('running', '並轉成逐字稿'),
@@ -167,7 +174,7 @@ class HowARecordingEnded(unittest.TestCase):
 
     def test_one_without_any_sound(self):
         for reason in self.reasons() - self.ASKED_FOR:
-            header, text = words.ended_words(reason, 'failed')
+            header, text, _wrong = words.ended_words(reason, 'failed')
             self.assertEqual(header, '沒有錄到聲音')
             self.assertEqual(text, words.failure_text(reason))
             self.assertNotEqual(text, Others.GENERAL, reason)

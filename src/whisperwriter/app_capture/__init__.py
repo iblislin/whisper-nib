@@ -16,9 +16,14 @@ from whisperwriter import simulate
 FAKE_FLAG = '--fake-capture'
 
 
-def backend(argv=None, environ=None):
+def available(argv=None, environ=None):
+    """Whether `backend` gives one: cheap, for the settings (config_models.detect_capabilities)."""
     argv = sys.argv[1:] if argv is None else argv
-    if FAKE_FLAG in argv and simulate.dev_mode(argv, environ):
+    return FAKE_FLAG in argv and simulate.dev_mode(argv, environ)
+
+
+def backend(argv=None, environ=None):
+    if available(argv, environ):
         from whisperwriter.app_capture.fake import FakeCapture
         return FakeCapture()
     return None

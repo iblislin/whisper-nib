@@ -304,7 +304,7 @@ class EveryPageEnglish(unittest.TestCase):
                             view, _store = self.transcripts_view(3, 0, None, recording)
                             block = view.capture_block
                             block.dropdown.set_value('program-0')
-                        block.show_end(*failure_words.ended_words(reason, status))
+                        block.show_end(failure_words.ended_words(reason, status))
                         self.assert_transcripts_fit(view, reason)
                         self.assertTrue(block.room_note.isVisible() and block.end_notice.isVisible(), 'control')
                         self.assertLessEqual(block.minimumSizeHint().width(), block.width())

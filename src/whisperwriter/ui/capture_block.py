@@ -342,11 +342,12 @@ class CaptureBlock(QFrame):
         if source is not None and self._look_at_room():
             self.startRequested.emit(source)
 
-    def show_end(self, header, text):
-        """Why the last recording stopped, although nobody stopped it, until it is read or the next one
-        begins."""
-        self.end_notice.set_header(header)
-        self.end_notice.setText(text)
+    def show_end(self, ended):
+        """Why the last recording stopped, although nobody stopped it (a failure_words.Ended), until it is
+        read or the next one begins."""
+        self.end_notice.set_variant('warning' if ended.wrong else 'info')
+        self.end_notice.set_header(ended.header)
+        self.end_notice.setText(ended.text)
         self.end_notice.show()
 
     @Slot()

@@ -465,6 +465,11 @@ class WhyItEnded(PageCase):
         block = self.end(E.VIOLATION, 'other')
         self.assertEqual(block.end_notice.header_text(), '沒有錄到聲音')
         self.assertIn('不是來自你選擇的程式', block.end_notice.text())
+        self.assertEqual(block.end_notice.variant(), 'warning')
+        self.press(block.start_button)
+        self.capture.event(E.STARTED, tpr.tls.FORMAT)
+        self.play_value(500)
+        self.assertEqual(self.end(E.TARGET_EXITED).end_notice.variant(), 'info', 'not orange for good')
 
 
 class TheWayThere(PageCase):

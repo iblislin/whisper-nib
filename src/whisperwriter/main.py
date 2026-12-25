@@ -2577,7 +2577,7 @@ class WhisperWriterApp(QObject):
         from whisperwriter.ui.failure_words import recording_end
         words = recording_end(self.transcripts_store, tid, reason)
         if words is not None:
-            self.notify(*words, self.open_transcripts_page)
+            self.notify(words.header, words.text, self.open_transcripts_page)
 
     @Slot(str, float, float)
     def _on_transcript_progress(self, tid, processed_s, total_s):

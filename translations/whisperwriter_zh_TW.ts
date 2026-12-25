@@ -2185,6 +2185,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>需要 sherpa-onnx，以及模型資料夾裡的串流模型。</translation>
     </message>
     <message>
+        <source>This computer cannot record a window&apos;s sound.</source>
+        <translation>這台電腦無法錄製視窗的聲音。</translation>
+    </message>
+    <message>
         <source>Only has an effect on {platforms}.</source>
         <translation>只在 {platforms} 上有作用。</translation>
     </message>
