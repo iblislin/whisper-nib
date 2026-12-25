@@ -154,11 +154,15 @@ class WindowsDesktop:
         if not root:
             return None
         processes = {api.process_of(window), api.process_of(root)}
+        # The target comes first: a dictation can go into a window of our own, and a click there moves its
+        # caret. (The content of a Store app's window belongs to another process than its frame; the root
+        # tells.)
+        targets = api.process_of(int(target)) if target else 0
+        if 0 in processes or targets in processes or target and root == int(target):
+            return None
         if processes == {self._own}:
             return None if api.mouse_goes_through(root) else OWN
-        # (the content of a Store app's window belongs to another process than its frame; the root tells)
-        targets = api.process_of(int(target)) if target else 0
-        if not targets or 0 in processes or targets in processes or root == int(target):
+        if not targets:
             return None
         # any program can name its window like that, so it must also be the shell's
         if api.class_of(root) in SHELL_CLASSES and processes == {api.process_of(api.shell_window())}:

@@ -168,6 +168,44 @@ class AClick(Rules):
         self.assertFalse(self.paste.armed)
 
 
+class AClickWhileWePaste(Rules):
+    """Our own burst excuses the echo of our keys, never a click: we do not click."""
+
+    def test_while_the_burst_begins(self):
+        burst = self.paste.synthetic()
+        self.addCleanup(burst.__exit__, None, None, None)
+
+        def at(x, y, target):       # the burst starts while the server is asked whose window it is
+            burst.__enter__()
+        self.desktop.at = at
+        self.mouse(None)
+        self.refused()
+
+    def test_in_the_time_of_the_echo(self):
+        with self.paste.synthetic():
+            pass
+        self.click(None)
+        self.refused()
+
+    def test_between_the_paste_key_and_the_arming(self):
+        with self.paste.synthetic():
+            self.click(None)
+            self.paste.arm('text ', TARGET)
+        self.refused('while the text was pasted')
+
+    def test_on_the_taskbar_meanwhile_keeps_the_paste(self):
+        with self.paste.synthetic():
+            self.click(TASKBAR)
+            self.paste.arm('text ', TARGET)
+        self.kept()
+
+    def test_before_an_earlier_burst_does_not_count(self):
+        self.click(None)
+        with self.paste.synthetic():
+            self.paste.arm('text ', TARGET)
+        self.kept(moves=1)
+
+
 class ADrag(Rules):
     def test_out_of_our_window_into_the_target_refuses(self):
         for popup in (False, True):
@@ -247,7 +285,29 @@ class AltTab(Rules):
         self.key(K.META_LEFT)
         self.key(K.Q)
         self.desktop.front = POPUP
-        self.refused('Alt+Tab did not change')
+        self.refused('Alt+Tab was not seen')
+
+    def test_a_click_on_ours_after_an_alt_tab_that_the_target_got_refuses(self):
+        for place in (OWN, TASKBAR):
+            with self.subTest(place):
+                self.desktop.front, looks = TARGET, []
+                self.paste.arm('text ', TARGET)
+                self.paste._start_watch = looks.append
+                self.key(K.ALT_LEFT)
+                self.tap(K.TAB)
+                self.key(K.ALT_LEFT, False)
+                self.click(place)
+                self.desktop.front = POPUP          # by the click, not by the Alt+Tab
+                self.paste._watch_switch(looks[0])
+                self.refused('Alt+Tab was not seen')
+
+    def test_the_same_when_the_window_is_seen_before_the_click_is_heard_of(self):
+        self.key(K.ALT_LEFT)
+        self.tap(K.TAB)
+        self.desktop.front = POPUP                  # X11: the click has done it already
+        self.later = lambda: self.click(OWN)        # and is told between two looks
+        self.key(K.ALT_LEFT, False)
+        self.refused('Alt+Tab was not seen')
 
     def test_typing_after_it_refuses(self):
         self.switch()
@@ -355,6 +415,10 @@ class Windows(unittest.TestCase):
     def test_our_windows(self):
         self.assertEqual(self.at(10), OWN)
         self.assertEqual(self.at(10, target=None), OWN)
+
+    def test_our_windows_when_one_of_them_is_the_target(self):
+        self.assertEqual([self.at(window, target='10') for window in (10, 16)], [None] * 2)
+        self.assertEqual(self.at(2, target='10'), TASKBAR)
 
     def test_a_label_of_ours_that_lets_the_mouse_through(self):
         self.assertIsNone(self.at(11))

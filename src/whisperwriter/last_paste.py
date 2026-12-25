@@ -133,6 +133,7 @@ class LastPaste:
         # Counts what may have moved the caret, armed or not: the exact replacement (#85) looks whether
         # it changed between its selection and its paste.
         self.moves = 0
+        self._moves_before = 0      # what it was when the running burst of ours began
 
     # -- state -----------------------------------------------------------------
 
@@ -143,6 +144,8 @@ class LastPaste:
             self.correction_of = None
             self.session_segments, self.session_id = 1, None
             self._switch = None
+            if self._depth and self.moves != self._moves_before:
+                self._disarm_locked('the mouse was clicked while the text was pasted')
 
     def replaced_in_place(self, text, target):
         """`text` was put in the place of the last paste (#85), wherever that is: it is the last paste
@@ -213,6 +216,7 @@ class LastPaste:
             reason = guard() if guard else None
             if reason is None:
                 self._depth += 1
+                self._moves_before = self.moves
         try:
             yield reason
         finally:
@@ -237,7 +241,7 @@ class LastPaste:
     # Called for EVERY key and mouse-button event the system shows pynput. key_code: a KeyCode, or None for
     # a key or button we do not map. Anything not excused below disarms. The excuses, and why each is safe:
     # - a release never moves the caret (one exception: what was dragged out of an excused press);
-    # - our own synthetic sends and the echo window after them;
+    # - our own synthetic sends and the echo window after them (keys only: we never click);
     # - the correction popup has the keyboard: the keys are for its text box;
     # - a bare modifier, and any key while Super/Meta is held: those are window-manager chords (Mod4+q
     #   opens the popup; awesome grabs it, but XRecord still sees it);
@@ -275,21 +279,27 @@ class LastPaste:
             elif not any(now - t < META_HOLD_TTL for t in self._meta_down.values()):
                 self.moves += 1
                 self._disarm_locked('a key was pressed after the paste')
-            if not self.armed or not (switching or self._switch is not None):
+            if not switching:
+                if key_code not in MODIFIER_KEYS - META_KEYS:
+                    self._not_switched_locked()
+                return
+            if not self.armed:
                 return
             target = self.target
         # (outside the lock: on X11 this is a question to the server)
-        front = self.desktop.foreground()
-        unseen = switching and self.desktop.unseen_input()
+        front, unseen = self.desktop.foreground(), self.desktop.unseen_input()
         with self._lock:
             if front is None or unseen:
                 self._disarm_locked('a key was pressed after the paste')
             elif front == target:
-                if switching:
-                    self._switches += 1
-                    self._switch = self._switches
-                elif key_code not in MODIFIER_KEYS - META_KEYS:
-                    self._disarm_locked('Alt+Tab did not change the window')
+                self._switches += 1
+                self._switch = self._switches
+
+    def _not_switched_locked(self):
+        """A press while nobody has seen yet that the Alt+Tab changed the window: it may be this press that
+        brings another window to the front, so what is seen from now on proves nothing."""
+        if self._switch is not None:
+            self._disarm_locked('Alt+Tab was not seen to change the window')
 
     def _alt_held(self, now=None):
         """Alt alone, without Ctrl (AltGr is both). With `now`: a key that is down for so long that its
@@ -302,14 +312,16 @@ class LastPaste:
 
     def _watch_switch(self, switch):
         """Look whether the Alt+Tab `switch` brings another window to the front; if not, the target window
-        may have got the keys."""
-        limit = self._clock() + SWITCH_LIMIT
+        may have got the keys. It must be seen twice: on X11 a click can bring a window to the front a moment
+        before the listener tells us of the click."""
+        limit, seen = self._clock() + SWITCH_LIMIT, 0
         while self._switch == switch:
             try:
                 front = self.desktop.foreground()
             except Exception:
                 front = None
-            left = front is not None and front != self.target
+            seen = seen + 1 if front is not None and front != self.target else 0
+            left = seen >= 2
             if left or self._clock() >= limit:
                 with self._lock:
                     if self._switch == switch:
@@ -323,6 +335,9 @@ class LastPaste:
         """point: where it was, on the screen; None when nobody said."""
         if not is_press and button not in self._pressed:
             return
+        if is_press:
+            with self._lock:
+                self._not_switched_locked()
         place = None if point is None else self.desktop.at(*point, self.target)
         with self._lock:
             if not is_press:
@@ -331,8 +346,7 @@ class LastPaste:
                     self.moves += 1
                     self._disarm_locked('something was dragged to another window after the paste')
                 return
-            if self._depth > 0 or self._clock() < self._quiet_until:
-                return
+            # (Our own burst is no excuse here: it is keys, so a click is always the user's.)
             # The popup having the keyboard says nothing about where a click goes: one into the target's
             # text moves the caret and takes the keyboard back there.
             if self.popup_active():

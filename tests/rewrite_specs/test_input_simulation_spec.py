@@ -887,9 +887,11 @@ class ClipboardX11Spec(Base):
             ('run', ['xdotool', 'windowactivate', '--sync', '111']),
             ('run', ['xdotool', 'getactivewindow']),     # focus read back after activation
             ('copy', 'new'),
+            ('run', ['xdotool', 'getactivewindow']),     # #343: still in front (part of the guard)
             ('synthetic-enter', True, None),
             ('run', backspaces(4)),
             ('synthetic-exit',),
+            ('run', ['xdotool', 'getactivewindow']),     # and before the paste key
             ('synthetic-enter', False, None),
             ('run', PASTE),
             ('arm', 'new', '111'),
@@ -1041,12 +1043,12 @@ class ClipboardWindowsSpec(Base):
             return None
 
         guard = mock.Mock(side_effect=other_window_took_the_focus)
-        result = self.sim.typewrite('new', replace=ReplaceRequest(2, guard))
-        self.assertEqual(result, PasteResult(
-            True, 0, 'the guard changed before the first BackSpace: '
-                     'the target window lost the focus'))
+        # #343: nor the paste, which would go to the other window (before: a plain paste into it)
+        with self.assertRaises(sim_mod.PasteNotSent) as raised:
+            self.sim.typewrite('new', replace=ReplaceRequest(2, guard))
+        self.assertEqual(raised.exception.paste_blocked, sim_mod.ANOTHER_WINDOW)
         self.assertNotIn(('press', sim_mod.Key.backspace), self.events)
-        self.assertIn(('press', 'v'), self.events)
+        self.assertNotIn(('press', 'v'), self.events)
 
     def test_windows_replace_refused_by_the_guard_degrades_to_a_plain_paste(self):
         self.sim.target_window_id = '42'

@@ -41,7 +41,7 @@ from whisperwriter import last_paste as lp
 from whisperwriter.ui import correction_popup as cp
 from whisperwriter.click_place import OWN
 from whisperwriter.correction_paste import ReplaceRefused, paste_correction
-from whisperwriter.input_simulation import InputSimulator, ReplaceRequest
+from whisperwriter.input_simulation import InputSimulator, PasteNotSent, ReplaceRequest
 from whisperwriter.key_listener import AnyKeyChord, KeyChord, KeyCode, KeyListener, PynputBackend
 from whisperwriter.last_paste import LastPaste
 from fake_windows_clipboard import RecordingClipboard
@@ -474,6 +474,29 @@ class ReplaceSequenceTests(unittest.TestCase):
         self.assertEqual(self.rig.sends(), [
             ('copy', 'fixed text '), ('run', PASTE), ('copy', 'OLD')])
         self.assertIn('the target window did not take focus', self.rig.messages[0])
+
+    def correct_while_the_window_changes(self, fronts):
+        """`fronts`: which window is in front at each look, the last one for all later looks."""
+        self.rig.dictate()
+        self.rig.events.clear()
+        with mock.patch.object(input_simulation, 'active_window_id',
+                               lambda: fronts.pop(0) if len(fronts) > 1 else fronts[0]):
+            with self.assertRaises(PasteNotSent) as raised:
+                self.rig.correct()
+        self.assertEqual(raised.exception.paste_blocked, input_simulation.ANOTHER_WINDOW)
+        self.assertNotIn(('run', PASTE), self.rig.events)
+        self.assertEqual(self.rig.sends()[-1], ('copy', 'fixed text '))     # it stays on the clipboard
+
+    def test_no_key_at_all_if_the_window_changed_before_the_first_backspace(self):
+        for front in ('999', None):         # None: nobody can tell
+            with self.subTest(front):
+                self.correct_while_the_window_changes(['111', front])
+                self.assertEqual([e for e in self.rig.sends() if e[0] == 'run'], [])
+
+    def test_no_paste_if_the_window_changed_after_the_backspaces(self):
+        self.correct_while_the_window_changes(['111', '111', '999'])
+        self.assertIn(('run', BACKSPACE), self.rig.events)
+        self.assertFalse(self.rig.sim.last_paste.armed)
 
     def test_a_failed_backspace_burst_still_pastes_but_disarms(self):
         self.rig.dictate()
@@ -958,11 +981,37 @@ class WindowsReplaceTests(unittest.TestCase):
         self.rig.dictate()
         # the read after activation still says the target; the one inside the guarded
         # bracket, right before the first BackSpace, says another window took the focus
-        self.rig.focus = [self.rig.HWND, '9999']
-        self.rig.correct()
-        self.assertEqual(self.rig.backspaces(), [])
-        self.assertIn('the guard changed before the first BackSpace', self.rig.messages[0])
-        self.assertIn('focus', self.rig.messages[0])
+        for front in ('9999', None):        # None: Windows names no window in front
+            with self.subTest(front):
+                self.correct_while_the_window_changes([self.rig.HWND, front])
+                self.assertEqual(self.rig.backspaces(), [])
+
+    def correct_while_the_window_changes(self, fronts):
+        self.rig.events.clear()
+        self.rig.focus = fronts
+        with self.assertRaises(PasteNotSent) as raised:
+            self.rig.correct()
+        self.assertEqual(raised.exception.paste_blocked, input_simulation.ANOTHER_WINDOW)
+        self.assertNotIn(('press', 'v'), self.rig.events)
+        self.assertEqual([e for e in self.rig.keys() if e[0] == 'copy'][-1], ('copy', 'fixed text '))
+        self.assertFalse(self.rig.sim.last_paste.armed)
+        self.rig.focus = [self.rig.HWND]
+        self.rig.sim.typewrite(NEWEST)
+
+    def test_the_backspaces_end_where_the_window_changes(self):
+        self.rig.dictate()
+        # after activation, before the first, before the second and the third BackSpace
+        self.rig.focus = [self.rig.HWND] * 4 + ['9999']
+        with self.assertRaises(PasteNotSent):
+            self.rig.correct()
+        self.assertEqual(len(self.rig.backspaces()), 3)
+        self.assertNotIn(('press', 'v'), self.rig.events[-6:])
+        self.assertFalse(self.rig.sim.last_paste.armed)
+
+    def test_no_paste_if_the_window_changed_after_the_backspaces(self):
+        self.rig.dictate()
+        self.correct_while_the_window_changes([self.rig.HWND] * (len(NEWEST) + 1) + ['9999'])
+        self.assertEqual(len(self.rig.backspaces()), len(NEWEST))
 
     def test_no_backspace_if_the_target_did_not_take_focus(self):
         self.rig.dictate()

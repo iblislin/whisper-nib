@@ -539,6 +539,17 @@ def _stop_if_blocked(text, route):
         raise PasteNotSent(reason)
 
 
+def _still_in_front(guard, target):
+    """`guard` (a ReplaceRequest's, or None), and then: is the target window in front now? No answer counts
+    as no."""
+    def both():
+        refusal = guard() if guard else None
+        if refusal is None and active_window_id() != target:
+            return 'the target window lost the focus'
+        return refusal
+    return both
+
+
 def paste_key_for_window(window_id):
     """The xdotool key chord that pastes the clipboard in `window_id`."""
     return PASTE_KEY_BY_WINDOW_CLASS.get(window_class(window_id), DEFAULT_PASTE_KEY)
@@ -700,13 +711,15 @@ class X11Route:
         later real keystroke can disarm it.
 
         The screen may have locked since typewrite() asked (the settle pause alone is long
-        enough), so each run asks again right before it.
+        enough), so each run asks again right before it. A replacement also asks whether the target is
+        still in front (#343): a click on the panel in that pause is no reason to disarm, but the
+        BackSpaces, and then the correction, would go to another window.
         """
         replaced = 0
         burst_failed = False
         if erase:
             _stop_if_blocked(text, self)
-            with typist.last_paste.synthetic(replace.guard) as refusal:
+            with typist.last_paste.synthetic(_still_in_front(replace.guard, target)) as refusal:
                 if refusal:
                     note = f'the guard changed before the first BackSpace: {refusal}'
                 else:
@@ -722,6 +735,9 @@ class X11Route:
         self._right_before_the_key(text, target)
         try:
             _stop_if_blocked(text, self)
+            if erase and active_window_id() != target:
+                self.set_selections(text)
+                raise PasteNotSent(ANOTHER_WINDOW)
         except PasteNotSent:
             if replaced or burst_failed:
                 typist.last_paste.disarm('the paste did not go out cleanly')
@@ -1032,24 +1048,21 @@ class WindowsRoute(X11Route):
 
         Same shape as X11Route.press_paste: every key we send is inside LastPaste.synthetic(), because
         the keyboard hook that watches the user reports our own SendInput keys too, and the
-        paste is armed inside the bracket. The one difference is the guard: the foreground
-        window is read again inside the bracket, right before the first BackSpace.
+        paste is armed inside the bracket. A replacement needs the target in front as there; here each
+        BackSpace is a key of its own, so that is asked before each.
         """
         replaced = 0
         try:
             self._back_to_the_target(text, target)
             if erase:
-                def guard():
-                    refusal = replace.guard() if replace.guard else None
-                    if refusal is None and active_window_id() != target:
-                        return 'the target window lost the focus'
-                    return refusal
-
-                with typist.last_paste.synthetic(guard) as refusal:
+                with typist.last_paste.synthetic(_still_in_front(replace.guard, target)) as refusal:
                     if refusal:
                         note = f'the guard changed before the first BackSpace: {refusal}'
                     else:
-                        for _ in range(erase):
+                        for sent in range(erase):
+                            if sent and active_window_id() != target:
+                                self._leave_there(text)
+                                raise PasteNotSent(ANOTHER_WINDOW)
                             typist.keyboard.press(Key.backspace)
                             typist.keyboard.release(Key.backspace)
                             time.sleep(BACKSPACE_DELAY_MS / 1000)
@@ -1059,11 +1072,11 @@ class WindowsRoute(X11Route):
             # the user's keys sees ours at every step, and the echo margin starts only when the
             # last key (Ctrl up) has gone.
             try:
-                self._press_the_chord(typist, text, target)
+                self._press_the_chord(typist, text, target, bool(erase))
             except _AnotherWindow:              # Ctrl is up again
                 self._back_to_the_target(text, target)
                 try:
-                    self._press_the_chord(typist, text, target)
+                    self._press_the_chord(typist, text, target, bool(erase))
                 except _AnotherWindow:          # and again: the user wants to be there
                     self._leave_there(text)
                     raise PasteNotSent(ANOTHER_WINDOW) from None
@@ -1073,11 +1086,17 @@ class WindowsRoute(X11Route):
             raise
         return True, replaced, note
 
-    def _press_the_chord(self, typist, text, target):
+    def _press_the_chord(self, typist, text, target, only_there):
+        """`only_there` (a replacement): no V when another window than the target is in front, or nobody
+        can tell which."""
+        def right_before_v():
+            self._right_before_v(text, target)
+            if only_there and active_window_id() != target:
+                raise _AnotherWindow
         hold = paste_key_hold_s()
         self._before_the_chord(max(hold, 0), target)
         with typist.last_paste.synthetic():
-            self._press_ctrl_v(typist.keyboard, hold, lambda: self._right_before_v(text, target))
+            self._press_ctrl_v(typist.keyboard, hold, right_before_v)
             typist.last_paste.arm(text, target)
 
     def press_over_selection(self, typist, text, target, guard):

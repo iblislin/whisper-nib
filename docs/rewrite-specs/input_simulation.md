@@ -359,13 +359,16 @@ The observable sequence, in order:
    <class or "unknown">) with <paste_key>.` via `console_print`.
 7. `pyperclip.copy(text)`, then sleep `CLIPBOARD_SETTLE_DELAY`.
 8. If the replace goes ahead (and `chars` is non-zero): `blocked_reason()` (§4.7a), then enter
-   `last_paste.synthetic(replace.guard)`.
+   `last_paste.synthetic(guard)`, where `guard` is `replace.guard()` and, if that allows, a re-read of
+   `active_window_id()` that must still be `target` (#343; else `'the target window lost the focus'`).
    - If it yields a reason, send nothing; note becomes `'the guard changed before the first
      BackSpace: <reason>'`.
    - Otherwise run `xdotool key --clearmodifiers --repeat <chars> --delay 8 BackSpace` (not
      checked). Exit 0 → `replaced = chars`. Non-zero → note `'the BackSpace burst failed part-way'`,
      `replaced = 0`, and the burst is marked failed.
-9. `blocked_reason()` again (§4.7a; after a burst a reason also disarms `last_paste`). Then inside
+9. `blocked_reason()` again (§4.7a; after a burst a reason also disarms `last_paste`). When step 5 let the
+   replace go ahead and `active_window_id()` is not `target` now: the text goes to the clipboard, no key is
+   sent, `PasteNotSent('another-window')` (#343). Then inside
    `last_paste.synthetic()` (no guard): run `xdotool key --clearmodifiers <paste_key>` (not
    checked). `pasted` is whether it exited 0. If it was sent and no BackSpace burst failed,
    `last_paste.arm(text, target)`; otherwise `last_paste.disarm('the paste did not go out
@@ -488,7 +491,10 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     still be `target` (else the reason `'the target window lost the focus'`). A refusal sends
     nothing and becomes the note `'the guard changed before the first BackSpace: <reason>'`;
     otherwise press and release `Key.backspace` `chars` times, sleeping `BACKSPACE_DELAY_MS` ms
-    after each; `replaced = chars`;
+    after each; `replaced = chars`. Before the second and each later one, and when Ctrl is down and `v` is
+    next (also after a refusal), `active_window_id()` must still be `target` (#343); else no further key
+    is sent, the text is on the clipboard, and `PasteNotSent('another-window')` is raised (at `v` after a
+    second try);
   - inside `last_paste.synthetic()` (no guard): the chord Ctrl down, wait *h*, `v` down, wait *h*,
     `v` up, wait *h*, Ctrl up (#184), with *h* = `post_processing.paste_key_hold_ms` read for each
     paste (default 50 ms, 0 to 200; the pynput keys are the same as before: the virtual key plus
