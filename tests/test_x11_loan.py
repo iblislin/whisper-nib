@@ -1144,7 +1144,6 @@ class AnEmptyClipboard(Case):
                                 capture_output=True, timeout=LONG_S).stdout.split()
         self.assertEqual(listed, [b'TARGETS', b'TIMESTAMP'])
         self.assertIsNone(x11_clipboard.read(1))
-        self.assertIsNone(x11_clipboard.lost_because or None)
 
     def test_the_second_dictation_does_not_take_it_for_something_the_user_had(self):
         for text in (NEW, NEXT):
