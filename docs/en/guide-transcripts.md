@@ -80,6 +80,12 @@ If you exit the program before that, it saves the text in a folder `transcripts-
 It puts the text back when you next open the page "Transcripts".
 If that folder does not work either, the program asks you first.
 
+Sometimes the text cannot be put back, for example when you changed the transcript later.
+The program keeps that copy then. The top of the page says how many there are.
+
+1. Press "Open folder" and see if a copy has text that you need.
+2. If not, press "Delete". It deletes all kept copies and leaves the transcripts as they are.
+
 ## FFmpeg
 
 FFmpeg is the program that reads video and sound files.

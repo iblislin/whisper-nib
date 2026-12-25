@@ -936,9 +936,10 @@ In this order; the first rule that applies ends the call:
 6. **A recording is running** (`result_thread` set and `isRunning()`): first
    `result_thread.press_in_long_wait()` (#357, `_pressed_in_long_wait`). `None`: go on. Else return, after
    a notice: for the first press, that the text is still being made and that another press within 5 s
-   gives it up; for the second, that the text will not come. The notice of the first press and
-   `tell_long_wait`'s (once, as the wait gets long) also say that the recording is gone then, when
-   `misc.save_recordings` is 0. The same goes before each `stop_recording()` of the desktop's shortcut
+   gives it up; for the second, that it was given up. Every notice, `tell_long_wait`'s too (once, as
+   the wait gets long), also says what becomes of the recording: it stays in the list on the page
+   "Correction", where "Transcribe" gets its text later (#296); with `misc.save_recordings` 0, the first
+   press and `tell_long_wait` say that it is gone then, and the second that the text will not come. The same goes before each `stop_recording()` of the desktop's shortcut
    and of `--record`; a `stop` within `RECORD_REPEAT_S` of the one before is the held key and is no
    press. A release (§17.2) is no press either. Then in `press_to_toggle` and
    in `continuous` mode call `result_thread.stop_recording()` (continuous: finish the segment

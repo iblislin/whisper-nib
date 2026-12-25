@@ -51,6 +51,55 @@ class WhatCountsAsGrowth(unittest.TestCase):
         self.assertIn('native', result(range(0, 96_000, 8_000), repeats=5, figure='native').growing())
 
 
+# In a process of its own: it fills caches and ends threads of the whole process.
+LIMITED = '''
+import json, os, sys, threading
+sys.path.insert(0, sys.argv[1])
+import measure
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from fomantic_qt import _box
+
+def now():
+    return ({name: len(getattr(_box, name)) for name in measure.SHADOW_CACHES},
+            len(os.listdir('/proc/self/task')))
+
+for size in range(40, 44):
+    shadow = _box.Shadow(0.0, 2.0, 3.0, 0.0, QColor(0, 0, 0, 40))
+    _box.outer_shadow(size, 20, 4.0, shadow)
+    _box.inset_shadow(size, 5, 4.0, shadow)         # smaller than a tile: rendered whole
+    _box.inset_shadow(size, 100, 4.0, shadow)       # put together from a tile
+pool = measure.gui_pool()
+pool.waitForDone()
+before = now()                                      # (after the first shadow: numpy starts threads too)
+pool.setMaxThreadCount(4)
+together = threading.Barrier(5)
+for _ in range(4):
+    pool.start(together.wait)
+together.wait()
+filled = now()
+measure.Reader().read()
+print(json.dumps([before, filled, now()]), flush=True)
+os._exit(0)
+'''
+
+
+@unittest.skipUnless(sys.platform.startswith('linux'), 'reads /proc')
+class WhatHasALimit(unittest.TestCase):
+    def test_a_reading_is_without_the_shadow_images_and_the_paint_threads(self):
+        """fomantic-qt #85: how many of them there are is a matter of the clock. An error here about a name:
+        fomantic_qt._box calls a cache of shadows something else now, so nothing empties it."""
+        done = subprocess.run([sys.executable, '-c', LIMITED, SOAK], capture_output=True, text=True,
+                              timeout=100, env=dict(os.environ, QT_QPA_PLATFORM='offscreen'))
+        self.assertEqual(done.returncode, 0, done.stderr[-1500:])
+        (_, threads), (filled, more), (emptied, after) = json.loads(done.stdout.splitlines()[-1])
+        self.assertEqual(set(filled), set(measure.SHADOW_CACHES))
+        self.assertTrue(all(filled.values()), f'the control: something in each cache: {filled}')
+        self.assertEqual(more, threads + 4, 'the control: four threads more')
+        self.assertEqual((set(emptied.values()), after), ({0}, threads))
+
+
 @unittest.skipUnless(sys.platform.startswith('linux'), 'reads /proc and glibc')
 class TheControls(unittest.TestCase):
     def test_every_leak_is_found_and_no_churn(self):

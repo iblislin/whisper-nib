@@ -106,7 +106,8 @@ class CP1StatusIconsArePhosphor(unittest.TestCase):
         self.assertEqual(cp.STATUS_ICONS, {
             'edit': ('pencil-simple', tokens.BLUE), 'accept': ('check-circle', tokens.GREEN),
             'exclude': ('x-circle', tokens.RED), 'weak': ('question', tokens.GREY),
-            'silence': ('microphone-slash', tokens.BLUE)})     # #186: 「這段沒有說話」
+            'silence': ('microphone-slash', tokens.BLUE),       # #186: 「這段沒有說話」
+            'waiting': ('clock', tokens.GREY)})                 # #296: no text yet
         for name, _colour in cp.STATUS_ICONS.values():
             for file_name in (f'{name}.svg', f'{name}-thin.svg'):
                 self.assertTrue(os.path.isfile(os.path.join(REPO, 'assets', 'phosphor', file_name)))

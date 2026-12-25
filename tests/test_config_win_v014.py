@@ -85,9 +85,13 @@ class Win014Upgrade(unittest.TestCase):
 
     def test_it_is_version_1_and_the_chain_ends_at_the_latest_version(self):
         self.assertEqual(self.cm.file_version, 1)
-        self.assertEqual(config_models.SCHEMA_VERSION, 7)
+        self.assertEqual(config_models.SCHEMA_VERSION, 8)
         self.assertFalse(self.cm.read_only)
         self.assertEqual(self.cm.pending_questions, [])
+
+    def test_the_prompt_text_of_that_release_goes(self):       # #315
+        self.assertTrue(self.original['model_options']['common']['initial_prompt'])      # control
+        self.assertIsNone(self.cm.config['model_options']['common']['initial_prompt'])
 
     def test_no_problem_is_reported(self):
         self.assertEqual(self.cm.problems, [])

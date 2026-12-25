@@ -109,7 +109,7 @@ class OutputTokens(unittest.TestCase):
                 'use_api': False, 'local': {'backend': 'whispercpp'},
                 'whispercpp': {'model_path': '/models/ggml-large-v3.bin'}})
         self.assertEqual(result, 7)
-        v.assert_called_once_with('/models/ggml-large-v3.bin')
+        v.assert_called_once_with('/models/ggml-large-v3.bin', gently=True)
         count.assert_called_once_with(vocabulary, ' 你好 world')
         hf.assert_not_called()
 

@@ -401,7 +401,9 @@ ELEMENTS = [
              'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'DictionaryPage','HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'PreviewNeeds', '_Shown',      # #235: the Message in it is an element of its own
              'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'Strip[strip]', 'StyleParts', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdateSteps', 'UpdatesBlock', 'WinHotkeyInput',
-             'WinHotkeyPanel', 'widgets.AudioTimeline', 'widgets.ChipEditor',
+             'WinHotkeyPanel',
+             'WaitingNote',     # #296: the Message and the button in it are elements of their own
+             'widgets.AudioTimeline', 'widgets.ChipEditor',
              'widgets.FieldRow', 'widgets.LabeledSlider', 'widgets.Dropdown', 'widgets.EditableDropdown', 'widgets.ListEditor', 'widgets.InkRoom', 'widgets.DividingHeader', 'widgets._Header', 'widgets.VerticalTabs',
              'widgets._ChipArea',
              'widgets._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',

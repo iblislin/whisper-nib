@@ -79,6 +79,7 @@ NO_LIMIT_NEEDED = {
             'tls.py:_state': 'one key',
             'transcription.py:_CAPPED_MODELS': 'one class for each model class of the engine',
             'transcription.py:_not_removed': 'the old recordings that cannot be removed now; a removed one leaves',
+            'transcription.py:_rows_left': 'the recordings folders of one run; the next recording takes it out',
             'transcription.py:_swept': 'the recordings folders of one run',
             'transcription.py:_APP_VERSION': 'one value',
             'transcripts/folders.py:_looked': 'the transcripts folders of a run: one in the program',

@@ -18,6 +18,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 from unittest import mock
 
 parser = argparse.ArgumentParser()
@@ -47,7 +48,8 @@ from PySide6.QtWidgets import QApplication, QListWidget, QScrollArea  # noqa: E4
 app = QApplication(sys.argv)
 app.setCursorFlashTime(0)       # a blinking caret paints by the clock
 import semantic_gap  # noqa: E402
-from whisperwriter import app_paths, error_log, i18n, models, update_ui  # noqa: E402
+from whisperwriter import app_paths, config_models, daily_stats, error_log, i18n, models  # noqa: E402
+from whisperwriter import prompt_budget, transcription_timing, update_ui, whispercpp_tokens  # noqa: E402
 from whisperwriter.ui import app_window, correction_panel, dictionary_page  # noqa: E402
 from whisperwriter.ui import model_list, motion, rec_indicator  # noqa: E402
 from whisperwriter.ui import recent_errors, settings_window, status_page, transcripts_view  # noqa: E402
@@ -132,6 +134,19 @@ def fault_list_layout():
         self.parentWidget().parentWidget().doItemsLayout()
         step(self, at)
     leaving_rows.LeavingRows._step = with_layout
+
+
+def fault_rows_look_again():
+    """#337: each row of the model page looked for its files for its state, again for its size, and each time
+    for the bundled model."""
+    model_list.ModelList._once = lambda self, what, look: look()
+
+
+def fault_tokenizer_package():
+    """#381: the first dictation read the tokenizer with the package, which keeps Python's lock."""
+    def refused(path):
+        raise ValueError('not read by us')
+    whispercpp_tokens.read_merges = refused
 
 
 FAULTS = {name[len('fault_'):]: value for name, value in list(globals().items())
@@ -231,6 +246,8 @@ METHODS = {
         (status_page.StatusPage, 'refresh_facts'),
         (settings_window.SettingsWindow, 'refresh_conditions'),
         (settings_window.SettingsWindow, 'refresh_validation')],
+    # a settings page: the settings whose value is checked, by the widget and by the models
+    'values_checked': [(settings_window.Setting, 'validate'), (config_models, 'field_error')],
     # rows of lists that were built again
     'rows_made': [(correction_panel.CorrectionPanel, '_make_item'),
                   (fomantic_table.Table, 'set_rows', lambda table, rows, *a, **k: len(rows))],
@@ -240,7 +257,10 @@ METHODS = {
     'field_heights': [(fomantic_form.FormField, 'heightForWidth')],
     'blurred_px': [(numpy, 'apply_along_axis', lambda f, axis, a, *r, **k: a.size)],
     'file_calls': [(os, 'stat'), (os, 'listdir'), (os, 'scandir'), (builtins, 'open')],
+    # long calls that keep Python's lock: on whatever thread, the window stands still
+    'locked_reads': [(prompt_budget, '_from_package')],
 }
+ON_ANY_THREAD = ('locked_reads',)
 INTERACTIONS = {}
 
 
@@ -251,7 +271,7 @@ def interaction(function):
 
 def counted(act):
     rest()
-    with WorkCounter(app, METHODS) as work:
+    with WorkCounter(app, METHODS, ON_ANY_THREAD) as work:
         act()
         rest()
     return work
@@ -442,7 +462,7 @@ def dictated(page):
         with open(os.path.join(rec_dir, 'index.tsv'), 'a', encoding='utf-8') as index:
             index.write(f'20261202-0000{dictated.number:02d}-000.wav\t1.50\t新的一句\n')
         dictated.number += 1
-        history.state.reload()      # what main.py asks the popup for
+        history.state.dictated()    # what main.py does through the popup (CorrectionPopup.refresh)
     go(page)
     work = counted(act)
     return work
@@ -459,6 +479,29 @@ def dictation_ends_on_history():
 @interaction
 def dictation_ends_on_status():
     return dictated('狀態')
+
+
+@interaction
+def first_dictation_is_counted():
+    """What the first dictation of a start counts on threads of its own: the speed and the day's counts,
+    with each engine."""
+    go('狀態')
+    prompt_budget.forget_tokenizers()
+    found = []
+
+    def count():
+        for options in ({'local': {'backend': 'ctranslate2'}}, {'local': {'backend': 'whispercpp'}},
+                        {'use_api': True}):
+            transcription_timing.output_tokens('今天開會', options)
+            found.append(daily_stats.count_text('今天開會', daily_stats.tokenizer_source()())['whisper_tokens'])
+
+    def act():
+        worker = threading.Thread(target=count)
+        worker.start()
+        worker.join(60)
+    work = counted(act)
+    assert len(found) == 3 and min(found) > 2, found
+    return work
 
 
 @interaction

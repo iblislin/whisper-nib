@@ -482,9 +482,10 @@ class TheContinuousRecorderHandsOverItsSegments(unittest.TestCase):
         recorder.sample_rate = 16000
         self.taken = []
         recorder.takeSignal.connect(lambda samples: self.taken.append(samples))
-        patcher = mock.patch.object(ConfigManager, 'console_print')
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (mock.patch.object(ConfigManager, 'console_print'),
+                        mock.patch.object(rt_mod, 'keep_recording', return_value=None)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         return recorder
 
     def test_each_segment_handed_to_the_workers_comes_out_in_order_as_recorded(self):

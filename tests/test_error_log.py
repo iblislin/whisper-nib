@@ -350,7 +350,7 @@ class Simulate(unittest.TestCase):
                           'dead-mic', 'target-gone', 'font', 'export', 'skill', 'skill-remove',
                           'screen-locked', 'own-window', 'model-delete', 'clipboard-not-kept',
                           'another-window', 'transcript-delete', 'record-delete',
-                          'transcript-save'))
+                          'transcript-save', 'copy-delete'))
 
     def test_dev_mode_is_off_unless_asked_for(self):
         self.assertFalse(simulate.dev_mode([], {}))

@@ -17,6 +17,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -31,6 +32,7 @@ from PySide6.QtWidgets import QApplication, QFrame, QScrollArea  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter import training_exclusion  # noqa: E402
 from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -126,6 +128,73 @@ class SharedHistory(Case):
         self.panel.show()
         APP.processEvents()
         self.assertEqual(self.panel.list.count(), 12)
+
+
+class ReadWhenSeen(Case):
+    """#337: what a dictation adds is read when a view shows it: at once in a view that is open, else
+    when one opens."""
+
+    def dictate(self, text):
+        """What main.py does when a dictation has ended; returns the files read for it."""
+        self.said = getattr(self, 'said', 0) + 1
+        with open(os.path.join(self.tmp, 'index.tsv'), 'a', encoding='utf-8') as f:
+            f.write(f'20261024-1015{self.said:02d}-123.wav\t1.50\t{text} \n')
+        read = []
+
+        def opened(path, *args, **kwargs):
+            read.append(os.path.basename(str(path)))
+            return open(path, *args, **kwargs)
+        with mock.patch.object(cpn, 'open', opened, create=True), \
+                mock.patch.object(training_exclusion, 'open', opened, create=True):
+            self.popup.refresh()
+        return read
+
+    def newest(self, panel):
+        return panel.list.item(0).text() if panel.list.count() else ''
+
+    def test_nothing_is_read_while_no_view_is_open(self):
+        heard = []
+        self.state.historyChanged.connect(lambda: heard.append(1))
+        self.assertEqual((self.dictate('one'), heard), ([], []))
+
+    def test_an_open_view_shows_it_at_once_and_reads_each_file_once(self):
+        self.popup.open_popup()
+        self.assertEqual(sorted(self.dictate('one')),
+                         ['corrections-weak.jsonl', 'corrections.jsonl', 'index.tsv',
+                          'sessions.tsv', 'training-exclusions.jsonl'])
+        self.assertTrue(self.newest(self.popup.panel).endswith('one'))
+
+    def test_the_page_alone_is_enough(self):
+        page = CorrectionPage(self.state)
+        self.addCleanup(close_and_delete, page)
+        page.show()
+        self.assertTrue(self.dictate('one'))
+        self.assertTrue(self.newest(page.panel).endswith('one'))
+
+    def test_a_view_that_opens_later_shows_all_that_came_meanwhile(self):
+        page = CorrectionPage(self.state)
+        self.addCleanup(close_and_delete, page)
+        page.show()
+        page.hide()
+        self.dictate('one')
+        self.dictate('two')
+        page.show()
+        self.assertTrue(self.newest(page.panel).endswith('two'))
+        self.assertEqual(page.panel.list.count(), 14)
+        self.assertTrue(page.unlabelled_count.text().count('14'))
+        page.hide()
+        self.dictate('three')
+        self.popup.open_popup()
+        self.assertTrue(self.newest(self.popup.panel).endswith('three'))
+        self.assertEqual(self.popup.list.currentRow(), 0)
+
+    def test_an_exclusion_is_still_shown_after_a_reload(self):
+        self.popup.open_popup()
+        wav = self.state.entries[0][0]
+        self.state.set_excluded(wav, True)
+        self.dictate('one')
+        self.assertTrue(self.state.is_excluded(wav))
+        self.assertEqual(self.popup.list.item(1).data(Qt.UserRole), 'exclude')
 
 
 class SharedLabels(Case):

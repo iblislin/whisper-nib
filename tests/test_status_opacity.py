@@ -292,6 +292,9 @@ class AChangeWhileTheLabelIsUp(unittest.TestCase):
         self.show_still('recording')
         self.badge.set_session_text('今天下午三點開會')
         box = self.badge.transcript_box()
+        while box.advance_typing():     # by hand too: a character typed between two pictures is a difference
+            pass
+        self.assertEqual(box.shown_text(), '今天下午三點開會')
         before = on_screen(box)
         self.percent = 30
         self.badge._repaint_levels()

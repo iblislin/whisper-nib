@@ -166,6 +166,17 @@ model a profile selects, and while the file is hashed. Deleting the last model o
 delete that round's adapter too. The full MSI's model and adapter are ordinary files of the models
 folder, so they can be deleted; the next install of a full MSI brings them back.
 
+**Files that nobody uses (#309).** A quiet line on the 「狀態」 page and under the table names the model
+files of older rounds that no engine was started with for 30 days, with their sum, 「刪除」 and 「保留」.
+The program keeps the day itself, in `model-use.json` in the per-user data dir (`model_use.py`): the
+last start with each file, the day on which the file was first seen, each change of the model that
+runs, and the names the user keeps. It has names of our own files only, no paths. A file is named only
+while every start in those 30 days was with a newer round; another model or an API in between begins
+the time again. A missing or damaged record begins again too. What `model_delete.why_not` holds, a
+link, a file of the user's own and the original OpenAI models are never named. What an unfinished
+download left counts after 30 days without a new byte. A worker looks at the disk when one of the
+pages is shown, once, until something can have changed (`unused_models.py`).
+
 Under the table: 「下載位置：<models folder>」 and 「開啟資料夾」 (created first when missing). A source
 run downloads like an installed build (#154): the models releases are public and need no token, and
 the client is `updater.client_from_environment`, which no longer asks for a frozen build (that gate
@@ -248,6 +259,10 @@ does not do this copy.
 releases and their files are named. The workflow runs `ci.py fetch-models` and `ci.py model-file`
 (which read them, so the MSI bundles the newest round) and never spells them out; to add a round
 change `src/whisperwriter/models.py`, and keep every older release untouched (below).
+
+The VAD file belongs to no round. Its release and SHA-256 are pinned in `packaging/linux/pins.env`, for the
+AppImage and the Windows packages alike, and no `SHA256SUMS.txt` has to list it. To change it: a new pin,
+`models.VAD_FILE`, the old name into `models.EARLIER_VAD_FILES`, and `tools/make_vad_model.py`.
 
 ## Rounds of the model (#78)
 

@@ -9,7 +9,8 @@ reads these files, and no other user can. No Qt here.
 
 A copy goes when its text is in its place, or when the user deletes the transcript. One with a text
 that is nowhere else is never put back over a later transcript and never thrown away: `keep` gives it
-a name of its own, and it goes with the transcript.
+a name of its own, and it goes with the transcript, or when the user deletes the `kept` ones on the
+「逐字稿」 page (#369).
 """
 import json
 import os
@@ -20,6 +21,7 @@ from typing import NamedTuple
 
 FOLDER = 'transcripts-unsaved'
 _NAME = re.compile(r'^([0-9a-f-]+)\.json$')
+_KEPT = re.compile(r'^[0-9a-f-]+\.kept-\d+\.json$')
 
 
 class Place(NamedTuple):
@@ -158,6 +160,30 @@ def _finish_write(tmp):
 def keep(path):
     """Out of the way of the next copy of the same transcript, and no longer `found`."""
     os.replace(path, f'{path.removesuffix(".json")}.kept-{os.stat(path).st_mtime_ns}.json')
+
+
+def kept(where):
+    """The paths of all copies that `keep` has put aside. A place that cannot be looked at has none."""
+    paths = []
+    for place in where:
+        try:
+            if _is_ours(place.folder):
+                paths += [os.path.join(place.folder, name) for name in sorted(os.listdir(place.folder))
+                          if _KEPT.match(name)]
+        except OSError as error:
+            print(f'transcripts: a folder of copies cannot be looked at: {type(error).__name__}')
+    return paths
+
+
+def remove_kept(paths):
+    """Delete these of `kept`. The OSError of the first one that stayed, None when none is left."""
+    errors = [_remove(path) for path in paths]
+    for folder in {os.path.dirname(path) for path in paths}:
+        try:
+            os.rmdir(folder)                # only when nothing else is in it
+        except OSError:
+            pass
+    return next((error for error in errors if error is not None), None)
 
 
 def remove(where, tid, kept=True):

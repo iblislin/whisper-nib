@@ -49,6 +49,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import tempfile
 import threading
 import time
@@ -56,7 +57,8 @@ import time
 # --- the constant shared by CI and the app --------------------------------------------------
 
 SUMS_FILE = 'SHA256SUMS.txt'
-VAD_FILE = 'ggml-silero-v6.2.0.bin'             # small; bundled by both MSIs
+VAD_FILE = 'ggml-silero-v6.0.0.bin'             # small; in every package. Why v6.0: docs/whispercpp-backend.md
+EARLIER_VAD_FILES = ('ggml-silero-v6.2.0.bin',)     # what the packages carried before (up to 0.4)
 BUNDLED_FILE = 'ggml-whisper-turbo-zhtw.bin'    # the full MSI's model, under a variant-neutral name
 BUNDLED_RELATIVE = 'models/' + BUNDLED_FILE     # what the shipped default config says
 FULL_VARIANT = 'q8_0'                           # the model the full MSI carries
@@ -321,8 +323,13 @@ def bundled_model_path(frozen=None, executable=None):
     (a legacy name), or where a staged or source-tree package keeps it under BUNDLED_FILE. (rc.6
     full MSIs install it into the models directory instead; this path is still read.) The first
     of `bundled_model_paths()` that is a model file, else the current name."""
-    paths = bundled_model_paths(frozen, executable)
-    return next((p for p in paths if _is_model_file(p)), paths[0])
+    return (_bundled_model_file(frozen, executable)
+            or bundled_model_paths(frozen, executable)[0])
+
+
+def _bundled_model_file(frozen=None, executable=None):
+    """The first of `bundled_model_paths()` that is a model file, or None."""
+    return next((p for p in bundled_model_paths(frozen, executable) if _is_model_file(p)), None)
 
 
 def _same_path(a, b):
@@ -331,9 +338,10 @@ def _same_path(a, b):
 
 def _is_model_file(path):
     try:
-        return os.path.isfile(path) and os.path.getsize(path) > 0
-    except OSError:
+        found = os.stat(path)       # one look: the model page asks for every row (#337)
+    except (OSError, ValueError):
         return False
+    return stat.S_ISREG(found.st_mode) and found.st_size > 0
 
 
 def is_model_name(name):
@@ -428,7 +436,6 @@ def resolve_model(configured, environ=None, frozen=None, executable=None):
     3. 'bundled': the model of the full MSI.
     """
     from whisperwriter import app_paths
-    bundled = bundled_model_path(frozen, executable)
     if configured:
         path = app_paths.resolve_install_path(configured, frozen, executable)
         if (not any(_same_path(path, b) for b in bundled_model_paths(frozen, executable))
@@ -437,7 +444,8 @@ def resolve_model(configured, environ=None, frozen=None, executable=None):
     downloaded = downloaded_models(environ)
     if downloaded:
         return ModelChoice(_preferred_download(downloaded), 'models_dir')
-    if _is_model_file(bundled):
+    bundled = _bundled_model_file(frozen, executable)
+    if bundled:
         return ModelChoice(bundled, 'bundled')
     return NO_MODEL
 
@@ -914,12 +922,13 @@ LocalCheck = collections.namedtuple('LocalCheck', 'state path')
 # has no digest to compare it with: no sums, or none for this name)
 
 
-def local_candidates(remote, environ=None, frozen=None, executable=None):
+def local_candidates(remote, environ=None, frozen=None, executable=None, bundled=None):
     """The files that may be `remote` on this computer: its names in the models directories
     (every one of `model_dirs()`, the one in use first; in each the current name first, then the
     legacy ones, `asset_names`) and the model an rc.5 full install keeps under the install dir
     (when its variant.txt names this model). A preview adapter is where `find_adapter` looks
-    (#208: the full portable zip keeps it under the install dir). Only non-empty files."""
+    (#208: the full portable zip keeps it under the install dir). Only non-empty files. `bundled`: what
+    `bundled_here` said, for a caller that asks about many models."""
     found = []
     folders = model_dirs(environ)
     if is_adapter(remote.spec):
@@ -930,12 +939,18 @@ def local_candidates(remote, environ=None, frozen=None, executable=None):
             path = os.path.join(folder, name)
             if _is_model_file(path):
                 found.append(path)
-    bundled = bundled_model_path(frozen, executable)
-    here = _bundled_asset(frozen, executable)
-    if (_is_model_file(bundled) and here is not None and here.key == remote.key
-            and not any(_same_path(bundled, p) for p in found)):
-        found.append(bundled)
+    path, key = bundled if bundled is not None else bundled_here(frozen, executable)
+    if key == remote.key and not any(_same_path(path, p) for p in found):
+        found.append(path)
     return found
+
+
+def bundled_here(frozen=None, executable=None):
+    """(path, MODEL_ASSETS key) of the model under the install dir; (None, None) when there is none, or when
+    its variant.txt names no model."""
+    path = _bundled_model_file(frozen, executable)
+    asset = _bundled_asset(frozen, executable, os.path.basename(path)) if path else None
+    return (path, asset.key) if asset is not None else (None, None)
 
 
 SUMS_KIND = 'sums'          # a ResponseCache entry that is a SHA256SUMS.txt (stored_expected)

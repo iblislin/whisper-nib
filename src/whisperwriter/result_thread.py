@@ -51,7 +51,7 @@ from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.preview_text import PreviewText
 from whisperwriter.sound_devices import original_rate, resolve_input_device
 from whisperwriter.transcribe_progress import Progress
-from whisperwriter.transcription import SessionSegment, recordings_dir, transcribe
+from whisperwriter.transcription import SessionSegment, keep_recording, recordings_dir, transcribe
 from whisperwriter.utils import ConfigManager
 
 log = logging.getLogger('result_thread')
@@ -607,7 +607,7 @@ class ContinuousRecorder(QThread):
         self._next_to_emit = 0
         self._queued = 0
         self._outstanding = 0                # queued and not yet emitted
-        self._originals = {}                 # #247: sequence number -> capture.Original to keep
+        self._kept = {}                      # sequence number -> what keep_recording gave (#296)
         # True while the stream is open: the label says REC for the whole session and turns
         # to Transcribing only after the user ends it, so a segment error in between hands
         # the label back to 'recording' once the error is shown.
@@ -759,8 +759,10 @@ class ContinuousRecorder(QThread):
             self._outstanding += 1
             self.recognisingSignal.emit(self._outstanding)      # #108: a segment is in flight
         self.segments_cut = self._queued
-        if original is not None:
-            self._originals[sequence] = original
+        # #296: now, not when a worker takes it: the program may end while it waits for its turn
+        saved = keep_recording(audio, original, SessionSegment(self.session_id, sequence + 1))
+        if saved is not None:
+            self._kept[sequence] = saved
         self._jobs.put((sequence, audio))
         self.takeSignal.emit(audio)
 
@@ -773,7 +775,7 @@ class ContinuousRecorder(QThread):
             if job is None:
                 return
             sequence, audio = job
-            original = self._originals.pop(sequence, None)
+            saved = self._kept.pop(sequence, None)
             if not self.is_running:
                 continue                       # cancelled: nothing is emitted any more
             text = None
@@ -781,7 +783,7 @@ class ContinuousRecorder(QThread):
                 started = time.time()
                 if previous and record_delete.was_deleted(recordings_dir(), self.session_id, spoken):
                     previous = None             # #354: a deleted text is not sent any more
-                kept = {} if original is None else {'original': original}
+                kept = {} if saved is None else {'saved': saved}
                 with self._waits:
                     text = transcribe(audio, self.local_model,
                                       context=previous if use_context else None,

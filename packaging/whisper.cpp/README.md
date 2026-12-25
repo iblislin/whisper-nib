@@ -1,7 +1,7 @@
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# whisper.cpp 的 patch（串流 block-causal encoder、decoder 路徑、可開關的 adapter、server 的串流路由與 prompt 的切法，#169、#170、#189、#208、#294）
+# whisper.cpp 的 patch（串流 block-causal encoder、decoder 路徑、可開關的 adapter、server 的串流路由、prompt 的切法與速度，#169、#170、#189、#208、#294、#338）
 
 `patches/` 是套在 **whisper.cpp v1.9.6**（commit `96ec4d9`，WhisperNib 釘選的版本）上的 `git format-patch` 系列。
 它加上串流 block-causal encoder、用模型自己的 decoder 逐步解碼的文字輸出（rule pad1-e、local agreement），與它們的
@@ -26,8 +26,36 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 | `0014-Fix-the-use-after-free-when-the-KV-cache-re-allocati.patch` | **上游 master 的 `9f255e3b`（#4218）原樣 cherry-pick；下一個含它的 whisper.cpp 版本就可以拿掉**。第一次用 beam 時 self-attention 的 KV cache 要加大，配置失敗時 v1.9.6 把呼叫端的 state 釋放掉，之後再用或再釋放就崩潰；修正後保留 state，並把 cache 配回預設大小（約 10 MB）。連這 10 MB 也配不到時，下一個要偵測語言的請求仍會讓 process 停在 assertion | `src/whisper.cpp` +11 / −2 |
 | `0015-server-streaming-preview-routes-stream-adapter.patch` | `whisper-server` 加 `--stream-adapter`、`--stream-language` 與 `/stream/*` 路由：同一個 process、同一份模型，邊錄邊給預覽，`/inference` 同時照常服務（見下面「server 的串流路由」） | `examples/server/stream-routes.h` +511、`examples/server/server.cpp` +44 / −1、`examples/server/CMakeLists.txt` ±1 |
 | `0016-whisper-cut-the-prompt-into-tokens-as-the-model-s-to.patch` | `tokenize()`（prompt 切成 token）改成和模型自己的 tokenizer 相同：從單一位元組開始，反覆合併 id 最小的相鄰一對（byte pair encoding），不合併成 special token；切詞改用 Unicode 的字母與數字（以前只認 ASCII），不再用 `std::regex`。載入模型時印一行 `whisper_model_load: prompt tokenizer = bpe`，讓自己數 prompt token 的程式（WhisperNib）知道這個 server 用哪一種切法；server 的自我測試（`wcpp_server_test.py` 的 `tokens`）比對兩邊的數目（#294） | `src/whisper.cpp` +144 / −39、`src/whisper-unicode.h` +218（產生的表） |
+| `0017-whisper-start_prompt-a-text-that-only-the-first-wind.patch` | 新的欄位 `start_prompt`（server 的表單欄位，`whisper_full_params` 也有）：只有第一個窗格讀的文字，接在 `initial_prompt` 後面，用它剩下的 token。沒有這個欄位時逐位元組不變。server 的自我測試是 `wcpp_server_test.py` 的 `start_prompt`（#315） | `src/whisper.cpp` +24 / −1、`include/whisper.h` +5、`examples/server/server.cpp` +6 |
+| `0018-whisper-run-the-voice-detection-inside-whisper_full-.patch` | `whisper_full` 裡的語音偵測只用一個執行緒。每 32 ms 的聲音只有約 0.1 ms 的計算，四個執行緒互相等待的時間比計算還長（#338） | `src/whisper.cpp` +1 |
+| `0019-whisper-drop-a-sort-in-the-beam-search-whose-result-.patch` | beam search 不再排序一份沒有人讀的分數（#338） | `src/whisper.cpp` −19 |
+| `0020-whisper-keep-the-sequences-of-a-cache-cell-as-bits-n.patch` | decoder 的 cache 每一格用位元記住屬於哪些 beam，不用 `std::set`（#338） | `src/whisper.cpp` +11 / −2 |
+| `0021-whisper-copy-the-decoder-s-positions-and-scores-in-o.patch` | 位置一次送上去，相鄰的分數一次拿回來；每拿一次都要等顯示卡（#338） | `src/whisper.cpp` +8 / −5 |
+| `0022-whisper-spectrogram-skip-the-empty-part-of-each-mel-.patch` | 計算頻譜時跳過 mel filter 裡是零的部分（#338） | `src/whisper.cpp` +44 / −3 |
+| `0023-whisper-compute-the-log-probabilities-with-fewer-exp.patch` | 計算機率時略過太小、加了也不會改變總和的項（#338） | `src/whisper.cpp` +63 / −20 |
+| `0024-whisper-beam-search-draw-from-the-likely-tokens-only.patch` | beam search 先只從可能的 token 裡抽；抽到的位置太靠近邊界時，才用全部的 token 重抽（#338） | `src/whisper.cpp` +104 / −11 |
+| `0025-whisper-take-the-no-speech-probability-from-this-dec.patch` | 「這一段沒有人說話」的機率改從這一次解碼自己的分數計算。以前讀到的是上一次解碼留下來的分數（#339）。**會改變結果**，見下面。上游有兩個相同修正的 PR（[#3945](https://github.com/ggml-org/whisper.cpp/pull/3945)、[#4068](https://github.com/ggml-org/whisper.cpp/pull/4068)）還沒合併；含它的版本出來後就可以拿掉。large-v3-turbo 與 r7.1 對任何聲音都給約 1e-10，所以這個門檻對它們沒有作用，靜音要靠語音偵測擋掉 | `src/whisper.cpp` +11 / −2 |
+| `0026-whisper-take-the-adapter-s-model-fingerprint-while-t.patch` | adapter 要比對的模型指紋，改在讀檔時計算。以前從記憶體讀回權重；在有 AVX2 的處理器上，q4_0 的權重被 ggml 重新排列過，不能讀回來，server 就崩潰（#295）。`whisper_fingerprint()` 的參數是張量的名字，之後要第二種指紋時，多給一份名單就好 | `src/whisper.cpp` +38 / −23 |
+| `0027-whisper-keep-the-voice-detection-s-segments-in-the-g.patch` | 語音偵測的段落清單寫進呼叫端給的 state。以前一律寫進 `ctx->state`，所以第二個 state 拿不到自己的段落，兩個執行緒還會同時改同一份清單。目前沒有呼叫端用到第二個 state，結果不變（#335） | `src/whisper.cpp` +5 / −3 |
+| `0028-vad-give-the-Silero-model-the-samples-before-each-wi.patch` | 語音偵測照 Silero 原本的用法，把前一個窗格的最後 64 個 sample 一起給模型。原版用鏡射的聲音代替，算出來的機率不對。自我測試是 `wcpp_server_test.py` 的 `detection`（#306） | `src/whisper.cpp` +21 / −18 |
+| `0029-whisper-go-on-where-the-text-ended-when-only-speech-.patch` | 只在語音偵測開著時作用。30 秒的窗格提早結束，或文字沒有結束時間時，從文字結束的地方繼續聽。原版直接跳到 30 秒後，中間的話就不見了。自我測試是 `windows`（#306） | `src/whisper.cpp` +21 / −1 |
 
-16 個 patch，合計 15 個檔；ggml 與 `include/whisper.h` 沒有改。
+29 個 patch，合計 16 個檔；ggml 沒有改。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
+
+**0018–0024 只讓處理器少做事，結果的每一個位元都不變**（文字、token、機率、時間）。8 秒的錄音在 RTX 5060 Ti 上從 338 ms
+降到 244 ms（Vulkan）。改到這幾段程式碼時，要用同一批公開錄音比對新舊兩個版本，並且準備一個故意改壞的版本，確認比對看得出差別。
+
+**0025 對 large-v3-turbo 沒有影響，對別的模型有。** 這個機率超過 0.6，而且文字的平均對數機率低於 −1 時，whisper.cpp 會丟掉那一段。
+
+| 模型 | 沒有人說話時的機率 | 結果 |
+|---|---|---|
+| large-v3-turbo 與我們的 r7.1 | 約 1e-10，永遠不會超過 0.6 | 222 段公開錄音，文字全部相同 |
+| ggml-base | 約 0.9 | 關掉語音偵測時，102 段雜音裡印出文字的從 102 段降到 48 段；120 段小聲或有雜音的說話裡，有 2 段原本看得懂的文字不見了 |
+
+別的模型沒有量過。
+
+**0028 與 0029 要和 Silero v6.0 的檔案一起用。** 只有兩個 patch 時，漏字的長錄音沒有變少（470 段裡維持 67 段）；
+加上 v6.0 才降到 53 段。理由見 [`docs/whispercpp-backend.md`](../../docs/whispercpp-backend.md)「VAD 模型」。
 
 ## 套用
 
@@ -43,7 +71,7 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 **CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
 （`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
 這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
-`eb1186209b341ec0a459b717b68eee3f24e57555`，16 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`55ef61259033cba68ed9c4c512025a62d667bfb0`，29 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
 `.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
 （`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
 
@@ -95,6 +123,12 @@ python tools/streaming-d/wcpp_server_test.py --server build/bin/whisper-server -
     --adapter <r6 的 adapter> --wrong-adapter <別的底模的 adapter> --clip <12 s 以上的 16 kHz wav>       # /stream 路由
 ```
 
+q4_0 的模型在處理器上載入 adapter（#295）要用真的模型檢查。最後一行必須是 `ready` 或 `failed -7`，不能是崩潰：
+
+```bash
+build/bin/whisper-server -m <q4_0 的 ggml 模型> -ng --stream-adapter <adapter.gguf>
+```
+
 CI 用 sanitizer 建置與很小的合成模型跑同樣的測試；本機的指令是 `tools/native-sanitizers.sh asan`（或 `tsan`），見
 [`docs/whispercpp-backend.md`](../../docs/whispercpp-backend.md)「用 sanitizer 檢查 fork」。
 
@@ -112,7 +146,7 @@ adapter 檔（GGUF）由 `tools/streaming-d/wcpp_adapter.py` 從 PyTorch 的 `ad
 
 0001–0013 由 fork 的 `block-causal-189` branch 產生（`git format-patch 96ec4d9..block-causal-189`；先前的系列在
 `block-causal-m3b`，是它的前 10 個 commit）；在這 13 個之上，0014 是上游的 commit（`git cherry-pick -x`），
-0015 與 0016 是我們的 commit。改 patch 時整個系列一起換，並在上面的表更新行數。換完後在乾淨的 `96ec4d9`
+0015 之後都是我們的 commit。改 patch 時整個系列一起換，並在上面的表更新行數。換完後在乾淨的 `96ec4d9`
 上 `git am` 一次，確認 tree hash 與 fork branch 的相同，再把新的 tree hash 寫進 `pins.env` 與 `windows-msi.yml` 的
 `WHISPER_CPP_PATCHED_TREE`（建置會檢查它；兩個 workflow 的快取 key 含 patch 檔，所以換 patch 會自動重建）。
 

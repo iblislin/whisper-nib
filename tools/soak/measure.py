@@ -23,13 +23,15 @@ What one reading holds:
 first time) and do not count. Of the rounds after them the SECOND HALF decides, by the median of the
 slopes between every two readings (Theil-Sen), and only when nearly every later reading is higher
 than the earlier ones. A cache with a limit is no leak: the known ones are emptied before each
-reading (`empty_caches`), and another one that is full stands still.
+reading (`empty_caches`), and another one that is full stands still. The threads on which Qt paints
+have a limit too, and are ended before each reading (`end_pool_threads`).
 
 `python tools/soak ... --action control-leak` and its neighbours are the controls: leaks made on purpose,
 which must be found, and churn, which must not be.
 """
 import collections
 import ctypes
+import functools
 import gc
 import itertools
 import json
@@ -156,12 +158,14 @@ class Loop:
         self._run.exec()
 
 
+# The caches of fomantic_qt._box that hold images of shadows, each with a limit.
+SHADOW_CACHES = ('_SHADOW_CACHE', '_inset_full_cache', '_inset_boxes')
+
+
 def empty_caches():
     """Empty the caches that have a limit. One that is still filling looks exactly like a leak: Qt's
     pixmap cache takes 10 MB of small icons first, a memo of fomantic-qt up to 4096 texts. A cache
     WITHOUT a limit is left alone, so it does show up."""
-    import functools
-
     from PySide6.QtGui import QPixmapCache
     QPixmapCache.clear()
     for obj in gc.get_objects():
@@ -173,6 +177,32 @@ def empty_caches():
     bold = sys.modules.get('fomantic_qt._synth_bold')
     if bold is not None:
         bold.clear()
+    # The images of the shadows. The size of the box is in the key, so an animation of the size makes
+    # a new one at each moment that it is painted: how many there are is a matter of the clock
+    # (fomantic-qt #85).
+    box = sys.modules.get('fomantic_qt._box')
+    for name in SHADOW_CACHES:
+        getattr(box, name, {}).clear()      # (tests/test_soak_measure.py fails when a name is wrong)
+
+
+@functools.lru_cache(maxsize=None)
+def gui_pool():
+    """The thread pool on which Qt paints large areas. Qt has no public name for it."""
+    import PySide6
+    import shiboken6
+    from PySide6.QtCore import QThreadPool
+    gui = ctypes.CDLL(os.path.join(os.path.dirname(PySide6.__file__), 'Qt', 'lib', 'libQt6Gui.so.6'))
+    find = gui._ZN22QGuiApplicationPrivate15qtGuiThreadPoolEv
+    find.restype = ctypes.c_void_p
+    return shiboken6.wrapInstance(find(), QThreadPool)
+
+
+def end_pool_threads():
+    """End the threads of Qt's pool for painting (Linux). It starts one more when none is idle at that
+    moment, up to a limit, and each is two QObjects: how many there are is a matter of the clock
+    (fomantic-qt #85)."""
+    if sys.platform.startswith('linux'):
+        gui_pool().waitForDone()
 
 
 class Reader:
@@ -183,6 +213,7 @@ class Reader:
     def read(self):
         """One reading: ({figure: number}, {type name: number of Python objects})."""
         empty_caches()
+        end_pool_threads()
         for _ in range(3):              # a pass can free what keeps the next one's garbage
             gc.collect()
         types = collections.Counter()

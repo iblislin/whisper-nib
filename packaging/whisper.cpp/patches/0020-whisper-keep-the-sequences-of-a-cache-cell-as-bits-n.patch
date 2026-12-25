@@ -1,0 +1,47 @@
+From e2dbbe4147df29fd8b5dd54b5b1b0d3ed3ee2994 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Fri, 25 Dec 2026 10:53:49 +0800
+Subject: [PATCH] whisper : keep the sequences of a cache cell as bits, not as
+ a std::set
+
+The self-attention cache has thousands of cells, each with a std::set of the
+sequences that use it, and the beam search goes through all of them several
+times a step (whisper_kv_cache_seq_cp, _seq_rm) when the beams change places.
+A sequence id is always under 2*WHISPER_MAX_DECODERS = 16, so the set fits
+into one uint32_t; a static_assert watches the limit. No memory is taken and
+given back for each cell any more. The result is the same in all bits.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 7b174e4..fa7e3fd 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -679,10 +679,19 @@ struct whisper_layer_decoder {
+ struct whisper_kv_cell {
+     whisper_pos pos = -1;
+ 
+-    std::set<whisper_seq_id> seq_id;
++    // a set of small numbers: decoders 0..7, and 8..15 while the beams change places
++    struct seq_set {
++        uint32_t bits = 0;
++        void insert(whisper_seq_id id)       { bits |=   1u << id; }
++        void erase (whisper_seq_id id)       { bits &= ~(1u << id); }
++        void clear ()                        { bits = 0; }
++        bool empty () const                  { return bits == 0; }
++        bool has   (whisper_seq_id id) const { return bits >> id & 1u; }
++    } seq_id;
++    static_assert(2*WHISPER_MAX_DECODERS <= 32, "a sequence id must fit into the bits");
+ 
+     bool has_seq_id(const whisper_seq_id & id) const {
+-        return seq_id.find(id) != seq_id.end();
++        return seq_id.has(id);
+     }
+ };
+ 
+-- 
+2.56.1
+

@@ -15,7 +15,7 @@ Arms:
   app               whisper.cpp as the Windows build ships it: the app's own WhisperCppBackend with the
                     options of the shipped default config (tools/make_windows_default_config.py:
                     language zh, temperature 0, beam 5, suppress_nst, condition_on_previous_text off,
-                    VAD Silero v6.2.0 at threshold 0.5, min silence 2000 ms, pad 400 ms, no hotwords), and
+                    VAD Silero v6.0.0 at threshold 0.5, min silence 2000 ms, pad 400 ms, no hotwords), and
                     the app's post-processing of the text. The recorder's own gate is not part of it.
   whispercpp-novad  the same server and request with VAD off: the model's raw behaviour on whisper.cpp
   ct2-novad         faster-whisper (CTranslate2), beam 5, language zh, vad_filter off, no previous text
@@ -206,7 +206,7 @@ def main(argv=None):
     r.add_argument('--out', required=True)
     r.add_argument('--server', help='whisper-server executable (whisper.cpp v1.9.6)')
     r.add_argument('--model', help='ggml model file (r6 q8_0)')
-    r.add_argument('--vad-model', help='ggml-silero-v6.2.0.bin')
+    r.add_argument('--vad-model', help='ggml-silero-v6.0.0.bin')
     r.add_argument('--device', default='gpu', choices=('gpu', 'cpu'))
     r.add_argument('--threads', type=int, default=4)
     r.add_argument('--ct2-dir', help='CTranslate2 model folder (ct2-novad)')

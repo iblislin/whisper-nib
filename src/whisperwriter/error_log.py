@@ -71,6 +71,7 @@ LABEL = 'label'
 # Another stage (#354): the folder of a transcript could not be deleted. Likewise.
 TRANSCRIPT_DELETE = 'transcript-delete'
 RECORD_DELETE = 'record-delete'         # the same for a dictation
+COPY_DELETE = 'copy-delete'             # and for a copy of a transcript that was kept (#369)
 # Another stage (#351): a transcript could not be saved, twice in a row. Likewise. The exception's
 # `transcript_name` is the name that the list shows.
 TRANSCRIPT_SAVE = 'transcript-save'
@@ -107,11 +108,12 @@ MODEL_NOT_DELETED = 'model-not-deleted'     # a downloaded model's file stayed (
 LABELS_NOT_SAVED = 'labels-not-saved'       # of a whole continuous recording (#321)
 TRANSCRIPT_NOT_DELETED = 'transcript-not-deleted'   # its text, and a recording's sound, stayed (#354)
 RECORD_NOT_DELETED = 'record-not-deleted'           # nor all of a dictation (#354)
+COPY_NOT_DELETED = 'copy-not-deleted'               # nor a kept copy of a transcript (#369)
 TRANSCRIPT_NOT_SAVED = 'transcript-not-saved'       # it is in memory, and is tried again (#351)
 # #357: the server answers its health checks, but no text came
 SERVER_TOO_SLOW = 'server-too-slow'     # within api_watch.FAR_S
 SERVER_CUT_OFF = 'server-cut-off'       # something in between ended the request first (a proxy's limit)
-CODES = (SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
+CODES = (SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, COPY_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
          NO_PASTE_KEY, NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN, ANOTHER_WINDOW, INTERRUPTED, PROGRAM_BUSY,
          CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
@@ -190,6 +192,7 @@ _TITLES = {
     MODEL_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'The model was not deleted'),
     TRANSCRIPT_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'The transcript was not deleted'),
     RECORD_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'The dictation was not fully deleted'),
+    COPY_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'The copy of a transcript was not deleted'),
     TRANSCRIPT_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'The transcript is not saved yet'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'The corrections were not saved'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'The old text was not replaced'),
@@ -258,6 +261,8 @@ _SUMMARIES = {
         'error_log', 'A transcript could not be deleted, and is still in the list'),
     RECORD_NOT_DELETED: QT_TRANSLATE_NOOP(
         'error_log', 'A part of a dictation could not be deleted, and it is still in the list'),
+    COPY_NOT_DELETED: QT_TRANSLATE_NOOP(
+        'error_log', 'A kept copy of a transcript could not be deleted'),
     TRANSCRIPT_NOT_SAVED: QT_TRANSLATE_NOOP(
         'error_log', 'The transcript "{name}" could not be saved'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP(
@@ -349,6 +354,9 @@ _ADVICE = {
     RECORD_NOT_DELETED: QT_TRANSLATE_NOOP(
         'error_log', 'Another program may have its sound open: close it and delete the dictation '
         'again; the details say which file'),
+    COPY_NOT_DELETED: QT_TRANSLATE_NOOP(
+        'error_log', 'Another program may have the file open: close it and try again; the details '
+        'say which file'),
     TRANSCRIPT_NOT_SAVED: QT_TRANSLATE_NOOP(
         'error_log', 'Its text is still there while WhisperNib runs, and saving is tried again by '
         'itself. Check that the disk has room and that you may write to the folder; the details say '
@@ -407,6 +415,7 @@ _HINTS = {
     MODEL_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use the file'),
     TRANSCRIPT_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use its files'),
     RECORD_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use its files'),
+    COPY_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use the file'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'Check the space on the disk'),
     TRANSCRIPT_NOT_SAVED: QT_TRANSLATE_NOOP(
         'error_log', '{name}: the text is still there; check the disk'),
@@ -586,6 +595,8 @@ def classify(exc, stage=None):
         return EXPORT, TRANSCRIPT_NOT_DELETED
     if stage == RECORD_DELETE:
         return EXPORT, RECORD_NOT_DELETED
+    if stage == COPY_DELETE:
+        return EXPORT, COPY_NOT_DELETED
     if stage == TRANSCRIPT_SAVE:
         return EXPORT, TRANSCRIPT_NOT_SAVED
     if stage == 'recording':

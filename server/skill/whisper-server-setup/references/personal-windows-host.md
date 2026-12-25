@@ -61,8 +61,8 @@ with the adapter's address, not with `localhost`.
 
 | Install | Server | VAD model | Model |
 |---|---|---|---|
-| MSI (either variant) | `%LOCALAPPDATA%\Programs\WhisperNib\whisper.cpp\whisper-server.exe` | `…\Programs\WhisperNib\models\ggml-silero-v6.2.0.bin` | `%LOCALAPPDATA%\WhisperNib\models\ggml-*.bin` (the with-model MSI puts `ggml-whisper-turbo-zhtw-r4-q8_0.bin` there; the app-only MSI has none until the app downloaded one; a machine that used the program under its old name has `…\WhisperWriter\models`) |
-| portable zip, unpacked | `<unpacked>\WhisperNib\whisper.cpp\whisper-server.exe` (measured on `WhisperNib-0.3.1-rc.2-portable.zip`) | `<unpacked>\WhisperNib\models\ggml-silero-v6.2.0.bin` | the with-model zip has `<unpacked>\WhisperNib\models\ggml-whisper-turbo-zhtw.bin`; the app-only zip has none |
+| MSI (either variant) | `%LOCALAPPDATA%\Programs\WhisperNib\whisper.cpp\whisper-server.exe` | `…\Programs\WhisperNib\models\ggml-silero-*.bin` | `%LOCALAPPDATA%\WhisperNib\models\ggml-*.bin` (the with-model MSI puts `ggml-whisper-turbo-zhtw-r4-q8_0.bin` there; the app-only MSI has none until the app downloaded one; a machine that used the program under its old name has `…\WhisperWriter\models`) |
+| portable zip, unpacked | `<unpacked>\WhisperNib\whisper.cpp\whisper-server.exe` (measured on `WhisperNib-0.3.1-rc.2-portable.zip`) | `<unpacked>\WhisperNib\models\ggml-silero-*.bin` | the with-model zip has `<unpacked>\WhisperNib\models\ggml-whisper-turbo-zhtw.bin`; the app-only zip has none |
 | a model the user downloaded | | | any multilingual ggml file (not `*.en`), e.g. `ggml-tiny.bin` / `ggml-base.bin` from `ggerganov/whisper.cpp` on Hugging Face; its path |
 
 No app installed yet: the release assets `WhisperNib-<version>-app.msi` or
@@ -83,7 +83,9 @@ Port `18080` (the Docker gateway uses `18180`; any free port will do, check it f
 # Where the app put things (an MSI install; for a portable zip set $app to the unpacked WhisperNib folder)
 $app    = Join-Path $env:LOCALAPPDATA 'Programs\WhisperNib'
 $server = Join-Path $app 'whisper.cpp\whisper-server.exe'
-$vad    = Join-Path $app 'models\ggml-silero-v6.2.0.bin'
+# Its name has the version (v6.2.0 up to WhisperNib 0.4, then v6.0.0): the newest file, not the highest number
+$vad    = Get-ChildItem (Join-Path $app 'models') -Filter 'ggml-silero-*.bin' -ErrorAction SilentlyContinue |
+          Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
 # The newest model the app knows: its own folder first, the pre-0.2.2 folder name second
 $folders = 'WhisperNib','WhisperWriter' | ForEach-Object { Join-Path $env:LOCALAPPDATA "$_\models" } | Where-Object { Test-Path $_ }
 $model  = Get-ChildItem $folders -Filter 'ggml-*.bin' | Where-Object Name -notlike 'ggml-silero*' |

@@ -426,7 +426,8 @@ An entry without a widget never makes a header.
 
 After the tabs and the bar exist: `wire_conditions()` (connect every controlling setting's change
 signals to `refresh_conditions`, then run it once) and `wire_validation()` (connect **every**
-setting's change signals to `refresh_validation`, then run it once). All reactions are live: no
+setting's change signals to its `edited`, which calls `setting_edited(setting)`, §7.2; then run
+`refresh_validation` once). All reactions are live: no
 Apply is needed for a setting to hide, grey out or turn red.
 
 ### 5.4 The bottom action bar
@@ -540,6 +541,13 @@ invalid **and** something is unapplied (`has_unsaved_changes()`, taken as false 
 `mark_clean`). Both buttons get the same tooltip: empty when valid, otherwise
 `Cannot apply: "{setting}" {message}` for the **first** invalid setting in window order, with the
 setting's `label`.
+
+`setting_edited(setting)` (#337): what an edit of one control does. It shows what
+`refresh_validation()` would show, and checks and marks that setting only, because the message and
+the mark of every other one depend on their own values. The whole form is checked instead when the
+setting is one of `config_models.CAN_CLASH` (what `conflicts()` reads: the two hotkeys, the two
+durations), or when a saved value has changed since the last whole check (`_mark_setting_clean`). A
+setting that decides about others runs `refresh_conditions()` as well, which ends in the whole check.
 
 ## 8. What is unapplied, Apply, OK, Reset, the API key
 

@@ -85,7 +85,7 @@ class Staging(unittest.TestCase):
         write(os.path.join(t, 'wcpp', 'LICENSE'), b'MIT')
         write(os.path.join(t, 'wcpp', 'samples', 'jfk.wav'))
         for name in ('ggml-whisper-turbo-zhtw-r7.1-q8_0.bin', 'ggml-whisper-turbo-zhtw-r7.1-f16.bin',
-                     'ggml-silero-v6.2.0.bin'):
+                     'ggml-silero-v6.0.0.bin'):
             write(os.path.join(t, 'models', name), name.encode())
         write(os.path.join(t, 'models', 'adapter', ci.bundled_adapter_name()), b'adapter')
 
@@ -306,7 +306,7 @@ class Licences(unittest.TestCase):
             write(os.path.join(t, 'app', 'WhisperNib.exe'))
             write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
             fake_wcpp_fork.write_marker(os.path.join(t, 'wcpp'))
-            for name in ('ggml-whisper-turbo-zhtw-r7.1-q8_0.bin', 'ggml-silero-v6.2.0.bin',
+            for name in ('ggml-whisper-turbo-zhtw-r7.1-q8_0.bin', 'ggml-silero-v6.0.0.bin',
                          os.path.join('adapter', ci.bundled_adapter_name())):
                 write(os.path.join(t, 'models', name))
             write(os.path.join(t, 'NOTICES.txt'), b'third party')
@@ -2054,7 +2054,7 @@ class FFmpegInTheBuild(unittest.TestCase):
         write(os.path.join(t, 'app', 'WhisperNib.exe'))
         write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
         fake_wcpp_fork.write_marker(os.path.join(t, 'wcpp'))
-        write(os.path.join(t, 'models', 'ggml-silero-v6.2.0.bin'))
+        write(os.path.join(t, 'models', 'ggml-silero-v6.0.0.bin'))
         ff = fake_ffmpeg_dir(os.path.join(t, 'ffmpeg-out'))
         out = os.path.join(t, 'stage')
         with contextlib.redirect_stdout(io.StringIO()):
