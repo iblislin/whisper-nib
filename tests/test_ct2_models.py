@@ -273,12 +273,14 @@ class OurOwnModel(unittest.TestCase):
 
     def test_r7_1_is_the_recommended_round_and_r6_and_r4_are_older(self):
         # #154: the `own` list is newest first, the first entry the only recommended one, and the
-        # rounds are the whisper.cpp list's (same release tags, same order)
+        # rounds are the whisper.cpp list's (same release tags, same order). Not in it: r8.1, which is
+        # offered beside r7.1 (#293), because this list goes with its engine in 0.5.0 (#272)
         own = ct2_models.own_models()
         self.assertEqual([s.key for s in own],
                          ['whisper-turbo-zhtw-r7.1', 'whisper-turbo-zhtw-r6', 'whisper-turbo-zhtw-r4'])
         self.assertEqual([s.recommended for s in own], [True, False, False])
-        self.assertEqual([s.tag for s in own], [r.tag for r in models.ROUNDS[:3]])
+        self.assertEqual([s.tag for s in own],
+                         [r.tag for r in models.ROUNDS if r.key not in models.BESIDE][:3])
         self.assertEqual([s.prefix for s in own],
                          ['ct2-whisper-turbo-zhtw-r7.1-', 'ct2-whisper-turbo-zhtw-r6-',
                           'ct2-whisper-turbo-zhtw-r4-'])

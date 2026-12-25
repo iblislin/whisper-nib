@@ -161,6 +161,14 @@ class WhoGetsIt(Machine):
         self.put(R71_F16)
         self.assertIsNone(self.pending())
 
+    def test_a_user_who_chose_r8_1_is_not_sent_to_another_round(self):
+        # #293: it is offered beside r7.1, so r7.1 is no "newer" model for its user
+        for spec in models.assets_of('r8.1'):
+            path = self.put(spec.file)
+            self.assertIsNone(self.pending(options(path=path)), spec.file)
+            os.remove(path)
+        self.assertIs(self.pending(options(path=self.put(R6_Q8))), models.NEWEST, 'control')
+
     def test_a_user_with_no_model_is_not(self):
         self.assertIsNone(self.pending())
 

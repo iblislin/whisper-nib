@@ -269,7 +269,7 @@ AppImage and the Windows packages alike, and no `SHA256SUMS.txt` has to list it.
 Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub release with its own
 `SHA256SUMS.txt` and its own file names. The list shows all of them at once:
 
-- `models.ROUNDS` is newest first; a round is "older" by position alone, and a new round is one new
+- `models.ROUNDS` begins with the recommended round; a round is "older" by position alone, and a new round is one new
   entry at the front plus one block of `MODEL_ASSETS` (key `<round>-<variant>`, e.g. `r7.1-q8_0`; r3.2
   predates the scheme and keeps its bare keys `q8_0` / `f16`, which never change). A round has q8_0 and
   f16; r7.1 also has q6_k (`r7.1-q6_k`, smaller, for computers without a graphics card, #272). A file
@@ -278,6 +278,14 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
   recommended (the primary download button), except where there is no discrete graphics card (the device
   setting is `cpu`, or the running server's log shows no GPU or an integrated one, `uma: 1`): then its
   q6_k (`models.recommended_asset`; nothing is probed, and nothing is switched by the program).
+- **A round beside the recommended one** (#293, the maintainer 2026-12-26): r8.1 writes listed words better,
+  but missed two limits of its own rule, so it is a choice and never the default. It stands right after
+  r7.1 in `ROUNDS` and is named in `models.BESIDE`. The rows are under a title of their own, 「另一種選擇」.
+  It is never recommended, bundled or announced. With no path set it is used only where no file of
+  r7.1 is on the computer. Whoever uses it does not get the one-time notice.
+  Its rows are hidden until its release was read, or while a copy is on this computer.
+  To make it the recommended round: put it in front, move `recommended`, take it out of `BESIDE`, and pin
+  a preview adapter in `ci.py` (`ADAPTER_PINS`).
 - `models.fetch_listing` reads every round's release. A round whose release cannot be read is left
   out (printed), the list fails only when none can be; each `RemoteModel` carries the
   `SHA256SUMS.txt` of ITS release (`download_model` verifies against that one, `fetch_expected`
@@ -316,6 +324,9 @@ q6_k one is selected, or is the only small one there, else q8_0
 |---|---|---|
 | `whisper-turbo-zhtw-r7.1-blockcausal1-adapter-v2.gguf` | `models-whisper-turbo-zhtw-r7.1-blockcausal1-v2` | r7.1 q6_k, q8_0 and f16 |
 | `whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf` | `models-whisper-turbo-zhtw-r6-blockcausal1` | r6 q8_0 and f16 |
+
+r8.1 has none yet, so it has no live preview; dictation works as usual. r7.1's does not fit it: the training
+changed the encoder, and the server refuses the file by its fingerprint.
 
 - **A release's file never changes** (#308). r7.1's first adapter,
   `whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf`, stays in its release as it was. It lists q8_0

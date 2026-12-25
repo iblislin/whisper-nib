@@ -48,6 +48,8 @@ SKIP = {'README.md', '.gitattributes'}      # not part of the model
 # as older): each is the GitHub release it is read from and the name its files carry there
 # (`<prefix><file name>`, listed in that release's SHA256SUMS.txt). A new round is a new entry at
 # the front: the app reads these four values per round and nothing else names the model.
+# r8.1 is not here: it is offered beside r7.1 (models.BESIDE, #293), its CT2 files are in its release
+# for others to use, and this list goes with the faster-whisper engine in 0.5.0 (#272).
 OWN = [
     {'key': 'whisper-turbo-zhtw-r7.1', 'name': 'whisper-turbo-zhtw r7.1',
      'tag': 'models-whisper-turbo-zhtw-r7.1', 'prefix': 'ct2-whisper-turbo-zhtw-r7.1-'},

@@ -344,9 +344,8 @@ class Download(ControllerCase):
 class Names(unittest.TestCase):
     def test_a_short_name_per_catalogue_model(self):
         self.assertEqual([models.short_name(s) for s in models.MODEL_ASSETS],
-                         ['r7.1 q8_0', 'r7.1 q6_k', 'r7.1 f16', 'r6 q8_0', 'r6 f16', 'r4 q8_0',
-                          'r4 f16', 'r3.2 q8_0',
-                          'r3.2 f16'])
+                         ['r7.1 q8_0', 'r7.1 q6_k', 'r7.1 f16', 'r8.1 q8_0', 'r8.1 q6_k', 'r8.1 f16',
+                          'r6 q8_0', 'r6 f16', 'r4 q8_0', 'r4 f16', 'r3.2 q8_0', 'r3.2 f16'])
 
     def test_the_catalogue_key_of_a_path(self):
         self.assertEqual(models.catalogue_key(os.path.join('x', Q8)), 'q8_0')
@@ -390,9 +389,9 @@ class Placement(ListCase):
         self.assertEqual([k for k in self.list.keys() if not k.endswith('-preview')],
                          [s.key for s in models.MODEL_ASSETS])
         # #235: the live preview's file is a row right after the models of its round
-        self.assertEqual(self.list.keys()[:7], ['r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16',
-                                                'r7.1-preview', 'r6-q8_0', 'r6-f16',
-                                                'r6-preview'])
+        self.assertEqual(self.list.keys()[:10], ['r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16',
+                                                 'r7.1-preview', 'r8.1-q8_0', 'r8.1-q6_k',
+                                                 'r8.1-f16', 'r6-q8_0', 'r6-f16', 'r6-preview'])
         self.assertEqual(self.list.title.text(), '可用的模型')
         self.assertEqual(self.list.cell_tooltip('q8_0', 0).split('\n\n')[0], Q8)
         self.assertIn('r3.2 q8_0', self.list.cell('q8_0', 0))
@@ -520,7 +519,10 @@ class States(ListCase):
         # #188: 「最新」 is a title row of the table; 「舊版」 is a collapsible title row of the
         # same table (#16 F8), and its rows follow it in that table
         table = self.list.table
-        self.assertEqual([table.cell(r, 0) for r in self.list.group_rows], ['最新'])
+        # #293: r8.1 stands between them under a title of its own
+        self.assertEqual([table.cell(r, 0) for r in self.list.group_rows], ['最新', '另一種選擇'])
+        self.assertEqual(self.list.group_members[self.list.group_rows[1]],
+                         ['r8.1-q8_0', 'r8.1-q6_k', 'r8.1-f16'])
         self.assertEqual(self.list.fold_title, '舊版')
         self.assertEqual(table.cell(self.list.fold_row, 0), '舊版')
         self.assertEqual(table.groups(), [self.list.fold_row])
@@ -535,10 +537,32 @@ class States(ListCase):
         self.assertEqual(newest, sorted(newest))
         self.assertEqual(older, sorted(older))
         self.assertLess(self.list.group_rows[0], newest[0])
-        self.assertEqual(self.list.fold_row, newest[-1] + 1)
+        self.assertEqual(self.list.group_rows[1], newest[-1] + 1)
+        self.assertEqual(self.list.fold_row, self.list.row_of['r8.1-f16'] + 1)
         self.assertEqual(table.group_rows(self.list.fold_row), older)
         layout = self.list.layout()
         self.assertLess(layout.indexOf(self.list.table), layout.indexOf(self.list.message))
+
+    def test_r8_1_has_no_row_before_it_is_published_unless_a_copy_is_here(self):
+        # #293: its release could not be read here (it does not exist yet): no row and no title, while
+        # the recommended round, whose release is not there either, keeps its rows
+        keys = ('r8.1-q8_0', 'r8.1-q6_k', 'r8.1-f16')
+        self.show_list()
+        self.assertIsNone(self.ctl.remote('r7.1-q8_0'))
+        self.assertNotIn('r7.1-q8_0', self.list.hidden_keys, 'control')
+        for key in keys:
+            self.assertIn(key, self.list.hidden_keys)
+            self.assertFalse(self.list.is_recommended(models.asset_by_key(key)))
+        self.put(models.asset_by_key('r8.1-q8_0').file, b'r81')
+        self.list.refresh()
+        self.assertNotIn('r8.1-q8_0', self.list.hidden_keys)
+        self.assertIn('r8.1-f16', self.list.hidden_keys)
+        # published: every row is there, without a copy
+        os.remove(os.path.join(self.dir, models.asset_by_key('r8.1-q8_0').file))
+        found = [models.RemoteModel(models.asset_by_key(k), {'id': 9, 'size': 5}, 5) for k in keys]
+        self.ctl.listing = self.ctl.listing._replace(models=[*self.ctl.listing.models, *found])
+        self.list.refresh()
+        self.assertFalse(set(keys) & set(self.list.hidden_keys))
 
     def test_a_group_title_is_one_bold_cell_across_every_column(self):
         from fomantic_qt.table import Span
@@ -886,8 +910,9 @@ class FoldedOlder(ControllerCase):
         self.assertEqual(self.phase(panel), 'closed')
         self.assertFalse(panel.folded_open())
         self.assertEqual(table.focusPolicy(), Qt.TabFocus)
-        # one table: 「最新」, its three models and their preview file, 「舊版」, its six models and one
-        self.assertEqual(table.row_count(), 1 + 4 + 1 + 7)
+        # one table: 「最新」, its three models and their preview file, 「另一種選擇」 and its three
+        # (#293), 「舊版」, its six models and one
+        self.assertEqual(table.row_count(), 1 + 4 + 1 + 3 + 1 + 7)
         self.assertEqual(len(table.group_rows(panel.fold_row)), 7)
         panel.show()
         self.assertFalse(panel.button('q8_0').isVisible())
@@ -897,10 +922,10 @@ class FoldedOlder(ControllerCase):
         panel = self.make()
         self.assertEqual(list(panel.table.headers), ['模型', '大小', '狀態', '動作'])
         self.assertEqual([panel.cell(k, 0) for k in panel.keys()],
-                         ['r7.1 q8_0', 'r7.1 q6_k', 'r7.1 f16', 'r7.1 即時預覽', 'r6 q8_0', 'r6 f16',
-                          'r6 即時預覽',
+                         ['r7.1 q8_0', 'r7.1 q6_k', 'r7.1 f16', 'r7.1 即時預覽',
+                          'r8.1 q8_0', 'r8.1 q6_k', 'r8.1 f16', 'r6 q8_0', 'r6 f16', 'r6 即時預覽',
                           'r4 q8_0', 'r4 f16', 'r3.2 q8_0', 'r3.2 f16'])
-        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 11)
+        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 14)
 
     def test_the_folded_rows_line_up_with_the_ones_above(self):
         # the newest model is in use and an older one is downloaded: its 「使用」 button is wider
@@ -1091,10 +1116,13 @@ class FoldRowInTheTable(ListCase):
         table, row = self.list.table, self.list.fold_row
         lay = table.layout()
         self.assertTrue(table.is_group(row) and table.rows[row].collapsible)
-        self.assertTrue(lay.shown[row - 1] and lay.shown[row])          # control: laid out
-        self.assertEqual(lay.rows[row].top(), lay.rows[row - 1].bottom(), 'no gap')
+        # the last row in view above it: r8.1's rows and their title are hidden here (#293)
+        last = max(r for r in range(row) if lay.shown[r])
+        self.assertEqual(last, self.list.row_of['r7.1-preview'])
+        self.assertTrue(lay.shown[row])                                 # control: laid out
+        self.assertEqual(lay.rows[row].top(), lay.rows[last].bottom(), 'no gap')
         self.assertEqual((lay.rows[row].left(), lay.rows[row].right()),
-                         (lay.rows[row - 1].left(), lay.rows[row - 1].right()))
+                         (lay.rows[last].left(), lay.rows[last].right()))
         # as tall as the 「最新」 row (which, the first body row, has no top border of its own)
         top = self.list.group_rows[0]
         self.assertEqual(lay.rows[row].height() - lay.boxes[row][0].border[0],

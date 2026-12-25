@@ -142,6 +142,7 @@ NO_CONTROLLER = QT_TRANSLATE_NOOP('model_list', 'Models cannot be downloaded fro
 DASH = '—'
 # a group's title is one bold cell across the whole row (Span): it takes no width of its columns
 GROUP_NEWEST = QT_TRANSLATE_NOOP('model_list', 'Newest')
+GROUP_BESIDE = QT_TRANSLATE_NOOP('model_list', 'Another choice')     # models.BESIDE (#293)
 GROUP_OLDER = QT_TRANSLATE_NOOP('model_list', 'Older')
 # #235: the live preview's file of a round, a row after the round's models
 PREVIEW_ROW = QT_TRANSLATE_NOOP('model_list', '{round} live preview')
@@ -459,13 +460,16 @@ class ModelList(QWidget):
 
     def groups(self):
         """[(a title row's text or None, the specs under it)]; the whisper.cpp list has the newest
-        round under 「最新」 and every older one under 「舊版」 (#78; the first group only when
-        the catalogue has an older round at all, so a one-round catalogue stays untitled)."""
+        round under 「最新」, one offered beside it under 「另一種選擇」 (#293) and every older one under
+        「舊版」 (#78; the first group only when the catalogue has another round at all, so a one-round
+        catalogue stays untitled)."""
         newest = [s for s in self.specs if models.is_newest(s)]
-        older = [s for s in self.specs if not models.is_newest(s)]
-        if not older:
+        beside = [s for s in self.specs if models.is_beside(s)]
+        older = [s for s in self.specs if s not in newest and s not in beside]
+        if not older and not beside:
             return [(None, self.specs)]
-        return [(tr(GROUP_NEWEST), newest), (tr(GROUP_OLDER), older)]
+        groups = [(GROUP_NEWEST, newest), (GROUP_BESIDE, beside), (GROUP_OLDER, older)]
+        return [(tr(title), specs) for title, specs in groups if specs]
 
     def name_cell(self, spec):
         """The first cell of the row: its name (the table breaks it at a space)."""
@@ -518,8 +522,13 @@ class ModelList(QWidget):
         """Whether the row is left out for now; a group whose rows are all hidden hides its title
         too. Here: a model that its round's release, which was read, does not carry (r7.1 q6_k
         before it is published, #272), and of which there is no copy on this computer: its
-        「下載」 could do nothing."""
+        「下載」 could do nothing. A round offered beside the recommended one (#293) is shown only once
+        its release was read, or for a copy that is here."""
         controller = self.controller
+        if models.is_beside(spec) and not models.is_adapter(spec):
+            listed = controller is not None and (controller.remote(spec.key) is not None
+                                                 or self._busy_with(spec.key))
+            return not listed and not self.local_files(spec)
         if controller is None or controller.listing is None or models.is_adapter(spec):
             return False
         return (spec.round in {m.spec.round for m in controller.listing.models}

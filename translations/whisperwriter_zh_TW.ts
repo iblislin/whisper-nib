@@ -4387,6 +4387,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>最新</translation>
     </message>
     <message>
+        <source>Another choice</source>
+        <translation>另一種選擇</translation>
+    </message>
+    <message>
         <source>Older</source>
         <translation>舊版</translation>
     </message>
@@ -4482,6 +4486,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Please download a model first, or switch to API mode in Settings</source>
         <translation>請先下載模型，或在設定改用 API 模式</translation>
+    </message>
+    <message>
+        <source>For people who keep a word list: finds the listed names more often, but may write a listed word that only sounds the same. Without a word list, stay with {newest}</source>
+        <translation>適合有自己詞庫的人：詞庫裡的詞更常寫對，但也可能寫成只是同音的那個詞。沒有詞庫請用 {newest}</translation>
     </message>
     <message>
         <source>An older round; {newest} is the newer one</source>
