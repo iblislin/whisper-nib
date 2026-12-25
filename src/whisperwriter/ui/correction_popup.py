@@ -54,7 +54,7 @@ from PySide6.QtWidgets import QApplication, QStyle, QVBoxLayout, QWidget
 
 from whisperwriter import app_paths
 from whisperwriter.i18n import QT_TRANSLATE_NOOP
-from whisperwriter.input_simulation import MODIFIER_RELEASE_TIMEOUT_S, active_window_id
+from whisperwriter.input_simulation import MODIFIER_RELEASE_TIMEOUT_S, NO_WINDOW, active_window_id
 from whisperwriter.ui import theme
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.wayland.session import is_wayland
@@ -264,6 +264,7 @@ class CorrectionPopup(QWidget):
         self._save_timer.setInterval(SAVE_POSITION_DELAY_MS)
         self._save_timer.timeout.connect(self._save_position)
         self._prev = None
+        self._from_tray = False         # see _target()
         # Set for the duration of a paste_requested emission (None otherwise); a slot reads
         # it to learn whether this was Shift+Enter and which row. The signal itself keeps
         # its two arguments so existing connections are unaffected.
@@ -520,18 +521,21 @@ class CorrectionPopup(QWidget):
 
     # -- opening ---------------------------------------------------------------
 
-    def open_popup(self, prev=None):
+    def open_popup(self, prev=None, from_tray=False):
         """
         Show the popup, to paste into `prev` (default: the window focused right now).
 
         The default is read BEFORE showing: once the popup is up, it is the focused
         window and there is nothing left to paste into.
+
+        `from_tray`: `prev` is not the window the user is in, but that of the newest dictation; see _target().
         """
         if self.isVisible():
             # A second request while open must not re-read prev: it would now be us.
             self._take_focus()
             return
         self._prev = prev if prev else active_window_id()
+        self._from_tray = from_tray
 
         self.shortcuts.set_hotkey(popup_hotkey_keys())  # it may have changed in Settings
         # Read fresh on every open, so a new label shows; both views follow the state.
@@ -565,6 +569,7 @@ class CorrectionPopup(QWidget):
             # The window the user is in right now is where the next paste should go.
             if prev:
                 self._prev = prev
+                self._from_tray = False
             self._take_focus()
 
     def _take_focus(self):
@@ -574,6 +579,8 @@ class CorrectionPopup(QWidget):
         self.activateWindow()
         if self._empty:
             self.setFocus()
+        elif self.edit.isHidden():      # a recording without a text is shown (#296)
+            self.list.setFocus()
         else:
             self.edit.setFocus()
             self.edit.moveCursor(QTextCursor.End)
@@ -636,8 +643,9 @@ class CorrectionPopup(QWidget):
 
         Both views of the shared state follow; the selected entry stays selected (it shifts
         down a row) and its text box is left exactly as it is, so an edit in progress is
-        never overwritten; only if nothing was selected does the newest entry get selected."""
-        self.state.reload()
+        never overwritten; only if nothing was selected does the newest entry get selected.
+        With both closed nothing is read: each reads when it opens (#337)."""
+        self.state.dictated()
 
     def toggle_playback(self):
         """Play / pause the selected recording (the timeline's button)."""
@@ -652,6 +660,16 @@ class CorrectionPopup(QWidget):
     def submit(self, verified=False):
         self.panel.submit(verified)
 
+    def _target(self, submission):
+        """The window `submission` goes to: the one the popup was opened for. Opened from the tray, that is
+        the window of the newest dictation, and a text that came late (#296) is not of it: it goes to its own
+        window, or to none (NO_WINDOW) when nobody knows that one."""
+        if self._from_tray:
+            place = self.state.late_place(self.state.entries[submission.row][0], submission.session_id)
+            if place is not None:
+                return place.get('window') or NO_WINDOW
+        return self._prev
+
     def _submitted(self, text, submission):
         """The panel recorded the label: the paste goes out after a short delay. The popup is
         NOT closed: the paste moves keyboard focus to the target window and the popup stays on
@@ -659,7 +677,7 @@ class CorrectionPopup(QWidget):
 
         Not so in a Wayland session (#141): a program cannot give the focus to a Wayland window,
         so the popup hides and the desktop gives it back to the window that had it before."""
-        target = self._prev
+        target = self._target(submission)
         self.pastes_pending += 1
 
         def paste():

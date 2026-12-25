@@ -145,6 +145,9 @@ def ui(**meta):
                      223 tokens; 'start': the first 223). A mapping {backend: 'end' | 'start'}
                      where the backends differ (#73, the hotwords); in API mode the counter
                      then names no end, the server's engine decides
+      budget_after   the path of another `token_budget` setting that comes first in the same
+                     prompt: with a local engine this text gets only the tokens that one leaves,
+                     and the counter says so (#315)
       openai_unsupported  True: api.openai.com does not receive this text (the counter says so
                      in API mode to that address)
       edited_in      'words' | 'rules': a list that a tab of the 「詞庫」 page edits, each change stored
@@ -192,7 +195,7 @@ APPLY_LEVELS = ('live', 'reload_backend', 'restart')
 # The version of the configuration file's shape (rc.7 item 1, docs/config-schema.md). 1 is what
 # 0.2.0 wrote before the key existed; every version above it is one upgrade step in
 # config_upgrade.STEPS (a test pins the two together). Raise it only together with a new step.
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 # `ui(portability=...)`, on every setting (a test fails for one without it): what may travel
 # with an exported configuration.
@@ -980,6 +983,7 @@ ACTIVATION_KEY = ('recording_options', 'activation_key')
 POPUP_HOTKEY = ('correction_popup', 'hotkey')
 MIN_DURATION = ('recording_options', 'min_duration')
 MAX_DURATION = ('recording_options', 'max_duration')
+CAN_CLASH = frozenset({ACTIVATION_KEY, POPUP_HOTKEY, MIN_DURATION, MAX_DURATION})   # what conflicts() reads
 
 
 def _duration_conflict(config):
@@ -1081,10 +1085,15 @@ class Common(Section):
     initial_prompt: Optional[str] = Field(
         None, title='Initial prompt',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, rows=4,
-                             token_budget='end'),
+                             token_budget='end', budget_after='model_options.common.hotwords'),
         description=(
-            'Text placed in front of every recording as if it had just been said, to steer '
-            'spelling, punctuation and style. OpenAI explains how the model uses it: '
+            'Text that the model reads right before a recording, as if it had just been said. It '
+            'steers spelling, punctuation and style.\n\n'
+            'Write a sentence in the style you want, for example: "The meeting starts at three this '
+            'afternoon. Please be on time." Leave it empty if you do not need it.\n\n'
+            'It works at the start: in a longer recording the recognized text takes its place. '
+            'Names and terms belong in the Dictionary, which works for the whole recording.\n\n'
+            'OpenAI explains how the model uses it: '
             'https://platform.openai.com/docs/guides/speech-to-text/prompting'))
     hotwords: StringList = Field(
         [], title='Hotwords',
@@ -1293,7 +1302,7 @@ class WhisperCpp(Section):
             unset_text=QT_TRANSLATE_NOOP('config_models', 'Not set: no VAD'),
             applies_when=[VAD_FILTER_ON]),
         description=(
-            'The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while '
+            'The ggml Silero voice activity model (ggml-silero-v6.0.0.bin). Used only while '
             'VAD filter is on, with the same thresholds faster-whisper uses: speech kept from '
             '0 ms, a pause counts from 2000 ms, 400 ms of padding.'))
     # rc.6 item 6: was the bool `use_gpu` (migrate_stored carries an old file over). An

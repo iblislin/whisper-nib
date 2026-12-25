@@ -384,16 +384,33 @@ class TheHotkeyTest(unittest.TestCase):
         held = [10 + step / 10 for step in range(30)]
         self.assertFalse(self.run_presses('command stop', 'press_to_toggle', held)[2])
 
-    def test_the_notices_name_the_lost_recording_only_when_nothing_keeps_it(self):
-        gone = main.tr(main.LONG_WAIT_NOT_KEPT)
-        for keep, said in ((0, True), (20, False), (-1, False)):
+    def test_the_notices_say_what_becomes_of_the_recording(self):
+        """It is lost only when nothing keeps it; else the list has it, with its button (#296)."""
+        for keep, then, given_up in ((0, main.LONG_WAIT_NOT_KEPT, main.LONG_WAIT_GIVEN_UP),
+                                     (20, main.LONG_WAIT_KEPT, main.LONG_WAIT_GIVEN_UP_KEPT),
+                                     (-1, main.LONG_WAIT_KEPT, main.LONG_WAIT_GIVEN_UP_KEPT)):
             with self.subTest(keep=keep):
-                self.assertEqual(gone in self.run_presses('hotkey', 'press_to_toggle', [10], keep=keep)[0][0],
-                                 said)
+                first, second = self.run_presses('hotkey', 'press_to_toggle', [10, 12], keep=keep)[0]
+                self.assertEqual((first.split('\n')[1], second), (main.tr(then), main.tr(given_up)))
                 host = mock.Mock()
                 with mock.patch.object(ConfigManager, 'get_config_value', return_value=keep):
                     main.WhisperWriterApp.tell_long_wait(host)
-                self.assertEqual(gone in host.notify.call_args.args[1], said)
+                self.assertEqual(host.notify.call_args.args[1].split('\n')[1], main.tr(then))
+
+    def test_the_notices_name_the_page_and_the_button_as_the_windows_do(self):
+        from i18n_support import use_language
+        from whisperwriter.i18n import translate
+        from whisperwriter.ui import app_window, waiting_note
+        self.addCleanup(use_language, 'en')
+        for language in ('zh_TW', 'en'):
+            use_language(language)
+            page = translate('app_window', app_window.CORRECTION_TAB)
+            button = translate('correction_popup', waiting_note.TRANSCRIBE_TEXT)
+            self.assertEqual((page, button), ('修正', '轉寫') if language == 'zh_TW' else ('Correction', 'Transcribe'))
+            for text in (main.LONG_WAIT_KEPT, main.LONG_WAIT_GIVEN_UP_KEPT):
+                with self.subTest(language=language, text=text):
+                    for name in (page, button):
+                        self.assertIn(f'「{name}」' if language == 'zh_TW' else f'"{name}"', main.tr(text))
 
     def test_control_without_a_long_wait_a_press_ends_the_recording_as_ever(self):
         for way, mode, stops in (('hotkey', 'press_to_toggle', 1), ('hotkey', 'continuous', 1),

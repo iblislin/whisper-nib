@@ -18,14 +18,16 @@ Whisper models (and whisper.cpp's embedded vocabulary) share the one tokenizer, 
 multilingual model's `tokenizer.json` gives the same count; an English-only (.en) model has its
 own.
 
-Importing this module costs nothing: the `tokenizers` package is imported only when a tokenizer
-file is loaded, and a machine without it gets `TokenizerUnavailable` with the reason in words,
-never a wrong number. The Windows MSI (rc.6) ships the package and assets/whisper-tokenizer.json,
-the last place `find_tokenizer_file` looks, so its counters work without a model cache.
+Importing this module costs nothing. A tokenizer file is read by our own code (FileTokenizer, #381); the
+`tokenizers` package is imported only for a file of another kind, and a machine without it gets
+`TokenizerUnavailable` with the reason in words, never a wrong number. The Windows MSI (rc.6) ships the
+package and assets/whisper-tokenizer.json, the last place `find_tokenizer_file` looks, so its counters
+work without a model cache.
 """
 import functools
 import glob
 import os
+import threading
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP
 
@@ -106,8 +108,15 @@ def count_tokens(text, tokenizer, leading_space=True):
     stripped = (text or '').strip()
     if not stripped:
         return 0
-    return len(tokenizer.encode((' ' if leading_space else '') + stripped,
-                                add_special_tokens=False).ids)
+    return token_length((' ' if leading_space else '') + stripped, tokenizer)
+
+
+def token_length(text, tokenizer):
+    """The tokens of `text` as it is: a FileTokenizer's count, or that of a `tokenizers.Tokenizer` (an engine's
+    own)."""
+    if isinstance(tokenizer, FileTokenizer):
+        return tokenizer.count(text)
+    return len(tokenizer.encode(text, add_special_tokens=False).ids)
 
 
 def leading_space(use_api, backend):
@@ -198,9 +207,39 @@ def find_tokenizer_file(model_dir=None, model_name=None, cache_dirs=None, bundle
     return None if english_only else bundled
 
 
-@functools.lru_cache(maxsize=4)
+class FileTokenizer:
+    """Counts as the `tokenizer.json` it was made of. Read and counted in Python (#381): `tokenizers` holds
+    Python's lock while it reads such a file, and the window stood still for up to 0.16 s."""
+
+    def __init__(self, vocabulary):
+        self._vocabulary = vocabulary
+
+    def count(self, text):
+        """The tokens of `text` as it is; special ones that are written out (`<|zh|>`) are text."""
+        from whisperwriter import whispercpp_tokens
+        return whispercpp_tokens.count_tokens(self._vocabulary, text)
+
+
+_loading = threading.Lock()
+
+
 def load_tokenizer(path):
-    """The tokenizer of a `tokenizer.json` (cached); TokenizerUnavailable when it cannot be had."""
+    """What counts as the `tokenizer.json` does (cached); TokenizerUnavailable when it cannot be had."""
+    with _loading:          # two threads ask for it after the first dictation: the file is read once
+        return _load(path)
+
+
+@functools.lru_cache(maxsize=4)
+def _load(path):
+    from whisperwriter import whispercpp_tokens
+    try:
+        return FileTokenizer(whispercpp_tokens.read_merges(path))
+    except (OSError, TypeError, ValueError):        # none of Whisper's kind, or damaged: the package decides
+        return _from_package(path)
+
+
+def _from_package(path):
+    """Every other thread stands still meanwhile, the window's too (#381)."""
     try:
         from tokenizers import Tokenizer
     except ImportError:
@@ -209,6 +248,11 @@ def load_tokenizer(path):
         return Tokenizer.from_file(path)
     except Exception:    # the package raises plain Exception for an unreadable file
         raise TokenizerUnavailable(REASON_BAD_FILE) from None
+
+
+def forget_tokenizers():
+    """(tests)"""
+    _load.cache_clear()
 
 
 def tokenizer_for(model_dir=None, model_name=None, cache_dirs=None):

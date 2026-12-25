@@ -26,7 +26,8 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QToolButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -345,6 +346,100 @@ def record(events):
     for key, pressed in events:
         (r.press if pressed else r.release)(key)
     return r
+
+
+class TheXOfARow(unittest.TestCase):
+    """#309: the x deletes a saved rule at once. It is grey at rest and red under the mouse; with the
+    keyboard, where Delete removes the selected rows, theirs are red."""
+
+    def setUp(self):
+        self.editor = widgets.make_list_editor('replacements', fill=True)
+        self.addCleanup(self.editor.deleteLater)
+        self.editor.set_value([f'錯{n} => right{n}' for n in range(6)])
+        self.editor.resize(700, 420)
+        self.editor.show()
+        self.addCleanup(self.editor.hide)
+        self.editor.activateWindow()
+        self.editor.add_inputs[0][1].setFocus()
+        QApplication.processEvents()
+        self.view, self.viewport = self.editor.view, self.editor.view.viewport()
+
+    def cell(self, row):
+        item = self.view.topLevelItem(row)
+        return self.view.visualRect(self.view.indexFromItem(item, self.editor.delete_column))
+
+    def mouse(self, where):
+        """Move the mouse to the point `where` of the list, or out of it (None)."""
+        if where is None:
+            QApplication.sendEvent(self.viewport, QEvent(QEvent.Leave))
+        else:
+            QApplication.sendEvent(self.viewport, QMouseEvent(
+                QEvent.MouseMove, QPointF(where), QPointF(self.viewport.mapToGlobal(where)),
+                Qt.NoButton, Qt.NoButton, Qt.NoModifier))
+        QApplication.processEvents()
+
+    def red(self):
+        """The rows whose x is drawn red now."""
+        picture = self.viewport.grab().toImage()
+        scale = picture.devicePixelRatio()
+        found = []
+        for row in range(self.view.topLevelItemCount()):
+            rect = self.cell(row)
+            colours = (picture.pixelColor(int(x * scale), int(y * scale))
+                       for x in range(rect.left(), rect.right()) for y in range(rect.top(), rect.bottom()))
+            if any(c.red() - max(c.green(), c.blue()) > 60 for c in colours):
+                found.append(row)
+        return found
+
+    def test_the_mouse(self):
+        self.assertEqual(self.red(), [])
+        self.mouse(self.cell(2).center())
+        self.assertEqual(self.red(), [2])
+        self.mouse(self.cell(3).center())
+        self.assertEqual(self.red(), [3])
+        self.mouse(QPoint(20, self.cell(3).center().y()))       # the row, not its x
+        self.assertEqual(self.red(), [])
+        self.mouse(self.cell(3).center())
+        self.mouse(None)
+        self.assertEqual(self.red(), [])
+
+    def test_the_next_row_comes_under_the_mouse_when_one_is_deleted(self):
+        self.mouse(self.cell(2).center())
+        self.editor.remove_row(2)
+        QApplication.processEvents()
+        self.assertEqual(self.red(), [2])
+
+    def test_the_keyboard(self):
+        """No key leads to the x itself; the rows that Delete would remove show it."""
+        self.view.setFocus()
+        self.view.setCurrentItem(self.view.topLevelItem(1))
+        self.assertEqual(self.red(), [1])
+        self.view.topLevelItem(4).setSelected(True)
+        self.assertEqual(self.red(), [1, 4])
+        self.editor.add_inputs[0][1].setFocus()
+        self.assertEqual(self.red(), [])
+
+    def test_the_mouse_repaints_no_more_than_its_row(self):
+        """Qt repaints the row for each new cell under the mouse by itself; the x adds nothing."""
+        painted = []
+
+        class Watch(QObject):
+            def eventFilter(self, _obj, event):
+                if event.type() == QEvent.Paint:
+                    painted.append(event.region().boundingRect())
+                return False
+        watch = Watch()
+        row = self.cell(2)
+        self.mouse(QPoint(20, row.center().y()))
+        self.viewport.installEventFilter(watch)
+        self.addCleanup(self.viewport.removeEventFilter, watch)
+        self.mouse(row.center())
+        self.assertTrue(painted)                    # the control: the watch sees a paint
+        self.assertTrue(all(row.top() <= rect.top() and rect.bottom() <= row.bottom() + 1
+                            for rect in painted), (row, painted))
+        painted.clear()
+        self.mouse(self.cell(2).center() + QPoint(1, 1))
+        self.assertEqual(painted, [])               # within the x nothing changes
 
 
 class KeyCapture(unittest.TestCase):

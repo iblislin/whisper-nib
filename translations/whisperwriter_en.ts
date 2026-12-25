@@ -87,6 +87,23 @@
     </message>
 </context>
 <context>
+    <name>unused_models</name>
+    <message numerus="yes">
+        <source>Delete %n file(s) ({size})</source>
+        <translation>
+            <numerusform>Delete %n file ({size})</numerusform>
+            <numerusform>Delete %n files ({size})</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Delete %n model(s) ({size})</source>
+        <translation>
+            <numerusform>Delete %n model ({size})</numerusform>
+            <numerusform>Delete %n models ({size})</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>widgets</name>
     <message numerus="yes">
         <source>%n item(s)</source>

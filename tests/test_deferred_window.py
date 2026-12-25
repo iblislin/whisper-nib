@@ -273,7 +273,7 @@ class NeededBeforeTheDeferredBuild(Base):
         host = self.start(settle=False)
         host.input_simulator.target_window_id = 'TARGET'
         host.open_correction_popup_from_tray()
-        self.popup.open_popup.assert_called_once_with('TARGET')
+        self.popup.open_popup.assert_called_once_with('TARGET', from_tray=True)
         self.assertEqual(self.events, ['tray', 'AppWindow', 'CorrectionPopup'])
 
     def test_the_toggle_request_and_the_hotkey_build_the_popup_too(self):

@@ -49,7 +49,9 @@ class TheBundledFile(unittest.TestCase):
         tokenizer = prompt_budget.load_tokenizer(BUNDLED)
         self.assertEqual(prompt_budget.count_tokens(PROBE, tokenizer), PROBE_TOKENS)
         self.assertEqual(prompt_budget.count_tokens('', tokenizer), 0)
-        self.assertGreater(tokenizer.get_vocab_size(), 51000)      # multilingual, not the .en vocabulary
+        with open(BUNDLED, encoding='utf-8') as f:
+            languages = {token['content'] for token in json.load(f)['added_tokens']}
+        self.assertIn('<|zh|>', languages)      # multilingual, not the .en vocabulary
 
     def test_the_path_comes_from_the_bundle_dir_not_the_working_directory(self):
         with tempfile.TemporaryDirectory() as bundle:

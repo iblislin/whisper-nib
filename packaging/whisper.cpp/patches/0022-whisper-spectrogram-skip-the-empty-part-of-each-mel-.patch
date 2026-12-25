@@ -1,0 +1,113 @@
+From bb0221854a6953f72c86de3fad40fe8f242d0f0c Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Fri, 25 Dec 2026 10:53:50 +0800
+Subject: [PATCH] whisper : spectrogram: skip the empty part of each mel filter
+
+A mel filter has 201 values, and all but a few neighbours are zero, but the
+sum went over all of them: 128 x 201 products for each 10 ms of sound. Now it
+goes over the groups of four that hold the filled part, so the additions that
+are left are the same and in the same order.
+
+The transform of 25 values at the bottom of the FFT looked its sine and cosine
+up with a remainder for each term. They are in a table of their own now, and
+the loop runs over the outputs, which the compiler can do side by side. Each
+output adds the same terms in the same order.
+
+The result is the same in all bits. A clip of 8 s: about 7 ms less.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 47 ++++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 44 insertions(+), 3 deletions(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 764b246..fa77d02 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -3093,8 +3093,20 @@ struct whisper_global_cache {
+     // ref: https://github.com/openai/whisper/blob/main/whisper/audio.py#L147
+     float hann_window[WHISPER_N_FFT];
+ 
++    // the odd transform at the bottom of the FFT (400 = 16*25): cos and sin for each n and k
++    static constexpr int N_ODD = 25;
++    float odd_cos[N_ODD][N_ODD];
++    float odd_sin[N_ODD][N_ODD];
++
+     whisper_global_cache() {
+         fill_sin_cos_table();
++        for (int n = 0; n < N_ODD; n++) {
++            for (int k = 0; k < N_ODD; k++) {
++                const int idx = (k*n*(SIN_COS_N_COUNT/N_ODD)) % SIN_COS_N_COUNT;
++                odd_cos[n][k] = cos_vals[idx];
++                odd_sin[n][k] = sin_vals[idx];
++            }
++        }
+         fill_hann_window(sizeof(hann_window)/sizeof(hann_window[0]), true, hann_window);
+     }
+ 
+@@ -3122,6 +3134,24 @@ struct whisper_global_cache {
+ // input is real-valued
+ // output is complex-valued
+ static void dft(const float* in, int N, float* out) {
++    if (N == global_cache.N_ODD) {
++        // the same sums in the same order as below, all k side by side
++        constexpr int M = global_cache.N_ODD;
++        float re[M] = {};
++        float im[M] = {};
++        for (int n = 0; n < M; n++) {
++            for (int k = 0; k < M; k++) {
++                re[k] += in[n]*global_cache.odd_cos[n][k];
++                im[k] -= in[n]*global_cache.odd_sin[n][k];
++            }
++        }
++        for (int k = 0; k < M; k++) {
++            out[k*2 + 0] = re[k];
++            out[k*2 + 1] = im[k];
++        }
++        return;
++    }
++
+     const int sin_cos_step = SIN_COS_N_COUNT / N;
+ 
+     for (int k = 0; k < N; k++) {
+@@ -3199,6 +3229,17 @@ static void log_mel_spectrogram_worker_thread(int ith, const float * hann, const
+     // make sure n_fft == 1 + (WHISPER_N_FFT / 2), bin_0 to bin_nyquist
+     assert(n_fft == 1 + (frame_size / 2));
+ 
++    // a filter is zero except for a few neighbours: the groups of four that hold them
++    std::vector<std::pair<int, int>> filled(mel.n_mel);
++    for (int j = 0; j < mel.n_mel; j++) {
++        const float * f = filters.data.data() + j*n_fft;
++        int k0 = 0;
++        int k1 = n_fft;
++        while (k0 < n_fft && f[k0]     == 0.0f) { k0++; }
++        while (k1 > k0    && f[k1 - 1] == 0.0f) { k1--; }
++        filled[j] = { k0/4*4, k1 };
++    }
++
+     // calculate FFT only when fft_in are not all zero
+     for (; i < std::min(n_samples / frame_step + 1, mel.n_len); i += n_threads) {
+         const int offset = i * frame_step;
+@@ -3226,8 +3267,8 @@ static void log_mel_spectrogram_worker_thread(int ith, const float * hann, const
+         for (int j = 0; j < mel.n_mel; j++) {
+             double sum = 0.0;
+             // unroll loop (suggested by GH user @lunixbochs)
+-            int k = 0;
+-            for (k = 0; k < n_fft - 3; k += 4) {
++            int k = filled[j].first;
++            for (; k < n_fft - 3 && k < filled[j].second; k += 4) {
+                 sum +=
+                         fft_out[k + 0] * filters.data[j * n_fft + k + 0] +
+                         fft_out[k + 1] * filters.data[j * n_fft + k + 1] +
+@@ -3235,7 +3276,7 @@ static void log_mel_spectrogram_worker_thread(int ith, const float * hann, const
+                         fft_out[k + 3] * filters.data[j * n_fft + k + 3];
+             }
+             // handle n_fft remainder
+-            for (; k < n_fft; k++) {
++            for (; k < filled[j].second; k++) {
+                 sum += fft_out[k] * filters.data[j * n_fft + k];
+             }
+             sum = log10(std::max(sum, 1e-10));
+-- 
+2.56.1
+

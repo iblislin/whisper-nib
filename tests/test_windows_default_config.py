@@ -133,7 +133,7 @@ class DefaultConfig(unittest.TestCase):
         # issue #43: no maintainer's vocabulary in the shipped default; users add their own
         self.assertEqual(self.config['model_options']['common']['hotwords'], [])
         self.assertEqual(self.config['post_processing']['replacements'], [])
-        self.assertTrue(self.config['model_options']['common']['initial_prompt'])
+        self.assertIsNone(self.config['model_options']['common']['initial_prompt'])     # #315
 
     def test_switches_to_the_bundled_whisper_cpp(self):
         mo = self.config['model_options']

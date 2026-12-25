@@ -13,6 +13,7 @@ what it points to, and a linked CT2 folder is left alone.
 `why_not` says why a row may not be deleted now: the program is using its file, or a profile
 selects it.
 """
+import errno
 import os
 import stat
 
@@ -97,6 +98,56 @@ def delete(spec, environ=None):
                      for folder in models.model_dirs(environ) for name in models.asset_names(spec))
     print(f'models: deleted {spec.key} ({len(paths)} file(s), {freed} bytes)')
     return freed
+
+
+# -- what a broken download left (#309) --------------------------------------------------------
+
+def _part_folders(spec, environ):
+    """The folders that a CT2 download was being put together in (`<key>.part`); a link is not one."""
+    folders = [os.path.join(d, ct2_models.SUBDIR, spec.key + models.PART_SUFFIX)
+               for d in models.model_dirs(environ)]
+    return [f for f in folders if os.path.isdir(f) and not os.path.islink(f)]
+
+
+def _part_finals(spec, environ):
+    """The files that a download of the row `spec` would have become, here or not."""
+    return [os.path.join(folder, name) for folder in models.model_dirs(environ)
+            for name in models.asset_names(spec)]
+
+
+def parts_of(spec, environ=None):
+    """The files that an unfinished download of `spec` left. One of the whisper.cpp files stays after
+    an error or the end of the program (#274), a CT2 folder only after a crash."""
+    if _is_ct2(spec):
+        found = [os.path.join(folder, name + suffix) for folder in _part_folders(spec, environ)
+                 for name in CT2_FILES for suffix in ('', models.PART_SUFFIX)]
+    else:
+        found = [final + suffix for final in _part_finals(spec, environ)
+                 for suffix in resumable.SUFFIXES if suffix != resumable.LOCK_SUFFIX]
+    return [path for path in found if _there(path)]
+
+
+def delete_parts(spec, environ=None):
+    """Remove `parts_of(spec)` and return the bytes freed. OSError when something is still there:
+    a program holds it, or the download runs."""
+    size = size_of(parts_of(spec, environ))
+    simulate.fire('model-delete')
+    if _is_ct2(spec):
+        for path in parts_of(spec, environ):
+            os.remove(path)
+        for folder in _part_folders(spec, environ):
+            try:
+                os.rmdir(folder)        # only an empty folder
+            except OSError:
+                pass
+    else:
+        for final in _part_finals(spec, environ):
+            resumable.discard(final)
+        left = parts_of(spec, environ)
+        if left:
+            raise PermissionError(errno.EACCES, 'in use', os.path.basename(left[0]))
+    print(f'models: deleted what was left of a download of {spec.key} ({size} bytes)')
+    return size
 
 
 # -- what may not be deleted -----------------------------------------------------------------

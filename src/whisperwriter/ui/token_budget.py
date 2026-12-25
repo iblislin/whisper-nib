@@ -39,7 +39,9 @@ TOKENS_OVER_START_KEPT = QT_TRANSLATE_NOOP(
     '{cap} tokens are kept; put the important words first')
 TOKENS_OVER_SERVER_KEPT = QT_TRANSLATE_NOOP(
     'token_budget', 'Over {cap} tokens: which part the server keeps depends on its engine.')
-TOKENS_CANNOT_COUNT = QT_TRANSLATE_NOOP('token_budget', 'Cannot count: {reason}')
+TOKENS_NO_ROOM = QT_TRANSLATE_NOOP(
+    'token_budget', 'The words of the Dictionary fill the prompt: no token is left for this text.')
+TOKENS_CANNOT_COUNT =QT_TRANSLATE_NOOP('token_budget', 'Cannot count: {reason}')
 TOKENS_NOT_SENT = QT_TRANSLATE_NOOP(
     'token_budget', 'Hotwords are not sent to api.openai.com: its API has no such field')
 TOKENS_TOGETHER = QT_TRANSLATE_NOOP(
@@ -66,11 +68,13 @@ OVER_SOURCES = {
 }
 
 
-def token_note(used, kept):
+def token_note(used, kept, cap=prompt_budget.PROMPT_CAP):
     """(text, level) of one field's counter line; `kept` is the end the model keeps ('end' or
-    'start', `prompt_budget.kept_end`; 'server' when the server's engine decides)."""
-    cap = prompt_budget.PROMPT_CAP
-    level = prompt_budget.level(used)
+    'start', `prompt_budget.kept_end`; 'server' when the server's engine decides). `cap` is what
+    this text can have: less than the model's 223 when another text comes first (#315)."""
+    if not cap:
+        return translate('token_budget', TOKENS_NO_ROOM), 'error' if used else 'normal'
+    level = prompt_budget.level(used, cap)
     facts = {'used': used, 'cap': cap, 'left': max(cap - used, 0), 'over': max(used - cap, 0)}
     if used > cap:
         source = OVER_SOURCES[kept]
@@ -162,6 +166,10 @@ class TokenBudget(QObject):
             # the end each counted text keeps, for the backend shown now (#73)
             'kept': {path: prompt_budget.kept_end(meta['token_budget'], backend, use_api)
                      for path, meta in metas.items()},
+            # the text that comes first in the same prompt (#315). A server's engine is not known:
+            # there each text is held against the whole cap
+            'after': {} if use_api else {path: meta['budget_after'] for path, meta in metas.items()
+                                         if meta.get('budget_after')},
             'model_dir': model_dir,
             'model_name': model_name,
             'leading_space': prompt_budget.leading_space(use_api, backend),
@@ -170,10 +178,10 @@ class TokenBudget(QObject):
     def count_if_shown(self):
         """The debounce ended: count now if the window is shown, else when it is (#3).
 
-        Loading the tokenizer (`tokenizers.Tokenizer.from_file`) holds the GIL for 0.1-0.35 s
-        on the worker thread. The window is built at start-up into the tray, where nobody sees
-        the counters, and that load stalled the GUI thread and the audio callback (input
-        overflows during the first dictation)."""
+        Reading the tokenizer is a tenth of a second of work. The window is built at start-up into the
+        tray, where nobody sees the counters; until #381 that read also kept every other thread from
+        running, and stalled the GUI thread and the audio callback (input overflows during the first
+        dictation)."""
         if not self.window.isVisible():
             self.pending = True
             return
@@ -196,14 +204,16 @@ class TokenBudget(QObject):
     def work(sequence, snapshot, relay):
         """On the worker thread: count every shown text with the model's tokenizer. Static on
         purpose: it holds neither this object nor the window (#131, #134)."""
-        result = {'unsent': snapshot['unsent'], 'kept': snapshot['kept'], 'counts': {},
-                  'reason': None}
+        result = {'unsent': snapshot['unsent'], 'kept': snapshot['kept'],
+                  'after': snapshot['after'], 'counts': {}, 'reason': None}
         try:
             tokenizer = prompt_budget.tokenizer_for(snapshot['model_dir'], snapshot['model_name'])
             for path, text in snapshot['texts'].items():
                 if path not in snapshot['unsent']:
                     result['counts'][path] = prompt_budget.count_tokens(
-                        text, tokenizer, snapshot['leading_space'])
+                        text, tokenizer,
+                        # a text behind another one gets a space from every engine
+                        snapshot['leading_space'] or path in snapshot['after'])
         except prompt_budget.TokenizerUnavailable as problem:
             result['reason'] = problem.reason
         relay.send('computed', sequence, result)
@@ -220,6 +230,11 @@ class TokenBudget(QObject):
         reason = result.get('reason')
         counts = result.get('counts', {})
         kept = result.get('kept', {})
+        after = result.get('after', {})
+
+        def room(path):
+            first = counts.get(after[path], 0) if path in after else 0
+            return max(prompt_budget.PROMPT_CAP - first, 0)
         for setting in self.items:
             note = self.notes[setting.path]
             if setting.path in unsent:
@@ -228,15 +243,15 @@ class TokenBudget(QObject):
                 set_note(note, translate('token_budget', TOKENS_CANNOT_COUNT).format(
                     reason=translate('prompt_budget', reason)))
             elif setting.path in counts:
-                set_note(note, *token_note(counts[setting.path], kept[setting.path]))
+                set_note(note, *token_note(counts[setting.path], kept[setting.path],
+                                           room(setting.path)))
         if self.total_note is not None:
             shown = bool(counts) and not reason
             self.total_note.setVisible(shown)
             if shown:
-                # what the model really reads: a text over the cap is cut to it
-                cap = prompt_budget.PROMPT_CAP
+                # what the model really reads: a text over its cap is cut to it
                 set_note(self.total_note, *token_total_note(
-                    sum(min(count, cap) for count in counts.values())))
+                    sum(min(count, room(path)) for path, count in counts.items())))
 
     def flush(self):
         """Count now and wait for the result (tests, and a window that is about to be shown)."""

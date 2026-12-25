@@ -42,6 +42,7 @@ touched is never called right. 「只貼這一段」 in the menu sends the one s
 import json
 import os
 import time
+import weakref
 from collections import namedtuple
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
@@ -57,11 +58,12 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
     QPlainTextEdit, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
+from shiboken6 import isValid
 
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths
 from whisperwriter import audio_clip
-from whisperwriter import error_log, line_files, record_delete, training_exclusion
+from whisperwriter import error_log, late_transcription, line_files, record_delete, training_exclusion
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.continuous_session import stitch
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -74,7 +76,8 @@ from whisperwriter.ui.widgets.fonts import base_font
 from whisperwriter.ui.widgets.leaving_rows import LeavingRows
 from whisperwriter.ui.widgets.waveform import AudioTimeline
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
-from whisperwriter.ui import motion, theme
+from whisperwriter.ui import motion, theme, waiting_note
+from whisperwriter.ui.waiting_note import WaitingNote
 
 BODY_SPACING_EM = 0.3
 
@@ -114,6 +117,10 @@ MISSING_AUDIO = QT_TRANSLATE_NOOP('correction_popup', "This recording's audio fi
 UNREADABLE_AUDIO = QT_TRANSLATE_NOOP('correction_popup',
                                      "This recording's audio file cannot be read")
 NO_AUDIO_OUTPUT = QT_TRANSLATE_NOOP('correction_popup', 'Cannot play: no audio output device')
+# A recording without a text (#296): its row in the list, and why its button waits (waiting_note.py)
+NO_TEXT_YET = QT_TRANSLATE_NOOP('correction_popup', 'not transcribed yet')
+NOT_TRANSCRIBED = QT_TRANSLATE_NOOP('correction_popup', 'could not be transcribed')
+ANOTHER_RUNS = QT_TRANSLATE_NOOP('correction_popup', 'Another recording is being transcribed.')
 VERIFY_TEXT = QT_TRANSLATE_NOOP('correction_popup', 'Label')
 # The right-click menu of a record (#186)
 MENU_NO_SPEECH = QT_TRANSLATE_NOOP('correction_popup', 'No speech in this segment')
@@ -241,7 +248,7 @@ def _lines_backwards(path):
         yield pending
 
 
-def read_recent(limit=None):
+def read_recent(limit=None, also=()):
     """
     Return up to `limit` (wav, text) pairs from index.tsv, newest first; `limit` defaults to
     the history_length setting.
@@ -250,19 +257,24 @@ def read_recent(limit=None):
     byte window (rc.5 item 25). Lines that do not parse (a truncated tail, a blank dictation)
     are skipped rather than shown: an empty row would be a useless thing to offer for
     correction, and it does not count towards the limit.
+
+    `also`: names of recordings that are returned as well when they are older than that (#296).
     """
     if limit is None:
         limit = history_length()
     path = os.path.join(recordings_dir(), 'index.tsv')
     entries = []
+    also = set(also)
     try:
         for raw in _lines_backwards(path):
             # Rows written on Windows before the writer forced '\n' end in '\r\n'.
             parts = raw.decode('utf-8', errors='replace').rstrip('\r').split('\t', 2)
             if len(parts) < 3 or not audio_clip.is_clip_name(parts[0]) or not parts[2].strip():
                 continue
-            entries.append((parts[0], parts[2]))
-            if len(entries) >= limit:
+            if len(entries) < limit or parts[0] in also:
+                entries.append((parts[0], parts[2]))
+                also.discard(parts[0])
+            if len(entries) >= limit and not also:
                 break
     except OSError:
         return []
@@ -451,7 +463,10 @@ STATUS_ICONS = {
     'weak': ('question', theme.GREY),
     # #186: 「這段沒有說話」, a correction whose right text is nothing (blue like an edit)
     'silence': ('microphone-slash', theme.BLUE),
+    # #296: a recording without a text yet; no label, and never written to a file
+    'waiting': ('clock', theme.GREY),
 }
+WAITING_STATUS = 'waiting'
 # The corrections.jsonl actions of the right-click menu (#186). SILENCE is a strong label with an
 # empty text; CLEAR undoes one when the record had no earlier strong label: it reads as "no
 # strong label", so the weak file shows through again.
@@ -510,14 +525,17 @@ def _last_rows(wavs=None):
     return rows
 
 
-def label_statuses(wavs=None, rows=None):
+def label_statuses(wavs=None, rows=None, excluded=None):
     """wav -> action. Read fresh on every call, so a new label shows. For the list, `wavs` is the
     listed wavs; None reads every labelled clip (#105: the statistics count all of them).
     A record excluded from training (#186) reads 'exclude' whatever its label, so nothing that
-    counts labels counts it. `rows`: _last_rows(wavs), where the caller has read them already."""
+    counts labels counts it. `rows` (_last_rows(wavs)) and `excluded` (the excluded wavs): where the
+    caller has read them already."""
     rows = _last_rows(wavs) if rows is None else rows
+    if excluded is None:
+        excluded = training_exclusion.excluded_wavs(recordings_dir())
     statuses = {wav: row['action'] for wav, row in rows.items()}
-    for wav in training_exclusion.excluded_wavs(recordings_dir()):
+    for wav in excluded:
         if wavs is None or wav in wavs:
             statuses[wav] = EXCLUDE_ACTION
     return statuses
@@ -1009,6 +1027,7 @@ class CorrectionSource(QObject):
     labelChanged = Signal(str)          # a key's label status / submitted text changed
     draftTyped = Signal(str, str, object)   # (key, text, the panel it was typed in)
     recordDeleting = Signal(str)        # a key's audio and text are about to be deleted (#186)
+    waitingChanged = Signal()           # `waiting_facts` of some row may say something else (#296)
 
     # What the panel offers for this source.
     can_verify = True       # the 標註 button (label without pasting)
@@ -1029,6 +1048,14 @@ class CorrectionSource(QObject):
         # key -> [(text before, the pick)]: the candidates picked in a draft (#242), for the record
         # of its submission. Kept with the drafts, so it does not matter which view submits.
         self.picks = {}
+        self.views = weakref.WeakSet()      # the panels that show this source
+
+    def in_view(self):
+        """Whether a panel that shows this source is open (a minimised window counts). Only panels are
+        asked. LabelStats hears historyChanged too, and is covered because it is on the page of a panel:
+        a view of this source WITHOUT a panel beside it would not hear of a dictation (`dictated`)
+        until it adds itself to `views`."""
+        return any(isValid(view) and view.isVisible() for view in self.views)
 
     def pick(self, key, before, choice):
         """A candidate was picked in the text `before` of the row `key` (record_edit's dict)."""
@@ -1088,6 +1115,17 @@ class CorrectionSource(QObject):
         """Whether the row is marked 「這段沒有說話」."""
         return False
 
+    def is_waiting(self, key):
+        """Whether the row is a recording that has no text yet (#296)."""
+        return False
+
+    def waiting_facts(self, key):
+        """The waiting_note.Facts of a row that `is_waiting`."""
+        return waiting_note.Facts()
+
+    def ask_transcribe(self, key):
+        """The user wants the text of a row that `is_waiting`."""
+
     def is_segment(self, key):
         """Whether the row is one of several segments that were pasted as one text (#321). A source
         that says so implements session_of and record_together."""
@@ -1134,17 +1172,113 @@ class CorrectionState(CorrectionSource):
         self.excluded = set()   # wavs excluded from training (#186), read with the history
         # key -> the draft that was there when the row was marked 「這段沒有說話」 (#350, #361)
         self.drafts_before_mark = {}
+        # #296: {wav: its place in a continuous recording, {} for a single one} of the recordings
+        # without a text, and what the button does with them. In memory: no reload looks for them.
+        self.waiting = {}
+        self.waiting_states = {}        # wav -> waiting_note.RUNNING, FAILED or SILENT
+        # wav -> its place, for those that got their text in this run. They stay in the list until the program
+        # ends, however old they are: nothing else shows that text, and a row must not go while somebody reads
+        # or edits it.
+        self.late = {}
+        self.transcriber = None         # callable(wav): starts it; None: nothing can yet
+        self.transcriber_refusal = lambda: ''       # why it cannot now, in the interface language
+
+    def update_waiting(self, waiting):
+        """{wav: its place (unfinished.read)}, or None for one that waits no more: from an earlier run
+        (unfinished.look), or a dictation whose recognition has just failed. Only the first failure tells the
+        'window' (unfinished.mark_failed), so it is kept."""
+        for wav, place in waiting.items():
+            if place is None:
+                self._waits_no_more(wav)
+            else:
+                known = self.waiting.get(wav, {})
+                self.waiting[wav] = dict(place, window=known['window']) if 'window' in known else place
+        self.dictated()
+        self.waitingChanged.emit()
+
+    def _waits_no_more(self, wav):
+        self.waiting.pop(wav, None)
+        if self.waiting_states.get(wav) != waiting_note.RUNNING:    # until the answer comes, no other can start
+            self.waiting_states.pop(wav, None)
+
+    def is_waiting(self, key):
+        return key in self.waiting
+
+    def waiting_facts(self, key):
+        state = self.waiting_states.get(key, waiting_note.NOT_YET)
+        refusal = self.transcriber_refusal()
+        if not refusal and waiting_note.RUNNING in self.waiting_states.values() and state != waiting_note.RUNNING:
+            refusal = tr(ANOTHER_RUNS)
+        return waiting_note.Facts(state, refusal, bool(self.waiting.get(key, {}).get('failed')))
+
+    def ask_transcribe(self, key):
+        facts = self.waiting_facts(key)
+        if (self.transcriber is not None and self.is_waiting(key) and not facts.refusal
+                and facts.state != waiting_note.RUNNING and self.transcriber(key)):
+            self.set_waiting_state(key, waiting_note.RUNNING)
+
+    def set_waiting_state(self, key, state):
+        """`state`: one of waiting_note's."""
+        self.waiting_states[key] = state
+        self.waitingChanged.emit()
+
+    def transcribed(self, key, outcome):
+        """The answer of the transcriber (late_transcription)."""
+        self.waiting_states.pop(key, None)
+        if outcome == late_transcription.DONE and self.is_waiting(key):
+            self.late[key] = self.waiting[key]
+        if outcome in (late_transcription.DONE, late_transcription.GONE) or not self.is_waiting(key):
+            self.update_waiting({key: None})
+        else:
+            self.set_waiting_state(key, {late_transcription.SILENT: waiting_note.SILENT,
+                                         late_transcription.FAILED: waiting_note.FAILED,
+                                         late_transcription.LEFT: waiting_note.NOT_YET}[outcome])
+
+    def late_place(self, key, session_id=None):
+        """The place of `key` when its text came late, or of such a segment of the continuous recording
+        `session_id`; else None."""
+        if session_id is not None:
+            return next((place for place in self.late.values() if place.get('session') == session_id), None)
+        return self.late.get(key)
+
+    def _add_waiting(self):
+        """Put the recordings without a text among the others, each at its time, also those that are older
+        than the list goes back: nothing else would show them. Their names are times."""
+        for wav in [wav for wav, state in self.waiting_states.items() if state == waiting_note.SILENT]:
+            del self.waiting_states[wav]        # it has its line, an empty one: not listed any more
+            self.waiting.pop(wav, None)
+        listed = {wav for wav, _text in self.entries}
+        waiting = sorted((wav for wav in self.waiting if wav not in listed), reverse=True)
+        entries = []
+        for wav, text in self.entries:
+            while waiting and waiting[0] > wav:
+                entries.append((waiting.pop(0), ''))
+            entries.append((wav, text))
+        self.entries = entries + [(wav, '') for wav in waiting]
+        for wav, place in self.waiting.items():
+            if wav not in listed:
+                self.statuses[wav] = WAITING_STATUS
+                if 'session' in place:
+                    self.sessions[wav] = SessionInfo(place['session'], place['number'], '')
 
     def reload(self):
         """Re-read the recent dictations and their labels from the recordings folder."""
-        self.entries = read_recent()
+        self.entries = read_recent(also=self.late)
         wavs = [wav for wav, _ in self.entries]
         rows = _last_rows(wavs)     # the label files read once for both (#320)
-        self.statuses = label_statuses(wavs, rows)
+        self.excluded = training_exclusion.excluded_wavs(recordings_dir()) & set(wavs)
+        self.statuses = label_statuses(wavs, rows, self.excluded)
         self.committed = committed_texts(wavs, rows)
         self.sessions = read_sessions(wavs)
-        self.excluded = training_exclusion.excluded_wavs(recordings_dir()) & set(wavs)
+        if self.waiting:
+            self._add_waiting()
         self.historyChanged.emit()
+
+    def dictated(self):
+        """A dictation was added to the files. They are read now only for an open view: the others
+        read them when they open (CorrectionPage.showEvent, CorrectionPopup.open_popup; #337)."""
+        if self.in_view():
+            self.reload()
 
     # -- #186 ----------------------------------------------------------------------------------
 
@@ -1198,6 +1332,8 @@ class CorrectionState(CorrectionSource):
             self.drafts.pop(key, None)
             self.drafts_before_mark.pop(key, None)
             self.picks.pop(key, None)
+            self._waits_no_more(key)
+            self.late.pop(key, None)
         finally:
             self.reload()
 
@@ -1208,6 +1344,8 @@ class CorrectionState(CorrectionSource):
         return display_text(original)
 
     def row_label(self, key, text):
+        if self.is_waiting(key):
+            text = tr(NOT_TRANSCRIBED if self.waiting[key].get('failed') else NO_TEXT_YET)
         return row_label(key, text)
 
     def load_audio(self, key, done):
@@ -1223,12 +1361,12 @@ class CorrectionState(CorrectionSource):
 
     def is_segment(self, key):
         info = self.sessions.get(key)
-        if info is None:
+        if info is None or self.is_waiting(key):
             return False
         if self._segment_count[0] is not self.sessions:     # the history was read again
             listed = {}
             for wav, _text in self.entries:
-                if wav in self.sessions:
+                if wav in self.sessions and not self.is_waiting(wav):
                     sid = self.sessions[wav].session_id
                     listed[sid] = listed.get(sid, 0) + 1
             self._segment_count = (self.sessions, listed)
@@ -1422,6 +1560,8 @@ class CorrectionPanel(QWidget):
         self._unlabelled_only = False   # #322: see set_unlabelled_only
         self._leaving = None            # the key of the shown row while it is being deleted
         self._deleting = False          # a record is being deleted: its row goes visibly (#346)
+        self._deletes = False           # and it was asked for in this view
+        self._not_chosen = False        # see _rebuild: Enter does nothing (#296)
         self._question = None           # the box that asked for it
         # Color the content like the popup always did, and the same wherever it sits.
         self.setStyleSheet(
@@ -1507,6 +1647,16 @@ class CorrectionPanel(QWidget):
         self.edit.setTabChangesFocus(True)
         layout.addWidget(self.edit, 0 if stretch_list else 1)
 
+        # #296: in the place of the two boxes, and as high, for a recording without a text.
+        self.waiting_note = None
+        self._waits = False             # the row shown is one
+        self._readable = True           # and its audio can be read, as far as is known
+        if self.state.manages_records:
+            self.waiting_note = WaitingNote(font, 2 * self.edit.minimumHeight() + layout.spacing())
+            self.waiting_note.hide()
+            self.waiting_note.pressed.connect(lambda: self.state.ask_transcribe(self._shown_wav))
+            layout.addWidget(self.waiting_note, 1)
+
         # The recording: [play/pause] [waveform = scrubber] [0:03 / 0:12] [標註]. The play
         # button (inside the timeline) and the label button are NoFocus so Enter never
         # "presses" them by accident.
@@ -1542,6 +1692,7 @@ class CorrectionPanel(QWidget):
         # Enter on the list is taken by eventFilter below. What is left of `itemActivated` is
         # the mouse (a double click on the platforms where that activates).
         self.list.itemActivated.connect(lambda _item: self.submit())
+        self.list.itemPressed.connect(self._chosen)
         self.list.installEventFilter(self)
         self.edit.submitted.connect(self.submit)
         self.edit.verified.connect(lambda: self.submit(verified=True))
@@ -1568,10 +1719,12 @@ class CorrectionPanel(QWidget):
         QWidget.setTabOrder(self.edit, self.list)
         QWidget.setTabOrder(self.list, self.timeline.waveform)
 
+        self.state.views.add(self)
         self.state.historyChanged.connect(self._history_changed)
         self.state.labelChanged.connect(self._label_changed)
         self.state.draftTyped.connect(self._draft_typed)
         self.state.recordDeleting.connect(self._record_deleting)
+        self.state.waitingChanged.connect(self._show_waiting)
         self._setup_candidates(candidates)
 
     # -- the shared state, as the popup and its tests know it ----------------------------------
@@ -1666,7 +1819,11 @@ class CorrectionPanel(QWidget):
         stands (#327). `labelled_now`: the entry whose label has just been written. With only the
         unlabelled listed, a selection handed on goes to an entry without a label, and the one
         just labelled hands on also when its session keeps its row (#344). `switched`: 「只看還沒
-        標註的」 was just turned."""
+        標註的」 was just turned.
+
+        In the dictation history, a selection that is handed on without the user's doing in this view is not
+        what they mean with the next Enter (#296): that does nothing until they select a row, or click in the
+        list or the box. Typing is no choice, it may have been meant for the entry that went."""
         self._stale = False     # so that showEvent does not fill the list a second time
         self._follow_seed()     # before the selection moves and keeps the box as a draft
         self.leaving_rows.finish()
@@ -1742,6 +1899,7 @@ class CorrectionPanel(QWidget):
             if self._shown_wav is None:     # its deletion failed (#354): show it again, with its draft
                 self._on_row_changed(current)
             self._show_what_is_sent()       # a segment may have come to the session
+            self._show_waiting()            # and the row its text
             self._close_gap(gap, listed_keys)
             return
         entry = (listed_keys[after] if after is not None
@@ -1755,6 +1913,9 @@ class CorrectionPanel(QWidget):
         # the signal fires only on a change: fill by hand when that row was already current
         if self._shown_wav != wavs[entry] or select_newest:
             self._on_row_changed(target)
+        if follow and self.state.manages_records and not (self._deletes or labelled_now or switched):
+            self._not_chosen = True
+            self.edit.viewport().installEventFilter(self)
         self._close_gap(gap, listed_keys)
 
     # Rows that leave go visibly (#346). The list is always in its final state first; what moves is a
@@ -1842,12 +2003,37 @@ class CorrectionPanel(QWidget):
 
     def _content_widgets(self):
         """Everything but the empty-state message."""
-        widgets = [self.list, self.committed, self.edit, self.timeline]
+        widgets = [self.list, self.timeline]
+        widgets += [self.waiting_note] if self._waits else [self.committed, self.edit]
         if self.state.can_verify:
             widgets.append(self.verify_button)
         if self._has_shortcuts:
             widgets.append(self.shortcuts)
         return widgets
+
+    def _show_waiting(self):
+        """The message in the place of the two boxes when the row shown has no text yet (#296), else the
+        boxes. Its audio plays all the same."""
+        if self.waiting_note is None:
+            return
+        waits = self._shown_wav is not None and self.state.is_waiting(self._shown_wav)
+        if waits:
+            self.waiting_note.show_facts(self.state.waiting_facts(self._shown_wav), self._readable)
+        if waits == self._waits:
+            return
+        if waits and self.edit.hasFocus():
+            self.list.setFocus()        # so that the arrow keys go on
+        self._waits = waits
+        self.verify_button.setEnabled(not waits)
+        boxes, note = (self.committed, self.edit), (self.waiting_note,)
+        for widget in boxes if waits else note:     # first: with both there the window would grow
+            widget.hide()
+        for widget in note if waits else boxes:
+            widget.setVisible(not self._empty)
+
+    def _set_readable(self, readable):
+        self._readable = readable
+        self._show_waiting()
 
     def unlabelled_count(self):
         """How many entries of the history have no label (GIVEN_LABELS)."""
@@ -1900,7 +2086,11 @@ class CorrectionPanel(QWidget):
 
     # -- selection / playback ------------------------------------------------------------------
 
+    def _chosen(self, *_item):
+        self._not_chosen = False
+
     def _on_row_changed(self, row):
+        self._chosen()          # (_rebuild takes it back)
         entries = self.state.entries
         if 0 <= row < len(self._layout_rows) and self._layout_rows[row][0] == 'header':
             # A header is never selected (it is not selectable); should a key or a click land
@@ -1921,7 +2111,9 @@ class CorrectionPanel(QWidget):
                 self._loading = False
             self._shown_wav = wav
             self.edit.moveCursor(QTextCursor.End)
+            self._readable = True
             self._load_audio(row)
+            self._show_waiting()
             self._show_recognised(row)
             self._show_what_is_sent()
 
@@ -2080,6 +2272,7 @@ class CorrectionPanel(QWidget):
             self.player.setPcm(bytes(data) if samples is None else samples.tobytes(), rate,
                                1 if samples is None else samples.shape[1], label=key)
             message = message or ''
+        self._set_readable(self.player.source() is not None)
         self.timeline.setPeaks(waveform_peaks(self.player.samples()))
         self.timeline.setMessage(message)
         if play and self.player.source() is not None:
@@ -2105,6 +2298,7 @@ class CorrectionPanel(QWidget):
             return              # the newest row wins, and a deleted one shows nothing
         play = self._clip_arrived()
         if clip is None:
+            self._set_readable(False)
             self.timeline.setMessage(tr(UNREADABLE_AUDIO))
             return
         pcm, rate, channels, peaks = clip
@@ -2240,7 +2434,9 @@ class CorrectionPanel(QWidget):
         kind = 'undo_no_speech' if silence else 'no_speech'
         self.no_speech_action.setText(tr(MENU_UNDO_NO_SPEECH if silence else MENU_NO_SPEECH))
         self.no_speech_action.setIcon(self._menu_icon(kind))
-        self.no_speech_action.setEnabled(not excluded)
+        waits = self.state.is_waiting(key)      # nothing to label, or to keep out, until it has a text
+        self.no_speech_action.setEnabled(not excluded and not waits)
+        self.exclude_action.setEnabled(not waits)
         self.exclude_action.setText(tr(MENU_INCLUDE if excluded else MENU_EXCLUDE))
         self.exclude_action.setIcon(self._menu_icon('include' if excluded else 'exclude'))
         segment = self._sends_whole(key)
@@ -2332,13 +2528,14 @@ class CorrectionPanel(QWidget):
         try:
             if not self.ask_delete():
                 return False
+            self._deletes = True
             self.state.delete(key)
         except OSError as e:
             print(f'correction popup: could not delete the record: {e}')
             error_log.report(e, stage=error_log.RECORD_DELETE)      # #354: it is still in the list
             return False
         finally:
-            self._question = None
+            self._question, self._deletes = None, False
         return True
 
     def _record_deleting(self, key):
@@ -2757,6 +2954,8 @@ class CorrectionPanel(QWidget):
                 and event.key() in (Qt.Key_Return, Qt.Key_Enter)):
             self.submit()
             return True
+        if watched is self.edit.viewport() and event.type() == QEvent.MouseButtonPress:
+            self._chosen()
         if self.candidates is not None:     # #242
             if watched is self.edit.viewport():
                 if self._candidate_mouse(event):
@@ -2861,7 +3060,11 @@ class CorrectionPanel(QWidget):
         if self._empty or not (0 <= row < len(self.state.entries)):
             self.closeRequested.emit()
             return
+        if self._not_chosen and not only_this:
+            return
         wav, indexed = self.state.entries[row]
+        if self.state.is_waiting(wav):
+            return          # no text to send, and no box that the user has emptied (#296)
         original = self.state.display_text(wav, indexed)
         new = self.edit.toPlainText().strip()
         if not new:

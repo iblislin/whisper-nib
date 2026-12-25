@@ -2483,7 +2483,7 @@ class CorrectionHelpersSpec(Base):
         host = self.host(input_simulator=SimpleNamespace(target_window_id='0xABC'))
         opened = self.stub(host, 'open_correction_popup')
         host.open_correction_popup_from_tray()
-        opened.assert_called_once_with('0xABC')
+        opened.assert_called_once_with('0xABC', from_tray=True)      # (#296)
 
     def test_paste_correction_delegates_with_the_popups_submission_and_the_trailing_space_setting(self):
         self.set('post_processing.add_trailing_space', False)

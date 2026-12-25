@@ -378,6 +378,18 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
             return panel
         self.assertTrue(self.dropped_during_work(build))
 
+    def test_the_message_of_kept_copies_dropped_while_it_looks_is_destroyed_at_once(self):     # #369
+        from whisperwriter.ui import kept_copies
+
+        def build(work):
+            patcher = mock.patch.object(kept_copies.unsaved_copies, 'kept', work)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+            message = kept_copies.KeptCopies([], lambda paths: None, lambda path: None)
+            message.refresh()
+            return message
+        self.assertTrue(self.dropped_during_work(build))
+
     def test_an_audio_export_dropped_while_it_runs_is_destroyed_at_once(self):  # #134
         self.assertTrue(self.dropped_during_work(
             lambda work: audio_export_job.AudioExportJob(work, low_priority=False).start()))
@@ -390,7 +402,7 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
             window = Window()
             window.budget = token_budget.TokenBudget(window)
             with mock.patch.object(window.budget, 'snapshot', lambda: {
-                    'texts': {}, 'unsent': set(), 'kept': {}, 'model_dir': None,
+                    'texts': {}, 'unsent': set(), 'kept': {}, 'after': {}, 'model_dir': None,
                     'model_name': None}):
                 patcher = mock.patch.object(prompt_budget, 'tokenizer_for', work)
                 patcher.start()

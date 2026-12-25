@@ -34,14 +34,14 @@ PROBE = os.path.join(REPO, 'tests', 'fixtures', 'work_budget_probe.py')
 BUDGETS = {
     # another page and back; the marker of the tab column glides for about 20 frames
     'open 狀態': {'layouts': 7, 'painted_px': 9142868, 'paints': 226, 'refreshes': 1},
-    'open 修正': {'file_calls': 6, 'layouts': 11, 'painted_px': 9257826, 'paints': 250, 'refreshes': 1,
+    'open 修正': {'file_calls': 5, 'layouts': 11, 'painted_px': 9257826, 'paints': 250, 'refreshes': 1,
                 'resizes': 6},
     'open 詞庫': {'file_calls': 1, 'layouts': 7, 'painted_px': 11018536, 'paints': 230, 'refreshes': 1,
                 'resizes': 2},
     'open 逐字稿': {'layouts': 9, 'painted_px': 11060678, 'paints': 239},
     'open 診斷': {'file_calls': 12, 'layouts': 4, 'painted_px': 8779895, 'paints': 196, 'refreshes': 2},
     'open 關於': {'layouts': 6, 'painted_px': 9330395, 'paints': 207},
-    'open 模型': {'field_heights': 18, 'file_calls': 141, 'layouts': 15, 'painted_px': 10988302,
+    'open 模型': {'field_heights': 18, 'file_calls': 25, 'layouts': 15, 'painted_px': 10988302,
                 'paints': 240, 'refreshes': 1},
     'open 錄音': {'field_heights': 14, 'layouts': 7, 'painted_px': 9431082, 'paints': 271},
     'open 後處理': {'layouts': 4, 'painted_px': 8604059, 'paints': 251},
@@ -62,14 +62,17 @@ BUDGETS = {
     'scroll_transcripts': {'painted_px': 95240495, 'paints': 523},
     # ten characters
     'type_a_correction': {'painted_px': 5304590, 'paints': 112},
-    'type_in_a_setting': {'field_heights': 24, 'layouts': 12, 'painted_px': 2282700, 'paints': 134,
-                          'polishes': 2, 'refreshes': 10, 'resizes': 10},
+    'type_in_a_setting': {'field_heights': 24, 'layouts': 12, 'painted_px': 115276, 'paints': 27,
+                          'polishes': 2, 'resizes': 10, 'values_checked': 20},
     # ten reports, a second
     'download_ticks': {'layouts': 6, 'painted_px': 382368, 'paints': 594},
     'transcript_ticks': {'layouts': 7, 'painted_px': 5053250, 'paints': 131, 'resizes': 2},
-    'dictation_ends_on_history': {'file_calls': 7, 'layouts': 7, 'list_layouts': 1, 'painted_px': 2606616,
+    # one of the file calls is the probe's own: it writes the dictation
+    'dictation_ends_on_history': {'file_calls': 6, 'layouts': 7, 'list_layouts': 1, 'painted_px': 2606616,
                                   'paints': 34, 'refreshes': 1, 'resizes': 4, 'rows_made': 1},
-    'dictation_ends_on_status': {'file_calls': 7, 'layouts': 2},
+    'dictation_ends_on_status': {'file_calls': 1},
+    # nothing that keeps Python's lock, on any thread (#381)
+    'first_dictation_is_counted': {},
     # 1800 levels, 3600 frames of the label
     'record_a_minute': {'painted_px': 41140800, 'paints': 3600},
     'typing_preview_runs': {},
@@ -81,18 +84,14 @@ BUDGETS = {
     'resize_transcripts': {'painted_px': 57672806, 'paints': 387, 'resizes': 285, 'table_layouts': 5},
     # 13 frames of the row that leaves (#346); the file calls are the deletion itself. #358: 4 more for its
     # note, which says what labels and sounds there were; the same number however many rows there are
-    'delete_an_entry': {'file_calls': 29, 'layouts': 9, 'list_layouts': 1, 'painted_px': 6017510,
+    'delete_an_entry': {'file_calls': 28, 'layouts': 9, 'list_layouts': 1, 'painted_px': 6017510,
                         'paints': 53, 'refreshes': 1, 'resizes': 5, 'rows_made': 1},
 }
 SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'polishes': 3,
          'refreshes': 1, 'rows_made': 1, 'table_layouts': 2, 'field_heights': 5, 'file_calls': 2,
-         'blurred_px': 100_000, 'list_layouts': 2}
+         'blurred_px': 100_000, 'list_layouts': 2, 'values_checked': 5, 'locked_reads': 0}
 
 FINDINGS = {    # (interaction, kind): what is wrong
-    ('type_in_a_setting', 'refreshes'): 'each character validates and compares every setting',
-    ('dictation_ends_on_status', 'file_calls'):
-        'the history is read on the GUI thread, although nobody sees it',
-    ('open 模型', 'file_calls'): 'each row looks for its files again, and reads variant.txt again',
 }
 GROWS = {
     ('scroll_transcripts', 'paints'): 'the queue has widgets for each file, in view or not',
@@ -110,6 +109,8 @@ FAULTS = {      # the name in the probe: (interaction, the kind that must go ove
     'typing_preview': ('typing_preview_runs', 'layouts'),               # 7c418bf2
     'diagnostics_rebuilt': ('open 診斷', 'rows_made'),                   # #88
     'list_layout': ('delete_an_entry', 'list_layouts'),                 # #346, never shipped
+    'rows_look_again': ('open 模型', 'file_calls'),                      # #337
+    'tokenizer_package': ('first_dictation_is_counted', 'locked_reads'),    # #381
 }
 
 

@@ -114,7 +114,10 @@ class SharedConstant(unittest.TestCase):
         self.assertEqual([a.file for a in models.MODEL_ASSETS],
                          [R71_Q8, R71_Q6, R71_F16, R6_Q8, R6_F16, R4_Q8, R4_F16, Q8, F16])
         self.assertEqual([a.key for a in models.MODEL_ASSETS if a.recommended], ['r7.1-q8_0'])
-        self.assertEqual(models.VAD_FILE, 'ggml-silero-v6.2.0.bin')
+        self.assertEqual(models.VAD_FILE, 'ggml-silero-v6.0.0.bin')       # #306
+        self.assertNotIn(models.VAD_FILE, models.EARLIER_VAD_FILES)
+        for name in (models.VAD_FILE, *models.EARLIER_VAD_FILES):
+            self.assertFalse(models.is_model_name(name))                  # never a speech model
         self.assertEqual(models.SUMS_FILE, 'SHA256SUMS.txt')
 
     def test_ci_takes_its_file_names_from_it(self):
@@ -124,6 +127,25 @@ class SharedConstant(unittest.TestCase):
         self.assertEqual(ci.MODEL_NAME, {'q8_0': R71_Q8, 'q6_k': R71_Q6, 'f16': R71_F16})
         self.assertEqual(ci.VAD_NAME, models.VAD_FILE)
         self.assertEqual(ci.INSTALLED_MODEL_NAME, models.BUNDLED_FILE)
+
+    def test_every_package_carries_the_same_vad_file(self):
+        # #306: one pin (packaging/linux/pins.env) for the AppImage and the Windows packages, the
+        # file that the AppImage check asks for, and the one that the tool makes again
+        for folder in (('packaging', 'windows'), ('packaging', 'linux'), ('tools',)):
+            sys.path.insert(0, os.path.join(REPO, *folder))
+        import check_bundle
+        import ci
+        import make_vad_model
+        tag, digest = ci.VAD_PIN
+        self.assertTrue(tag.startswith('models-'), tag)
+        self.assertRegex(digest, r'^[0-9a-f]{64}$')
+        self.assertIn('models/' + models.VAD_FILE, check_bundle.REQUIRED)
+        made = {f'ggml-silero-v{version}.bin': result
+                for version, _original, result in make_vad_model.VERSIONS.values()}
+        self.assertEqual(made[models.VAD_FILE], digest)
+        # control: the file of before, as the legacy release records it
+        self.assertEqual(made[models.EARLIER_VAD_FILES[0]],
+                         ci.LEGACY_RELEASE[models.EARLIER_VAD_FILES[0]][1])
 
     def test_the_default_config_points_at_the_bundled_name(self):
         sys.path.insert(0, os.path.join(REPO, 'tools'))
@@ -926,6 +948,42 @@ class VerifyingLocalFiles(unittest.TestCase):
     def test_an_empty_file_is_not_a_candidate(self):
         touch(os.path.join(self.lay.dir, Q8), b'')
         self.assertEqual(self.candidates(), [])
+
+    def test_a_folder_or_an_impossible_name_is_no_model_file(self):
+        os.makedirs(os.path.join(self.lay.dir, Q8))
+        touch(os.path.join(self.lay.dir, Q8, 'inside'), b'x')
+        self.assertEqual(self.candidates(), [])
+        self.assertFalse(models._is_model_file('a\0b'))
+        self.assertFalse(models._is_model_file(os.path.join(self.lay.dir, 'gone')))
+
+    def looks(self, act):
+        """(what `act` returned, {path: how often the disk was asked about it})."""
+        asked, real_stat, real_open = {}, os.stat, open
+
+        def counting(real):
+            def call(path, *args, **kwargs):
+                asked[str(path)] = asked.get(str(path), 0) + 1
+                return real(path, *args, **kwargs)
+            return call
+        with mock.patch.object(os, 'stat', counting(real_stat)), \
+                mock.patch.object(models, 'open', counting(real_open), create=True):
+            found = act()
+        return found, asked
+
+    def test_the_disk_is_asked_once_about_each_name(self):
+        """#337: a virus scanner may look at each question, and the model page asks for every row."""
+        variant = touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
+        path = touch(os.path.join(self.lay.dir, Q8))
+        found, asked = self.looks(self.candidates)
+        self.assertEqual(found, [path])
+        self.assertEqual(asked[path], 1)
+        self.assertEqual({name: n for name, n in asked.items() if n > 1}, {})
+        self.assertNotIn(variant, asked)        # it says something about a bundled file only
+        touch(self.lay.bundled)
+        r71_q8 = models.RemoteModel(ASSET['r7.1-q8_0'], {'name': R71_Q8}, 5)
+        found, asked = self.looks(lambda: self.candidates(r71_q8))
+        self.assertEqual(found, [self.lay.bundled])
+        self.assertEqual(asked[variant], 1)
 
     def test_sha256_file_and_a_cancel_between_blocks(self):
         path = touch(os.path.join(self.lay.root, 'f.bin'), b'abc' * 100)

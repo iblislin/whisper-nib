@@ -65,10 +65,12 @@ class _ElidedLabel(QLabel):
 
 
 class _DeleteButton(QPushButton):
-    """`.ui.label > .delete.icon`: the icon at opacity .5, 1 under the mouse."""
+    """`.ui.label > .delete.icon`: the icon at opacity .5. Under the mouse, and while its chip (the
+    parent) has the keyboard, where Delete does the same, it is full and red (#309)."""
 
     def __init__(self, icon, size, parent=None):
         super().__init__(parent)
+        self._red = line_icon('x', tokens.RED)
         self.setProperty(ROLE, 'chip-delete')
         self.setIcon(icon)
         self.setIconSize(QSize(size, size))
@@ -80,7 +82,10 @@ class _DeleteButton(QPushButton):
 
     def paintEvent(self, _event):
         painter = QPainter(self)
-        painter.setOpacity(1.0 if self.underMouse() else tokens.LABEL_DELETE_OPACITY)
+        if self.underMouse() or self.parentWidget().hasFocus():
+            self._red.paint(painter, self.rect())
+            return
+        painter.setOpacity(tokens.LABEL_DELETE_OPACITY)
         self.icon().paint(painter, self.rect())
 
 

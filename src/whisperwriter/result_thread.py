@@ -51,7 +51,7 @@ from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.preview_text import PreviewText
 from whisperwriter.sound_devices import original_rate, resolve_input_device
 from whisperwriter.transcribe_progress import Progress
-from whisperwriter.transcription import SessionSegment, recordings_dir, transcribe
+from whisperwriter.transcription import SessionSegment, keep_recording, recordings_dir, transcribe
 from whisperwriter.utils import ConfigManager
 
 log = logging.getLogger('result_thread')
@@ -216,6 +216,9 @@ class ResultThread(QThread):
     # the start: when the text arrives, a newer take may have begun, and nothing else tells which take it is of.
     resultSignal = Signal(object)
     mark = staticmethod(lambda text: text)
+    # The window that was in front when the recording began, set by main.py before the start when there is one:
+    # a recording that fails is listed with it, for the text that it may get later (#296)
+    window: object = None
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     # #255: how loud each band of the voice is in each 30 ms frame (voice_spectrum.BandMeter), only
     # with `wants_bands`, which main.py sets before the start when the label shows the spectrum
@@ -324,6 +327,8 @@ class ResultThread(QThread):
             started = time.time()
             with Progress(self.audio_seconds, lambda value: self.progressSignal.emit(value)), self._waits:
                 kept = {} if self._original is None else {'original': self._original}
+                if self.window is not None:
+                    kept['window'] = self.window
                 text = transcribe(audio, self.local_model, **kept)
             api = api_timing.take()     # what transcribe_api noted on this thread (#47)
             elapsed = time.time() - started
@@ -566,6 +571,7 @@ class ContinuousRecorder(QThread):
     # One segment's text, as `mark` made it; see ResultThread. main.py's mark names the session (#287).
     resultSignal = Signal(object)
     mark = staticmethod(lambda report: report)
+    window: object = None            # as ResultThread's
     # Told the session's id once, on this thread, before anything is reported (#321).
     note_session_id = staticmethod(lambda session_id: None)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
@@ -607,7 +613,7 @@ class ContinuousRecorder(QThread):
         self._next_to_emit = 0
         self._queued = 0
         self._outstanding = 0                # queued and not yet emitted
-        self._originals = {}                 # #247: sequence number -> capture.Original to keep
+        self._kept = {}                      # sequence number -> what keep_recording gave (#296)
         # True while the stream is open: the label says REC for the whole session and turns
         # to Transcribing only after the user ends it, so a segment error in between hands
         # the label back to 'recording' once the error is shown.
@@ -759,8 +765,10 @@ class ContinuousRecorder(QThread):
             self._outstanding += 1
             self.recognisingSignal.emit(self._outstanding)      # #108: a segment is in flight
         self.segments_cut = self._queued
-        if original is not None:
-            self._originals[sequence] = original
+        # #296: now, not when a worker takes it: the program may end while it waits for its turn
+        saved = keep_recording(audio, original, SessionSegment(self.session_id, sequence + 1))
+        if saved is not None:
+            self._kept[sequence] = saved
         self._jobs.put((sequence, audio))
         self.takeSignal.emit(audio)
 
@@ -773,7 +781,7 @@ class ContinuousRecorder(QThread):
             if job is None:
                 return
             sequence, audio = job
-            original = self._originals.pop(sequence, None)
+            saved = self._kept.pop(sequence, None)
             if not self.is_running:
                 continue                       # cancelled: nothing is emitted any more
             text = None
@@ -781,7 +789,9 @@ class ContinuousRecorder(QThread):
                 started = time.time()
                 if previous and record_delete.was_deleted(recordings_dir(), self.session_id, spoken):
                     previous = None             # #354: a deleted text is not sent any more
-                kept = {} if original is None else {'original': original}
+                kept = {} if saved is None else {'saved': saved}
+                if self.window is not None:
+                    kept['window'] = self.window
                 with self._waits:
                     text = transcribe(audio, self.local_model,
                                       context=previous if use_context else None,

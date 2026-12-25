@@ -51,7 +51,9 @@ def read_vocabulary(path):
         return n_vocab, n_mels, f.read(end - 48)
 
 
-def write_model(path, vocabulary, seed):
+def write_model(path, vocabulary, seed, said=None):
+    """`said`: what the model writes in every window in place of random words, a list of (token, token held second most
+    likely or None), from the first place after the three start tokens on. Then comes the end."""
     n_vocab, n_mels, head = vocabulary
     r, w = np.random.default_rng(seed), WIDTH
 
@@ -71,7 +73,12 @@ def write_model(path, vocabulary, seed):
         words /= np.linalg.norm(words, axis=1, keepdims=True)
         text = r.choice(np.arange(5000, 20000), TEXT_CTX, replace=False)        # ordinary words
         text[TEXT_PLACES:] = END_OF_TEXT
-        tensor('decoder.positional_embedding', 20 * words[text])
+        places = 20 * words[text]
+        for i, (token, second) in enumerate(said or []):
+            places[2 + i] = 20 * words[token] + (0 if second is None else 11 * words[second])
+        if said:
+            places[2 + len(said):] = 20 * words[END_OF_TEXT]
+        tensor('decoder.positional_embedding', places)
         tensor('encoder.positional_embedding', noise(AUDIO_CTX, w))
         tensor('decoder.token_embedding.weight', 2 * words, f16=True)
         tensor('encoder.conv1.weight', noise(w, n_mels, 3), f16=True)
@@ -97,6 +104,42 @@ def write_model(path, vocabulary, seed):
         for name in ('encoder.ln_post', 'decoder.ln'):
             tensor(name + '.weight', np.ones(w))
             tensor(name + '.bias', np.zeros(w))
+
+
+def write_voice_detection(path, always):
+    """A synthetic Silero file for whisper.cpp. `always`: everything is speech. Else a window of 512 samples is speech when
+    the first 256 samples that the model is given, 64 of the window before and 192 of its own, are not silent."""
+    k, bins, hidden = 256, 129, 128
+    with open(path, 'wb') as f:
+        def tensor(name, value, f16=False):
+            ne = value.shape[::-1]
+            f.write(struct.pack('<3i', len(ne), len(name), 1 if f16 else 0) + struct.pack(f'<{len(ne)}i', *ne))
+            f.write(name.encode() + value.astype('<f2' if f16 else '<f4').tobytes())
+
+        kind = b'silero-16k'
+        convolutions = [(bins, 128), (128, 64), (64, 64), (64, 128)]
+        f.write(struct.pack('<2i', wcpp_adapter.GGML_MAGIC, len(kind)) + kind + struct.pack('<5i', 0, 0, 0, 512, 64))
+        f.write(struct.pack('<i', len(convolutions)) + b''.join(struct.pack('<3i', *c, 3) for c in convolutions))
+        f.write(struct.pack('<4i', hidden, hidden, hidden, 1))
+        for i, (n_in, n_out) in enumerate(convolutions):        # hands on channel 0
+            weight = np.zeros((n_out, n_in, 3))
+            weight[0, 0, 1] = 1
+            tensor(f'_model.encoder.{i}.reparam_conv.weight', weight, f16=True)
+            tensor(f'_model.encoder.{i}.reparam_conv.bias', np.zeros(n_out))
+        # gates: in, forget, cell, out. The cell takes the new value and forgets the old one
+        weight, bias = np.zeros((4 * hidden, hidden)), np.repeat([10.0, -10.0, 0.0, 10.0], hidden)
+        weight[2 * hidden, 0] = 1
+        tensor('_model.decoder.rnn.weight_ih', weight)
+        tensor('_model.decoder.rnn.weight_hh', np.zeros((4 * hidden, hidden)))
+        tensor('_model.decoder.rnn.bias_ih', bias)
+        tensor('_model.decoder.rnn.bias_hh', np.zeros(4 * hidden))
+        last = np.zeros(hidden)
+        last[0] = 20
+        tensor('_model.decoder.decoder.2.weight', last, f16=True)
+        tensor('_model.decoder.decoder.2.bias', np.array(5.0 if always else -5.0))
+        basis = np.zeros((2 * bins, 1, k))
+        basis[0] = 1            # the sum of the samples
+        tensor('_model.stft.forward_basis_buffer', basis, f16=True)
 
 
 def write_adapter(path, base, seed):

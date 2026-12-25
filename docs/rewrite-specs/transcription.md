@@ -513,7 +513,9 @@ last updates of the longest take need 11 ms.
    502, 520 or lost connection then only once more: `server_cut_off`. `error_log` has words of
    their own for both. The caller's `api_watch.Waits` is told once that the wait goes past `read`,
    and can end it (`WaitEnded`, which nobody reports). The recording is kept or not as in every
-   failure: `misc.save_recordings` decides, and it has no row in index.tsv.
+   failure: `misc.save_recordings` decides, and it has no row in index.tsv. One that is kept has the
+   sign of `unfinished.py` with `failed`, also after a `WaitEnded` by the user, so it is listed with a
+   button that transcribes it again (#296).
 2. Body: the samples (after `levelled`, #83: peak-normalised to -1 dBFS unless
    `recording_options.normalise_audio` is off) written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile
    default for int16 data), uploaded as `file=('audio.wav', <bytes stream>, 'audio/wav')`.
@@ -617,6 +619,10 @@ if set and non-empty, else the configured `misc.recordings_dir` (as given to
   recording just written can be deleted at once — its name is still returned and logged.
 - **Changed in 0.4.0 (#354)**: a file that cannot be removed does not stop the pruning of the others.
   It is logged once per run and tried again after each recording; its decode row stays with it.
+- **Changed in 0.5.0 (#296)**: the newest 50 recordings without a text yet (those with a sign,
+  `unfinished.py`) do not count for `keep` and are never deleted by it. All others, with a text or
+  without, count together in the order of their names. So 50 is no limit: with a large `keep` nothing
+  goes, however many wait. A sign goes with its recording.
 
 `log_recording(name, seconds, text)` — append one line to `<recordings_dir>/index.tsv`, UTF-8,
 `\n` line ending on every platform: `<name>\t<seconds with 2 decimals>\t<text>\n`, where tabs and

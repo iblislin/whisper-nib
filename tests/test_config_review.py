@@ -165,18 +165,16 @@ class TheModelReview(unittest.TestCase):
 
 
 class TheFreshWindowsInstall(unittest.TestCase):
-    """Answer 7: the full MSI seeds its default config and carries r3.2: the first review is ONE
-    summary line and nothing laid out."""
+    """Answer 7: the full MSI seeds its default config. r3.2 recommends no initial prompt, and since #315
+    the seeded one is empty: there is nothing to review."""
 
-    def test_one_summary_line_and_nothing_laid_out(self):
+    def test_nothing_to_review(self):
         seeded = mk.build_config()
         current = copy.deepcopy(DEFAULTS)
         utils._merge_into(current, {k: v for k, v in seeded.items() if k != 'schema_version'})
-        self.assertTrue(current['model_options']['common']['initial_prompt'],
-                        'control: the seeded config has the base prompt')
         rows = model_rows(current, model_recommendations.for_model(R32_ID),
                           shipped=[seeded])
-        self.assertEqual(config_review.counts(rows), (1, 0))
+        self.assertEqual(config_review.counts(rows), (0, 0))
 
     def test_control_a_user_edited_prompt_is_laid_out(self):
         seeded = mk.build_config()

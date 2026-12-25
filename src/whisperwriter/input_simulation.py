@@ -1706,6 +1706,8 @@ def route_for_session():
 
 # typewrite()'s `target` when it is the window that remember_target_window() saw
 REMEMBERED = object()
+# ... and when nobody knows which window it is for: no key is sent, the text goes to the clipboard (#296)
+NO_WINDOW = object()
 
 
 class TakeText(str):
@@ -1781,7 +1783,8 @@ class InputSimulator:
         Returns a PasteResult. Only the clipboard method can honour `replace` (X11 and Windows).
 
         `target`: the window `text` is for (None: the one in front). Without it, the one that
-        remember_target_window() saw last, which may be that of a newer recording by now.
+        remember_target_window() saw last, which may be that of a newer recording by now. NO_WINDOW: nobody
+        knows it, so this is PasteNotSent(ANOTHER_WINDOW).
 
         Callable from any thread (rc.6 item 17: dictation results are typed by a worker; so is a
         correction where waits_for_the_clipboard(), else it comes from the GUI thread). One insertion at a
@@ -1792,6 +1795,9 @@ class InputSimulator:
         """
         with _TYPING_LOCK:
             try:
+                if target is NO_WINDOW:
+                    self.route.set_selections(text)
+                    raise PasteNotSent(ANOTHER_WINDOW)
                 if target is REMEMBERED:
                     return self._typewrite(text, replace)
                 return self._typewrite(text, replace, target)

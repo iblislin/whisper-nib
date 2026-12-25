@@ -788,9 +788,12 @@ offered to the status page as the fact `last_api_timing`.
   return; then `QDesktopServices.openUrl(QUrl.fromLocalFile(path))`; a falsy result →
   `notify(tr(OPEN_LOGS_LABEL), <"Cannot open {path}" translated>)`. (Title = the translated tray
   item label "Open log folder".)
-- `open_correction_popup(prev=None)`: `correction_popup.open_popup(prev)` (`prev` = the window the
-  result will be pasted into).
-- `open_correction_popup_from_tray()`: `self.open_correction_popup(<the window of the newest entry>)`: the
+- `open_correction_popup(prev=None, **how)`: `correction_popup.open_popup(prev, **how)` (`prev` = the window
+  the result will be pasted into).
+- `open_correction_popup_from_tray()`:
+  `self.open_correction_popup(<the window of the newest entry>, from_tray=True)` (#296: opened this way, a text
+  that came late goes to the window of its own recording instead, or, when that is not known, to the clipboard
+  only: the target is `input_simulation.NO_WINDOW`). The window of the newest entry is the
   window the last text with words was spoken for, kept as it arrives (§17.5 step 2; a segment's is its
   session's), or `input_simulator.target_window_id` while there was none. Not the active one (the tray click has
   just moved focus), nor that of a recording that is still going on (#287).
@@ -934,9 +937,10 @@ In this order; the first rule that applies ends the call:
 6. **A recording is running** (`result_thread` set and `isRunning()`): first
    `result_thread.press_in_long_wait()` (#357, `_pressed_in_long_wait`). `None`: go on. Else return, after
    a notice: for the first press, that the text is still being made and that another press within 5 s
-   gives it up; for the second, that the text will not come. The notice of the first press and
-   `tell_long_wait`'s (once, as the wait gets long) also say that the recording is gone then, when
-   `misc.save_recordings` is 0. The same goes before each `stop_recording()` of the desktop's shortcut
+   gives it up; for the second, that it was given up. Every notice, `tell_long_wait`'s too (once, as
+   the wait gets long), also says what becomes of the recording: it stays in the list on the page
+   "Correction", where "Transcribe" gets its text later (#296); with `misc.save_recordings` 0, the first
+   press and `tell_long_wait` say that it is gone then, and the second that the text will not come. The same goes before each `stop_recording()` of the desktop's shortcut
    and of `--record`; a `stop` within `RECORD_REPEAT_S` of the one before is the held key and is no
    press. A release (§17.2) is no press either. Then in `press_to_toggle` and
    in `continuous` mode call `result_thread.stop_recording()` (continuous: finish the segment
@@ -979,7 +983,8 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for
   during the recording happens when it is over); then, when `_take` is not None and no session is made, the
   recorder's `mark` becomes `partial(TakeText, target=input_simulator.target_window_id)`, so that the window this
-  recording began in arrives with its text (§17.5); then (#180) when `_take` is not None, `finished` →
+  recording began in arrives with its text (§17.5). Where `mark` is set, `window` is set to the same window
+  (#296: a recording that fails is listed with it). Then (#180) when `_take` is not None, `finished` →
   `functools.partial(end_take, take)` and `_take` is set back to None. The tray connection is
   unconditional: with the label off the tray icon is the only status feedback.
 - `end_take(take)` (#180): `typist.submit(input_simulator.take_over, take)` when both exist, so the

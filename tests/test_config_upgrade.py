@@ -18,6 +18,8 @@ import sys
 import unittest
 from unittest import mock
 
+import yaml
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
@@ -51,11 +53,11 @@ class TheRegistry(unittest.TestCase):
         for index, step in enumerate(config_upgrade.STEPS, start=1):
             self.assertEqual(step.__name__, f'upgrade_{index}_to_{index + 1}')
 
-    def test_today_six_steps_carry_the_migrations_in_historical_order(self):
+    def test_today_seven_steps_carry_the_migrations_in_historical_order(self):
         self.assertEqual([s.__name__ for s in config_upgrade.STEPS],
                          ['upgrade_1_to_2', 'upgrade_2_to_3', 'upgrade_3_to_4', 'upgrade_4_to_5',
-                          'upgrade_5_to_6', 'upgrade_6_to_7'])
-        self.assertEqual(config_models.SCHEMA_VERSION, 7)
+                          'upgrade_5_to_6', 'upgrade_6_to_7', 'upgrade_7_to_8'])
+        self.assertEqual(config_models.SCHEMA_VERSION, 8)
 
     def test_no_released_step_asks_anything(self):
         for step in config_upgrade.STEPS:
@@ -152,7 +154,7 @@ class TheChain(unittest.TestCase):
     def test_a_version_one_file_runs_every_step_in_order(self):
         config = copy.deepcopy(self.OLD)
         outcome = config_upgrade.upgrade(config)
-        self.assertEqual((outcome.from_version, outcome.to_version), (1, 7))
+        self.assertEqual((outcome.from_version, outcome.to_version), (1, 8))
         self.assertEqual(config, {'misc': {'status_indicator': False},
                                   'model_options': {'whispercpp': {'device': 'gpu'}}})
 
@@ -301,6 +303,85 @@ class TheSixToSevenStep(unittest.TestCase):
             config = {'schema_version': 6, 'model_options': options}
             config_upgrade.upgrade(config)
             self.assertEqual(config, {'model_options': options})
+
+
+class TheSevenToEightStep(unittest.TestCase):
+    """#315: a prompt text that we shipped is cleared once; a text of the user's never is."""
+
+    # written out here, as `git log -p -- config.zh-TW.yaml config.zh-TW.windows.yaml` has them
+    SHIPPED = {
+        '2026-08-03': '以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後在 GitLab '
+                      '開了一個 MR,請幫我看 pipeline 有沒有過。',
+        '2026-09-14': '以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後用 glab 在 '
+                      'GitLab 開了一個 MR,請幫我看 pipeline 有沒有過。我請 Claude Code 讀 CLAUDE.md 裡的規則,Claude '
+                      '回完我就 commit。',
+        '2026-09-14, later': '以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後用 '
+                             'glab 在 GitLab 開了一個 MR,請幫我看 pipeline 有沒有過。我請 Claude Code 讀 CLAUDE.md '
+                             '裡的規則,Claude 回完我就 commit。我的工作站是 Arch Linux,機器上跑 Ubuntu 跟 '
+                             'Debian,另外還有 Fedora、Alpine 跟 Rocky Linux 的容器。',
+        '2026-12-08': '以下是繁體中文的口述紀錄，內容中英夾雜。範例：我把會議資料放在 Google Drive，下午再用 email '
+                      '寄給大家，順便確認一下 Wi-Fi 密碼。',
+    }
+
+    def upgraded(self, prompt, version=7, **more):
+        config = {'schema_version': version,
+                  'model_options': {'common': {'language': 'zh', 'initial_prompt': prompt}}, **more}
+        config_upgrade.upgrade(config)
+        return config
+
+    def test_the_step_knows_every_shipped_text(self):
+        self.assertEqual(sorted(config_upgrade.SHIPPED_INITIAL_PROMPTS), sorted(self.SHIPPED.values()))
+
+    def test_each_shipped_text_goes(self):
+        for when, text in self.SHIPPED.items():
+            for version in (1, 7):
+                with self.subTest(shipped=when, version=version):
+                    self.assertEqual(self.upgraded(text, version),
+                                     {'model_options': {'common': {'language': 'zh'}}})
+        self.assertIsNone(config_models.Config().model_options.common.initial_prompt)
+
+    def test_one_other_character_makes_it_the_users(self):
+        for when, text in self.SHIPPED.items():
+            for mine in (text[:-1], text + ' ', '\n' + text, text.replace('口述', '會議'), text + '你好。'):
+                with self.subTest(shipped=when, mine=mine[-6:]):
+                    self.assertEqual(self.upgraded(mine)['model_options']['common']['initial_prompt'], mine)
+
+    def test_anything_else_stays(self):
+        for mine in ('以下是會議紀錄。', '', None, 5):
+            self.assertEqual(self.upgraded(mine)['model_options']['common'],
+                             {'language': 'zh', 'initial_prompt': mine})
+
+    def test_a_shipped_text_in_a_version_eight_file_is_the_users_word(self):
+        text = self.SHIPPED['2026-12-08']
+        self.assertEqual(self.upgraded(text, 8)['model_options']['common']['initial_prompt'], text)
+
+    def test_the_shipped_configurations_have_none(self):
+        for name in ('config.zh-TW.yaml', 'config.zh-TW.windows.yaml'):
+            with open(os.path.join(REPO, name), encoding='utf-8') as f:
+                config = yaml.safe_load(f)
+            self.assertEqual(config['schema_version'], config_models.SCHEMA_VERSION, name)
+            self.assertIn('initial_prompt', config['model_options']['common'], name)
+            self.assertIsNone(config['model_options']['common']['initial_prompt'], name)
+
+    def test_a_models_own_value_goes_too(self):
+        shipped = self.SHIPPED['2026-12-08']
+
+        def after(shared, own):
+            config = self.upgraded(shared, model_overrides={
+                'a-model': {'model_options': {'common': {'initial_prompt': own, 'temperature': 0.2}}}})
+            return config['model_overrides']['a-model']['model_options']['common']
+        self.assertEqual(after(shipped, shipped), {'temperature': 0.2})
+        self.assertEqual(after(None, shipped), {'temperature': 0.2})
+        # nothing must not turn into the shared text
+        self.assertEqual(after('我的會議', shipped), {'initial_prompt': None, 'temperature': 0.2})
+        self.assertEqual(after(shipped, '我的會議'), {'initial_prompt': '我的會議', 'temperature': 0.2})
+
+    def test_a_missing_or_broken_section_is_left_alone(self):
+        for rest in ({}, {'model_options': None}, {'model_options': {'common': 'broken'}},
+                     {'model_overrides': None}, {'model_overrides': {'x': None, 'y': {'model_options': []}}}):
+            config = dict(copy.deepcopy(rest), schema_version=7)
+            config_upgrade.upgrade(config)
+            self.assertEqual(config, rest)
 
 
 class FakeStepsThatAsk(unittest.TestCase):

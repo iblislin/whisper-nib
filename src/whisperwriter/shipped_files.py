@@ -12,9 +12,11 @@ nothing to see. So, for a path that is set and is not there while the shipped fi
   shipped file in an install folder of this program (`in_our_folder`). Any other path may be the
   user's own on a drive or share that is late, so the configuration keeps it.
 
-A path that exists is never changed, and without the shipped file (a development checkout, a
-system whisper-server) nothing is written. Where neither file exists, `notice_due` names the
-setting once per missing path (ui-state.json, like model_notice.py).
+A path that exists is not changed, with one exception: the VAD file that an earlier version shipped,
+still lying beside the present one (a portable zip unpacked over an older one), gives way to it
+(`left_over`, #306). To keep an older VAD model, put it in another folder. Without the shipped file
+(a development checkout, a system whisper-server) nothing is written. Where neither file exists,
+`notice_due` names the setting once per missing path (ui-state.json, like model_notice.py).
 
 A configured path may be on a share that does not answer, so `is_there` never waits long.
 """
@@ -136,6 +138,20 @@ def in_our_folder(key, configured):
     return found[-3] in INSTALL_FOLDER_NAMES or found[:-2] == parts(app_paths.install_dir())
 
 
+def left_over(key, configured):
+    """Whether `configured` names the VAD file of an earlier version in the present install folder,
+    beside the shipped one. In any other folder it is a file that somebody chose."""
+    relative = shipped(key)
+    if key != 'vad_model_path' or relative is None:
+        return False
+    present = app_paths.resolve_install_path(relative)
+
+    def real(path):
+        return os.path.normcase(os.path.abspath(path))
+    return real(app_paths.resolve_install_path(configured)) in {
+        real(os.path.join(os.path.dirname(present), name)) for name in models.EARLIER_VAD_FILES}
+
+
 def offer(key, configured, frozen=None, executable=None):
     """Whether 「use the shipped file」 would change anything: there is one, and the setting
     names another file or none."""
@@ -175,18 +191,22 @@ def use(key, automatic=False):
 
 def repair():
     """Once, at start-up: a path into an install folder of this program that is certainly gone
-    gets the shipped default. Every other missing path is only stood in for (`used`)."""
+    gets the shipped default, and so does the VAD file an earlier version left here (`left_over`).
+    Every other missing path is only stood in for (`used`)."""
     from whisperwriter.utils import ConfigManager
     section = ConfigManager.get_config_section('model_options', 'whispercpp') or {}
     for key in SHIPPED:
         configured = section.get(key)
         if not configured or shipped(key) is None:
             continue
-        # no answer (None) is not "gone"
-        if is_there(app_paths.resolve_install_path(configured)) is not False:
-            continue
         # the log names the file, not the folder
         name = os.path.basename(configured.replace('\\', '/'))
+        # no answer (None) is not "gone"
+        if is_there(app_paths.resolve_install_path(configured)) is not False:
+            if left_over(key, configured):
+                print(f'whisper.cpp: {key}: {name} is of an earlier version; using the shipped file.')
+                use(key, automatic=True)
+            continue
         print(f'whisper.cpp: {key}: {name} not found; using the shipped file.')
         if in_our_folder(key, configured):
             repaired.add(key)

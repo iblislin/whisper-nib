@@ -74,7 +74,7 @@ def output_tokens(text, model_options):
         if local.get('backend') == 'whispercpp':
             from whisperwriter import whispercpp_tokens
             vocabulary = whispercpp_tokens.vocabulary_for(
-                (options.get('whispercpp') or {}).get('model_path'))
+                (options.get('whispercpp') or {}).get('model_path'), gently=True)
             if vocabulary is None:
                 return None
             return whispercpp_tokens.count_tokens(vocabulary, ' ' + stripped) if stripped else 0

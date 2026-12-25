@@ -1146,8 +1146,20 @@ The local model always uses them; in API mode they are sent to any server except
         <translation>初始提示詞</translation>
     </message>
     <message>
-        <source>Text placed in front of every recording as if it had just been said, to steer spelling, punctuation and style. OpenAI explains how the model uses it: https://platform.openai.com/docs/guides/speech-to-text/prompting</source>
-        <translation>放在每段錄音前面、當作剛剛說過的文字，用來引導拼寫、標點和風格。OpenAI 對模型怎麼使用它的說明：https://platform.openai.com/docs/guides/speech-to-text/prompting</translation>
+        <source>Text that the model reads right before a recording, as if it had just been said. It steers spelling, punctuation and style.
+
+Write a sentence in the style you want, for example: &quot;The meeting starts at three this afternoon. Please be on time.&quot; Leave it empty if you do not need it.
+
+It works at the start: in a longer recording the recognized text takes its place. Names and terms belong in the Dictionary, which works for the whole recording.
+
+OpenAI explains how the model uses it: https://platform.openai.com/docs/guides/speech-to-text/prompting</source>
+        <translation>模型在每段錄音之前先讀的文字，就像剛剛說過這些話。它用來引導用字、標點和風格。
+
+請用你想要的風格寫一句話，例如：「今天下午三點開會，請大家準時參加。」不需要就留白。
+
+它在開頭有作用：錄音比較長時，辨識出的文字會取代它。人名和術語請放進「詞庫」，整段錄音都有作用。
+
+OpenAI 對模型怎麼使用它的說明：https://platform.openai.com/docs/guides/speech-to-text/prompting</translation>
     </message>
 </context>
 <context>
@@ -1498,8 +1510,8 @@ The voice activity detector always uses 4 threads of its own.</source>
         <translation>VAD 模型路徑</translation>
     </message>
     <message>
-        <source>The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while VAD filter is on, with the same thresholds faster-whisper uses: speech kept from 0 ms, a pause counts from 2000 ms, 400 ms of padding.</source>
-        <translation>ggml 格式的 Silero 語音活動模型（ggml-silero-v6.2.0.bin）。只在「VAD 過濾」開啟時使用，門檻和 faster-whisper 相同：語音從 0 ms 起保留、停頓從 2000 ms 起算、前後各留 400 ms。</translation>
+        <source>The ggml Silero voice activity model (ggml-silero-v6.0.0.bin). Used only while VAD filter is on, with the same thresholds faster-whisper uses: speech kept from 0 ms, a pause counts from 2000 ms, 400 ms of padding.</source>
+        <translation>ggml 格式的 Silero 語音活動模型（ggml-silero-v6.0.0.bin）。只在「VAD 過濾」開啟時使用，門檻和 faster-whisper 相同：語音從 0 ms 起保留、停頓從 2000 ms 起算、前後各留 400 ms。</translation>
     </message>
 </context>
 <context>
@@ -2279,6 +2291,18 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>無法播放：沒有可用的音訊輸出裝置</translation>
     </message>
     <message>
+        <source>not transcribed yet</source>
+        <translation>還沒轉寫完</translation>
+    </message>
+    <message>
+        <source>could not be transcribed</source>
+        <translation>沒有轉寫成功</translation>
+    </message>
+    <message>
+        <source>Another recording is being transcribed.</source>
+        <translation>正在轉寫另一段。</translation>
+    </message>
+    <message>
         <source>Label</source>
         <translation>標註</translation>
     </message>
@@ -2421,6 +2445,38 @@ This cannot be undone.</source>
     <message>
         <source>everything here has a label</source>
         <translation>清單裡的都標註了</translation>
+    </message>
+    <message>
+        <source>This recording has no text yet</source>
+        <translation>這段還沒轉寫完</translation>
+    </message>
+    <message>
+        <source>This recording could not be transcribed</source>
+        <translation>這段沒有轉寫成功</translation>
+    </message>
+    <message>
+        <source>The audio is still here.</source>
+        <translation>聲音還在。</translation>
+    </message>
+    <message>
+        <source>The program ended during the transcription. The audio is still here.</source>
+        <translation>程式結束時還在轉寫。聲音還在。</translation>
+    </message>
+    <message>
+        <source>It did not work this time. The audio is still here.</source>
+        <translation>這次沒有成功，聲音還在。</translation>
+    </message>
+    <message>
+        <source>No speech was heard.</source>
+        <translation>沒有聽到說話。</translation>
+    </message>
+    <message>
+        <source>The program ended during the transcription.</source>
+        <translation>程式結束時還在轉寫。</translation>
+    </message>
+    <message>
+        <source>Transcribe</source>
+        <translation>轉寫</translation>
     </message>
 </context>
 <context>
@@ -3419,6 +3475,10 @@ This cannot be undone.</source>
         <translation>前面的程式還沒取走文字，剪貼簿就換成了別的內容，所以沒有貼上文字</translation>
     </message>
     <message>
+        <source>The copy of a transcript was not deleted</source>
+        <translation>逐字稿的副本沒有刪除</translation>
+    </message>
+    <message>
         <source>You clicked or pressed a key while the old text was being deleted, so the corrected text was not pasted</source>
         <translation>刪除原本的文字時，你按了滑鼠或鍵盤，所以沒有貼上修正後的文字</translation>
     </message>
@@ -3461,6 +3521,10 @@ This cannot be undone.</source>
     <message>
         <source>A part of a dictation could not be deleted, and it is still in the list</source>
         <translation>有一筆口述的一部分無法刪除，它還在清單裡</translation>
+    </message>
+    <message>
+        <source>A kept copy of a transcript could not be deleted</source>
+        <translation>有一份留下的逐字稿副本無法刪除</translation>
     </message>
     <message>
         <source>The transcript &quot;{name}&quot; could not be saved</source>
@@ -3968,6 +4032,14 @@ This cannot be undone.</source>
     <message>
         <source>The recording is then gone too, because recordings are not kept.</source>
         <translation>放棄後錄音也會不見，因為目前沒有保留錄音。</translation>
+    </message>
+    <message>
+        <source>The recording then stays in the list on the page &quot;Correction&quot;. You can press &quot;Transcribe&quot; there later.</source>
+        <translation>放棄後，錄音會留在「修正」頁的清單裡。之後可以在那裡按「轉寫」。</translation>
+    </message>
+    <message>
+        <source>Given up. The recording is in the list on the page &quot;Correction&quot;. Press &quot;Transcribe&quot; there to get its text.</source>
+        <translation>已放棄。錄音在「修正」頁的清單裡，在那裡按「轉寫」就會補上文字。</translation>
     </message>
     <message>
         <source>The new model was not downloaded (this build cannot download models). Use the model list in Settings.</source>
@@ -4656,6 +4728,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>transcript-save：逐字稿無法存檔</translation>
     </message>
     <message>
+        <source>copy-delete: a kept copy of a transcript cannot be deleted</source>
+        <translation>copy-delete：留下的逐字稿副本無法刪除</translation>
+    </message>
+    <message>
         <source>On Windows the next paste finds another window in front and leaves the text on the clipboard.</source>
         <translation>在 Windows 上，下一次貼上會發現最前面是另一個視窗，文字留在剪貼簿。</translation>
     </message>
@@ -4670,6 +4746,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The next two times a transcript is saved fail as a full disk does. It is saved 30 seconds later.</source>
         <translation>接下來兩次儲存逐字稿會失敗，如同磁碟已滿。30 秒後會存好。</translation>
+    </message>
+    <message>
+        <source>The next deletion of the kept copies fails as a file that is in use does, and removes nothing.</source>
+        <translation>下次刪除留下的副本會失敗，如同檔案正在使用中。不會刪除任何東西。</translation>
     </message>
     <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
@@ -6056,6 +6136,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>超過 {cap} 個 token：保留哪一段由伺服器的引擎決定。</translation>
     </message>
     <message>
+        <source>The words of the Dictionary fill the prompt: no token is left for this text.</source>
+        <translation>詞庫的詞已經用滿提示的空間，這段文字不會送給模型。</translation>
+    </message>
+    <message>
         <source>Cannot count: {reason}</source>
         <translation>無法計算：{reason}</translation>
     </message>
@@ -6374,8 +6458,24 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>刪除選取的逐字稿</translation>
     </message>
     <message>
+        <source>Copies of transcripts that were kept: {count}</source>
+        <translation>留下的逐字稿副本：{count} 份</translation>
+    </message>
+    <message>
+        <source>They were saved when WhisperNib ended and could not save the transcripts themselves. They may hold text that is not in your transcripts.</source>
+        <translation>程式結束時，逐字稿存不了檔，所以另外存了副本。裡面可能有逐字稿沒有的文字。</translation>
+    </message>
+    <message>
         <source>Delete</source>
         <translation>刪除</translation>
+    </message>
+    <message>
+        <source>Delete the copies</source>
+        <translation>刪除副本</translation>
+    </message>
+    <message>
+        <source>Delete the kept copies ({count})? Text that is only in them is lost. This cannot be undone.</source>
+        <translation>要刪除留下的 {count} 份副本嗎？只在副本裡的文字會不見，無法復原。</translation>
     </message>
     <message>
         <source>Delete transcripts</source>
@@ -6692,6 +6792,64 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>The audio is cut from the recording, and the recording was not found. Choose the file again, then export.</source>
         <translation>音訊是從錄音檔切出來的，但找不到這個錄音檔。請重新指定檔案位置，再匯出。</translation>
+    </message>
+</context>
+<context>
+    <name>unused_line</name>
+    <message>
+        <source>{name} (not finished)</source>
+        <translation>{name}（沒下載完）</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <translation>保留</translation>
+    </message>
+</context>
+<context>
+    <name>unused_models</name>
+    <message>
+        <source>What is left of an unfinished model download has been here for {days} days and takes {size}.</source>
+        <translation>沒下載完的模型檔已經放了 {days} 天，佔 {size}。</translation>
+    </message>
+    <message>
+        <source>Model files of {rounds} have not been used for {days} days and take {size}.</source>
+        <translation>{rounds} 的模型已經 {days} 天沒有使用，佔 {size}。</translation>
+    </message>
+    <message>
+        <source>Model files of {rounds} have not been used for {days} days. With what is left of unfinished downloads they take {size}.</source>
+        <translation>{rounds} 的模型已經 {days} 天沒有使用。加上沒下載完的檔案，共佔 {size}。</translation>
+    </message>
+    <message>
+        <source>, </source>
+        <translation>、</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>刪除</translation>
+    </message>
+    <message numerus="yes">
+        <source>Delete %n file(s) ({size})</source>
+        <translation>
+            <numerusform>刪除 %n 個檔案（{size}）</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Delete %n model(s) ({size})</source>
+        <translation>
+            <numerusform>刪除 %n 個模型（{size}）</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Not every file could be deleted. {size} freed.</source>
+        <translation>有檔案沒有刪除。已釋出 {size}。</translation>
+    </message>
+    <message>
+        <source>Deleted. {size} freed.</source>
+        <translation>已刪除，釋出 {size}。</translation>
+    </message>
+    <message>
+        <source>Deleted. {size} freed. You can download the model again from &quot;Available models&quot; in the model settings.</source>
+        <translation>已刪除，釋出 {size}。需要時，可以在模型設定的「可用的模型」重新下載。</translation>
     </message>
 </context>
 <context>

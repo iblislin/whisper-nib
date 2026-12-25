@@ -48,7 +48,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from whisperwriter import audio_clip, decode_log, line_files, simulate, training_exclusion
+from whisperwriter import audio_clip, decode_log, line_files, simulate, training_exclusion, unfinished
 
 WRITE_LOCK = threading.RLock()
 
@@ -217,6 +217,9 @@ class _CarriedText:
     what a neighbour said. A deleted segment without a text handed on the one before it, so it takes no
     context with it.
 
+    A segment that got its text only later (#296) handed on nothing. Its line stands behind those of the
+    segments that were spoken after it (transcription._insert_line).
+
     `segment` is (session id, number) of the deleted record, None for a single take, whose text is in
     no context."""
 
@@ -225,7 +228,10 @@ class _CarriedText:
         # nothing was recognised: the text before it went on to the next segment
         self.silent = wav in indexed and not indexed[wav].strip()
         self._said = set()
+        self._line = {}         # number -> where its line stands
         if segment is not None:
+            self._line = {number: at for at, (_wav, session_id, number, _context) in enumerate(rows)
+                          if session_id == segment[0]}
             self._said = {number for other, session_id, number, _context
                           in rows if session_id == segment[0] and other != wav
                           and indexed.get(other, '').strip()}
@@ -236,7 +242,9 @@ class _CarriedText:
             return False
         if session_id != self.segment[0] or number <= self.segment[1]:
             return False
-        return not self.silent and not any(self.segment[1] < said < number for said in self._said)
+        return not self.silent and not any(
+            self.segment[1] < said < number and self._line[said] < self._line.get(number, -1)
+            for said in self._said)
 
 
 def _scrub_sessions(rec_dir, wav, carried):
@@ -519,6 +527,8 @@ def _remove_note(path):
 
 
 def _in_list(rec_dir, wav):
+    if unfinished.has(rec_dir, wav):    # it is listed without a line there, as it has no text yet (#296)
+        return True
     with open(os.path.join(rec_dir, INDEX_FILE), 'rb') as f:
         return any(line.split(b'\t', 1)[0] == wav.encode('utf-8') for line in f.read().split(b'\n'))
 
@@ -626,6 +636,7 @@ def delete_record(rec_dir, wav, noted=None):
             _write_note(rec_dir, wav, _less(noted, gone))
             raise
         _remove_note(note)
+        unfinished.remove(rec_dir, wav)     # last (#296): as long as the note is there, it is _in_list
     return done
 
 

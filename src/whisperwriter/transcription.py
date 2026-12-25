@@ -52,6 +52,7 @@ from whisperwriter import record_delete
 from whisperwriter import server_version
 from whisperwriter import simulate
 from whisperwriter import transcribe_progress
+from whisperwriter import unfinished
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.postprocess import (  # noqa: F401
     OPENCC_CLI_TIMEOUT_SECONDS, REPLACEMENT_LOOSE_NON_ASCII, REPLACEMENT_MALFORMED,
@@ -595,6 +596,8 @@ def _load_faster_whisper_model():
         model = _build_cpu_whisper_model()
     _say(_engine_line(model, device, configured_type, runs_on, compute_type))
     _say('Local model created.')
+    from whisperwriter import model_use
+    model_use.note_ct2_start(model_path, local.get('model'))    # the day (#309)
     return model
 
 
@@ -923,8 +926,8 @@ def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_c
     transcripts).
 
     The decode note is set from the configured options, then the end of `context` is appended to
-    the hotwords string, the engine's only prompt, in the tokens the hotwords leave of the 223
-    (#283, context_to_send). `drop_costly_context` (transcripts): leave the
+    the hotwords string, in the tokens the hotwords leave of the 223 (#283, context_to_send). The
+    initial prompt goes in a field of its own, and not at all beside such a context (#315). `drop_costly_context` (transcripts): leave the
     context out when the backend cannot count the prompt tokens itself, because every distinct
     prompt would then cost one extra full-window server request per sentence.
     """
@@ -944,14 +947,17 @@ def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_c
     if context:
         counter = _whispercpp_token_counter(model, getattr(local_model, 'prompt_bpe', True))
         sent = context_to_send(opts['hotwords'], context, counter)
-    # whisper.cpp has one prompt, the hotwords string: no separate initial_prompt.
-    # condition_on_previous_text chooses its max_context (whispercpp_backend.max_context_for)
+        if sent:
+            # #315: the initial prompt stands for the text before; here is the real one. The engine
+            # would put it between that text and the sound
+            opts['initial_prompt'] = ''
+    # condition_on_previous_text chooses max_context (whispercpp_backend.max_context_for)
     decode_log.note_decode(
         backend=BACKEND_WHISPERCPP, model=model,
         language=opts.get('language'), temperature=opts.get('temperature'),
         condition_on_previous_text=opts.get('condition_on_previous_text'),
         vad=opts.get('vad'), **_context_note(sent),
-        _initial_prompt=None, _hotwords=opts.get('hotwords') or None)
+        _initial_prompt=opts.get('initial_prompt') or None, _hotwords=opts.get('hotwords') or None)
     if sent:
         opts['hotwords'] = prompt_with_context(opts['hotwords'], sent)
     if opts != local_model.opts:
@@ -1401,8 +1407,9 @@ def _write_whole(path, samples, rate):
         raise
 
 
-def save_recording(audio_data, keep, original=None, folder=None, name=None):
-    """Write a recording, prune to the last `keep`, return the name.
+def save_recording(audio_data, keep, original=None, folder=None, name=None, waits=False, session=None):
+    """Write a recording, prune to the last `keep`, return the name. `waits`: it has no text yet, so it gets
+    the sign of unfinished.py, with its place in the `session` (#296).
 
     The samples as a timestamped 16 kHz WAV, or `original` (capture.Original, #247) as a FLAC at
     the microphone's own rate. transcribe() runs this on the writer's thread, with the folder and
@@ -1418,16 +1425,33 @@ def save_recording(audio_data, keep, original=None, folder=None, name=None):
     try:
         _sweep_parts(folder)
         samples, rate = (audio_data, SAMPLE_RATE) if original is None else original
-        _write_whole(os.path.join(folder, name), samples, rate)
+        if waits:
+            unfinished.write(folder, name, session)     # before the sound: no moment has one without it
+        try:
+            _write_whole(os.path.join(folder, name), samples, rate)
+        except BaseException:
+            unfinished.remove(folder, name)
+            raise
     finally:
         _writer.release(folder, name)
-    if keep < 0:       # misc.save_recordings -1 (rc.6 item 9): keep all, nothing is pruned
-        return name
-    wavs = sorted(entry for entry in os.listdir(folder)
-                  if (entry.endswith('.wav') or _OWN_FLAC.fullmatch(entry))
+    if keep >= 0:      # misc.save_recordings -1 (rc.6 item 9): keep all, nothing is pruned
+        _prune(folder, keep)
+    return name
+
+
+def _prune(folder, keep):
+    """Keep the latest `keep` recordings, and beside them the latest unfinished.PROTECTED of those that have
+    no text yet (#296): the next dictation must not take away what the user has not even seen. That is a
+    protection, not a limit: older ones without a text count for `keep` like all others."""
+    names = os.listdir(folder)
+    wavs = sorted(entry for entry in names if (entry.endswith('.wav') or _OWN_FLAC.fullmatch(entry))
                   and os.path.isfile(os.path.join(folder, entry)))
+    signs = {name for name in names if name.startswith(unfinished.PREFIX)}
+    waiting = [wav for wav in wavs if signs and unfinished.PREFIX + wav + unfinished.SUFFIX in signs]
+    protected = set(waiting[-unfinished.PROTECTED:])
+    counted = [wav for wav in wavs if wav not in protected]
     removed = []
-    for stale in wavs[:max(len(wavs) - keep, 0)]:
+    for stale in counted[:max(len(counted) - keep, 0)]:
         path = os.path.join(folder, stale)
         try:
             os.remove(path)
@@ -1440,6 +1464,9 @@ def save_recording(audio_data, keep, original=None, folder=None, name=None):
                      'trying again after each recording.')
             continue
         _not_removed.discard(path)
+        if stale in waiting:
+            unfinished.remove(folder, stale)
+            unfinished.tell(folder, stale, None)
         removed.append(stale)
     removed += _rows_left.pop(folder, [])
     try:        # issue #46: a deleted WAV takes its decode.jsonl row with it
@@ -1447,21 +1474,34 @@ def save_recording(audio_data, keep, original=None, folder=None, name=None):
     except OSError as error:
         _rows_left[folder] = removed        # tried again after the next recording
         _say(f'could not update recordings/{decode_log.DECODE_FILE} ({error}).')
-    return name
 
 
-def hand_in_recording(audio_data, keep, original=None):
-    """Give a recording to the writer's thread; the Future of `save_recording`'s name. A failure is
-    logged there: the dictation goes on without a kept recording. Never raises OSError."""
+def keep_recording(audio_data, original=None, session=None):
+    """hand_in_recording as the setting says at this moment, or None with misc.save_recordings 0: the one
+    place that decides whether anything of a dictation gets to the disk."""
+    keep = ConfigManager.get_config_value('misc', 'save_recordings') or 0
+    if keep == 0:       # N > 0 keeps the latest N, -1 keeps all (save_recording prunes only N)
+        return None
+    return hand_in_recording(audio_data, keep, original, session)
+
+
+def hand_in_recording(audio_data, keep, original=None, session=None):
+    """Give a recording that has no text yet to the writer's thread; the Future of `save_recording`'s name.
+    A failure is logged there: the dictation goes on without a kept recording. Never raises OSError."""
     folder = recordings_dir()
     name = _writer.reserve(folder, '.wav' if original is None else '.flac')
 
     def report(done):
         if done.exception() is not None:
             _say(f'could not save the recording ({done.exception()}); transcribing anyway.')
-    saved = _writer.submit(lambda: save_recording(audio_data, keep, original, folder, name))
+    saved = _writer.submit(lambda: save_recording(audio_data, keep, original, folder, name, True, session))
+    saved.folder, saved.keep = folder, keep     # as they are now, for what is written when the text is there
     saved.add_done_callback(report)
     return saved
+
+
+def _flat(text):
+    return text.replace('\t', ' ').replace('\n', ' ')
 
 
 def log_recording(name, seconds, text):
@@ -1469,7 +1509,7 @@ def log_recording(name, seconds, text):
 
     Tabs and newlines in the text become spaces; a carriage return is left as it is.
     """
-    flat = text.replace('\t', ' ').replace('\n', ' ')
+    flat = _flat(text)
     # #186: a record being deleted rewrites index.tsv under this lock; an append waits for it
     with record_delete.WRITE_LOCK:
         line_files.append(os.path.join(recordings_dir(), INDEX_FILE),
@@ -1546,7 +1586,8 @@ def is_only_punctuation(text):
     return seen
 
 
-def transcribe(audio_data, local_model=None, context=None, session=None, original=None):
+def transcribe(audio_data, local_model=None, context=None, session=None, original=None, saved=None,
+               window=None):
     """Recording in, post-processed text out; called on the ResultThread.
 
     `context`: the previous segment's text, given only by the continuous recorder when the
@@ -1555,6 +1596,8 @@ def transcribe(audio_data, local_model=None, context=None, session=None, origina
     also named in sessions.tsv with the session id, the segment number and the context sent.
     `original`: the same sound as the microphone gave it (capture.Original), the one to keep
     (#247); None when it is the 16 kHz sound itself.
+    `saved`: what `keep_recording` gave for it, when the caller has kept it already (#296).
+    `window`: the one that was in front when the recording began, for a text that comes later (#296).
 
     Hands the recording to the writer's thread when misc.save_recordings is not 0 (a failure there
     is logged and the dictation goes on), times engine plus post-processing, and logs the final
@@ -1566,50 +1609,161 @@ def transcribe(audio_data, local_model=None, context=None, session=None, origina
     if audio_data is None:
         return ''
 
-    keep = ConfigManager.get_config_value('misc', 'save_recordings') or 0
-    saved = None
-    if keep != 0:      # N > 0 keeps the latest N, -1 keeps all (save_recording prunes only N)
-        saved = hand_in_recording(audio_data, keep, original)
+    if saved is None:
+        saved = keep_recording(audio_data, original, session)
 
     started = time.monotonic()
     extra = {'context': context} if context else {}
     decode_log.take_note()          # drop a note a failed earlier call on this thread left
     api_timing.take()               # likewise the API timing of a dictation nobody reported
     progress = transcribe_progress.current()
-    # The whole engine call sits inside the gate: transcribe_local rewrites the shared
-    # backend's options (hotwords, context) per call, so a transcript sentence must never
-    # interleave with any part of it. An idle gate is entered without waiting.
-    with engine_gate.GATE.dictation():
-        if progress is not None:    # a long take's bar (0.3.0): its estimate runs from here
-            progress.start(engine_key())
-        # #69: the dev switch's lost connection, in either mode, so the path can be shown
-        # without an API server (a local engine has no connection to lose)
-        simulate.fire('network')
-        if ConfigManager.get_config_value('model_options', 'use_api'):
-            raw = transcribe_api(audio_data, **extra)
-        else:
-            raw = transcribe_local(audio_data, local_model, **extra)
+    try:
+        # The whole engine call sits inside the gate: transcribe_local rewrites the shared
+        # backend's options (hotwords, context) per call, so a transcript sentence must never
+        # interleave with any part of it. An idle gate is entered without waiting.
+        with engine_gate.GATE.dictation():
+            if progress is not None:    # a long take's bar (0.3.0): its estimate runs from here
+                progress.start(engine_key())
+            raw = _engine_text(audio_data, local_model, **extra)
+        result = _finished_text(raw)
+    except Exception:
+        if saved is not None:           # #296: it stands in the list, with a button
+            saved.add_done_callback(lambda done: done.exception() is None
+                                    and unfinished.mark_failed(saved.folder, done.result(), window))
+        raise
+    decoded_with = decode_log.take_note()
+
+    if saved is not None:
+        elapsed = time.monotonic() - started
+        here = threading.get_ident()
+
+        def write_rows(done):
+            if done.exception() is not None:    # hand_in_recording has said so
+                return
+            if not _write_rows(done.result(), elapsed, result, context, session, decoded_with):
+                return
+            unfinished.remove(saved.folder, done.result())      # last: it has its text now (#296)
+            if saved.keep > 0:                  # and counts for the limit from now on
+                run = _writer.submit if threading.get_ident() == here else lambda work, *args: work(*args)
+                run(_prune, saved.folder, saved.keep)
+        # Here and now when the file is complete, else on the writer's thread once it is
+        saved.add_done_callback(write_rows)
+    return result
+
+
+def _engine_text(audio_data, local_model, **extra):
+    """What the engine or the server says, raw. Called with the gate held."""
+    # #69: the dev switch's lost connection, in either mode, so the path can be shown
+    # without an API server (a local engine has no connection to lose)
+    simulate.fire('network')
+    if ConfigManager.get_config_value('model_options', 'use_api'):
+        return transcribe_api(audio_data, **extra)
+    return transcribe_local(audio_data, local_model, **extra)
+
+
+def _finished_text(raw):
     result = post_process_transcription(raw)
     if is_only_punctuation(result):
         # #231: an empty result from here on, whatever the engine: nothing is typed, counted or
         # offered in the correction history. The recording is still saved, as for any empty one.
         _say(f'Dropped a result that is only punctuation ({result.strip()}).')
         result = ''
-    decoded_with = decode_log.take_note()
-
-    if saved is not None:
-        elapsed = time.monotonic() - started
-
-        def write_rows(done):
-            if done.exception() is None:        # else hand_in_recording has said so
-                _write_rows(done.result(), elapsed, result, context, session, decoded_with)
-        # Here and now when the file is complete, else on the writer's thread once it is
-        saved.add_done_callback(write_rows)
     return result
 
 
+# ---------------------------------------------------------------------------------------------
+# A kept recording that has no text yet (#296, unfinished.py)
+# ---------------------------------------------------------------------------------------------
+
+ENGINE_POLL_S = 0.2
+
+
+def _waits(folder, wav):
+    """Whether the recording still waits for a text: not when it was deleted, not when a deletion of it is
+    open, and not when it has its line."""
+    return (unfinished.has(folder, wav) and os.path.exists(os.path.join(folder, wav))
+            and not os.path.exists(os.path.join(folder, record_delete._note_name(wav))))
+
+
+def transcribe_waiting(wav, engine, unavailable, cancelled):
+    """The text of the kept recording `wav`, which is then written at the place of its time. None when it does
+    not wait for one any more: a deletion wins, also one that came while the engine worked. On a worker
+    thread; nothing is pasted, shown or counted. What the engine raises goes to the caller.
+
+    `engine()` and `unavailable()` are asked with the gate held, so that the engine is not taken down under
+    this (main._build_engine closes the old one behind the same gate). `unavailable()` is true while there is
+    something to wait for; it raises what is not worth waiting for. It has the place of a transcript at the
+    gate: every dictation goes first, but not into the middle of it. `cancelled()`: the program ends."""
+    folder = recordings_dir()
+    if not _waits(folder, wav):
+        return None
+    audio = audio_clip.read_model(os.path.join(folder, wav))
+    raw = decoded_with = None
+    while True:
+        with engine_gate.GATE.transcript(cancelled) as entered:
+            if not entered:
+                return None
+            if not unavailable():
+                if not _waits(folder, wav):
+                    return None
+                decode_log.take_note()
+                started = time.monotonic()
+                try:
+                    raw = _engine_text(audio, engine())
+                finally:
+                    decoded_with = decode_log.take_note()
+                    api_timing.take()       # not a dictation's: nothing may show it as one
+                break
+        time.sleep(ENGINE_POLL_S)
+    text = _finished_text(raw)
+    elapsed = time.monotonic() - started
+    with record_delete.WRITE_LOCK:
+        if not _waits(folder, wav):
+            return None
+        place = unfinished.read(folder, wav)
+        if 'session' in place:
+            _insert_line(os.path.join(folder, SESSIONS_FILE),
+                         f'{wav}\t{place["session"]}\t{place["number"]}\t', place['session'])
+        _insert_line(os.path.join(folder, INDEX_FILE), f'{wav}\t{elapsed:.2f}\t{_flat(text)}')
+        unfinished.remove(folder, wav)
+    if decoded_with is not None:
+        log_decode(wav, decoded_with)
+    return text
+
+
+_OWN_NAME = re.compile(rb'\d{8}-\d{6}-\d{3}\.(wav|flac)')
+
+
+def _insert_line(path, line, session=None):
+    """Put the line of an old recording into `path` before the first one of a later recording: the last line
+    of index.tsv is the newest dictation for every reader. Nothing when it is there already.
+
+    A segment's line in sessions.tsv goes behind all lines of its `session` that are there. So one that got
+    its text late stands behind the segments that were spoken after it, and record_delete can see that its
+    text was no context of theirs (_CarriedText)."""
+    new = line.encode('utf-8')
+    name = new.split(b'\t', 1)[0]
+
+    def transform(lines):
+        columns = [raw.split(b'\t', 2) for raw in lines]
+        if any(row[0] == name for row in columns):
+            return lines, 0
+        at = next((i for i, row in enumerate(columns)
+                   if _OWN_NAME.fullmatch(row[0]) and row[0] > name), len(lines))
+        if session is not None:
+            mine = [i for i, row in enumerate(columns) if row[1:2] == [session.encode('utf-8')]]
+            at = mine[-1] + 1 if mine else at
+        return lines[:at] + [new] + lines[at:], 1
+    if os.path.exists(path):
+        record_delete._rewrite(path, transform)
+    else:
+        line_files.append(path, line + '\n')
+
+
 def _write_rows(name, seconds, text, context, session, decoded_with):
-    """The rows of a kept recording: sessions.tsv, index.tsv, decode.jsonl."""
+    """The rows of a kept recording: sessions.tsv, index.tsv, decode.jsonl. Whether index.tsv, the one that
+    holds the text, has its row."""
+    listed = True
     if session is not None:
         # Before the index row, so a reader that sees the row always finds the session too.
         try:
@@ -1623,6 +1777,8 @@ def _write_rows(name, seconds, text, context, session, decoded_with):
     try:
         log_recording(name, seconds, text)
     except OSError as error:
+        listed = False
         _say(f'could not update recordings/index.tsv ({error}).')
     if decoded_with is not None:
         log_decode(name, decoded_with)
+    return listed
