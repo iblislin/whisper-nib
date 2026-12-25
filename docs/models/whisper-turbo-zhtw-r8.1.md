@@ -57,6 +57,17 @@ r8.1 是**另一種選擇，不是預設**。WhisperNib 建議的模型仍然是
 
 維護者看過結果後，決定把它當成多一種選擇放出來，因為它重新學會了使用詞表和前文。
 
+## 訓練資料裡，你該先知道的三件事
+
+1. **挑詞時用了 CC BY-SA 4.0 的資料。** 我們用 CC-CEDICT 和中文維基百科的詞頻，決定哪些詞放進訓練用的詞表。
+   詞本身都來自我們自己的資料。這樣算不算衍生作品，我們不能保證。
+2. **NTUML2021 用得比 r7.1 多，授權沒有得到講課人確認。** 它從 2,982 列增加到 4,366 列。
+   上傳者寫的授權是 MIT。
+3. **有一小部分訓練文字是 AI 模型 Claude 寫的。** 那是 322 個術語，和兩張修正標籤的表。
+   表改了 1,742 筆用字和 156 筆大小寫。
+
+如果這三件事對你的用途有影響，請先看[訓練資料](#訓練資料)，再決定要不要用。
+
 ## 弱點：把詞表裡的詞寫進去，但沒有人說
 
 **同音或近音的詞。** 每一段的詞表都放進一個容易混淆的詞。下表是寫出「詞表裡有、但沒有人說」的詞的段數。
@@ -233,21 +244,18 @@ r8.1 的 q6_k 和 q8_0 的準確度比較：（等量測結果）
 
 ## 訓練資料
 
-<!-- WAITS for the maintainer's yes: the three points marked (1), (2), (3) below. Take the marks out afterwards. -->
-
 80,236 列，約 81 小時。**全部的語音都是真人說的，沒有合成語音。**
 
 | 來源 | 授權 | 列數 |
 |---|---|---|
 | Common Voice 17.0 zh-TW | CC0 1.0 | 41,070 |
 | Common Voice 25.0 zh-TW，標籤由兩個模型產生 | 鏡像標示 CC0 1.0；來源頁的條款沒有讀到 | 28,575 |
-| NTUML2021（`ky552/ML2021_ASR_ST`）（2） | 上傳者寫 MIT，未向權利人確認 | 4,366（2,968 段） |
+| NTUML2021（`ky552/ML2021_ASR_ST`） | 上傳者寫 MIT，講課人沒有確認 | 4,366（2,968 段） |
 | 維護者自己的標註錄音 | 維護者本人的聲音與文字 | 3,925（844 段） |
 | 非語音，標籤是空白 | 459 列合成的訊號；1,841 列取自下面的噪音錄音 | 2,300 |
 
 - 每一列有一半的機率混進背景雜訊，和 r7.1 相同。
 - 維護者的錄音與逐字稿不散布。權重可能反映維護者的聲音與用字。
-- （2）訓練用的詞表和前文，也取自 NTUML2021 全部 17,779 段的逐字稿。r7.1 沒有這樣用。
 - 已知和評估句子重複的 58 列，已經拿掉。
 
 ### 噪音錄音：和 r7.1 同一批
@@ -264,22 +272,32 @@ r8.1 的 q6_k 和 q8_0 的準確度比較：（等量測結果）
 
 **CC BY 要求標示作者。** 每一段的來源、標題、作者、網址與授權，都在 release 的 `ATTRIBUTION.txt`。
 
-### 挑詞用的資料（1）
+### NTUML2021：比 r7.1 多用了什麼
 
-訓練用的詞表，詞都取自上面的逐字稿和我們自己的詞彙檔。下面兩份資料只用來挑選：哪些詞是名稱或術語，哪些詞少見。
-我們核對過：沒有任何一個中文詞只來自這兩份資料。
+- 說到英文術語的片段重複使用，所以列數從 2,982 增加到 4,366。
+- 訓練用的詞表和前文，也取自它全部 17,779 段的逐字稿。r7.1 沒有這樣用。
+- 資料頁上的授權是 MIT，由上傳者填寫。我們沒有得到講課人的確認。
+
+### 挑詞用的資料：CC BY-SA 4.0
+
+下面兩份資料只用來挑選：哪些詞是名稱或術語，哪些詞少見。
 
 - **CC-CEDICT**，MDBG 與志工編輯，2026-12-21 的檔案，[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)，<https://www.mdbg.net/chinese/dictionary?page=cc-cedict>
 - **中文維基百科**的詞頻，2026-12-01 的 dump，維基百科的貢獻者，[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)，<https://dumps.wikimedia.org/zhwiki/>
+- 我們改了什麼：維基百科的文字先轉成台灣的用字用詞，再計算每個詞出現幾次。
 
-### AI 寫的部分（3）
+詞表裡一共有 3,211 個不同的詞。每一個都在上面的逐字稿或我們自己的詞彙檔裡找得到。
+詞彙檔包含下一節的 322 個術語。
 
-逐字稿沒有一篇是大型語言模型寫的。有兩個地方用了 Claude 的產出：
+即使如此，用這兩份資料挑選，算不算做出衍生作品，我們不能保證。這兩份資料本身不隨模型散布。
 
-- 322 個常見的軟體術語。2,243 份訓練用的詞表含有其中的詞。
-- 兩張修正表，由程式套用。一張統一用字（1,742 筆，大多是「台」改成「臺」），一張修正名稱的大小寫（156 筆）。
+### AI 寫的部分：Claude
 
-<!-- END WAITS -->
+- **322 個常見的軟體術語。** 4,776 份訓練用的詞表裡，有 2,243 份含有其中的詞。
+- **兩張修正標籤的表**，由程式套用。一張統一用字，改了 1,742 筆標籤，大多是「台」改成「臺」。
+  另一張修正名稱的大小寫，改了 156 筆標籤。
+
+我們沒有找到整篇由 Claude 寫的逐字稿。
 
 ### 下架與聯絡
 
@@ -330,6 +348,15 @@ In 600 clips made for this it did so 22 times. r7.1 never did.
 We had written our conditions for publishing before the training. r8.1 missed two of them, both about this weakness.
 By those conditions it would not be published.
 The maintainer has seen the results and offers it as one more choice, because it uses word lists and earlier text again.
+
+## Three things to know about the training data first
+
+1. **CC BY-SA 4.0 data helped to choose words.** We used CC-CEDICT and word counts of the Chinese Wikipedia to decide which words went into the word lists of the training.
+   The words themselves all come from our own data. Whether this makes a derived work, we cannot guarantee.
+2. **NTUML2021 is used more than in r7.1, and the lecturer has not confirmed its licence.** It grew from 2,982 to 4,366 rows. The uploader states MIT.
+3. **A small part of the training text was written by the AI model Claude:** 322 terms, and two tables that corrected labels (1,742 for spelling, 156 for capitals).
+
+If one of these matters for your use, read ["What it is, and its data"](#what-it-is-and-its-data) before you decide.
 
 ## The weakness in numbers
 
@@ -403,24 +430,21 @@ Intervals are 95 %, paired bootstrap, 10,000 draws. Clips whose sentence stands 
 r7.1 was trained with word lists and earlier texts that had almost nothing to do with the recording, so it learned not to look at them. In r8.1 every list holds a word that is spoken, 95 % of the earlier texts really came before, and about 94 % of the training has neither.
 The first of these is probably where the weakness comes from: the model never saw a list of which nothing is said.
 
-<!-- WAITS for the maintainer's yes: (1), (2), (3). -->
-
 80,236 rows, about 81 hours, **all recorded human speech, no synthetic speech**:
 
 | Source | Licence | Rows |
 |---|---|---|
 | Common Voice 17.0 zh-TW | CC0 1.0 | 41,070 |
 | Common Voice 25.0 zh-TW, labels made by two models | the mirror says CC0 1.0; the terms of the source page were not read | 28,575 |
-| NTUML2021 (`ky552/ML2021_ASR_ST`) (2) | the uploader says MIT; not confirmed with the holders of the rights | 4,366 (2,968 clips) |
+| NTUML2021 (`ky552/ML2021_ASR_ST`) | the uploader says MIT; the lecturer has not confirmed it | 4,366 (2,968 clips) |
 | The maintainer's own labelled recordings, not distributed | the maintainer's voice and text | 3,925 (844 clips) |
 | No speech, empty label | 459 synthetic signals; 1,841 cut from the noise recordings | 2,300 |
 
-- (2) The word lists and earlier texts of the training also come from the transcripts of all 17,779 NTUML2021 clips. r7.1 did not do this.
+- **NTUML2021, more than in r7.1:** clips with an English term are repeated, so 2,982 rows became 4,366. The word lists and earlier texts of the training also come from the transcripts of all its 17,779 clips. r7.1 did not do this.
 - **Background noise:** the same 3,719 recordings as r7.1 (12.34 h), all public domain, CC0 or CC BY: FSD50K, MUSAN, SONYC-Backgrounds, Google Speech Commands. Authors, titles, links and licences of each are in `ATTRIBUTION.txt`.
-- (1) **Used only to choose words:** [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) (MDBG and volunteer editors, file of 2026-12-21, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) and word counts of the [Chinese Wikipedia](https://dumps.wikimedia.org/zhwiki/) (its contributors, dump of 2026-12-01, CC BY-SA 4.0). They decide which words of our own transcripts and vocabulary files are names, terms or rare. We checked that no Chinese word came from these two alone.
-- (3) **Written with an AI model (Claude):** 322 common software terms, of which 2,243 training lists hold at least one, and two correction tables applied by a program: one spelling for variant characters (1,742 labels) and capitals of names (156 labels). No transcript as a whole was written by a language model.
-
-<!-- END WAITS -->
+- **Used only to choose words, CC BY-SA 4.0:** [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) (MDBG and volunteer editors, file of 2026-12-21, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) and word counts of the [Chinese Wikipedia](https://dumps.wikimedia.org/zhwiki/) (its contributors, dump of 2026-12-01, CC BY-SA 4.0). What we changed: the Wikipedia text was put into Taiwan's characters and words before its words were counted.
+  They decide which words of our own transcripts and vocabulary files are names, terms or rare. All 3,211 different words in the lists stand in those transcripts or files. Neither source is distributed with the model. Whether choosing words with them makes a derived work, we cannot guarantee.
+- **Written by an AI model (Claude):** 322 common software terms; 2,243 of the 4,776 training lists hold at least one. And two correction tables applied by a program: one spelling for variant characters (1,742 labels) and capitals of names (156 labels). We found no transcript that Claude wrote as a whole.
 
 ## Limits
 
