@@ -356,14 +356,17 @@ def changelog_versions(text):
 
 def left_behind(version, changelog):
     """Why the description's version is not that of the next release, or None."""
-    versions = changelog_versions(changelog)
-    newest, here = versions[0], gate.parse_version(version)
+    versions, here = changelog_versions(changelog), gate.parse_version(version)
+    # changes that are not released, with or without the version they are for: `## 未發佈（0.5.0）`
+    coming = re.search(r'^## 未發佈(?:（(\d+\.\d+\.\d+)）)?\s*$', changelog, re.M)
+    named = [gate.parse_version(coming[1])] if coming and coming[1] else []
+    newest = max(v[:3] for v in versions + named)
     if here[3]:
         return 'info.version carries no -rc.N'
-    if here[:3] < newest[:3]:
-        return 'the CHANGELOG is at %d.%d.%d already' % newest[:3]
+    if here[:3] < newest:
+        return 'the CHANGELOG is at %d.%d.%d already' % newest
     released = [v[:3] for v in versions if not v[3]]
-    if here[:3] in released and re.search(r'^## 未發佈\s*$', changelog, re.M):
+    if here[:3] in released and coming:
         return 'that version is released, and the CHANGELOG has changes after it'
     return None
 
@@ -385,6 +388,8 @@ class TheVersionInTheDescription(unittest.TestCase):
                 ('0.4.1', '## 0.4.1\n## 0.4.1-rc.1\n', False),              # the release itself
                 ('0.4.1', '## 未發佈\n## 0.4.1\n## 0.4.1-rc.1\n', True),
                 ('0.5.0', '## 未發佈\n## 0.4.1\n', False),
+                ('0.4.1', '## 未發佈（0.5.0）\n## 0.4.1-rc.1\n', True),
+                ('0.5.0', '## 未發佈（0.5.0）\n## 0.4.1-rc.1\n', False),
                 ('0.4.1', '## 0.5.0-rc.1\n## 0.4.1\n', True),
                 ('0.3.0', '## 0.4.1-rc.1\n## 0.4.0\n', True),
                 ('0.4.1-rc.1', '## 0.4.1-rc.1\n', True)):
