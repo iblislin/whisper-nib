@@ -472,8 +472,22 @@ class Exit(HostCase):
         self.assertEqual(args[1], '正在錄製')
         self.assertIn('「繼續」', args[2])
         self.assertEqual((kwargs['yes'], kwargs['no']), ('停止錄製並結束', '繼續錄製'))
-        self.assertEqual(self.recording.order, ['interrupt'])
         self.quit.assert_called_once_with()
+
+    def test_the_recording_ends_last(self):
+        """Nobody can get back the sound of a meeting that went on: after the last question, and after
+        the queue has stopped, which may take seconds."""
+        for leave in (self.host.exit_app, self.host.restart_app):
+            with self.subTest(leave=leave.__name__):
+                recording, order = self.record(), []
+                self.queue._active = True
+                self.modal.confirm.side_effect = lambda *_a, **_k: order.append(('asked', recording.on)) or True
+                self.host.transcripts_store.unsaved.side_effect = lambda: order.append(
+                    ('unsaved', recording.on)) or []
+                self.host.cleanup.side_effect = lambda: order.append(('cleanup', recording.on))
+                leave()
+                self.assertEqual(order, [('asked', True), ('asked', True), ('unsaved', True), ('cleanup', True)],
+                                 'cleanup() ends it')
 
     def test_to_go_on_recording_changes_nothing(self):
         self.record()
@@ -663,6 +677,21 @@ class ExitUnsaved(HostCase):
         self.assertEqual(self.asked, [])
         self.assertFalse(os.path.exists(os.path.join(self.dir.name, 'temp', 'u', f'{self.tid}.json')),
                          'the temporary folder is no promise')
+
+    def test_to_stay_at_any_question_goes_on_recording(self):
+        """#376: "yes" to the end of the recording, then "cancel" at the text that cannot be saved."""
+        for leave in (self.host.exit_app, self.host.restart_app):
+            for folder, answers in ((self.root, [True, False]),             # a copy was made
+                                    (self.dir.name, [True, 'cancel']),      # there is no place for one
+                                    (self.dir.name, [True, 'retry', None])):
+                with self.subTest(leave=leave.__name__, answers=answers), self.disk(folder):
+                    recording = self.host.program_recording = FakeRecording()
+                    self.type(f'{leave.__name__} {answers}')
+                    self.answers = list(answers)
+                    leave()
+                    self.assertEqual(self.answers, [], 'control: each question was asked')
+                    self.assertEqual((recording.on, recording.order), (True, []))
+                    self.host.cleanup.assert_not_called()
 
     def test_try_again_until_it_works(self):
         disk = self.disk(self.dir.name)

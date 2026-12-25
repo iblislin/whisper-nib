@@ -2540,7 +2540,9 @@ class WhisperWriterApp(QObject):
         """True to go on with an exit or restart. While the sound of a window is recorded (#376), and
         with a transcript running or waiting, it asks first; nothing ends before both answers are in.
         Cancelling stops the queue (the finished cues stay, the transcript becomes interrupted) before
-        the engine is closed."""
+        the engine is closed. The recording goes on: there may be another question
+        (_confirm_unsaved_exit) with a way to stay, and nobody can get back the sound that was missed.
+        cleanup() ends it, when the end is certain."""
         window = getattr(self, 'transcripts_view', None)
         parent = window if window is not None and window.isVisible() else None
         recording = getattr(self, 'program_recording', None)
@@ -2553,7 +2555,6 @@ class WhisperWriterApp(QObject):
         if busy and not Modal.confirm(parent, tr(TRANSCRIPT_EXIT_TITLE), tr(TRANSCRIPT_EXIT_TEXT),
                                       yes=tr(TRANSCRIPT_EXIT_CANCEL), no=tr(TRANSCRIPT_EXIT_KEEP)):
             return False
-        _end_recording(self)
         if busy:
             self._stop_transcripts(queue)
         return True
