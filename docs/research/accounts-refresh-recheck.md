@@ -12,8 +12,8 @@ script for the live test that only the maintainer can run (part 4).
 that it works. For Microsoft Entra ID the documentation says that a refresh returns a new ID token
 and that authorization is evaluated again, but **no page found says in so many words that the
 `groups` claim of a refreshed ID token is computed anew**, and one table contradicts the rest about
-what that ID token is good for. The live test (part 4) has to settle it before anybody switches
-`recheck` on for Entra and relies on it. Until then it is off, which is the default.
+what that ID token is good for. **The live test of 2026-12-25 settled it: the refreshed ID token carries the current
+groups** (results at the end of part 4). `recheck` stays off by default.
 
 ## 1. What the primary sources say
 
@@ -343,6 +343,16 @@ covered by the automated tests.
 2. Entra admin center: delete the app registration `WhisperNib recheck test` (*App registrations >
    Deleted applications > Delete permanently*), check that no *Enterprise application* of that name
    is left, delete both groups, delete the test user or enable the account again.
+
+**Results, 2026-12-25** (Entra ID, 0.4.0-rc.10, a check every 5 minutes, a person who is also in other groups):
+
+| Step | Result |
+|---|---|
+| 1 | As expected. The person could consent alone; no notice to sign in again |
+| 2 | As expected |
+| 3 | As expected. The key was accepted for 21 minutes over several checks, no line in the log |
+| 4 | As expected. Taken out of the group at 10:02:36; `access ended ... reason=gate_lost keys=1` at 10:05:52, the next check, 3 min 16 s later. The key was refused, `keyctl list` says `revoked` |
+| 4a to 9 | Not tried: no claim at all, a changed gate, a disabled account, revoked sessions, a wrong client secret, sign-in frequency. The automated tests cover them with a stand-in provider |
 
 For GitLab the same script applies with an *Application* (scope `openid`, confidential, the same
 kind of redirect URI) and `gate: {claim: groups_direct, ...}`. Step 5 is "block the user": expect

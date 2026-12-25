@@ -38,7 +38,7 @@ The picture shows the style "Ring spectrum". The default style is "Bar". You can
 You need Windows 10 or 11 (64-bit) and a microphone.
 We recommend a discrete graphics card. Without one, a sentence can take from a few seconds to tens of seconds.
 
-1. Download the [WhisperNib installer for Windows](https://github.com/iblislin/whisper-nib/releases/download/v0.3.6/WhisperNib-0.3.6-q8_0.msi). It includes a model, the file that turns speech into text.
+1. Download the [WhisperNib installer for Windows](https://github.com/iblislin/whisper-nib/releases/download/v0.4.0/WhisperNib-0.4.0-q8_0.msi). It includes a model, the file that turns speech into text.
 2. Double-click the file.
 3. If Windows says "Windows protected your PC", choose "More info", then "Run anyway". Windows asks because the installer has no digital signature.
 4. Press 「安裝」 (Install). The installer is in Chinese. You do not need administrator rights.
@@ -50,7 +50,7 @@ All other files are on the [page of the newest release](https://github.com/iblis
 
 You need an x86_64 computer with Ubuntu 22.04, Debian 12, Fedora or a newer version.
 
-1. Download the [WhisperNib AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.3.6/WhisperNib-0.3.6-x86_64.AppImage).
+1. Download the [WhisperNib AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.4.0/WhisperNib-0.4.0-x86_64.AppImage).
 2. Put the file in a folder that you can write to, for example `~/Applications`.
 3. Make the file executable in the Properties of your file manager.
 4. Double-click the file.
