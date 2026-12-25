@@ -12,7 +12,8 @@ It answers and sends in order: when the answer to a question is here, so is ever
 listener hears the same presses, but some ms later, on another connection.) What is left is the way from the
 server's answer to our key, some tenths of a millisecond.
 
-A modifier that is down is not lifted, as `xdotool --clearmodifiers` does: there is no BackSpace then.
+A Ctrl, Alt, AltGr or Super that is down is not lifted, as `xdotool --clearmodifiers` does: there is no BackSpace then.
+A Shift that is still down from Shift + Enter does not matter, as on Windows: Shift + BackSpace deletes one character too.
 
 The connection is made for each deletion, so that the keyboard's layout is the one of now, and closed after it.
 """
@@ -82,7 +83,11 @@ class _Keyboard:
             if not self._display.has_extension('XTEST') or not self._display.has_extension('XInputExtension'):
                 raise Failed('no XTEST or no XInput')
             self._key = self._code()
-            self._modifiers = {code for group in self._display.get_modifier_mapping() for code in group if code}
+            shift, _caps_lock, *others = self._display.get_modifier_mapping()
+            # (0: nothing of its own with Shift, so it stays BackSpace)
+            if self._display.keycode_to_keysym(self._key, 1) not in (0, BACKSPACE):
+                others.append(shift)
+            self._modifiers = {code for group in others for code in group if code}
             # 2.2: with 2.0 the server tells nothing while another client has the keyboard for itself
             self._opcode = self._display.display.get_extension_major(xinput.extname)
             xinput.XIQueryVersion(display=self._display.display, opcode=self._opcode, major_version=2, minor_version=2)
@@ -123,7 +128,7 @@ class _Keyboard:
             pass
 
     def why_not(self, window):
-        """None: `window` is in front, no modifier is down, and nothing was pressed since the last look."""
+        """None: `window` is in front, no modifier that makes another command of BackSpace is down, and nothing was pressed since the last look."""
         self._asked_at = time.monotonic()
         front = self._root.get_full_property(self._active, self._window_type)
         down = self._display.query_keymap()         # (the last question: what came before its answer is here)

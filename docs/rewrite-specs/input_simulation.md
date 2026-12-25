@@ -373,7 +373,8 @@ The observable sequence, in order:
      whole text in 30 of 30 runs, now in 1 of 500. Before each it asks the X server, and the presses of the
      user are here with the answer (raw events of XInput2). It ends when the window in front is not `target`
      (`'another-window'`); when the user pressed a key or a button of the mouse (not the wheel), a
-     modifier is down, or `last_paste.moves` has changed (`'interrupted'`; this bracket is
+     modifier is down (Ctrl, Alt, AltGr, Super; Shift changes nothing, unless this keyboard has another
+     key there), or `last_paste.moves` has changed (`'interrupted'`; this bracket is
      `synthetic(guard, only=KeyCode.BACKSPACE)`: another key is not ours). Then the replacement ends there, also
      when the window is back at once: the text goes to the clipboard, no key is sent, `PasteNotSent` of that
      reason, with `replaced`. When not one had gone out yet, it is a refusal instead (a note, and the plain

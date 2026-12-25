@@ -123,14 +123,22 @@ class Deleting(OnAnXServer):
 
     def test_a_modifier_that_is_held_from_before(self):
         # xdotool lifted it, and pressed it again after the key
-        for keysym in (0xFFE3, 0xFFE9, 0xFFEB, 0xFFE1):         # Ctrl, Alt, Super, Shift
+        for keysym in (0xFFE3, 0xFFE9, 0xFFEB, 0xFE03):         # Ctrl, Alt, Super, AltGr
             with self.subTest(hex(keysym)):
+                self.assertTrue(self.user.keysym_to_keycode(keysym), 'control: the keyboard has it')
                 self.key(keysym, release=False)
                 self.assertEqual(self.delete(), x11_keys.USER)
                 self.key(keysym, press=False)
                 self.assertNotIn(BACKSPACE, self.typed())
         self.assertEqual(self.sent, [])
         self.assertIsNone(self.delete(), 'and once all are up')
+
+    def test_shift_that_is_still_down_from_shift_enter_changes_nothing(self):
+        self.key(0xFFE1, release=False)
+        self.typed()
+        self.assertIsNone(self.delete())
+        self.assertEqual(self.typed(), [BACKSPACE] * 10)
+        self.key(0xFFE1, press=False)
 
     def test_another_window_or_none(self):
         self.assertEqual(self.delete(after=(3, lambda: self.in_front(1))), x11_keys.OTHER_WINDOW)
@@ -171,6 +179,15 @@ class TheKeyboard(OnAnXServer):
         with self.assertRaises(x11_keys.Failed):
             self.delete()
         self.assertEqual(self.typed(), [])
+
+
+    def test_one_that_is_another_key_with_shift(self):
+        self.user.change_keyboard_mapping(22, [[BACKSPACE, ord('q')] * 2])
+        self.user.sync()
+        self.key(0xFFE1, release=False)
+        self.assertEqual(self.delete(), x11_keys.USER)
+        self.key(0xFFE1, press=False)
+        self.assertIsNone(self.delete(3))
 
 
 class TheServer(OnAnXServer):
