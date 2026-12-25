@@ -18,6 +18,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -144,8 +145,8 @@ class ParseFindingsTests(unittest.TestCase):
         self.assertEqual(gate.format_findings('boom: something\n'), ['boom: something'])
 
 
-class GateFlowTests(unittest.TestCase):
-    """The decision flow against a throw-away repository with real tags."""
+class RepoCase(unittest.TestCase):
+    """A throw-away repository with real tags."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -183,8 +184,13 @@ class GateFlowTests(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = gate.run_gate(self.repo, kw.get('base_ref', 'HEAD'), self.head_spec(),
-                                 release, runner, spec_path=SPEC_PATH)
+                                 release, runner, spec_path=SPEC_PATH, branch=kw.get('branch', False),
+                                 allow_no_base=kw.get('allow_no_base', True))
         return code, out.getvalue()
+
+
+class GateFlowTests(RepoCase):
+    """The decision flow."""
 
     def test_compares_head_with_the_spec_of_the_previous_release_tag(self):
         self.commit('a', spec='OLD-SPEC', tag='win-v0.3.0')
@@ -226,13 +232,45 @@ class GateFlowTests(unittest.TestCase):
         self.assertEqual(runner.calls, [])
         self.assertIn('no base spec at win-v0.2.3', out)
 
-    def test_no_previous_release_tag_at_all_passes_without_calling_oasdiff(self):
+        self.assertEqual(self.run_gate(runner, release='0.3.0', allow_no_base=False)[0], 2)
+        self.assertEqual(runner.calls, [])
+
+    def test_no_previous_release_tag_at_all_passes_only_when_that_is_allowed(self):
         self.commit('a')
         runner = FakeRunner(exit_code=1, findings=[_finding()])
-        code, out = self.run_gate(runner, release='0.3.0')
-        self.assertEqual(code, 0)
-        self.assertEqual(runner.calls, [])
-        self.assertIn('no previous release tag', out)
+        for allowed, want in ((True, 0), (False, 2)):
+            code, out = self.run_gate(runner, release='0.3.0', allow_no_base=allowed)
+            self.assertEqual(code, want)
+            self.assertEqual(runner.calls, [])
+            self.assertIn('no previous release tag', out)
+
+    def test_a_branch_is_compared_with_the_last_release(self):
+        """#394: also when that release has the version the description still says."""
+        self.commit('a', spec='OLD', tag='v0.3.0')
+        self.commit('b', spec='RELEASED', tag='v0.4.0')
+        self.commit('c', spec='LATER')
+        for version, breaking, want in (('0.4.0', False, 0), ('0.4.0', True, 1), ('0.4.1', True, 1),
+                                        ('0.5.0', True, 0)):
+            runner = FakeRunner(exit_code=int(breaking), findings=[_finding()])
+            code, out = self.run_gate(runner, release=version, branch=True)
+            self.assertEqual((code, runner.calls[0]['base_text']), (want, 'RELEASED'), version)
+
+    def test_the_tag_of_the_project_this_one_began_as_is_no_release(self):
+        self.commit('a', tag='v1.0.0')              # 2023, without a spec
+        self.commit('b', spec='RELEASED', tag='v0.4.0')
+        runner = FakeRunner()
+        self.assertEqual(self.run_gate(runner, release='0.4.1', branch=True)[0], 0)
+        self.assertEqual(runner.calls[0]['base_text'], 'RELEASED')
+        self.git('tag', '-f', 'v1.0.0')             # one of our own has a spec, and counts
+        with self.assertRaises(gate.GateError):
+            self.run_gate(runner, release='0.4.1', branch=True)
+
+    def test_a_description_older_than_the_last_release_is_an_error(self):
+        self.commit('a', spec='S', tag='v0.4.0')
+        with self.assertRaises(gate.GateError) as caught:
+            self.run_gate(FakeRunner(), release='0.3.0', branch=True)
+        self.assertIn('0.4.0', str(caught.exception))
+        self.assertIn('info.version', str(caught.exception))
 
     def test_rc_tags_are_never_the_base(self):
         self.commit('a', spec='RELEASED', tag='win-v0.3.0')
@@ -267,7 +305,106 @@ class GateFlowTests(unittest.TestCase):
         self.assertEqual(runner.calls[0]['base_text'], 'ON-BRANCH')
 
 
+class ControlTests(RepoCase):
+    """`--control`: the gate shows that it catches a change that breaks the API."""
+
+    SPEC = 'info:\n  version: 0.4.0\npaths:\n  /health:\n    get: {}\n  /v1/models:\n    get: {}\n'
+
+    def control(self, runner):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            return gate.run_control(self.repo, 'HEAD', runner), out.getvalue()
+
+    def test_it_takes_a_path_away_from_the_last_release(self):
+        self.commit('a', spec=self.SPEC, tag='v0.4.0')
+        seen = []
+
+        def text(path):
+            with open(path, encoding='utf-8') as f:
+                return f.read()
+
+        def runner(base, head, fail_on):
+            seen.append([text(base), text(head)])
+            return int(seen[-1][0] != seen[-1][1]), '[]'
+        self.assertEqual(self.control(runner)[0], 0)
+        same, broken = seen
+        self.assertEqual(same, [self.SPEC, self.SPEC])
+        self.assertEqual(broken[0], self.SPEC)
+        self.assertNotIn('  /v1/models:\n', broken[1])
+
+    def test_a_gate_that_sees_nothing_or_too_much_fails_it(self):
+        self.commit('a', spec=self.SPEC, tag='v0.4.0')
+        for answer in (0, 1, 102):
+            code, out = self.control(lambda *a, answer=answer: (answer, '[]'))
+            self.assertEqual(code, 2, answer)
+            self.assertIn('CONTROL FAILED', out)
+
+    def test_no_release_or_no_such_path_fails_it(self):
+        self.commit('a')
+        with self.assertRaises(gate.GateError):
+            self.control(FakeRunner())
+        self.commit('b', spec='info:\n  version: 0.4.0\n', tag='v0.4.0')
+        with self.assertRaises(gate.GateError):
+            self.control(FakeRunner())
+
+
+def changelog_versions(text):
+    """[(X, Y, Z, whether it is a candidate)] of the headings `## X.Y.Z[-rc.N]`, newest first."""
+    found = re.findall(r'^## (\d+\.\d+\.\d+(?:-rc\.\d+)?)\b', text, re.M)
+    return [gate.parse_version(version) for version in found]
+
+
+def left_behind(version, changelog):
+    """Why the description's version is not that of the next release, or None."""
+    versions = changelog_versions(changelog)
+    newest, here = versions[0], gate.parse_version(version)
+    if here[3]:
+        return 'info.version carries no -rc.N'
+    if here[:3] < newest[:3]:
+        return 'the CHANGELOG is at %d.%d.%d already' % newest[:3]
+    released = [v[:3] for v in versions if not v[3]]
+    if here[:3] in released and re.search(r'^## 未發佈\s*$', changelog, re.M):
+        return 'that version is released, and the CHANGELOG has changes after it'
+    return None
+
+
+class TheVersionInTheDescription(unittest.TestCase):
+    """#394: it stood at 0.3.0 until 0.4.1, and the gate compared nothing on a branch."""
+
+    def test_it_is_the_one_of_the_next_release(self):
+        with open(os.path.join(REPO, 'CHANGELOG.md'), encoding='utf-8') as f:
+            changelog = f.read()
+        version = gate.spec_version(os.path.join(REPO, SPEC_PATH))
+        self.assertIsNone(left_behind(version, changelog),
+                          'set info.version of docs/api/openapi.yaml and version of pyproject.toml')
+
+    def test_when_it_counts_as_left_behind(self):
+        for version, headings, behind in (
+                ('0.4.1', '## 0.4.1-rc.1\n## 0.4.0\n', False),
+                ('0.4.1', '## 未發佈\n## 0.4.1-rc.1\n## 0.4.0\n', False),
+                ('0.4.1', '## 0.4.1\n## 0.4.1-rc.1\n', False),              # the release itself
+                ('0.4.1', '## 未發佈\n## 0.4.1\n## 0.4.1-rc.1\n', True),
+                ('0.5.0', '## 未發佈\n## 0.4.1\n', False),
+                ('0.4.1', '## 0.5.0-rc.1\n## 0.4.1\n', True),
+                ('0.3.0', '## 0.4.1-rc.1\n## 0.4.0\n', True),
+                ('0.4.1-rc.1', '## 0.4.1-rc.1\n', True)):
+            self.assertEqual(left_behind(version, headings) is not None, behind, (version, headings))
+
+
 class MainTests(unittest.TestCase):
+    def test_a_release_with_another_version_than_the_description_is_exit_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'o.yaml')
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write('info:\n  version: 0.4.0\n')
+            for release in ('0.4.1', '0.5.0-rc.1'):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    code = gate.main(['--head-spec', path, '--release-version', release],
+                                     runner=FakeRunner())
+                self.assertEqual(code, 2)
+                self.assertIn('0.4.0', err.getvalue())
+
     def test_missing_head_spec_is_exit_2(self):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
