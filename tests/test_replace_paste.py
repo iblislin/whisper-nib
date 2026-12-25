@@ -656,6 +656,22 @@ class ReplaceSequenceTests(unittest.TestCase):
         ending.settle(input_simulation.PasteOvertaken())
         self.assertEqual(self.rig.messages, [said])
 
+    def test_the_notice_names_no_number_when_the_user_came_between(self):
+        # #353: "deleted 9 chars" was said when Ctrl + A had come between and everything was gone
+        for reason, number in ((input_simulation.INTERRUPTED, False), (input_simulation.ANOTHER_WINDOW, True)):
+            with self.subTest(reason):
+                self.rig.dictate()
+                self.rig.messages.clear()
+                error = PasteNotSent(reason)
+                error.replaced = 9
+                with mock.patch.object(self.rig.sim, 'typewrite', side_effect=error), \
+                        self.assertRaises(PasteNotSent):
+                    self.rig.correct()
+                (said,) = self.rig.messages
+                self.assertEqual('9' in said, number, said)
+                self.assertEqual('look how much' in said, not number, said)
+                self.assertIn('on the clipboard, press Ctrl+V', said)
+
     def test_our_own_sends_do_not_disarm_through_the_echo(self):
         self.rig.dictate()
 

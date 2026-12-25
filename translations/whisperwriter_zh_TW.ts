@@ -2236,6 +2236,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>已刪除 {count} 個字元，但貼上失敗；修正後的文字在修正視窗裡</translation>
     </message>
     <message>
+        <source>stopped while the old text was being deleted; look how much of it is left. The corrected text is on the clipboard, press Ctrl+V</source>
+        <translation>刪除原本的文字時中斷了。請先看還剩多少，再按 Ctrl+V。修正後的文字在剪貼簿</translation>
+    </message>
+    <message>
         <source>deleted {count} chars but the paste failed; the corrected text is on the clipboard, press Ctrl+V</source>
         <translation>已刪除 {count} 個字元，但貼上失敗；修正後的文字在剪貼簿裡，請按 Ctrl+V</translation>
     </message>
