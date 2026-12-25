@@ -1037,6 +1037,9 @@ class CorrectionSource(QObject):
         while picks and picks[-1][0] == text:
             picks.pop()
 
+    def typed(self, key):
+        """The user has typed in the box of `key`."""
+
     def reload(self):
         """Re-read the rows and labels, then emit historyChanged."""
         raise NotImplementedError
@@ -1124,6 +1127,8 @@ class CorrectionState(CorrectionSource):
         self.sessions = {}      # wav -> SessionInfo, for the segments of continuous sessions
         self._segment_count = (None, {})    # see is_segment
         self.excluded = set()   # wavs excluded from training (#186), read with the history
+        # Rows whose draft is older than their 「這段沒有說話」 mark (#350): typing takes a key out.
+        self.drafts_before_mark = set()
 
     def reload(self):
         """Re-read the recent dictations and their labels from the recordings folder."""
@@ -1135,6 +1140,9 @@ class CorrectionState(CorrectionSource):
         self.sessions = read_sessions(wavs)
         self.excluded = training_exclusion.excluded_wavs(recordings_dir()) & set(wavs)
         self.historyChanged.emit()
+
+    def typed(self, key):
+        self.drafts_before_mark.discard(key)
 
     # -- #186 ----------------------------------------------------------------------------------
 
@@ -1160,6 +1168,8 @@ class CorrectionState(CorrectionSource):
             return self.statuses.get(key)
         if on:
             record_silence(key, original)
+            if key in self.drafts:
+                self.drafts_before_mark.add(key)
         else:
             undo_silence(key)
         self.statuses.pop(key, None)
@@ -1169,10 +1179,17 @@ class CorrectionState(CorrectionSource):
         self.labelChanged.emit(key)
         return self.statuses.get(key)
 
+    def is_silent(self, key):
+        """Whether the row is marked 「這段沒有說話」, also while its exclusion hides that status."""
+        if self.statuses.get(key) != EXCLUDE_ACTION:
+            return self.statuses.get(key) == SILENCE_ACTION
+        return _last_rows([key]).get(key, {}).get('action') == SILENCE_ACTION
+
     def delete(self, key):
         """Delete the record's audio and every stored copy of its text (record_delete), forget
         its draft, and re-read the history. May raise OSError (what was removed stays removed)."""
         self.drafts.pop(key, None)
+        self.drafts_before_mark.discard(key)
         self.picks.pop(key, None)
         self.recordDeleting.emit(key)       # the views let go of its audio first
         try:
@@ -1373,6 +1390,7 @@ class CorrectionPanel(QWidget):
         self._last_submit = 0.0
         self._empty = False
         self._shown_wav = None      # the key of the row whose text the box holds
+        self._seed_shown = ''       # that row's _seed_text when the box last agreed with it
         self._audio_token = 0       # which load_audio request may still answer (see _load_audio)
         # #247: a long clip is decoded by a worker (_read_long_clip). `_clip_wanted` holds the token
         # of the newest one, so that the worker leaves out the rows the user has already left.
@@ -1646,6 +1664,7 @@ class CorrectionPanel(QWidget):
         just labelled hands on also when its session keeps its row (#344). `switched`: 「只看還沒
         標註的」 was just turned."""
         self._stale = False     # so that showEvent does not fill the list a second time
+        self._follow_seed()     # before the selection moves and keeps the box as a draft
         self.leaving_rows.finish()
         # Only a deletion is animated (#346). Until the next entry is on the screen a label would take
         # 4 to 7 ms of 80 longer (10,000 entries, 2026-12-25), and labelling must not get slower.
@@ -1831,6 +1850,8 @@ class CorrectionPanel(QWidget):
 
     def _label_changed(self, wav):
         self.leaving_rows.finish()
+        if wav == self._shown_wav:
+            self._follow_seed()
         if self._unlabelled_only:           # the row may leave the list, or come back
             if not self.isVisible():
                 self._stale = True
@@ -1888,7 +1909,8 @@ class CorrectionPanel(QWidget):
             wav, indexed = entries[row]
             self._loading = True
             try:
-                self.edit.setPlainText(self.state.drafts.get(wav, self._seed_text(wav, indexed)))
+                self._seed_shown = self._seed_text(wav, indexed)
+                self.edit.setPlainText(self.state.drafts.get(wav, self._seed_shown))
             finally:
                 self._loading = False
             self._shown_wav = wav
@@ -1902,6 +1924,28 @@ class CorrectionPanel(QWidget):
         submitted for it, else the recognition (#106: the top box shows the recognition, so a
         submitted correction stays visible below it, with its marks, after a restart too)."""
         return self.state.committed.get(wav) or self.state.display_text(wav, indexed)
+
+    def _follow_seed(self):
+        """The label or the recognition of the row shown may have changed (#350). A box that still
+        holds what the row started with, untouched, takes the new start: kept as it is, the old
+        text would become a draft that nobody typed, and be sent as one. Typed text stays."""
+        wav = self._shown_wav
+        row = next((i for i, (w, _text) in enumerate(self.state.entries) if w == wav), None)
+        if wav is None or row is None:
+            return
+        old, self._seed_shown = self._seed_shown, self._seed_text(wav, self.state.entries[row][1])
+        text = self.edit.toPlainText().strip()
+        if text != self._seed_shown.strip():
+            if old == self._seed_shown or text != old.strip():
+                return
+            self._loading = True
+            try:
+                self.edit.setPlainText(self._seed_shown)
+            finally:
+                self._loading = False
+            self.edit.moveCursor(QTextCursor.End)
+            self._show_recognised(row)
+        self.state.drafts.pop(wav, None)    # what was submitted is no draft any more
 
     def _keep_draft(self):
         """Remember the text box as the draft of the row it belongs to, unless it holds nothing
@@ -1928,6 +1972,7 @@ class CorrectionPanel(QWidget):
         if self._loading or self._shown_wav is None:
             return
         self.state.drop_undone_picks(self._shown_wav, self.edit.toPlainText())
+        self.state.typed(self._shown_wav)
         self._keep_draft()
         self.state.draftTyped.emit(self._shown_wav, self.edit.toPlainText(), self)
 
@@ -2707,7 +2752,8 @@ class CorrectionPanel(QWidget):
         False when the files have less than two segments of it (then it is a single dictation).
 
         A segment's text is what its box would show: its draft, else what was submitted for it, else
-        what was recognised; one marked 「這段沒有說話」 is left out unless it was edited. Labels: the selected segment gets what a submission of it alone gives.
+        what was recognised; one marked 「這段沒有說話」 is left out unless it was edited after the
+        mark, or is the selected one and was edited (#350). Labels: the selected segment gets what a submission of it alone gives.
         Of the others, one with a draft likewise (as with Enter), and one that nobody touched counts
         as weak evidence, once: a label it has already says more."""
         state = self.state
@@ -2719,7 +2765,8 @@ class CorrectionPanel(QWidget):
             original = state.display_text(key, indexed)
             draft = (new if key == wav else state.drafts.get(key, '')).strip()
             text = texts[key] = draft or self._seed_text(key, indexed).strip()
-            if state.statuses.get(key) == SILENCE_ACTION and text == original.strip():
+            if state.is_silent(key) and (text == original.strip() or (
+                    key != wav and key in state.drafts_before_mark)):
                 continue        # its right text is nothing; the label stays, also of the selected one
             # (an unchanged one exactly as it was pasted, and the space behind it stays)
             pieces.append(indexed if text == original.strip()

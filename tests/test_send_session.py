@@ -265,6 +265,94 @@ class WhatIsSent(Case):
         self.assertEqual(self.sent[-1][0], '第一段化 第二段話 第三段話 ')
 
 
+class AMarkEndsTheOldDraft(Case):
+    """#350: a mark that empties a segment does not leave the old correction behind as a draft."""
+    CORRECTION = '改過的第二段'
+
+    def corrected_then_marked(self):
+        whole = self.open()
+        self.page.show()
+        self.state.reload()
+        self.page.list.setCurrentRow(self.page._row_of_entry(
+            [name for name, _text in self.state.entries].index(wav(2))))
+        self.select(2, self.CORRECTION)
+        self.popup.verify_button.click()
+        self.select(2)
+        self.state.set_no_speech(wav(2), '第二段話', True)
+        APP.processEvents()
+        return whole
+
+    def labelled(self, number):
+        return cpn.label_statuses([wav(number)])[wav(number)]
+
+    def test_the_box_shows_the_recognition_and_no_draft_is_born(self):
+        self.corrected_then_marked()
+        self.assertEqual(self.popup.edit.toPlainText().strip(), '第二段話')
+        self.assertEqual(self.page.edit.toPlainText().strip(), '第二段話')
+        self.select(3)
+        self.assertNotIn(wav(2), self.state.drafts)
+
+    def test_the_whole_recording_keeps_the_mark_and_leaves_the_segment_out(self):
+        for selected in (3, 2):
+            with self.subTest(selected=selected):
+                self.doCleanups()
+                self.setUp()
+                self.corrected_then_marked()
+                self.select(selected)
+                self.send(verified=True)
+                self.assertEqual(self.sent[-1][0], '第一段話 第三段話 ')
+                self.assertEqual(self.labelled(2), 'silence')
+
+    def test_undo_brings_the_correction_again(self):
+        self.corrected_then_marked()
+        self.state.set_no_speech(wav(2), '第二段話', False)
+        APP.processEvents()
+        self.assertEqual(self.popup.edit.toPlainText(), self.CORRECTION)
+        self.select(3)
+        self.send(verified=True)
+        self.assertEqual(self.sent[-1][0], f'第一段話 {self.CORRECTION} 第三段話 ')
+        self.assertEqual(self.labelled(2), 'edit')
+
+    def test_text_typed_after_the_correction_stays_and_is_not_pasted_over_the_mark(self):
+        self.open()
+        self.select(2, self.CORRECTION)
+        self.popup.verify_button.click()
+        self.select(2, '打到一半')
+        self.state.set_no_speech(wav(2), '第二段話', True)
+        self.assertEqual(self.popup.edit.toPlainText(), '打到一半')
+        self.select(3)
+        self.send(verified=True)
+        self.assertEqual(self.sent[-1][0], '第一段話 第三段話 ')
+        self.assertEqual(self.labelled(2), 'silence')
+        self.assertEqual(self.state.drafts[wav(2)], '打到一半')
+        self.select(2)
+        self.assertEqual(self.popup.edit.toPlainText(), '打到一半')
+
+    def test_text_typed_after_the_mark_is_sent(self):
+        self.open()
+        self.select(2, '打到一半')
+        self.state.set_no_speech(wav(2), '第二段話', True)
+        self.select(2, '其實有說話')
+        self.select(3)
+        self.send(verified=True)
+        self.assertEqual(self.sent[-1][0], '第一段話 其實有說話 第三段話 ')
+        self.assertEqual(self.labelled(2), 'edit')
+
+    def test_a_marked_segment_that_is_also_excluded_is_not_pasted(self):
+        self.corrected_then_marked()
+        self.state.set_excluded(wav(2), True)
+        self.select(3)
+        self.send(verified=True)
+        self.assertEqual(self.sent[-1][0], '第一段話 第三段話 ')
+
+    def test_an_emptied_box_is_not_filled_again_by_a_new_dictation(self):
+        self.open()
+        self.select(2, '')
+        self.record(('新的一句 ',), sid=None, minute=1)
+        self.state.reload()
+        self.assertEqual(self.popup.edit.toPlainText(), '')
+
+
 class NothingIsDeleted(Case):
     def refused(self, keys, sent):
         self.assertEqual(keys, [('copy', sent), PASTE, ('copy', 'OLD')])

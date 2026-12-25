@@ -1260,6 +1260,19 @@ class Review(Case):
         self.assertEqual(window.panel.list.count(), 4)
         self.assertEqual(window.panel.entries[3][1], '第3句 text3')
 
+    def test_a_replaced_recognition_does_not_leave_the_old_one_as_a_draft(self):
+        """#350: the second pass replaces the text of the line shown, which nobody touched."""
+        record = self.transcript(n=2, status=tstore.RUNNING)
+        self.queue.current = record.id
+        window = self.window(None)
+        window.open_transcript(record.id)
+        window.panel.list.setCurrentRow(0)
+        self.store.review(record.id, {0: '重新辨識的字'}, 3726.0)
+        self.assertEqual(window.panel.edit.toPlainText(), '重新辨識的字')
+        self.assertEqual(window.panel.committed.toPlainText(), '重新辨識的字')
+        window.panel.list.setCurrentRow(1)
+        self.assertNotIn('0', window.source.drafts)
+
     def test_a_transcript_with_no_cues_yet_says_so(self):
         record = self.transcript(n=0, status=tstore.RUNNING)
         window = self.window(None)
