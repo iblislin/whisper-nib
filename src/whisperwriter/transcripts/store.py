@@ -21,6 +21,7 @@ never stored.
 import dataclasses
 import errno
 import json
+import math
 import os
 import re
 import shutil
@@ -46,6 +47,8 @@ RETRY_SOON_MS = 1000
 RETRY_MS = 30000
 SOURCE_MTIME_TOLERANCE_S = 0.001
 RELOCATE_DURATION_TOLERANCE_S = 0.5
+LAST_DATE_S = 32503680000.0     # the year 3000: Windows makes no date of a later one
+LONGEST_S = 1e9                 # 30 years
 
 QUEUED = 'queued'
 RUNNING = 'running'
@@ -82,6 +85,24 @@ def _model_label(model):
     full path (plan open question 12). Both path separators: a Windows path may be read on
     Linux in a test, and the label only has to be stable."""
     return re.split(r'[\\/]', str(model or ''))[-1]
+
+
+def _finite(value):
+    """The number of a file as a float; ValueError for infinity and NaN, which JSON can hold (`1e309`)
+    and which break every sum and every text made of them (#359)."""
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f'not a number that can be used: {value!r}')
+    return number
+
+
+def _shown(value, most, otherwise):
+    """A number that the list only shows: a damaged one is `otherwise`, and the text is still there."""
+    try:
+        number = float(value)
+    except OverflowError:
+        return otherwise
+    return number if 0 <= number <= most else otherwise
 
 
 @dataclass
@@ -156,26 +177,27 @@ class Transcript:
                 extra = dict(kind=KIND_RECORDING, audio=audio,
                              audio_removed=bool(data.get('audio_removed', False)),
                              live_text=bool(data.get('live_text', False)),
-                             reviewed_s=float(data['reviewed_s']),
-                             pending=[[float(start), float(end), int(first), int(last)]
+                             reviewed_s=_finite(data['reviewed_s']),
+                             pending=[[_finite(start), _finite(end), int(first), int(last)]
                                       for start, end, first, last in data['pending']])
-            cues = [TranscriptCue(float(c['start']), float(c['end']), str(c['recognized']),
+            cues = [TranscriptCue(_finite(c['start']), _finite(c['end']), str(c['recognized']),
                                   None if c.get('edited') is None else str(c['edited']))
                     for c in data['cues']]
             drafts = {int(index): str(text) for index, text in data.get('drafts', {}).items()}
             status = data['status']
             if status not in STATUSES:
                 raise ValueError(f'unknown status {status!r}')
-            return cls(id=str(data['id']), created=float(data['created']),
+            length = data['duration_s']
+            return cls(id=str(data['id']), created=_shown(data['created'], LAST_DATE_S, 0.0),
                        source_path='' if recording else str(data['source_path']),
                        source_name=str(data['source_name']),
                        source_size=int(data['source_size']),
-                       source_mtime=float(data['source_mtime']),
-                       duration_s=None if data['duration_s'] is None else float(data['duration_s']),
+                       source_mtime=_finite(data['source_mtime']),
+                       duration_s=None if length is None else _shown(length, LONGEST_S, None),
                        model=str(data['model']), backend=str(data['backend']), status=status,
-                       error=data.get('error'), processed_s=float(data.get('processed_s', 0.0)),
+                       error=data.get('error'), processed_s=_finite(data.get('processed_s', 0.0)),
                        cues=cues, drafts=drafts, **extra)
-        except (KeyError, TypeError, AttributeError) as e:
+        except (KeyError, TypeError, AttributeError, OverflowError) as e:
             raise ValueError(f'malformed transcript: {e!r}') from e
 
 
