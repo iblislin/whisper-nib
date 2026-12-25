@@ -472,6 +472,16 @@ class ReplaceSequenceTests(unittest.TestCase):
         self.assertEqual(self.rig.sends()[-1], ('run', PASTE), 'the text stays on the clipboard, as it says')
         self.assertFalse(self.rig.sim.last_paste.armed)
 
+    def test_the_notice_does_not_offer_what_somebody_else_has_copied(self):
+        self.rig.dictate()
+        overtaken = input_simulation.PasteOvertaken()
+        overtaken.replaced = 18
+        with mock.patch.object(self.rig.sim, 'typewrite', side_effect=overtaken):
+            self.rig.correct()
+        self.assertEqual(self.rig.messages, [
+            '[plain] deleted 18 chars but the paste failed; something else is on the clipboard, the corrected '
+            'text is in the correction window'])
+
     def test_our_own_sends_do_not_disarm_through_the_echo(self):
         self.rig.dictate()
 

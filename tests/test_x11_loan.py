@@ -505,6 +505,53 @@ class SomebodyEmptiesTheClipboard(Case):
         self.assertEqual([type(error) for error in self.reported], [PasteNotRead])
         self.assertEqual(self.on_the_clipboard(), NEW)
 
+    def test_it_empties_the_clipboard_of_a_program_that_had_echoed_the_text(self):
+        real, seen = x11_loan.Clipboard.echo, []
+
+        def echo(clipboard, loan):
+            seen.append(real(clipboard, loan))
+            return seen[-1]
+
+        Program(self, '--echo', '0')
+        with mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', 2.5), \
+                mock.patch.object(x11_loan.Clipboard, 'echo', echo):
+            self.paste(Program(self, 'never'))
+            self.within(lambda: any(seen), 'the wait to know of the echo')
+            self.clear_and_wait(1)
+            self.join()
+        self.assertEqual([type(error) for error in self.reported], [PasteNotRead])
+        self.assertEqual(self.on_the_clipboard(), NEW)
+
+    def test_what_was_deleted_before_a_key_that_failed_is_said(self):
+        window = self.typist.target_window_id = Program(self, 'never').window
+        keys = []
+
+        def newer():
+            self.copy('newer')
+            self.within(lambda: sim_mod._x11_clipboard.loan() is None, 'us to hear of it')
+
+        for meanwhile, locks, reason in ((newer, False, sim_mod.PASTE_OVERTAKEN),
+                                         (lambda: None, False, sim_mod.NO_PASTE_KEY),
+                                         (lambda: None, True, sim_mod.SCREEN_LOCKED)):
+            def press(chord, *_options, meanwhile=meanwhile, **_named):
+                keys.append(chord)
+                if chord == 'BackSpace':
+                    return True
+                meanwhile()
+                return False
+
+            def blocked(locks=locks):
+                return sim_mod.SCREEN_LOCKED if locks and keys else None
+
+            keys.clear()
+            with self.subTest(reason), mock.patch.object(sim_mod, '_press_with_xdotool', press), \
+                    mock.patch.object(sim_mod, 'active_window_id', lambda: window), \
+                    mock.patch.object(sim_mod, 'blocked_reason', blocked):
+                with self.assertRaises(sim_mod.PasteNotSent) as caught:
+                    self.typist.typewrite(NEW, replace=sim_mod.ReplaceRequest(7, lambda: None, None))
+                self.assertEqual(keys[0], 'BackSpace', 'control: something was deleted')
+                self.assertEqual((caught.exception.paste_blocked, caught.exception.replaced), (reason, 7))
+
     def test_nothing_is_taken_from_somebody_who_copied(self):
         loan = sim_mod._x11_clipboard.lend(NEW, OLD)
         self.copy('newer')

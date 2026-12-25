@@ -745,9 +745,10 @@ class X11Route:
         self._right_before_the_key(text, target)
         try:
             _stop_if_blocked(text, self)
-        except PasteNotSent:
+        except PasteNotSent as error:
             if replaced or burst_failed:
                 typist.last_paste.disarm('the paste did not go out cleanly')
+            error.replaced = replaced
             raise
         with typist.last_paste.synthetic():
             pasted = _press_with_xdotool(paste_key)
@@ -760,9 +761,7 @@ class X11Route:
             there = self._loan is None or self._loan.still_there()
             ConfigManager.console_print('Clipboard: the key could not be sent; ' + (
                 'the text stays on the clipboard.' if there else 'something newer is on the clipboard.'))
-            if not there:
-                raise PasteOvertaken
-            error = PasteNotSent(NO_PASTE_KEY)
+            error = PasteNotSent(NO_PASTE_KEY) if there else PasteOvertaken()
             error.replaced = replaced
             raise error
         if self._loan is not None:

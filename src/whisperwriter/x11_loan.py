@@ -181,20 +181,24 @@ class Loan:
         """Was the text read since key_is_next()? Waits at most `seconds` after the key for the program
         it went to, and then until that is through. Ends at once when something newer is there. Whoever
         echoes our text answers for it too, so UNREAD becomes UNSURE then. When the clipboard was only
-        emptied, the text is put there again for the program that has yet to read it (#301)."""
+        emptied, whoever had it, the text is put there again for the program that has yet to read it
+        (#301). From then on an echo excuses nothing: there is no old content to make room for, and the
+        text would go without a word."""
         end, echo = self.key_at + seconds, False
         while (verdict := self.verdict()) != READ and time.monotonic() < end:
-            if not self.ours() and not echo:
+            if not self.ours() and (not echo or self._clipboard.is_empty()):
                 if self._clipboard.echo(self) is not None:
                     echo = True
-                elif self.emptied >= EMPTIED_TIMES or not self.take_again():
+                    continue
+                echo = False
+                if self.emptied >= EMPTIED_TIMES or not self.take_again():
                     return self.verdict()       # (it may have been read right before it was replaced)
-            time.sleep(POLL_S)
+            time.sleep(POLL_S * 10 if echo else POLL_S)     # (is_empty() asks the server)
         if verdict != UNREAD:
             end = time.monotonic() + QUIET_TIMEOUT_S
             while self.ours() and time.monotonic() < min(end, self.asked_at + QUIET_S):
                 time.sleep(POLL_S)
-        return UNSURE if echo and verdict == UNREAD else verdict
+        return UNSURE if echo and verdict == UNREAD and not self.emptied else verdict
 
     def take_again(self):
         """When nobody owns the clipboard: put our text there again; whether that was done. Nothing newer is

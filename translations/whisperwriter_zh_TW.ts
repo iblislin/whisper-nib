@@ -2212,6 +2212,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>沒有取代：上次貼上的不是這次完整的連續錄音，請手動刪除原本的文字</translation>
     </message>
     <message>
+        <source>deleted {count} chars but the paste failed; something else is on the clipboard, the corrected text is in the correction window</source>
+        <translation>已刪除 {count} 個字元，但貼上失敗；剪貼簿裡是別的內容，修正後的文字在「更正」視窗裡</translation>
+    </message>
+    <message>
         <source>check the text: nobody can tell whether it was replaced. The corrected text is on the clipboard</source>
         <translation>請檢查那段文字：無法確定有沒有取代成功。修正後的文字在剪貼簿裡</translation>
     </message>

@@ -10,7 +10,7 @@ import functools
 
 from whisperwriter.i18n import translate
 from whisperwriter.input_simulation import (EXACT_CARET_BEHIND, EXACT_DONE, EXACT_UNKNOWN,
-                                            PasteNotSent, ReplaceRequest)
+                                            PasteNotSent, PasteOvertaken, ReplaceRequest)
 from whisperwriter.last_paste import NOT_SUPPORTED, SESSION_MISMATCH, TEXT_MISMATCH
 
 
@@ -110,9 +110,14 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
         if not error.replaced:
             raise
         # The BackSpaces went out and the paste did not: that is more than the notice of a PasteNotSent says.
-        announce('plain', translate(
+        text_is_there = translate(
             'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
-                                'is on the clipboard, press Ctrl+V').format(count=error.replaced))
+                                'is on the clipboard, press Ctrl+V')
+        if isinstance(error, PasteOvertaken):
+            text_is_there = translate(
+                'correction_paste', 'deleted {count} chars but the paste failed; something else is on the '
+                                    'clipboard, the corrected text is in the correction window')
+        announce('plain', text_is_there.format(count=error.replaced))
         return
     remember_correction(result)
     if result.exact == EXACT_UNKNOWN:
