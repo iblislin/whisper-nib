@@ -196,6 +196,25 @@ class FileFallbackTest(CredentialsCase):
         with mock.patch.object(credentials, '_blocked_until', 0.0):     # BLOCKED_RETRY_S later
             self.assertEqual(credentials.get(SERVER), SENTINEL)
 
+    def test_a_removal_while_the_store_is_left_alone_says_so_and_removes_nothing(self):
+        # #355: it said "done", and the key stayed in the store
+        credentials.store(SERVER, SENTINEL)
+        with mock.patch.object(credentials, '_blocked_until', time.monotonic() + 600):
+            with self.assertRaises(credentials.CredentialError):
+                credentials.delete(SERVER)
+            self.assertEqual(credentials.peek(SERVER)[0], SENTINEL, 'still known as saved')
+        credentials.delete(SERVER)                      # the store answers again
+        self.assertEqual(self.fake.data, {})
+        self.assertIsNone(credentials.get(SERVER))
+
+    def test_a_removal_that_the_store_refuses_leaves_the_key_known(self):
+        credentials.store(SERVER, SENTINEL)
+        with mock.patch.object(self.fake, 'delete_password',
+                               side_effect=keyring.errors.KeyringLocked('locked')):
+            with self.assertRaises(credentials.CredentialError):
+                credentials.delete(SERVER)
+        self.assertEqual(credentials.peek(SERVER)[0], SENTINEL)
+
     def test_the_file_entry_wins_over_an_older_one_in_the_store(self):
         self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL
         self.fake.fail_set = keyring.errors.KeyringLocked('locked')

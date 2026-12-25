@@ -722,6 +722,18 @@ class InTheSettingsWindowTest(PanelCase):
         window.apply_settings()
         self.assertEqual(credentials.effective_key('https://api.openai.com/v1')[0], KEY)
 
+    def test_a_key_that_cannot_be_removed_stays_on_the_page_which_says_so(self):
+        # #355: the keyring is left alone after a slow answer
+        credentials.store(self.base, KEY)
+        window = self.window()
+        panel = window.settings[self.API_KEY].panel
+        self.assertTrue(wait_until(lambda: panel.state == 'key_saved'))
+        with mock.patch.object(credentials, '_blocked_until', time.monotonic() + 600):
+            panel.remove_button.click()
+            self.assertEqual(panel.state, 'key_saved')
+            self.assertIn('無法從認證儲存區移除金鑰', panel.notice.text())
+        self.assertEqual(list(self.fake.data.values()), [KEY])
+
     def test_signing_in_refreshes_the_key_field_placeholder(self):
         window = self.window()
         widget = window.settings[self.API_KEY].widget
