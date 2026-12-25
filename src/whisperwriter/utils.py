@@ -97,6 +97,10 @@ class ConfigUnreadableError(RuntimeError):
     overwritten for the sake of one word."""
 
 
+# What save_config raises when the settings cannot be saved
+SAVE_ERRORS = (ConfigReadOnlyError, OSError, ValueError)
+
+
 class ProfileListError(RuntimeError):
     """The active profile (its name is the argument) sets this list."""
 
@@ -868,6 +872,26 @@ class ConfigManager:
     def _restore(self, snapshot):
         self.config, self._overrides, self._globals, self._model_id = snapshot
 
+    @classmethod
+    @contextlib.contextmanager
+    def saved_change(cls):
+        """`with ConfigManager.saved_change():` changes the settings and saves them at the end, or
+        changes nothing: when the block or the saving raises, everything in memory is as it was and
+        the error (SAVE_ERRORS) goes on (#400). Without it the program works with settings that are
+        not in the file, after it told the user that nothing was saved."""
+        instance = cls._require()
+        # Everything but the schema: a save also takes lists over from the file and remembers them
+        # (_lists_on_disk), and the answers to an upgrade read the whole file again. _ABSENT is
+        # compared by identity, so it is not copied.
+        before = copy.deepcopy({name: value for name, value in vars(instance).items()
+                                if name != 'schema'}, {id(_ABSENT): _ABSENT})
+        try:
+            yield
+            cls.save_config()
+        except Exception:
+            vars(instance).update(before)
+            raise
+
     def _take_globals(self):
         """Remember the global value of every model-scoped setting (the default merged with the
         file); a value its setting refuses is remembered as the default."""
@@ -1057,9 +1081,9 @@ class ConfigManager:
         if instance.read_only:
             raise ConfigReadOnlyError('the configuration file is newer than this program; '
                                       'it cannot be upgraded or saved')
-        instance.upgrade_answers.update(answers)
-        cls.reload_config()
-        cls.save_config()
+        with cls.saved_change():
+            instance.upgrade_answers.update(answers)
+            cls.reload_config()
 
     # -- the terminal log ------------------------------------------------------------------
     @classmethod
