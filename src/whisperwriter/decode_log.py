@@ -32,6 +32,7 @@ from whisperwriter import line_files
 DECODE_FILE = 'decode.jsonl'
 PROMPTS_FILE = 'prompts.jsonl'
 LABELED_DIR = 'labeled'     # where correction_panel.protect_labeled_wav links labelled WAVs
+TMP_SUFFIX = '.tmp'
 SHA_SHORT = 16
 SCHEMA = 1
 
@@ -96,7 +97,7 @@ def _append(path, obj):
 def _rewrite(path, lines):
     """Replace `path` with `lines` through a sibling temporary file (same default mode as an
     appended file, atomic replace)."""
-    tmp = path + '.tmp'
+    tmp = path + TMP_SUFFIX
     with open(tmp, 'w', encoding='utf-8', errors='surrogateescape', newline='\n') as f:
         for line in lines:
             f.write(line + '\n')
@@ -165,7 +166,8 @@ def prune(folder, deleted):
                 keep.append((line, obj))
         if not removed:
             return 0
-        _rewrite(decode_path, [line for line, _obj in keep])
+        # The texts first (#354): cut short in between, the row is still there and brings the next
+        # call here again. The other way round a text without a row would stay.
         used = {obj.get(key) for _line, obj in keep if obj
                 for key in ('initial_prompt_sha', 'hotwords_sha')}
         prompts_path = os.path.join(folder, PROMPTS_FILE)
@@ -173,4 +175,15 @@ def prune(folder, deleted):
         kept_prompts = [line for line, obj in prompts if not obj or obj.get('sha') in used]
         if len(kept_prompts) != len(prompts):
             _rewrite(prompts_path, kept_prompts)
+        _rewrite(decode_path, [line for line, _obj in keep])
     return removed
+
+
+def drop_leftovers(folder):
+    """Remove what a killed rewrite left (#354): a copy of the prompts nobody would clean."""
+    with _LOCK:
+        for name in (DECODE_FILE, PROMPTS_FILE):
+            try:
+                os.remove(os.path.join(folder, name + TMP_SUFFIX))
+            except OSError:
+                pass

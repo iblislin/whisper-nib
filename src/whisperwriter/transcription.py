@@ -1376,11 +1376,13 @@ def log_session_segment(name, session_id, number, context):
     """Append '<name>\\t<session id>\\t<number>\\t<context>' to sessions.tsv, '\\n' ending.
 
     `context` is what the model was given before this segment ('' when none). Tabs and newlines
-    become spaces, as in index.tsv, so a line is always one row.
+    become spaces, as in index.tsv, so a line is always one row. The text of a segment that was
+    deleted meanwhile is not written (#354).
     """
     flat = (context or '').replace('\t', ' ').replace('\n', ' ')
     folder = recordings_dir()
     with record_delete.WRITE_LOCK:
+        flat = record_delete.context_to_log(folder, session_id, number, flat)
         line_files.append(os.path.join(folder, SESSIONS_FILE),
                           f'{name}\t{session_id}\t{number}\t{flat}\n')
 

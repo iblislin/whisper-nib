@@ -1100,8 +1100,10 @@ token. `--selftest` wins when both are present.
 
 **(4)** Else `app = WhisperWriterApp(config_seeded=bool(frozen_paths and
 frozen_paths.get('seeded')), guest=guest)`. `config_seeded` is true only when the frozen build
-seeded the config just now (the MSI's first run). Then `app.run()`. `--debug-trace` alone is an
-ordinary, guarded run.
+seeded the config just now (the MSI's first run). Then `app.finishes_deletions = not guest` (#354: the
+worker that sweeps the temporary files after the first engine also finishes the deletions that an
+earlier run did not get to; only this block sets it, so no test does that to a real folder), and
+`app.run()`. `--debug-trace` alone is an ordinary, guarded run.
 
 ## 19. Threading and timing
 
