@@ -60,7 +60,6 @@ _RECORDING_FIELDS = ('kind', 'audio', 'audio_removed', 'live_text', 'reviewed_s'
 _WHOLE_AUDIO = ('audio.wav', 'audio.flac')
 _AUDIO_NAMES = (*_WHOLE_AUDIO, 'audio.flac.part')
 _ID_PATTERN = re.compile(r'^[0-9a-f-]+$')
-DELETING_PREFIX = '.deleting-'
 
 
 def transcripts_dir(environ=None):
@@ -70,21 +69,6 @@ def transcripts_dir(environ=None):
     two never end up in different folders. Never created here."""
     from whisperwriter import models
     return os.path.join(os.path.dirname(models.models_dir(environ)), 'transcripts')
-
-
-def finish_deletions(root):
-    """Remove the transcripts whose deletion an earlier run began (#354). At start-up, on a worker;
-    returns how many are left."""
-    left = 0
-    try:
-        names = os.listdir(root)
-    except OSError:
-        return 0
-    for name in names:
-        if name.startswith(DELETING_PREFIX) and _ID_PATTERN.match(name[len(DELETING_PREFIX):]):
-            shutil.rmtree(os.path.join(root, name), ignore_errors=True)
-            left += os.path.lexists(os.path.join(root, name))
-    return left
 
 
 def _model_label(model):
@@ -282,8 +266,6 @@ class TranscriptStore(QObject):
         except OSError:
             names = []
         for name in names:
-            if name.startswith(DELETING_PREFIX):
-                continue
             if not os.path.isfile(self._path(name)) and name not in self._held:
                 continue
             try:
@@ -513,10 +495,7 @@ class TranscriptStore(QObject):
 
     def delete(self, ids):
         """Returns the ids whose folder could not be removed: those stay in the list, and
-        `delete_error` says why the first of them did (an OSError).
-
-        A folder is renamed before anything in it goes (#354). A program that dies on the way leaves
-        one that no list shows, and `finish_deletions` removes it at the next start."""
+        `delete_error` is the OSError to report (#354)."""
         gui_thread.assert_gui_thread('TranscriptStore.delete')
         failed = []
         self.delete_error = None
@@ -527,10 +506,17 @@ class TranscriptStore(QObject):
                 transcript = self.load(tid)         # before: a removal in part takes the file
             except (KeyError, OSError, ValueError):
                 transcript = None
-            error = self._remove_folder(tid)
-            if error is not None:
-                self.delete_error = self.delete_error or error
+            folder = os.path.join(self.root, tid)
+            error = None
+            try:
+                simulate.fire('transcript-delete')
+                shutil.rmtree(folder, ignore_errors=True)
+            except OSError as e:
+                error = e
+            if os.path.lexists(folder):
                 failed.append(tid)
+                self.delete_error = self.delete_error or error or OSError(
+                    errno.ENOTEMPTY, 'the folder could not be removed', folder)
                 if transcript is not None:
                     self._write(transcript)
                 continue
@@ -540,29 +526,6 @@ class TranscriptStore(QObject):
             self._last_write.pop(tid, None)
         self.listChanged.emit()
         return failed
-
-    def _remove_folder(self, tid):
-        """None, or the OSError that kept the folder of `tid`, which is then under its name again."""
-        folder = os.path.join(self.root, tid)
-        going = os.path.join(self.root, DELETING_PREFIX + tid)
-        try:
-            simulate.fire('transcript-delete')
-            os.rename(folder, going)
-        except FileNotFoundError:
-            return None
-        except OSError as error:
-            return error
-        try:
-            shutil.rmtree(going)
-            if os.path.lexists(going):
-                raise OSError(errno.ENOTEMPTY, 'the folder is still there', going)
-            return None
-        except OSError as error:
-            try:
-                os.rename(going, folder)
-            except OSError:         # finish_deletions tries again
-                pass
-            return error
 
     def delete_audio(self, tid):
         """Remove the sound of a recording and keep its text. False when sound is left: a file

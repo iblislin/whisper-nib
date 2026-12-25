@@ -225,41 +225,17 @@ class Delete(RecordingCase):
         real = shutil.rmtree
 
         def rmtree(path, ignore_errors=False):
-            if not path.endswith(stays.id):
+            if os.path.basename(path) != stays.id:
                 return real(path, ignore_errors=ignore_errors)
             os.remove(os.path.join(path, 'transcript.json'))        # removed only in part
-            raise PermissionError(13, 'in use', path)
 
         with mock.patch.object(store.shutil, 'rmtree', rmtree):
             self.assertEqual(self.store.delete([stays.id, goes.id]), [stays.id])
-        self.assertIsInstance(self.store.delete_error, PermissionError)
+        self.assertEqual(self.store.delete_error.filename, os.path.join(self.root, stays.id))
         self.assertEqual([t.id for t in self.store.list()], [stays.id])
         self.assertEqual([t.id for t in self.make_store().list()], [stays.id])      # next start
         self.assertEqual(self.store.delete([stays.id]), [])
-        self.assertIsNone(self.store.delete_error)
         self.assertEqual(os.listdir(self.root), [])
-
-    def test_a_program_killed_during_a_deletion_leaves_no_sound(self):           # #354
-        class Killed(BaseException):
-            pass
-
-        def rmtree(path, ignore_errors=False):
-            os.remove(os.path.join(path, 'transcript.json'))
-            raise Killed()
-        other, goes = self.record(), self.record()
-        for t in (other, goes):
-            self.store.set_status(t.id, store.DONE)
-            with open(os.path.join(self.root, t.id, 'audio.wav'), 'wb') as f:
-                f.write(b'the sound')
-        with mock.patch.object(store.shutil, 'rmtree', rmtree), self.assertRaises(Killed):
-            self.store.delete([goes.id])
-        again = self.make_store()
-        self.assertEqual([t.id for t in again.list()], [other.id])
-        os.makedirs(os.path.join(self.root, '.deleting-of the user'))
-        self.assertEqual(store.finish_deletions(self.root), 0)
-        self.assertEqual(sorted(os.listdir(self.root)), sorted(['.deleting-of the user', other.id]))
-        self.assertTrue(os.path.exists(os.path.join(self.root, other.id, 'audio.wav')))
-        self.assertEqual(store.finish_deletions(os.path.join(self.root, 'none')), 0)
 
     def test_delete_audio_keeps_the_text(self):
         t = self.record()

@@ -479,11 +479,8 @@ class LinesOnDemand(StoreCase):
 
     def test_a_deletion_that_fails_keeps_the_lines(self):
         tid = self.finished()
-
-        def rmtree(path, **_kwargs):
-            os.remove(os.path.join(path, 'transcript.json'))
-            raise PermissionError(13, 'in use', path)
-        with mock.patch.object(shutil, 'rmtree', rmtree):
+        path = os.path.join(self.root, tid, 'transcript.json')
+        with mock.patch.object(shutil, 'rmtree', side_effect=lambda *_a, **_k: os.remove(path)):
             self.assertEqual(self.store.delete([tid]), [tid])
         self.assertEqual([c['recognized'] for c in self.on_disk(tid)['cues']], ['line 0', 'line 1'])
 

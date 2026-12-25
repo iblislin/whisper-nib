@@ -468,28 +468,11 @@ def _sweep_transcript_temp():
         print(f'Startup: the transcript temp sweep failed: {error!r}')
 
 
-def _finish_deletions():
-    """What an earlier run did not get to delete, of recordings and of transcripts (#354). On the
-    sweep's worker; never raises."""
-    from whisperwriter import record_delete
-    from whisperwriter.transcripts import store as transcript_store
-    for work in (lambda: record_delete.finish_open_deletions(app_paths.recordings_dir()),
-                 lambda: transcript_store.finish_deletions(transcript_store.transcripts_dir())):
-        try:
-            work()
-        except Exception as error:  # noqa: BLE001
-            print(f'Startup: a deletion could not be finished: {type(error).__name__}')
-
-
-def _start_transcript_sweep(finish_deletions=False):
+def _start_transcript_sweep():
     """Once per run, after the first engine is ready: the sweep on a thread of its own (not
-    `_run_off_gui`, which has no result to deliver here). `finish_deletions`: see
-    WhisperWriterApp.finishes_deletions."""
-    def sweep():
-        _sweep_transcript_temp()
-        if finish_deletions:
-            _finish_deletions()
-    threading.Thread(target=sweep, name='transcript-temp-sweep', daemon=True).start()
+    `_run_off_gui`, which has no result to deliver here)."""
+    threading.Thread(target=_sweep_transcript_temp, name='transcript-temp-sweep',
+                     daemon=True).start()
 
 
 def _model_client():
@@ -1069,10 +1052,6 @@ class WhisperWriterApp(QObject):
     # A guest (--replay) runs next to the real app without the single-instance lock, so it
     # neither removes nor takes the correction socket.
     guest = False
-    # Whether this is the program itself, which finishes the deletions of an earlier run (#354). Only
-    # the __main__ block says so: a test that starts the engine of a stand-in must not get to the
-    # recordings of the checkout it runs in.
-    finishes_deletions = False
 
     # ----------------------------------------------------------------------------------
     # construction
@@ -1528,7 +1507,7 @@ class WhisperWriterApp(QObject):
         for callback in callbacks:
             _run_logged('a callback waiting for the engine', callback)
         _refresh_transcripts_engine(self)
-        _start_transcript_sweep(getattr(self, 'finishes_deletions', False) is True)
+        _start_transcript_sweep()
         self.reload_backend_if_pending()
         self._schedule_deferred_build()
 
@@ -2987,7 +2966,6 @@ if __name__ == '__main__':
         sigterm.install()       # #282; before the key listener, whose evdev backend hands on to it
         application = WhisperWriterApp(
             config_seeded=bool(frozen_paths and frozen_paths.get('seeded')), guest=guest)
-        application.finishes_deletions = not guest
         debug_trace.attach(application)
         _start_cursor_trace_if_asked(application)
         application.run()
