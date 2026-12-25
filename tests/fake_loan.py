@@ -32,4 +32,4 @@ class AtOnce:
 
 # in place of input_simulation's `threading`
 no_threads = SimpleNamespace(Thread=AtOnce, current_thread=threading.current_thread,
-                             main_thread=threading.main_thread)
+                             main_thread=threading.main_thread, Lock=threading.Lock)

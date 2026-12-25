@@ -232,8 +232,9 @@ class ConstantsSpec(unittest.TestCase):
 
     def test_record_types_are_named_tuples_with_these_fields(self):
         r = PasteResult(True, 3, None)
-        self.assertEqual(r._fields, ('pasted', 'replaced', 'note', 'exact'))        # exact, old: #85
-        self.assertEqual(tuple(r), (True, 3, None, None))
+        # exact, old: #85; ending: #352
+        self.assertEqual(r._fields, ('pasted', 'replaced', 'note', 'exact', 'ending'))
+        self.assertEqual(tuple(r), (True, 3, None, None, None))
         q = ReplaceRequest(4, None)
         self.assertEqual(q._fields, ('chars', 'guard', 'old'))
         self.assertEqual((q.chars, q.guard, q.old), (4, None, None))
@@ -880,7 +881,7 @@ class ClipboardX11Spec(Base):
         sim = self.make(target='111')
         guard = mock.Mock(return_value=None)
         result = sim.typewrite('new', replace=ReplaceRequest(4, guard))
-        self.assertEqual(result, PasteResult(True, 4, None))
+        self.assertEqual(result._replace(ending=None), PasteResult(True, 4, None))
         guard.assert_called_once_with()
         self.assertEqual(self.effects(), [
             ('run', ['xclip', '-selection', 'clipboard', '-o']),
@@ -1013,7 +1014,7 @@ class ClipboardWindowsSpec(Base):
         self.sim.target_window_id = '42'
         guard = mock.Mock(return_value=None)
         result = self.sim.typewrite('new', replace=ReplaceRequest(2, guard))
-        self.assertEqual(result, PasteResult(True, 2, None))
+        self.assertEqual(result._replace(ending=None), PasteResult(True, 2, None))
         guard.assert_called_once_with()
         backspace = sim_mod.Key.backspace
         self.assertEqual(self.paste_effects(), [

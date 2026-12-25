@@ -33,7 +33,7 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
         `session_id` is set) has its spaces already, those of its segments, and may replace the last
         paste only when that was this very recording with exactly this text. When a part of it is
         `missing`, the user is told.
-    announce(kind, message): kind is 'replaced' or 'plain'. Called only for Shift+Enter,
+    announce(kind, message): kind is 'replaced' or 'plain'; on any thread. Called only for Shift+Enter,
         the one path that tries to replace, so Enter stays quiet as it always was.
     report(error): called with a ReplaceRefused whenever Shift+Enter fell back to a plain
         paste; main.py hands it to error_log.
@@ -109,7 +109,7 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     except Exception as error:
         # (#352) The caller tells of the failure; only here is it known that the old text is gone.
         if getattr(error, 'replaced', 0):
-            announce('plain', _deleted_only(error.replaced))
+            announce('plain', _deleted_only(error.replaced, error))
         raise
     remember_correction(result)
     if result.exact == EXACT_UNKNOWN:
@@ -129,8 +129,16 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     # The fixed wording is translated; a guard's reason (last_paste.py) is a diagnostic and
     # stays as it is.
     if result.replaced and result.pasted:
-        announce('replaced', translate('correction_paste', 'replaced {count} chars').format(
-            count=result.replaced))
+        def ended(error):
+            if error is None:
+                announce('replaced', translate('correction_paste', 'replaced {count} chars').format(
+                    count=result.replaced))
+            else:
+                announce('plain', _deleted_only(result.replaced, error))
+        if result.ending is None:
+            ended(None)
+        else:
+            result.ending.then(ended)       # (perhaps later, on another thread)
     elif result.replaced:
         # The BackSpaces went out and the paste did not: say so rather than claim success.
         announce('plain', _deleted_only(result.replaced))
@@ -143,7 +151,11 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
                                     'nothing was pasted (the paste keystroke failed)'))
 
 
-def _deleted_only(count):
+def _deleted_only(count, error=None):
+    if getattr(error, 'text_gone', False):
+        return translate(
+            'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
+                                'is in the correction window').format(count=count)
     return translate(
         'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
                             'is on the clipboard, press Ctrl+V').format(count=count)

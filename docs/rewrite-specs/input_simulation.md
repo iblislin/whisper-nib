@@ -503,10 +503,14 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     inside the bracket, and the echo margin starts when Ctrl is up. A key or a wait that raises
     still releases `v` and Ctrl. Then `last_paste.arm(text, target)`. `pasted` is always `True`.
   - if any key raises, `last_paste.disarm('the paste did not go out cleanly')` and the exception
-    goes on; nothing stays armed. It carries the number of characters that were deleted, as `replaced`
-    (#352; on X11 too, when the paste key may not be sent any more). `correction_paste` tells the user.
-  - if the replace goes ahead, all this only begins when the clipboard is free (the wait of the chord) and
-    holds the text (#352). When it is not: `ClipboardBusy`, no key was sent, and the last paste stays armed.
+    goes on; nothing stays armed. Whatever `_typewrite_clipboard` raises, on X11 too, carries the number of
+    characters that were deleted, as `replaced` (#352). `correction_paste` tells the user.
+  - if the replace goes ahead, all this only begins when the clipboard is free (the wait of the chord), holds
+    the text, and could really be opened and closed again (a program may keep it open without naming a
+    window) (#352). When it is not: `ClipboardBusy`, no key was sent, and the last paste stays armed.
+  - a `PasteResult` of a replacement has an `ending` (#352, X11 too): an `Ending` that is settled when it is
+    known whether somebody read the text, perhaps later and on another thread. "Replaced" is told only then;
+    an error is told with the number deleted, and `text_gone` on it says that the text is not on the clipboard.
 - The activity monitor is the pynput keyboard and mouse listener of the key listener's
   `PynputBackend` (key_listener.md §7): every real key outside the correction popup disarms (so
   Enter in Windows Terminal after the paste refuses the replace), keys inside the popup do not
