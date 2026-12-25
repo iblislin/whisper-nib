@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QPlainTextEdit
 from whisperwriter.ui import tokens
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.form_state import FocusFade
+from whisperwriter.ui.widgets.scroll_after_drag import stop_scrolling_after_a_drag
 
 
 class TextArea(QPlainTextEdit):
@@ -28,6 +29,7 @@ class TextArea(QPlainTextEdit):
         self.setPlainText(text or '')
         self._rows = rows
         FocusFade.install(self)
+        stop_scrolling_after_a_drag(self)
         self._fit_rows()
 
     def _fit_rows(self):

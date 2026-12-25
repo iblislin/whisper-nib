@@ -17,6 +17,7 @@ from PySide6.QtGui import QColor, QFontInfo, QPainter, QTextCursor
 from PySide6.QtWidgets import QPlainTextEdit
 
 from whisperwriter.ui.tokens import ABSOLUTE_RADIUS_PX, SEMANTIC_REM_PX
+from whisperwriter.ui.widgets.scroll_after_drag import stop_scrolling_after_a_drag
 
 
 class DiffHighlightMixin:
@@ -86,3 +87,7 @@ class DiffHighlightMixin:
 
 class DiffPlainTextEdit(DiffHighlightMixin, QPlainTextEdit):
     """A plain text box that can carry the blocks."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        stop_scrolling_after_a_drag(self)
