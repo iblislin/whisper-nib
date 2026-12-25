@@ -108,23 +108,26 @@ def _is_stray(folder):
 
 
 def _walk(folder):
-    """The paths of the files in `folder` and the folders in it, without the mark; a link is one of them,
-    and nobody goes into it. OSError when a folder cannot be read."""
+    """(the files in `folder` and in the folders in it, without the mark; those folders, each after the one
+    it is in). A link counts as a file, and nobody goes into it: os.walk does go into a junction. OSError when
+    a folder cannot be read."""
     def stop(error):
         if not isinstance(error, FileNotFoundError):
             raise error
-    paths = []
+    files, inner = [], []
     for top, folders, names in os.walk(folder, onerror=stop):
         links = [name for name in folders if _is_link(os.path.join(top, name))]
-        paths += [os.path.join(top, name) for name in sorted(names + links) if top != folder or name != MARK]
-    return paths
+        folders[:] = [name for name in folders if name not in links]
+        files += [os.path.join(top, name) for name in sorted(names + links) if top != folder or name != MARK]
+        inner += [os.path.join(top, name) for name in folders]
+    return files, inner
 
 
 def _look(folder, tid, copy_places):
     """{path: [size, time]} of everything there is of `tid`: text, sound, whatever is in its folder, and the
     copies elsewhere. OSError when something cannot be looked at."""
     there = {}
-    for path in _walk(folder) + unsaved_copies.paths(copy_places, tid):
+    for path in _walk(folder)[0] + unsaved_copies.paths(copy_places, tid):
         try:
             info = os.lstat(path)
         except FileNotFoundError:
@@ -184,12 +187,11 @@ def _remove_file(path):
 def _remove_folders(folder):
     """Remove the empty folders in `folder`. The OSError when more than its text and its mark is left."""
     try:
-        for top, _folders, _names in os.walk(folder, topdown=False):
-            if top != folder:
-                try:
-                    os.rmdir(top)
-                except OSError:
-                    pass                # seen right below
+        for path in reversed(_walk(folder)[1]):
+            try:
+                os.rmdir(path)
+            except OSError:
+                pass                # seen right below
         left = [name for name in os.listdir(folder) if name not in (FILE_NAME, MARK)]
     except FileNotFoundError:
         return None
@@ -206,7 +208,7 @@ def _delete(folder, tid, copy_places, there):
         return OSError(errno.ENOTDIR, 'the folder is a link', folder)
     text = os.path.join(folder, FILE_NAME)
     try:
-        paths = _walk(folder) if there is None else [path for path in there if path.startswith(folder + os.sep)]
+        paths = _walk(folder)[0] if there is None else [path for path in there if path.startswith(folder + os.sep)]
     except OSError as error:
         return error
     errors = [copy_left] + [_remove_file(path) for path in paths if path != text]

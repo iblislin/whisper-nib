@@ -251,6 +251,34 @@ class Deleted(DeletionCase):
         self.assertEqual(self.left(), [])
         self.assertEqual(sorted(os.listdir(theirs)), sorted(['transcript.json', folders.MARK]))
 
+    def test_a_junction_that_cannot_be_removed_leads_nobody_to_its_target(self):
+        """os.walk goes into a junction: it asks only for links. While the junction stays, the files of its
+        target can be reached through it, and an empty folder there as well."""
+        theirs = self.theirs()
+        os.makedirs(os.path.join(theirs, 'folder', 'an empty one'))
+        self.write(os.path.join(theirs, 'folder', 'a file'), b'their file, as long as nothing here')
+        before = sorted((top, tuple(sorted(names)), tuple(sorted(inner))) for top, inner, names in os.walk(theirs))
+        path, real = self.path(self.gone, 'elsewhere'), os.remove
+
+        def remove(target, *args, **kwargs):
+            if target == path:
+                raise PermissionError(13, 'in use', target)
+            return real(target, *args, **kwargs)
+        with self.junction(theirs, path):
+            with mock.patch.object(os, 'remove', remove):
+                self.assertEqual(self.store.delete([self.gone]), [self.gone])
+                self.assertIsInstance(self.store.delete_error, PermissionError)
+                with open(self.path(self.gone, folders.MARK), encoding='ascii') as f:
+                    marked = json.load(f)
+                self.assertEqual(folders.finish(self.root, self.store._copy_places), [])
+            length = os.stat(os.path.join(theirs, 'folder', 'a file')).st_size
+            self.assertNotIn(length, [size for size, _time in marked])
+            self.assertEqual(len(marked), 2, 'the text and the junction itself')
+            self.assertEqual(folders.finish(self.root, self.store._copy_places), [])
+        self.assertEqual(self.left(), [])
+        self.assertEqual(sorted((top, tuple(sorted(names)), tuple(sorted(inner)))
+                                for top, inner, names in os.walk(theirs)), before)
+
     def test_a_place_for_copies_that_is_a_junction_is_not_used(self):
         theirs = self.theirs()
         copy = os.path.join(theirs, f'{self.gone}.json')
