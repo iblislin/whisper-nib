@@ -350,8 +350,8 @@ class TheBaseIsTheNewestRound(unittest.TestCase):
         self.paths.make_dirs()
 
     def publish(self, *labels):
-        write(os.path.join(self.repo, 'src', 'whisperwriter', 'ct2_catalogue.json'),
-              json.dumps({'own': [round_entry(label) for label in labels]}))
+        write(os.path.join(self.repo, 'tools', 'gpu-train', 'rounds.json'),
+              json.dumps({'rounds': [round_entry(label) for label in labels]}))
         self.info = ch.load_skill(self.tools, 'newest_round').newest(self.repo)
 
     def fetch(self, net, kind='hf'):
@@ -368,8 +368,8 @@ class TheBaseIsTheNewestRound(unittest.TestCase):
 
     def test_the_real_list_gives_the_round_the_app_recommends(self):
         info = ch.base_round(TOOLS, self.paths, log=self.logs.append)
-        own = json.loads(read(os.path.join(REPO, 'src', 'whisperwriter', 'ct2_catalogue.json')))['own'][0]
-        self.assertEqual((info['key'], info['tag']), (own['key'], own['tag']))
+        first = json.loads(read(os.path.join(REPO, 'tools', 'gpu-train', 'rounds.json')))['rounds'][0]
+        self.assertEqual((info['key'], info['tag']), (first['key'], first['tag']))
 
     def test_a_round_without_hf_weights_stops_and_downloads_nothing(self):
         net = FakeGitHub(self.info, hf=False)

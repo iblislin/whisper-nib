@@ -278,6 +278,9 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
   recommended (the primary download button), except where there is no discrete graphics card (the device
   setting is `cpu`, or the running server's log shows no GPU or an integrated one, `uma: 1`): then its
   q6_k (`models.recommended_asset`; nothing is probed, and nothing is switched by the program).
+- A new round also gets an entry at the front of `tools/gpu-train/rounds.json`: the training skill and
+  the Colab notebook build on its first one. `tests/test_training_newest_round.py` fails when it is
+  forgotten.
 - `models.fetch_listing` reads every round's release. A round whose release cannot be read is left
   out (printed), the list fails only when none can be; each `RemoteModel` carries the
   `SHA256SUMS.txt` of ITS release (`download_model` verifies against that one, `fetch_expected`

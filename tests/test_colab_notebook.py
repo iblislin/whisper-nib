@@ -261,7 +261,7 @@ class TheBaseIsTheNewestRound(unittest.TestCase):
         helpers = read(os.path.join(TOOLS, 'colab_helpers.py'))
         for name in ('newest_round', 'build_personal_mix', 'compare_models', 'check_data'):
             self.assertIn(f'"{name}"', helpers)
-        for copied in ('ct2_catalogue.json', 'browser_download_url', 'def dev_split', 'def schedule', 'def paired_bootstrap'):
+        for copied in ('rounds.json','browser_download_url', 'def dev_split', 'def schedule', 'def paired_bootstrap'):
             self.assertNotIn(copied, helpers)
 
     def test_the_new_model_is_compared_before_it_is_installed(self):
