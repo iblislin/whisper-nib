@@ -16,9 +16,11 @@ windows of a program come in together, and `AudioSource.name` says so where it m
 The block only shows and asks (`startRequested`, `stopRequested`). The page records, and decides where the
 block stands.
 """
+import contextlib
 import json
 import os
 import re
+import tempfile
 
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPainter
@@ -78,15 +80,22 @@ def notice_seen():
 
 
 def remember_notice():
-    """Not asked again. Best effort: a file that cannot be written only means one more question."""
+    """Not asked again. Best effort: a file that cannot be written only means one more question. The other
+    pages keep their choices in the same file, so it is replaced whole or stays as it is."""
     path = app_paths.ui_state_path()
+    folder, part = os.path.dirname(path), None
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.makedirs(folder, exist_ok=True)
         state = {**_ui_state(), STATE_KEY: True}
-        with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        handle, part = tempfile.mkstemp(prefix=os.path.basename(path) + '.', suffix='.tmp', dir=folder)
+        with os.fdopen(handle, 'w', encoding='utf-8', newline='\n') as f:
             json.dump(state, f)
+        os.replace(part, path)
     except OSError as e:
         print(f'recording: could not remember the notice: {type(e).__name__}')
+        if part is not None:
+            with contextlib.suppress(OSError):
+                os.remove(part)
 
 
 # -- the parts --------------------------------------------------------------------------------------

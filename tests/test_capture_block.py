@@ -126,6 +126,18 @@ class ToChoose(BlockCase):
         with open(self.state_path, encoding='utf-8') as f:
             self.assertEqual(json.load(f), {'export_advanced': True, 'capture_notice_seen': True})
 
+    def test_a_write_that_fails_costs_no_other_choice(self):
+        folder = os.path.dirname(self.state_path)
+        os.makedirs(folder)
+        with open(self.state_path, 'w', encoding='utf-8') as f:
+            json.dump({'export_advanced': True}, f)
+        for broken in ('json.dump', 'os.replace'):
+            with self.subTest(broken), mock.patch(broken, side_effect=OSError(28, 'full')):
+                capture_block.remember_notice()
+            with open(self.state_path, encoding='utf-8') as f:
+                self.assertEqual(json.load(f), {'export_advanced': True})
+            self.assertEqual(os.listdir(folder), ['ui-state.json'], 'nothing is left beside it')
+
     def test_the_chosen_one_stays_while_it_is_in_the_list(self):
         block = self.block()
         block.set_sources(ALL)
