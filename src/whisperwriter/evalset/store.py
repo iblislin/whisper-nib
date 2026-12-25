@@ -32,7 +32,7 @@ import time
 import numpy as np
 import soundfile as sf
 
-from whisperwriter import audio_clip, training_exclusion
+from whisperwriter import audio_clip, line_files, training_exclusion
 
 EVAL_SUBDIR = 'evalset'
 QUOTA = {'short': 15, 'mid': 12, 'long': 8}
@@ -357,22 +357,7 @@ def ensure_dir(rec_dir):
 
 def _append(rec_dir, obj):
     path = _jsonl_path(rec_dir)
-    prefix = ''
-    try:
-        with open(path, 'rb') as f:
-            f.seek(0, os.SEEK_END)
-            if f.tell():
-                f.seek(-1, os.SEEK_END)
-                if f.read(1) != b'\n':
-                    # A torn tail from an interrupted write: end that line first so this
-                    # record does not get glued onto it and lost with it.
-                    prefix = '\n'
-    except OSError:
-        pass
-    with open(path, 'a', encoding='utf-8') as f:
-        f.write(prefix + json.dumps(obj, ensure_ascii=False) + '\n')
-        f.flush()
-        os.fsync(f.fileno())
+    line_files.append(path, json.dumps(obj, ensure_ascii=False) + '\n', fsync=True)
     os.chmod(path, 0o600)
 
 

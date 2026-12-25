@@ -43,6 +43,7 @@ from whisperwriter import decode_log
 from whisperwriter import engine_gate
 from whisperwriter import error_log
 from whisperwriter import key_health
+from whisperwriter import line_files
 from whisperwriter import local_http
 from whisperwriter import postprocess
 from whisperwriter import record_delete
@@ -1259,6 +1260,7 @@ class _RecordingWriter:
 
 _writer = _RecordingWriter()
 _swept = set()                  # folders whose left-over .part files were looked for
+_not_removed = set()            # old recordings that cannot be removed: the log says each once
 
 
 def finish_recordings(timeout=None):
@@ -1325,11 +1327,23 @@ def save_recording(audio_data, keep, original=None, folder=None, name=None):
     wavs = sorted(entry for entry in os.listdir(folder)
                   if (entry.endswith('.wav') or _OWN_FLAC.fullmatch(entry))
                   and os.path.isfile(os.path.join(folder, entry)))
-    stale_wavs = wavs[:max(len(wavs) - keep, 0)]
-    for stale in stale_wavs:
-        os.remove(os.path.join(folder, stale))
+    removed = []
+    for stale in wavs[:max(len(wavs) - keep, 0)]:
+        path = os.path.join(folder, stale)
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError as error:    # #354: it is the first one again next time; the others go
+            if path not in _not_removed:
+                _not_removed.add(path)
+                _say(f'could not remove the old recording {stale} ({error.strerror}); '
+                     'trying again after each recording.')
+            continue
+        _not_removed.discard(path)
+        removed.append(stale)
     try:        # issue #46: a deleted WAV takes its decode.jsonl row with it
-        decode_log.prune(folder, stale_wavs)
+        decode_log.prune(folder, removed)
     except OSError as error:
         _say(f'could not update recordings/{decode_log.DECODE_FILE} ({error}).')
     return name
@@ -1356,21 +1370,24 @@ def log_recording(name, seconds, text):
     """
     flat = text.replace('\t', ' ').replace('\n', ' ')
     # #186: a record being deleted rewrites index.tsv under this lock; an append waits for it
-    with record_delete.WRITE_LOCK, open(os.path.join(recordings_dir(), INDEX_FILE), 'a',
-                                        encoding='utf-8', newline='\n') as index:
-        index.write(f'{name}\t{seconds:.2f}\t{flat}\n')
+    with record_delete.WRITE_LOCK:
+        line_files.append(os.path.join(recordings_dir(), INDEX_FILE),
+                          f'{name}\t{seconds:.2f}\t{flat}\n')
 
 
 def log_session_segment(name, session_id, number, context):
     """Append '<name>\\t<session id>\\t<number>\\t<context>' to sessions.tsv, '\\n' ending.
 
     `context` is what the model was given before this segment ('' when none). Tabs and newlines
-    become spaces, as in index.tsv, so a line is always one row.
+    become spaces, as in index.tsv, so a line is always one row. The text of a segment that was
+    deleted meanwhile is not written (#354).
     """
     flat = (context or '').replace('\t', ' ').replace('\n', ' ')
-    with record_delete.WRITE_LOCK, open(os.path.join(recordings_dir(), SESSIONS_FILE), 'a',
-                                        encoding='utf-8', newline='\n') as sidecar:
-        sidecar.write(f'{name}\t{session_id}\t{number}\t{flat}\n')
+    folder = recordings_dir()
+    with record_delete.WRITE_LOCK:
+        flat = record_delete.context_to_log(folder, session_id, number, flat)
+        line_files.append(os.path.join(folder, SESSIONS_FILE),
+                          f'{name}\t{session_id}\t{number}\t{flat}\n')
 
 
 _APP_VERSION = []       # [version or None], looked up once: it may run git

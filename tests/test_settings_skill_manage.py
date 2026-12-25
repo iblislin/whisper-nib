@@ -653,7 +653,8 @@ class Removing(Case):
         asked.assert_called_once()
         (parent, title, text), kwargs = asked.call_args
         self.assertIs(parent, self.window)
-        self.assertEqual((title, kwargs), ('Remove the skill', {'yes': 'Remove', 'no': 'Cancel'}))
+        self.assertEqual((title, kwargs), ('Remove the skill',
+                                           {'yes': 'Remove', 'no': 'Cancel', 'variant': 'red'}))
         self.assertIn(self.target, text)
         # a running server, its settings and its keys are not touched, and the text says so
         self.assertIn('A WhisperNib server that is running, its settings and its keys stay as they are', text)
@@ -811,7 +812,7 @@ class RemovingInChinese(Case):
         self.open_page()
         asked, told, _ = self.click(self.trash())
         (_parent, title, text), kwargs = asked.call_args
-        self.assertEqual((title, kwargs), ('移除 skill', {'yes': '移除', 'no': '取消'}))
+        self.assertEqual((title, kwargs), ('移除 skill', {'yes': '移除', 'no': '取消', 'variant': 'red'}))
         self.assertIn(self.target, text)
         self.assertIn('執行中的 WhisperNib 伺服器、它的設定與金鑰都不受影響', text)
         self.assertEqual(told.call_args.args[1], '已移除 skill')

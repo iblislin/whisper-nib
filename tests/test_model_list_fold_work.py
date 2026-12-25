@@ -4,7 +4,8 @@
 #328: opening and closing the older rounds in the model list costs little on each frame. Counted
 and not timed: until 0.4.0-rc.8 each of 20 frames blurred the shadow of the whole mode segment again
 (147 million pixels for one opening) and measured every cell of the table again (22 layouts).
-What is counted is in fixtures/model_list_fold_probe.py.
+Until 0.4.0-rc.10 each frame laid the whole page out (256 layouts); now pictures of it slide
+(ui/widgets/fold_slide.py). What is counted is in fixtures/model_list_fold_probe.py.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest \\
           tests.test_model_list_fold_work
@@ -41,7 +42,7 @@ class OneOpening(unittest.TestCase):
     def test_the_group_slid_and_the_counters_count(self):
         for which, slide in self.slides:
             self.assertGreaterEqual(slide['heights'], FRAMES, f'{which}: a new height on each frame')
-            self.assertGreaterEqual(slide['segment_paints'], FRAMES, which)
+            self.assertGreaterEqual(slide['segment_paints'], 1, which)
         for present, result in self.results.items():
             self.assertEqual([result[name]['phase'] for name in SLIDES],
                              ['open', 'open', 'closed'], present)
@@ -57,9 +58,14 @@ class OneOpening(unittest.TestCase):
         for which, slide in self.slides:
             self.assertLessEqual(slide['table_layouts'], 5, which)
 
-    def test_the_segment_is_painted_about_once_a_frame(self):
+    def test_the_page_is_painted_for_the_two_pictures_and_at_the_end_only(self):
         for which, slide in self.slides:
-            self.assertLessEqual(slide['segment_paints'], 2 * slide['frames'], which)
+            self.assertLessEqual(slide['segment_paints'], 5, which)
+
+    def test_the_page_is_laid_out_once(self):
+        for which, slide in self.slides:
+            if 'first' not in which:        # (then the cells of the group are shown for the first time)
+                self.assertLessEqual(slide['layouts'], 30, which)
 
     def test_nothing_is_refreshed_or_read_from_the_disk(self):
         for which, slide in self.slides:

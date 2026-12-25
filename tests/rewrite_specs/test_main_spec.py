@@ -2489,7 +2489,10 @@ class CorrectionHelpersSpec(Base):
         with mock.patch.object(main, 'paste_correction') as paste:
             host.paste_correction('fixed text', 'TARGET')
         paste.assert_called_once_with(sim, 'fixed text', 'TARGET', 'SUB', False,
-                                      host.announce_paste, mock.ANY)
+                                      mock.ANY, mock.ANY)
+        with mock.patch.object(type(host), 'announce_paste') as told:
+            paste.call_args.args[5]('replaced', 'MESSAGE')
+        told.assert_called_once_with('replaced', 'MESSAGE')
         # #84: a refused replace goes to error_log as a paste-stage event
         error = ValueError('why')
         with mock.patch.object(main.error_log, 'report') as report:

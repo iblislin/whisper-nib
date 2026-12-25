@@ -135,7 +135,7 @@ The contract every backend fulfils:
 | `start()` | abstract | begin delivering events. |
 | `stop()` | abstract | stop delivering events and release resources. |
 | `on_input_event(event)` | abstract method, replaced per instance | receives `(KeyCode, InputEvent)` for every **mapped** key / button. `KeyListener` assigns its own handler to the backend instance's attribute. |
-| `on_activity` | attribute, default `None` | when set, receives `(kind, key_code, is_press)` for every key or mouse-button event, mapped or not; `kind` is `'key'` or `'mouse'`, `key_code` is a `KeyCode` or `None`. |
+| `on_activity` | attribute, default `None` | when set, receives `(kind, key_code, is_press)` for every key or mouse-button event, mapped or not; `kind` is `'key'` or `'mouse'`, `key_code` is a `KeyCode` or `None`. A mouse button also comes with `point=(x, y)`, where it was on the screen (#343). |
 | `reports_activity` | class attribute, default `False` | whether the backend calls `on_activity` for **every** key and mouse-button event. `main.py` uses it (via `last_paste.monitor_ok`) to decide whether replacing a previous paste is safe. |
 
 The base class cannot be instantiated.
@@ -222,12 +222,12 @@ Callbacks are called with no arguments, in registration order, synchronously on 
 thread. **[QUIRK]** An exception from a callback propagates out of `on_input_event` (and into the
 backend; for pynput that ends the listener thread).
 
-### 5.5 Activity — `on_activity(kind, key_code, is_press)`
+### 5.5 Activity — `on_activity(kind, key_code, is_press, point=None)`
 
 Called by a backend for every key / mouse-button event, **after** the same event went to
 `on_input_event`. Computes `activation_active` = the chord's current `is_active()` (false when there
 is no chord) and calls each `on_activity` callback with `(kind, key_code, is_press,
-activation_active)`. So the release of the last hotkey key arrives with `activation_active=False`,
+activation_active)`, and with `point=point` when there is one (#343). So the release of the last hotkey key arrives with `activation_active=False`,
 and every event while the hotkey is held arrives with `True`. Not affected by `capture_hook`.
 **[QUIRK]** With an always-active empty chord (§5.3) every event is reported as part of the
 activation.
@@ -343,7 +343,8 @@ activates under evdev.
 - Mouse click from the mouse listener (`x`, `y`, `button`, `pressed`):
   1. **[QUIRK]** deliver `on_input_event((KeyCode-or-None, KEY_PRESS or KEY_RELEASE))` even for
      an unmapped button (with `None`) — unlike keys;
-  2. then `on_activity('mouse', KeyCode-or-None, pressed)`, guarded as above.
+  2. then `on_activity('mouse', KeyCode-or-None, pressed, point=(x, y))`, guarded as above. On
+     Windows this runs inside the low-level hook, before the click is delivered (#343).
 - **[QUIRK]** An exception raised by `on_input_event` (i.e. by an activate/deactivate callback) is
   not caught and ends the pynput listener.
 
