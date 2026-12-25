@@ -10,6 +10,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
 import json
 import shutil
 import subprocess
@@ -146,6 +147,45 @@ class Deleted(DeletionCase):
                              os.path.join(self.elsewhere, f'{self.gone}.json'))
                 for path in self.left()[:-1]:
                     os.utime(path, (os.stat(path).st_mtime - 60,) * 2)
+
+    def test_each_operation_that_fails_once(self):
+        """Done means that nothing is left and nothing comes back. Everything else is told, and the
+        transcript is in the list."""
+        kept = os.path.join(self.tmp, 'kept')
+        shutil.copytree(self.root, os.path.join(kept, 'transcripts'))
+        shutil.copytree(self.elsewhere, os.path.join(kept, 'elsewhere'))
+        step, told = 0, 0
+        while True:
+            step += 1
+            for folder in (self.root, self.elsewhere):
+                shutil.rmtree(folder, ignore_errors=True)
+                shutil.copytree(os.path.join(kept, os.path.basename(folder)), folder)
+            count = [0]
+
+            def guard(real):
+                def call(*args, **kwargs):
+                    count[0] += 1
+                    if count[0] == step:
+                        raise PermissionError(13, 'in use')
+                    return real(*args, **kwargs)
+                return call
+            made = self.make_store()
+            opened = made.load(self.gone)       # noqa: F841 -- the page has it open
+            with contextlib.ExitStack() as stack:
+                for name in ('open', 'listdir', 'scandir', 'stat', 'lstat', 'remove', 'rmdir'):
+                    stack.enter_context(mock.patch.object(os, name, guard(getattr(os, name))))
+                failed = made.delete([self.gone])
+            with self.subTest(step=step, told=bool(failed)):
+                if failed:
+                    told += 1
+                    self.assertIn(self.gone, [t.id for t in made.list()])
+                else:
+                    self.assertEqual([t.id for t in self.make_store().list()], [self.keep])
+                    self.assertEqual([name for name in self.left() if TEXT.encode() in self.tree().get(name, b'')], [])
+                self.check_the_neighbour()
+            if count[0] < step:
+                break
+        self.assertGreater(told, 10, 'the control')
 
     def test_one_that_is_only_a_copy(self):
         """Never saved in its place: no folder says that it is still there."""
