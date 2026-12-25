@@ -97,7 +97,8 @@ class Base(unittest.TestCase):
         patches = [
             mock.patch.object(ConfigManager, '_instance', cm),
             mock.patch.object(ConfigManager, 'console_print', lambda m: self.console.append(m)),
-            mock.patch.object(main, 'time', SimpleNamespace(monotonic=lambda: self.now)),
+            mock.patch.object(main, 'time', SimpleNamespace(monotonic=lambda: self.now,
+                                                            strftime=time.strftime)),
             mock.patch('sys.stdout', self.out),
         ]
         for p in patches:
@@ -2674,6 +2675,47 @@ class ExitAndRestartSpec(Base):
         with mock.patch.object(main.QApplication, 'quit', lambda: order.append('quit')):
             host.exit_app()
         self.assertEqual(order, ['cleanup', 'quit'])
+
+    def ending(self, call, confirmed=True):
+        """What the log says when `call(host)` ends the program, and what it says before the clean-up."""
+        host, out = self.host(), io.StringIO()
+        before = []
+        host._confirm_transcripts_exit = lambda: confirmed
+        host.cleanup = lambda: before.append(out.getvalue())
+        host.begin_cleanup = lambda: before.append(out.getvalue()) or (lambda: None)
+        with contextlib.redirect_stdout(out), mock.patch.object(main.QApplication, 'quit'), \
+                mock.patch.object(main.QProcess, 'startDetached'), \
+                mock.patch.object(main.time, 'strftime', lambda _format: '2026-12-25 16:00:00'):
+            call(host)
+        self.assertEqual(before[:1], [out.getvalue()] if confirmed else [])
+        return out.getvalue()
+
+    def test_the_log_says_why_and_when_before_the_clean_up(self):
+        # #362: a program that was gone left nothing but "tray: activated (Context)"
+        for call, why in ((lambda host: host.exit_app(), 'Exit was chosen in the tray menu'),
+                          (lambda host: host.exit_app('the replay has finished'), 'the replay has finished'),
+                          (lambda host: host.restart_app(), 'a restart was chosen'),
+                          (lambda host: host.prepare_update_exit(), 'an update is being installed')):
+            with self.subTest(why):
+                self.assertEqual(self.ending(call), f'Ending at 2026-12-25 16:00:00: {why}\n')
+
+    def test_an_update_that_ends_through_exit_app_is_still_an_update(self):
+        def call(host):
+            host.prepare_update_exit()
+            host.exit_app()
+        self.assertEqual(self.ending(call), 'Ending at 2026-12-25 16:00:00: an update is being installed\n')
+
+    def test_an_exit_that_was_taken_back_says_nothing(self):
+        self.assertEqual(self.ending(lambda host: host.exit_app(), confirmed=False), '')
+
+    def test_a_log_that_cannot_be_written_does_not_keep_the_program(self):
+        host = self.host()
+        host.cleanup = mock.Mock()
+        with mock.patch.object(sys, 'stdout', mock.Mock(write=mock.Mock(side_effect=OSError(28, 'full')))), \
+                mock.patch.object(main.QApplication, 'quit') as leave:
+            host.exit_app()
+        host.cleanup.assert_called_once_with()
+        leave.assert_called_once_with()
 
     def restart(self, frozen):
         order = []

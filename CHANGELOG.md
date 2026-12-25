@@ -5,6 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+### 改變
+
+- **記錄檔會寫出程式為什麼結束，以及時間**（#362）：在選單按了「結束」、重新啟動，或安裝更新。
+
 ## 0.4.0-rc.11
 
 第十一個 0.4.0 候選版（測試版）：修正後的取代更可靠，刪除會刪乾淨，動畫在舊電腦上也順暢。

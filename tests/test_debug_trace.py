@@ -962,7 +962,8 @@ class ReplayThroughTheApplication(Isolated):
 
     def test_a_replay_with_the_exit_flag_quits_the_application_after_the_last_result(self):
         self.replay('--replay-exit')
-        self.host.exit_app_mock.assert_called_once_with()
+        # #362: the log does not say that somebody chose Exit
+        self.host.exit_app_mock.assert_called_once_with('the replay has finished')
 
     def test_without_the_exit_flag_the_application_stays_up(self):
         self.replay()
