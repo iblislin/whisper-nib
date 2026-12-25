@@ -990,7 +990,7 @@ class ReadWindow(_EvalWindow):
         self._refresh_mic()
 
         self.ref_edit.textChanged.connect(self._refresh_buttons)
-        QShortcut('Ctrl+Return', self, activated=self.save, autoRepeat=False)     # (#400)
+        QShortcut('Ctrl+Return', self, activated=self.save, autoRepeat=False)
         QShortcut('Ctrl+Enter', self, activated=self.save, autoRepeat=False)
 
         self._place_at_pointer()

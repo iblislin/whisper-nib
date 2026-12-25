@@ -5,6 +5,8 @@ box labelled one row after another. Moving with a held arrow key stays. Every te
 same key, pressed again, does act."""
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

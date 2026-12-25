@@ -6,9 +6,11 @@ Each step below changes the settings and saves them. When the saving (or, for an
 the API key before it) fails, the program must go on with the settings of the file: it said that
 nothing was applied, and "keep 1 recording" in memory alone would delete recordings.
 """
-import copy
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import copy
 import unittest
 from unittest import mock
 
