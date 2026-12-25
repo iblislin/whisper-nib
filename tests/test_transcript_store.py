@@ -442,13 +442,14 @@ class LinesOnDemand(StoreCase):
 
     def test_a_text_that_cannot_be_written_stays_and_holds_up_no_other(self):
         bad, good = self.finished(), self.finished()
-        self.store.set_edit(bad, 0, 'half \ud83d')      # half a character: UTF-8 has no form of it
+        os.mkdir(os.path.join(self.root, bad, 'transcript.json.tmp'))   # in the way of its writes
+        self.store.set_edit(bad, 0, 'EDITED')
         with self.broken_disk():
             self.store.set_edit(good, 0, 'EDITED')
         self.store.flush()
         self.assertEqual(self.on_disk(good)['cues'][0]['edited'], 'EDITED')
         self.assertEqual(self.in_memory(), {bad})
-        self.assertEqual(self.store.load(bad).cues[0].text, 'half \ud83d')
+        self.assertEqual(self.store.load(bad).cues[0].text, 'EDITED')
 
     def test_a_live_transcript_stays_until_it_ends(self):
         t = self.create()

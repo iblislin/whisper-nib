@@ -171,7 +171,15 @@ UNREADABLE_HEADER = QT_TRANSLATE_NOOP('transcripts', 'This transcript cannot be 
 UNREADABLE_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'Its file is damaged or cannot be opened. WhisperNib has not changed the file. '
                    'It is here:')
+GONE_HEADER = QT_TRANSLATE_NOOP('transcripts', 'This transcript is no longer there')
+GONE_TEXT = QT_TRANSLATE_NOOP(
+    'transcripts', 'Its file was deleted or moved outside WhisperNib. It was here:')
 OPEN_FOLDER = QT_TRANSLATE_NOOP('transcripts', 'Open folder')
+UNSAVED_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Not saved yet: {names}')
+UNSAVED_TEXT = QT_TRANSLATE_NOOP(
+    'transcripts', 'The text is still there while WhisperNib runs, and saving is tried again every 30 '
+                   'seconds. Check that the disk has room and that you may write to the folder.')
+TRY_AGAIN = QT_TRANSLATE_NOOP('transcripts', 'Try again')
 EXPORT_AUDIO_MISSING = QT_TRANSLATE_NOOP(
     'transcripts', 'The audio is cut from the recording, and the recording was not found. Choose '
                    'the file again, then export.')
@@ -311,6 +319,7 @@ class TranscriptsView(QWidget):
         self.source = None          # the TranscriptSource of the transcript being reviewed
         self.panel = None           # and its CorrectionPanel
         self._unreadable = None     # the id of the one asked for whose lines cannot be read
+        self._gone = False          # because somebody else has deleted its file
         self._open_folder = open_folder or open_in_file_manager
         self._notice = ''           # the queue's last engine notice code
         self._exports = {}          # transcript id -> the files exported for it, oldest first
@@ -334,6 +343,18 @@ class TranscriptsView(QWidget):
         self.main_layout = QVBoxLayout(self)
         self.main_layout.setContentsMargins(0, 0, 0, 0)
         self.main_layout.setSpacing(gap)
+
+        # what could not be saved (#351): over both columns, for it need not be the open one
+        self.unsaved_message = Message(variant='warning')
+        self.unsaved_message.setObjectName('transcripts_unsaved')
+        self.retry_button = Button(translate(CONTEXT, TRY_AGAIN), 'basic')
+        self.retry_button.clicked.connect(store.retry)
+        self.unsaved_folder_button = Button(translate(CONTEXT, OPEN_FOLDER), 'basic')
+        self.unsaved_folder_button.clicked.connect(self._open_unsaved_folder)
+        self.unsaved_message.add_action(self.retry_button)
+        self.unsaved_message.add_action(self.unsaved_folder_button)
+        self.unsaved_message.hide()
+        self.main_layout.addWidget(self.unsaved_message)
 
         # the drop zone (#98) and what stops us from starting: the top of the queue column (#122),
         # so a wide page has it over the queue only and a narrow one over everything
@@ -456,6 +477,8 @@ class TranscriptsView(QWidget):
         queue.engineNotice.connect(self._on_notice)
         store.listChanged.connect(self._list_changed)
         store.transcriptChanged.connect(self._on_transcript_changed)
+        store.saveFailed.connect(self._on_save_failed)
+        store.saveWorked.connect(self._show_unsaved)
         self.refresh_engine()
         self.refresh_lists()
         self._show_review(None)
@@ -496,6 +519,31 @@ class TranscriptsView(QWidget):
         """Give the store the text that was typed a moment ago (main.py at the end, too)."""
         if self.source is not None:
             self.source.flush_drafts()
+
+    # -- what could not be saved (#351) ------------------------------------------------------
+
+    @Slot(str)
+    def _on_save_failed(self, tid):
+        """Once for a transcript: the toast and 診斷's list. The message on the page stays until all
+        are saved."""
+        self._show_unsaved()
+        error_log.report(self.store.save_error(tid), stage=error_log.TRANSCRIPT_SAVE)
+
+    @Slot(str)
+    def _show_unsaved(self, _tid=None):
+        ids = self.store.told_unsaved()
+        if ids:
+            self.unsaved_message.set_header(translate(CONTEXT, UNSAVED_HEADER).format(
+                names=self.store.names(ids)))
+            self.unsaved_message.setText(translate(CONTEXT, UNSAVED_TEXT))
+        self.unsaved_message.setVisible(bool(ids))
+
+    def _open_unsaved_folder(self):
+        """The folder of the first one; the folder of all transcripts when that could not be made."""
+        ids = self.store.told_unsaved()
+        folder = self.store.folder(ids[0]) if ids else self.store.root
+        self._open_folder(os.path.join(folder if os.path.isdir(folder) else self.store.root,
+                                       transcript_store.FILE_NAME))
 
     # -- what stops us from starting ---------------------------------------------------------
 
@@ -881,7 +929,9 @@ class TranscriptsView(QWidget):
         try:
             transcript = self.store.load(tid)       # held here: the page must not read it twice
         except KeyError:
-            return False            # deleted
+            if tid in self._past_ids:       # deleted, not by us: its row is still there, and marked
+                self._show_review(None, unreadable=tid, gone=True)
+            return False
         except (OSError, ValueError) as e:
             print(f'transcripts: cannot open {tid!r}: {type(e).__name__}')
             transcript = None
@@ -924,10 +974,11 @@ class TranscriptsView(QWidget):
         self.panel = self.source = None
         self._scroll = None
 
-    def _show_review(self, tid, unreadable=None):
-        """The transcript `tid`, or none; `unreadable`: the one that was asked for and is damaged."""
+    def _show_review(self, tid, unreadable=None, gone=False):
+        """The transcript `tid`, or none; `unreadable`: the one that was asked for and is damaged, or
+        `gone`."""
         self._close_review()
-        self._unreadable = unreadable
+        self._unreadable, self._gone = unreadable, gone
         if tid is not None:
             self.source = TranscriptSource(self.store, tid, ffmpeg=self.ffmpeg, parent=self)
             player = self._player_factory() if self._player_factory is not None else None
@@ -1006,9 +1057,13 @@ class TranscriptsView(QWidget):
         if damaged:
             path = self._unreadable_path()
             # Qt breaks a line after `/`, not after `\`: a zero-width space, or the end is cut off
-            self.unreadable_message.setText(translate(CONTEXT, UNREADABLE_TEXT) + '\n'
-                                            + path.replace('\\', '\\\u200b'))
+            self.unreadable_message.set_header(
+                translate(CONTEXT, GONE_HEADER if self._gone else UNREADABLE_HEADER))
+            self.unreadable_message.setText(
+                translate(CONTEXT, GONE_TEXT if self._gone else UNREADABLE_TEXT) + '\n'
+                + path.replace('\\', '\\\u200b'))
             self.unreadable_message.setToolTip(path)
+            self.unreadable_button.setVisible(os.path.isdir(os.path.dirname(path)))
         self.unreadable_message.setVisible(damaged)
         self.review_hint.setVisible(not has and not damaged)
         # the sentences take the height of the column; with none open the hint is all there is

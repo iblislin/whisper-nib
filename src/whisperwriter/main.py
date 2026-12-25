@@ -109,7 +109,7 @@ from whisperwriter.continuous_session import OfSession, SessionBuffer  # noqa: E
 from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TakeText, TargetWindowGone  # noqa: E402
 from whisperwriter.key_listener import InputEvent, KeyCode, KeyListener, parse_key_names  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
-from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
+from whisperwriter.ui.widgets.modal import REJECT, Modal  # noqa: E402
 from whisperwriter.transcription import (create_local_model, finish_recordings,  # noqa: E402
                                          opencc_uses_package, warm_opencc)
 from whisperwriter.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL,  # noqa: E402, F401
@@ -195,6 +195,20 @@ TRANSCRIPT_EXIT_TEXT = QT_TRANSLATE_NOOP(
     'main', 'A transcript is still being made. Cancel it and exit?')
 TRANSCRIPT_EXIT_CANCEL = QT_TRANSLATE_NOOP('main', 'Cancel transcribing and exit')
 TRANSCRIPT_EXIT_KEEP = QT_TRANSLATE_NOOP('main', 'Keep transcribing')
+# #351: Exit or a restart while a transcript cannot be saved, with a copy of it elsewhere, and without
+UNSAVED_TITLE = QT_TRANSLATE_NOOP('main', 'A transcript is not saved')
+UNSAVED_COPY_TEXT = QT_TRANSLATE_NOOP(
+    'main', '{names} could not be saved in its place. The whole text is kept here:\n{folders}\n\n'
+            'WhisperNib puts it back by itself when you next open the Transcripts page.')
+UNSAVED_LOST_TEXT = QT_TRANSLATE_NOOP(
+    'main', 'The last changes to {names} could not be saved, nor could a copy. They are lost when the '
+            'program ends.\n\nFree some space on the disk, then try again. Or cancel, and export the '
+            'subtitles to another disk.')
+UNSAVED_EXIT = QT_TRANSLATE_NOOP('main', 'Exit')
+UNSAVED_RESTART = QT_TRANSLATE_NOOP('main', 'Restart')
+UNSAVED_CANCEL = QT_TRANSLATE_NOOP('main', 'Cancel')
+UNSAVED_RETRY = QT_TRANSLATE_NOOP('main', 'Try again')
+UNSAVED_DISCARD = QT_TRANSLATE_NOOP('main', 'Lose the changes')
 # #159: a click on the elevated-window notice (offer_run_as_admin).
 RUN_AS_ADMIN_TITLE = QT_TRANSLATE_NOOP('main', 'Run WhisperNib as administrator?')
 RUN_AS_ADMIN_TEXT = QT_TRANSLATE_NOOP(
@@ -696,11 +710,22 @@ def _run_logged(what, function):
 
 
 def _save_open_text(host):
-    """Write the text that is still held back: the draft that the 「逐字稿」 page has not given to
-    the store yet, then what the store holds back. Safe to call again, and to break off (each file
-    is replaced whole). Also runs in aboutToQuit (#281): at the end of a session Windows may stop
-    the process as soon as that returns, so nothing slow, no question and no event loop. A module
-    function, so the stub hosts that borrow begin_cleanup need nothing new."""
+    """Write the text that is still held back, and what cannot be saved in its place (#351) to another
+    one, where the next start finds it. Safe to call again, and to break off (each file is replaced
+    whole). Also runs in aboutToQuit (#281): at the end of a session Windows may stop the process as
+    soon as that returns, so nothing slow, no question and no event loop. A module function, so the
+    stub hosts that borrow begin_cleanup need nothing new."""
+    _write_open_text(host)
+    transcripts = getattr(host, 'transcripts_store', None)
+    if transcripts is not None and transcripts.unsaved():
+        _run_logged('the unsaved transcripts', lambda: print(
+            'transcripts: not saved in their place; copies: '
+            + ', '.join(f'{tid}: {copy or "NONE, the last changes are lost"}'
+                        for tid, copy in transcripts.save_copies().items())))
+
+
+def _write_open_text(host):
+    """The draft that the 「逐字稿」 page has not given to the store yet, then what the store holds back."""
     view = getattr(host, 'transcripts_view', None)
     if view is not None:
         _run_logged('the open draft', view.flush_drafts)
@@ -2393,6 +2418,42 @@ class WhisperWriterApp(QObject):
         self._stop_transcripts(queue)
         return True
 
+    def _confirm_unsaved_exit(self, go_on):
+        """True to go on with an exit or restart (`go_on`: the word on that button). With a transcript
+        that cannot be saved (#351) it is written to another place, and the user is told where. Only
+        without such a place does it ask whether the changes may be lost: never the temporary folder
+        here, for the user can still do something about it."""
+        store = getattr(self, 'transcripts_store', None)
+        if store is None:
+            return True
+        _write_open_text(self)
+        while store.unsaved():
+            view = getattr(self, 'transcripts_view', None)
+            parent = view if view is not None and view.isVisible() else None
+            copies = store.save_copies(temporary=False)
+            lost = [tid for tid, copy in copies.items() if copy is None]
+            if not lost:
+                folders = '\n'.join(dict.fromkeys(os.path.dirname(copy) for copy in copies.values()))
+                return Modal.confirm(
+                    parent, tr(UNSAVED_TITLE),
+                    tr(UNSAVED_COPY_TEXT).format(names=store.names(copies), folders=folders),
+                    yes=go_on, no=tr(UNSAVED_CANCEL))
+            modal = Modal(tr(UNSAVED_TITLE), tr(UNSAVED_LOST_TEXT).format(names=store.names(lost)), parent)
+            modal.add_action(tr(UNSAVED_DISCARD), 'discard', variant='red')
+            modal.add_action(tr(UNSAVED_CANCEL), REJECT)
+            modal.add_action(tr(UNSAVED_RETRY), 'retry', primary=True)
+            try:
+                modal.exec()
+                answer = modal.clicked_role()
+            finally:
+                modal.dispose()
+            if answer == 'discard':
+                store.discard_unsaved()
+            elif answer != 'retry':         # also when the session ends under the question
+                return False
+            _write_open_text(self)
+        return True
+
     def _stop_transcripts(self, queue):
         """Cancel every job and wait (at most TRANSCRIPT_STOP_WAIT_S, the event loop running so
         the job's last events reach the queue) until the running one has reported, then write
@@ -2489,13 +2550,14 @@ class WhisperWriterApp(QObject):
         return finish
 
     def exit_app(self):
-        if not self._confirm_transcripts_exit():
+        if not self._confirm_transcripts_exit() or not self._confirm_unsaved_exit(tr(UNSAVED_EXIT)):
             return
         self.cleanup()
         QApplication.quit()
 
     def restart_app(self):
-        if not self._confirm_transcripts_exit():
+        if (not self._confirm_transcripts_exit()
+                or not self._confirm_unsaved_exit(tr(UNSAVED_RESTART))):
             return
         self.cleanup()
         QApplication.quit()
