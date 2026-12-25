@@ -39,8 +39,9 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 | `0027-whisper-keep-the-voice-detection-s-segments-in-the-g.patch` | 語音偵測的段落清單寫進呼叫端給的 state。以前一律寫進 `ctx->state`，所以第二個 state 拿不到自己的段落，兩個執行緒還會同時改同一份清單。目前沒有呼叫端用到第二個 state，結果不變（#335） | `src/whisper.cpp` +5 / −3 |
 | `0028-vad-give-the-Silero-model-the-samples-before-each-wi.patch` | 語音偵測照 Silero 原本的用法，把前一個窗格的最後 64 個 sample 一起給模型。原版用鏡射的聲音代替，算出來的機率不對。自我測試是 `wcpp_server_test.py` 的 `detection`（#306） | `src/whisper.cpp` +21 / −18 |
 | `0029-whisper-go-on-where-the-text-ended-when-only-speech-.patch` | 只在語音偵測開著時作用。30 秒的窗格提早結束，或文字沒有結束時間時，從文字結束的地方繼續聽。原版直接跳到 30 秒後，中間的話就不見了。自我測試是 `windows`（#306） | `src/whisper.cpp` +21 / −1 |
+| `0030-server-health-names-the-fields-that-this-build-adds.patch` | `GET /health` 多了 `"features":["start_prompt"]`。server 會忽略不認識的欄位，所以程式要從這裡知道 0017 的欄位有沒有作用（#383）。之後加新的請求欄位時，也把名字寫進去 | `examples/server/server.cpp` +3 / −1 |
 
-29 個 patch，合計 16 個檔；ggml 沒有改。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
+30 個 patch，合計 16 個檔；ggml 沒有改。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
 
 **0018–0024 只讓處理器少做事，結果的每一個位元都不變**（文字、token、機率、時間）。8 秒的錄音在 RTX 5060 Ti 上從 338 ms
 降到 244 ms（Vulkan）。改到這幾段程式碼時，要用同一批公開錄音比對新舊兩個版本，並且準備一個故意改壞的版本，確認比對看得出差別。
@@ -71,7 +72,7 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 **CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
 （`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
 這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
-`55ef61259033cba68ed9c4c512025a62d667bfb0`，29 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`ad566221fb129af0b7b995502bc09625bdc5497d`，30 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
 `.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
 （`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
 
