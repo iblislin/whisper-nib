@@ -12,6 +12,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import ast
 import gzip
 import json
 import threading
@@ -212,6 +213,71 @@ class NobodyFillsTheMemory(unittest.TestCase):
             self.assertEqual(self.health(server.url)['version'], '0.4.1')
             self.assertEqual(self.ping(server.url), api_watch.QUICK)
             self.assertEqual(self.details(server.url)[1]['version'], '0.4.1')
+
+
+VERBS = {'get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'request', 'stream', 'send'}
+PIECES = {'iter_bytes', 'iter_raw', 'iter_text', 'iter_lines'}
+CLIENT_NAMES = {'http', 'client'}       # what a parameter that takes an httpx.Client is called here
+ALLOWED = {'bounded_http.py'}
+
+
+def direct_requests(source):
+    """[(line, the call)] of the requests that `source` makes through httpx itself: `httpx.get(...)`, a verb of
+    an httpx.Client (one that is made here, or a name of CLIENT_NAMES), and an answer read in pieces. It does
+    not see a client behind an attribute or another name of a parameter."""
+    tree = ast.parse(source)
+
+    def makes_a_client(node):
+        return any(isinstance(n, ast.Call) and ast.unparse(n.func).rpartition('.')[2] in ('Client', 'make_client')
+                   for n in ast.walk(node))
+    clients = set(CLIENT_NAMES)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and makes_a_client(node.value):
+            clients.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        elif isinstance(node, ast.withitem) and makes_a_client(node.context_expr) \
+                and isinstance(node.optional_vars, ast.Name):
+            clients.add(node.optional_vars.id)
+    found = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        name, on = node.func.attr, node.func.value
+        if name in PIECES or name in VERBS and (
+                isinstance(on, ast.Name) and on.id in clients | {'httpx'}
+                or isinstance(on, ast.Call) and makes_a_client(on)):
+            found.append((node.lineno, ast.unparse(node.func)))
+    return found
+
+
+class NoRequestPastTheLimit(unittest.TestCase):
+    """The scan of #395: a new request to a server goes through bounded_http, and gets a row in READERS."""
+
+    def test_the_program_makes_none(self):
+        folder, asked, found = os.path.join(REPO, 'src', 'whisperwriter'), 0, []
+        for here, _, names in os.walk(folder):
+            for name in names:
+                if not name.endswith('.py'):
+                    continue
+                with open(os.path.join(here, name), encoding='utf-8') as f:
+                    source = f.read()
+                # a module that only asks through urllib has no client of httpx
+                if 'httpx' not in source and 'make_client' not in source:
+                    continue
+                asked += 'bounded_http.request(' in source
+                if name not in ALLOWED:
+                    found += [f'{name}:{line} {call}' for line, call in direct_requests(source)]
+        self.assertEqual(asked, 5, 'the control: the modules with a reader were looked at')
+        self.assertEqual(found, [], 'use bounded_http.request')
+
+    def test_what_it_finds(self):
+        for source in ('httpx.get(u)', 'httpx.stream("GET", u)', 'def f(http): http.post(u)',
+                       'c = httpx.Client()\nc.get(u)', 'with make_client(u) as c:\n  c.stream("GET", u)',
+                       'c = http or app_sign_in.make_client(u)\nc.send(r)', 'httpx.Client().get(u)',
+                       'for x in reply.iter_bytes(): pass'):
+            self.assertEqual(len(direct_requests(source)), 1, source)
+        for source in ('d.get("a")', 'bounded_http.request(http, "GET", u)', 'httpx.URL(u)',
+                       'c = httpx.Client()\nc.close()', 'q.send(x)'):
+            self.assertEqual(direct_requests(source), [], source)
 
 
 if __name__ == '__main__':
