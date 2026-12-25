@@ -5,6 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+### 修正
+
+- **剪貼簿被別的程式占用時，取代不會先刪掉原本的文字**（#352）：在 Windows 按 Shift+Enter，以前會先刪字，才發現不能貼上。現在先確認剪貼簿可以用，再刪除。刪除之後才失敗時，程式會說刪了幾個字，修正後的文字在剪貼簿。
+
 ## 0.4.0-rc.10
 
 第十個 0.4.0 候選版（測試版）：多了找出畫面卡頓的工具，長錄音會參考前面的文字。

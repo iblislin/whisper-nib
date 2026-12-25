@@ -103,8 +103,14 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
 
     # Either guard has just proved last.text == expected, so this is the pasted length. The BackSpace
     # guard is asked again before the first one, so a caret that moved gets none.
-    result = typewrite(
-        text, replace=ReplaceRequest(len(expected), guard, expected if exact else None))
+    try:
+        result = typewrite(
+            text, replace=ReplaceRequest(len(expected), guard, expected if exact else None))
+    except Exception as error:
+        # (#352) The caller tells of the failure; only here is it known that the old text is gone.
+        if getattr(error, 'replaced', 0):
+            announce('plain', _deleted_only(error.replaced))
+        raise
     remember_correction(result)
     if result.exact == EXACT_UNKNOWN:
         refused(result.note, translate(
@@ -127,9 +133,7 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
             count=result.replaced))
     elif result.replaced:
         # The BackSpaces went out and the paste did not: say so rather than claim success.
-        announce('plain', translate(
-            'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
-                                'is on the clipboard, press Ctrl+V').format(count=result.replaced))
+        announce('plain', _deleted_only(result.replaced))
     elif result.pasted:
         reason = result.note or 'replace was not attempted'
         refused(reason, _plain(result.note or translate('correction_paste',
@@ -137,6 +141,12 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     else:
         announce('plain', translate('correction_paste',
                                     'nothing was pasted (the paste keystroke failed)'))
+
+
+def _deleted_only(count):
+    return translate(
+        'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
+                            'is on the clipboard, press Ctrl+V').format(count=count)
 
 
 def _plain(reason):
