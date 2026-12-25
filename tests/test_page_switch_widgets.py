@@ -148,6 +148,7 @@ class PagesAreBuiltOnce(unittest.TestCase):
             '修正 history rows': probe.HISTORY_ENTRIES,
             '逐字稿 queue items': probe.QUEUED_TRANSCRIPTS,
             '逐字稿 past rows': probe.PAST_TRANSCRIPTS,
+            '逐字稿 programs': len(probe.PROGRAM_NAMES),
             '詞庫 rows': probe.DICTIONARY_ROWS,
             '診斷 errors': 50})
 

@@ -1,0 +1,532 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+「錄製視窗的聲音」 on the 「逐字稿」 page (#376): ui/capture_block.py, its place on the page, and the way
+there (ui/block_glide.py). The recording is real (transcripts.program_recording) over a fake capture:
+no sound device, no program is recorded. Every name is invented.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_capture_block -v
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import json
+import time
+import unittest
+from unittest import mock
+
+from i18n_support import zh_tw_module
+zh_tw_module(globals())
+
+import shiboken6  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
+
+import test_program_recording as tpr  # noqa: E402
+from test_theme import themed  # noqa: E402
+from whisperwriter import app_paths  # noqa: E402
+from whisperwriter.transcripts import live_session as ls  # noqa: E402
+from whisperwriter.ui import block_glide, capture_block, motion, transcripts_view  # noqa: E402
+from whisperwriter.ui.stylesheet import NOTE_LEVEL  # noqa: E402
+
+E = ls.CaptureEvents
+MEETING = ls.AudioSource('m', 'Islet Meeting', True)
+PLAYER = ls.AudioSource('p', 'Fairday Player', True)
+BROWSER = ls.AudioSource('b', 'Finch Browser (all tabs)', False)
+ALL = [MEETING, PLAYER, BROWSER]
+
+
+class RememberedChoices:
+    """ui-state.json: a file of this test's own."""
+
+    def own_ui_state(self):
+        self.state_path = os.path.join(self.store.root + '-state', 'ui-state.json')
+        patch = mock.patch.object(app_paths, 'ui_state_path', return_value=self.state_path)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+
+class BlockCase(tpr.RecordingCase, RememberedChoices):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.addCleanup = cls.addClassCleanup            # themed() registers its undo on the class
+        themed(cls)
+        del cls.addCleanup
+
+    def setUp(self):
+        super().setUp()
+        self.own_ui_state()
+
+    def block(self, seen=True):
+        if seen:
+            capture_block.remember_notice()
+        block = capture_block.CaptureBlock()
+        self.addCleanup(block.deleteLater)
+        block.resize(600, 200)
+        block.show()
+        return block
+
+    @staticmethod
+    def note(label):
+        return label.text() if label.isVisible() else None
+
+
+class ToChoose(BlockCase):
+    def test_nothing_is_chosen_at_first(self):
+        block = self.block()
+        for sources in (None, ALL):
+            block.set_sources(sources)
+            self.assertEqual(block.dropdown.currentText(), '選擇程式')
+            self.assertTrue(block.dropdown.isEnabled())
+            self.assertFalse(block.start_button.isEnabled())
+            self.assertIsNone(self.note(block.choice_note))
+        self.assertEqual(block.dropdown.visible_values(), ['m', 'p', 'b'])
+        self.assertEqual([block.dropdown.itemText(i) for i in (1, 3)],
+                         ['Islet Meeting：正在播放', 'Finch Browser (all tabs)：目前沒有聲音'])
+
+    def test_a_program_is_chosen_and_started(self):
+        block, asked = self.block(), []
+        block.startRequested.connect(asked.append)
+        block.set_sources(ALL)
+        block.dropdown.set_value('p')
+        self.assertTrue(block.start_button.isEnabled())
+        self.assertIn('請先告訴對方', self.note(block.choice_note))
+        self.assertIn('麥克風', self.note(block.choice_note))
+        self.assertFalse(block.first_notice.isVisible())
+        QTest.mouseClick(block.start_button, Qt.MouseButton.LeftButton)
+        self.assertEqual(asked, [PLAYER])
+
+    def test_before_the_first_recording_it_asks_once(self):
+        block = self.block(seen=False)
+        block.set_sources(ALL)
+        self.assertFalse(block.first_notice.isVisible(), 'not before a program is chosen')
+        block.dropdown.set_value('m')
+        self.assertTrue(block.first_notice.isVisible())
+        self.assertFalse(block.start_button.isEnabled())
+        self.assertIsNone(self.note(block.choice_note), 'the same sentence is not there twice')
+        QTest.mouseClick(block.understood_button, Qt.MouseButton.LeftButton)
+        self.assertFalse(block.first_notice.isVisible())
+        self.assertTrue(block.start_button.isEnabled())
+        self.assertIsNotNone(self.note(block.choice_note))
+        again = self.block(seen=False)
+        again.set_sources(ALL)
+        again.dropdown.set_value('m')
+        self.assertFalse(again.first_notice.isVisible(), 'remembered')
+        self.assertTrue(again.start_button.isEnabled())
+
+    def test_the_other_choices_of_the_window_are_kept(self):
+        os.makedirs(os.path.dirname(self.state_path))
+        with open(self.state_path, 'w', encoding='utf-8') as f:
+            json.dump({'export_advanced': True}, f)
+        self.assertFalse(capture_block.notice_seen())
+        capture_block.remember_notice()
+        with open(self.state_path, encoding='utf-8') as f:
+            self.assertEqual(json.load(f), {'export_advanced': True, 'capture_notice_seen': True})
+
+    def test_the_chosen_one_stays_while_it_is_in_the_list(self):
+        block = self.block()
+        block.set_sources(ALL)
+        block.dropdown.set_value('m')
+        block.set_sources([PLAYER, MEETING._replace(playing=False)])
+        self.assertEqual(block.dropdown.currentText(), 'Islet Meeting：目前沒有聲音')
+        self.assertTrue(block.start_button.isEnabled())
+        block.set_sources([PLAYER])
+        self.assertIsNone(block.chosen(), 'it does not jump to another program')
+        self.assertFalse(block.start_button.isEnabled())
+        self.assertIsNone(self.note(block.choice_note))
+
+    def test_nothing_plays(self):
+        block = self.block()
+        block.set_sources([])
+        self.assertEqual(block.dropdown.currentText(), '沒有程式在播放聲音')
+        self.assertFalse(block.dropdown.isEnabled())
+        self.assertFalse(block.start_button.isEnabled())
+        self.assertIn('它就會出現在這裡', self.note(block.choice_note))
+        block.set_sources(ALL)
+        self.assertTrue(block.dropdown.isEnabled())
+        self.assertEqual(block.dropdown.currentText(), '選擇程式')
+
+    def test_the_same_list_again_changes_nothing(self):
+        block = self.block()
+        block.set_sources(ALL)
+        with mock.patch.object(block.dropdown, 'set_items') as set_items:
+            block.set_sources(list(ALL))
+            set_items.assert_not_called()
+            block.set_sources(ALL[:2])                  # control
+            set_items.assert_called_once()
+
+
+class WhileItRecords(BlockCase):
+    def state(self, elapsed, silent_since=None, phase=ls.RECORDING, level=-20.0):
+        return ls.SessionState(phase=phase, elapsed_s=elapsed, level_dbfs=level, silent_since_s=silent_since)
+
+    def live(self, source=MEETING):
+        block = self.block()
+        block.set_live(source)
+        return block
+
+    def test_what_it_says(self):
+        block = self.live()
+        self.assertTrue(block.recorder.isVisible())
+        self.assertFalse(block.chooser.isVisible())
+        self.assertEqual(block.name_label.text(), '正在錄製「Islet Meeting」')
+        block.show_state(self.state(0.2, phase=ls.STARTING))
+        self.assertEqual((block.state_note.text(), block.level_bars.levels), ('正在開始…', []))
+        block.show_state(self.state(751.9))
+        self.assertEqual(block.time_label.text(), '0:12:31')
+        self.assertIn('收得到聲音', block.state_note.text())
+        self.assertEqual(len(block.level_bars.levels), 1)
+        block.set_live(None)
+        self.assertTrue(block.chooser.isVisible())
+        self.assertFalse(block.recorder.isVisible())
+
+    def test_a_while_without_sound(self):
+        block = self.live()
+        for elapsed, words, level in ((129.0, '收得到聲音', 'normal'), (130.0, '已經 30 秒沒有聲音', 'warning'),
+                                      (145.0, '已經 45 秒沒有聲音', 'warning'),
+                                      (100.0 + 185, '已經 3 分鐘沒有聲音', 'warning')):
+            block.show_state(self.state(elapsed, silent_since=100.0, level=-120.0))
+            self.assertIn(words, block.state_note.text())
+            self.assertEqual(block.state_note.property(NOTE_LEVEL), level)
+        block.show_state(self.state(300.0))
+        self.assertEqual(block.state_note.property(NOTE_LEVEL), 'normal')
+
+    def test_the_bars_follow_the_level_and_do_not_pile_up(self):
+        block = self.live()
+        for level in (-120.0, -55.0, -30.0, -6.0, 0.0):
+            block.show_state(self.state(1.0, level=level))
+        low, floor, middle, high, over = block.level_bars.levels
+        self.assertEqual((low, floor, high, over), (0.0, 0.0, 1.0, 1.0))
+        self.assertTrue(0.4 < middle < 0.6)
+        for _ in range(capture_block.LEVELS + 50):
+            block.level_bars.push(-20.0)
+        self.assertEqual(len(block.level_bars.levels), capture_block.LEVELS)
+        block.set_live(PLAYER)
+        self.assertEqual(block.level_bars.levels, [], 'the next recording starts from nothing')
+
+    def test_the_name_of_a_program_is_only_text(self):
+        block = self.live(ls.AudioSource('x', '<b>bold</b>', True))
+        self.assertEqual(block.name_label.textFormat(), Qt.TextFormat.PlainText)
+        self.assertIn('<b>bold</b>', block.name_label.text())
+
+
+class PageCase(BlockCase):
+    WIDTH = 640
+
+    def page(self, height=700, **over):
+        """The real page in a scroll area, as the main window has it."""
+        capture_block.remember_notice()
+        self.capture.list_sources = lambda: ALL
+        self.recording = self.make(look_every_s=0.01, **over)
+        self.addCleanup(self.recording.close)
+        view = self.view = transcripts_view.TranscriptsView(
+            self.queue, self.store, lambda: None, lambda: None, lambda: None, ffmpeg=lambda: 'ffmpeg',
+            recording=self.recording)
+        area = self.area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setWidget(view)
+        area.resize(self.WIDTH, height)
+        area.show()
+        self.addCleanup(self.away_with, area)
+        return view
+
+    def away_with(self, area):
+        self.recording.interrupt()
+        self.queue.cancel_all()             # its jobs tell the page, which goes now
+        self.until(lambda: not self.queue.active(), 'the end of the queue')
+        area.hide()
+        QApplication.processEvents()
+        area.deleteLater()
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+
+    def choose(self, key='m'):
+        block = self.view.capture_block
+        self.until(lambda: block.dropdown.count() == 4, 'the programs')
+        block.dropdown.set_value(key)
+        self.until(lambda: block.start_button.isEnabled(), 'the choice')
+
+    def order(self):
+        """What stands in the column, from the top."""
+        column = self.view.queue_column.layout()
+        names = {self.view.capture_block: 'block', self.view.drop_zone: 'zone',
+                 self.view.file_buttons: 'buttons'}
+        return [names[w] for w in (column.itemAt(i).widget() for i in range(column.count())) if w in names]
+
+    def press(self, button):
+        """A click of the hand on `button`; returns where, in the window."""
+        point = button.rect().center()
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton, pos=point)
+        return button.mapTo(self.area, point)
+
+    def press_at(self, at):
+        """The next click at the same place, on whatever is there now."""
+        target = self.area.childAt(at)
+        QTest.mouseClick(target, Qt.MouseButton.LeftButton, pos=target.mapFrom(self.area, at))
+        return target
+
+    def begin_recording(self):
+        self.began = self.clock.now
+        self.choose()
+        at = self.press(self.view.capture_block.start_button)
+        self.capture.event(E.STARTED, tpr.tls.FORMAT)
+        self.until(lambda: self.recording.state().phase == ls.RECORDING, 'the start')
+        return at
+
+    def out_of_the_guard(self):
+        self.until(lambda: not self.view.findChildren(block_glide.ClickGuard), 'the end of the guard')
+
+
+class OnThePage(PageCase):
+    def test_a_computer_that_cannot_record_has_no_block(self):
+        self.assertIsNone(self.page(capture=None).capture_block)
+
+    def test_it_goes_to_the_top_and_back(self):
+        view = self.page()
+        told = []
+        view.recordingShown.connect(told.append)
+        self.assertEqual(self.order(), ['zone', 'block', 'buttons'])
+        self.assertFalse(view.drop_zone.compact())
+        self.begin_recording()
+        self.assertEqual(self.order(), ['block', 'zone', 'buttons'])
+        self.assertTrue(view.drop_zone.compact())
+        self.assertTrue(view.capture_block.is_live())
+        self.assertEqual(self.capture.source, 'm')
+        self.assertEqual(view._past_ids, [], 'what is recorded is not in the list')
+        self.play_value(500)
+        self.out_of_the_guard()
+        with mock.patch.object(self.queue, '_pump'):
+            self.press(view.capture_block.stop_button)
+            self.assertEqual(self.order(), ['zone', 'block', 'buttons'])
+            self.assertFalse(view.capture_block.is_live())
+            self.assertEqual(len(view.queue_ids()), 1)
+            self.assertTrue(view.drop_zone.compact(), 'its text is being made')
+        self.assertEqual(told, [True, False])
+        self.queue._pump()
+        self.until(lambda: len(view._past_ids) == 1, 'the transcript in the list')
+
+    def test_the_time_and_the_level_go_on(self):
+        view = self.page()
+        self.begin_recording()
+        self.play_value(8000)
+        self.until(lambda: view.capture_block.time_label.text() == '0:00:01', 'the time')
+        self.assertGreater(max(view.capture_block.level_bars.levels), 0.5)
+
+    def test_a_folder_that_cannot_be_made_is_told(self):
+        view = self.page()
+        self.choose()
+        with mock.patch.object(self.store, 'create_recording', side_effect=OSError(28, 'full')), \
+                mock.patch.object(transcripts_view.error_log, 'report') as report:
+            self.press(view.capture_block.start_button)
+        report.assert_called_once()
+        self.assertEqual(self.order(), ['zone', 'block', 'buttons'])
+        self.assertFalse(view.capture_block.is_live())
+
+    def test_the_programs_are_asked_for_only_while_the_page_shows(self):
+        view = self.page()
+        self.assertTrue(self.recording._wanted)
+        self.area.hide()
+        self.assertFalse(self.recording._wanted)
+        self.area.show()
+        self.assertTrue(self.recording._wanted)
+        self.assertIsNotNone(view)
+
+    def test_showing_the_page_again_builds_nothing(self):
+        from whisperwriter.ui.widgets.widget_lists import all_widgets
+        self.page()
+        self.choose()
+        QApplication.processEvents()
+
+        def widgets():
+            return {shiboken6.getCppPointer(w)[0]: type(w).__name__ for w in all_widgets(QApplication.instance())}
+        before = widgets()
+        self.area.hide()
+        self.area.show()
+        QApplication.processEvents()
+        self.assertEqual({at: name for at, name in widgets().items() if at not in before}, {})
+
+    def test_the_focus_goes_with_the_block(self):
+        view = self.page()
+        self.area.activateWindow()
+        self.choose()
+        view.capture_block.start_button.setFocus()
+        self.until(lambda: view.capture_block.start_button.hasFocus(), 'the focus')
+        self.begin_recording()
+        self.assertTrue(view.capture_block.stop_button.hasFocus())
+
+
+class TheWayThere(PageCase):
+    def glides(self):
+        return [g for g in self.area.viewport().findChildren(block_glide.BlockGlide) if g.runs()]
+
+    def test_it_glides_after_a_click_and_the_page_is_already_there(self):
+        self.page()
+        self.begin_recording()
+        glide, = self.glides()
+        self.assertEqual(self.order()[0], 'block')
+        self.assertEqual(glide.geometry(), self.area.viewport().rect())
+        before, after = glide._before, glide._after
+        self.assertGreater(before.block.top, after.block.top, 'upwards')
+        for part in (0.0, 0.5, 1.0):
+            glide._step(part)
+            self.assertFalse(self.area.grab().isNull())
+        self.until(lambda: not self.glides(), 'the end of the glide')
+
+    def test_the_first_and_the_last_picture_are_the_page(self):
+        self.page()
+        self.choose()
+        self.area.setFocus()
+        QApplication.processEvents()
+        old = self.area.grab().toImage()
+        self.begin_recording()
+        glide, = self.glides()
+        glide.animation.pause()
+        glide._step(0.0)
+        first = self.area.grab().toImage()
+        glide._step(1.0)
+        last = self.area.grab().toImage()
+        glide.finish()
+        self.view.capture_block.stop_button.clearFocus()
+        new = self.area.grab().toImage()
+        self.assertLess(self.unlike(old, first), 0.01)
+        self.assertLess(self.unlike(last, new), 0.01)
+        self.assertGreater(self.unlike(old, new), 0.05, 'control: the two pages differ')
+
+    @staticmethod
+    def unlike(one, other):
+        """The share of the points that clearly differ (every fourth in both directions)."""
+        points = [(x, y) for x in range(0, one.width(), 4) for y in range(0, one.height(), 4)]
+        far = sum(abs(one.pixelColor(*p).lightness() - other.pixelColor(*p).lightness()) > 25 for p in points)
+        return far / len(points)
+
+    def test_a_page_that_was_scrolled_goes_to_its_top(self):
+        self.page(height=260)
+        self.choose()
+        self.area.ensureWidgetVisible(self.view.capture_block.start_button)
+        self.assertGreater(self.area.verticalScrollBar().value(), 0)
+        self.begin_recording()
+        self.assertEqual(self.area.verticalScrollBar().value(), 0)
+
+    def test_an_end_that_nobody_clicked_moves_nothing_under_the_reader(self):
+        for number in range(8):             # a list to read
+            self.store.set_status(self.store.create_recording(f'r{number}', 'm', 'b').id, 'done')
+        self.page(height=260)
+        self.begin_recording()
+        self.play_value(500)
+        self.until(lambda: not self.glides(), 'the end of the glide')
+        bar = self.area.verticalScrollBar()
+        self.until(lambda: bar.maximum() > 150, 'the layout')
+        bar.setValue(150)
+        self.capture.event(E.TARGET_EXITED)
+        self.until(lambda: not self.view.capture_block.is_live(), 'the end')
+        self.assertEqual(self.glides(), [])
+        self.assertEqual(bar.value(), 150)
+
+    def test_the_wheel_and_another_page_end_it(self):
+        self.page()
+        self.begin_recording()
+        glide, = self.glides()
+        self.area.hide()
+        self.assertFalse(glide.runs())
+
+    def test_less_motion(self):
+        self.page()
+        with mock.patch.object(motion, 'motion_reduced', return_value=True):
+            self.begin_recording()
+        self.assertEqual((self.glides(), self.order()[0]), ([], 'block'))
+
+
+class TheSecondClick(PageCase):
+    """What lies under the pointer after the block has gone does not get the rest of a double click."""
+
+    def setUp(self):
+        super().setUp()
+        self.dialogs = []
+        patch = mock.patch.object(transcripts_view.TranscriptsView, 'choose_files',
+                                  lambda _view: self.dialogs.append(1))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def stop_and_press_again(self):
+        view = self.page()
+        self.begin_recording()
+        self.play_value(500)
+        self.out_of_the_guard()
+        with mock.patch.object(self.queue, '_pump'):
+            self.press(view.capture_block.stop_button)
+            # how much of it lies under 「停止錄製」 depends on the font and the language: press it itself
+            self.press(view.drop_zone.choose_button)
+
+    def test_stop_does_not_open_the_file_dialog(self):
+        self.stop_and_press_again()
+        self.assertEqual(self.dialogs, [])
+        self.out_of_the_guard()
+        self.press(self.view.drop_zone.choose_button)
+        self.assertEqual(self.dialogs, [1], 'control: a new click does')
+
+    def test_nor_with_less_motion(self):
+        with mock.patch.object(motion, 'motion_reduced', return_value=True):
+            self.stop_and_press_again()
+        self.assertEqual(self.dialogs, [])
+
+    def test_start_does_not_stop_nor_open_a_transcript(self):
+        view = self.page()
+        opened = []
+        view.past_table.rowActivated.connect(opened.append)
+        self.choose()
+        at = self.press(view.capture_block.start_button)
+        self.press_at(at)
+        self.assertEqual(opened, [])
+        self.assertTrue(self.recording.recording())
+
+    def test_a_start_that_takes_long_does_not_use_up_the_time(self):
+        """The second press waits in the queue while the first one is still being answered."""
+        view = self.page()
+        with mock.patch.object(QApplication, 'doubleClickInterval', return_value=20), \
+                mock.patch.object(block_glide, 'GLIDE_MS', 20):
+            block_glide.ClickGuard(view)
+            time.sleep(0.05)                    # the slot is still running: longer than the guard's time
+            pressed = []
+            second = QTimer()                   # (a timer comes after what is only queued)
+            second.setSingleShot(True)
+            second.timeout.connect(lambda: pressed.append(self.press(view.drop_zone.choose_button)))
+            second.start(1)
+            self.until(lambda: pressed, 'the second press')
+        self.assertEqual(self.dialogs, [])
+        self.out_of_the_guard()
+        self.press(view.drop_zone.choose_button)
+        self.assertEqual(self.dialogs, [1], 'control: later it does')
+
+    def test_enter_twice_does_not_stop(self):
+        view = self.page()
+        self.area.activateWindow()
+        self.choose()
+        block = view.capture_block
+        block.start_button.setFocus()
+        self.until(lambda: block.start_button.hasFocus(), 'the focus')
+        QTest.keyClick(block.start_button, Qt.Key.Key_Return)
+        self.assertTrue(self.recording.recording())
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Space):
+            QTest.keyClick(block.stop_button, key)
+        self.assertTrue(self.recording.recording())
+        self.out_of_the_guard()
+        QTest.keyClick(block.stop_button, Qt.Key.Key_Return)
+        self.assertFalse(self.recording.recording(), 'control: later it does')
+
+    def test_the_rest_of_the_program_takes_clicks(self):
+        self.page()
+        other = capture_block.CaptureBlock()
+        self.addCleanup(other.deleteLater)
+        other.set_live(MEETING)
+        other.show()
+        asked = []
+        other.stopRequested.connect(lambda: asked.append(1))
+        self.begin_recording()
+        QTest.mouseClick(other.stop_button, Qt.MouseButton.LeftButton, pos=QPoint(5, 5))
+        self.assertEqual(asked, [1])
+
+
+if __name__ == '__main__':
+    unittest.main()

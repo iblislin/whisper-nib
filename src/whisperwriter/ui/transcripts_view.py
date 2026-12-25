@@ -56,12 +56,14 @@ from whisperwriter.ui.widgets.field_row import FieldRow
 from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
-from whisperwriter.ui.widgets.table import Table
+from whisperwriter.ui.widgets.table import Table, scroll_area_of
 from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.transcripts import audio_export, failure, media, store as transcript_store
 from whisperwriter.ui import audio_export_job, drop_zone, motion, theme
 from whisperwriter.ui.audio_export_job import AudioExportJob
+from whisperwriter.ui.block_glide import BlockGlide, ClickGuard
+from whisperwriter.ui.capture_block import CaptureBlock
 from whisperwriter.ui.correction_panel import CorrectionPanel
 from whisperwriter.ui.drop_zone import DropZone
 from whisperwriter.ui.export_toolbox import ExportToolbox, open_in_file_manager
@@ -313,14 +315,20 @@ class TranscriptsView(QWidget):
     FFmpeg path or None, `player_factory` (keyword) the AudioPlayer of a review panel,
     `open_folder` (keyword) what the export's folder button calls with the last file written, and the
     message about a damaged transcript with its file (the file manager by default), `keeper` (keyword)
-    the recording_files.FlacKeeper, which may be reading the sound of a transcript that is deleted."""
+    the recording_files.FlacKeeper, which may be reading the sound of a transcript that is deleted,
+    `recording` (keyword) the program_recording.ProgramRecording behind 「錄製視窗的聲音」 (#376)."""
+
+    recordingShown = Signal(bool)       # a window's sound is recorded, or no longer
 
     def __init__(self, queue, store, engine_status, on_switch_to_local, on_download_model,
-                 parent=None, *, ffmpeg=None, player_factory=None, open_folder=None, keeper=None):
+                 parent=None, *, ffmpeg=None, player_factory=None, open_folder=None, keeper=None,
+                 recording=None):
         super().__init__(parent)
         self.queue = queue
         self.store = store
         self.keeper = keeper
+        self.recording = recording if recording is not None and recording.available() else None
+        self.capture_block = None   # 「錄製視窗的聲音」, where this computer can
         self.engine_status = engine_status
         self._on_switch_to_local = on_switch_to_local
         self._on_download_model = on_download_model
@@ -392,6 +400,11 @@ class TranscriptsView(QWidget):
         left_layout = QVBoxLayout(self.queue_column)
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.addWidget(self.drop_zone)
+        if self.recording is not None:
+            self.capture_block = CaptureBlock()
+            self.capture_block.startRequested.connect(self._start_recording)
+            self.capture_block.stopRequested.connect(self._stop_recording)
+            left_layout.addWidget(self.capture_block)
         left_layout.addWidget(self.requirement)
         left_layout.addWidget(self.status_line)
         # #103: one `ui buttons` group of two icon-only buttons, 「加入檔案」 and the red 「刪除選取」
@@ -494,6 +507,11 @@ class TranscriptsView(QWidget):
         self.refresh_engine()
         self.refresh_lists()
         self._show_review(None)
+        if self.recording is not None:
+            self.recording.changed.connect(self._recording_changed)
+            self.recording.sourcesChanged.connect(self._sources_changed)
+            self._sources_changed()
+            self._recording_changed()
 
     def two_columns(self):
         """Whether the queue and the detail are side by side at the width the page has now."""
@@ -518,6 +536,8 @@ class TranscriptsView(QWidget):
         self.render_icons()
         if self._stale:
             self.refresh_lists()
+        if self.recording is not None:
+            self.recording.watch(True)
         if self.panel is not None:
             QTimer.singleShot(0, self._apply_scroll)    # the list is rebuilt once it shows
 
@@ -526,11 +546,59 @@ class TranscriptsView(QWidget):
         progress is saved."""
         super().hideEvent(event)
         self.flush_drafts()
+        if self.recording is not None:
+            self.recording.watch(False)
 
     def flush_drafts(self):
         """Give the store the text that was typed a moment ago (main.py at the end, too)."""
         if self.source is not None:
             self.source.flush_drafts()
+
+    # -- the sound of a window (#376) --------------------------------------------------------
+
+    def records(self):
+        """Whether a window's sound is being recorded."""
+        return self.recording is not None and self.recording.recording()
+
+    @Slot()
+    def _sources_changed(self):
+        self.capture_block.set_sources(self.recording.sources())
+
+    @Slot()
+    def _recording_changed(self):
+        """Some times a second while one runs. The block stands at the top of the page then, and under
+        the drop zone at all other times."""
+        block, source = self.capture_block, self.recording.source()
+        if (source is not None) != block.is_live():
+            block.set_live(source)
+            column = self.queue_column.layout()
+            column.removeWidget(block)
+            column.insertWidget(0 if source is not None else 1, block)      # (1: the drop zone is 0)
+            self.refresh_lists()
+            self.recordingShown.emit(source is not None)
+        if source is not None and self.isVisible():
+            block.show_state(self.recording.state())
+
+    def _start_recording(self, source):
+        def start():
+            try:
+                self.recording.start(source)
+            except OSError as e:            # no folder for it: a full disk, or no right to write
+                error_log.report(e, stage=error_log.TRANSCRIPT_SAVE)
+        self._move_block(start)
+
+    def _stop_recording(self):
+        self._move_block(self.recording.stop)
+
+    def _move_block(self, action):
+        """`action`, a click of the user's, moves the block (_recording_changed): it glides (#146), and
+        what comes to lie under the pointer does not get the second half of a double click."""
+        ClickGuard(self)
+        area = scroll_area_of(self)
+        if area is None:
+            action()
+        else:
+            BlockGlide.start(area, self.capture_block, action)
 
     # -- what could not be saved (#351) ------------------------------------------------------
 
@@ -681,9 +749,11 @@ class TranscriptsView(QWidget):
         has_queue = bool(rows)
         self.queue_header.setVisible(has_queue)
         self.queue_box.setVisible(has_queue)
-        self.drop_zone.set_compact(has_queue)       # the full zone while the queue is empty
+        self.drop_zone.set_compact(has_queue or self.records())     # the full zone while nothing goes on
 
-        shown = [t for t in self.store.list() if t.id not in set(active)]
+        # (what is being recorded is in the block at the top, not in the list)
+        shown = [t for t in self.store.list()
+                 if t.id not in set(active) and t.status != transcript_store.RECORDING]
         self._checked &= {t.id for t in shown}
         self._show_past(shown)
         self._sync_open_row()

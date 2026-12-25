@@ -348,6 +348,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>修正</translation>
     </message>
     <message>
+        <source>A window&apos;s sound is being recorded</source>
+        <translation>正在錄製視窗的聲音</translation>
+    </message>
+    <message>
         <source>Floating window</source>
         <translation>浮動視窗</translation>
     </message>
@@ -6632,6 +6636,70 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>The audio is cut from the recording, and the recording was not found. Choose the file again, then export.</source>
         <translation>音訊是從錄音檔切出來的，但找不到這個錄音檔。請重新指定檔案位置，再匯出。</translation>
+    </message>
+    <message>
+        <source>Record a window&apos;s sound</source>
+        <translation>錄製視窗的聲音</translation>
+    </message>
+    <message>
+        <source>Choose a program</source>
+        <translation>選擇程式</translation>
+    </message>
+    <message>
+        <source>Start recording</source>
+        <translation>開始錄製</translation>
+    </message>
+    <message>
+        <source>Stop recording</source>
+        <translation>停止錄製</translation>
+    </message>
+    <message>
+        <source>{name}: playing</source>
+        <translation>{name}：正在播放</translation>
+    </message>
+    <message>
+        <source>{name}: silent now</source>
+        <translation>{name}：目前沒有聲音</translation>
+    </message>
+    <message>
+        <source>Tell the others first if they will be recorded. Your microphone is not recorded.</source>
+        <translation>會錄到別人說話時，請先告訴對方。不會錄到你的麥克風。</translation>
+    </message>
+    <message>
+        <source>Before your first recording</source>
+        <translation>第一次錄製之前</translation>
+    </message>
+    <message>
+        <source>Got it</source>
+        <translation>我知道了</translation>
+    </message>
+    <message>
+        <source>No program is playing sound</source>
+        <translation>沒有程式在播放聲音</translation>
+    </message>
+    <message>
+        <source>Play something in the program, and it appears here.</source>
+        <translation>先讓程式播放聲音，它就會出現在這裡。</translation>
+    </message>
+    <message>
+        <source>Recording {name}</source>
+        <translation>正在錄製「{name}」</translation>
+    </message>
+    <message>
+        <source>Starting…</source>
+        <translation>正在開始…</translation>
+    </message>
+    <message>
+        <source>Sound arrives. The transcript is made after you stop.</source>
+        <translation>收得到聲音。停止之後會轉成逐字稿。</translation>
+    </message>
+    <message>
+        <source>No sound for {count} seconds. Still recording.</source>
+        <translation>已經 {count} 秒沒有聲音，還在錄製。</translation>
+    </message>
+    <message>
+        <source>No sound for {count} minutes. Still recording.</source>
+        <translation>已經 {count} 分鐘沒有聲音，還在錄製。</translation>
     </message>
 </context>
 <context>

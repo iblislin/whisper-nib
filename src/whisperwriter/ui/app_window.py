@@ -71,6 +71,7 @@ VALUE_HEADER = QT_TRANSLATE_NOOP('app_window', 'Value')
 SOURCE_HEADER = QT_TRANSLATE_NOOP('app_window', 'Source')
 SETTINGS_HEADER = QT_TRANSLATE_NOOP('app_window', 'Settings')
 CORRECTION_TAB = QT_TRANSLATE_NOOP('app_window', 'Correction')
+RECORDING_MARK = QT_TRANSLATE_NOOP('app_window', "A window's sound is being recorded")
 # #68 (maintainer 2026-12-19): the 修正 page's floating-window button says only that; the
 # longer sentence is its tooltip. The note under the row says what a saved correction is for.
 FLOATING_WINDOW = QT_TRANSLATE_NOOP('app_window', 'Floating window')
@@ -789,7 +790,18 @@ class AppWindow(SettingsWindow):
 
     def set_transcripts_view(self, view):
         """The 「逐字稿」 page's content (#80): main.py builds it on the first visit."""
+        if view is self.transcripts_page.view:
+            return
         self.transcripts_page.set_view(view)
+        shown = getattr(view, 'recordingShown', None)
+        if shown is not None:
+            shown.connect(self._mark_recording)
+            self._mark_recording(view.records())
+
+    def _mark_recording(self, on):
+        """#376: a red dot on the tab while a window's sound is recorded, seen from every page."""
+        self.tabs.set_tab_mark(self.transcripts_index, theme.RED if on else None,
+                               tr(RECORDING_MARK) if on else '')
 
     def show_transcripts(self):
         """Bring the window up on the 「逐字稿」 page (the tray's item comes here)."""

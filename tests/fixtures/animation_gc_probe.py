@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 app = QApplication([])
 
-from whisperwriter.ui import app_window, motion, ratio_bar, rec_indicator, theme  # noqa: E402
+from whisperwriter.ui import app_window, block_glide, motion, ratio_bar, rec_indicator, theme  # noqa: E402
 from whisperwriter.ui.widgets import (  # noqa: E402
     fold_slide, form_state, leaving_rows, scrollbar, table, vertical_tabs,
 )
@@ -137,6 +137,19 @@ def leaving(window):
     return rows.animation
 
 
+def block(window):
+    area = QScrollArea(window)
+    page = QWidget()
+    moved = QWidget(page)
+    moved.resize(100, 40)
+    page.resize(300, 300)
+    area.setWidget(page)
+    area.resize(400, 400)
+    before = block_glide._Page(area, moved)     # as `start` does for a page that is on the screen
+    moved.move(0, 100)
+    return block_glide.BlockGlide(area, before, block_glide._Page(area, moved)).animation
+
+
 class Ticking(QWidget):
     """The control for a QTimer: a child of its widget, deleted inside its own timeout."""
 
@@ -155,9 +168,10 @@ def timer(window):
 
 
 ARMS = {'glide': glide, 'logo': logo, 'light': light, 'ratio': ratio, 'tab': tab, 'scroll': scroll, 'focus': focus,
-        'morph': morph, 'pulse': pulse, 'fold': fold, 'leaving': leaving, 'timer': timer}
+        'morph': morph, 'pulse': pulse, 'fold': fold, 'leaving': leaving, 'block': block,
+        'timer': timer}
 SLOTS = {'_tick', '_set_nib_angle', '_eased', '_fade_tick', '_apply', '_morph_frame', '_breathe',
-         '_timer_slot', 'slot'}
+         '_step', '_timer_slot', 'slot'}
 
 
 def loop(ms, done=lambda: False):

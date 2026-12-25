@@ -2442,7 +2442,7 @@ class WhisperWriterApp(QObject):
         view = self.transcripts_view = TranscriptsView(
             queue, store, self._transcripts_engine_status,
             self._switch_transcripts_to_local, self._download_transcripts_model,
-            ffmpeg=media.ffmpeg_path, keeper=keeper)
+            ffmpeg=media.ffmpeg_path, keeper=keeper, recording=self.program_recording)
         _run_logged('the sound of finished recordings',
                     lambda: [keeper.keep(tid) for tid in recording_files.unkept(store)])
         window = getattr(self, 'settings_window', None)
