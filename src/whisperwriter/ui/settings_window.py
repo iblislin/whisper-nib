@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 
 from whisperwriter import app_sign_in  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
+from whisperwriter import connection_file  # noqa: E402
 from whisperwriter import cpu_threads  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
@@ -1505,10 +1506,27 @@ class SettingsWindow(Window):
             errors.setdefault(path, message)
         return errors
 
+    def _plain_http_errors(self):
+        """{Base URL's path: message} for an address that would carry a key unencrypted over a
+        public network (#355): the connection file's rule and words. Without a key, typed or
+        saved, such an address stays as it was."""
+        url = (self.shown_value('model_options.api.base_url') or '').strip()
+        try:
+            connection_file.check_url(url)
+        except connection_file.ConnectionFileError as error:
+            if error.kind != connection_file.INSECURE:
+                return {}           # empty, or not a URL: the field's own check says that
+            cached = credentials.peek(url)
+            if (self.shown_value('model_options.api.api_key') or (cached and cached[0])
+                    or credentials.env_key_applies(url)):
+                return {'model_options.api.base_url': setting_actions.import_error_text(error)}
+        return {}
+
     def invalid_settings(self):
         """[(Setting, message)] of the shown, enabled settings in error; every setting's field
         shows its own error, a hidden or greyed one just does not block."""
         errors = self.model_errors()
+        errors.update(self._plain_http_errors())
         invalid = []
         for setting in self.settings.values():
             message = setting.validate() or errors.get(setting.path)
