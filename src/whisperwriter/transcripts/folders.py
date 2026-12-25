@@ -34,12 +34,17 @@ def transcripts_dir(environ=None):
     return os.path.join(os.path.dirname(models.models_dir(environ)), 'transcripts')
 
 
+def _is_link(path):
+    """Whether it leads to another folder: a link, or a junction of Windows, which needs no right."""
+    return os.path.islink(path) or os.path.isjunction(path)
+
+
 def delete(root, tid, copy_places):
     """Delete the folder of `tid` and its copies elsewhere (unsaved_copies). None when it is gone, else
     the OSError of the first file that stayed."""
     folder = os.path.join(root, tid)
     with _LOCK:
-        there = None if os.path.islink(folder) else _mark(folder, tid, copy_places)
+        there = None if _is_link(folder) else _mark(folder, tid, copy_places)
         return _delete(folder, tid, copy_places, there)
 
 
@@ -66,8 +71,10 @@ def finish(root, copy_places, at_start=False):
             return strays
         for tid in names:
             folder = os.path.join(root, tid)
+            if _is_link(folder):
+                continue
             try:
-                since = os.stat(os.path.join(folder, MARK)).st_mtime_ns
+                since =os.stat(os.path.join(folder, MARK)).st_mtime_ns
             except OSError:
                 if _is_stray(folder):
                     print(f'transcripts: no transcript in {folder}; it is left as it is')
@@ -108,7 +115,8 @@ def _walk(folder):
             raise error
     paths = []
     for top, folders, names in os.walk(folder, onerror=stop):
-        links = [name for name in folders if os.path.islink(os.path.join(top, name))]
+        links = [name for name in folders if _is_link(os.path.join(top, name))]
+        folders[:] = [name for name in folders if name not in links]
         paths += [os.path.join(top, name) for name in sorted(names + links) if top != folder or name != MARK]
     return paths
 
@@ -195,7 +203,7 @@ def _delete(folder, tid, copy_places, there):
     """Delete what is `there` (_look), and nothing that came since: then something is left, and the
     transcript stays in the list. The OSError of the first thing that stayed, else None."""
     copy_left = unsaved_copies.remove(copy_places, tid)     # first: else a kill brings the text back
-    if os.path.islink(folder):          # what it points to is not ours
+    if _is_link(folder):                # what it points to is not ours
         return OSError(errno.ENOTDIR, 'the folder is a link', folder)
     text = os.path.join(folder, FILE_NAME)
     try:

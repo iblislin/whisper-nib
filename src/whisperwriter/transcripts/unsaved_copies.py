@@ -47,6 +47,8 @@ def _is_ours(folder):
         info = os.lstat(folder)
     except (FileNotFoundError, NotADirectoryError):
         return False
+    if os.path.isjunction(folder):      # Windows: lstat calls it a folder
+        return False
     return stat.S_ISDIR(info.st_mode) and (not hasattr(os, 'getuid') or info.st_uid == os.getuid())
 
 

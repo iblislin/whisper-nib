@@ -179,6 +179,47 @@ class Deleted(DeletionCase):
         self.assertEqual(self.store.delete([self.gone]), [self.gone])
         self.assertEqual(os.listdir(theirs), ['transcript.json'])
 
+    def junction(self, theirs, path):
+        """What Windows has beside a link: it leads elsewhere, and os.path.islink says no."""
+        os.symlink(theirs, path)
+        link, junction = os.path.islink, os.path.isjunction
+        return mock.patch.multiple(os.path, islink=lambda p: p != path and link(p),
+                                   isjunction=lambda p: p == path or junction(p))
+
+    def theirs(self):
+        theirs = os.path.join(self.tmp, 'theirs')
+        os.mkdir(theirs)
+        self.write(os.path.join(theirs, 'transcript.json'), b'{}')
+        self.write(os.path.join(theirs, folders.MARK), b'[]')
+        return theirs
+
+    def test_a_junction_is_not_followed(self):
+        theirs = self.theirs()
+        shutil.rmtree(self.path(self.gone))
+        with self.junction(theirs, self.path(self.gone)):
+            self.assertEqual(self.store.delete([self.gone]), [self.gone])
+            self.assertEqual(folders.finish(self.root, self.store._copy_places), [])
+        self.assertEqual(sorted(os.listdir(theirs)), sorted(['transcript.json', folders.MARK]))
+        self.assertEqual(os.stat(os.path.join(theirs, folders.MARK)).st_size, 2, 'not written either')
+
+    def test_a_junction_in_the_folder_goes_and_what_it_leads_to_stays(self):
+        theirs = self.theirs()
+        with self.junction(theirs, self.path(self.gone, 'elsewhere')):
+            self.assertEqual(self.store.delete([self.gone]), [])
+        self.assertEqual(self.left(), [])
+        self.assertEqual(sorted(os.listdir(theirs)), sorted(['transcript.json', folders.MARK]))
+
+    def test_a_place_for_copies_that_is_a_junction_is_not_used(self):
+        theirs = self.theirs()
+        copy = os.path.join(theirs, f'{self.gone}.json')
+        self.write(copy, b'{}')
+        shutil.rmtree(self.elsewhere)
+        with self.junction(theirs, self.elsewhere), \
+                mock.patch.object(unsaved_copies.os, 'lstat', os.stat):       # lstat calls a junction a folder
+            self.assertIsNone(unsaved_copies.write(self.store._copy_places, self.keep, 'text'))
+            self.assertEqual(self.store.delete([self.gone]), [])
+        self.assertTrue(os.path.exists(copy))
+
 
 class TheNextStart(DeletionCase):
     def start(self):

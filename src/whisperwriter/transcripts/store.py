@@ -19,7 +19,6 @@ sound in its own folder; `source_path` of one is computed from the folder and `a
 never stored.
 """
 import dataclasses
-import errno
 import json
 import math
 import os
