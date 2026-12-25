@@ -209,6 +209,55 @@ class Segments(Late):
         record_delete.delete_record(self.dir, wavs[0])
         self.assertEqual(self.session_rows(), [(2, ''), (3, 'second')])
 
+    def test_what_waits_for_the_engine_at_the_end_of_the_program_is_kept(self):
+        """The real recorder: three segments are cut while the first is being transcribed."""
+        self.gate.clear()
+        recorder = result_thread.ContinuousRecorder('the engine')
+        recorder.sample_rate, recorder.session_id = 16000, SESSION
+        worker = threading.Thread(target=recorder._transcribe_jobs, args=(True,), daemon=True)
+        worker.start()
+        self.addCleanup(worker.join, WAIT)
+        for _ in range(3):
+            recorder._queue_segment(np_ones(), 100, ORIGINAL)
+        self.assertTrue(self.begun.wait(WAIT))
+        self.assertTrue(tr.finish_recordings(WAIT))
+        recorder.cancel()                       # Exit
+        places = [unfinished.read(self.dir, wav) for wav in unfinished.signs(self.dir)]
+        self.assertEqual(places, [{'session': SESSION, 'number': n} for n in (1, 2, 3)])
+        self.assertEqual(len(self.clips()), 3)
+        self.gate.set()
+        recorder._jobs.put(None)
+        worker.join(WAIT)
+        self.assertTrue(tr.finish_recordings(WAIT))
+        # only the one that was being transcribed got its text
+        self.assertEqual([len(self.rows()), len(unfinished.signs(self.dir))], [1, 2])
+
+    def test_each_segment_is_kept_once(self):
+        recorder = result_thread.ContinuousRecorder('the engine')
+        recorder.sample_rate, recorder.session_id = 16000, SESSION
+        for _ in range(3):
+            recorder._queue_segment(np_ones(), 100, ORIGINAL)
+        recorder._jobs.put(None)
+        recorder._transcribe_jobs(False)
+        self.assertTrue(tr.finish_recordings(WAIT))
+        self.assertEqual((len(self.clips()), len(self.rows()), unfinished.signs(self.dir), recorder._kept),
+                         (3, 3, [], {}))
+
+    def test_nothing_is_written_with_none_kept(self):
+        for keep, wanted in ((0, 0), (5, 3)):       # 5: the control
+            self.misc['save_recordings'] = keep
+            recorder = result_thread.ContinuousRecorder('the engine')
+            recorder.sample_rate, recorder.session_id = 16000, SESSION
+            for _ in range(3):
+                recorder._queue_segment(np_ones(), 100, ORIGINAL)
+            self.assertTrue(tr.finish_recordings(WAIT))
+            self.assertEqual((len(self.clips()), len(os.listdir(self.dir))), (wanted, 2 * wanted))
+
+
+def np_ones():
+    import numpy as np
+    return np.ones(16000, dtype=np.int16)
+
 
 class WhileItWorks(Late):
     def test_one_at_a_time(self):
