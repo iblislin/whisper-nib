@@ -368,6 +368,15 @@ class Clipboard:
         except Busy:
             return False
 
+    def echo_ended(self, loan):
+        """The program that had the clipboard has ended, and so soon after the paste of `loan`, the last one, that it
+        may have offered the text of it: then what that paste kept is still what the user had (#386)."""
+        return loan is self._loan and self._in_echo_time(loan) and self.owner_ended()
+
+    @staticmethod
+    def _in_echo_time(loan):
+        return time.monotonic() <= (loan.key_at or loan.lent_at) + ECHO_S
+
     def echo(self, loan, seconds=None, found=None):
         """Has another program than the target taken the clipboard to offer the text of `loan`, the last one?
         The time (the server's) at which that was so, for _give_back(); else None. It has `seconds`
@@ -375,7 +384,7 @@ class Clipboard:
         would else keep us waiting for nothing, and the program in front finds no text (#301). `found`: what
         somebody has read there already."""
         end = time.monotonic() + (seconds or ECHO_READ_S)
-        while loan is self._loan and time.monotonic() <= (loan.key_at or loan.lent_at) + ECHO_S:
+        while loan is self._loan and self._in_echo_time(loan):
             try:
                 moment, owner = self._ask(lambda _given_up: (self._x.now(), self._x.owner()))
             except Busy:

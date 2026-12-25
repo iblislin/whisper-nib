@@ -91,6 +91,7 @@ NO_LIMIT_NEEDED = {
             'ui/widgets/scrollbar.py:_fades': 'one for each scroll bar alive; destroyed takes it out',
             'ui/widgets/worker_relay.py:_held': 'each new relay drops the ones nobody else holds',
             'whisper_stream.py:_engine': 'one preview model folder',
+            'x11_clipboard.py:_late': 'no reading begins when it holds MOST_LATE; each leaves after LATE_S at most',
         })) for name, reason in names.items()
 }
 
