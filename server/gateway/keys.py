@@ -149,6 +149,12 @@ def _owner_access(db, owner):
     return (0, None) if row is None else (row[0], row[1])
 
 
+def access_holds(db, owner, generation, now):
+    """True while `owner`'s sessions made under `generation` count: neither ended nor suspended."""
+    current, valid_until = _owner_access(db, owner)
+    return current == generation and (valid_until is None or valid_until > now)
+
+
 def _hash(key):
     return hashlib.sha256(key.encode('ascii')).hexdigest()
 
@@ -244,7 +250,7 @@ class KeyStore:
     # ---- writing ---------------------------------------------------------------------------
 
     def issue(self, owner, name, expires=None, allowed_models=None, role='user',
-              max_active=None, generation=None):
+              max_active=None, generation=None, check=None):
         """Create a key and return its plaintext, the only time it exists outside the caller.
         `owner` is (provider, subject); `expires` an absolute time (epoch seconds) or None;
         `allowed_models` a list of model ids or None for every model.
@@ -256,7 +262,10 @@ class KeyStore:
 
         `generation`: raise OwnerChangedError, writing nothing, unless the owner's generation is
         still this one (same transaction): a request that was let in just before the owner's
-        access was cut must not leave a new key behind."""
+        access was cut must not leave a new key behind.
+
+        `check(db)`: called in that transaction before the insert; what it raises leaves the store
+        unchanged. For a rule that may change while the request runs."""
         provider, subject = owner
         if not provider or not subject or not isinstance(provider, str) \
                 or not isinstance(subject, str):
@@ -281,6 +290,8 @@ class KeyStore:
             db.execute('BEGIN IMMEDIATE')       # the write lock before the count is read
             if generation is not None and _owner_access(db, owner)[0] != generation:
                 raise OwnerChangedError('the sessions of the owner were ended')
+            if check is not None:
+                check(db)
             if max_active is not None:
                 held = db.execute('SELECT COUNT(*) FROM keys WHERE owner_provider = ? AND '
                                   'owner_subject = ? AND revoked IS NULL AND '
@@ -296,9 +307,13 @@ class KeyStore:
                         allowed_models, role))
         return key
 
-    def revoke(self, key_id):
-        """Revoke a key. True when the id exists (revoking twice keeps the first time)."""
+    def revoke(self, key_id, check=None):
+        """Revoke a key. True when the id exists (revoking twice keeps the first time).
+        `check(db)`: as for issue(), for who may revoke it."""
         with closing(self._connect()) as db, db:
+            if check is not None:
+                db.execute('BEGIN IMMEDIATE')       # nobody changes what it reads before the write
+                check(db)
             exists = db.execute('SELECT 1 FROM keys WHERE id = ?', (key_id,)).fetchone()
             db.execute('UPDATE keys SET revoked = ? WHERE id = ? AND revoked IS NULL',
                        (int(self._clock()), key_id))

@@ -172,6 +172,10 @@ def static_files(root=STATIC):
     return found
 
 
+class _RuleChanged(Exception):
+    """The rule for new keys no longer allows what was asked for, found while writing."""
+
+
 class Raw(str):
     """Markup that is already safe: the output of render(). Everything else is escaped."""
 
@@ -548,6 +552,15 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
     def need_admin(user):
         if not admins.is_admin(*user):
             raise HTTPException(status_code=403)
+
+    def still_admin(session, user):
+        """need_admin() again, for inside the transaction that writes: the role and the access of
+        the session may have ended since the request was let in."""
+        def check(db):
+            if not admins.is_admin_in(db, *user) or not keys_mod.access_holds(
+                    db, user, session['user'].get('g', 0), clock()):
+                raise HTTPException(status_code=403)
+        return check
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request, exc):
@@ -1074,11 +1087,12 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
     def error_notice(text):
         return Raw('<div class="ui negative message"><p>%s</p></div>' % html.escape(text))
 
-    def parse_end(end, end_date, zone):
+    def parse_end(end, end_date, zone, policy=None):
         """(expires, problem) of the form's three fields: the time the key ends, or None for a key
         without an end, or a reason. This is where the limit is enforced; nothing the page
-        offered is taken for granted. A key without an end is only ever made by asking for it."""
-        policy = key_policy()
+        offered is taken for granted. A key without an end is only ever made by asking for it.
+        `policy`: the rule to judge by, when the caller has read it already."""
+        policy = policy or key_policy()
         if end == 'never':
             return None, None if policy.allow_never else \
                 _('This server does not allow keys without an end.')
@@ -1126,9 +1140,17 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         def day_is_over():      # the chosen day ended while this request ran: say what may be chosen
             return keys_page(session, user, shown,
                              error_notice(parse_end(end, end_date, zone)[1]), 400, form=form)
+
+        def rule_still_allows(db):      # an administrator may have changed it since parse_end()
+            rule = key_ends.configured(settings.max_key_days) or policies.read(db)
+            problem = parse_end(end, end_date, zone, rule)[1]
+            if problem:
+                raise _RuleChanged(problem)
         try:      # the count and the insert are one transaction: concurrent posts cannot all pass
             key = store.issue(user, name, expires=expires, max_active=settings.max_keys_per_user,
-                              generation=session['user'].get('g', 0))
+                              generation=session['user'].get('g', 0), check=rule_still_allows)
+        except _RuleChanged as err:
+            return keys_page(session, user, shown, error_notice(str(err)), 400, form=form)
         except keys_mod.OwnerChangedError:      # their access ended while this request ran
             raise HTTPException(status_code=303, headers={'Location': '/'})
         except keys_mod.KeyExpiredError:
@@ -1155,9 +1177,9 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
                             secure=True, samesite='lax', path='/')
         return response
 
-    def revoke(actor, record, **detail):
+    def revoke(actor, record, check=None, **detail):
         if record.revoked is None:      # revoking twice keeps the first time, and one audit row
-            store.revoke(record.id)
+            store.revoke(record.id, check=check)
             audit(actor, 'key_revoked', 'key:%d' % record.id, prefix=record.display_prefix,
                   **detail)
 
@@ -1230,7 +1252,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
                     max=key_ends.MAX_DAYS)), 400)
         new = key_ends.KeyPolicy(days, allow_never == 'yes')
         try:
-            old = policies.set(new, user)
+            old = policies.set(new, user, check=still_admin(session, user))
         except key_ends.NotAdminError:          # removed since need_admin() looked
             raise HTTPException(status_code=403)
         if new != old:
@@ -1282,7 +1304,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         record = key_by_id(key_id)
         if record is None:
             raise HTTPException(status_code=404)
-        revoke(_label(*user), record)
+        revoke(_label(*user), record, check=still_admin(session, user))
         return RedirectResponse('/admin', status_code=303)
 
     return app

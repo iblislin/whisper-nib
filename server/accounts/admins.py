@@ -40,5 +40,10 @@ class Admins:
 
     def is_admin(self, provider, subject):
         with closing(self._connect()) as db:
-            return db.execute('SELECT 1 FROM account_admins WHERE provider = ? AND subject = ?',
-                              (provider, subject)).fetchone() is not None
+            return self.is_admin_in(db, provider, subject)
+
+    @staticmethod
+    def is_admin_in(db, provider, subject):
+        """is_admin() on the connection `db`: for a check inside the transaction that writes."""
+        return db.execute('SELECT 1 FROM account_admins WHERE provider = ? AND subject = ?',
+                          (provider, subject)).fetchone() is not None

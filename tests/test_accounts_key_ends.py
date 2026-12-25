@@ -416,14 +416,83 @@ class AdminPolicyTest(EndsCase):
         csrf = self.csrf(root)
         real = key_ends.PolicyStore.set
 
-        def removed_first(store, *args):        # after need_admin(), before the write
+        def removed_first(store, *args, **kw):  # after need_admin(), before the write
             with closing(sqlite3.connect(self.db)) as db, db:
                 db.execute('DELETE FROM account_admins')
-            return real(store, *args)
+            return real(store, *args, **kw)
         with mock.patch.object(key_ends.PolicyStore, 'set', removed_first):
             self.assertEqual(self.set_policy(root, csrf=csrf).status_code, 403)
         self.assertEqual(self.policy(), (365, False))
         self.assertEqual(self.audit('limit_changed'), [])
+
+    def test_a_rule_that_changes_while_a_key_is_asked_for(self):
+        root = self.admin()
+        real = keys.KeyStore.issue
+        for before, after, form, says in (
+                ({'max_days': '365'}, {'max_days': '30'}, {'end': '90'},
+                 'Choose when the key ends.'),
+                ({'max_days': '365'}, {'max_days': '30'},
+                 {'end': 'date', 'end_date': '2027-03-01'}, 'from 2027-01-15 to 2027-02-14'),
+                ({'allow_never': 'yes'}, {'allow_never': 'no'}, {'end': 'never'},
+                 'This server does not allow keys without an end.')):
+            with self.subTest(form=form):
+                self.set_policy(root, **before)
+
+                def changed_first(store, *args, **kw):      # after parse_end(), before the write
+                    self.assertEqual(self.set_policy(root, **after).status_code, 303)
+                    return real(store, *args, **kw)
+                csrf = self.csrf(self.alice)
+                with mock.patch.object(keys.KeyStore, 'issue', changed_first):
+                    response = self.alice.post('/keys', data={'csrf': csrf, 'name': 'k',
+                                                              'zone': 'UTC', **form})
+                self.assertRefused(response, says)
+
+    def end_access(self, suspend=False):
+        """What the re-check (#29) writes when it ends somebody's sessions, or suspends them."""
+        column, value = ('valid_until', int(self.clock()) - 1) if suspend else ('generation', 1)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('INSERT INTO owner_access (provider, subject, %s) VALUES (?, ?, ?)' % column,
+                       ('entra', 'root', value))
+
+    def lose(self, how):
+        if how == 'role':
+            with closing(sqlite3.connect(self.db)) as db, db:
+                db.execute('DELETE FROM account_admins')
+        else:
+            self.end_access(suspend=how == 'suspended')
+
+    def restore(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DELETE FROM owner_access WHERE subject = 'root'")
+
+    def test_an_administrators_access_that_ends_while_a_change_runs(self):
+        real_set, real_revoke = key_ends.PolicyStore.set, keys.KeyStore.revoke
+        self.issue(self.alice, 'hers')
+        key_id = self.store.list()[0].id
+        for how in ('role', 'sessions ended', 'suspended'):
+            for path, real, patched, data in (
+                    ('/admin/key-policy', real_set, (key_ends.PolicyStore, 'set'), FORM),
+                    ('/admin/keys/%d/revoke' % key_id, real_revoke, (keys.KeyStore, 'revoke'), {})):
+                with self.subTest(how=how, path=path):
+                    self.restore()
+                    root = self.admin()
+                    csrf = self.csrf(root)
+
+                    def lost_first(store, *args, **kw):     # after need_admin(), before the write
+                        self.lose(how)
+                        return real(store, *args, **kw)
+                    with mock.patch.object(*patched, lost_first):
+                        response = root.post(path, data={'csrf': csrf, **data})
+                    self.assertEqual(response.status_code, 403)
+                    self.assertEqual(self.policy(), (365, False))
+                    self.assertIsNone(self.store.get(key_id).revoked)
+        self.assertEqual(self.audit('limit_changed') + self.audit('key_revoked'), [])
+        self.restore()                                      # the control: with access, both work
+        root = self.admin()
+        self.assertEqual(self.set_policy(root).status_code, 303)
+        self.assertEqual(root.post('/admin/keys/%d/revoke' % key_id,
+                                   data={'csrf': self.csrf(root)}).status_code, 303)
+        self.assertIsNotNone(self.store.get(key_id).revoked)
 
     def test_bad_values_change_nothing(self):
         root = self.admin()

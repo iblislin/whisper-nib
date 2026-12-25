@@ -82,24 +82,27 @@ class PolicyStore:
             db.executescript(_SCHEMA)
 
     @staticmethod
-    def _read(db):
+    def read(db):
         row = db.execute('SELECT max_days, allow_never FROM account_key_policy').fetchone()
         return DEFAULT_POLICY if row is None else KeyPolicy(row[0], bool(row[1]))
 
     def get(self):
         with closing(keys.connect(self.path)) as db:
-            return self._read(db)
+            return self.read(db)
 
-    def set(self, policy, admin):
+    def set(self, policy, admin, check=None):
         """Store `policy` for `admin` (provider, subject) and return the one it replaces. The
         role is read in the transaction that writes: a request of somebody who lost it a moment
-        ago raises NotAdminError and changes nothing."""
+        ago raises NotAdminError and changes nothing. `check(db)` is called in the same
+        transaction, for what else must still hold; what it raises leaves the row as it was."""
         with closing(keys.connect(self.path)) as db, db:
             db.execute('BEGIN IMMEDIATE')
             if db.execute('SELECT 1 FROM account_admins WHERE provider = ? AND subject = ?',
                           tuple(admin)).fetchone() is None:
                 raise NotAdminError
-            old = self._read(db)
+            if check is not None:
+                check(db)
+            old = self.read(db)
             db.execute('INSERT OR REPLACE INTO account_key_policy (id, max_days, allow_never) '
                        'VALUES (1, ?, ?)', (policy.max_days, int(policy.allow_never)))
         return old
