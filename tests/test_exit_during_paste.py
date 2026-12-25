@@ -212,6 +212,17 @@ class OnX11(test_x11_loan.Case):
                 self.copy(OLD)
                 self.check(during, way, NEW)
 
+    def test_the_end_takes_longer_than_the_wait_for_a_reader(self):
+        """#380: a transcription that still runs. Until its limit the old content came over the text, 3 of 3."""
+        # (SIGTERM has a limit of its own, sigterm.LIMIT_S; it is raised too, the rest of the end needs time as well)
+        slow = PROGRAM.replace('\nsigterm.install()', '\nmain.DICTATION_EXIT_WAIT_S = 4\nsigterm.LIMIT_S = 20\n'
+                                                      'sigterm.install()')
+        self.assertNotEqual(slow, PROGRAM, 'control')
+        for way in ('exit', 'sigterm'):
+            with self.subTest(way), mock.patch.object(sys.modules[__name__], 'PROGRAM', slow):
+                self.copy(OLD)
+                self.check('dictation', way, NEW)
+
     def test_when_it_was_read_the_old_content_stays(self):
         """However long the reader takes. Until 2026-12-25 the end came 0.3 s after the key: a reader that was
         slower than that had read nothing yet, and then the new text stays, as it should."""

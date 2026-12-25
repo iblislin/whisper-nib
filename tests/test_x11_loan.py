@@ -1023,6 +1023,99 @@ class TheOldContent(Case):
         self.assertEqual(self.on_the_clipboard(), OLD)
 
 
+class TheProgramEnds(Case):
+    """#380: the end hands the text to a tool that stays, and may take long after that (a transcription still
+    runs). The thread that waits for the reader took that tool for an echo, and put the old content over it."""
+    WAIT_S = 3.0                # (the end has to come before it is over, on a busy computer too)
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', self.WAIT_S)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def end(self, selection='CLIPBOARD'):
+        self.typist.cleanup()
+        self.within(lambda: x11_user.owner_of(selection) in [tool.pid for tool in sim_mod._tools],
+                    'a tool to have the clipboard')
+
+    def test_before_the_text_was_read(self):
+        self.paste(Program(self, 'never'))
+        self.end()
+        self.join()                                         # the end takes longer than the wait for the reader
+        self.assertEqual((self.on_the_clipboard(), self.reported), (NEW, []))
+        self.assertIn('the program ends; the text stays', self.verdicts()[0])
+
+    def test_a_slow_program_gets_the_text_from_the_tool(self):
+        program = Program(self, str(self.WAIT_S + 1))
+        self.paste(program)
+        self.end()
+        self.within(lambda: program.pasted, 'the paste')
+        self.assertEqual(program.pasted, [NEW])
+
+    def test_when_that_thread_has_made_up_its_mind(self):
+        """It has seen that the time is over, and the end comes before it puts the old content back."""
+        decided, go_on, real = threading.Event(), threading.Event(), x11_loan.Loan.give_back
+        self.addCleanup(go_on.set)
+
+        def give_back(loan):
+            decided.set()
+            go_on.wait(LONG_S)
+            return real(loan)
+        with mock.patch.object(x11_loan.Loan, 'give_back', give_back), \
+                mock.patch.object(x11_loan.Loan, 'wait_read', lambda *_: x11_loan.UNSURE):
+            self.paste(Program(self, 'never'))
+            self.within(decided.is_set, 'the thread to decide')
+            self.end()
+            go_on.set()
+            self.join()
+        self.assertEqual((self.on_the_clipboard(), self.reported), (NEW, []))
+
+    def test_when_that_thread_is_just_reading(self):
+        """Another program has the clipboard with our text, an echo, and the thread reads it at that moment. There is
+        nothing of ours to hand over then, and it goes on as without the end: the old content goes back."""
+        reading, go_on, real = threading.Event(), threading.Event(), x11_clipboard.read_text
+        self.addCleanup(go_on.set)
+
+        def read_text(*arguments):
+            if threading.current_thread().name == 'clipboard-later':
+                reading.set()
+                go_on.wait(LONG_S)
+            return real(*arguments)
+        self.paste(Program(self, 'never'))
+        with mock.patch.object(x11_clipboard, 'read_text', read_text):
+            self.copy(NEW)                                  # xclip as the echo
+            self.within(reading.is_set, 'the thread to look at it')
+            self.typist.cleanup()
+            go_on.set()
+            self.join()
+        self.assertEqual((self.on_the_clipboard(), self.reported), (OLD, []))
+
+    def test_when_the_text_was_read_the_old_content_goes_back(self):
+        # before the thread has got to it: the target is not through yet
+        program = Program(self, '0')
+        with mock.patch.object(x11_loan, 'QUIET_S', LONG_S), mock.patch.object(x11_loan, 'QUIET_TIMEOUT_S', LONG_S):
+            self.paste(program)
+            self.within(lambda: program.pasted, 'the paste')
+            self.end()
+            self.join()
+        self.assertEqual((program.pasted, self.on_the_clipboard(), self.reported), ([NEW], OLD, []))
+
+    def test_what_the_user_copied_meanwhile_stays(self):
+        self.paste(Program(self, 'never'))
+        self.copy('newer')
+        self.typist.cleanup()
+        self.join()
+        self.assertEqual(self.on_the_clipboard(), 'newer')
+
+    def test_twice(self):
+        self.paste(Program(self, 'never'))
+        self.end()
+        self.end()
+        self.join()
+        self.assertEqual(self.on_the_clipboard(), NEW)
+
+
 class AnOwnerThatGivesNothing(Case):
     """An owner that lists types and refuses each of them (a remote desktop client for a picture on the other
     computer): nobody could have pasted anything from it, so nothing is lost by the paste."""
@@ -1599,6 +1692,26 @@ class ThroughXWayland(Case):
         self.assertEqual((program.pasted, self.on_the_clipboard(), self.on_primary(), self.reported),
                          ([NEW], 'lost', OLD, []))
         self.assertRegex(self.verdicts()[0], 'the old content is back')
+
+    def test_the_program_ends_before_the_text_was_read(self):
+        # (#380; here that thread did not even wait: another owner ended its wait)
+        self.paste(Program(self, 'never'))
+        self.typist.cleanup()
+        self.join()
+        self.assertEqual((self.on_the_clipboard(), self.on_primary(), self.reported), (NEW, NEW, []))
+
+    def test_the_program_ends_after_the_text_was_read(self):
+        # before the thread has got to it: the target is not through yet
+        program = Program(self, '0')
+        with mock.patch.object(x11_loan, 'QUIET_S', LONG_S), mock.patch.object(x11_loan, 'QUIET_TIMEOUT_S', LONG_S):
+            self.paste(program)
+            self.within(lambda: program.pasted, 'the paste')
+            # (what the tools get: that thread may put the old content back after them, and hide a wrong one)
+            with mock.patch.object(sim_mod, '_start_a_tool', wraps=sim_mod._start_a_tool) as start:
+                self.typist.cleanup()
+            self.join()
+        self.assertEqual([call.args[0] for call in start.call_args_list][:2], [OLD, OLD])
+        self.assertEqual((program.pasted, self.on_the_clipboard(), self.on_primary()), ([NEW], OLD, OLD))
 
     def test_both_old_texts_go_back_to_tools_that_stay(self):
         self.paste(Program(self, '0'))

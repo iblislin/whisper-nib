@@ -489,6 +489,10 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
   or that somebody else was faster than, is ended. It would take it later, from the next dictation.
 - `cleanup()` hands the text we still hold to such a tool: the old content when the target has read the
   text, else the text. Several types at once end with the program.
+  - When it is the text, `clipboard-later` puts nothing back any more and reports nothing (#380): the end may take
+    longer than its wait, and it would take our own tool for an echo.
+  - When another program has the clipboard at that moment, there is nothing to hand over, and the thread goes on
+    for as long as the process lives.
 
 ## 6a. The clipboard method in a Wayland session (0.3.4, #49)
 

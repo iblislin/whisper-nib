@@ -708,7 +708,7 @@ class X11Route:
 
     def leave(self):
         """The program ends, and with it what it holds on the clipboard: a tool that stays gets it."""
-        text = _x11_clipboard.text_to_leave()
+        text = _x11_clipboard.leave()
         if text is not None and _start_a_tool(text) is None:
             ConfigManager.console_print('Clipboard: there is no tool to take it over; it ends with the program.')
 
@@ -821,6 +821,9 @@ class X11Route:
             # (not when somebody has copied something else meanwhile)
             ours = loan.still_there() if unread else (
                 loan.ours() or not back and _x11_clipboard.echo(loan) is not None)
+            if loan.left:           # (asked last: it may have come at any time before)
+                ConfigManager.console_print(_LEFT)
+                return
             loan.told = ours and not unread and loan.saved is LOST
             loan.over = True
             ConfigManager.console_print(_what_became_of(loan, verdict, back, ours))
@@ -939,6 +942,7 @@ class X11Route:
 
 # The tools that hold a clipboard text for us now; kept until they end, when somebody else copies.
 _tools = []
+_LEFT = 'Clipboard: the program ends; the text stays on the clipboard, nobody is known to have read it.'
 
 
 def _start_a_tool(text, selection=CLIPBOARD):
@@ -1400,8 +1404,10 @@ class WaylandRoute(X11Route):
     def leave(self):
         """What is set through the compositor ends with this program (data_control.py). A text that is still
         lent through XWayland goes to a tool that stays."""
+        # (a program pastes from one of the two selections, and the other one is over then as well)
+        read = any(loan.was_read() for loan in (self._xwayland or {}).values())
         for which, clipboard in _xwayland_clipboards.items():
-            text = clipboard.text_to_leave()
+            text = clipboard.leave(read)
             if text is not None:
                 _start_a_tool(text, which)
 
@@ -1561,6 +1567,9 @@ class WaylandRoute(X11Route):
             for loan in loans:
                 loan.over = True
             back = self._give_xwayland_back(xwayland) if xwayland else self._give_back(loans[0], saved)
+            if any(loan.left for loan in (xwayland or {}).values()):
+                ConfigManager.console_print(_LEFT)
+                return
             lost = saved[CLIPBOARD] is LOST and ours
             if lost:
                 report(ClipboardNotKept())
@@ -1626,6 +1635,8 @@ class WaylandRoute(X11Route):
                 # again: the selections end with a connection that was lost
                 self.set_selections(text)
                 raise PasteNotSent(self._not_sent if self._press is None else NO_PASTE_KEY)
+            for loan in (self._xwayland or {}).values():
+                loan.sent = True        # text_to_leave() asks; it was never said here (#380)
             typist.last_paste.arm(text, target)
         return True, 0, note
 
