@@ -541,6 +541,28 @@ class SomebodyEmptiesTheClipboard(Case):
         self.assertEqual([type(error) for error in self.reported], [PasteNotRead])
         self.assertEqual(self.on_the_clipboard(), NEW)
 
+    def a_manager_loses_our_text_after_the_key(self, how):
+        """It has the clipboard with our text while the program in front is still busy, and then nobody has."""
+        clipboard = sim_mod._x11_clipboard
+        manager, program = Program(self, '--echo', '0'), Program(self, '1.5')
+        self.paste(program)
+        self.within(lambda: clipboard.last().key_at and clipboard.loan() is None, 'the manager to have our text')
+        self.assertEqual(program.pasted, [], 'control: it has not read the text yet')
+        how(manager)
+        self.within(lambda: clipboard.last().emptied == 1, 'the text to be there again')
+        manager.end()
+        self.within(lambda: program.pasted, 'the paste')
+        self.join()
+        self.assertEqual((program.pasted, self.reported), ([NEW], []))
+
+    def test_a_manager_that_only_ended_does_not_cost_the_old_content(self):
+        self.a_manager_loses_our_text_after_the_key(Program.end)
+        self.assertEqual(self.on_the_clipboard(), OLD)
+
+    def test_what_was_emptied_does_not_come_back_with_a_manager_either(self):
+        self.a_manager_loses_our_text_after_the_key(lambda _manager: self.clear())
+        self.assertEqual(self.on_the_clipboard(), '')
+
     def test_what_was_deleted_before_a_key_that_failed_is_said(self):
         window = self.typist.target_window_id = Program(self, 'never').window
         keys = []

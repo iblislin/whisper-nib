@@ -187,7 +187,7 @@ class Loan:
         it went to, and then until that is through. Ends at once when something newer is there. Whoever
         echoes our text answers for it too, so UNREAD becomes UNSURE then. When the clipboard was only
         emptied, whoever had it, the text is put there again for the program that has yet to read it
-        (#301). From then on an echo excuses nothing: there is no old content to make room for, and the
+        (#301). From then on an echo excuses nothing: there may be no old content to make room for, and the
         text would go without a word."""
         end, echo = self.key_at + seconds, False
         while (verdict := self.verdict()) != READ and time.monotonic() < end:
@@ -210,13 +210,16 @@ class Loan:
         lost then, and the server refuses when somebody copies meanwhile.
 
         A password manager empties it when its time is over (KeePassXC, #301). What it means to remove may
-        be `saved`, so that does not go back any more."""
+        be `saved`, so that does not go back any more. It does when the owner has only ended, as a clipboard
+        manager can that had taken our text over (Clipboard.owner_ended())."""
         try:
-            if not self._clipboard._ask(self._clipboard._take_again, self):
-                return False
+            taken, ended = self._clipboard._ask(self._clipboard._take_again, self)
         except Busy:
             return False
-        self.saved, self.why = None, ''
+        if not taken:
+            return False
+        if not ended:
+            self.saved, self.why = None, ''
         self.emptied += 1
         return True
 
@@ -455,14 +458,16 @@ class Clipboard:
         return loan
 
     def _take_again(self, given_up, loan):
+        """(whether our text is there again, whether the owner before had ended)."""
         # (after a lost connection there is another _x: nobody has emptied anything then)
         if given_up() or loan is not self._loan or loan.back or loan._api is not self._x:
-            return False
+            return False, False
         moment = self._x.now()          # first: a copy made after it makes the server refuse
         if self._x.owner() is not None:
-            return False
+            return False, False
+        ended = self._x.owner_ended()   # before take(), which is the next change
         self._owner = self._x.take(loan.content, moment)
-        return self._owner
+        return self._owner, ended
 
     def _key_is_next(self, _given_up, loan, target):
         loan._target = Target(self._x, target)
