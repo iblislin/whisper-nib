@@ -119,17 +119,44 @@ class TheSign(Folder):
                     tr.transcribe(AUDIO)
             self.assertTrue(tr.finish_recordings(WAIT))
         clips = self.clips()
-        self.assertEqual((len(clips), self.signs()), (50, clips))
+        self.assertEqual((len(clips), self.signs()), (51, clips))       # 50 beside the limit of 1
         gone = [wav for wav, place in told if place is None]
         failed = [wav for wav, place in told if place == {'failed': True}]
-        self.assertEqual((len(gone), sorted(gone) + clips), (10, failed))
+        self.assertEqual((len(gone), sorted(gone) + clips), (9, failed))
         for _ in range(3):
             tr.transcribe(AUDIO)
         self.assertTrue(tr.finish_recordings(WAIT))
-        # the one that is being worked on is one of the fifty; three of them took one place
-        self.assertEqual(self.signs(), clips[1:])
-        self.assertEqual(self.clips(), clips[1:] + [self.rows()[-1][0]])
+        # the limit of 1 is for the newest text now; the one being worked on is one of the fifty for a moment
+        self.assertEqual(self.signs(), clips[2:])
+        self.assertEqual(self.clips(), clips[2:] + [self.rows()[-1][0]])
         self.assertEqual(len(self.rows()), 3)
+
+    def left_by_the_limit(self, keep, kinds):
+        """The numbers of the recordings that stay; `kinds`: 'w' waits for its text, 'd' has it, the oldest
+        first. Each sign goes with its recording, and none without it."""
+        names = [f'2026-12-26_00-00-{n:03}.wav' for n in range(len(kinds))]
+        with tempfile.TemporaryDirectory() as folder:
+            for name, kind in zip(names, kinds):
+                open(os.path.join(folder, name), 'wb').close()
+                if kind == 'w':
+                    unfinished.write(folder, name)
+            tr._prune(folder, keep)
+            left = [n for n, name in enumerate(names) if os.path.exists(os.path.join(folder, name))]
+            self.assertEqual(unfinished.signs(folder), [names[n] for n in left if kinds[n] == 'w'])
+        return left
+
+    def test_the_fifty_are_a_protection_and_not_a_limit(self):
+        """A limit that is far away deletes nothing, however many wait: it is the only copy of what was said."""
+        for keep in (2147483647, 5000, 60, 10):
+            self.assertEqual(self.left_by_the_limit(keep, 'w' * 60), list(range(60)), keep)
+        self.assertEqual(self.left_by_the_limit(9, 'w' * 60), list(range(1, 60)))       # the control
+
+    def test_the_others_go_by_their_time_whether_they_have_a_text_or_not(self):
+        kinds = 'dw' * 5 + 'w' * 50 + 'd'       # 0 to 9 by turns, 50 protected ones, 60 the newest
+        self.assertEqual(self.left_by_the_limit(4, kinds), list(range(7, 61)))
+        self.assertEqual(self.left_by_the_limit(1, kinds), list(range(10, 61)))
+        self.assertEqual(self.left_by_the_limit(2, 'dddw'), [1, 2, 3])
+        self.assertEqual(self.left_by_the_limit(2, 'dddd'), [2, 3])
 
     def test_the_limit_is_kept_as_before(self):
         self.misc['save_recordings'] = 2
