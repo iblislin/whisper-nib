@@ -980,6 +980,7 @@ ACTIVATION_KEY = ('recording_options', 'activation_key')
 POPUP_HOTKEY = ('correction_popup', 'hotkey')
 MIN_DURATION = ('recording_options', 'min_duration')
 MAX_DURATION = ('recording_options', 'max_duration')
+CAN_CLASH = frozenset({ACTIVATION_KEY, POPUP_HOTKEY, MIN_DURATION, MAX_DURATION})   # what conflicts() reads
 
 
 def _duration_conflict(config):

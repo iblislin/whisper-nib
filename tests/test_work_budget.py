@@ -62,8 +62,8 @@ BUDGETS = {
     'scroll_transcripts': {'painted_px': 95240495, 'paints': 523},
     # ten characters
     'type_a_correction': {'painted_px': 5304590, 'paints': 112},
-    'type_in_a_setting': {'field_heights': 24, 'layouts': 12, 'painted_px': 2282700, 'paints': 134,
-                          'polishes': 2, 'refreshes': 10, 'resizes': 10},
+    'type_in_a_setting': {'field_heights': 24, 'layouts': 12, 'painted_px': 115276, 'paints': 27,
+                          'polishes': 2, 'resizes': 10, 'values_checked': 20},
     # ten reports, a second
     'download_ticks': {'layouts': 6, 'painted_px': 382368, 'paints': 594},
     'transcript_ticks': {'layouts': 7, 'painted_px': 5053250, 'paints': 131, 'resizes': 2},
@@ -85,10 +85,9 @@ BUDGETS = {
 }
 SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'polishes': 3,
          'refreshes': 1, 'rows_made': 1, 'table_layouts': 2, 'field_heights': 5, 'file_calls': 2,
-         'blurred_px': 100_000, 'list_layouts': 2}
+         'blurred_px': 100_000, 'list_layouts': 2, 'values_checked': 5}
 
 FINDINGS = {    # (interaction, kind): what is wrong
-    ('type_in_a_setting', 'refreshes'): 'each character validates and compares every setting',
     ('dictation_ends_on_status', 'file_calls'):
         'the history is read on the GUI thread, although nobody sees it',
     ('open 模型', 'file_calls'): 'each row looks for its files again, and reads variant.txt again',

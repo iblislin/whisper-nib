@@ -47,7 +47,7 @@ from PySide6.QtWidgets import QApplication, QListWidget, QScrollArea  # noqa: E4
 app = QApplication(sys.argv)
 app.setCursorFlashTime(0)       # a blinking caret paints by the clock
 import semantic_gap  # noqa: E402
-from whisperwriter import app_paths, error_log, i18n, models, update_ui  # noqa: E402
+from whisperwriter import app_paths, config_models, error_log, i18n, models, update_ui  # noqa: E402
 from whisperwriter.ui import app_window, correction_panel, dictionary_page  # noqa: E402
 from whisperwriter.ui import model_list, motion, rec_indicator  # noqa: E402
 from whisperwriter.ui import recent_errors, settings_window, status_page, transcripts_view  # noqa: E402
@@ -231,6 +231,8 @@ METHODS = {
         (status_page.StatusPage, 'refresh_facts'),
         (settings_window.SettingsWindow, 'refresh_conditions'),
         (settings_window.SettingsWindow, 'refresh_validation')],
+    # a settings page: the settings whose value is checked, by the widget and by the models
+    'values_checked': [(settings_window.Setting, 'validate'), (config_models, 'field_error')],
     # rows of lists that were built again
     'rows_made': [(correction_panel.CorrectionPanel, '_make_item'),
                   (fomantic_table.Table, 'set_rows', lambda table, rows, *a, **k: len(rows))],
