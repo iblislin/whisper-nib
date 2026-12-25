@@ -13,7 +13,6 @@ import collections
 import gc
 import json
 import os
-import shutil
 import sys
 import tempfile
 import time
@@ -480,8 +479,7 @@ class LinesOnDemand(StoreCase):
 
     def test_a_deletion_that_fails_keeps_the_lines(self):
         tid = self.finished()
-        path = os.path.join(self.root, tid, 'transcript.json')
-        with mock.patch.object(shutil, 'rmtree', side_effect=lambda *_a, **_k: os.remove(path)):
+        with mock.patch.object(os, 'rmdir', side_effect=PermissionError(13, 'in use')):
             self.assertEqual(self.store.delete([tid]), [tid])
         self.assertEqual([c['recognized'] for c in self.on_disk(tid)['cues']], ['line 0', 'line 1'])
 

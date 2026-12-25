@@ -24,7 +24,6 @@ import json
 import math
 import os
 import re
-import shutil
 import time
 import uuid
 import weakref
@@ -33,11 +32,12 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
 from whisperwriter import gui_thread, simulate
-from whisperwriter.transcripts import unsaved_copies
+from whisperwriter.transcripts import folders, unsaved_copies
+from whisperwriter.transcripts.folders import FILE_NAME, transcripts_dir
+from whisperwriter.transcripts.folders import ID_PATTERN as _ID_PATTERN
 
 FORMAT = 1                     # a file transcript: written as before format 2 existed
 RECORDING_FORMAT = 2
-FILE_NAME = 'transcript.json'
 SAVE_INTERVAL_S = 2.0           # at most one write per this while a transcript is RUNNING
 RECORDING_SAVE_INTERVAL_S = 10.0
 # What could not be saved is tried again (#351): soon, because on Windows a virus scanner or a backup
@@ -68,16 +68,6 @@ _RECORDING_FIELDS = ('kind', 'audio', 'audio_removed', 'live_text', 'reviewed_s'
 # The names that sound of a recording can have in its folder (transcripts.session_audio).
 _WHOLE_AUDIO = ('audio.wav', 'audio.flac')
 _AUDIO_NAMES = (*_WHOLE_AUDIO, 'audio.flac.part')
-_ID_PATTERN = re.compile(r'^[0-9a-f-]+$')
-
-
-def transcripts_dir(environ=None):
-    """The transcripts folder: `transcripts/` next to `models/`, under whichever local data
-    folder the rename rule picks (WhisperWriter on an upgraded machine, WhisperNib on a new
-    one; app_paths.app_dir_candidates, #44). Chosen exactly as the models folder is, so the
-    two never end up in different folders. Never created here."""
-    from whisperwriter import models
-    return os.path.join(os.path.dirname(models.models_dir(environ)), 'transcripts')
 
 
 def _model_label(model):
@@ -401,10 +391,12 @@ class TranscriptStore(QObject):
 
     def _take_copies(self):
         """Once, before anything is read: put back what the last end of the program could only save
-        elsewhere (`save_copies`). One that cannot be put back now is in memory and unsaved."""
+        elsewhere (`save_copies`). One that cannot be put back now is in memory and unsaved. Before
+        that, what the user deleted goes for good, so that no copy of it comes back."""
         if self._copies is not None:
             return
         self._copies = set()
+        folders.finish(self.root, self._copy_places)
         for tid, copy in unsaved_copies.found(self._copy_places).items():
             path = self._path(tid)
             try:
@@ -601,7 +593,8 @@ class TranscriptStore(QObject):
 
     def delete(self, ids):
         """Returns the ids whose folder could not be removed: those stay in the list, and
-        `delete_error` is the OSError to report (#354)."""
+        `delete_error` is the OSError to report (#354). The next start tries those again (folders.finish,
+        #358), unless they are written again before."""
         gui_thread.assert_gui_thread('TranscriptStore.delete')
         failed = []
         self.delete_error = None
@@ -613,19 +606,17 @@ class TranscriptStore(QObject):
             except (KeyError, OSError, ValueError):
                 transcript = None
             folder = os.path.join(self.root, tid)
-            error = None
-            unsaved_copies.remove(self._copy_places, tid)       # first: else a kill brings it back
             try:
                 simulate.fire('transcript-delete')
-                shutil.rmtree(folder, ignore_errors=True)
+                error = folders.delete(self.root, tid, self._copy_places)
             except OSError as e:
                 error = e
             if os.path.lexists(folder):
                 failed.append(tid)
                 self.delete_error = self.delete_error or error or OSError(
                     errno.ENOTEMPTY, 'the folder could not be removed', folder)
-                if transcript is not None:
-                    self._write(transcript)
+                if transcript is not None and not os.path.lexists(self._path(tid)):
+                    self._write(transcript)     # a new file came in the last moment: it stays in the list
                 continue
             for known in (self._cache, self._held, self._heads, self._beside):
                 known.pop(tid, None)
