@@ -367,6 +367,144 @@ class AtTheEnd(UnsavedCase):
         os.utime(copy, (1, 1))
         self.assertEqual(self.first_line(tid), 'line 0')
 
+    # -- who may read a copy, and what becomes of it
+
+    @unittest.skipUnless(hasattr(os, 'getuid'), 'rights of POSIX')
+    def test_a_copy_is_for_this_user_only_in_every_place(self):
+        tid = self.finished()
+        real_fsync, during = os.fsync, []
+
+        def fsync(fd):
+            during.append(os.fstat(fd).st_mode & 0o777)
+            return real_fsync(fd)
+        self.addCleanup(os.umask, os.umask(0))
+        for n, place in enumerate(self.store._copy_places):
+            with self.subTest(place.folder):
+                os.makedirs(place.folder)
+                os.chmod(place.folder, 0o777)       # made wider before
+                stale = os.path.join(place.folder, f'{tid}.json.tmp')
+                REAL_OPEN(stale, 'w').close()       # and what is in the way could be read by all
+                self.assertEqual(os.stat(stale).st_mode & 0o777, 0o666, 'control: no umask')
+                with mock.patch.object(unsaved_copies.os, 'fsync', fsync):
+                    copy = unsaved_copies.write([place], tid, 'text')
+                self.assertEqual(during[n:], [0o600], 'before it has its name')
+                self.assertEqual(os.stat(copy).st_mode & 0o777, 0o600)
+                self.assertEqual(os.stat(place.folder).st_mode & 0o777, 0o700)
+
+    @unittest.skipUnless(hasattr(os, 'getuid'), 'rights of POSIX')
+    def test_a_copy_that_stays_is_closed_to_others_at_the_next_start(self):
+        tid = self.older_copy()
+        folder = os.path.join(self.tmp, 'transcripts-unsaved')
+        os.chmod(folder, 0o755)
+        self.assertEqual(self.first_line(tid), 'line 0')
+        self.assertEqual(os.stat(folder).st_mode & 0o777, 0o700)
+
+    def older_copy(self, change=lambda s, tid: s.set_edit(tid, 0, 'EDITED')):
+        """A transcript, and a copy older than it with `change`."""
+        tid = self.finished()
+        with self.full_disk(self.root):
+            change(self.store, tid)
+            os.utime(self.end(tid), (1, 1))
+        return tid
+
+    def copies(self):
+        return [name for place in self.store._copy_places if os.path.isdir(place.folder)
+                for name in os.listdir(place.folder)]
+
+    def test_an_older_copy_goes_when_its_whole_text_is_in_the_transcript(self):
+        for what, change in {
+                'the same': lambda s, tid: s.set_edit(tid, 0, 'EDITED'),
+                'a draft that became the text': lambda s, tid: s.set_draft(tid, 0, 'EDITED')}.items():
+            with self.subTest(what):
+                tid = self.older_copy(change)
+                copy = os.path.join(self.tmp, 'transcripts-unsaved', f'{tid}.json')
+                with REAL_OPEN(copy) as f:
+                    text = f.read()
+                self.store._copies.clear()
+                self.store.set_edit(tid, 0, 'EDITED')       # and more has come since
+                self.store.set_edit(tid, 1, 'later')
+                os.makedirs(os.path.dirname(copy), exist_ok=True)
+                with REAL_OPEN(copy, 'w') as f:
+                    f.write(text)
+                os.utime(copy, (1, 1))
+                self.assertEqual(self.first_line(tid), 'EDITED')
+                self.assertEqual(self.copies(), [])
+
+    def test_an_older_copy_with_a_text_of_its_own_stays_until_the_transcript_goes(self):
+        for what, change in {'an edit': lambda s, tid: s.set_edit(tid, 0, 'EDITED'),
+                             'a draft': lambda s, tid: s.set_draft(tid, 0, 'EDITED')}.items():
+            with self.subTest(what):
+                tid = self.older_copy(change)
+                self.assertEqual(self.first_line(tid), 'line 0')
+                kept, = self.copies()
+                self.assertEqual(self.first_line(tid), 'line 0', 'one more start')
+                self.assertEqual(self.copies(), [kept])
+                # a newer copy of the same transcript does not write over it, nor take it along
+                self.store = self.make_store()
+                with self.full_disk(self.root):
+                    self.store.set_edit(tid, 1, 'newer')
+                    self.end(tid)
+                self.assertEqual(self.make_store().load(tid).cues[1].text, 'newer')
+                self.assertEqual(self.copies(), [kept])
+                with REAL_OPEN(os.path.join(self.tmp, 'transcripts-unsaved', kept)) as f:
+                    self.assertIn('EDITED', f.read())
+                self.make_store().delete([tid])
+                self.assertEqual(self.copies(), [])
+
+    def test_so_does_one_with_a_line_that_is_only_there(self):
+        for what, change in {
+                'one line more': lambda cues: cues.append({**cues[-1], 'recognized': 'ONLY HERE'}),
+                'recognized as something else': lambda cues: cues[0].update(recognized='ONLY HERE'),
+                'control: the same lines': None}.items():
+            with self.subTest(what):
+                tid = self.finished(3)
+                data = self.on_disk(tid)
+                if change is not None:
+                    change(data['cues'])
+                copy = unsaved_copies.write(self.store._copy_places, tid, json.dumps(data))
+                os.utime(copy, (1, 1))
+                self.assertEqual(len(self.make_store().load(tid).cues), 3)
+                self.assertEqual(len(self.copies()), 0 if change is None else 1)
+                unsaved_copies.remove(self.store._copy_places, tid)
+
+    def test_a_copy_that_cannot_be_read_goes_with_its_transcript(self):
+        tid = self.finished()
+        copy = unsaved_copies.write(self.store._copy_places, tid, '{"id": "')
+        self.assertEqual(self.first_line(tid), 'line 0')
+        self.assertEqual(len(self.copies()), 1, 'nobody knows what was in it')
+        self.assertFalse(os.path.exists(copy), 'not in the way of the next copy')
+        self.make_store().delete([tid])
+        self.assertEqual(self.copies(), [])
+
+    def test_a_copy_that_was_cut_short(self):
+        tid = self.finished()
+        copy = self.older_copy_text(tid)
+        for text, line in ((copy[:-20], 'line 0'), (copy, 'EDITED')):
+            with self.subTest(line):
+                folder = self.store._copy_places[0].folder
+                os.makedirs(folder, exist_ok=True)
+                with REAL_OPEN(os.path.join(folder, f'{tid}.json.tmp'), 'w') as f:
+                    f.write(text)
+                self.assertEqual(self.first_line(tid), line)
+                self.assertEqual(self.copies(), [], 'half a file is nobody\'s text')
+
+    def older_copy_text(self, tid):
+        with self.full_disk(self.root):
+            self.store.set_edit(tid, 0, 'EDITED')
+            with REAL_OPEN(self.end(tid)) as f:
+                text = f.read()
+        unsaved_copies.remove(self.store._copy_places, tid)
+        return text
+
+    def test_a_write_cut_short_at_the_next_start_does_not_hide_the_copy(self):
+        tid = self.finished()
+        with self.full_disk(self.root):
+            self.store.set_edit(tid, 0, 'EDITED')
+            self.end(tid)
+        with REAL_OPEN(self.path(tid, '.tmp'), 'w') as f:
+            f.write('{"id": "')         # newer than the copy, and half
+        self.assertEqual(self.first_line(tid), 'EDITED')
+
     def test_a_deleted_transcript_leaves_no_copy(self):
         tid = self.finished()
         with self.full_disk(self.root):

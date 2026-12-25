@@ -5,8 +5,14 @@ A transcript that could not be saved in its place when the program ended (#351).
 
 `TranscriptStore.save_copies` writes it whole, as `<id>.json`, into the first of `places` that takes
 it, and the store of the next start puts it back (`TranscriptStore._take_copies`). Nobody else
-reads these files. No Qt here.
+reads these files, and no other user can. No Qt here.
+
+A copy goes when its text is in its place, or when the user deletes the transcript. One with a text
+that is nowhere else is never put back over a later transcript and never thrown away: `keep` gives it
+a name of its own, and it goes with the transcript.
 """
+import glob
+import json
 import os
 import re
 import stat
@@ -44,6 +50,22 @@ def _is_ours(folder):
     return stat.S_ISDIR(info.st_mode) and (not hasattr(os, 'getuid') or info.st_uid == os.getuid())
 
 
+def _close_to_others(folder):
+    """The rights of a folder of ours that was there already, or was made wider since."""
+    if not hasattr(os, 'getuid'):
+        return                  # Windows: the rights of the folder above, which is the user's
+    try:
+        if os.stat(folder).st_mode & 0o077:
+            os.chmod(folder, 0o700)
+    except OSError as e:        # a disk that knows no rights; the text matters more
+        print(f'transcripts: the rights of {FOLDER} stay as they are: error {e.errno}')
+
+
+def _for_this_user(path, flags):
+    # O_EXCL: what is there already has rights of its own
+    return os.open(path, flags | os.O_EXCL, 0o600)
+
+
 def write(where, tid, text):
     """The path of the copy, None when no place takes it."""
     for place in where:
@@ -56,8 +78,11 @@ def write(where, tid, text):
                 pass
             if not _is_ours(place.folder):
                 continue
+            _close_to_others(place.folder)
+            _remove(f'{path}.tmp')
             # the session may end at any moment: on the disk, and never half under its name
-            with open(f'{path}.tmp', 'w', encoding='utf-8', errors='backslashreplace') as f:
+            with open(f'{path}.tmp', 'w', encoding='utf-8', errors='backslashreplace',
+                      opener=_for_this_user) as f:
                 f.write(text)
                 f.flush()
                 os.fsync(f.fileno())
@@ -75,7 +100,11 @@ def found(where):
     for place in where:
         if not _is_ours(place.folder):
             continue
+        _close_to_others(place.folder)
         try:
+            for name in os.listdir(place.folder):
+                if name.endswith('.json.tmp'):
+                    _finish_write(os.path.join(place.folder, name))
             names = os.listdir(place.folder)
         except OSError:
             continue
@@ -93,12 +122,33 @@ def found(where):
     return {tid: path for tid, (_written, path) in newest.items()}
 
 
-def remove(where, tid):
-    """Every copy of `tid`: it is in its place now, or the user deleted it."""
+def _finish_write(tmp):
+    """What a program that was ended in the middle of `write` has left: a whole text gets its name,
+    half of one goes."""
+    try:
+        with open(tmp, 'rb') as f:
+            json.loads(f.read())
+        os.replace(tmp, tmp.removesuffix('.tmp'))
+    except ValueError:
+        _remove(tmp)
+    except OSError:
+        pass                    # at the next start
+
+
+def keep(path):
+    """Out of the way of the next copy of the same transcript, and no longer `found`."""
+    os.replace(path, f'{path.removesuffix(".json")}.kept-{os.stat(path).st_mtime_ns}.json')
+
+
+def remove(where, tid, kept=True):
+    """Every copy of `tid`: the user deleted it, or (not `kept`) it is in its place now."""
     for place in where:
         if _is_ours(place.folder):
             _remove(os.path.join(place.folder, f'{tid}.json'))
             _remove(os.path.join(place.folder, f'{tid}.json.tmp'))
+            if kept:
+                for path in glob.glob(f'{glob.escape(os.path.join(place.folder, tid))}.kept-*.json'):
+                    _remove(path)
             try:
                 os.rmdir(place.folder)      # only when nothing else is in it
             except OSError:
