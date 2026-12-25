@@ -32,8 +32,10 @@ returns, and the time it has. A KenLM file over the `ngram_tokens` units needs n
 WHISPERNIB_CANDIDATE_LM (`default_ranker`). Without a model `PriorRanker` orders by the prior, the
 user's corrections and the number of dictionary entries.
 """
+import contextlib
 import functools
 import gzip
+import io
 import itertools
 import math
 import os
@@ -41,6 +43,7 @@ import re
 import threading
 import time
 from collections import defaultdict, namedtuple
+from collections.abc import Mapping
 
 # -- readings and the Taiwan-accent mergers ---------------------------------------------------
 
@@ -145,6 +148,107 @@ OBSOLETE_SENSE = re.compile(
     r'(?:variant of|used in|surname|see )', re.I)
 
 
+# -- reading it beside a window (#373) --
+# The reading is Python from end to end and keeps the interpreter lock. A GUI thread needs that lock anew
+# for every event, and waited 5 ms and more each time: the first opening of 「修正」 stood still for 1.3 to
+# 1.5 s, and longer on Windows. So a worker works for WORK_S, then sleeps, and the lock is free meanwhile.
+# Measured with 500 events beside it: 1000 to 1400 ms of waiting without rests, 70 with the calm pace, 120
+# to 200 with the urgent one; the reading takes 2 times as long, and 1.3 times.
+CALM = 0.001, 0.002         # (work, rest) in seconds: nobody waits for the dictionary yet
+URGENT = 0.002, 0.001       # somebody does, and still uses the window
+
+_here = threading.local()   # .rests: the _Rests of this thread, while it reads beside a window
+
+
+class _Rests:
+    def __init__(self, urgent):
+        self._urgent = urgent
+        self._since = time.perf_counter()
+
+    def look(self):
+        work, rest = URGENT if self._urgent() else CALM
+        if time.perf_counter() - self._since >= work:
+            time.sleep(rest)
+            self._since = time.perf_counter()
+
+
+@contextlib.contextmanager
+def beside_a_window(urgent):
+    """Inside it, `with_rests` on this thread rests. `urgent()`: whether somebody waits for the result."""
+    _here.rests = _Rests(urgent)
+    try:
+        yield
+    finally:
+        _here.rests = None
+
+
+def with_rests(items, every=16):
+    """`items`, with a rest now and then inside `beside_a_window`; as they are for a tool or a test."""
+    rests = getattr(_here, 'rests', None)
+    if rests is None:
+        return items
+    return _resting(items, rests, every)
+
+
+def _resting(items, rests, every):
+    for n, item in enumerate(items):
+        if n % every == 0:
+            rests.look()
+        yield item
+
+
+class _Lists(Mapping):
+    """{key: [item, ...]}, each list kept as one string. The cycle collector walks through every list and
+    tuple there is: with 300,000 of them for the dictionary each full collection took 120 ms instead of
+    6, on whichever thread it fell, as long as the program ran (#373). It does not look into strings."""
+
+    def __init__(self):
+        self._texts = {}
+
+    def add(self, key, item):
+        key, item = self._key(key), self._pack(item)
+        have = self._texts.get(key)
+        if have is None:
+            self._texts[key] = item
+        elif item not in have.split('/'):
+            self._texts[key] = f'{have}/{item}'
+
+    def __getitem__(self, key):
+        return [self._unpack(item) for item in self._texts[self._key(key)].split('/')]
+
+    def __contains__(self, key):
+        return self._key(key) in self._texts
+
+    def __iter__(self):
+        return map(self._unkey, self._texts)
+
+    def __len__(self):
+        return len(self._texts)
+
+
+class _Readings(_Lists):
+    """word -> its `Reading`s, 'wen4 ti2'."""
+    _key = _unkey = staticmethod(lambda word: word)
+
+    @staticmethod
+    def _pack(reading):
+        return ' '.join(f'{syllable}{tone}' for syllable, tone in zip(*reading))
+
+    @staticmethod
+    def _unpack(text):
+        return Reading(*zip(*map(split_tone, text.split(' '))))
+
+
+class _Sounds(_Lists):
+    """word_key -> the words that sound so."""
+    _key = staticmethod(' '.join)
+    _pack = _unpack = staticmethod(lambda word: word)
+
+    @staticmethod
+    def _unkey(text):
+        return tuple(text.split(' '))
+
+
 class Lexicon:
     """Words with their readings, indexed by sound.
 
@@ -156,9 +260,9 @@ class Lexicon:
     MAX_LENGTH = 4
 
     def __init__(self, entries=()):
-        self.readings = defaultdict(list)
-        self.senses = defaultdict(int)
-        self.offered = set()
+        self.readings = _Readings()
+        self.senses = {}
+        self.obsolete = set()       # the few, not the many: the collector walks through a set as well
         for entry in entries:
             self.add(*entry)
         self._build()
@@ -166,23 +270,23 @@ class Lexicon:
     def add(self, word, syllables, offered=True):
         """One dictionary line. A word every line of which is `offered=False` (an obsolete form)
         still gives its reading to the spans it is part of, but is never suggested."""
-        reading = Reading(*zip(*map(split_tone, syllables)))
-        self.senses[word] += 1
         if offered:
-            self.offered.add(word)
-        if reading not in self.readings[word]:
-            self.readings[word].append(reading)
+            self.obsolete.discard(word)
+        elif word not in self.senses:
+            self.obsolete.add(word)
+        self.senses[word] = self.senses.get(word, 0) + 1
+        self.readings.add(word, Reading(*zip(*map(split_tone, syllables))))
 
     def _build(self):
-        self.index = defaultdict(set)
-        self.fused1 = defaultdict(set)
-        for word, readings in self.readings.items():
-            if word not in self.offered:
+        self.index = _Sounds()
+        self.fused1 = _Sounds()
+        for word, readings in with_rests(self.readings.items()):
+            if word in self.obsolete:
                 continue
             for reading in readings:
-                self.index[word_key(reading.syllables)].add(word)
+                self.index.add(word_key(reading.syllables), word)
                 if len(word) == 2 and fusable(*reading.syllables):
-                    self.fused1[(fuse(*reading.syllables),)].add(word)
+                    self.fused1.add((fuse(*reading.syllables),), word)
 
     def char_readings(self, ch):
         return self.readings.get(ch, [])
@@ -206,7 +310,7 @@ def parse_cedict(lines):
     """(traditional word, [numbered syllables], offered) per CC-CEDICT line: Han-only words of 1
     to 4 characters whose reading has one syllable per character. `offered` is False when every
     sense of the line is an obsolete form (OBSOLETE_SENSE)."""
-    for line in lines:
+    for line in with_rests(lines):
         if line.startswith('#'):
             continue
         m = CEDICT_LINE.match(line)
@@ -228,7 +332,8 @@ def load_cedict(path):
         # at each of its thousands of small reads, and beside a busy GUI thread it waited 5 ms to
         # get it back every time (measured: 11 s instead of 2.6 s).
         data = gzip.decompress(data)
-    return Lexicon(parse_cedict(data.decode('utf-8').splitlines()))
+    # the lines one after the other: 9 MB decoded and split at once hold the lock in one piece (#373)
+    return Lexicon(parse_cedict(io.TextIOWrapper(io.BytesIO(data), encoding='utf-8')))
 
 
 # -- spans --------------------------------------------------------------------------------------
@@ -553,7 +658,8 @@ class CandidateEngine:
     `lexicon_loader()` returns a Lexicon (or raises OSError); `ranker_loader()` a Ranker;
     `learned()` the current learned_corrections.Learned (None: nothing to learn from).
     `can_warm()` says whether `warm` may load the dictionary: opening a window must not start a
-    download. For a worker thread; one lock keeps two first calls from loading twice."""
+    download. For a worker thread; one lock keeps two first calls from loading twice. The loading rests
+    now and then, for the window (`beside_a_window`); `hurry`, from any thread, makes the rests shorter."""
 
     RETRY_S = 60.0      # a dictionary that could not be had is asked for again after this
 
@@ -565,11 +671,19 @@ class CandidateEngine:
         self._can_warm = can_warm
         self._lock = threading.Lock()
         self._failed = None         # (when, the message) of the last failed load
+        self._wanted = threading.Event()
         self.lexicon = None
         self.ranker = None
 
+    def hurry(self):
+        """Somebody waits for a list now. Returns at once."""
+        self._wanted.set()
+
+    def wanted(self):
+        return self._wanted.is_set()
+
     def ready(self):
-        with self._lock:
+        with self._lock, beside_a_window(self.wanted):
             if self.lexicon is None:
                 if self._failed and time.monotonic() - self._failed[0] < self.RETRY_S:
                     raise OSError(self._failed[1])
@@ -593,7 +707,10 @@ class CandidateEngine:
             self._corrections()
 
     def _corrections(self):
-        return self._learned() if self._learned is not None else None
+        if self._learned is None:
+            return None
+        with beside_a_window(self.wanted):
+            return self._learned()
 
     @property
     def source(self):

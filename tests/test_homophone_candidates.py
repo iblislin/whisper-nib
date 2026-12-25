@@ -13,10 +13,13 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import gc
 import gzip
 import json
 import pathlib
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -107,13 +110,103 @@ class Dictionary(unittest.TestCase):
     def test_an_obsolete_form_gives_its_reading_but_is_never_offered(self):
         lx = lexicon()
         self.assertIn('夅', lx.readings)
-        self.assertNotIn('夅', lx.offered)
+        self.assertEqual(lx.obsolete, {'夅'})
         self.assertFalse(any('夅' in words for words in lx.index.values()))
+
+    def test_one_line_that_is_no_obsolete_form_is_enough_to_be_offered(self):
+        old, good = '后 后 [hou4] /old variant of 後/', '后 后 [hou4] /empress/'
+        for lines in ((old, good), (good, old), (old, good, old)):
+            lx = hc.Lexicon(hc.parse_cedict(lines))
+            self.assertEqual(lx.index[hc.word_key(('hou',))], ['后'], lines)
+        self.assertNotIn(hc.word_key(('hou',)), hc.Lexicon(hc.parse_cedict((old, old))).index, 'the control')
 
     def test_a_span_not_in_the_dictionary_reads_as_its_characters(self):
         readings = lexicon().span_readings('問提')
         self.assertEqual([r.syllables for r in readings], [('wen', 'ti')])
         self.assertEqual(lexicon().span_readings('問X'), [])
+
+
+def many_words(count):
+    """`count` lines of a dictionary: two and three characters, 400 syllables."""
+    syllables = [a + b for a in ('b', 'p', 'm', 'f', 'd', 't', 'n', 'l', 'g', 'k', 'h', 'zh', 'ch', 'sh', 'z', 's')
+                 for b in ('a', 'ai', 'an', 'ang', 'ao', 'e', 'en', 'eng', 'u', 'un')]
+    for n in range(count):
+        size = 2 + n % 2
+        word = ''.join(chr(0x4e00 + (n * 7 + i * (31 + n // 20000)) % 20000) for i in range(size))
+        sound = ' '.join(f'{syllables[(n * 13 + i * 29) % len(syllables)]}{1 + (n + i) % 4}' for i in range(size))
+        yield f'{word} {word} [{sound}] /invented/'
+
+
+class TheCostOfTheDictionary(unittest.TestCase):
+    """#373: the dictionary is read while somebody uses the window."""
+
+    def test_the_collector_has_nothing_to_walk_through(self):
+        """A list and a tuple for each word made every full collection 120 ms longer (6 ms before), also
+        those on the GUI thread, for as long as the program ran."""
+        lines = list(many_words(5000))
+        list(hc.parse_cedict(lines))        # the caches of the syllables are filled, by whoever comes first
+        hc.Lexicon(hc.parse_cedict(lines))
+        gc.collect()
+        before = len(gc.get_objects())
+        lx = hc.Lexicon(hc.parse_cedict(lines))
+        gc.collect()
+        self.assertGreater(len(lx.readings), 4000, 'the control: they are there')
+        self.assertLess(len(gc.get_objects()) - before, 50)
+
+    def test_a_word_with_several_lines(self):
+        lx = hc.Lexicon(hc.parse_cedict([
+            '得 得 [de5] /particle/', '得 得 [dei3] /must/', '得 得 [de2] /to obtain/', '得 得 [de2] /finished/',
+            '女兒 女儿 [nu:3 er2] /daughter/', '行 行 [xing2] /to walk/', '行 行 [hang2] /row/']))
+        self.assertEqual(lx.readings['得'], [hc.Reading(('de',), (5,)), hc.Reading(('dei',), (3,)),
+                                             hc.Reading(('de',), (2,))])
+        self.assertEqual(lx.senses['得'], 4)
+        self.assertEqual(lx.readings['女兒'], [hc.Reading(('nv', 'er'), (3, 2))])
+        self.assertEqual(list(lx.index[hc.word_key(('de',))]), ['得'], 'once, although two readings sound so')
+        self.assertIn('行', lx.index[hc.word_key(('hang',))])
+        self.assertEqual(lx.readings.get('沒有'), None)
+        self.assertNotIn(hc.word_key(('zhuang',)), lx.index)
+
+    def loaded(self, urgent):
+        """How often the reading rested."""
+        rests = []
+        engine = hc.CandidateEngine(lambda: hc.Lexicon(hc.parse_cedict(many_words(20000))))
+        if urgent:
+            engine.hurry()
+        with mock.patch.object(hc.time, 'sleep', rests.append):
+            engine.warm()
+        self.assertTrue(engine.lexicon.readings)
+        return rests
+
+    def test_the_reading_gives_the_interpreter_lock_away_all_the_time(self):
+        self.assertGreater(len(self.loaded(urgent=False)), 20)
+
+    def test_it_rests_less_once_somebody_waits_for_it(self):
+        calm, urgent = self.loaded(urgent=False), self.loaded(urgent=True)
+        self.assertLess(sum(urgent), sum(calm) / 2)
+        self.assertTrue(urgent, 'but the window goes on')
+
+    def test_a_dictionary_that_nobody_reads_beside_a_window_is_read_at_full_speed(self):
+        with mock.patch.object(hc.time, 'sleep', side_effect=AssertionError('a tool must not wait')):
+            hc.Lexicon(hc.parse_cedict(many_words(5000)))
+
+    def test_a_request_hurries_the_reading_that_runs(self):
+        started, go_on = threading.Event(), threading.Event()
+        self.addCleanup(go_on.set)
+
+        def load():
+            started.set()
+            go_on.wait(10)
+            return lexicon()
+        engine = hc.CandidateEngine(load)
+        reading = threading.Thread(target=engine.warm)
+        reading.start()
+        self.addCleanup(reading.join)
+        self.assertTrue(started.wait(10))
+        self.assertFalse(engine.wanted())
+        start = time.monotonic()
+        engine.hurry()                      # the GUI thread: it never waits for the reading
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertTrue(engine.wanted())
 
 
 class Spans(unittest.TestCase):
