@@ -529,6 +529,22 @@ class FasterWhisperGoes(Case):
         self.assertEqual(cm.problems, [])
         self.assertEqual(self.read(self.path(os.path.join('profiles', 'old.yaml'))), before)
 
+    def test_a_profile_without_an_engine_moves_no_device(self):
+        """Its `device: cpu` was read by faster-whisper only, and which engine ran is in the settings
+        below it. Moved, it would take the graphics card away each time the profile is chosen."""
+        profiles = self.path('profiles')
+        os.makedirs(profiles)
+        self.write({'schema_version': 8, 'model_options': {
+            'local': {'device': 'cpu', 'vad_filter': True}}}, os.path.join('profiles', 'old.yaml'))
+        base = {'schema_version': 9, 'model_options': {'whispercpp': {'device': 'gpu'}}}
+        with mock.patch.object(utils, 'PROFILES_DIR', profiles), \
+                mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': 'old'}):
+            cm = self.load(self.write(base))
+        options = cm.config['model_options']
+        self.assertEqual((options['whispercpp']['device'], options['local']['vad_filter']), ('gpu', True))
+        self.assertNotIn('device', options['local'])
+        self.assertEqual(cm.problems, [])
+
     def test_a_newer_file(self):
         data = self.saved_by_0_4('ctranslate2')
         data['schema_version'] = config_models.SCHEMA_VERSION + 1

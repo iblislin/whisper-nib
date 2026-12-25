@@ -29,6 +29,8 @@ engine and has one of the five):
 - A null `whispercpp.vad_model_path` goes, for the same reason: the default is now the shipped file, and
   with null the VAD filter would be off.
 
+A profile that names no engine moves nothing (`without_engine`): which engine ran is in the settings below it.
+
 The model is not taken over, because a CTranslate2 folder cannot run in whisper.cpp. Without a model path
 the program takes the newest ggml file on the computer, or offers the download. Somebody who lost the
 engine this way is told once (`engine_notice.py`). With whisper.cpp selected already only the left-over

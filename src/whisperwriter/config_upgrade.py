@@ -273,6 +273,17 @@ def upgrade_8_to_9(config, ask):
         del whispercpp['vad_model_path']
 
 
+def without_engine(overlay):
+    """A profile as it was read, for `upgrade`: when it names no engine, the settings that only
+    faster-whisper read go before the steps. In a file they mean that this engine ran, the default
+    then; a profile is laid over settings that say which one did, so step 8 to 9 must not take its
+    `device: cpu` over to whisper.cpp."""
+    if stored_version(overlay) < 9 and _section_of(overlay, 'local').get('backend') is None:
+        for key in FASTER_WHISPER_KEYS:
+            _section_of(overlay, 'local').pop(key, None)
+    return overlay
+
+
 # STEPS[i] takes a file from version i + 1 to i + 2. Append only; never edit a released step.
 STEPS = (upgrade_1_to_2, upgrade_2_to_3, upgrade_3_to_4, upgrade_4_to_5, upgrade_5_to_6,
          upgrade_6_to_7, upgrade_7_to_8, upgrade_8_to_9)

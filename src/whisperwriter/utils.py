@@ -507,7 +507,7 @@ class ConfigManager:
         overlay = _read_yaml(path)
         if overlay is None:
             overlay = {}
-        config_upgrade.upgrade(overlay, self.upgrade_answers)
+        config_upgrade.upgrade(config_upgrade.without_engine(overlay), self.upgrade_answers)
         replaced = self._overlay(self.config, overlay, ())
         self.active_profile = name
         print(f"Profile '{name}' applied: {', '.join(replaced)}")
