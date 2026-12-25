@@ -5,7 +5,7 @@ Where the transcripts are, and how the folder of one is deleted (#358).
 
 `transcript.json` goes last: a transcript of which something is left, because the program was ended or a
 file is held open, is still in the list and can be deleted again. A file `.deleting` in the folder, made
-before anything goes, says that the user has deleted it, and which texts there were: the next start
+before anything goes, says that the user has deleted it, and which files there were: the next start
 finishes it (`finish`). A folder that has neither is not touched by anybody here.
 
 No Qt here: the start-up worker loads this without the rest of the transcriber.

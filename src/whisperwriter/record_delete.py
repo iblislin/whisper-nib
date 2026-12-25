@@ -29,7 +29,7 @@ The order counts (#354): the audio goes first, the rows that say which clip is t
 clip, and the exclusion and the line in index.tsv last. So a record of which something is left, because the program was
 ended or a file is held open, is still in the list, and deleting it again removes the rest. A step
 that fails does not stop the others. A file `.deleting-<wav>.open` says that a deletion has
-begun and how many labels there were, so that the next start does that by itself
+begun and which labels and sounds there were, so that the next start does that by itself
 (`finish_open_deletions`, #358).
 
 Not reachable from here, and so not removed: the application log (`whisperwriter.log` and its
@@ -528,7 +528,8 @@ def finish_open_deletions(rec_dir):
     (#358). Returns how many records went.
 
     **A start deletes a record only when the user has deleted it and nobody has worked on it since: the
-    note tells which labels it had then, and a label more, or anything that cannot be compared, keeps it.**
+    note tells which labels and sounds it had then, and one more, or anything that cannot be compared,
+    keeps it.**
 
     No clock decides. What belongs to the record is found out again by `delete_record`, so nothing that
     was remembered can be wrong by now, such as the number of a clip. The note goes when the record is
