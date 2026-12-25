@@ -560,6 +560,8 @@ class InitializeSpec(Base):
         host = self.host_obj
         # a deferred build still queued when a test ends must not run in the next test (#69)
         self.addCleanup(setattr, host, '_shutting_down', True)
+        from test_window_lifecycle import stop_pause_watch
+        self.addCleanup(stop_pause_watch, host)
         self.update_controller = None
         self.sim = mock.MagicMock(name='sim')
         self.listener = mock.MagicMock(name='listener')
