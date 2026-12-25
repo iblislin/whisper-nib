@@ -23,7 +23,9 @@ then a healthy request would be cut; so app and server can be updated in any ord
 promises is found out once and kept for the life of the program: server_version may know it already,
 else the first ping asks. A 404, a refusal, a redirect or any other answer means "no pings". A
 first ping without any answer says nothing about the address: the next request asks again, one ping
-each, and after UNKNOWN_PINGS of them there are no more. The OpenAI API is never pinged.
+each, and after UNKNOWN_PINGS of them there are no more. A server error (5xx) says nothing either, a
+proxy gives it while its server starts: one ping a request, without an end. The OpenAI API is never
+pinged.
 
 A server that answers its pings is ALIVE, however slow it is or however many others it serves first:
 the caller's limit for an answer does not count then, and the recording is sent once. So:
@@ -187,7 +189,7 @@ def _remember(base_url, answer):
             _unanswered[base_url] = _unanswered.get(base_url, 0) + 1
             if _unanswered[base_url] >= UNKNOWN_PINGS:
                 _quick[base_url] = False
-        else:
+        elif answer != BROKEN:      # a server error is no answer: the next request asks again (#389)
             _quick[base_url] = answer == QUICK
 
 

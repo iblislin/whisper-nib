@@ -325,6 +325,32 @@ class ServerIsSilentTest(WatchCase):
             self.assertEqual(outcome, {'text': 'the text'})
 
 
+    def test_a_server_error_says_nothing_about_an_unknown_server(self):
+        # #389: a proxy whose server was just starting said 502, and a server that promises a quick
+        # /health was taken for an old one until the program was started again
+        for status in (500, 502, 503):
+            with self.subTest(status):
+                broken = reply(status, {})
+                server = self.server(broken, broken, broken, broken, OURS)
+                self.seconds(PING_S=5.0, PING_EVERY_S=0.05)
+                for asked in (1, 2, 3, 4):      # one ping a request, also after UNKNOWN_PINGS of them
+                    server.text_ready.clear()
+                    thread, outcome = self.start(server.url)
+                    self.until(lambda: len(server.pings) == asked, 'the ping')
+                    time.sleep(0.5)             # ten pauses; the control is the end of this test
+                    self.assertEqual((outcome, len(server.pings)), ({}, asked))
+                    server.text_ready.set()
+                    thread.join(WAIT)
+                    self.assertEqual(outcome, {'text': 'the text'})
+                server.text_ready.clear()
+                thread, outcome = self.start(server.url)
+                self.until(lambda: len(server.pings) >= 7, 'the pings of a server that is known now')
+                self.assertIs(api_watch._known(server.url), True)
+                server.text_ready.set()
+                thread.join(WAIT)
+                self.assertEqual(outcome, {'text': 'the text'})
+
+
 class ServerIsSlowTest(WatchCase):
     def slow(self, *health, pings):
         """A decode that lasts until `pings` pings were answered."""
@@ -371,7 +397,7 @@ class NoHealthAddressTest(WatchCase):
                              ('another health', reply(200, {'status': 'ok'})),
                              ('an older gateway of ours', reply(200, OLD_GATEWAY)),
                              ('quick, but not true', reply(200, {**HEALTH, 'quick': 'no'})),
-                             ('not json', reply(200, 'hello')), ('500', reply(500, {}))):
+                             ('not json', reply(200, 'hello'))):
             with self.subTest(name):
                 server = self.server(answer)
                 self.seconds(PING_S=5.0, PING_EVERY_S=0.05)
