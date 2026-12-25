@@ -1499,7 +1499,7 @@ class Review(Case):
                 for text in ('x', 'y', 'z'):
                     self.store.set_edit(second, 0, text)
                 self.assertEqual(report.call_count, 2)
-                self.assertEqual(message.header_text(), '還沒有存檔：a.mp4, b.mp4')
+                self.assertEqual(message.header_text(), '還沒有存檔：a.mp4、b.mp4')
                 window.retry_button.click()
                 self.assertTrue(message.isVisible())
                 window.unsaved_folder_button.click()

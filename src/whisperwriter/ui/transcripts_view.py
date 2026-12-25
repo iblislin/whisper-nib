@@ -50,7 +50,7 @@ from PySide6.QtWidgets import (
 )
 
 from whisperwriter.ui.widgets.buttons import Button, Buttons
-from whisperwriter import error_log
+from whisperwriter import config_models, error_log
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.field_row import FieldRow
 from whisperwriter.ui.widgets.message import Message
@@ -197,6 +197,11 @@ def hms(seconds):
     hours, rest = divmod(whole, 3600)
     minutes, secs = divmod(rest, 60)
     return f'{hours}:{minutes:02d}:{secs:02d}'
+
+
+def joined(names):
+    """`names` in a sentence, at most five of them."""
+    return config_models.list_separator().join(names[:5]) + ('…' if len(names) > 5 else '')
 
 
 class _Column(QWidget):
@@ -538,7 +543,7 @@ class TranscriptsView(QWidget):
         ids = self.store.told_unsaved()
         if ids:
             self.unsaved_message.set_header(translate(CONTEXT, UNSAVED_HEADER).format(
-                names=self.store.names(ids)))
+                names=joined(self.store.names(ids))))
             self.unsaved_message.setText(translate(CONTEXT, UNSAVED_TEXT))
         self.unsaved_message.setVisible(bool(ids))
 

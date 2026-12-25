@@ -724,9 +724,8 @@ class TranscriptStore(QObject):
         return self._failed.get(tid)
 
     def names(self, ids):
-        """The names in the list of those of `unsaved()`, for a sentence: at most five."""
-        names = [self._held[tid].source_name for tid in ids if tid in self._failed]
-        return ', '.join(names[:5]) + ('…' if len(names) > 5 else '')
+        """The names in the list of those of `unsaved()`."""
+        return [self._held[tid].source_name for tid in ids if tid in self._failed]
 
     def save_copies(self, temporary=True):
         """At the end of the program, after `flush()`: {id: where the next start finds the text}, for

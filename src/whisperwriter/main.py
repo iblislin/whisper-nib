@@ -2426,6 +2426,7 @@ class WhisperWriterApp(QObject):
         store = getattr(self, 'transcripts_store', None)
         if store is None:
             return True
+        from whisperwriter.ui.transcripts_view import joined        # loaded with the store
         _write_open_text(self)
         while store.unsaved():
             view = getattr(self, 'transcripts_view', None)
@@ -2436,9 +2437,10 @@ class WhisperWriterApp(QObject):
                 folders = '\n'.join(dict.fromkeys(os.path.dirname(copy) for copy in copies.values()))
                 return Modal.confirm(
                     parent, tr(UNSAVED_TITLE),
-                    tr(UNSAVED_COPY_TEXT).format(names=store.names(copies), folders=folders),
+                    tr(UNSAVED_COPY_TEXT).format(names=joined(store.names(copies)), folders=folders),
                     yes=go_on, no=tr(UNSAVED_CANCEL))
-            modal = Modal(tr(UNSAVED_TITLE), tr(UNSAVED_LOST_TEXT).format(names=store.names(lost)), parent)
+            modal = Modal(tr(UNSAVED_TITLE),
+                          tr(UNSAVED_LOST_TEXT).format(names=joined(store.names(lost))), parent)
             modal.add_action(tr(UNSAVED_DISCARD), 'discard', variant='red')
             modal.add_action(tr(UNSAVED_CANCEL), REJECT)
             modal.add_action(tr(UNSAVED_RETRY), 'retry', primary=True)
