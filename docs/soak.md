@@ -20,7 +20,8 @@ On Linux it needs a C compiler (`cc`): the hooks that count QObjects are built a
 - **Growth is a slope over the later rounds**, not two points. Nearly every later reading must be higher.
 - **A cache with a limit is no leak.** Qt's pixmap cache (10 MB) and the memos of fomantic-qt look like one
   while they fill. So the known caches are emptied before each reading. Before that was done, a visit to
-  the correction page seemed to leak 29 KB. It does not.
+  the correction page seemed to leak 29 KB. It does not. The images of shadows are among these caches. The threads
+  on which Qt paints have a limit too, and are ended before each reading.
 - **The tool must not leak itself.** Readings kept in memory and a new event loop for each wait both showed up
   as growth of every action.
 - `--suite controls` has five leaks made on purpose, which must be found, and two actions that must not be

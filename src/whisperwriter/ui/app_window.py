@@ -849,8 +849,8 @@ class AppWindow(SettingsWindow):
         self.reset_button.setEnabled(True)
         self.refresh_validation()       # Apply and OK as the form's state says
 
-    def refresh_validation(self, *args):
-        super().refresh_validation(*args)
+    def show_form_state(self, invalid):
+        super().show_form_state(invalid)
         overlay = getattr(self, 'reload_overlay', None)
         if overlay is not None and overlay.is_active():
             self.lock_action_bar()      # nothing wakes the bar while the engine reloads
