@@ -1750,6 +1750,9 @@ class WhisperWriterApp(QObject):
             current.hide()
             current.deleteLater()
             self.rec_indicator = None
+        small = getattr(self, 'capture_label', None)
+        if small is not None:       # #376: it makes room for this one, and shows without it too
+            small.set_status_label(self.rec_indicator)
 
     # ----------------------------------------------------------------------------------
     # rebuilding the engine in place
@@ -2316,7 +2319,8 @@ class WhisperWriterApp(QObject):
                          on_correct=self.open_correction_popup_from_tray,
                          on_open_logs=self.open_log_folder, on_exit=self.exit_app,
                          add_update_actions=adder, log_dir_text=app_paths.log_dir(),
-                         on_transcripts=self.open_transcripts_page)
+                         on_transcripts=self.open_transcripts_page,
+                         on_stop_recording=lambda: self.program_recording.stop())
         self.tray_icon, self.tray_icons = self.tray.icon, self.tray.icons
         self.tray.show()
 
@@ -2445,6 +2449,11 @@ class WhisperWriterApp(QObject):
             ffmpeg=media.ffmpeg_path, keeper=keeper, recording=self.program_recording)
         _run_logged('the sound of finished recordings',
                     lambda: [keeper.keep(tid) for tid in recording_files.unkept(store)])
+        if self.program_recording.available():
+            from whisperwriter.ui.capture_label import CaptureLabel
+            self.capture_label = CaptureLabel(self.program_recording, getattr(self, 'rec_indicator', None))
+            self.capture_label.clicked.connect(self.open_transcripts_page)
+            self.program_recording.changed.connect(self._show_recording_in_tray)
         window = getattr(self, 'settings_window', None)
         if window is not None:
             window.set_transcripts_view(view)
@@ -2512,6 +2521,12 @@ class WhisperWriterApp(QObject):
             return self.transcripts_store.head(tid).source_name
         except (AttributeError, KeyError, OSError, ValueError):
             return None
+
+    @Slot()
+    def _show_recording_in_tray(self):
+        """#376; some times a second while a window's sound is recorded: the tray compares."""
+        source = self.program_recording.source()
+        self.tray.set_recording(None if source is None else source.name)
 
     @Slot(str, float, float)
     def _on_transcript_progress(self, tid, processed_s, total_s):

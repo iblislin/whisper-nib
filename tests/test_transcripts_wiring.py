@@ -41,7 +41,7 @@ from test_theme import themed  # noqa: E402
 from test_transcript_unsaved import REAL_OPEN, FullDisk  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import models  # noqa: E402
-from whisperwriter.transcripts import folders, recording_files, session_audio  # noqa: E402
+from whisperwriter.transcripts import folders, live_session, recording_files, session_audio  # noqa: E402
 from whisperwriter.transcripts import store as tstore  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 
@@ -415,6 +415,52 @@ class RecordingsFromBefore(HostCase):
     def test_a_fault_there_does_not_cost_the_page(self):
         with mock.patch.object(recording_files, 'recover', side_effect=RuntimeError('boom')):
             self.assertIsNotNone(self.host._ensure_transcripts_view())
+
+
+class WhileItRecords(HostCase):
+    """#376: the small label and the tray follow the recording; the capture is an invented one."""
+
+    def setUp(self):
+        super().setUp()
+        capture = mock.Mock(list_sources=lambda: [])
+        patch = mock.patch('whisperwriter.app_capture.backend', return_value=capture)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.host.rec_indicator = None
+        self.host._transcripts_engine_info = lambda: ('model.bin', 'whisper.cpp')
+        self.host._ensure_transcripts_view()
+        self.recording, self.label = self.host.program_recording, self.host.capture_label
+        self.addCleanup(self.away)
+
+    def away(self):
+        self.recording.interrupt()
+        self.recording.close()
+        self.label.deleteLater()
+
+    def test_the_label_and_the_tray(self):
+        self.assertFalse(self.label.isVisible())
+        self.recording.start(live_session.AudioSource('m', 'Islet Meeting', True))
+        self.assertTrue(self.label.isVisible(), 'also with the status label switched off')
+        self.host.tray.set_recording.assert_called_with('Islet Meeting')
+        self.recording.interrupt()
+        self.assertFalse(self.label.isVisible())
+        self.host.tray.set_recording.assert_called_with(None)
+
+    def test_a_click_opens_the_page(self):
+        self.host._ensure_settings_window = mock.Mock(name='window')
+        self.label.clicked.emit()
+        self.host._ensure_settings_window.return_value.show_transcripts.assert_called_once_with()
+
+    def test_the_status_label_comes_and_goes(self):
+        with mock.patch.object(main.ConfigManager, 'get_config_value', return_value=True), \
+                mock.patch.object(self.label, 'set_status_label') as told, \
+                mock.patch.object(main, 'RecIndicator') as made:
+            self.host.apply_status_indicator()
+            told.assert_called_once_with(made.return_value)
+        with mock.patch.object(main.ConfigManager, 'get_config_value', return_value=False), \
+                mock.patch.object(self.label, 'set_status_label') as told:
+            self.host.apply_status_indicator()
+            told.assert_called_once_with(None)
 
 
 class FakeRecording:

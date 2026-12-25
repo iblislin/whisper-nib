@@ -108,9 +108,14 @@ def _breakable(name):
     return re.sub(r'(\S{24})(?=\S)', '\\1\u200b', name)
 
 
-def _clock_text(seconds):
+def clock_text(seconds):
     whole = max(0, int(seconds))
     return f'{whole // 3600}:{whole // 60 % 60:02d}:{whole % 60:02d}'
+
+
+def silent_for(state):
+    """For how many seconds no sound has arrived in a live_session.SessionState."""
+    return 0.0 if state.silent_since_s is None else state.elapsed_s - state.silent_since_s
 
 
 class LevelBars(QWidget):
@@ -309,13 +314,13 @@ class CaptureBlock(QFrame):
 
     def show_state(self, state):
         """The live_session.SessionState, some times a second: only what differs is painted."""
-        time_text = _clock_text(state.elapsed_s)
+        time_text = clock_text(state.elapsed_s)
         if time_text != self.time_label.text():
             self.time_label.setText(time_text)
         starting = state.phase == live_session.STARTING
         if not starting:
             self.level_bars.push(state.level_dbfs)
-        silent = 0.0 if state.silent_since_s is None else state.elapsed_s - state.silent_since_s
+        silent = silent_for(state)
         level = 'normal'
         if starting:
             note = translate(CONTEXT, STARTING)

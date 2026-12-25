@@ -170,19 +170,19 @@ Each step can be joined alone. Until step 6 (Windows) or 5 (Linux) is in, `avail
 
 ### Step 8: the sign outside the page
 
-Part of the first version (maintainer, 2026-12-25), with the status label's own code. Pictures: `tools/capture_label_sketches.py`. **The form waits for the maintainer; what follows is the proposal** (a second small label).
+Part of the first version (maintainer, 2026-12-25). Built before steps 5 and 6. Pictures: `tools/capture_label_sketches.py`. The form was decided on #376: a second, small label, grey as the status label while it transcribes, that glides aside for a dictation.
 
-**Files:** `tray.py`, `tray_icon.py`, `main.py`, new `ui/capture_label.py` (a small subclass of `RecIndicator`, as `style_cards.PaintedLabel` is one), a few hooks in `ui/rec_indicator.py`.
+**Files:** `tray.py`, `main.py`, new `ui/capture_label.py`, a few hooks in `ui/rec_indicator.py` (`placed`, `room`, `box_above`, `set_company`).
 
-- Tray: 「停止錄製」 in the menu and 「正在錄製 …  0:12:31」 in the tooltip while it records.
-- **Reused as it is:** the window that takes no focus, the notice look (`show_notice`: blue, orange when no sound arrives), the size by the screen, the edge of `misc.status_position`, the opacity, the mask without a compositor.
-- **Not reused:** the end of a notice after 3.5 s; the fade under the pointer and the window that lets clicks through (this label takes a click); the choice of the screen, which is made once for a recording; the round styles, whose logo is a microphone; the word font, too thin at this size.
-- There is no dragging and no remembered place today: the label lets every click through. #254 (its branch is not joined) places it in the settings; the small label then stands beside that place.
-- It stands beside the status label at a fixed distance, so it never moves. At 1920 x 1080 the status label reaches 184 px from its middle (bar) and 106 px (round) [measured by the tool]. A long notice can reach further: then the small label gives way for as long [guess: rare].
+- Tray: 「停止錄製視窗的聲音」 in the menu and 「正在錄製「…」的聲音」 in the tooltip while it records. Without the time: the tooltip would be handed to the system every second.
+- **A widget of its own, no subclass of `RecIndicator`:** that one repaints up to 30 times a second for the voice, the pointer and the box. This one is painted once a second. It shares the fonts, the size by the screen, the place, the opacity and the mask.
+- #254 (its branch is not joined) places the status label in the settings; the small label then has to stand beside that place.
+- Aside it keeps clear of all that the status label has taken since it appeared, and goes back 1.2 s after it has gone, so two dictations close together do not move it.
+- At the left and the right the transcript box opens above the status label while a recording runs. It keeps its side for a whole dictation; where it stands below already, the small label goes above.
 - `misc.status_indicator` off: the small label is shown all the same. It is about other people's voices, not about the dictation.
 - A click opens the 「逐字稿」 page, where 「停止錄製」 is at the top. It does not stop by itself: one click by mistake would end a meeting's recording.
-- It must take no focus. The list of candidates (#242) takes clicks in a window that is never activated, so it can be done; hovering it with focus-follows-mouse has to be tried with `tools/wm-test/` [guess].
-- A notice at the start and at the end. No name of a program in a log.
+- It must take no focus. Its window has the flags of the error toast, which takes clicks and is never activated; hovering it with focus-follows-mouse has to be tried with `tools/wm-test/` [guess].
+- No notice at the start: the label itself is the sign. The words for an end that nobody asked for are step 7. No name of a program in a log.
 
 ### Step 9: guide, rules, trial
 
@@ -237,5 +237,5 @@ An old Windows (before 10 2004) or a stopped sound service: greyed too, by the a
 
 Answered 2026-12-25: steps 1 to 3 begin before the trials with a call program and a game; the small label is in the first version. Set by the lead session: the helper is not signed, like the rest; the guide says 程式 and explains the title once.
 
-1. The small label: one for both, or a second one beside it (step 8)?
+1. The small label: answered (step 8).
 2. May the first version go out for one system if the other is not ready? (decided later)

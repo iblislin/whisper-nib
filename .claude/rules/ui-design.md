@@ -636,7 +636,15 @@ number: every unlimited field reads the same, and side-by-side fields stay align
     scroll bar alone.
   - **What comes to lie under the pointer gets no rest of a double click** (`ClickGuard`): for the
     system's double click time the page takes no press and no Enter or Space, with or without a glide.
-  - `tools/appaudio_sketches.py` draws every state. Guarded by `tests/test_capture_block.py`.
+  - **The small label outside the page** (`ui/capture_label.py`): one look for every style of the status
+    label, the grey, the font and the ink of its transcribing, at 0.75 of its size; orange when no sound
+    arrives. No microphone, for it does not listen to the user. Alone it stands at the status label's
+    place, also with that one switched off. During a dictation it glides aside: to its right at the top
+    and the bottom, below it at the left and the right, where the transcript box then opens above. The
+    status label never waits for it, and nothing changes its side during a dictation. A click opens the
+    page and stops nothing. Guarded by `tests/test_capture_label.py`.
+  - `tools/appaudio_sketches.py` and `tools/capture_label_sketches.py` draw every state. Guarded by
+    `tests/test_capture_block.py`.
 - **The 逐字稿 page's drop zone, button group and export toolbox** (#98, #103, maintainer 2026-12-13).
   The page carries no title of its own (the tab says it). On top is the **drop zone**
   (`ui/drop_zone.py`, a `ui placeholder segment` with a dashed border, a 3em Phosphor `file-arrow-up`

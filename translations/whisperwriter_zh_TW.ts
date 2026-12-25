@@ -3862,6 +3862,14 @@ This cannot be undone.</source>
         <translation>逐字稿</translation>
     </message>
     <message>
+        <source>Stop recording the window&apos;s sound</source>
+        <translation>停止錄製視窗的聲音</translation>
+    </message>
+    <message>
+        <source>Recording the sound of {name}</source>
+        <translation>正在錄製「{name}」的聲音</translation>
+    </message>
+    <message>
         <source>idle</source>
         <translation>待命</translation>
     </message>
@@ -6700,6 +6708,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>No sound for {count} minutes. Still recording.</source>
         <translation>已經 {count} 分鐘沒有聲音，還在錄製。</translation>
+    </message>
+    <message>
+        <source>no sound</source>
+        <translation>沒有聲音</translation>
     </message>
 </context>
 <context>
