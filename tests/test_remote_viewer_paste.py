@@ -51,9 +51,9 @@ class Case(RouteCase):
         self.addCleanup(self.may_go_back.set)
         later = input_simulation.WindowsRoute._take_back_later
 
-        def take_back_later(route, loan, report):
+        def take_back_later(route, *arguments):
             self.may_go_back.wait()
-            later(route, loan, report)
+            later(route, *arguments)
         for target, name, value in (
                 (input_simulation, 'active_window_id', lambda: self.front),
                 (input_simulation, 'WINDOWS_VIEWER_DELAY_S', self.delay_s),

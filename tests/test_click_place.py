@@ -365,6 +365,37 @@ class AltTab(Rules):
                 self.paste._watch_switch(looks[0])
                 self.refused('Alt+Tab was not seen')
 
+    def test_a_click_while_the_alt_tab_itself_is_being_judged_refuses(self):
+        for question in ('unseen_input', 'foreground'):
+            with self.subTest(question):
+                self.desktop.front, looks = TARGET, []
+                self.paste.arm('text ', TARGET)
+                self.paste._start_watch = looks.append
+                answer = getattr(self.desktop, question)
+
+                def ask(question=question, answer=answer):      # the mouse listener's thread, meanwhile
+                    setattr(self.desktop, question, answer)
+                    self.click(TASKBAR)
+                    return answer()
+                self.key(K.ALT_LEFT)
+                setattr(self.desktop, question, ask)
+                self.tap(K.TAB)
+                self.key(K.ALT_LEFT, False)
+                self.desktop.front = POPUP
+                for look in looks:
+                    self.paste._watch_switch(look)
+                self.refused('Alt+Tab was not seen')
+
+    def test_an_alt_tab_while_a_click_is_being_judged_refuses(self):
+        self.key(K.ALT_LEFT)
+
+        def at(x, y, target):
+            self.key(K.TAB)
+            return TASKBAR
+        self.desktop.at = at
+        self.paste.on_activity('mouse', K.MOUSE_LEFT, True, point=(5, 5))
+        self.refused('Alt+Tab was not seen')
+
     def test_the_same_when_the_window_is_seen_before_the_click_is_heard_of(self):
         self.key(K.ALT_LEFT)
         self.tap(K.TAB)

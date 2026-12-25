@@ -36,7 +36,7 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from whisperwriter import error_log, input_simulation
+from whisperwriter import error_log, input_simulation, win_clipboard
 from whisperwriter import last_paste as lp
 from whisperwriter.ui import correction_popup as cp
 from whisperwriter.ui import motion
@@ -52,6 +52,11 @@ from wait_support import assert_within
 from widget_support import close_and_delete
 from whisperwriter.ui.rec_indicator import RecIndicator
 from whisperwriter.utils import ConfigManager
+
+# python-xlib runs `uname -p` at its first import. Inside the Rig, which stands in for subprocess.run, that
+# was recorded as a key of ours, and with the false answer the import failed and came again at each paste.
+with contextlib.suppress(ImportError):
+    import Xlib.support.unix_connect  # noqa: F401
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -543,6 +548,34 @@ class ReplaceSequenceTests(unittest.TestCase):
         self.assertIn(f'deleted {len(NEWEST)} chars but the paste failed', self.rig.messages[0])
         self.assertFalse(self.rig.sim.last_paste.armed)
 
+    def test_a_paste_key_that_cannot_even_be_started_is_told_with_the_count(self):
+        self.rig.dictate()
+
+        def run(argv):
+            if argv == PASTE:
+                raise FileNotFoundError('xdotool')
+        self.rig.on_run = run
+        with self.assertRaises(FileNotFoundError):
+            self.rig.correct()
+        self.assertIn(f'deleted {len(NEWEST)} chars but the paste failed', self.rig.messages[0])
+        self.assertFalse(self.rig.sim.last_paste.armed)
+
+    def test_x11_how_it_ended_is_told_by_who_read_the_text(self):
+        from whisperwriter import x11_loan
+        for verdict, ours, wanted in ((x11_loan.READ, False, None), (x11_loan.UNREAD, True, False),
+                                      (x11_loan.UNREAD, False, True)):
+            with self.subTest(verdict=verdict, ours=ours):
+                loan, ending, told = mock.Mock(sent=True, saved='OLD'), input_simulation.Ending(), []
+                loan.wait_read.return_value, loan.ours.return_value = verdict, ours
+                loan.give_back.return_value = False
+                ending.then(told.append)
+                self.assertEqual(told, [])
+                with mock.patch.object(input_simulation, '_x11_clipboard') as clipboard, \
+                        mock.patch.object(input_simulation, '_what_became_of', lambda *a: ''):
+                    clipboard.echo.return_value = None
+                    input_simulation.X11Route._take_back(loan, lambda error: None, ending)
+                self.assertEqual([None if e is None else e.text_gone for e in told], [wanted])
+
     def test_a_screen_that_is_locked_before_the_deletion_deletes_nothing(self):
         self.rig.dictate()
         self.rig.events.clear()
@@ -900,9 +933,19 @@ class WindowsRig:
     def announce(self, kind, message):
         self.messages.append(f'[{kind}] {message}')
 
-    def correct(self, text='fixed text', target=HWND, row=0, original='測試句子編號11 hello 11'):
+    def correct(self, text='fixed text', target=HWND, row=0, original='測試句子編號11 hello 11', wait=True):
         sub = cp.Submission(True, row, original)
-        paste_correction(self.sim, text, target, sub, True, self.announce, self.refusals.append)
+        try:
+            paste_correction(self.sim, text, target, sub, True, self.announce, self.refusals.append)
+        finally:
+            if wait:
+                self.wait_until_it_is_known()
+
+    @staticmethod
+    def wait_until_it_is_known():
+        for thread in threading.enumerate():
+            if thread.name == 'clipboard-later':
+                thread.join(20)
 
     def key(self, code=KeyCode.A):
         """A key the user really pressed (the hook reports it; nothing of ours is sending)."""
@@ -1127,6 +1170,11 @@ class WindowsReplaceTests(unittest.TestCase):
     def clipboard(self, **answers):
         """What the clipboard says, one answer for each question, the last one for all later ones."""
         for name, given in answers.items():
+            if not isinstance(given, list):
+                patch = mock.patch.object(input_simulation._windows_clipboard, name, given)
+                patch.start()
+                self.addCleanup(patch.stop)
+                continue
             patch = mock.patch.object(input_simulation._windows_clipboard, name,
                                       lambda *a, given=given: given.pop(0) if len(given) > 1 else given[0],
                                       create=True)
@@ -1153,6 +1201,63 @@ class WindowsReplaceTests(unittest.TestCase):
         self.rig.correct()
         self.assertEqual(self.rig.keys()[:3], [
             ('copy', 'fixed text '), ('copy', 'fixed text '), ('press', input_simulation.Key.backspace)])
+
+    def test_a_program_that_opened_the_clipboard_without_a_window_is_noticed(self):
+        self.rig.dictate()
+        self.rig.events.clear()
+        self.clipboard(can_open=[False])        # and free() says True: it asks for the window
+        with self.assertRaises(input_simulation.ClipboardBusy):
+            self.rig.correct()
+        self.assertEqual([e for e in self.rig.keys() if e[0] != 'copy'], [])
+        self.assertTrue(self.rig.sim.last_paste.armed)
+
+    def nobody_reads(self, **clipboard):
+        self.rig.dictate()
+        self.clipboard(wait_read=[win_clipboard.UNREAD], **clipboard)
+        reported = []
+        with mock.patch.object(error_log, 'report', lambda error, stage: reported.append(type(error).__name__)):
+            self.rig.correct()                          # on this thread: another one waits for the reader
+        self.assertEqual(len(reported), 1)
+        self.assertFalse(self.rig.sim.last_paste.armed)
+        return self.rig.messages
+
+    def test_a_correction_that_nobody_read_is_no_success(self):
+        self.assertEqual(self.nobody_reads(), [self.deleted(len(NEWEST))])
+
+    def test_when_the_text_is_not_on_the_clipboard_any_more_it_says_where_it_is(self):
+        said, = self.nobody_reads(keep=[False], crowded=True)
+        self.assertIn(f'deleted {len(NEWEST)} chars but the paste failed; the corrected text is in the '
+                      f'correction window', said)
+
+    def test_the_same_on_the_typing_worker_which_waits_itself(self):
+        self.rig.dictate()
+        self.clipboard(wait_read=[win_clipboard.UNREAD])
+        raised = []
+
+        def work():
+            try:
+                self.rig.correct(wait=False)
+            except input_simulation.PasteNotRead as error:
+                raised.append(error.replaced)
+        worker = threading.Thread(target=work)
+        worker.start()
+        worker.join(20)
+        self.assertEqual((raised, self.rig.messages), ([len(NEWEST)], [self.deleted(len(NEWEST))]))
+
+    def test_success_is_told_when_the_text_has_been_read_and_not_before(self):
+        self.rig.dictate()
+        read = threading.Event()
+        self.addCleanup(read.set)
+
+        def wait_read(*_arguments):
+            read.wait(20)
+            return win_clipboard.READ
+        with mock.patch.object(input_simulation._windows_clipboard, 'wait_read', wait_read):
+            self.rig.correct(wait=False)
+            self.assertEqual(self.rig.messages, [])
+            read.set()
+            self.rig.wait_until_it_is_known()
+        self.assertEqual(self.rig.messages, [f'[replaced] replaced {len(NEWEST)} chars'])
 
     def test_a_clipboard_that_is_taken_after_the_deletion_is_told_with_the_count(self):
         self.rig.dictate()

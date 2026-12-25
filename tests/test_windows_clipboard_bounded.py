@@ -102,6 +102,19 @@ class Case(unittest.TestCase):
 
 
 class ThePaste(Case):
+    def test_a_program_that_opened_it_without_a_window_is_found_by_opening_only(self):
+        loan = self.clipboard.lend('NEW')
+        self.assertTrue(loan.can_open(0))
+        with mock.patch.object(self.windows, 'open_window', lambda: None):      # as GetOpenClipboardWindow
+            self.windows.opened = MANAGER
+            self.assertTrue(loan.free(0), 'the control: nobody is named')
+            self.assertFalse(loan.can_open(0.02))
+            self.windows.opened = None
+            self.assertTrue(loan.can_open(1))
+        self.assertIsNone(self.windows.opened, 'it is closed again')
+        self.assertTrue(loan.ours())
+        loan.give_back()
+
     def test_an_ordinary_program(self):
         result, error = self.type()
         self.assertEqual((result.pasted, error), (True, None))

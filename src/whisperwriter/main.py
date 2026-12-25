@@ -2140,7 +2140,10 @@ class WhisperWriterApp(QObject):
                 self._paste_correction, text, target, submission, trailing_space,
                 lambda kind, message: self._on_gui(lambda: self.announce_paste(kind, message)))
         else:
-            self._paste_correction(text, target, submission, trailing_space, self.announce_paste)
+            # (from any thread too: how a replacement ended may be known only after a while, #352)
+            self._paste_correction(
+                text, target, submission, trailing_space,
+                lambda kind, message: _run_on_gui(self, lambda: self.announce_paste(kind, message)))
 
     def _paste_correction(self, text, target, submission, trailing_space, announce):
         """On the typing worker on Windows: nothing of Qt is touched here."""

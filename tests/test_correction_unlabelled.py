@@ -12,6 +12,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
 import unittest
 from unittest import mock
 
@@ -251,6 +252,59 @@ class AContinuousRecording(Filtered):
         panel.delete_record(wav_name(5))
         self.assertEqual(self.headers(panel), [self.header(3, 3)])
         self.assertEqual(self.chosen(panel), 3)
+
+    @contextlib.contextmanager
+    def held(self, held_name):
+        """Another program has this file open: neither removed nor replaced (#354)."""
+        def guard(real):
+            def call(path, *args, **kwargs):
+                if os.path.basename(args[0] if args else path) == held_name:
+                    raise PermissionError(13, 'in use', path)
+                return real(path, *args, **kwargs)
+            return call
+        with mock.patch.object(os, 'remove', guard(os.remove)), \
+                mock.patch.object(os, 'replace', guard(os.replace)):
+            yield
+
+    def fails_while_held(self, name):
+        """The row and what was typed for it stay, and the next deletion takes both (#354)."""
+        panel = self.ten()
+        with open(os.path.join(self.tmp, 'corrections.jsonl.bak-1'), 'w', encoding='utf-8') as f:
+            f.write('{"wav": "%s", "corrected": "x", "action": "skip"}\n' % wav_name(5))
+        self.choose(panel, 5)
+        panel.edit.setPlainText('打到一半')
+        panel.ask_delete = lambda: True
+        with self.held(name), mock.patch.object(cpn.error_log, 'report') as report:
+            self.assertFalse(panel.delete_record(wav_name(5)))
+        report.assert_called_once()
+        self.assertIn(5, self.keys(panel), 'the notice says that it is still in the list')
+        self.assertEqual(panel.state.drafts.get(wav_name(5)), '打到一半')
+        self.assertEqual((self.chosen(panel), panel.edit.toPlainText()), (5, '打到一半'))
+        self.assertFalse(cpn.training_exclusion.is_excluded(self.tmp, wav_name(5)))
+        self.assertTrue(panel.delete_record(wav_name(5)))
+        self.assertNotIn(5, self.keys(panel))
+        self.assertNotIn(wav_name(5), panel.state.drafts)
+        self.assertTrue(cpn.training_exclusion.is_excluded(self.tmp, wav_name(5)))
+
+    def test_a_deletion_that_fails_at_the_sound(self):
+        self.fails_while_held(wav_name(5))
+
+    def test_a_deletion_that_fails_at_a_backup(self):
+        self.fails_while_held('corrections.jsonl.bak-1')
+
+    def test_a_deletion_that_fails_at_the_index(self):
+        self.fails_while_held('index.tsv')
+
+    def test_one_that_the_user_had_excluded_stays_excluded_when_a_deletion_fails(self):
+        self.write_index(10)
+        panel = self.panel(10)
+        panel.state.set_excluded(wav_name(5), True)
+        panel.ask_delete = lambda: True
+        for name in (wav_name(5), 'index.tsv'):
+            with self.subTest(name), self.held(name), mock.patch.object(cpn.error_log, 'report'):
+                self.assertFalse(panel.delete_record(wav_name(5)))
+                self.assertTrue(cpn.training_exclusion.is_excluded(self.tmp, wav_name(5)))
+                self.assertIn(5, self.keys(panel))
 
     def test_a_recording_that_gets_a_segment_comes_back_whole(self):
         panel = self.session([8, 9], labelled=[8, 9], length=20)

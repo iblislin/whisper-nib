@@ -113,7 +113,10 @@ extend this section rather than styling a page by hand.
   dialog `add_action(..., variant='red')`, on the server's pages `negative`, in a context menu
   `DangerMenu.set_danger` (#327). Red says nothing about the size of the loss, the text does: what
   and how much is deleted (「刪除 3 個模型（2.4 GB）」), and whether it can come back. The way out
-  beside it (「取消」, 「保留」) is grey.
+  beside it (「取消」, 「保留」) is grey. A small mark that stands there many times (the x of each rule in
+  「固定替換」, the x on a chip) is grey at rest and red under the mouse and where the keyboard is. A
+  button that clears (「清除紀錄」) destroys too and is red from the start. There is no exception
+  (maintainer, 2026-12-25).
   **No ellipsis in a button's text** (maintainer, 2026-12-21, #237) unless a stated reason: the
   button is 「匯出」 / "Export", never 「匯出…」 / "Export…", in both languages, even when it opens a
   dialog. It says what it does; trailing dots are for a status or progress line (「正在載入模型…」)

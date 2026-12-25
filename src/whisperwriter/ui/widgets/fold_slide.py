@@ -18,8 +18,8 @@ what is below them moves, the chevron turns. The length and the curve are those 
   stays sharp and nothing jumps at the end with a scale of 125 or 150 % either.
 - The scroll bar follows the height that is shown. A page that was scrolled to its end stays at its end.
 - The mouse goes through to the page. Above the group the page is where the pictures show it, so a second
-  click on the title turns the slide round. A press below it ends the slide and does nothing else: the
-  page has something else there than what the pictures showed.
+  click on the title turns the slide round. A press below it ends the slide and does nothing else, nor
+  does the second half of a double click: the page has something else there than what the pictures showed.
 - The wheel, a key, the scroll bar, another tab, a new size and a refresh of the list end it at once, in
   the final state (`finish`).
 """
@@ -27,8 +27,8 @@ import math
 
 import shiboken6
 from fomantic_qt import table as fomantic_table
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QPainter, QPainterPath, QRegion
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import QContextMenuEvent, QPainter, QPainterPath, QRegion
 from PySide6.QtWidgets import QApplication, QWidget
 
 from whisperwriter.ui import motion, tokens
@@ -162,6 +162,10 @@ class FoldSlide(QWidget):
         self._turned = self._turn_from = self._part     # the chevron: 0 closed, 1 a quarter turn
         self._drawn = None              # where the page was scrolled to in the last frame
         self._own = False               # the bar and the layout change through this slide
+        self._swallowing = False        # a press on the pictures ended it: see _swallow
+        self._second_click = QTimer(self)
+        self._second_click.setSingleShot(True)
+        self._second_click.timeout.connect(self._swallow_no_more)
         self._over = False
         slide = table.group_animation(row)
         self._length = slide.duration()
@@ -256,7 +260,6 @@ class FoldSlide(QWidget):
         if self._over:
             return
         self._over = True
-        QApplication.instance().removeEventFilter(self)
         self.animation.stop()
         self._part = 1.0 if self.opening else 0.0
         self._show_part()
@@ -266,7 +269,39 @@ class FoldSlide(QWidget):
         self.hide()
         if shiboken6.isValid(self.table):
             self.table.slide_ended(self)
+        if not self._swallowing:
+            self._go()
+
+    def _go(self):
+        QApplication.instance().removeEventFilter(self)
         self.deleteLater()
+
+    def _swallow(self, watched, event):
+        """What belongs to the press that ended it, as in LeavingRows: the drag, the release, the
+        context menu and the second half of a double click. Hidden, the slide stays until then."""
+        kind = event.type()
+        if kind == QEvent.Type.MouseButtonPress:
+            self._swallow_no_more()         # a new click
+            return False
+        view = self.area.viewport()
+        if watched is not view and not view.isAncestorOf(watched):
+            return False
+        if kind == QEvent.Type.MouseButtonDblClick:
+            self._second_click.stop()
+            return True
+        if kind == QEvent.Type.MouseButtonRelease:
+            self._second_click.start(QApplication.doubleClickInterval())
+            return True
+        if kind == QEvent.Type.MouseMove:
+            return event.buttons() != Qt.MouseButton.NoButton
+        return (kind == QEvent.Type.ContextMenu
+                and event.reason() == QContextMenuEvent.Reason.Mouse)
+
+    def _swallow_no_more(self):
+        self._second_click.stop()
+        if self._swallowing:
+            self._swallowing = False
+            self._go()
 
     def hideEvent(self, event):  # noqa: N802
         super().hideEvent(event)            # another tab, or the window is gone
@@ -274,10 +309,15 @@ class FoldSlide(QWidget):
             self.finish()
 
     def eventFilter(self, watched, event):  # noqa: N802
-        """On the application, while it slides. Never raises: Qt calls it."""
+        """On the application, while it slides, and after a press that ended it. Never raises: Qt calls
+        it."""
         kind = event.type()
-        if ('_over' not in self.__dict__ or self._over or self._own or not isinstance(watched, QWidget)
-                or not shiboken6.isValid(self.area) or not shiboken6.isValid(self.table)):
+        if ('_over' not in self.__dict__ or not isinstance(watched, QWidget)
+                or not shiboken6.isValid(self) or not shiboken6.isValid(self.area)):
+            return False
+        if self._over:
+            return self._swallowing and self._swallow(watched, event)
+        if self._own or not shiboken6.isValid(self.table):
             return False
         if kind == QEvent.Type.Resize:
             if watched in (self.table, self.area.widget(), self.area.viewport()):
@@ -296,6 +336,7 @@ class FoldSlide(QWidget):
             if watched is not view and not view.isAncestorOf(watched):
                 self.finish()                       # the scroll bar
             elif view.mapFromGlobal(event.globalPosition()).y() >= self._seam - self._at():
+                self._swallowing = True
                 self.finish()
                 return True
         return False

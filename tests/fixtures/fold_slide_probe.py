@@ -6,7 +6,10 @@ QT_SCALE_FACTOR. Prints one JSON line: {case: {'open' / 'close': {...}}} with, i
 
     start      the first picture against the page before the click
     end        the picture with the group wholly open or closed against the page after the slide
-    unlike     each frame against the same frame of fomantic-qt's own slide of the same page
+    unlike     each frame against the same frame of fomantic-qt's own slide of the same page. For text
+               with grey edges only: where a system gives text coloured edges (subpixel text), Qt draws
+               what fades in grey, so fomantic-qt's rows lose the colours and get them back at the end;
+               the pictures keep them all the way
 
     QT_SCALE_FACTOR=1.5 python tests/fixtures/fold_slide_probe.py
 """
@@ -60,7 +63,9 @@ def run(arguments, to_title):
         for each in (page, model):
             each.toggle()
         slide = page.table.slide()
-        found = {'start': difference(page.grab(), before), 'unlike': [], 'bar': []}
+        found = {'start': difference(page.grab(), before), 'unlike': [], 'bar': [],
+                 # pixels that are not grey: the page has none but at the edges of its text
+                 'coloured': int((before.max(axis=2) - before.min(axis=2) > 6).sum())}
         while page.phase in ('opening', 'closing'):
             clock.frame()
             own_slide(model)

@@ -296,20 +296,26 @@ def transcribe_clips(rec_dir, records, model, out_path):
     post-processing: the defect counts must see it, because post-processing removes U+FFFD
     and collapses punctuation runs. The file is created exclusively with
     mode 600, because it holds hypotheses.
-    """
-    from whisperwriter import audio_clip, transcription
 
-    fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    A clip whose recording is deleted meanwhile (#354) is left out, and the file is opened for each
+    line: the deletion replaces it, and what follows has to go into the new one.
+    """
+    from whisperwriter import audio_clip, line_files, transcription
+
+    os.close(os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
     n = 0
-    with os.fdopen(fd, 'w', encoding='utf-8') as out:
-        for rec in records:
-            audio = audio_clip.read_model(os.path.join(rec_dir, store.EVAL_SUBDIR, rec['wav']))
-            raw = transcription.transcribe_local(audio, model)
-            hyp = transcription.post_process_transcription(raw)
-            out.write(json.dumps({'id': rec['id'], 'hyp': hyp, 'raw': raw},
-                                 ensure_ascii=False) + '\n')
-            out.flush()
-            n += 1
+    for rec in records:
+        clip = os.path.join(rec_dir, store.EVAL_SUBDIR, rec['wav'])
+        if not os.path.exists(clip) and store.get_clip(rec_dir, rec['id']) is None:
+            continue
+        audio = audio_clip.read_model(clip)
+        raw = transcription.transcribe_local(audio, model)
+        hyp = transcription.post_process_transcription(raw)
+        if not os.path.exists(clip):
+            continue
+        line_files.append(out_path, json.dumps({'id': rec['id'], 'hyp': hyp, 'raw': raw},
+                                               ensure_ascii=False) + '\n')
+        n += 1
     return n
 
 

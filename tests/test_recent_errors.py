@@ -293,6 +293,7 @@ class Clearing(Base):
     def test_clear_empties_the_list_and_the_file(self):
         self.blow(RuntimeError(OOM))
         block = self.block()
+        self.assertEqual(block.clear_button.kind, 'red')
         block.clear_button.click()
         self.assertEqual(block.row_count(), 0)
         self.assertFalse(block.empty_label.isHidden())

@@ -131,6 +131,7 @@ class LastPaste:
         self._switch = None
         self._switches = 0
         self._in_question = 0       # presses that are being judged now
+        self._presses = 0           # how many there were
         # Counts what may have moved the caret, armed or not: the exact replacement (#85) looks whether
         # it changed between its selection and its paste.
         self.moves = 0
@@ -270,6 +271,8 @@ class LastPaste:
                 return
             switching = key_code in SWITCH_KEYS and self._alt_held(now)
             target = self.target
+            self._presses += 1
+            this, alone = self._presses, self._in_question == 1
         # Nothing is asked while the lock is held: on X11 it is a question to the server, and everybody else
         # would wait with us.
         if self._popup_has_keyboard(target):
@@ -292,6 +295,10 @@ class LastPaste:
                     self._not_switched_locked()
             elif front is None or unseen:
                 self._disarm_locked('a key was pressed after the paste')
+            elif not alone or self._presses != this:
+                # a click is judged at the same time, or came meanwhile, on the other listener's thread: it
+                # may be what brings another window to the front
+                self._disarm_locked('Alt+Tab was not seen to change the window')
             elif front == target:
                 self._switches += 1
                 self._switch = self._switches
@@ -356,6 +363,7 @@ class LastPaste:
         with self._lock:
             target = self.target
             if is_press:
+                self._presses += 1
                 self._not_switched_locked()
         # (nothing is asked under the lock, see _on_key)
         place = None if point is None else self.desktop.at(*point, target)
