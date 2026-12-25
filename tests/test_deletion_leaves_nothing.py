@@ -579,6 +579,22 @@ class TheNoteOfAnOpenDeletion(Folder):
                 self.assertEqual(self.holding(END) + self.holding(record_delete.NOTE_PREFIX), [])
                 self.assertFalse(os.path.exists(self.path(record_delete._note_name(A))))
 
+    def test_a_note_that_cannot_be_read_now_waits(self):
+        """Held for a moment is not empty: the deletion was forgotten without a word."""
+        import builtins
+        note, real = self.open_deletion(), builtins.open
+
+        def held(path, *args, **kwargs):
+            if path == self.path(note):
+                raise PermissionError(13, 'in use', path)
+            return real(path, *args, **kwargs)
+        before = self.tree()
+        with mock.patch.object(builtins, 'open', held):
+            self.assertEqual(record_delete.finish_open_deletions(self.rec), 0)
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(record_delete.finish_open_deletions(self.rec), 1)
+        self.assertEqual(self.holding(END), [])
+
     def test_when_it_cannot_be_decided_the_recording_is_kept(self):
         """An empty note is one of an earlier version, or of a kill in the middle of writing it."""
         for content in (b'', b'{"corrections.jsonl": [', b'[]', b'null', b'{}', b'\xff',

@@ -126,11 +126,13 @@ def _mark(folder, tid, copy_places):
 
 def _untouched(folder, tid, copy_places, since):
     """Whether each text that is there now was there when the mark was made, at the time `since`. One of
-    that very moment may be of before or after, on a file system with a coarse time."""
+    that very moment may be of before or after, on a file system with a coarse time. False when the mark was
+    read and does not say; OSError when something cannot be looked at now."""
+    with open(os.path.join(folder, MARK), 'rb') as f:
+        raw = f.read()
     try:
-        with open(os.path.join(folder, MARK), 'rb') as f:
-            before = json.loads(f.read())
-    except (OSError, ValueError):
+        before = json.loads(raw)
+    except ValueError:
         return False
     return isinstance(before, list) and all(
         text in before and text[1] != since for text in _texts(folder, tid, copy_places))

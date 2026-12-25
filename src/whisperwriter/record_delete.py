@@ -449,12 +449,13 @@ def _write_note(rec_dir, wav):
 
 def _untouched(rec_dir, wav):
     """Whether what the user has made of the record is what it was when the deletion began, less what
-    the deletion has taken away since: all rows of a file at once. False when the note does not say. OSError
-    when a file with labels cannot be read now."""
+    the deletion has taken away since: all rows of a file at once. False when the note was read and does not
+    say. OSError when the note or a file with labels cannot be read now."""
+    with open(os.path.join(rec_dir, _note_name(wav)), 'rb') as f:
+        raw = f.read()
     try:
-        with open(os.path.join(rec_dir, _note_name(wav)), 'rb') as f:
-            before = json.loads(f.read())
-    except (OSError, ValueError):
+        before = json.loads(raw)
+    except ValueError:
         return False
     now = _work_on(rec_dir, wav)
     return (isinstance(before, dict) and before.keys() == now.keys()

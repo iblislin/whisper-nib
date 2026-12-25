@@ -192,6 +192,21 @@ class TheNextStart(DeletionCase):
         os.utime(mark, ns=(when, when))
         self.assert_kept()
 
+    def test_a_mark_that_cannot_be_read_now_waits(self):
+        import builtins
+        self.fail()
+        real, mark = builtins.open, self.path(self.gone, folders.MARK)
+
+        def held(path, *args, **kwargs):
+            if path == mark:
+                raise PermissionError(13, 'in use', path)
+            return real(path, *args, **kwargs)
+        before = self.tree()
+        with mock.patch.object(builtins, 'open', held):
+            folders.finish(self.root, [])
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(self.start(), [self.keep])
+
     def test_when_it_cannot_be_decided_it_is_kept(self):
         for content in (b'', b'[[1, 2', b'{}', b'null', b'\xff', b'[1]', b'[]'):
             with self.subTest(content):
