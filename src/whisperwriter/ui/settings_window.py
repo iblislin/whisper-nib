@@ -1938,9 +1938,15 @@ class SettingsWindow(Window):
         column = self.tabs.column_reserve()
         width = max(1, min(PREFERRED_SIZE[0] + column, available.width() - FRAME_ALLOWANCE[0]))
         height = max(1, min(PREFERRED_SIZE[1], available.height() - FRAME_ALLOWANCE[1]))
-        self.setMinimumSize(min(MINIMUM_SIZE[0] + column, width), min(MINIMUM_SIZE[1], height))
+        self.setMinimumSize(min(MINIMUM_SIZE[0] + column + self.minimum_room(), width),
+                            min(MINIMUM_SIZE[1], height))
         self.resize(width, height)
         self.center_on_screen()
+
+    def minimum_room(self):
+        """What the smallest width has on top of the form and the column of tabs (the main
+        window adds room for its pages, #374). A screen too narrow for it gives it up."""
+        return 0
 
     def control_width_at_minimum(self):
         """The width a control gets in a field on the page itself when the window is at its

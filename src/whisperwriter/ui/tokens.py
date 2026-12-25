@@ -495,6 +495,13 @@ DROP_ZONE_ICON_GAP_EM = 0.5
 DROP_ZONE_STRIP_ICON_EM = 1.5
 DROP_ZONE_BORDER_EM = 0.12               # the dashed / solid border's width
 
+# -- the main window (#374) ----------------------------------------------------------------------
+# Its smallest width is the form's plus the column of tabs plus this room, about 60 px at the base
+# font, which the list of the transcripts page gives to the file names (the maintainer's choice by
+# eye, 2026-12-25). WhisperNib's own; a screen too narrow for it goes without.
+MAIN_WINDOW_ROOM_EM = 3.5
+
+
 def px(em, base_px):
     """An em/rem length in logical pixels for a base font of base_px (never below 1)."""
     return max(1, round(em * base_px))

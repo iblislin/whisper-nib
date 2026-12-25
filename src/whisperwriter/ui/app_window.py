@@ -736,6 +736,10 @@ class AppWindow(SettingsWindow):
         # again, now that the column and the extra tab titles need room too
         self.fit_to_screen()
 
+    def minimum_room(self):
+        """#374: room for ordinary file names in the list of the 「逐字稿」 page."""
+        return theme.px(theme.MAIN_WINDOW_ROOM_EM, _base(self))
+
     def show_activation_keys(self):
         """The 「狀態」 page shows the activation keys now in force (an Apply changed them live)."""
         self.status_page.set_listening_keys(

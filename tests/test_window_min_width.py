@@ -3,7 +3,9 @@
 """
 #374: at the main window's smallest width no page is wider than its viewport, in English and in
 Traditional Chinese. The pages have no horizontal scroll bar, so what is wider is cut off at the
-right. `tests/test_settings_layout.py` measures the settings pages of the form; this one builds
+right. The smallest width is the form's, the column's and a room for file names
+(`MAIN_WINDOW_ROOM_EM`), and no wider than the screen allows: the pages are looked at with the
+room and on a screen that has none for it. `tests/test_settings_layout.py` measures the settings pages of the form; this one builds
 the whole `AppWindow` and looks at every tab of its column, with the pages that list data full
 and with long words in that data.
 
@@ -32,12 +34,13 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import tab_switch_probe as probe  # noqa: E402  (the window with every page full)
 from theme_support import apply_theme_fresh  # noqa: E402
 
-from PySide6.QtCore import QEvent, QPoint  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402
 
 LONG_NAME = 'recording_2026-01-01_' + 'x' * 70 + '.mp4'     # one word, no place to break
 LONG_CJK = '這是一段很長而且沒有空白的錄音檔名' * 4 + '.m4a'
+SMALL_SCREEN = (853, 480)       # 1280 x 720 at 150 %, in logical pixels
 
 
 class EveryPageEnglish(unittest.TestCase):
@@ -112,7 +115,54 @@ class EveryPageEnglish(unittest.TestCase):
         self.assertLessEqual(ask, viewport,
                              f'{where}: the page asks for {ask} px of a {viewport} px viewport')
 
+    def use_screen(self, width, height):
+        """Size the window as on a screen of this many logical pixels, until the test ends."""
+        from whisperwriter.ui import settings_window as sw
+        screen = mock.MagicMock()
+        screen.availableGeometry.return_value = QRect(0, 0, width, height)
+        with mock.patch.object(sw.QGuiApplication, 'primaryScreen', return_value=screen):
+            self.window.fit_to_screen()
+        self.addCleanup(self.window.fit_to_screen)
+
+    def base_width(self):
+        """The smallest width without the room: the form's and the column's."""
+        from whisperwriter.ui import settings_window as sw
+        return sw.MINIMUM_SIZE[0] + self.window.tabs.column_reserve()
+
+    def room(self):
+        from whisperwriter.ui import theme
+        return theme.px(theme.MAIN_WINDOW_ROOM_EM, self.window.fontInfo().pixelSize())
+
+    def test_the_smallest_width_has_room_for_the_names(self):
+        self.use_screen(1920, 1080)
+        self.assertGreater(self.room(), 0)
+        self.assertEqual(self.window.minimumWidth(), self.base_width() + self.room())
+        # a window that was narrower (saved so, or set so) is brought to it
+        self.window.resize(self.base_width(), 600)
+        self.assertEqual(self.window.width(), self.base_width() + self.room())
+
+    def test_a_small_screen_is_never_exceeded_and_the_pages_fit_there(self):
+        from whisperwriter.ui import settings_window as sw
+        width, height = SMALL_SCREEN
+        self.use_screen(width, height)
+        allowed = width - sw.FRAME_ALLOWANCE[0]
+        self.assertEqual(self.window.minimumWidth(),
+                         min(self.base_width() + self.room(), allowed))
+        self.assertLessEqual(self.window.width(), width)
+        self.check_every_page()
+
+    def test_every_page_fits_without_the_room(self):
+        """A screen with no room for it at all: the form's width and the column's."""
+        from whisperwriter.ui import settings_window as sw
+        self.use_screen(self.base_width() + sw.FRAME_ALLOWANCE[0], 1080)
+        self.assertEqual(self.window.minimumWidth(), self.base_width())     # control
+        self.check_every_page()
+        self.check_every_state()
+
     def test_every_page_of_the_column_fits(self):
+        self.check_every_page()
+
+    def check_every_page(self):
         count = self.window.tabs.count()
         names = [self.window.tabs.tabText(i) for i in range(count)]
         # control: the pages that are no settings, and the settings
@@ -195,6 +245,9 @@ class EveryPageEnglish(unittest.TestCase):
         self.assertLessEqual(zone.minimumSizeHint().width(), zone.width(), where)
 
     def test_the_transcripts_page_fits_in_every_state(self):
+        self.check_every_state()
+
+    def check_every_state(self):
         for state, past, queued, engine in (('empty', 0, 0, None),
                                             ('message api', 0, 0, 'api'),
                                             ('message no model', 0, 0, 'no_model'),
