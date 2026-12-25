@@ -6,7 +6,8 @@ with two faces, both built once:
 
 - to choose: the title, a dropdown of the programs with 「開始錄製」 beside it, and one line below. With a
   program chosen the line says that others may have to be told; before the very first recording that
-  is a message to be confirmed, once (`capture_notice_seen` in ui-state.json);
+  is a message to be confirmed, once (`capture_notice_seen` in ui-state.json). A second line when the disk
+  has room for less than the longest time. After a recording that nobody stopped, why it ended;
 - while it records: the sign, the program, the time, the level of the last half minute, 「停止錄製」,
   and one line that says whether sound arrives.
 
@@ -22,9 +23,10 @@ import os
 import re
 import tempfile
 
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal, Slot
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from fomantic_qt.contrib.download import format_size
 
 from whisperwriter import app_paths, icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -41,6 +43,7 @@ CONTEXT = 'transcripts'
 STATE_KEY = 'capture_notice_seen'
 
 SILENT_AFTER_S = 30.0           # this long without sound is worth a word
+LEAST_S = 600.0                 # with room for less than this a recording does not begin
 LEVELS = 400                    # bars kept: more than a wide page has room for
 QUIET_DBFS, LOUD_DBFS = live_session.QUIET_DBFS, -6.0       # the lowest bar, and the highest
 
@@ -61,6 +64,12 @@ STARTING = QT_TRANSLATE_NOOP('transcripts', 'Starting…')
 ARRIVES = QT_TRANSLATE_NOOP('transcripts', 'Sound arrives. The transcript is made after you stop.')
 SILENT_SECONDS = QT_TRANSLATE_NOOP('transcripts', 'No sound for {count} seconds. Still recording.')
 SILENT_MINUTES = QT_TRANSLATE_NOOP('transcripts', 'No sound for {count} minutes. Still recording.')
+NO_ROOM = QT_TRANSLATE_NOOP(
+    'transcripts', 'The disk has too little room. Free at least {size}, then start again.')
+ROOM_FOR = QT_TRANSLATE_NOOP(
+    'transcripts', 'The disk has room for about {time}. The recording then stops by itself and is kept.')
+HOURS = QT_TRANSLATE_NOOP('transcripts', '{count} hours')
+MINUTES = QT_TRANSLATE_NOOP('transcripts', '{count} minutes')
 
 
 # -- the question before the first recording --------------------------------------------------------
@@ -160,8 +169,12 @@ class CaptureBlock(QFrame):
     startRequested = Signal(object)     # the live_session.AudioSource to record
     stopRequested = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, room=None):
+        """`room()` returns the program_recording.Room on the disk, or None; asked when a program is chosen
+        and at each press of the start button."""
         super().__init__(parent)
+        self._room = room or (lambda: None)
+        self._room_for = None           # the key of the program that the room was looked at for
         self.setObjectName('transcripts_capture')
         self.setProperty('recording', False)
         self._sources = None            # None: not known yet
@@ -222,6 +235,15 @@ class CaptureBlock(QFrame):
         self.understood_button.clicked.connect(self._confirm_notice)
         column.addWidget(self.first_notice)
         self._notice_seen = notice_seen()
+        self.room_note = _label()
+        self.room_note.hide()
+        column.addWidget(self.room_note)
+        self.end_notice = Message('', '', variant='info')
+        self.end_notice.setObjectName('transcripts_capture_end')
+        self.end_button = self.end_notice.add_action(Button(translate(CONTEXT, UNDERSTOOD)))
+        self.end_button.clicked.connect(self._end_read)
+        self.end_notice.hide()
+        column.addWidget(self.end_notice)
 
     def _build_recorder(self):
         column = self._column(self.recorder)
@@ -280,7 +302,14 @@ class CaptureBlock(QFrame):
             self.dropdown.set_items(items)          # (comes back here when the chosen one has gone)
             self.dropdown.set_item_hidden(0, True)  # what the box says before a choice is no choice
         self.dropdown.setEnabled(not nothing)
+        key = self.dropdown.value()
         chosen = self.chosen() is not None
+        if not chosen:
+            self._room_for = None
+            self.room_note.hide()
+        elif key != self._room_for:
+            self._room_for = key
+            self._look_at_room()
         self.start_button.setEnabled(chosen and self._notice_seen)
         self.first_notice.setVisible(chosen and not self._notice_seen)
         self.choice_note.setText(translate(CONTEXT, NOTHING_HELP if nothing else CONSENT))
@@ -292,10 +321,38 @@ class CaptureBlock(QFrame):
         self._show_choice()
         self.start_button.setFocus(Qt.FocusReason.OtherFocusReason)
 
+    def _look_at_room(self):
+        """Say what the disk has room for when that is less than the longest time; whether it is enough to
+        begin. The start button stays as it is: the next press looks again."""
+        room = self._room()
+        note, level = '', 'normal'
+        if room is not None and room.seconds < LEAST_S:
+            level = 'warning'
+            note = translate(CONTEXT, NO_ROOM).format(size=format_size(room.missing_for(LEAST_S)))
+        elif room is not None and room.seconds < (room.limit_s or live_session.MAX_SESSION_S):
+            count, words = ((int(room.seconds // 3600), HOURS) if room.seconds >= 2 * 3600
+                            else (int(room.seconds // 600) * 10, MINUTES))
+            note = translate(CONTEXT, ROOM_FOR).format(time=translate(CONTEXT, words).format(count=count))
+        set_note(self.room_note, note, level)
+        self.room_note.setVisible(bool(note))
+        return level == 'normal'
+
     def _start(self):
         source = self.chosen()
-        if source is not None:
+        if source is not None and self._look_at_room():
             self.startRequested.emit(source)
+
+    def show_end(self, header, text):
+        """Why the last recording stopped, although nobody stopped it, until it is read or the next one
+        begins."""
+        self.end_notice.set_header(header)
+        self.end_notice.setText(text)
+        self.end_notice.show()
+
+    @Slot()
+    def _end_read(self):
+        self.dropdown.setFocus(Qt.FocusReason.OtherFocusReason)     # (as in set_live)
+        self.end_notice.hide()
 
     # -- while it records ------------------------------------------------------------------------
 
@@ -309,17 +366,19 @@ class CaptureBlock(QFrame):
         if live:
             self.name_label.setText(translate(CONTEXT, RECORDING).format(name=_breakable(source.name)))
             self.level_bars.clear()
+            self.end_notice.hide()
         if live == self._live:
             return
         self._live = live
         had_focus = self.isAncestorOf(self.window().focusWidget()) if self.window().focusWidget() else False
-        self.chooser.setVisible(not live)
-        self.recorder.setVisible(live)
+        comes, goes = (self.recorder, self.chooser) if live else (self.chooser, self.recorder)
+        comes.show()
+        if had_focus:           # before the other goes: Qt would give it to whatever is next, and scroll there
+            (self.stop_button if live else self.dropdown).setFocus(Qt.FocusReason.OtherFocusReason)
+        goes.hide()
         self.setProperty('recording', live)
         self.style().unpolish(self)
         self.style().polish(self)
-        if had_focus:           # else it goes to whatever comes next on the page
-            (self.stop_button if live else self.dropdown).setFocus(Qt.FocusReason.OtherFocusReason)
 
     def show_state(self, state):
         """The live_session.SessionState, some times a second: only what differs is painted."""

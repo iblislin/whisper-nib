@@ -221,17 +221,22 @@ def still_recording(names=PROGRAM_NAMES, live=False, silent_s=None, elapsed_s=75
 
     class StillRecording(QObject):
         changed = Signal()
+        ended = Signal(str, str)
         sourcesChanged = Signal()
 
         def __init__(self):
             super().__init__()
             self.live, self.silent_s, self.level = live, silent_s, -120.0
+            self.on_disk = None         # a program_recording.Room
 
         def available(self):
             return True
 
         def watch(self, _on):
             pass
+
+        def room(self):
+            return self.on_disk
 
         def sources(self):
             return [live_session.AudioSource(f'program-{n}', name, n + 1 < len(names))

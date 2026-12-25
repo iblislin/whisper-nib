@@ -1977,6 +1977,19 @@ class Misc(Section):
             'This helps most when the processor does the transcribing. It does not change the '
             'graphics card: there the file waits between its sentences while you dictate, with '
             'this setting on or off. The next file uses the new choice.'))
+    # #376. A file without it gets the default (no schema step: the default is valid).
+    capture_max_hours: int = Field(
+        4, ge=0, le=24, title="Longest recording of a window's sound",
+        json_schema_extra=ui(apply='live', portability=PORTABLE, step=1, suffix=' h', unlimited=0,
+                             unlimited_text=QT_TRANSLATE_NOOP(
+                                 'config:misc.capture_max_hours', 'No limit')),
+        description=(
+            "How long a recording of a window's sound (the Transcripts page) may run. It then stops by "
+            'itself, so that a forgotten one does not fill the disk. What was recorded is kept, and its '
+            'transcript is made.\n\n'
+            'One hour takes about 0.7 GB while it is recorded, and about half of that afterwards.\n\n'
+            'Unlimited (0 in the configuration file): it runs until you stop it or the disk is nearly '
+            'full. The next recording uses the new choice.'))
 
 
 class CorrectionPopup(Section):

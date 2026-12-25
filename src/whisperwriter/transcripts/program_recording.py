@@ -15,15 +15,20 @@ is asked, and a sound system that hangs must not hold up the window.
 GUI thread. What captures the sound is a `live_session.Capture`; without one nothing can be recorded.
 """
 import datetime
+import math
+import os
+import shutil
 import threading
+from typing import NamedTuple
 
 from PySide6.QtCore import QObject, Signal, Slot
 
 from whisperwriter import gui_thread
-from whisperwriter.transcripts import live_session
+from whisperwriter.transcripts import live_session, session_audio
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 LOOK_EVERY_S = 1.0              # how often the programs that play are asked for
+RATE, CHANNELS = 48000, 2       # what the captures give
 
 
 class _Watch:
@@ -68,17 +73,31 @@ def _look_for_sources(list_sources, wanted, closed, every_s, relay):
         closed.wait(every_s)
 
 
+class Room(NamedTuple):
+    """What the disk has room for. `seconds` of a recording, less than 0 when not even the reserve is free;
+    `limit_s` is the longest time that is set, None for no limit."""
+    seconds: float
+    limit_s: float
+    bytes_per_s: float
+
+    def missing_for(self, seconds):
+        """The bytes that have to be freed for a recording of `seconds`, 0 when there is room."""
+        return max(0, math.ceil((seconds - self.seconds) * self.bytes_per_s))
+
+
 class ProgramRecording(QObject):
-    """`engine_info` returns the (model, backend) labels of a new transcript. `now`, `session` and
-    `look_every_s` are for the tests: the local time, what makes a session, and LOOK_EVERY_S."""
+    """`engine_info` returns the (model, backend) labels of a new transcript, `limit` the longest time of
+    the next recording in seconds, None for no limit. `now`, `session`, `look_every_s` and `disk_usage` are
+    for the tests: the local time, what makes a session, LOOK_EVERY_S, and shutil's."""
 
     changed = Signal()              # state() has something new, or a recording began or ended
     ended = Signal(str, str)        # transcript id, why (live_session.STOP_*)
     sourcesChanged = Signal()       # sources() has something new
 
     def __init__(self, store, queue, capture=None, *, engine_info=None,
-                 max_s=live_session.MAX_SESSION_S, now=datetime.datetime.now,
-                 session=live_session.LiveSession, look_every_s=LOOK_EVERY_S, parent=None):
+                 limit=lambda: live_session.MAX_SESSION_S, now=datetime.datetime.now,
+                 session=live_session.LiveSession, look_every_s=LOOK_EVERY_S,
+                 disk_usage=shutil.disk_usage, parent=None):
         super().__init__(parent)
         self._sources = None
         self._wanted = False
@@ -88,7 +107,7 @@ class ProgramRecording(QObject):
             self._watch.relay.ready.connect(self._on_sources)
             self.destroyed.connect(self._watch.close)
         self._store, self._queue, self._capture = store, queue, capture
-        self._engine_info, self._max_s = engine_info, max_s
+        self._engine_info, self.limit_s, self._disk_usage = engine_info, limit, disk_usage
         self._now, self._make_session = now, session
         self._session = None            # the one that records
         self._source = None             # and the AudioSource it records
@@ -96,6 +115,19 @@ class ProgramRecording(QObject):
     def available(self):
         """Whether this computer can record a program's sound."""
         return self._capture is not None
+
+    def room(self):
+        """The Room on the disk of the transcripts now, None when it does not say. An estimate, for sound
+        as the captures give it. Asks the file system: for a click, not for a timer."""
+        folder = self._store.root
+        while not os.path.isdir(folder) and os.path.dirname(folder) != folder:
+            folder = os.path.dirname(folder)
+        try:
+            free = self._disk_usage(folder).free
+        except OSError:
+            return None
+        per_s = session_audio.bytes_needed(RATE, CHANNELS, 3600) / 3600
+        return Room((free - session_audio.MIN_FREE_BYTES) / per_s, self.limit_s(), per_s)
 
     # -- the programs --------------------------------------------------------------------------
 
@@ -152,7 +184,7 @@ class ProgramRecording(QObject):
             raise RuntimeError('there is nothing that captures sound')
         session = self._make_session(
             self._store, self._capture, source=source.key,
-            name=f'{source.name} {self._now():%Y-%m-%d %H:%M}', queue=self._queue, max_s=self._max_s,
+            name=f'{source.name} {self._now():%Y-%m-%d %H:%M}', queue=self._queue, max_s=self.limit_s(),
             engine_info=self._engine_info, parent=self)
         try:
             tid = session.start()

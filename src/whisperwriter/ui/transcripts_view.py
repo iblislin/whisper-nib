@@ -68,7 +68,7 @@ from whisperwriter.ui.correction_panel import CorrectionPanel
 from whisperwriter.ui.drop_zone import DropZone
 from whisperwriter.ui.export_toolbox import ExportToolbox, open_in_file_manager
 from whisperwriter.ui.failure_words import (
-    DETAIL_HINT, FAILED_DETAIL_HINT, detail, failure_text, no_ffmpeg_text,
+    DETAIL_HINT, FAILED_DETAIL_HINT, detail, failure_text, no_ffmpeg_text, recording_end,
 )
 from whisperwriter.ui.transcript_source import TranscriptSource, is_another_file, source_problem
 from whisperwriter.ui.window_base import em
@@ -163,6 +163,9 @@ MISSING_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Source file not found')
 MISSING_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'The text is kept, but there is no audio to play until you point to the '
                    'recording again.')
+SOUND_GONE_TEXT = QT_TRANSLATE_NOOP(
+    'transcripts', 'Its sound file was deleted or moved outside WhisperNib. The text is still here, and '
+                   'you can correct and export it. It cannot be played any more.')
 CHANGED_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'Its size or its time is not what it was. The text is kept, but it cannot be played '
                    'or resumed. If it is the same recording, choose it again.')
@@ -401,7 +404,7 @@ class TranscriptsView(QWidget):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.addWidget(self.drop_zone)
         if self.recording is not None:
-            self.capture_block = CaptureBlock()
+            self.capture_block = CaptureBlock(room=self.recording.room)
             self.capture_block.startRequested.connect(self._start_recording)
             self.capture_block.stopRequested.connect(self._stop_recording)
             left_layout.addWidget(self.capture_block)
@@ -510,6 +513,7 @@ class TranscriptsView(QWidget):
         if self.recording is not None:
             self.recording.changed.connect(self._recording_changed)
             self.recording.sourcesChanged.connect(self._sources_changed)
+            self.recording.ended.connect(self._recording_ended)
             self._sources_changed()
             self._recording_changed()
 
@@ -578,6 +582,12 @@ class TranscriptsView(QWidget):
             self.recordingShown.emit(source is not None)
         if source is not None and self.isVisible():
             block.show_state(self.recording.state())
+
+    @Slot(str, str)
+    def _recording_ended(self, tid, reason):
+        words = recording_end(self.store, tid, reason)
+        if words is not None:
+            self.capture_block.show_end(*words)
 
     def _start_recording(self, source):
         def start():
@@ -1199,8 +1209,11 @@ class TranscriptsView(QWidget):
         missing = self.store.source_state(transcript) == 'missing'
         if missing:
             self.missing_message.set_header(source_problem(transcript))
-            self.missing_message.setText(translate(
-                CONTEXT, CHANGED_TEXT if is_another_file(transcript) else MISSING_TEXT))
+            recorded = transcript.kind == transcript_store.KIND_RECORDING   # (no file to choose again)
+            self.missing_message.setText(translate(CONTEXT, (
+                SOUND_GONE_TEXT if recorded
+                else CHANGED_TEXT if is_another_file(transcript) else MISSING_TEXT)))
+            self.missing_message.actions_widget.setVisible(not recorded)
         self.missing_message.setVisible(missing)
 
     def relocate(self):
@@ -1288,7 +1301,11 @@ class TranscriptsView(QWidget):
         if not clips:
             return None
         transcript = self.source.transcript()
-        if self.store.source_state(transcript) == 'missing':
+        gone = self.store.source_state(transcript) == 'missing'
+        if gone and transcript.kind == transcript_store.KIND_RECORDING:
+            Modal.message(self, source_problem(transcript), translate(CONTEXT, SOUND_GONE_TEXT))
+            return None
+        if gone:
             # the same as the playback of a row: no audio without the file, and the way to point
             # at it again (the message above the sentences has the same button)
             if Modal.confirm(self, source_problem(transcript),

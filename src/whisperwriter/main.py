@@ -304,6 +304,12 @@ def _transcripts_low_priority():
     return bool(ConfigManager.get_config_value('misc', 'transcripts_low_priority'))
 
 
+def _longest_capture_s():
+    """The longest recording of a window's sound (#376) in seconds, None for no limit."""
+    hours = ConfigManager.get_config_value('misc', 'capture_max_hours')
+    return hours * 3600.0 if hours else None
+
+
 def _recording_mode():
     return ConfigManager.get_config_value('recording_options', 'recording_mode')
 
@@ -2477,7 +2483,8 @@ class WhisperWriterApp(QObject):
         queue.jobProgress.connect(self._on_transcript_progress)
         queue.jobFinished.connect(self._on_transcript_finished)
         self.program_recording = ProgramRecording(
-            store, queue, app_capture.backend(), engine_info=self._transcripts_engine_info, parent=self)
+            store, queue, app_capture.backend(), engine_info=self._transcripts_engine_info,
+            limit=_longest_capture_s, parent=self)
         view = self.transcripts_view = TranscriptsView(
             queue, store, self._transcripts_engine_status,
             self._switch_transcripts_to_local, self._download_transcripts_model,
@@ -2489,6 +2496,7 @@ class WhisperWriterApp(QObject):
             self.capture_label = CaptureLabel(self.program_recording, getattr(self, 'rec_indicator', None))
             self.capture_label.clicked.connect(self.open_transcripts_page)
             self.program_recording.changed.connect(self._show_recording_in_tray)
+            self.program_recording.ended.connect(self._on_recording_ended)
         window = getattr(self, 'settings_window', None)
         if window is not None:
             window.set_transcripts_view(view)
@@ -2562,6 +2570,14 @@ class WhisperWriterApp(QObject):
         """#376; some times a second while a window's sound is recorded: the tray compares."""
         source = self.program_recording.source()
         self.tray.set_recording(None if source is None else source.name)
+
+    @Slot(str, str)
+    def _on_recording_ended(self, tid, reason):
+        """#376: a notice for an end that the user did not ask for; the page may be closed."""
+        from whisperwriter.ui.failure_words import recording_end
+        words = recording_end(self.transcripts_store, tid, reason)
+        if words is not None:
+            self.notify(*words, self.open_transcripts_page)
 
     @Slot(str, float, float)
     def _on_transcript_progress(self, tid, processed_s, total_s):

@@ -75,6 +75,60 @@ SENTENCES = {
 }
 
 
+# Why a recording with sound in it ended although nobody stopped it (live_session.STOP_*): what happened,
+# and what the user can do when there is something.
+_CAPTURE_ENDED = (
+    QT_TRANSLATE_NOOP('transcripts', 'The sound of the program no longer arrives, so the recording has stopped'),
+    QT_TRANSLATE_NOOP('transcripts', 'To go on, start a new recording.'))
+ENDED = {
+    'target_exited': (
+        QT_TRANSLATE_NOOP('transcripts', 'The recorded program was closed, so the recording has stopped'), None),
+    'limit': (
+        QT_TRANSLATE_NOOP('transcripts', 'The longest time is over, so the recording has stopped'),
+        QT_TRANSLATE_NOOP('transcripts', 'You can set a longer time in the settings, under Misc.')),
+    'disk_full': (
+        QT_TRANSLATE_NOOP('transcripts', 'The disk is nearly full, so the recording has stopped'),
+        QT_TRANSLATE_NOOP('transcripts', 'Free some space before you record again.')),
+    'file_full': (
+        QT_TRANSLATE_NOOP('transcripts', 'The disk takes no larger file, so the recording has stopped'),
+        QT_TRANSLATE_NOOP('transcripts', 'To go on, start a new recording.')),
+    'io': (
+        QT_TRANSLATE_NOOP('transcripts', 'The disk could not be written, so the recording has stopped'),
+        QT_TRANSLATE_NOOP('transcripts', 'Check that the disk is connected and has room.')),
+    'capture_failed': _CAPTURE_ENDED,
+    'format': _CAPTURE_ENDED,
+    'violation': (
+        QT_TRANSLATE_NOOP(
+            'transcripts', 'Sound came from a program that you did not choose, so the recording has stopped'),
+        QT_TRANSLATE_NOOP('transcripts', 'That sound was not kept.')),
+}
+KEPT = QT_TRANSLATE_NOOP('transcripts', 'What was recorded is kept and made into a transcript.')
+KEPT_WAITS = QT_TRANSLATE_NOOP(
+    'transcripts', 'What was recorded is kept. For its transcript, press Resume at the end of its row in the list.')
+NOTHING_RECORDED = QT_TRANSLATE_NOOP('transcripts', 'No sound was recorded')
+
+
+def ended_words(reason, status):
+    """(header, text) for a recording that has ended for `reason`; `status` is that of its transcript now.
+    None for an end that the user asked for."""
+    if reason not in ENDED:
+        return None
+    if status == 'failed':          # it had no sound
+        return translate(CONTEXT, NOTHING_RECORDED), failure_text(reason)
+    header, advice = ENDED[reason]
+    kept = translate(CONTEXT, KEPT_WAITS if status == 'interrupted' else KEPT)
+    return translate(CONTEXT, header), '\n'.join(
+        [kept] + ([translate(CONTEXT, advice)] if advice else []))
+
+
+def recording_end(store, tid, reason):
+    """ended_words for the transcript `tid` of the store; None also when it was deleted meanwhile."""
+    try:
+        return ended_words(reason, store.head(tid).status)
+    except (KeyError, OSError, ValueError):
+        return None
+
+
 def no_ffmpeg_text():
     return translate(CONTEXT, NO_FFMPEG_WINDOWS if sys.platform == 'win32' else NO_FFMPEG_LINUX)
 

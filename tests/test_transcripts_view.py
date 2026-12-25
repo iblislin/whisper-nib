@@ -1649,6 +1649,32 @@ class Review(Case):
         self.assertEqual(self.store.load(record.id).source_path, moved)
         wait_until(lambda: window.panel.player.source() == '0', what='audio after relocating')
 
+    def test_the_sound_of_a_recording_is_gone(self):         # #376
+        """Its file is in our own folder: there is no other one to choose."""
+        made = self.store.create_recording('Finch Player', 'model.bin', 'whisper.cpp')
+        self.store.set_audio(made.id, 'audio.wav', 10.0)
+        self.store.append_cues(made.id, [tstore.TranscriptCue(0.0, 2.0, 'one')], 10.0)
+        self.store.set_status(made.id, tstore.DONE)
+        file = self.transcript(name='gone.mp4', n=2)
+        os.remove(file.source_path)
+        window = self.window(None)
+        window.open_transcript(made.id)
+        message = window.missing_message
+        self.assertTrue(message.isVisible())
+        self.assertEqual(message.header_text(), '找不到這段錄音的聲音')
+        self.assertIn('文字還在', message.text())
+        self.assertNotIn('選擇', message.text())
+        self.assertFalse(window.relocate_button.isVisible())
+        self.assertEqual(window.panel.timeline.message(), message.header_text(), 'one reason')
+        window.toolbox.set_whole(True)
+        with mock.patch.object(tw.Modal, 'message') as said, mock.patch.object(tw.Modal, 'confirm') as asked:
+            self.assertIsNone(window.export_audio())
+        self.assertEqual(said.call_args.args[1:], (message.header_text(), message.text()))
+        asked.assert_not_called()
+        window.open_transcript(file.id)         # control: a file can be chosen again
+        self.assertTrue(window.relocate_button.isVisible())
+        self.assertEqual(message.header_text(), '找不到原始檔')
+
     def test_a_changed_file_of_the_same_name_is_treated_as_missing(self):
         record = self.transcript(n=1)
         with open(record.source_path, 'wb') as f:

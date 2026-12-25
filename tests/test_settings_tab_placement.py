@@ -136,6 +136,7 @@ class CorrectionTab(unittest.TestCase):
         fields = [path for kind, path in order if kind == 'field']
         self.assertEqual(fields, ['misc.print_to_terminal', 'misc.log_dir', 'misc.ui_language',
                                   'misc.transcripts_low_priority',     # #79
+                                  'misc.capture_max_hours',            # #376
                                   'post_processing.paste_key_hold_ms'])   # #184, Windows
         # the one header is the section 「相容性」, directly before that setting (the block of
         # #159 follows it); a Linux window hides both (tests/test_run_as_admin_block.py)

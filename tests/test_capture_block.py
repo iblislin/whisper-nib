@@ -28,6 +28,7 @@ import test_program_recording as tpr  # noqa: E402
 from test_theme import themed  # noqa: E402
 from whisperwriter import app_paths  # noqa: E402
 from whisperwriter.transcripts import live_session as ls  # noqa: E402
+from whisperwriter.transcripts.program_recording import Room  # noqa: E402
 from whisperwriter.ui import block_glide, capture_block, motion, transcripts_view  # noqa: E402
 from whisperwriter.ui.stylesheet import NOTE_LEVEL  # noqa: E402
 
@@ -225,6 +226,67 @@ class WhileItRecords(BlockCase):
         self.assertIn('<b>bold</b>', block.name_label.text())
 
 
+class RoomOnTheDisk(BlockCase):
+    """Said when a program is chosen, and looked at again with each press of the button."""
+    HOUR = 3600.0
+
+    def choose_with(self, seconds, limit_s=4 * HOUR):
+        self.room = None if seconds is None else Room(seconds, limit_s, 280_000)
+        self.asked, self.begun = [], []
+        capture_block.remember_notice()
+        block = capture_block.CaptureBlock(room=lambda: self.asked.append(1) or self.room)
+        self.addCleanup(block.deleteLater)
+        block.startRequested.connect(self.begun.append)
+        block.resize(600, 300)
+        block.show()
+        block.set_sources(ALL)
+        self.assertEqual(self.asked, [], 'the disk is not looked at before a choice')
+        block.dropdown.set_value('m')
+        return block
+
+    def test_enough_says_nothing(self):
+        for seconds, limit_s in ((4.1 * self.HOUR, 4 * self.HOUR), (4.1 * self.HOUR, None), (None, None)):
+            with self.subTest(seconds=seconds, limit_s=limit_s):
+                block = self.choose_with(seconds, limit_s)
+                self.assertIsNone(self.note(block.room_note))
+                block.start_button.click()
+                self.assertEqual(self.begun, [MEETING])
+
+    def test_less_than_the_longest_time(self):
+        for seconds, limit_s, said in ((2.9 * self.HOUR, 4 * self.HOUR, '2 小時'),
+                                       (3 * self.HOUR, None, '3 小時'),
+                                       (1.9 * self.HOUR, 4 * self.HOUR, '110 分鐘'),
+                                       (660.0, 4 * self.HOUR, '10 分鐘')):
+            with self.subTest(seconds=seconds, limit_s=limit_s):
+                block = self.choose_with(seconds, limit_s)
+                self.assertIn(said, self.note(block.room_note))
+                self.assertIn('自動停止', self.note(block.room_note))
+                self.assertIn('請先告訴對方', self.note(block.choice_note), 'that one stays')
+                block.start_button.click()
+                self.assertEqual(self.begun, [MEETING], 'it may begin')
+
+    def test_too_little_begins_nothing_until_there_is_room(self):
+        block = self.choose_with(100.0)
+        self.assertIn('清出至少 140.0 MB', self.note(block.room_note))
+        self.assertEqual(block.room_note.property(NOTE_LEVEL), 'warning')
+        block.start_button.click()
+        self.assertEqual(self.begun, [])
+        self.room = Room(9 * self.HOUR, 4 * self.HOUR, 280_000)     # the user has made room
+        block.start_button.click()
+        self.assertEqual(self.begun, [MEETING])
+        self.assertIsNone(self.note(block.room_note))
+
+    def test_the_list_that_changes_does_not_ask_the_disk(self):
+        block = self.choose_with(100.0)
+        asked = len(self.asked)
+        block.set_sources([MEETING._replace(playing=False), PLAYER])
+        block.set_sources(ALL)
+        self.assertEqual(len(self.asked), asked)
+        self.assertIsNotNone(self.note(block.room_note))
+        block.set_sources([PLAYER])
+        self.assertIsNone(self.note(block.room_note), 'nothing is chosen any more')
+
+
 class PageCase(BlockCase):
     WIDTH = 640
 
@@ -367,6 +429,42 @@ class OnThePage(PageCase):
         self.until(lambda: view.capture_block.start_button.hasFocus(), 'the focus')
         self.begin_recording()
         self.assertTrue(view.capture_block.stop_button.hasFocus())
+
+
+class WhyItEnded(PageCase):
+    def end(self, kind, detail=None):
+        self.capture.event(kind, detail)
+        self.until(lambda: not self.view.capture_block.is_live(), 'the end')
+        self.out_of_the_guard()                 # (of the click that began it)
+        return self.view.capture_block
+
+    def test_the_program_was_closed(self):
+        self.page()
+        self.begin_recording()
+        self.play_value(500)
+        block = self.end(E.TARGET_EXITED)
+        self.assertTrue(block.end_notice.isVisible())
+        self.assertEqual(block.end_notice.header_text(), '錄製的程式關閉了，錄製已經停止')
+        self.assertIn('已經錄到的聲音會留著', block.end_notice.text())
+        QTest.mouseClick(block.end_button, Qt.MouseButton.LeftButton)
+        self.assertFalse(block.end_notice.isVisible())
+
+    def test_it_goes_with_the_next_recording(self):
+        self.page()
+        self.begin_recording()
+        self.play_value(500)
+        block = self.end(E.TARGET_EXITED)
+        self.press(block.start_button)
+        self.assertTrue(block.is_live())
+        self.recording.stop()
+        self.assertFalse(block.end_notice.isVisible(), 'an end that was asked for says nothing')
+
+    def test_one_that_never_had_sound(self):
+        self.page()
+        self.begin_recording()
+        block = self.end(E.VIOLATION, 'other')
+        self.assertEqual(block.end_notice.header_text(), '沒有錄到聲音')
+        self.assertIn('不是來自你選擇的程式', block.end_notice.text())
 
 
 class TheWayThere(PageCase):

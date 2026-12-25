@@ -428,8 +428,11 @@ class WhileItRecords(HostCase):
         self.addCleanup(patch.stop)
         self.host.rec_indicator = None
         self.host._transcripts_engine_info = lambda: ('model.bin', 'whisper.cpp')
+        limit = mock.patch.object(main, '_longest_capture_s', return_value=None)
+        limit.start()
+        self.addCleanup(limit.stop)
         self.host._ensure_transcripts_view()
-        self.recording, self.label = self.host.program_recording, self.host.capture_label
+        self.recording, self.label =self.host.program_recording, self.host.capture_label
         self.addCleanup(self.away)
 
     def away(self):
@@ -445,6 +448,29 @@ class WhileItRecords(HostCase):
         self.recording.interrupt()
         self.assertFalse(self.label.isVisible())
         self.host.tray.set_recording.assert_called_with(None)
+
+    def test_the_longest_time_is_the_setting(self):
+        self.assertIs(self.recording.limit_s, main._longest_capture_s)
+        mock.patch.stopall()
+        for hours, seconds in ((4, 14400.0), (1, 3600.0), (0, None)):
+            with mock.patch.object(main.ConfigManager, 'get_config_value', return_value=hours) as get:
+                self.assertEqual(main._longest_capture_s(), seconds)
+            get.assert_called_once_with('misc', 'capture_max_hours')
+
+    def test_an_end_that_nobody_asked_for_is_a_notice_that_opens_the_page(self):
+        self.recording.start(live_session.AudioSource('m', 'Islet Meeting', True))
+        tid = self.recording.tid()
+        for reason in ('user', 'quit', 'deleted'):
+            self.recording.ended.emit(tid, reason)
+        self.host.notify.assert_not_called()
+        self.host.transcripts_store.set_status(tid, tstore.INTERRUPTED)
+        self.recording.ended.emit(tid, 'disk_full')
+        (title, text, opens), _kwargs = self.host.notify.call_args
+        self.assertEqual(title, '磁碟快滿了，錄製已經停止')
+        self.assertIn('已經錄到的聲音會留著', text)
+        self.assertEqual(opens, self.host.open_transcripts_page)
+        self.recording.ended.emit('gone', 'disk_full')      # deleted meanwhile
+        self.host.notify.assert_called_once()
 
     def test_a_click_opens_the_page(self):
         self.host._ensure_settings_window = mock.Mock(name='window')

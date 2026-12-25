@@ -290,6 +290,26 @@ class EveryPageEnglish(unittest.TestCase):
                 self.assertEqual(block.first_notice.isVisible(), not seen, 'control')
                 self.assertLessEqual(block.minimumSizeHint().width(), block.width(), state)
                 self.assertGreaterEqual(block.height(), block.layout().totalHeightForWidth(block.width()), state)
+        # step 7: the disk, and each reason of an end that nobody asked for
+        from whisperwriter.transcripts.program_recording import Room
+        from whisperwriter.ui import failure_words
+        for room in (Room(100.0, 14400.0, 280_000), Room(6700.0, 14400.0, 280_000)):
+            for reason in failure_words.ENDED:
+                for status in ('queued', 'interrupted', 'failed'):
+                    with self.subTest(room=room.seconds, reason=reason, status=status), \
+                            mock.patch.object(capture_block, 'notice_seen', return_value=True):
+                        if (reason, status) == ('target_exited', 'queued'):
+                            recording = probe.still_recording()
+                            recording.on_disk = room
+                            view, _store = self.transcripts_view(3, 0, None, recording)
+                            block = view.capture_block
+                            block.dropdown.set_value('program-0')
+                        block.show_end(*failure_words.ended_words(reason, status))
+                        self.assert_transcripts_fit(view, reason)
+                        self.assertTrue(block.room_note.isVisible() and block.end_notice.isVisible(), 'control')
+                        self.assertLessEqual(block.minimumSizeHint().width(), block.width())
+                        self.assertGreaterEqual(
+                            block.height(), block.layout().totalHeightForWidth(block.width()))
 
 
 class EveryPageTraditionalChinese(EveryPageEnglish):

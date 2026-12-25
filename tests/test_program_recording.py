@@ -19,6 +19,7 @@ import subprocess
 import textwrap
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import shiboken6
@@ -26,7 +27,7 @@ import shiboken6
 import test_live_session as tls
 from wait_support import assert_within, wait_out_timers
 from whisperwriter.transcripts import live_session as ls
-from whisperwriter.transcripts import recording_files, store
+from whisperwriter.transcripts import recording_files, session_audio, store
 from whisperwriter.transcripts.program_recording import ProgramRecording
 
 E = ls.CaptureEvents
@@ -38,7 +39,8 @@ class RecordingCase(tls.Case):
     def make(self, **over):
         self.queue = self.make_queue()
         kwargs = dict(capture=self.capture, now=lambda: NOW, session=functools.partial(
-            ls.LiveSession, clock=self.clock, clock_every_s=3600, log=self.logged.append))
+            ls.LiveSession, clock=self.clock, clock_every_s=3600, log=self.logged.append),
+            disk_usage=lambda _path: SimpleNamespace(free=10 ** 12))
         kwargs.update(over)
         recording = ProgramRecording(self.store, self.queue, **kwargs)
         self.addCleanup(recording.interrupt)
@@ -139,6 +141,56 @@ class NoRecording(RecordingCase):
         self.assertFalse(recording.recording())
         self.record(recording)
         self.assertTrue(recording.recording())
+
+
+class TheRoom(RecordingCase):
+    """How long the disk has room for, and the longest time (#376, step 7)."""
+
+    HOUR = 3600.0
+    AN_HOUR_TAKES = session_audio.bytes_needed(48000, 2, HOUR)
+
+    def room(self, free, limit=4 * HOUR):
+        recording = self.make(limit=lambda: limit, disk_usage=lambda _path: SimpleNamespace(free=free))
+        return recording.room()
+
+    def test_the_room_is_what_is_left_over_the_reserve(self):
+        room = self.room(session_audio.MIN_FREE_BYTES + 2 * self.AN_HOUR_TAKES)
+        self.assertAlmostEqual(room.seconds, 2 * self.HOUR, delta=5)
+        self.assertEqual(room.limit_s, 4 * self.HOUR)
+
+    def test_less_than_the_reserve_is_less_than_nothing(self):
+        self.assertLess(self.room(0).seconds, 0)
+
+    def test_what_has_to_be_freed_for_the_shortest_recording(self):
+        room = self.room(0)
+        again = self.room(room.missing_for(600))
+        self.assertAlmostEqual(again.seconds, 600, delta=1)
+        self.assertEqual(self.room(10 ** 12).missing_for(600), 0)
+
+    def test_a_disk_that_does_not_answer(self):
+        def broken(_path):
+            raise OSError(5, 'io')
+        self.assertIsNone(self.make(disk_usage=broken).room())
+
+    def test_a_folder_that_is_not_there_yet(self):
+        asked = []
+        recording = self.make(disk_usage=lambda path: asked.append(path) or SimpleNamespace(free=1))
+        with mock.patch.object(self.store, 'root', os.path.join(self.store.root, 'new', 'newer')):
+            recording.room()
+        self.assertTrue(os.path.isdir(asked[0]), asked)
+
+    def test_the_longest_time_is_asked_at_each_start(self):
+        limits = [7200.0, None]
+        recording = self.make(limit=lambda: limits[0])
+        tid = self.record(recording)
+        self.assertEqual(recording._session._max_s, 7200.0)
+        limits.pop(0)
+        self.assertEqual(recording._session._max_s, 7200.0, 'not for one that runs')
+        with mock.patch.object(self.queue, '_pump'):       # (no job for its text)
+            recording.stop()
+        self.record(recording)
+        self.assertIsNone(recording._session._max_s)
+        self.assertNotEqual(recording.tid(), tid)
 
 
 class ThePrograms(RecordingCase):

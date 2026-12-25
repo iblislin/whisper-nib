@@ -167,6 +167,10 @@ Each step can be joined alone. Until step 6 (Windows) or 5 (Linux) is in, `avail
 - Before the start: room for less than 10 minutes means no start, with the reason. Room for less than the limit: say for how long it is enough. WAV and FLAC lie side by side for a while: `session_audio.bytes_needed`.
 - An end that the user did not ask for is said on the page and as a notice: the program ended, the disk is nearly full, the limit, the capture failed, the sound came from elsewhere. And that the text of what is recorded is being made.
 - The limit cannot be changed for a recording that runs.
+- As built: `misc.capture_max_hours` (whole hours, 0 to 24, 0 = no limit), under 「其他」. `ProgramRecording.room()` looks at the disk when a program is chosen and at each press of 「開始錄製」, never on a timer. Too little room: the button stays enabled, so the press after the clean-up looks again.
+- The words are `failure_words.ended_words(reason, status)`, the same on the page and in the notice. A recording without any sound says 「沒有錄到聲音」 and the reason. The message stays until it is read or the next recording begins.
+- A recording whose sound file is gone says so and offers no file to choose: the file was in the program's own folder.
+- The setting is there before any system can record. Steps 5 and 6 land together with it.
 
 ### Step 8: the sign outside the page
 

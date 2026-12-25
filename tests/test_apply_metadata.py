@@ -107,6 +107,7 @@ TABLE = {
     'misc.log_dir': (RESTART, 'app_paths.configure at start-up; the server log opens at build'),
     'misc.ui_language': (RESTART, 'i18n.apply before any window exists'),
     'misc.transcripts_low_priority': (LIVE, 'TranscriptQueue asks it when a job starts (#79)'),
+    'misc.capture_max_hours': (LIVE, 'ProgramRecording asks it when a recording starts (#376)'),
     'correction_popup.hotkey': (LIVE, 'the hotkey controller re-registers it'),
     'correction_popup.history_length': (LIVE, 'CorrectionState.reload reads it per reload'),
     'updates.auto_check': (LIVE, 'UpdateController.apply_settings starts / stops its timers (#209)'),
@@ -128,7 +129,7 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
 
     def test_the_review_table_is_the_models_and_covers_all_of_them(self):
         got = {p: config_models.field_meta(p.split('.')).get('apply') for p in self.paths()}
-        self.assertEqual(len(TABLE), 76)     # control: the review covers all 76 (#85: +1, #255: +6, #247: +1, #208: +1,0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1, #71: +1, #5 numerals_to_digits: +1, #184 paste_key_hold_ms: +1)
+        self.assertEqual(len(TABLE), 77)     # control: the review covers all 77 (#376: +1, #85: +1, #255: +6, #247: +1, #208: +1,0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1, #71: +1, #5 numerals_to_digits: +1, #184 paste_key_hold_ms: +1)
         self.assertEqual(got, {p: level for p, (level, _why) in TABLE.items()})
 
     def test_the_levels_are_ordered_weakest_to_strongest(self):
@@ -228,6 +229,8 @@ PROOFS = {
         ('test_apply_metadata:Misc.test_saving_recordings_follows_the_setting',),
     'misc.recording_quality':
         ('test_capture:Recorders.test_without_a_kept_original_the_microphone_is_opened_at_16k',),
+    'misc.capture_max_hours':
+        ('test_program_recording:TheRoom.test_the_longest_time_is_asked_at_each_start',),
     'misc.transcripts_low_priority':
         ('test_transcript_queue:LowPriority.test_the_setting_is_asked_when_a_job_starts',),
     'correction_popup.hotkey': ('test_winq_settings:Panel.test_a_hotkey_edit_re_registers_live',),

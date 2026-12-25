@@ -39,6 +39,16 @@ SEED = 376
 
 STATES = START, LIST, CHOSEN, FIRST, RECORDING, SILENT, QUEUED, NOTHING = (
     'start', 'list', 'chosen', 'first', 'recording', 'silent', 'queued', 'nothing')
+# (name, the seconds that the disk has room for)
+ROOMS = {'room-too-little': 100.0, 'room-less': 6700.0}
+# (name, why the recording ended (live_session.STOP_*), the transcript's status)
+ENDS = {'end-closed': ('target_exited', 'running'), 'end-limit': ('limit', 'running'),
+        'end-disk-full': ('disk_full', 'running'), 'end-file-full': ('file_full', 'running'),
+        'end-disk-error': ('io', 'running'), 'end-no-capture': ('capture_failed', 'running'),
+        'end-other-program': ('violation', 'running'), 'end-waits': ('disk_full', 'interrupted'),
+        'end-no-sound': ('target_exited', 'failed')}
+GONE, SETTING = 'sound-gone', 'setting'
+MORE = (*ROOMS, *ENDS, GONE, SETTING)       # narrow only
 LIVE = (RECORDING, SILENT)
 NOW = datetime.datetime(2026, 12, 25, 14, 5)
 ELAPSED_S, SILENT_S = 751.0, 45.0
@@ -99,10 +109,13 @@ def make_store(root, language, state):
         finish(store.create(path, seconds, 'model.bin', 'whisper.cpp'))
     finish(recording(NOW - datetime.timedelta(days=3, hours=4), 2830.0))
     current = None
-    if state == QUEUED:
+    if state == GONE:
+        os.remove(os.path.join(store.folder(store.list()[0].id), 'audio.wav'))
+    if state == QUEUED or state in ENDS:
         made = recording(NOW, ELAPSED_S)
-        store.set_status(made.id, tstore.RUNNING)
-        current = made.id
+        status = ENDS[state][1] if state in ENDS else tstore.RUNNING
+        store.set_status(made.id, status, *(('no_audio',) if status == tstore.FAILED else ()))
+        current = made.id if status == tstore.RUNNING else None
     return store, probe.FakeQueue(current, [])
 
 
@@ -138,7 +151,10 @@ def draw(app, state, size, language, out):
     import window_screenshots as shots
 
     from whisperwriter import app_paths
+    from whisperwriter.transcripts import session_audio
+    from whisperwriter.transcripts.program_recording import Room
     from whisperwriter.ui import capture_block
+    from whisperwriter.ui.failure_words import ended_words
     from whisperwriter.ui.transcripts_view import TranscriptsView
     from whisperwriter.ui.widgets.waveform import Waveform
 
@@ -171,8 +187,19 @@ def draw(app, state, size, language, out):
             if not probe.wait_until(app, lambda: wave.duration() > 0, 20.0):
                 raise RuntimeError('the sound of the open transcript was not read (is FFmpeg installed?)')
         block = view.capture_block
-        if state in (CHOSEN, FIRST):
+        if state in ROOMS:
+            recording.on_disk = Room(ROOMS[state], 4 * 3600.0, session_audio.bytes_needed(48000, 2, 1))
+        if state in (CHOSEN, FIRST) or state in ROOMS:
             block.dropdown.set_value('program-0')
+        if state in ENDS:
+            block.show_end(*ended_words(*ENDS[state]))
+        elif state == GONE:
+            view.open_transcript(store.list()[0].id)
+        elif state == SETTING:
+            page = window.tab_pages['misc']
+            window.tabs.setCurrentIndex(window.tabs.indexOf(page))
+            probe.settle(app)
+            page.verticalScrollBar().setValue(page.verticalScrollBar().maximum())
         if state == RECORDING:
             for level in levels(capture_block.LEVELS):
                 recording.level = capture_block.QUIET_DBFS + level * (
@@ -266,7 +293,7 @@ def render(out, language, jobs):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--out', required=True, help='the folder the PNGs go to')
-    parser.add_argument('--state', choices=STATES, help='one state instead of all')
+    parser.add_argument('--state', choices=STATES + MORE, action='append', help='this state instead of all')
     parser.add_argument('--lang', choices=('zh_TW', 'en'), help='one language (the tool starts itself with it)')
     args = parser.parse_args(argv)
     out = os.path.abspath(args.out)
@@ -279,7 +306,8 @@ def main(argv=None):
                 return done.returncode
         return 0
     jobs = [(state, size) for size in (('narrow', 'wide') if args.lang == 'zh_TW' else ('narrow',))
-            for state in STATES if args.state in (None, state)]
+            for state in STATES + (MORE if size == 'narrow' else ())
+            if not args.state or state in args.state]
     render(out, args.lang, jobs)
     return 0
 

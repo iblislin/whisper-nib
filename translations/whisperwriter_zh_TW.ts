@@ -650,6 +650,29 @@ Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受�
     </message>
 </context>
 <context>
+    <name>config:misc.capture_max_hours</name>
+    <message>
+        <source>No limit</source>
+        <translation>不限</translation>
+    </message>
+    <message>
+        <source>Longest recording of a window&apos;s sound</source>
+        <translation>錄製視窗聲音的時間上限</translation>
+    </message>
+    <message>
+        <source>How long a recording of a window&apos;s sound (the Transcripts page) may run. It then stops by itself, so that a forgotten one does not fill the disk. What was recorded is kept, and its transcript is made.
+
+One hour takes about 0.7 GB while it is recorded, and about half of that afterwards.
+
+Unlimited (0 in the configuration file): it runs until you stop it or the disk is nearly full. The next recording uses the new choice.</source>
+        <translation>在「逐字稿」頁錄製視窗的聲音，最久錄多久。時間到了會自動停止，忘記關也不會占滿磁碟。已經錄到的聲音會留著，並轉成逐字稿。
+
+錄製時一小時大約占 0.7 GB，錄完後大約剩一半。
+
+不限（設定檔裡是 0）：一直錄到你按停止，或磁碟快滿為止。改了之後，從下一次錄製開始生效。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.log_dir</name>
     <message>
         <source>Log folder</source>
@@ -6382,6 +6405,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>找不到原始檔</translation>
     </message>
     <message>
+        <source>The sound of this recording was not found</source>
+        <translation>找不到這段錄音的聲音</translation>
+    </message>
+    <message>
         <source>Cannot read this part of the source file</source>
         <translation>無法讀取原始檔的這一段</translation>
     </message>
@@ -6448,6 +6475,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>No subtitles yet</source>
         <translation>還沒有字幕</translation>
+    </message>
+    <message>
+        <source>Its sound file was deleted or moved outside WhisperNib. The text is still here, and you can correct and export it. It cannot be played any more.</source>
+        <translation>聲音檔在 WhisperNib 之外被刪除或移走了。文字還在，可以修正，也可以匯出字幕，但是不能再播放。</translation>
     </message>
     <message>
         <source>Drop recordings here to start transcribing</source>
@@ -6588,6 +6619,66 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>The sound did not come from the program that you chose, so the recording was stopped at once and nothing was kept.</source>
         <translation>聲音不是來自你選擇的程式，所以立刻停止錄製，沒有留下任何內容。</translation>
+    </message>
+    <message>
+        <source>The sound of the program no longer arrives, so the recording has stopped</source>
+        <translation>收不到這個程式的聲音了，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>To go on, start a new recording.</source>
+        <translation>要接著錄，請重新開始錄製。</translation>
+    </message>
+    <message>
+        <source>The recorded program was closed, so the recording has stopped</source>
+        <translation>錄製的程式關閉了，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>The longest time is over, so the recording has stopped</source>
+        <translation>已經錄到設定的時間上限，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>You can set a longer time in the settings, under Misc.</source>
+        <translation>時間上限可以在設定的「其他」頁改長。</translation>
+    </message>
+    <message>
+        <source>The disk is nearly full, so the recording has stopped</source>
+        <translation>磁碟快滿了，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>Free some space before you record again.</source>
+        <translation>再錄之前，請先清出磁碟空間。</translation>
+    </message>
+    <message>
+        <source>The disk takes no larger file, so the recording has stopped</source>
+        <translation>錄音檔已經到磁碟允許的大小上限，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>The disk could not be written, so the recording has stopped</source>
+        <translation>無法寫入磁碟，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>Check that the disk is connected and has room.</source>
+        <translation>請確認磁碟還接著，而且有空間。</translation>
+    </message>
+    <message>
+        <source>Sound came from a program that you did not choose, so the recording has stopped</source>
+        <translation>收到其他程式的聲音，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>That sound was not kept.</source>
+        <translation>其他程式的聲音沒有留下。</translation>
+    </message>
+    <message>
+        <source>What was recorded is kept and made into a transcript.</source>
+        <translation>已經錄到的聲音會留著，並轉成逐字稿。</translation>
+    </message>
+    <message>
+        <source>What was recorded is kept. For its transcript, press Resume at the end of its row in the list.</source>
+        <translation>已經錄到的聲音會留著。要轉成逐字稿，請按清單中這段錄音最右邊的「繼續」。</translation>
+    </message>
+    <message>
+        <source>No sound was recorded</source>
+        <translation>沒有錄到聲音</translation>
     </message>
     <message>
         <source>Running on the CPU: transcribing is slow, and dictation still goes first.</source>
@@ -6788,6 +6879,22 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>No sound for {count} minutes. Still recording.</source>
         <translation>已經 {count} 分鐘沒有聲音，還在錄製。</translation>
+    </message>
+    <message>
+        <source>The disk has too little room. Free at least {size}, then start again.</source>
+        <translation>磁碟空間不夠。請先清出至少 {size}，再按一次「開始錄製」。</translation>
+    </message>
+    <message>
+        <source>The disk has room for about {time}. The recording then stops by itself and is kept.</source>
+        <translation>磁碟空間大約還能錄 {time}。到時會自動停止，錄到的聲音會留著。</translation>
+    </message>
+    <message>
+        <source>{count} hours</source>
+        <translation>{count} 小時</translation>
+    </message>
+    <message>
+        <source>{count} minutes</source>
+        <translation>{count} 分鐘</translation>
     </message>
     <message>
         <source>no sound</source>
