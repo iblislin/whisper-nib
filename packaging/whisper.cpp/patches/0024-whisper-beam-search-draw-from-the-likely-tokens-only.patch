@@ -1,0 +1,203 @@
+From 7c4e822a47b0f264e3b7e362b1a118b66abc6e89 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Fri, 25 Dec 2026 10:53:50 +0800
+Subject: [PATCH 24/24] whisper : beam search: draw from the likely tokens only
+
+The beam search draws k tokens for each beam with std::discrete_distribution,
+which makes two tables of 51,866 doubles anew each time, and needs the
+probability of every token for them.
+
+Now the same random numbers are looked up in the running sum of the likely
+tokens (log probability of -19 and up). What is left out can move a border of
+that sum only by a known amount. A draw that is closer to a border than
+that is done again with more tokens (-30), and then with all tokens in the old
+way, so the drawn tokens are the same.
+
+The standard does not say how std::discrete_distribution uses the generator.
+It is compared once, at the first use, with the way expected here; where it
+differs, the old way is used always.
+
+decoder.probs is filled only when all tokens are needed, since nothing else
+reads it in the beam search. The result is the same in all bits.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 115 +++++++++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 104 insertions(+), 11 deletions(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index c5d49c8..af304a7 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -37,6 +37,7 @@
+ #include <fstream>
+ #include <functional>
+ #include <map>
++#include <numeric>
+ #include <queue>
+ #include <random>
+ #include <regex>
+@@ -811,6 +812,8 @@ struct whisper_decoder {
+ 
+     // work container used to avoid memory allocations
+     std::vector<whisper_pair<double, whisper_vocab::id>> logits_id;
++    std::vector<int>    likely;
++    std::vector<double> likely_sums;
+ 
+     mutable std::mt19937 rng; // used for sampling at t > 0.0
+ };
+@@ -8023,8 +8026,10 @@ static void whisper_process_logits(
+         }
+     }
+ 
+-    // compute probs
+-    whisper_compute_probs(logits, n_logits, logprobs, probs);
++    // compute probs; the beam search computes the few that it needs
++    if (params.strategy != WHISPER_SAMPLING_BEAM_SEARCH) {
++        whisper_compute_probs(logits, n_logits, logprobs, probs);
++    }
+ 
+ #if 0
+     // print first 100 logits - token string : logit
+@@ -8152,13 +8157,85 @@ static whisper_token_data whisper_sample_token(
+     return result;
+ }
+ 
++// std::discrete_distribution draws one generate_canonical<double, 53> and looks it up in the running sum of the
++// weights. The standard does not promise that, so it is tried once; elsewhere whisper_draw_likely is not used.
++static bool whisper_draw_is_canonical() {
++    std::vector<double> w;
++    for (int i = 0; i < 1000; ++i) {
++        w.push_back(1 + i % 7);
++    }
++    const double total = std::accumulate(w.begin(), w.end(), 0.0);
++    std::mt19937 a(1);
++    std::mt19937 b(1);
++    std::discrete_distribution<> dist(w.begin(), w.end());
++    for (int n = 0; n < 200; ++n) {
++        const double u = std::generate_canonical<double, 53>(b);
++        double sum = 0.0;
++        int i = 0;
++        while (i < 999 && (sum += w[i]/total) < u) {
++            ++i;
++        }
++        if (dist(a) != i || a != b) {
++            return false;
++        }
++    }
++    return true;
++}
++
++// k draws from expf(logprobs), with the expf of the likely tokens only. What is left out can move a border in the
++// running sum by at most `err`; a draw farther from both borders of its token than that is certain to be the
++// draw from all tokens. Returns false, and leaves the generator alone, when one of the draws is not.
++static bool whisper_draw_likely(whisper_decoder & decoder, int n, int k, float lowest, std::vector<int> & ids) {
++    static const bool canonical = whisper_draw_is_canonical();
++    if (!canonical) {
++        return false;
++    }
++
++    const float * logprobs = decoder.logprobs.data();
++    auto & likely = decoder.likely;
++    auto & sums   = decoder.likely_sums; // running sum of their weights
++    likely.resize(n);
++    likely.resize(whisper_at_least(logprobs, 0, n, lowest, likely.data()));
++    sums.resize(likely.size());
++
++    double sum = 0.0;
++    for (size_t i = 0; i < likely.size(); ++i) {
++        sum += expf(logprobs[likely[i]]);
++        sums[i] = sum;
++    }
++    if (sums.empty()) {
++        return false;
++    }
++
++    // 1e-9: far more than all rounding of the two running sums
++    const double err = 1e-9 + 1.001*(n - (int) sums.size())*exp(lowest)/sum;
++
++    std::mt19937 rng = decoder.rng;
++    ids.clear();
++    for (int d = 0; d < k; ++d) {
++        const double u = std::generate_canonical<double, 53>(rng);
++        const size_t i = std::lower_bound(sums.begin(), sums.end(), u*sum) - sums.begin();
++        if (i == sums.size()) {
++            return false;
++        }
++        const double lo = i == 0 ? 0.0 : sums[i - 1]/sum;
++        const double hi = sums[i]/sum;
++        if (u <= lo + err || u >= hi - err) {
++            return false;
++        }
++        ids.push_back(likely[i]);
++    }
++    decoder.rng = rng;
++    return true;
++}
++
+ static std::vector<whisper_token_data> whisper_sample_token_topk(
+             whisper_context & ctx,
+             whisper_decoder & decoder,
+                         int   k) {
+     const auto & vocab = ctx.vocab;
+ 
+-    const auto & probs    = decoder.probs;
++    auto & probs = decoder.probs; // filled here, as far as needed
+     const auto & logprobs = decoder.logprobs;
+ 
+     const int n_logits = vocab.n_vocab;
+@@ -8176,13 +8253,15 @@ static std::vector<whisper_token_data> whisper_sample_token_topk(
+         double max_ts = 0.0;
+ 
+         for (int i = vocab.token_beg; i < n_logits; i++) {
+-            if (probs[i] == -INFINITY) {
++            if (logprobs[i] == -INFINITY) {
+                 continue;
+             }
+ 
+-            sum_ts += probs[i];
+-            if (max_ts < probs[i]) {
+-                max_ts = probs[i];
++            const float p = expf(logprobs[i]);
++
++            sum_ts += p;
++            if (max_ts < p) {
++                max_ts = p;
+                 tid = i;
+             }
+         }
+@@ -8191,13 +8270,27 @@ static std::vector<whisper_token_data> whisper_sample_token_topk(
+         ptsum = sum_ts;
+     }
+ 
+-    std::discrete_distribution<> dist(probs.begin(), probs.end());
++    std::vector<int> ids;
++    ids.reserve(k);
++
++    if (!whisper_draw_likely(decoder, n_logits, k, -19.0f, ids) &&
++        !whisper_draw_likely(decoder, n_logits, k, -30.0f, ids)) {
++        for (int i = 0; i < n_logits; ++i) {
++            probs[i] = expf(logprobs[i]);
++        }
++
++        std::discrete_distribution<> dist(probs.begin(), probs.end());
++
++        ids.clear();
++        for (int i = 0; i < k; ++i) {
++            ids.push_back(dist(decoder.rng));
++        }
++    }
+ 
+     for (int i = 0; i < k; ++i) {
+-        const auto id = dist(decoder.rng);
+-        //printf("XXX %d %d %f %f %f %f\n", id, tid, probs[id], logprobs[id], pt, ptsum);
++        const auto id = ids[i];
+ 
+-        result.push_back({ id, tid, probs[id], logprobs[id], pt, ptsum, -1, -1, -1, 0.0f, });
++        result.push_back({ id, tid, expf(logprobs[id]), logprobs[id], pt, ptsum, -1, -1, -1, 0.0f, });
+ 
+         if (result[i].id >= vocab.token_beg) {
+             result[i].tid = result[i].id;
+-- 
+2.56.1
+

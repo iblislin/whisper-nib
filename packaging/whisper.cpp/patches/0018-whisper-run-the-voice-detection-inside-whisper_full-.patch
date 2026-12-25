@@ -1,0 +1,34 @@
+From afbbf35c6b4aba1e692b081a3df2c29114a45efb Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Fri, 25 Dec 2026 10:53:49 +0800
+Subject: [PATCH 18/24] whisper : run the voice detection inside whisper_full
+ on one thread
+
+The voice detection computes one small graph for each 32 ms of sound, about
+0.1 ms of work. With the default of 4 threads they meet after each node, and
+the meeting costs more than the work: 8 s of sound took 36 ms with 1 thread,
+64 with 2 and 75 with 4 (i7-12700). A context that a caller makes with
+whisper_vad_init_* keeps its own number.
+
+The result is the same in all bits (139,334 values, 1 against 4 threads).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index d9a684d..f475517 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -8201,6 +8201,7 @@ static bool whisper_vad(
+ 
+     if (state->vad_context == nullptr) {
+         struct whisper_vad_context_params vad_ctx_params = whisper_vad_default_context_params();
++        vad_ctx_params.n_threads = 1; // 32 ms of sound are about 0.1 ms of work: threads cost more than they do
+         struct whisper_vad_context * vctx = whisper_vad_init_from_file_with_params(params.vad_model_path, vad_ctx_params);
+         if (vctx == nullptr) {
+             WHISPER_LOG_ERROR("%s: failed to initialize VAD context\n", __func__);
+-- 
+2.56.1
+
