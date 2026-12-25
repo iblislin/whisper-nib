@@ -261,6 +261,8 @@ class UpdatesBlock(QWidget):
             self._say('positive', html.escape(translate(
                 'app_window', 'The installed version {version} is the latest.').format(
                     version=found[1])))
+        elif found[0] == 'told':            # the reason why nothing was checked (#401)
+            self._say('warning', html.escape(found[1]))
         else:
             self._say('warning', html.escape(translate(
                 'app_window', 'Checking for updates failed: {error}').format(error=found[1])))

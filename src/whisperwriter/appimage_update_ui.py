@@ -56,6 +56,19 @@ class AppImageUpdateController(update_ui.UpdateController):
         print(f'updater: previous update {"succeeded" if ok else "failed"}: {message}')
         return self._tell_outcome(ok, message)
 
+    def check(self, manual):
+        """Nothing is asked and nothing offered while the old file runs under its second name (#401): the
+        start has said what to do. Who asks is told that again."""
+        text = appimage_update.kept_file_text(self.updates_dir, self.installed, self._own_file())
+        if text is None:
+            super().check(manual)
+            return
+        print('updater: no check: this is the old file of an update, under its second name')
+        if manual:
+            self.last_check = ('told', text)
+            self.stateChanged.emit()
+            self.notify(update_ui.tr(update_ui.DIALOG_TITLE), text)
+
     def refusal(self):
         reason = appimage_update.problem(self.running)
         if reason is None:

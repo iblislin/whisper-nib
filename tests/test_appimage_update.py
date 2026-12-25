@@ -542,6 +542,46 @@ class Controller(Files):
                 self.assertEqual(self.image + '.previous' in message, what != 'gone')
                 self.assertEqual([e for e in self.events if isinstance(e, list)], [['WhisperNib.AppImage', '--x']])
 
+    def runs_as_previous(self, failed=True):
+        """The controller of the old version that runs from its second name; a check would ask `asked`."""
+        previous = self.image + '.previous'
+        os.replace(self.image, previous)
+        self.write(self.image, program(NEW, 'exit 7'))
+        if failed:
+            au._write_pending(self.data, {'version': NEW, 'from_version': OLD, 'image': self.image, 'failed': 7})
+        upd, update = self.offer(program('0.3.5'))
+        self.asked = []
+        upd.check = lambda: (self.asked.append(1) or update, [])
+        ctl = self.make(upd=upd, running=self.running(previous))
+        return ctl, previous
+
+    def test_the_automatic_check_offers_nothing_while_the_old_file_has_its_second_name(self):
+        ctl, previous = self.runs_as_previous()
+        ctl.check(manual=False)
+        self.assertEqual((self.asked, self.notes, ctl.checking, ctl.pending, ctl.state),
+                         ([], [], False, None, 'idle'))
+        os.replace(previous, self.image)        # the user has done it: the open file is followed
+        ctl.check(manual=False)
+        self.spin(lambda: ctl.pending is not None)
+        self.assertEqual(self.asked, [1])
+
+    def test_a_check_by_hand_says_what_the_start_said(self):
+        for failed in (True, False):
+            with self.subTest(failed=failed):
+                ctl, previous = self.runs_as_previous(failed)
+                said = au.outcome(self.data, OLD, previous)
+                ctl.check(manual=True)
+                self.assertEqual((self.asked, ctl.pending, ctl.state), ([], None, 'idle'))
+                message, = self.notes
+                self.assertEqual(ctl.last_check, ('told', message))     # the page shows it
+                self.assertIn(previous, message)
+                if failed:
+                    self.assertEqual(message, said[1])
+                else:
+                    self.assertIsNone(said, 'control: nothing is known of a failed update')
+                os.replace(previous, self.image)
+                updater.drop_pending(self.data)
+
     def test_one_that_was_put_back_and_does_not_start_is_told_too(self):
         real = au.start
 

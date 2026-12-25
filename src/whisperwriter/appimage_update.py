@@ -281,6 +281,21 @@ def put_back(image, dest_dir, status):
     return old
 
 
+def kept_file_text(dest_dir, installed, image):
+    """Why no update is offered to a program that runs from an old file under its second name (#401), or
+    None: an update would replace that file and keep it as X.previous.previous. After a failed update
+    it is what the start said."""
+    if image is None or not image.endswith(BACKUP_SUFFIX):
+        return None
+    told = outcome(dest_dir, installed, image)
+    if told is not None:
+        return told[1]
+    return translate(
+        'appimage_update', 'This is the old version that an update kept: {path}. Rename it to {name}; then '
+                           'it can be updated.').format(
+            path=image, name=os.path.basename(image).removesuffix(BACKUP_SUFFIX))
+
+
 def nothing_runs_text(image, version, url):
     """What the old program says before it ends when neither version could be started (#401)."""
     text = translate(
