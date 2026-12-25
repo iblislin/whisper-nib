@@ -20,7 +20,9 @@ harmonics, separated by pauses longer than `silence_duration`) through
   per character. Since #75 nothing is typed while the session runs, so the stall to look for is
   the single long paste at its end: the probe measures that.
 
-Measured: (a) the GUI event loop's longest stall (a 16 ms QTimer's longest gap, minus the 16 ms),
+Measured: (a) the GUI event loop's longest stall (a 16 ms QTimer's longest gap, minus the 16 ms), and
+the same without the time in which the machine had no core for the thread (Linux; see
+`waited_for_a_core`): that part is the program's own,
 (b) the longest gap between two repaints of the waveform while it is shown, (c) audio-callback
 lateness (actual call time minus scheduled time), (d) blocks lost (the feeder's count against
 what the recorder's segment cutter received), (e) PortAudio-style overflow flags, sent and
@@ -157,6 +159,16 @@ def gaps(stamps):
     return [b - a for a, b in zip(stamps, stamps[1:])]
 
 
+def waited_for_a_core():
+    """The seconds that this thread was ready to run and no processor took it, since it began. 0 where the
+    system does not say (only Linux does). A thread that waits for Python's lock is not ready to run."""
+    try:
+        with open(f'/proc/self/task/{threading.get_native_id()}/schedstat', encoding='ascii') as f:
+            return int(f.read().split()[1]) / 1e9
+    except (OSError, IndexError, ValueError):
+        return 0.0
+
+
 def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2,
               speech_s=1.0, pause_s=0.6, silence_ms=300, ring_ms=100, timeout_s=60.0,
               inject_overflow_at=(), app=None):
@@ -187,6 +199,12 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
     manager.config['misc'].update({'print_to_terminal': False, 'recordings_dir': recordings,
                                    'noise_on_completion': False, 'status_indicator': True})
 
+    # The first dictation of a start: nothing that counts tokens is in memory yet, and both that count are
+    # the real ones (#381). They are what held the window.
+    from whisperwriter import prompt_budget
+    getattr(prompt_budget, 'forget_tokenizers', lambda: None)()
+    day_counts = main.daily_stats.DailyStats(os.path.join(recordings, 'daily-stats.json'))
+
     fed_frames = [0]
     original_feed = rt._SegmentCutter.feed
 
@@ -198,7 +216,7 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
         time.sleep(latency)
         return segment_text(session.number if session else 0, chars)
 
-    paints, recording_paints = [], []
+    paints, recording_paints, own_paints = [], [], []
     original_paint = RecIndicator.paintEvent
 
     def timed_paint(indicator, event):
@@ -206,6 +224,7 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
         paints.append(now)
         if indicator._wave:
             recording_paints.append(now)
+            own_paints.append(now - waited_for_a_core())
         return original_paint(indicator, event)
 
     with mock.patch.object(ConfigManager, '_instance', manager), \
@@ -218,7 +237,7 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
             mock.patch.object(main, 'InputSimulator', lambda: simulator), \
             mock.patch.object(main, 'KeyListener'), \
             mock.patch.object(main, 'create_local_model'), \
-            mock.patch.object(main.daily_stats, 'default'), \
+            mock.patch.object(main.daily_stats, 'default', lambda: day_counts), \
             mock.patch.object(main.token_rate, 'default'), \
             mock.patch.object(main.WhisperWriterApp, 'start_ipc_server'), \
             mock.patch.object(main.WhisperWriterApp, 'create_tray_icon'), \
@@ -234,10 +253,15 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
         if typing == 'inline':
             host.typist = InlineTyping()
 
-        ticks = []
+        ticks, own_ticks = [], []       # own_ticks: on a clock that stands still while the machine is busy
+
+        def ticked():
+            now = time.perf_counter()
+            ticks.append(now)
+            own_ticks.append(now - waited_for_a_core())
         tick = QTimer()
         tick.setInterval(GUI_TICK_MS)
-        tick.timeout.connect(lambda: ticks.append(time.perf_counter()))
+        tick.timeout.connect(ticked)
 
         loop = QEventLoop()
         state = {'stop_sent': False, 'deadline': time.perf_counter() + timeout_s}
@@ -276,6 +300,7 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
         typist = getattr(host, 'typist', None)
         if typist is not None and not isinstance(typist, InlineTyping):
             typist.close()
+        day_counts.close()
         host.rec_indicator.hide()
         host.rec_indicator.deleteLater()
 
@@ -295,9 +320,11 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
             ''.join(segment_text(i + 1, chars) for i in range(recorder.segments_cut))],
         'typed_on_gui_thread': sum(1 for ident, *_ in typed if ident == gui_ident),
         'gui_stall_ms': round(max([g * 1000 - GUI_TICK_MS for g in tick_gaps] + [0.0]), 1),
+        'gui_own_stall_ms': round(max([g * 1000 - GUI_TICK_MS for g in gaps(own_ticks)] + [0.0]), 1),
         'gui_gaps_over_50ms': sum(1 for g in tick_gaps if g * 1000 - GUI_TICK_MS > 50),
         'waveform_repaints': len(recording_paints),
         'waveform_max_gap_ms': round(max([g * 1000 for g in wave_gaps] + [0.0]), 1),
+        'waveform_own_max_gap_ms': round(max([g * 1000 for g in gaps(own_paints)] + [0.0]), 1),
         'callback_late_p99_ms': round(percentile(lateness, 0.99) * 1000, 2),
         'callback_late_max_ms': round(max(lateness + [0.0]) * 1000, 2),
         'blocks_scheduled': feed.total_blocks,
@@ -328,6 +355,7 @@ def _counted_events():
 
 ROWS = (
     ('GUI event-loop stall, longest (ms)', 'gui_stall_ms'),
+    ('  of it not spent waiting for a core (ms)', 'gui_own_stall_ms'),
     ('GUI gaps over 50 ms (count)', 'gui_gaps_over_50ms'),
     ('waveform repaints while shown', 'waveform_repaints'),
     ('waveform repaint gap, longest (ms)', 'waveform_max_gap_ms'),
