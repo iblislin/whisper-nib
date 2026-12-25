@@ -180,6 +180,32 @@ def _environment_headers_withheld(api_key):
     return headers
 
 
+HIDDEN_KEY = '[API key]'
+
+
+def _hide_key(error, key):
+    """Take `key` out of what the exception and its causes say (#389): a server may repeat in its answer
+    the key it was sent, and the library puts the answer into the text of the exception, which goes to
+    the errors of the Diagnostics page, to the log file and to the row of a transcript that failed. Done
+    here, where the key is known, and not in each of those places."""
+    def clean(value):
+        if isinstance(value, str):
+            return value.replace(key, HIDDEN_KEY)
+        if isinstance(value, dict):
+            return {clean(name): clean(item) for name, item in value.items()}
+        if type(value) in (list, tuple):
+            return type(value)(clean(item) for item in value)
+        return value
+    seen = []
+    while error is not None and error not in seen:
+        seen.append(error)
+        error.args = clean(error.args)
+        for name in ('message', 'body'):
+            if isinstance(getattr(error, name, None), (str, dict, list)):
+                setattr(error, name, clean(getattr(error, name)))
+        error = error.__cause__ or error.__context__
+
+
 def _authentication_error():
     """`openai.AuthenticationError`, for the `except` of the API request (#36). Only evaluated
     once an exception is already propagating, by which time openai is imported."""
@@ -1222,6 +1248,7 @@ def transcribe_api(audio_data, context=None):
         else:
             response = _timed_api_request(client, request, base_url, watch)
     except _authentication_error() as error:
+        _hide_key(error, api_key)
         if key_source is None:
             # #129: no key was sent (the placeholder is not one), so the server did not refuse a
             # key: it wants one and none is set. Nothing to judge for key_health, and the words
@@ -1238,6 +1265,7 @@ def transcribe_api(audio_data, context=None):
             key_health.report_unauthorized(base_url or OPENAI_DEFAULT_BASE_URL, key_source)
         raise
     except Exception as error:
+        _hide_key(error, api_key)
         # #357: "busy, come back later" (the gateway's queue has a limit of 60 s) at the last try too
         if getattr(error, 'status_code', None) == 503 and watch.was_long():
             error.server_too_slow = True

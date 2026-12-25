@@ -46,6 +46,7 @@ def reply(status, body, extra=''):
 
 
 OURS = reply(200, HEALTH)
+TEXT = reply(200, {'text': 'the text'})
 SILENCE = None
 
 
@@ -106,7 +107,7 @@ class Server:
             self.posts += 1
             if self._hold(sock, self.text_ready):
                 sock.settimeout(WAIT)
-                sock.sendall(reply(200, {'text': 'the text'}))
+                sock.sendall(TEXT)
             elif not self._closing.is_set():
                 self.hung_up.set()
 
@@ -349,6 +350,29 @@ class ServerIsSilentTest(WatchCase):
                 server.text_ready.set()
                 thread.join(WAIT)
                 self.assertEqual(outcome, {'text': 'the text'})
+
+
+class TheKeyStaysHereTest(WatchCase):
+    def test_a_server_that_repeats_the_key_does_not_get_it_into_a_log(self):
+        # #389: the error's text goes to the errors of 「診斷」, to the log file and to a transcript's row
+        import traceback
+        for status in (400, 401, 500):
+            with self.subTest(status):
+                server = self.server(OURS)
+                server.text_ready.set()
+                answer = reply(status, {'error': {'message': f'no such key: {KEY}', 'got': [f'Bearer {KEY}']}})
+                with mock.patch.object(tr, 'API_MAX_RETRIES', 0), \
+                        mock.patch(f'{__name__}.TEXT', answer), \
+                        mock.patch.object(tr.key_health, 'report_unauthorized'), \
+                        self.assertRaises(openai.APIStatusError) as caught:
+                    self.dictate(server.url)
+                error = caught.exception
+                self.assertIn('no such key', str(error), 'control: what else it says stays')
+                self.assertEqual(error.status_code, status)
+                entry = error_log.ErrorLog(os.devnull).make_entry(error, 'transcribe')
+                for told in (str(error), repr(error), repr(error.body), error.message, repr(entry),
+                             ''.join(traceback.format_exception(error))):
+                    self.assertNotIn(KEY, told)
 
 
 class ServerIsSlowTest(WatchCase):
