@@ -25,7 +25,9 @@ from test_replace_paste import NEWEST, PASTE, Rig  # noqa: E402
 from test_windows_clipboard_bounded import RETURNS_WITHIN_S, HeldChord  # noqa: E402
 from whisperwriter import input_simulation  # noqa: E402
 from whisperwriter.input_simulation import PasteNotSent, ReplaceRequest, TargetWindowGone  # noqa: E402
-from whisperwriter.key_listener import KeyCode  # noqa: E402
+from whisperwriter.key_listener import (  # noqa: E402
+    AnyKeyChord, InputEvent, KeyChord, KeyCode, KeyListener, parse_key_names)
+from whisperwriter.last_paste import LastPaste  # noqa: E402
 
 Key = input_simulation.Key
 A, B = '111', '222'
@@ -303,6 +305,58 @@ class TheProgramIsStillBusyWithTheLastPaste(OnX11):
         self.busy = False
         self.rig.correct()
         self.assertIn(('run', PASTE), self.rig.events)
+
+
+class AKeyWhileTheHotkeyIsHeld(unittest.TestCase):
+    """The hotkey itself keeps the last paste: it goes to no text. Another key does not become harmless
+    because the hotkey is down: Right Ctrl, the hotkey on Windows, and A select everything in the editor."""
+
+    def setUp(self):
+        self.paste = LastPaste(monitor_ok=lambda: True)
+        self.paste.arm('text ', A)
+        self.listener = KeyListener.__new__(KeyListener)
+        self.listener.active_backend = object()
+        self.listener.callbacks = {'on_activate': [], 'on_deactivate': [], 'on_activity': [self.paste.on_activity]}
+
+    def hotkey(self, *chords):
+        chords = [KeyChord(parse_key_names(chord)[0]) for chord in chords]
+        self.listener.key_chord = chords[0] if len(chords) == 1 else AnyKeyChord(chords)
+
+    def press(self, *keys):
+        for key in keys:
+            if key is not None:
+                self.listener.on_input_event((key, InputEvent.KEY_PRESS))
+            self.listener.on_activity('key', key, True)
+
+    def refused(self):
+        return self.paste.replace_blocker('text ', A, 0) is not None and self.paste.moves > 0
+
+    def test_right_ctrl_and_another_key(self):
+        for key in (KeyCode.A, KeyCode.BACKSPACE, KeyCode.LEFT, None):      # (None: a key without a name here)
+            with self.subTest(key):
+                self.setUp()
+                self.hotkey('ctrl_right')
+                self.press(KeyCode.CTRL_RIGHT, key)
+                self.assertTrue(self.refused())
+
+    def test_the_hotkey_alone_keeps_the_paste_as_long_as_it_is_held(self):
+        for chord, keys in (('ctrl_right', [KeyCode.CTRL_RIGHT]), ('f13', [KeyCode.F13]),
+                            ('ctrl+shift+space', [KeyCode.CTRL_LEFT, KeyCode.SHIFT_RIGHT, KeyCode.SPACE])):
+            with self.subTest(chord):
+                self.setUp()
+                self.hotkey(chord)
+                self.press(*keys, keys[-1], keys[-1])       # (a held key repeats)
+                self.assertFalse(self.refused())
+
+    def test_a_key_of_another_hotkey_that_is_not_complete(self):
+        self.hotkey('ctrl_right', 'ctrl+shift+space')
+        self.press(KeyCode.CTRL_RIGHT, KeyCode.SPACE)
+        self.assertTrue(self.refused())
+
+    def test_either_of_two_hotkeys_keeps_the_paste(self):
+        self.hotkey('ctrl_right', 'f13')
+        self.press(KeyCode.F13)
+        self.assertFalse(self.refused())
 
 
 if __name__ == '__main__':

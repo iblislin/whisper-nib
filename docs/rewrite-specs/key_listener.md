@@ -93,6 +93,7 @@ A set of keys that must all be held at once.
   event is tracked, including keys that are not part of the chord.
 - `is_active() -> bool`: true when every element of `keys` is satisfied by `pressed_keys`. Extra
   held keys do not prevent activation (holding Alt as well as Ctrl+Shift+Space still counts).
+- `holds(key) -> bool`: `is_active()`, and `key` is an element of `keys` or in one of its `frozenset`s (#353).
 - **[QUIRK]** A chord with an empty `keys` set is always active.
 - **[QUIRK]** `update(None, KEY_PRESS)` stores `None` in `pressed_keys` (the pynput backend does
   this for an unmapped mouse button); harmless because `None` is never a chord element.
@@ -105,6 +106,7 @@ Several alternative chords; active while any one of them is active.
 - `update(key, event_type) -> bool`: forwards the event to **every** chord (so each keeps an
   accurate pressed set on its own), then returns `is_active()`.
 - `is_active()`: any chord active. With no chords: never active.
+- `holds(key)`: any chord holds it (#353).
 
 ### 3.6 `parse_key_names(combination_string) -> (keys, unknown)`
 
@@ -225,12 +227,12 @@ backend; for pynput that ends the listener thread).
 ### 5.5 Activity — `on_activity(kind, key_code, is_press, point=None)`
 
 Called by a backend for every key / mouse-button event, **after** the same event went to
-`on_input_event`. Computes `activation_active` = the chord's current `is_active()` (false when there
-is no chord) and calls each `on_activity` callback with `(kind, key_code, is_press,
+`on_input_event`. Computes `activation_active` = the chord's `holds(key_code)` (false when there
+is no chord): the chord is complete, and this is one of its own keys (#353; before, any key while it was
+held, so Right Ctrl + A kept the last paste replaceable). Then it calls each `on_activity` callback with `(kind, key_code, is_press,
 activation_active)`, and with `point=point` when there is one (#343). So the release of the last hotkey key arrives with `activation_active=False`,
-and every event while the hotkey is held arrives with `True`. Not affected by `capture_hook`.
-**[QUIRK]** With an always-active empty chord (§5.3) every event is reported as part of the
-activation.
+and a repeat of a hotkey key with `True`. Not affected by `capture_hook`. An always-active empty chord
+(§5.3) has no key, so nothing is reported as part of it.
 
 ### 5.6 Callbacks and lifecycle
 

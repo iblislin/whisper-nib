@@ -248,13 +248,14 @@ class LastPaste:
     # - the correction popup has the keyboard: the keys are for its text box;
     # - a bare modifier, and any key while Super/Meta is held: those are window-manager chords (Mod4+q
     #   opens the popup; awesome grabs it, but XRecord still sees it);
-    # - the dictation chord: a new dictation overwrites the last paste anyway;
+    # - the keys of the dictation chord, and no other key while it is held (#353): a new dictation overwrites
+    #   the last paste anyway;
     # - Alt+Tab and Alt+Esc that did change the window: the system took them, not the target;
     # - a click on a window of ours, or a left or right click on the taskbar: another program gets it. (A
     #   menu that this opens is a window of its own, and a click in it is judged by whose it is.)
 
     def _on_key(self, key_code, is_press, activation_active):
-        """activation_active: the dictation chord (F13 / ctrl+shift+space) is complete."""
+        """activation_active: this is a key of the dictation chord (F13 / ctrl+shift+space), which is complete."""
         now = self._clock()
         with self._lock:
             for keys, down in ((META_KEYS, self._meta_down), (ALT_KEYS | CTRL_KEYS, self._held)):
