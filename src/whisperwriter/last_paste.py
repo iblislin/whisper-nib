@@ -81,6 +81,13 @@ _COMPOSING_RANGES = (
     (0x1F3FB, 0x1F3FF),  # emoji skin-tone modifiers
     (0x1F1E6, 0x1F1FF),  # regional indicators (flags are pairs)
     (0x1100, 0x11FF), (0xA960, 0xA97F), (0xD7B0, 0xD7FF),  # Hangul conjoining jamo
+    # Letters by category that join a neighbour all the same (#353; found by asking Qt for all of Unicode, as
+    # tests/test_replace_paste.py does):
+    (0xFF9E, 0xFF9F),  # the voiced marks of halfwidth katakana
+    (0x0E33, 0x0E33), (0x0EB3, 0x0EB3),  # Thai and Lao "am"
+    (0x0D4E, 0x0D4E), (0x111C2, 0x111C3), (0x113D1, 0x113D1), (0x1193F, 0x1193F), (0x11941, 0x11941),
+    (0x11A84, 0x11A89), (0x11D46, 0x11D46), (0x11F02, 0x11F02),  # Indic letters that lean on the next one
+    (0x16D63, 0x16D63), (0x16D67, 0x16D6A),  # Kirat Rai vowels
 )
 
 

@@ -56,6 +56,7 @@ small window/clipboard helpers that other modules use directly.
 | `BACKSPACES_AT_ONCE` | `10` | X11 (#353): BackSpaces in one call of `xdotool`; between two calls the paste looks where they go. |
 | `COPIES_IN_A_ROW` | `3` | X11 (#353): how often the clipboard is read again because somebody copied meanwhile. |
 | `X11_GUI_WAITS_S` | `0.5` | X11 (#353): how long a correction waits for the program that has not read the text before. |
+| `X11_LOOK_S` | `0.5` | X11 (#353): an answer to "which window is in front?" that took so long, right before the key, is none. |
 | `WINDOWS_LEAVE_S` | `4.0` | Windows: how long the end of the program waits for a paste that is not over (§7). |
 | `DEFAULT_PASTE_KEY` | `'ctrl+v'` | xdotool key name of the usual paste shortcut. |
 | `PASTE_KEY_BY_WINDOW_CLASS` | `{'urxvt': 'ctrl+Meta_L+v'}` | Per-window-class override of the paste shortcut, keyed by lower-case class name. The `Meta_L` (not `alt`) is deliberate: on the user's keyd setup `alt` maps to a keycode outside the Mod1 modifier, so urxvt never sees the chord. |
@@ -378,7 +379,8 @@ The observable sequence, in order:
 9. `blocked_reason()` again (§4.7a; after a burst a reason also disarms `last_paste`). With a known target,
    `active_window_id()` must be it now (#353; before, only for a replacement, #343). When it is not, a plain
    paste activates it once more and looks again. Still not: the text goes to the clipboard, no key is
-   sent, `PasteNotSent('another-window')`, or `TargetWindowGone` when it is closed. After BackSpaces a click
+   sent, `PasteNotSent('another-window')`, or `TargetWindowGone` when it is closed. An answer that took
+   `X11_LOOK_S` may be old: `'another-window'` at once, and nothing else is asked. After BackSpaces a click
    ends it here too. Then inside
    `last_paste.synthetic()` (no guard): run `xdotool key --clearmodifiers <paste_key>` (not
    checked). `pasted` is whether it exited 0. If it was sent and no BackSpace burst failed,
@@ -529,6 +531,9 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   - a `PasteResult` of a replacement has an `ending` (#352, X11 too): an `Ending` that is settled when it is
     known whether somebody read the text, perhaps later and on another thread. "Replaced" is told only then;
     an error is told with the number deleted, and `text_gone` on it says that the text is not on the clipboard.
+    It is an error too when somebody copied something else before anybody read the text; nothing else is
+    reported then (#353). Every paste has one: after an error `last_paste` is disarmed, because the text is not
+    in the document.
 - The activity monitor is the pynput keyboard and mouse listener of the key listener's
   `PynputBackend` (key_listener.md §7): every real key outside the correction popup disarms (so
   Enter in Windows Terminal after the paste refuses the replace), keys inside the popup do not

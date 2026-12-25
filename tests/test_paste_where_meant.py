@@ -114,6 +114,26 @@ class ADictationOnWindows(OnWindows):
         self.assertEqual(self.pasted, [(str(WORD), 'NEW')], 'the target was brought back')
         self.assertEqual(self.windows.text(), 'OLD')
 
+    def test_the_user_leaves_the_window_while_another_program_has_the_clipboard(self):
+        # an ordinary paste into a window that the caller names, as a correction of an older entry is (#289)
+        real, box = input_simulation.WindowsRoute._wait_until_free, []
+
+        def wait(route, seconds):
+            real(route, seconds)
+            self.front, self.obeys = str(MANAGER), False
+        self.sim.target_window_id = str(MANAGER)
+
+        def paste():
+            try:
+                box.append(self.sim.typewrite('NEW', target=str(WORD)))
+            except PasteNotSent as error:
+                box.append(error)
+        with mock.patch.object(input_simulation.WindowsRoute, '_wait_until_free', wait):
+            worker = threading.Thread(target=paste)
+            worker.start()
+            worker.join(RETURNS_WITHIN_S)
+        self.not_pasted(box[0])
+
     def test_without_a_known_window_it_goes_to_the_one_in_front(self):
         self.sim.target_window_id, self.front = None, str(MANAGER)
         self.assertIsNone(self.type()[1])
@@ -199,6 +219,26 @@ class ADictationOnX11(OnX11):
         with self.assertRaises(TargetWindowGone) as caught:
             self.rig.sim.typewrite('text')
         self.not_pasted(caught.exception, 'text')
+
+    def test_an_answer_that_takes_long_is_no_answer(self):
+        # the X server stands still: what it said may be old by now, and nothing else is asked
+        def slow():
+            asked.append(1)
+            threading.Event().wait(0.05)
+            return A
+        asked, begun = [], []
+        real = self.rig.sim.route.only_into
+
+        def only_into(*arguments, **named):
+            begun.append(len(asked))
+            return real(*arguments, **named)
+        with mock.patch.object(input_simulation, 'active_window_id', slow), \
+                mock.patch.object(input_simulation, 'X11_LOOK_S', 0.01), \
+                mock.patch.object(self.rig.sim.route, 'only_into', only_into):
+            with self.assertRaises(PasteNotSent) as caught:
+                self.rig.sim.typewrite('text')
+        self.assertEqual(self.not_pasted(caught.exception, 'text'), input_simulation.ANOTHER_WINDOW)
+        self.assertEqual(len(asked) - begun[0], 1)
 
     def test_the_other_methods_type_into_its_window_or_nowhere(self):
         typed = []

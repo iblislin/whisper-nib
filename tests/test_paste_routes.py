@@ -10,6 +10,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -354,7 +355,7 @@ class AWaylandPaste(WaylandCase):
         typist, waiting = self.start(), []
         self.patch(sim_mod, 'threading', SimpleNamespace(
             Thread=lambda target, args, **_named: SimpleNamespace(start=lambda: waiting.append((target, args))),
-            current_thread=lambda: 1, main_thread=lambda: 1))
+            current_thread=lambda: 1, main_thread=lambda: 1, Lock=threading.Lock))
         typist.typewrite('one')
         first = self.desk.loan
         typist.typewrite('two')

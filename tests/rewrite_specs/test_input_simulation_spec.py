@@ -230,6 +230,7 @@ class ConstantsSpec(unittest.TestCase):
         self.assertEqual(sim_mod.WINDOWS_LEAVE_S, 4.0)
         self.assertEqual(sim_mod.BACKSPACES_AT_ONCE, 10)
         self.assertEqual(sim_mod.X11_GUI_WAITS_S, 0.5)
+        self.assertEqual(sim_mod.X11_LOOK_S, 0.5)
         self.assertEqual(sim_mod.DEFAULT_PASTE_KEY, 'ctrl+v')
         self.assertEqual(sim_mod.PASTE_KEY_BY_WINDOW_CLASS, {'urxvt': 'ctrl+Meta_L+v'})
 

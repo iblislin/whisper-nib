@@ -481,7 +481,8 @@ class TheLockedScreen(PasteCase):
         self.sim = self.make('pynput')
         self.locked = [False, False, True]
         clock = iter(range(1000))       # a second per look
-        with mock.patch.object(sim_mod.time, 'monotonic', lambda: next(clock)):
+        with mock.patch.object(sim_mod.time, 'monotonic', lambda: next(clock)), \
+                mock.patch.object(sim_mod, 'X11_LOOK_S', 2):        # (one of them is not about typing)
             self.refused('screen-locked', 'abcdef')
         self.assertEqual([c.args[0] for c in self.sim.keyboard.press.call_args_list], ['a'])
 

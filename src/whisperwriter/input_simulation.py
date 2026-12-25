@@ -105,6 +105,9 @@ BACKSPACES_AT_ONCE = 10
 COPIES_IN_A_ROW = 3
 # X11 (#353): so long the GUI thread waits for the program in front to take the text before (a correction).
 X11_GUI_WAITS_S = 0.5
+# X11 (#353): an answer to "which window is in front?" right before the key that took so long counts for none.
+# Usual are 2 ms, and 69 ms was the longest ever measured on a loaded computer.
+X11_LOOK_S = 0.5
 
 # Seconds allowed for each short xdotool query/command.
 _XDOTOOL_TIMEOUT_S = 3
@@ -160,7 +163,7 @@ class Ending:
     def __init__(self):
         self.expected = False       # a thread is looking, and will settle it
         self._lock = threading.Lock()
-        self._known, self._error, self._then = False, None, None
+        self._known, self._error, self._then = False, None, []
 
     def settle(self, error=None):
         """`error`: why the text did not arrive; None: it did, as far as anybody can tell. The first
@@ -168,15 +171,15 @@ class Ending:
         with self._lock:
             if self._known:
                 return
-            self._known, self._error, then = True, error, self._then
-        if then is not None:
-            then(error)
+            self._known, self._error = True, error
+        for callback in self._then:
+            callback(error)
 
     def then(self, callback):
         """`callback(error)` once it is known, on whichever thread that is; now, when it is known now."""
         with self._lock:
             if not self._known:
-                self._then = callback
+                self._then.append(callback)
                 return
         callback(self._error)
 
@@ -648,7 +651,7 @@ class X11Route:
     _since = None           # x11_loan.Clipboard.moment() from before that was read
     report = staticmethod(lambda error: None)       # InputSimulator sets it for each paste
     deleted = 0             # how many characters of the old text the paste under way has deleted
-    ending = None           # the Ending of the replacement under way
+    ending = None           # the Ending of the paste under way
 
     def recording_started(self):
         """A recording began (on the key listener's thread): what must be ready for its paste."""
@@ -793,13 +796,19 @@ class X11Route:
 
     def only_into(self, target, text, again=True):
         """Right before a key: raise, with the text on the clipboard, unless `target` is in front (#353).
-        `again`: ask it to the front once more first."""
-        if active_window_id() == target:
+        `again`: ask it to the front once more first. An answer that took X11_LOOK_S may be old by now: it
+        counts for none, and nothing else is asked."""
+        def look():
+            begun = time.monotonic()
+            front = active_window_id()
+            return front == target, time.monotonic() - begun < X11_LOOK_S
+        in_front, at_once = look()
+        if in_front and at_once:
             return
-        there = window_exists(target)
-        if there and again:
+        there = not at_once or window_exists(target)
+        if there and again and at_once:
             self.activate(target)
-            if active_window_id() == target:
+            if all(look()):
                 return
         self.set_selections(text)
         raise PasteNotSent(ANOTHER_WINDOW) if there else TargetWindowGone(target)
@@ -1089,7 +1098,7 @@ class WindowsRoute(X11Route):
         self._loan = None
         try:
             later = (threading.current_thread() is threading.main_thread() or loan.viewer
-                     or not self._take_back(loan, report, sure=False))
+                     or not self._take_back(loan, report, ending, sure=False))
         finally:
             if not later:
                 self._waiting = None
@@ -1099,7 +1108,7 @@ class WindowsRoute(X11Route):
                              name='clipboard-later', daemon=True).start()
 
     @staticmethod
-    def _take_back(loan, report, sure=True):
+    def _take_back(loan, report, ending, sure=True):
         """False: only with `sure` False, and nothing is done yet; nobody knows whether the target has
         read the text."""
         try:
@@ -1121,13 +1130,15 @@ class WindowsRoute(X11Route):
                 error = ClipboardBusy('another program changes the clipboard all the time')
                 error.text_gone = True
                 raise error
+            else:                       # somebody has: no failure to report, but the text did not arrive (#353)
+                ending.settle(_not_read(False))
         except win_clipboard.Busy as error:
             ConfigManager.console_print(f'{error}; the pasted text stays on the clipboard.')
         return True
 
     def _take_back_later(self, loan, report, ending):
         try:
-            self._take_back(loan, report)
+            self._take_back(loan, report, ending)
         except (PasteNotRead, ClipboardBusy) as error:
             ending.settle(error)
             report(error)
@@ -1831,7 +1842,12 @@ class InputSimulator:
         route.set_selections(text)
         route.settle()
         route.report = self._report_paste
-        route.deleted, route.ending = 0, Ending() if erase else None
+        route.deleted, route.ending = 0, Ending()
+
+        def ended(error):       # (on any thread, perhaps after the next paste)
+            if error is not None and self.last_paste.text == text:
+                self.last_paste.disarm('no program read the pasted text')
+        route.ending.then(ended)
         try:
             pasted, replaced, note = route.press_paste(self, text, target, paste_key, erase, replace, note)
             route.deleted = replaced or route.deleted

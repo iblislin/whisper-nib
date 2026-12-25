@@ -231,6 +231,21 @@ class LastPasteStateTests(unittest.TestCase):
             self.lp.arm(text, '111')
             self.assertIn('unsafe-text', self.ok(expected_text=text), repr(text))
 
+    def test_no_character_that_joins_its_neighbour_is_safe(self):
+        # #353: halfwidth katakana with a voiced mark were let through. So all of Unicode, asked of Qt; and of
+        # the Unicode standard for the Thai one, which Qt cuts off.
+        from PySide6.QtCore import QTextBoundaryFinder
+
+        def one_cluster(text):
+            finder = QTextBoundaryFinder(QTextBoundaryFinder.BoundaryType.Grapheme, text)
+            return finder.toNextBoundary() == len(text.encode('utf-16-le')) // 2
+        self.assertTrue(one_cluster('\uff76\uff9e'), 'control')
+        joining = [f'{cp:X}' for cp in (*range(0x20, 0xD800), *range(0xE000, 0x110000))
+                   if lp.backspace_unsafe(char := chr(cp)) is None
+                   and any(map(one_cluster, ('a' + char, char * 2, char + 'a')))]
+        self.assertEqual(joining, [])
+        self.assertIsNotNone(lp.backspace_unsafe('\u0e01\u0e33'))
+
     def test_guard_too_long(self):
         text = 'a' * (lp.MAX_REPLACE_CHARS + 1)
         self.lp.arm(text, '111')
@@ -559,6 +574,15 @@ class ReplaceSequenceTests(unittest.TestCase):
             self.rig.correct()
         self.assertIn(f'deleted {len(NEWEST)} chars but the paste failed', self.rig.messages[0])
         self.assertFalse(self.rig.sim.last_paste.armed)
+
+    def test_everybody_who_waits_for_the_ending_hears_the_first_answer(self):
+        ending, told, error = input_simulation.Ending(), [], input_simulation.PasteNotRead()
+        ending.then(lambda e: told.append(('one', e)))
+        ending.then(lambda e: told.append(('two', e)))
+        ending.settle(error)
+        ending.settle()
+        ending.then(lambda e: told.append(('late', e)))
+        self.assertEqual(told, [('one', error), ('two', error), ('late', error)])
 
     def test_x11_how_it_ended_is_told_by_who_read_the_text(self):
         from whisperwriter import x11_loan
@@ -1228,6 +1252,37 @@ class WindowsReplaceTests(unittest.TestCase):
         said, = self.nobody_reads(keep=[False], crowded=True)
         self.assertIn(f'deleted {len(NEWEST)} chars but the paste failed; the corrected text is in the '
                       f'correction window', said)
+
+    def unread_and_something_else_copied(self, work):
+        """What `work()` does while nobody reads and the user copies: (messages, reported)."""
+        self.clipboard(wait_read=[win_clipboard.UNREAD], keep=[False])
+        reported = []
+        with mock.patch.object(error_log, 'report', lambda error, stage: reported.append(error)):
+            work()
+            self.rig.wait_until_it_is_known()
+        return self.rig.messages, reported
+
+    def test_something_else_copied_before_anybody_read_it_is_no_success(self):
+        # #353: "replaced" was said, although the old text is gone and the new one nowhere
+        def on_the_typing_worker():
+            worker = threading.Thread(target=self.rig.correct, kwargs=dict(wait=False))
+            worker.start()
+            worker.join(20)
+        for way in (lambda: self.rig.correct(), on_the_typing_worker):
+            with self.subTest(way):
+                self.doCleanups()       # (the dictation has to be read)
+                self.setUp()
+                self.rig.dictate()
+                (said,), _reported = self.unread_and_something_else_copied(way)
+                self.assertIn(f'deleted {len(NEWEST)} chars but the paste failed; the corrected text is in the '
+                              f'correction window', said)
+                self.assertFalse(self.rig.sim.last_paste.armed)
+
+    def test_a_dictation_nobody_read_cannot_be_replaced_when_something_else_was_copied(self):
+        # it is not in the document: the BackSpaces would delete what stands there
+        messages, reported = self.unread_and_something_else_copied(lambda: self.rig.sim.typewrite(NEWEST))
+        self.assertEqual((messages, reported), ([], []), 'as before: the user went on to something else')
+        self.assertFalse(self.rig.sim.last_paste.armed)
 
     def test_the_same_on_the_typing_worker_which_waits_itself(self):
         self.rig.dictate()
