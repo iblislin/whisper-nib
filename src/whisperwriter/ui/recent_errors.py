@@ -327,7 +327,7 @@ class RecentErrorsBlock(QWidget):
         self.title_label = _label(tr(TITLE), 'field-label')
         layout.addWidget(self.title_label)
         buttons = QHBoxLayout()
-        self.clear_button = Button(tr(CLEAR))
+        self.clear_button = Button(tr(CLEAR), 'red')
         self.clear_button.setObjectName('recent_errors_clear_button')
         self.clear_button.clicked.connect(self.clear)
         buttons.addWidget(self.clear_button)
