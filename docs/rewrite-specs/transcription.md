@@ -490,7 +490,11 @@ last updates of the longest take need 11 ms.
    `OPENAI_WEBHOOK_SECRET` are read by the library but never become part of a transcription
    request (`tests/test_env_key_scope.py` records the request a local server receives).
    The short timeout plus retries is deliberate: a request stuck in a stalled ssh tunnel is
-   resent instead of hanging for the SDK's 600 s default.
+   resent instead of hanging for the SDK's 600 s default. **(0.4.1, #357)** A server that is only
+   slow must not get the same recording again at once: after a TIMEOUT the client waits 5 s, then
+   10 s, and then raises the timeout; a recording above 30 s is sent again only once. For a
+   recording above 15 s, `timeout` is `httpx.Timeout(15.0, read=<its length in seconds, at most
+   120>)`. Every other retry stays with the SDK (a 503 waits for its `Retry-After`).
 2. Body: the samples (after `levelled`, #83: peak-normalised to -1 dBFS unless
    `recording_options.normalise_audio` is off) written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile
    default for int16 data), uploaded as `file=('audio.wav', <bytes stream>, 'audio/wav')`.

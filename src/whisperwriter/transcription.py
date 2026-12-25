@@ -17,6 +17,7 @@ Heavy or optional dependencies (faster_whisper, whispercpp_backend, the opencc p
 app_paths) are imported inside the functions that need them, so that importing this module
 never requires faster-whisper (the Windows MSI does not ship it).
 """
+import functools
 import io
 import json
 import os
@@ -76,7 +77,36 @@ def OpenAI(*args, **kwargs):
     from openai import OpenAI as client_class
     if 'http_client' not in kwargs:
         kwargs.update(_proxy_options(kwargs.get('base_url')))
-    return client_class(*args, **kwargs)
+    return _patient_client_class(client_class)(*args, **kwargs)
+
+
+@functools.lru_cache(maxsize=1)
+def _patient_client_class(client_class):
+    """`client_class` that waits longer before it sends a request again after a TIMEOUT (#357).
+
+    The library sends it again after 0.5, 1 and 2 seconds. A server that is only slow still works on
+    the one before, so that makes a busy server busier. Here the waits after a timeout are
+    `timeout_waits`, one for each further try, and then the timeout is raised. Everything else (a 503
+    with its Retry-After, a refused connection) stays with the library. The hook is a private method
+    of the library, because it has no public one: tests/test_api_timeout_waits.py runs the real
+    library and fails when an update moves it."""
+    class PatientClient(client_class):
+        timeout_waits = API_TIMEOUT_WAITS_S
+        timeouts = 0
+
+        def _sleep_for_retry(self, **kwargs):
+            import httpx
+            error = sys.exc_info()[1]       # called from the library's `except`
+            if not isinstance(error, httpx.TimeoutException):
+                return super()._sleep_for_retry(**kwargs)
+            if self.timeouts >= len(self.timeout_waits):
+                from openai import APITimeoutError
+                raise APITimeoutError(request=error.request) from error
+            wait = self.timeout_waits[self.timeouts]
+            self.timeouts += 1
+            _say(f'The transcription server did not answer in time; trying again in {wait:g} s.')
+            time.sleep(wait)
+    return PatientClient
 
 
 def _direct_http_client():
@@ -140,8 +170,36 @@ def _authentication_error():
     from openai import AuthenticationError
     return AuthenticationError
 
+# How long the app waits for an answer (#357). The limit is short because a request can hang in a dead
+# tunnel; sent again, it goes over a new connection. But a server that is only slow must not get the
+# same recording again and again, so:
+# - the limit is 15 s, or the length of the recording when that is longer: a server that decodes in
+#   real time still answers in time. At most 120 s, so that a dead tunnel is noticed at all.
+# - after a timeout the app waits 5 s, then 10 s. A recording above 30 s is sent again only once.
+# The longest wait before an error, when no try is answered:
+#     recording   before (4 tries, 0.5 + 1 + 2 s between)   now
+#     to 15 s     63.5 s                                    15+5+15+10+15 = 60 s
+#     30 s        63.5 s                                    30+5+30+10+30 = 105 s
+#     60 s        63.5 s                                    60+5+60       = 125 s
+#     from 120 s  63.5 s                                    120+5+120     = 245 s
+# Connecting and sending keep 15 s each: they do not depend on the decoding.
 API_TIMEOUT_SECONDS = 15.0
-API_MAX_RETRIES = 3
+API_TIMEOUT_MAX_SECONDS = 120.0
+API_TIMEOUT_WAITS_S = (5.0, 10.0)
+API_ONE_RESEND_ABOVE_S = 30.0
+API_MAX_RETRIES = 3         # the library's own, for a 503, a refused connection and the like
+
+
+def _answer_limits(audio_seconds):
+    """(the client's `timeout`, the waits after a timeout) for a recording of that length."""
+    if audio_seconds <= API_TIMEOUT_SECONDS:
+        return API_TIMEOUT_SECONDS, API_TIMEOUT_WAITS_S
+    import httpx
+    limit = httpx.Timeout(API_TIMEOUT_SECONDS, read=min(audio_seconds, API_TIMEOUT_MAX_SECONDS))
+    waits = API_TIMEOUT_WAITS_S
+    return limit, waits[:1] if audio_seconds > API_ONE_RESEND_ABOVE_S else waits
+
+
 # The most characters of the previous segment's text that go into the next prompt. It is an upper
 # limit only: Whisper keeps the END of a prompt longer than 223 tokens (PROMPT_TOKEN_CAP), and the
 # configured prompt stands in front of this text, so context_to_send() gives the text no more
@@ -1074,8 +1132,8 @@ def transcribe_api(audio_data, context=None):
     back, exactly as before. A reply without `raw_text` is raw whatever was asked.
 
     A new client per call, with a short timeout and a few retries, so a request stuck in a
-    stalled tunnel is resent rather than waiting out the SDK's long default. SDK errors
-    propagate.
+    stalled tunnel is resent rather than waiting out the SDK's long default. The numbers are at
+    API_TIMEOUT_SECONDS (#357). SDK errors propagate.
     Without a key (environment or credential store) (#129): the OpenAI API raises ApiKeyMissing
     before any request; any other server is sent the placeholder NO_KEY_PLACEHOLDER (a server of
     one's own may need no key), and a 401 from it is marked `server_needs_key` for error_log.
@@ -1115,12 +1173,14 @@ def transcribe_api(audio_data, context=None):
         if server_version.is_openai(base_url):
             raise ApiKeyMissing(API_KEY_MISSING)
         api_key = NO_KEY_PLACEHOLDER
+    timeout, timeout_waits = _answer_limits(len(audio_data) / SAMPLE_RATE)
     client_options = dict(api_key=api_key, base_url=base_url or OPENAI_DEFAULT_BASE_URL,
-                          timeout=API_TIMEOUT_SECONDS, max_retries=API_MAX_RETRIES)
+                          timeout=timeout, max_retries=API_MAX_RETRIES)
     if not server_version.is_openai(base_url):
         # #132: what the library would read from the environment is for OpenAI alone
         client_options['default_headers'] = _environment_headers_withheld(api_key)
     client = OpenAI(**client_options)
+    client.timeout_waits = timeout_waits
     request = dict(
         model=api.get('model'),
         file=('audio.wav', _wav_bytes(levelled(audio_data)), 'audio/wav'),
