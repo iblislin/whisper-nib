@@ -93,8 +93,7 @@ class TranscriptQueue(QObject):
 
     `second_pass()` says whether the settings want the second pass for live text that is continued
     here (asked when a job starts; None: no). `context_window()` returns the window of the model in
-    seconds or raises ContextWindowError; `busy()` returns the indexes of the lines that the user is
-    editing, which the second pass leaves alone."""
+    seconds or raises ContextWindowError."""
 
     queueChanged = Signal()
     jobProgress = Signal(str, float, float)     # transcript id, processed_s, total_s
@@ -103,7 +102,7 @@ class TranscriptQueue(QObject):
 
     def __init__(self, transcript_store, *, ffmpeg, engine, unavailable, engine_info=None,
                  transcribe=None, gate=None, runner=None, low_priority=None, keeper=None,
-                 second_pass=None, context_window=None, busy=None,
+                 second_pass=None, context_window=None,
                  monotonic=time.monotonic, parent=None):
         super().__init__(parent)
         self._store = transcript_store
@@ -118,7 +117,6 @@ class TranscriptQueue(QObject):
         self._keeper = keeper
         self._second_pass = second_pass
         self._context_window = context_window
-        self._busy = busy or (lambda: ())
         self._monotonic = monotonic
         self._pending = collections.deque()
         self._current = None
@@ -289,6 +287,13 @@ class TranscriptQueue(QObject):
 
     def _start(self, entry):
         transcript = self._store.load(entry.tid)
+        if (entry.resume_after_s > 0 and not entry.recording
+                and self._store.source_state(transcript) != 'ok'):      # it can have waited for hours
+            self._store.set_status(entry.tid, store.INTERRUPTED, failure.SOURCE_CHANGED)
+            self.jobFinished.emit(entry.tid, store.INTERRUPTED)
+            self.queueChanged.emit()
+            self._pump()
+            return
         self._store.set_status(entry.tid, store.RUNNING)
         # The live job cannot read a FLAC.
         if entry.recording and transcript.live_text and transcript.audio == 'audio.wav':
@@ -377,7 +382,7 @@ class TranscriptQueue(QObject):
                                     sentence=span if running.reviewing else None)
             self._on_progress(processed_s, self._store.load(tid).duration_s or 0.0)
         elif name == 'reviewed':
-            self._store.review(tid, *args, busy=self._busy())
+            self._store.review(tid, *args)
         elif name == 'waiting':
             self._on_waiting(*args)
         elif name == 'engineChanged':

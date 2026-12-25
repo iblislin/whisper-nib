@@ -64,6 +64,22 @@ If the program ends in the middle, the finished subtitles stay.
 2. Find the transcript with the mark "interrupted".
 3. Press "Resume".
 
+The program cannot go on when the source file is gone or is another file now. Press "Choose the file again" and choose the right one.
+
+## When a transcript is not saved
+
+A full disk or a folder without write access stops the saving. The top of the page says which transcript it is.
+
+1. Do not exit the program. The text is there as long as the program runs.
+2. Free some space on the disk, or press "Open folder" and look at the access rights.
+3. Press "Try again". The program also tries again every 30 seconds.
+
+The message goes away when the transcript is saved.
+
+If you exit the program before that, it saves the text in a folder `transcripts-unsaved` and tells you where.
+It puts the text back when you next open the page "Transcripts".
+If that folder does not work either, the program asks you first.
+
 ## FFmpeg
 
 FFmpeg is the program that reads video and sound files.

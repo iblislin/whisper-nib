@@ -997,6 +997,16 @@ class AudioExport(Case):
         self.assertEqual(os.path.basename(save.call_args.args[2]), 'meeting_0003_01-02-20.000.flac')
         self.assertIn('*.flac', save.call_args.args[3])
 
+    def test_the_type_we_add_does_not_lead_to_a_file_that_nobody_was_asked_about(self):       # #359
+        box = self.numbered([3], selected=CUES[2:3])
+        box.set_whole(False)
+        theirs = os.path.join(self.tmp, 'bare.wav')
+        open(theirs, 'wb').close()
+        for chosen, target in (('bare', 'bare (2).wav'), ('bare.wav', 'bare.wav')):
+            with self.subTest(chosen), mock.patch.object(
+                    QFileDialog, 'getSaveFileName', return_value=(os.path.join(self.tmp, chosen), '')):
+                self.assertEqual(box.ask_audio_target(box.audio_clips()), os.path.join(self.tmp, target))
+
     def test_several_lines_ask_for_a_folder_to_make_the_new_one_in(self):
         box = self.toolbox(start_dir=self.tmp)
         with mock.patch.object(QFileDialog, 'getExistingDirectory', return_value=self.tmp) as pick, \

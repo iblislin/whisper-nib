@@ -31,7 +31,7 @@ zh_tw_module(globals())
 
 FOLDER = os.path.join(REPO, 'src', 'whisperwriter', 'transcripts')
 CODED_EXCEPTIONS = ('MediaError', 'SessionAudioError')
-CODE_NAMES = re.compile(r'(?:STOP_[A-Z_]+|NO_AUDIO|BAD_FILE|ENGINE_LOST)$')
+CODE_NAMES = re.compile(r'(?:STOP_[A-Z_]+|NO_AUDIO|BAD_FILE|ENGINE_LOST|SOURCE_CHANGED)$')
 NOT_STORED = {
     'cancelled': 'the status says it',
     'user': 'the user ended the recording: the status is CANCELLED, or there is sound',

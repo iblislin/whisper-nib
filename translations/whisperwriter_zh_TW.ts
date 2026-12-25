@@ -3303,6 +3303,10 @@ This cannot be undone.</source>
         <translation>口述沒有完全刪除</translation>
     </message>
     <message>
+        <source>The transcript is not saved yet</source>
+        <translation>逐字稿還沒有存檔</translation>
+    </message>
+    <message>
         <source>The corrections were not saved</source>
         <translation>修正沒有存下來</translation>
     </message>
@@ -3427,6 +3431,10 @@ This cannot be undone.</source>
         <translation>有一筆口述的一部分無法刪除，它還在清單裡</translation>
     </message>
     <message>
+        <source>The transcript &quot;{name}&quot; could not be saved</source>
+        <translation>逐字稿「{name}」無法存檔</translation>
+    </message>
+    <message>
         <source>Not all labels of this continuous recording could be saved</source>
         <translation>這次連續錄音的標註沒有全部存下來</translation>
     </message>
@@ -3535,6 +3543,10 @@ This cannot be undone.</source>
         <translation>可能有別的程式開著它的聲音：關掉那個程式，再刪除一次。是哪個檔案寫在詳細資料裡</translation>
     </message>
     <message>
+        <source>Its text is still there while WhisperNib runs, and saving is tried again by itself. Check that the disk has room and that you may write to the folder; the details say which one</source>
+        <translation>WhisperNib 開著時，文字都還在，程式會自己再試。請檢查磁碟空間，以及資料夾能不能寫入；詳細內容寫著是哪個資料夾</translation>
+    </message>
+    <message>
         <source>The text is pasted all the same. Check the space on the disk, then label the segments again; the details say which file</source>
         <translation>文字照常貼上。請檢查磁碟空間，再標註一次；詳細資料寫著是哪個檔案</translation>
     </message>
@@ -3629,6 +3641,10 @@ This cannot be undone.</source>
     <message>
         <source>Check the space on the disk</source>
         <translation>請檢查磁碟空間</translation>
+    </message>
+    <message>
+        <source>{name}: the text is still there; check the disk</source>
+        <translation>{name}：文字還在，請檢查磁碟</translation>
     </message>
     <message>
         <source>Enter an API key in the settings</source>
@@ -3912,6 +3928,46 @@ This cannot be undone.</source>
     <message>
         <source>Keep transcribing</source>
         <translation>繼續轉寫</translation>
+    </message>
+    <message>
+        <source>A transcript is not saved</source>
+        <translation>有逐字稿還沒有存檔</translation>
+    </message>
+    <message>
+        <source>{names} could not be saved in its place. The whole text is kept here:
+{folders}
+
+WhisperNib puts it back by itself when you next open the Transcripts page.</source>
+        <translation>存不進原本的位置：{names}
+整份文字已經另外存在這裡：
+{folders}
+
+下次打開「逐字稿」頁時，WhisperNib 會自動放回去。</translation>
+    </message>
+    <message>
+        <source>The last changes to {names} could not be saved, nor could a copy. They are lost when the program ends.
+
+Free some space on the disk, then try again. Or cancel, and export the subtitles to another disk.</source>
+        <translation>最後的修改存不進去：{names}
+別的位置也不行。程式一結束，這些修改就會消失。
+
+請先空出磁碟空間，再按「重試」。也可以按「取消」，把字幕匯出到別的磁碟。</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>重新啟動</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重試</translation>
+    </message>
+    <message>
+        <source>Lose the changes</source>
+        <translation>放棄這些修改</translation>
     </message>
     <message>
         <source>Run WhisperNib as administrator?</source>
@@ -4512,6 +4568,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>record-delete：無法刪除口述</translation>
     </message>
     <message>
+        <source>transcript-save: a transcript cannot be saved</source>
+        <translation>transcript-save：逐字稿無法存檔</translation>
+    </message>
+    <message>
         <source>On Windows the next paste finds another window in front and leaves the text on the clipboard.</source>
         <translation>在 Windows 上，下一次貼上會發現最前面是另一個視窗，文字留在剪貼簿。</translation>
     </message>
@@ -4522,6 +4582,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The next deletion on the corrections page fails as a file that is in use does, and removes nothing.</source>
         <translation>下次在「修正」頁刪除時會失敗，像檔案正在使用中一樣，什麼都不會刪除。</translation>
+    </message>
+    <message>
+        <source>The next two times a transcript is saved fail as a full disk does. It is saved 30 seconds later.</source>
+        <translation>接下來兩次儲存逐字稿會失敗，如同磁碟已滿。30 秒後會存好。</translation>
     </message>
     <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
@@ -6362,6 +6426,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>把滑鼠停在這裡，會顯示詳細內容；回報問題時，可以到「診斷」頁的「最近的錯誤」複製。</translation>
     </message>
     <message>
+        <source>The file changed while it waited, so its text was not added to this one.</source>
+        <translation>排隊的時候檔案換了，所以沒有把它的文字接在後面。</translation>
+    </message>
+    <message>
         <source>There is no sound in it, so there is nothing to transcribe.</source>
         <translation>裡面沒有聲音，所以沒有內容可以轉寫。</translation>
     </message>
@@ -6478,6 +6546,14 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>文字都還在，但在重新指定錄音檔之前無法播放聲音。</translation>
     </message>
     <message>
+        <source>The source file is another file now</source>
+        <translation>原始檔已經不是同一個檔案</translation>
+    </message>
+    <message>
+        <source>Its size or its time is not what it was. The text is kept, but it cannot be played or resumed. If it is the same recording, choose it again.</source>
+        <translation>檔案的大小或時間和當時不同。文字都還在，但不能播放，也不能繼續。如果是同一份錄音，請重新指定。</translation>
+    </message>
+    <message>
         <source>Choose the file again</source>
         <translation>重新指定位置</translation>
     </message>
@@ -6506,8 +6582,28 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>檔案損壞，或無法開啟。WhisperNib 沒有更動這個檔案。檔案在這裡：</translation>
     </message>
     <message>
+        <source>This transcript is no longer there</source>
+        <translation>這份逐字稿已經不在了</translation>
+    </message>
+    <message>
+        <source>Its file was deleted or moved outside WhisperNib. It was here:</source>
+        <translation>它的檔案在 WhisperNib 以外被刪除或移走了。原本的位置：</translation>
+    </message>
+    <message>
         <source>Open folder</source>
         <translation>開啟資料夾</translation>
+    </message>
+    <message>
+        <source>Not saved yet: {names}</source>
+        <translation>還沒有存檔：{names}</translation>
+    </message>
+    <message>
+        <source>The text is still there while WhisperNib runs, and saving is tried again every 30 seconds. Check that the disk has room and that you may write to the folder.</source>
+        <translation>WhisperNib 開著時，文字都還在。程式每 30 秒會再試一次。請檢查磁碟空間，以及資料夾能不能寫入。</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重試</translation>
     </message>
     <message>
         <source>The audio is cut from the recording, and the recording was not found. Choose the file again, then export.</source>
@@ -6575,6 +6671,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>the files on the Transcripts page have been transcribed</source>
         <translation>「逐字稿」頁的檔案轉寫完成</translation>
+    </message>
+    <message>
+        <source>the transcript that could not be saved has been saved; the Transcripts page says which one</source>
+        <translation>無法存檔的逐字稿已經存好（「逐字稿」頁寫著是哪一份）</translation>
     </message>
     <message>
         <source>the audio export has finished</source>

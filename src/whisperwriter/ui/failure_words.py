@@ -40,6 +40,8 @@ SENTENCES = {
     failure.ENGINE_LOST: QT_TRANSLATE_NOOP(
         'transcripts', 'The speech engine ended, and starting it again did not help. The computer may '
         'have run out of memory.'),
+    failure.SOURCE_CHANGED: QT_TRANSLATE_NOOP(
+        'transcripts', 'The file changed while it waited, so its text was not added to this one.'),
     # the sound of a file
     'no_audio': QT_TRANSLATE_NOOP('transcripts', 'There is no sound in it, so there is nothing to transcribe.'),
     'decode_failed': QT_TRANSLATE_NOOP(

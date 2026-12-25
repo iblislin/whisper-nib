@@ -269,6 +269,58 @@ class Stopping(QueueCase):
         self.assertEqual([c.recognized for c in resumed.cues], ['句0', '句1', '句2'])
         self.assertNoViolations()
 
+    def interrupted(self, queue, blocker, name):
+        """The id of a transcript with two of its three sentences, whose source is `name`."""
+        (tid,) = queue.add([self.source(name)])
+        wait_until(blocker.reached.is_set, what='the second sentence')
+        queue.cancel_all()
+        blocker.release.set()
+        self.run_to_idle(queue)
+        self.assertEqual((self.status(tid), len(self.store.load(tid).cues)), ('interrupted', 2))
+        return tid
+
+    def test_another_file_of_the_same_name_is_not_joined_to_the_text(self):          # #359
+        def another_size(path):
+            with open(path, 'ab') as f:
+                f.write(b'more')
+
+        def another_time(path):         # a recorder that always writes files of one size
+            os.utime(path, (1.0, 1.0))
+        for name, change in (('size.mp4', another_size), ('time.mp4', another_time), ('gone.mp4', os.remove)):
+            with self.subTest(name):
+                blocker = Blocker(at=1)
+                self.addCleanup(blocker.release.set)
+                fake = support.FakeTranscribe(blocker)
+                queue = self.make_queue(transcribe=fake)
+                tid = self.interrupted(queue, blocker, name)
+                calls = len(fake.calls)
+                change(self.store.load(tid).source_path)
+                self.assertFalse(queue.resume(tid))
+                self.assertEqual((self.status(tid), len(fake.calls), queue.active()),
+                                 ('interrupted', calls, False))
+
+    def test_a_file_that_changed_while_it_waited_is_not_joined_either(self):         # #359
+        blocker = Blocker(at=1)
+        self.addCleanup(blocker.release.set)
+        queue = self.make_queue(transcribe=support.FakeTranscribe(blocker))
+        tid = self.interrupted(queue, blocker, 'a.mp4')
+        runner = StubRunner()
+        self.addCleanup(runner.release.set)
+        real, queue._runner = queue._runner, runner
+        (first,) = queue.add([self.source('first.mp4')])
+        wait_until(runner.started.is_set, what='the file before it')
+        self.assertTrue(queue.resume(tid))
+        (after,) = queue.add([self.source('after.mp4')])
+        os.utime(self.store.load(tid).source_path, (1.0, 1.0))
+        queue._runner = real
+        runner.release.set()
+        self.run_to_idle(queue)
+        changed = self.store.load(tid)
+        self.assertEqual((changed.status, changed.error, len(changed.cues)),
+                         ('interrupted', 'source_changed', 2))
+        self.assertIn((tid, 'interrupted'), self.finished)
+        self.assertEqual((self.status(first), self.status(after)), ('done', 'done'), 'the queue goes on')
+
     def test_only_an_interrupted_transcript_can_be_resumed(self):
         queue = self.make_queue()
         (tid,) = queue.add([self.source('a.mp4')])

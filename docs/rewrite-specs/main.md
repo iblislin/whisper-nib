@@ -834,7 +834,9 @@ offered to the status page as the fact `last_api_timing`.
   closes that engine if it has a callable `close` — one the worker handed over but the GUI
   thread has not adopted; one still being built is closed by its worker (§9.1). Then
   `_save_open_text(self)` (#281): `transcripts_view.flush_drafts()`, then `transcripts_store.flush()`,
-  each if present, a failure logged and not raised; it writes nothing the second time. The two release, in this order, each only if present and truthy: `ipc_server.close()`;
+  each if present, a failure logged and not raised; it writes nothing the second time. A transcript that
+  cannot be saved then (`transcripts_store.unsaved()`, #351) goes to another place with
+  `save_copies()`, the temporary folder included, and the log says where. The two release, in this order, each only if present and truthy: `ipc_server.close()`;
   `win_hotkey.unregister()` (released before a restarted process registers it again);
   `key_listener.stop()`; `resource_sampler.close()`; `typist.close()`; `input_simulator.cleanup()`;
   `download_queue.close()` (#246); the engine's `close()` if it has a callable one (the whisper.cpp backend owns a server child
@@ -845,6 +847,10 @@ offered to the status page as the fact `last_api_timing`.
   read directly (a missing attribute raises `AttributeError`; `key_listener` and
   `input_simulator` falsy → skipped); the others default to none. It does **not** stop a running
   recording thread and does not hide the tray.
+- `exit_app()` and `restart_app()` first ask `_confirm_transcripts_exit()` and `_confirm_unsaved_exit()`
+  (#351) and do nothing when one says no. The second asks nothing when all is saved. Else the text goes
+  to a lasting place (not the temporary folder) and the user is told where; without such a place the
+  user chooses: try again, cancel, or lose the changes.
 - `exit_app()`: `cleanup()` then `QApplication.quit()` (the class-level call).
 - `restart_app()`: `cleanup()`, `QApplication.quit()`, then
   `QProcess.startDetached(sys.executable, args)` with `args = sys.argv[1:]` when `sys.frozen` is

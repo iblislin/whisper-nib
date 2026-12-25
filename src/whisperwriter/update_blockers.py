@@ -58,6 +58,7 @@ def find(app):
     window = getattr(app, 'settings_window', None)
     popup = getattr(app, 'correction_popup', None)
     queue = getattr(app, 'transcripts_queue', None)
+    store = getattr(app, 'transcripts_store', None)
     view = getattr(app, 'transcripts_view', None)
     recorder = getattr(app, 'result_thread', None)
     typist = getattr(app, 'typist', None)
@@ -78,6 +79,7 @@ def find(app):
         'correction': any(panel.has_draft_in_view() for panel in panels),
         'dialog': QApplication.activeModalWidget() is not None,
         'transcripts': queue is not None and queue.active(),
+        'unsaved': store is not None and bool(store.unsaved()),     # #351
         'export': view is not None and view.audio_exporting(),
         'model': any(c is not None and c.downloading for c in downloads),
         # also the rebuild that applying the settings has just started

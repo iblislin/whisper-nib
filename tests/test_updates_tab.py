@@ -878,6 +878,14 @@ class WhatCountsAsBusy(Case):
         self.assertEqual(self.found(), [])
         self.assertEqual(update_blockers.find(SimpleNamespace()), [])
 
+    def test_a_transcript_that_could_not_be_saved(self):          # #351
+        unsaved = ['1']
+        self.app.transcripts_store = SimpleNamespace(unsaved=lambda: unsaved)
+        self.assertEqual(self.found(), ['unsaved'])
+        unsaved.clear()
+        self.assertEqual(self.found(), [])
+        self.assertIn('逐字稿', update_ui.blocker_text('unsaved'))
+
     def test_a_recording_and_its_text_until_it_is_typed(self):
         running = [True]
         self.app.result_thread = SimpleNamespace(isRunning=lambda: running[0])
@@ -1015,8 +1023,8 @@ class WhatCountsAsBusy(Case):
                 self.assertEqual(update_blockers.find(SimpleNamespace(**part)), [name])
 
     def test_every_name_has_a_text(self):
-        names = {'dictation', 'clipboard', 'settings', 'correction', 'dialog', 'transcripts', 'export', 'model',
-                 'engine', 'installer'}
+        names = {'dictation', 'clipboard', 'settings', 'correction', 'dialog', 'transcripts', 'unsaved', 'export',
+                 'model', 'engine', 'installer'}
         self.assertEqual(set(update_ui.BLOCKERS), names)
         for name in names:
             self.assertNotEqual(update_ui.blocker_text(name), update_ui.BLOCKERS[name], 'translated')

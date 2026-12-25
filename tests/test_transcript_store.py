@@ -442,13 +442,14 @@ class LinesOnDemand(StoreCase):
 
     def test_a_text_that_cannot_be_written_stays_and_holds_up_no_other(self):
         bad, good = self.finished(), self.finished()
-        self.store.set_edit(bad, 0, 'half \ud83d')      # half a character: UTF-8 has no form of it
+        os.mkdir(os.path.join(self.root, bad, 'transcript.json.tmp'))   # in the way of its writes
+        self.store.set_edit(bad, 0, 'EDITED')
         with self.broken_disk():
             self.store.set_edit(good, 0, 'EDITED')
         self.store.flush()
         self.assertEqual(self.on_disk(good)['cues'][0]['edited'], 'EDITED')
         self.assertEqual(self.in_memory(), {bad})
-        self.assertEqual(self.store.load(bad).cues[0].text, 'half \ud83d')
+        self.assertEqual(self.store.load(bad).cues[0].text, 'EDITED')
 
     def test_a_live_transcript_stays_until_it_ends(self):
         t = self.create()
@@ -511,6 +512,45 @@ class LinesOnDemand(StoreCase):
                     self.assertEqual(head.line_count, lines)
         with open(os.path.join(self.root, tid, 'transcript.json'), 'rb') as f:
             self.assertEqual(store._without_lines(f.read()), None, 'the last layout was read whole')
+
+
+class DamagedNumbers(StoreCase):
+    """#359: JSON can hold a number that Python reads as infinity, and that number broke the list."""
+
+    def damaged(self, field, number, cue=False):
+        """The id of a transcript with two lines, `field` of which was changed by hand."""
+        tid = self.create().id
+        self.store.append_cues(tid, [TranscriptCue(0, 1, 'a'), TranscriptCue(1, 2, 'b')], 2.0)
+        self.store.set_status(tid, store.INTERRUPTED)
+        data = self.on_disk(tid)
+        (data['cues'][1] if cue else data)[field] = 'HERE'
+        with open(os.path.join(self.root, tid, 'transcript.json'), 'w', encoding='utf-8') as f:
+            f.write(json.dumps(data, indent=1).replace('"HERE"', number))
+        return tid
+
+    def test_the_text_of_one_with_a_damaged_length_or_date_is_still_there(self):
+        for field, good in (('duration_s', None), ('created', 0.0)):
+            for number in ('1e309', '-1e309', 'NaN', '1e300', '-5', '1' + '0' * 400):
+                with self.subTest(field, number=number):
+                    tid = self.damaged(field, number)
+                    fresh = self.make_store()
+                    self.assertIn(tid, [t.id for t in fresh.list()])
+                    self.assertEqual(getattr(fresh.head(tid), field), good)
+                    self.assertEqual([c.text for c in fresh.load(tid).cues], ['a', 'b'])
+
+    def test_one_that_cannot_be_trusted_is_damaged_and_the_others_are_listed(self):
+        good = self.create().id
+        for field, cue in (('processed_s', False), ('source_size', False), ('source_mtime', False),
+                           ('start', True), ('end', True)):
+            for number in ('1e309', 'NaN', '1' + '0' * 400):
+                if (field, number) == ('source_size', '1' + '0' * 400):
+                    continue            # a whole number of any size is one
+                with self.subTest(field, number=number):
+                    tid = self.damaged(field, number, cue=cue)
+                    fresh = self.make_store()
+                    self.assertIn(good, [t.id for t in fresh.list()])
+                    with self.assertRaises(ValueError):
+                        fresh.load(tid)
 
 
 class NeverTouchesCorrections(StoreCase):
