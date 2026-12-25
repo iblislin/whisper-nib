@@ -11,6 +11,7 @@ voice and must not reach the maintainer's training labels (spec 5.4). The audio 
 cue's clip, decoded from the source file on a worker thread, so scrolling never waits for FFmpeg;
 a source file that is gone or is not the one transcribed gives no audio, only the reason.
 """
+import os
 import traceback
 
 from PySide6.QtCore import QRunnable, QThreadPool, QTimer, Slot
@@ -25,7 +26,18 @@ DRAFT_DEBOUNCE_MS = 1000    # a draft is saved this long after the last keystrok
 CLIP_THREADS = 2
 
 SOURCE_MISSING = QT_TRANSLATE_NOOP('transcripts', 'Source file not found')
+SOURCE_CHANGED = QT_TRANSLATE_NOOP('transcripts', 'The source file is another file now')
 CLIP_FAILED = QT_TRANSLATE_NOOP('transcripts', 'Cannot read this part of the source file')
+
+
+def is_another_file(transcript):
+    """Of a transcript whose source is 'missing': whether there is a file in its place."""
+    return os.path.isfile(transcript.source_path)
+
+
+def source_problem(transcript):
+    """Why its source cannot be used, in the same words over the lines and at the play button."""
+    return translate(CONTEXT, SOURCE_CHANGED if is_another_file(transcript) else SOURCE_MISSING)
 
 
 def clock(seconds):
@@ -66,7 +78,8 @@ class _ClipJob(QRunnable):
         try:
             data = self._decode()
         except media.MediaError as e:
-            data, message = None, translate(CONTEXT, CLIP_FAILED) + f' ({e.kind})'
+            print(f'transcripts: a clip could not be read: {e.kind}')
+            data, message = None, translate(CONTEXT, CLIP_FAILED)
         except Exception:       # a decode bug must not take the pool thread down silently
             traceback.print_exc()
             data, message = None, translate(CONTEXT, CLIP_FAILED)
@@ -198,7 +211,7 @@ class TranscriptSource(CorrectionSource):
             done(key, None, translate(CONTEXT, SOURCE_MISSING))
             return
         if self._store.source_state(transcript) == 'missing':
-            done(key, None, translate(CONTEXT, SOURCE_MISSING))
+            done(key, None, source_problem(transcript))
             return
         serial = self._latest[0]
         self._answers[serial] = done

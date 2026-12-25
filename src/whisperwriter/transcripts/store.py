@@ -240,6 +240,20 @@ def _is_file_name(name):
             and not re.search(r'[\\/:]', name))
 
 
+def _has_all_text_of(later, older):
+    """Whether no line, edit or draft of `older` is only there."""
+    if len(older.cues) > len(later.cues):
+        return False
+    for old, new in zip(older.cues, later.cues):
+        if (old.start, old.end, old.recognized) != (new.start, new.end, new.recognized):
+            return False
+        if old.edited is not None and old.edited != new.edited:
+            return False
+    return all(text == later.drafts.get(index)
+               or (0 <= index < len(later.cues) and text == later.cues[index].text)
+               for index, text in older.drafts.items())
+
+
 def _remove(path):
     try:
         os.remove(path)
@@ -398,21 +412,42 @@ class TranscriptStore(QObject):
         self._copies = set()
         folders.finish(self.root, self._copy_places)
         for tid, copy in unsaved_copies.found(self._copy_places).items():
-            path = self._path(tid)
             try:
-                written = os.stat(copy).st_mtime_ns
-                if any(os.path.exists(p) and os.stat(p).st_mtime_ns > written
-                       for p in (path, f'{path}.tmp')):
-                    print(f'transcripts: {tid}: a copy is older than the transcript, and stays')
+                try:
+                    with open(copy, 'rb') as f:
+                        transcript = self._from_json(tid, json.loads(f.read()))
+                    later = self._saved_after(tid, os.stat(copy).st_mtime_ns)
+                except ValueError as e:         # damaged: nobody can say what is in it
+                    print(f'transcripts: {tid}: a copy or its transcript cannot be read, and the '
+                          f'copy is kept: {type(e).__name__}')
+                    unsaved_copies.keep(copy)
                     continue
-                with open(copy, 'rb') as f:
-                    transcript = self._from_json(tid, json.loads(f.read()))
-            except (OSError, ValueError) as e:
-                print(f'transcripts: {tid}: a copy cannot be read: {type(e).__name__}')
+                if later is not None:
+                    if _has_all_text_of(later, transcript):
+                        unsaved_copies.remove(self._copy_places, tid, kept=False)
+                    else:
+                        print(f'transcripts: {tid}: a copy older than the transcript has a text of '
+                              'its own, and is kept')
+                        unsaved_copies.keep(copy)
+                    continue
+            except OSError as e:                # perhaps at the next start
+                print(f'transcripts: {tid}: a copy stays where it is: {type(e).__name__}')
                 continue
             self._copies.add(tid)
             self._cache[tid] = transcript
             self._write(transcript)
+
+    def _saved_after(self, tid, written):
+        """The transcript in its place, or whole beside it, when it is later than `written`; else None."""
+        self._take_beside(tid)
+        path = self._path(tid) + ('.tmp' if self._beside.get(tid) else '')
+        try:
+            if os.stat(path).st_mtime_ns <= written:
+                return None
+        except FileNotFoundError:
+            return None
+        with open(path, 'rb') as f:
+            return self._from_json(tid, json.loads(f.read()))
 
     def _from_json(self, tid, data):
         transcript = Transcript.from_json(data)
@@ -872,7 +907,7 @@ class TranscriptStore(QObject):
         self._last_write[tid] = self._monotonic()
         if self._copies and tid in self._copies:
             self._copies.discard(tid)
-            unsaved_copies.remove(self._copy_places, tid)
+            unsaved_copies.remove(self._copy_places, tid, kept=False)
         self._no_longer_unsaved(tid)
         return True
 

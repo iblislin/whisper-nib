@@ -68,7 +68,7 @@ from whisperwriter.ui.export_toolbox import ExportToolbox, open_in_file_manager
 from whisperwriter.ui.failure_words import (
     DETAIL_HINT, FAILED_DETAIL_HINT, detail, failure_text, no_ffmpeg_text,
 )
-from whisperwriter.ui.transcript_source import TranscriptSource
+from whisperwriter.ui.transcript_source import TranscriptSource, is_another_file, source_problem
 from whisperwriter.ui.window_base import em
 
 CONTEXT = 'transcripts'
@@ -161,7 +161,6 @@ MISSING_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Source file not found')
 MISSING_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'The text is kept, but there is no audio to play until you point to the '
                    'recording again.')
-CHANGED_HEADER = QT_TRANSLATE_NOOP('transcripts', 'The source file is another file now')
 CHANGED_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'Its size or its time is not what it was. The text is kept, but it cannot be played '
                    'or resumed. If it is the same recording, choose it again.')
@@ -1118,9 +1117,9 @@ class TranscriptsView(QWidget):
         self.review_status.setVisible(bool(header or text))
         missing = self.store.source_state(transcript) == 'missing'
         if missing:
-            changed = os.path.isfile(transcript.source_path)
-            self.missing_message.set_header(translate(CONTEXT, CHANGED_HEADER if changed else MISSING_HEADER))
-            self.missing_message.setText(translate(CONTEXT, CHANGED_TEXT if changed else MISSING_TEXT))
+            self.missing_message.set_header(source_problem(transcript))
+            self.missing_message.setText(translate(
+                CONTEXT, CHANGED_TEXT if is_another_file(transcript) else MISSING_TEXT))
         self.missing_message.setVisible(missing)
 
     def relocate(self):
@@ -1211,8 +1210,9 @@ class TranscriptsView(QWidget):
         if self.store.source_state(transcript) == 'missing':
             # the same as the playback of a row: no audio without the file, and the way to point
             # at it again (the message above the sentences has the same button)
-            if Modal.confirm(self, translate(CONTEXT, MISSING_HEADER),
-                             translate(CONTEXT, EXPORT_AUDIO_MISSING),
+            if Modal.confirm(self, source_problem(transcript),
+                             translate(CONTEXT, CHANGED_TEXT if is_another_file(transcript)
+                                       else EXPORT_AUDIO_MISSING),
                              yes=translate(CONTEXT, RELOCATE), no=translate(CONTEXT, CANCEL)):
                 self.relocate()
             return None
