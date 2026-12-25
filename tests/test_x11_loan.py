@@ -1128,6 +1128,36 @@ class AnEcho(Case):
         self.join()
         self.assertEqual((self.on_the_clipboard(), self.reported), (OLD, []))
 
+    def test_how_long_the_first_look_may_take(self):
+        """A correction is pasted from the GUI thread: the window stands still meanwhile."""
+        self.paste(Program(self, '0'))
+        self.join()
+        self.copy(NEW)
+        looks, real = [], x11_loan.Clipboard.echo
+
+        def echo(clipboard, loan, seconds=None, found=None):
+            if found is None:
+                looks.append((threading.current_thread() is threading.main_thread(), seconds))
+            return real(clipboard, loan, seconds, found)
+        with mock.patch.object(x11_loan.Clipboard, 'echo', echo):
+            for read in (self.typist.route.read_selections, lambda: sim_mod._read_through_xwayland('clipboard')):
+                with self.subTest(read=read), mock.patch.dict(
+                        sim_mod._xwayland_clipboards, clipboard=sim_mod._x11_clipboard):
+                    looks.clear()
+                    read()                          # the tests run on the main thread
+                    other = threading.Thread(target=read)
+                    other.start()
+                    other.join(LONG_S)
+                    self.assertEqual(looks, [(True, 0.5), (False, 1.0)])
+
+    def test_one_that_stood_still_during_a_correction(self):
+        # what is read after the first look still tells whose text it is
+        self.paste(Program(self, '0'))
+        self.join()
+        self.copy(NEW)
+        self.stand_still(x11_loan.ECHO_GUI_READ_S + 0.4)
+        self.assertEqual(self.typist.route.read_selections(), OLD)      # (on the main thread)
+
     def test_but_the_same_text_much_later_is_a_copy(self):
         self.paste(Program(self, '0'))
         self.join()

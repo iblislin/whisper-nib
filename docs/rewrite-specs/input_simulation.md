@@ -402,8 +402,8 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
   paste, the same text (line ends aside) from a program that is neither the target nor this one is still
   ours: the old content goes back over it, the next paste does not keep it, and an echo that comes up to
   3 s after the old content went back is put right once.
-  Such a program has 2 s to hand the text over after a paste (`ECHO_READ_S`). Before the next one it has 1 s, and
-  then what step 2 reads is compared with our last text as well. Later than that, it is taken for a copy of the
+  Such a program has 2 s to hand the text over after a paste (`ECHO_READ_S`). Before the next one it has 1 s, on the
+  GUI thread (a correction) 0.5 s, and then what step 2 reads is compared with our last text as well. Later than that, it is taken for a copy of the
   user's. A user who copies the very same text in a third program within those 10 s gets the older content
   back instead: nobody can tell the two apart. In the target or in our own window it counts as a copy.
 - Before step 2, on any thread but the GUI's: when the program the last

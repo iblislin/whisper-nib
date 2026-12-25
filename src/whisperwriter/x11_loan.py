@@ -63,9 +63,11 @@ ECHO_S = 10.0
 GUARD_S = 3.0
 # So long such a program may take to hand its text over. Later, it is taken for a copy of the user's, and what
 # the user had is lost. 0.5 s was too short on a busy computer. Nobody waits for it after the paste; before the
-# next one a dictation waits, and the clipboard is read once more anyway (X11Route.read_selections).
+# next one a dictation waits, and the clipboard is read once more anyway (X11Route.read_selections). The GUI
+# thread, which pastes a correction, gives it less: the window stands still meanwhile.
 ECHO_READ_S = 2.0
 ECHO_FIRST_READ_S = 1.0
+ECHO_GUI_READ_S = 0.5
 # So often a paste puts its text back while it waits, when somebody empties the clipboard (#301). A program
 # that empties it each time is not fought any longer.
 EMPTIED_TIMES = 3
