@@ -8,12 +8,12 @@ Walks the syntax tree of `src/` as tests/test_no_ellipsis_in_buttons.py does, an
 - whose variable is named after deleting (`delete_button`, `trash`): its text may be made at run time;
 - of NAMED: other words, for something saved that goes.
 Each must be made red: `Button(text, 'red')`, `add_action(..., variant='red')`, a question whose yes is
-red. EXCEPTIONS has the reason for each that is not.
+red. There is no exception (maintainer, 2026-12-25).
 
-What the scan cannot see: a cell that a delegate paints. The one there is, the x of a rule in
-`ui/widgets/list_editor.py` (the 「詞庫」 page's 固定替換), has a form of its own: grey at rest, red under
-the mouse and in the rows that the keyboard has selected. tests/test_settings_widgets.py holds it to
-that (TheXOfARow). Menus are `DangerMenu`'s (#327).
+A small mark on each of many things has a form of its own: grey at rest, red under the mouse and where
+the keyboard is. There are two, and MARKS names the tests that hold them to it: the x on a chip, and
+the x of a rule in `ui/widgets/list_editor.py` (the 「詞庫」 page's 固定替換), a cell that a delegate
+paints and this scan cannot see. Menus are `DangerMenu`'s (#327).
 
 Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_delete_buttons_are_red
 """
@@ -40,10 +40,10 @@ NAMED = {
     ('ui/api_account.py', 'Clear'),                 # the stored API key
     ('ui/recent_errors.py', 'Clear the list'),
 }
-EXCEPTIONS = {
-    ('ui/widgets/chip_editor.py', '_DeleteButton'):
-        'the x on a chip of a settings page: nothing that is saved goes before 「套用」',
-    ('ui/recent_errors.py', 'clear_button'): 'only notes of the program itself go',
+# (file, name): (the module of tests, the class that holds the mark to its form)
+MARKS = {
+    ('ui/widgets/chip_editor.py', '_DeleteButton'): ('test_semantic_chip_editor', 'TheXOfAChip'),
+    ('ui/widgets/list_editor.py', '_CellDelegate'): ('test_settings_widgets', 'TheXOfARow'),
 }
 
 
@@ -53,6 +53,7 @@ WAITING = {
     ('ui/transcripts_view.py', ''),                 # the yes of the question
     ('ui/setting_actions.py', ''),                  # the same, for a skill
     ('ui/api_account.py', 'remove_button'),
+    ('ui/recent_errors.py', 'clear_button'),
 }
 
 
@@ -147,7 +148,7 @@ class DeleteIsRed(unittest.TestCase):
 
     def test_every_one_is_red(self):
         grey = [f'{b.file}:{b.line} {b.name} {b.texts}' for b in self.found
-                if not b.red and (b.file, b.name) not in EXCEPTIONS.keys() | WAITING]
+                if not b.red and (b.file, b.name) not in MARKS.keys() | WAITING]
         self.assertEqual(grey, [], 'a button that deletes and is not red (#309)')
 
     def test_the_scan_finds_the_ones_there_are(self):
@@ -195,11 +196,17 @@ class Cross(QPushButton):
         source = "a = Button('Deleted files')\nb = Button('Keep')\nc = QAction('Delete')\n"
         self.assertEqual(deleting(buttons({'x.py': scan.parse(source)}), {}), [])
 
-    def test_no_exception_and_no_name_is_stale(self):
+    def test_each_mark_is_held_to_its_form(self):
+        for (file, name), (module, case) in MARKS.items():
+            for path, wanted in ((os.path.join(scan.PACKAGE, file), name),
+                                 (os.path.join(scan.REPO, 'tests', module + '.py'), case)):
+                with open(path, encoding='utf-8') as f:
+                    classes = {n.name for n in ast.walk(ast.parse(f.read()))
+                               if isinstance(n, ast.ClassDef)}
+                self.assertIn(wanted, classes, path)
+
+    def test_no_name_is_stale(self):
         grey = {(b.file, b.name) for b in self.found if not b.red}
-        for place, reason in EXCEPTIONS.items():
-            self.assertTrue(reason)
-            self.assertIn(place, grey, 'no longer needs its exception')
         self.assertLessEqual(WAITING, grey, 'red by now: take it out of WAITING')
         texts = {(b.file, t) for b in self.found for t in b.texts}
         self.assertLessEqual(NAMED, texts)
