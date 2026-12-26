@@ -179,6 +179,17 @@ second half was seen, so only the reserved clips can judge it.
   | all places on clips not counted, first 9 | 41.37 % | 42.52 % | +1.15 [+0.78, +1.57] | +0.85 [+0.58, +1.18] |
   | 95 % of the lists, one core of a test host | 41.0 ms | 44.3 ms | | 28.2 to 32.5 ms |
 
+- **One limit is NOT met with the trigram, so this is not ready to ship:** of the right words that stand in rows 4 to 9 today, at most 1 in 50 may
+  fall out of the nine rows. By clicks, on the same `dev` places:
+
+  | Kept rows | trigram: lost of 766 | won | frequency: lost of 936 | won |
+  |---|---|---|---|---|
+  | 3 (built) | 72 (9.4 %) | 217 | 12 (1.3 %) | 125 |
+  | 6 | 46 (6.0 %) | 210 | 12 (1.3 %) | 125 |
+  | 8 | 31 (4.0 %) | 186 | 12 (1.3 %) | 108 |
+  | 9 (no close word is seen) | 0 | 2 | 0 | 2 |
+
+- A word that the user corrected to before keeps its place: no close word goes in front of it.
 - The time on a slow computer is not measured.
 
 ### (d) The table of confusion costs

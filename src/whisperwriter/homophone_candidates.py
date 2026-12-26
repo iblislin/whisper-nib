@@ -553,7 +553,10 @@ class CandidateEngine:
         ranked = sorted(self._gains(text, start, end, options, earlier, close),
                         key=lambda x: (-x[0], -self.lexicon.lines(x[1].candidate.text),
                                        x[1].text))
-        first = [x for x in ranked if x[1].candidate.sound != 'close'][:SAME_SOUND_ROWS]
+        first = [x for x in ranked if x[1].candidate.sound != 'close']
+        # A word that the user corrected to before keeps its place too: no close one goes in front of it
+        kept = max([SAME_SOUND_ROWS] + [row for row, x in enumerate(first, 1) if x[1].learned])
+        first = first[:kept]
         ranked = first + [x for x in ranked if not any(x is y for y in first)]
         return [Suggestion(start, end, o.text, rank, o.candidate.sound, o.candidate.kind,
                            round(gain, 3), o.learned)

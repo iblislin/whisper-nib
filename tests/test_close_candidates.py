@@ -155,21 +155,37 @@ class List(unittest.TestCase):
                      for table in (STUCK, {})}
             self.assertEqual(len(spans), 1, position)
 
-    def test_what_the_user_replaced_before_stays_learned(self):
+    def learned(self, new, nats):
+        """What the user did before: 出 became `new`."""
         class Before(lc.Learned):
             def __init__(self):
                 pass
 
             def bonuses(self, span, now=None):
-                return {'住': 4.0} if span == '出' else {}
+                return {new: nats} if span == '出' else {}
 
             def used(self, text):
                 return 0
 
             def only_widened(self, old, new):
                 return False
-        first = engine(learned=Before).suggest(self.SENTENCE, 2, 3)[0]
+        return Before
+
+    def test_what_the_user_replaced_before_stays_learned(self):
+        first = engine(learned=self.learned('住', 4.0)).suggest(self.SENTENCE, 2, 3)[0]
         self.assertEqual((first.text, first.sound, first.learned), ('住', 'learned', True))
+
+    def test_no_close_word_goes_before_one_the_user_corrected_to(self):
+        # the learned word is the last of today's list, below the kept rows, and a close word fits far better
+        for new, liked in (('楚', {'卡初': 9.0, '卡除': 8.0, '卡處': 7.0, '卡住': 20.0}),
+                           ('住', {'卡初': 9.0, '卡除': 8.0, '卡處': 7.0, '卡楚': 6.0, '卡注': 20.0})):
+            with self.subTest(new):
+                before, now = (texts(engine(Likes(**liked), table, learned=self.learned(new, 0.2)).suggest(
+                    self.SENTENCE, 2, 3)) for table in ({}, STUCK))
+                place = before.index(new)
+                self.assertGreaterEqual(place, hc.SAME_SOUND_ROWS, 'control: below the kept rows')
+                self.assertEqual(now[:place + 1], before[:place + 1])
+                self.assertEqual(now[place + 1], '注' if new == '住' else '住', 'control: right behind it')
 
     def test_the_words_of_the_same_sound_are_never_cut_for_close_ones(self):
         self.addCleanup(setattr, hc, 'MAX_CANDIDATES', hc.MAX_CANDIDATES)
