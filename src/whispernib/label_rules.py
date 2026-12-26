@@ -26,7 +26,7 @@ import difflib
 import json
 import re
 
-from whisperwriter import postprocess
+from whispernib import postprocess
 
 # Bump when a rule is added, removed or changes what it does; rows normalised under another
 # version are redone by the next run.

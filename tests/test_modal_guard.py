@@ -28,7 +28,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 import modal_guard  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
+from whispernib.ui.widgets.modal import Modal  # noqa: E402
 
 
 def message():

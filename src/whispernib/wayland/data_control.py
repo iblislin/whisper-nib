@@ -20,8 +20,8 @@ import select
 import threading
 import time
 
-from whisperwriter.clipboard_types import LOST, MAX_BYTES, TEXT, worth_keeping
-from whisperwriter.wayland.wire import read_string, read_uint, string, uint
+from whispernib.clipboard_types import LOST, MAX_BYTES, TEXT, worth_keeping
+from whispernib.wayland.wire import read_string, read_uint, string, uint
 
 CLIPBOARD, PRIMARY = 'clipboard', 'primary'
 BOTH = (CLIPBOARD, PRIMARY)

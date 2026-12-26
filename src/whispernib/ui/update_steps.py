@@ -10,13 +10,13 @@ once for what is shown already.
 from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
 
-from whisperwriter import icons
-from whisperwriter import pace_watch
-from whisperwriter import updater
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui import tokens
-from whisperwriter.ui.widgets.colour import qcolor
-from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
+from whispernib import icons
+from whispernib import pace_watch
+from whispernib import updater
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui import tokens
+from whispernib.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.labelled_progress import LabelledProgress
 
 ANIMATION = 'sliding'
 

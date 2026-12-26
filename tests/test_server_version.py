@@ -33,12 +33,12 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import api_timing  # noqa: E402
-from whisperwriter import decode_log  # noqa: E402
-from whisperwriter import postprocess  # noqa: E402
-from whisperwriter import server_version as sv  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import api_timing  # noqa: E402
+from whispernib import decode_log  # noqa: E402
+from whispernib import postprocess  # noqa: E402
+from whispernib import server_version as sv  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 BASE = 'http://127.0.0.1:9/v1'
 OTHER = 'http://127.0.0.2:9/v1'
@@ -838,7 +838,7 @@ class MainWiring(Isolated):
         super().setUp()
         from PySide6.QtWidgets import QApplication
         self.app = QApplication.instance() or QApplication(sys.argv)
-        from whisperwriter import main
+        from whispernib import main
         self.main = main
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()

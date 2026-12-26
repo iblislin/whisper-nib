@@ -19,9 +19,9 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter import personal_dictionary as pd  # noqa: E402
-from whisperwriter.terms import Term, TermSource  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import personal_dictionary as pd  # noqa: E402
+from whispernib.terms import Term, TermSource  # noqa: E402
 
 CEDICT = """\
 木 木 [mu4] /wood/

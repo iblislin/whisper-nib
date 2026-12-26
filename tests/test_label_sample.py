@@ -33,13 +33,13 @@ APP = QApplication.instance() or QApplication([])
 
 from test_label_scale import Screen  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
-from whisperwriter.ui import label_place, motion  # noqa: E402
-from whisperwriter.ui.label_sample import ASK_AGAIN, SampleLabel  # noqa: E402
-from whisperwriter.ui.label_style import STYLES  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter.ui.setting_actions import SAMPLE_TEXT  # noqa: E402
-from whisperwriter.ui.transcript_box import TranscriptBox  # noqa: E402
-from whisperwriter.ui.widgets.live_animation import animations_of  # noqa: E402
+from whispernib.ui import label_place, motion  # noqa: E402
+from whispernib.ui.label_sample import ASK_AGAIN, SampleLabel  # noqa: E402
+from whispernib.ui.label_style import STYLES  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui.setting_actions import SAMPLE_TEXT  # noqa: E402
+from whispernib.ui.transcript_box import TranscriptBox  # noqa: E402
+from whispernib.ui.widgets.live_animation import animations_of  # noqa: E402
 
 AREA, MARGIN = QRect(0, 0, 1920, 1032), 11
 

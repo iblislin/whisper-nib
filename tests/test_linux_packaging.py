@@ -39,7 +39,7 @@ import linux_notices  # noqa: E402
 import make_linux_default_config as linux_config  # noqa: E402
 import make_windows_default_config as windows_config  # noqa: E402
 import test_poetry_lock as lock_tools  # noqa: E402
-from whisperwriter import config_models, correction_ipc  # noqa: E402
+from whispernib import config_models, correction_ipc  # noqa: E402
 
 
 def read(*parts):
@@ -244,7 +244,7 @@ class SpecFollowsTheWindowsSpec(unittest.TestCase):
             self.assertIn(f"'{name}'", self.windows)
 
     def test_the_packed_models_need_zstd_on_both(self):            # #274
-        for name in ('whisperwriter.packed_model', 'compression.zstd', '_zstd'):
+        for name in ('whispernib.packed_model', 'compression.zstd', '_zstd'):
             self.assertIn(f"'{name}'", self.windows)
             self.assertNotIn(f"'{name}'", self.linux)              # not taken out there
         self.assertTrue(prune.keep('lib-dynload/_zstd.cpython-314-x86_64-linux-gnu.so'))

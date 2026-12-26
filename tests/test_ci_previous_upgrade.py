@@ -32,7 +32,7 @@ sys.dont_write_bytecode = True
 import ci  # noqa: E402
 import first_install_ci  # noqa: E402
 
-from whisperwriter import models  # noqa: E402
+from whispernib import models  # noqa: E402
 
 
 def quiet(fn, *args, **kwargs):
@@ -581,7 +581,7 @@ class TheUnitsOfTheArm(unittest.TestCase):
                 self.assertTrue(ci.shim_installed(env))
 
     def test_the_data_folders_follow_the_apps_rule(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         with tempfile.TemporaryDirectory() as tmp:
             env = {'APPDATA': os.path.join(tmp, 'R'), 'LOCALAPPDATA': os.path.join(tmp, 'L')}
             roaming, local, others = ci.data_folders(env)

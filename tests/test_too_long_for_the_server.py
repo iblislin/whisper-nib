@@ -20,10 +20,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from test_kept_recordings import AUDIO, WAIT, Folder  # noqa: E402
-from whisperwriter import (credentials, engine_gate, error_log, server_details, server_version,  # noqa: E402
+from whispernib import (credentials, engine_gate, error_log, server_details, server_version,  # noqa: E402
                            unfinished)
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 OWN = 'http://127.0.0.1:9/v1'
 OPENAI = 'https://api.openai.com/v1'

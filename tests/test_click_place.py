@@ -23,10 +23,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import click_place, last_paste  # noqa: E402
-from whisperwriter.click_place import OTHER, OWN, TASKBAR  # noqa: E402
-from whisperwriter.key_listener import KeyCode as K, PynputBackend  # noqa: E402
-from whisperwriter.last_paste import LastPaste  # noqa: E402
+from whispernib import click_place, last_paste  # noqa: E402
+from whispernib.click_place import OTHER, OWN, TASKBAR  # noqa: E402
+from whispernib.key_listener import KeyCode as K, PynputBackend  # noqa: E402
+from whispernib.last_paste import LastPaste  # noqa: E402
 
 TARGET, POPUP = '111', '222'
 
@@ -761,7 +761,7 @@ class ThisDesktop(unittest.TestCase):
             self.assertIsNone(click_place.this_desktop().at(1, 1, TARGET))
 
     def test_a_wayland_session_cannot_tell(self):
-        with mock.patch('whisperwriter.wayland.session.is_wayland', return_value=True), \
+        with mock.patch('whispernib.wayland.session.is_wayland', return_value=True), \
                 mock.patch.object(click_place.sys, 'platform', 'linux'):
             desktop = click_place.this_desktop()
         self.assertIsNone(desktop.at(1, 1, TARGET))

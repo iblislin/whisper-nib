@@ -17,7 +17,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 sys.dont_write_bytecode = True
 
-from whisperwriter import models, whispercpp_preview  # noqa: E402
+from whispernib import models, whispercpp_preview  # noqa: E402
 
 ADAPTER = models.adapter_asset(models.NEWEST.key)
 
@@ -69,7 +69,7 @@ class ThePreviewPlan(unittest.TestCase):
 
     def test_the_unzipped_full_package_has_a_preview(self):
         from unittest import mock
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         with tempfile.TemporaryDirectory() as tmp:
             packaged = os.path.join(tmp, 'models')
             model = os.path.join(packaged, models.BUNDLED_FILE)

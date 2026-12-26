@@ -15,7 +15,7 @@ Two limits:
 - a screen turned upright counts by its width, its short side. By its height the label would
   grow to almost two thirds of the width of a 1080x1920 screen. No landscape screen is affected.
 """
-from whisperwriter.ui.tokens import LABEL_SCALE_MIN, LABEL_SCALE_REFERENCE_PX
+from whispernib.ui.tokens import LABEL_SCALE_MIN, LABEL_SCALE_REFERENCE_PX
 
 
 def label_scale(geometry):

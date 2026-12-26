@@ -371,11 +371,11 @@ def reset_application_look():
     if app is None or not app.inherits('QApplication'):
         return
     from PySide6.QtGui import QFontDatabase, QPalette
-    theme = sys.modules.get('whisperwriter.ui.theme')
+    theme = sys.modules.get('whispernib.ui.theme')
     if theme is not None:
         theme.remove_theme_helpers(app)
     if app.styleSheet():
-        from whisperwriter.ui.widgets.widget_lists import set_style_sheet
+        from whispernib.ui.widgets.widget_lists import set_style_sheet
         set_style_sheet(app, '')
     app.setPalette(QPalette())
     app.setFont(QFontDatabase.systemFont(QFontDatabase.GeneralFont))
@@ -557,7 +557,7 @@ def isolated_env(base_env, shard_root):
     env['PYTHON_KEYRING_BACKEND'] = 'keyring.backends.fail.Keyring'
     # #142: nor logind: a suite that runs while the developer's screen is locked would paste nothing
     env['DBUS_SYSTEM_BUS_ADDRESS'] = 'unix:path=/nonexistent/no-system-bus-in-tests'
-    # #49: nor the desktop's portal on the session bus (whisperwriter/wayland/portal.py)
+    # #49: nor the desktop's portal on the session bus (whispernib/wayland/portal.py)
     env['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=/nonexistent/no-session-bus-in-tests'
     # #154: nor GitHub (a source run asks it for the model lists): every request that is not for
     # this machine goes to a proxy nobody listens on (tests/user_dirs_sandbox.py)

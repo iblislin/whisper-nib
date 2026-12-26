@@ -40,8 +40,8 @@ import time
 import traceback
 import types
 
-from whisperwriter import app_paths
-from whisperwriter.rotating_log import RotatingTextLog
+from whispernib import app_paths
+from whispernib.rotating_log import RotatingTextLog
 
 TRACE_FLAG = '--debug-trace'
 ENV_VAR = 'WHISPERWRITER_DEBUG_TRACE'
@@ -378,9 +378,9 @@ def _take(text):
 
 def install_timing():
     """Wrap the transcription pipeline so each dictation fills a `Timing`. Idempotent."""
-    from whisperwriter import postprocess
-    from whisperwriter import result_thread
-    from whisperwriter import transcription
+    from whispernib import postprocess
+    from whispernib import result_thread
+    from whispernib import transcription
     # result_thread keeps its own reference to transcribe() (its test seam), so that is the one
     # the recorders call and the one to wrap
     _wrap_transcribe(result_thread)
@@ -396,7 +396,7 @@ def install_timing():
             ('cjk_latin_spacing', 'spacing')):
         _wrap(postprocess, name, key)
     try:
-        from whisperwriter import whispercpp_backend
+        from whispernib import whispercpp_backend
     except ImportError:
         return
     for name, key in (('wav_bytes', 'wav'), ('build_request_fields', 'fields'),
@@ -427,7 +427,7 @@ def _wrap_typing_and_chime(host):
             if timing is None:
                 return submit(work, *args, **kwargs)
             timing.typing = _typing_mode
-            from whisperwriter.utils import ConfigManager
+            from whispernib.utils import ConfigManager
             timing.expect(*(('paste', 'chime') if ConfigManager.get_config_value(
                 'misc', 'noise_on_completion') else ('paste',)))
 
@@ -714,9 +714,9 @@ class Replay:
 
     def start(self):
         """Load the file, swap the microphone for it and start the recording."""
-        from whisperwriter import audio_clip
-        from whisperwriter import replay_input
-        from whisperwriter import result_thread
+        from whispernib import audio_clip
+        from whispernib import replay_input
+        from whispernib import result_thread
         try:
             # The recording's own rate when the recorder is going to ask for exactly that (#247)
             asked = result_thread.capture_rate(None)
@@ -779,7 +779,7 @@ class Replay:
             self._poller.stop()
             self._poller = None
         if self.feed is not None:
-            from whisperwriter import audio_stats
+            from whispernib import audio_stats
             counted = audio_stats.snapshot().get('input_overflow', 0)
             say(f'replay: finished; {self.suppressed} result(s) not typed; '
                 f'{self.feed.delivered} of {self.feed.total_blocks} blocks delivered, '

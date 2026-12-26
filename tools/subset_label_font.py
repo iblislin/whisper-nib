@@ -68,7 +68,7 @@ def catalogue_strings(directory=TRANSLATIONS):
     """Every source text and translation of the label's catalogue messages, as a list of str."""
     found = []
     for name in sorted(os.listdir(directory)):
-        if not (name.startswith('whisperwriter_') and name.endswith('.ts')):
+        if not (name.startswith('whispernib_') and name.endswith('.ts')):
             continue
         for context in ET.parse(os.path.join(directory, name)).getroot().iter('context'):
             context_name = context.findtext('name')
@@ -89,8 +89,8 @@ def catalogue_strings(directory=TRANSLATIONS):
 def label_strings():
     """The strings the floating label can show (see the module docstring), as a list of str."""
     sys.path.insert(0, os.path.join(REPO, 'src'))
-    from whisperwriter.ui import status_phrases
-    from whisperwriter.ui.rec_indicator import STYLES
+    from whispernib.ui import status_phrases
+    from whispernib.ui.rec_indicator import STYLES
     strings = [style[0] for style in STYLES.values()]
     strings += list(status_phrases.ZH_TW) + list(status_phrases.EN)
     strings += catalogue_strings()

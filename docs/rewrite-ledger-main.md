@@ -2,7 +2,7 @@
 
 > Paths in this record are the ones the files had at the time and are kept as written, since
 > the record states which paths were or were not examined. Since #18 (2026-12-08) the modules
-> live in the package `src/whisperwriter/` (`src/X.py` is now `src/whisperwriter/X.py`).
+> live in the package `src/whispernib/` (`src/X.py` is now `src/whispernib/X.py`).
 
 The old `src/main.py` and `run.py` were removed with `git rm` without being opened (commit
 `656b295`, which also removed the old `requirements.txt` unread); the new files were written from
@@ -13,7 +13,7 @@ the other tests that import or read the module (`test_window_lifecycle`, `test_a
 `test_theme`, `test_status_indicator`, `test_apply_metadata`, `test_rc4d_misc`,
 `test_correction_popup`, `test_winq_settings`, `test_i18n_coverage`, `test_stall_probe`,
 `test_lazy_import`, `test_licensing`), the call sites in `src/` and `tools/stall_probe.py`, the
-shipped translation catalogue's `main` context (`translations/whisperwriter_zh_TW.ts`, source
+shipped translation catalogue's `main` context (`translations/whispernib_zh_TW.ts`, source
 strings only), and the public documentation of PySide6. `src/utils.py` was treated as a black box:
 only the `ConfigManager` calls listed in the spec are used. `__pycache__` was deleted before the
 first run.

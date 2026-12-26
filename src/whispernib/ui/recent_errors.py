@@ -27,13 +27,13 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget,
 )
 
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.clipboard_calls import copy_text
-from whisperwriter.ui.widgets.left_click_menu import left_click_only
-from whisperwriter import error_log, simulate
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui import error_list, theme
-from whisperwriter.ui.stylesheet import ROLE
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.clipboard_calls import copy_text
+from whispernib.ui.widgets.left_click_menu import left_click_only
+from whispernib import error_log, simulate
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui import error_list, theme
+from whispernib.ui.stylesheet import ROLE
 
 # English source texts (context 'recent_errors'); shown through tr().
 TITLE = QT_TRANSLATE_NOOP('recent_errors', 'Recent errors')

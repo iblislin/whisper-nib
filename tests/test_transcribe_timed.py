@@ -25,10 +25,10 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import decode_log  # noqa: E402
-from whisperwriter import models  # noqa: E402
-from whisperwriter import transcription  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import decode_log  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib import transcription  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
 
 AUDIO = np.zeros(16000 * 2, dtype=np.int16)

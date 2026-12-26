@@ -17,7 +17,7 @@ from fomantic_qt.config import root_px
 from fomantic_qt.header import Header
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from whisperwriter.ui import tokens
+from whispernib.ui import tokens
 
 
 class DividingHeader(QWidget):

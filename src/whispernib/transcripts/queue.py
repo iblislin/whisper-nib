@@ -39,13 +39,13 @@ import time
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-from whisperwriter import error_log
-from whisperwriter.transcripts import failure
-from whisperwriter.transcripts import job as job_module
-from whisperwriter.transcripts import priority
-from whisperwriter.transcripts import store
-from whisperwriter.transcripts.context_window import ContextWindowError
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib import error_log
+from whispernib.transcripts import failure
+from whispernib.transcripts import job as job_module
+from whispernib.transcripts import priority
+from whispernib.transcripts import store
+from whispernib.transcripts.context_window import ContextWindowError
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 CHANGED = 'changed'
 ETA_WINDOW_S = 60.0         # the remaining time is estimated from the last minute of transcribing
@@ -63,7 +63,7 @@ def _always():
 
 
 def _log(line):
-    from whisperwriter.utils import ConfigManager
+    from whispernib.utils import ConfigManager
     ConfigManager.console_print(line)
 
 
@@ -336,8 +336,8 @@ class TranscriptQueue(QObject):
 
     def _start_live(self, entry, transcript):
         """Continue both passes where they stopped, on the closed file."""
-        from whisperwriter.transcripts import live_session
-        from whisperwriter.transcripts.second_pass import SecondPass
+        from whispernib.transcripts import live_session
+        from whispernib.transcripts.second_pass import SecondPass
         second = None
         if (self._second_pass is not None and self._second_pass()
                 and self._context_window is not None):

@@ -25,8 +25,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from test_transcript_store import StoreCase  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter.transcripts import store, unsaved_copies  # noqa: E402
-from whisperwriter.transcripts.store import TranscriptCue  # noqa: E402
+from whispernib.transcripts import store, unsaved_copies  # noqa: E402
+from whispernib.transcripts.store import TranscriptCue  # noqa: E402
 
 LINES = 200
 

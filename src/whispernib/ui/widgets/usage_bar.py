@@ -12,7 +12,7 @@ The percentage is white where the bar passes under it (fomantic-qt's choice; whi
 """
 from fomantic_qt.contrib.centered_progress import CenteredProgress
 
-from whisperwriter import prompt_budget
+from whispernib import prompt_budget
 
 COLOURS = {'normal': 'primary', 'warning': 'orange', 'error': 'red'}
 

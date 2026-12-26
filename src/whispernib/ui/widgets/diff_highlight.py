@@ -16,8 +16,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontInfo, QPainter, QTextCursor
 from PySide6.QtWidgets import QPlainTextEdit
 
-from whisperwriter.ui.tokens import ABSOLUTE_RADIUS_PX, SEMANTIC_REM_PX
-from whisperwriter.ui.widgets.scroll_after_drag import stop_scrolling_after_a_drag
+from whispernib.ui.tokens import ABSOLUTE_RADIUS_PX, SEMANTIC_REM_PX
+from whispernib.ui.widgets.scroll_after_drag import stop_scrolling_after_a_drag
 
 
 class DiffHighlightMixin:

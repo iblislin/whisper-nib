@@ -30,7 +30,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.dont_write_bytecode = True
 
-from whisperwriter import config_models  # noqa: E402
+from whispernib import config_models  # noqa: E402
 
 EXAMPLE = 'whisper-turbo-zhtw-r3.2'
 
@@ -194,7 +194,7 @@ class ConfigManagerFindsTheDefaultFolder(Shell):
         xdg = os.path.join(self.tmp.name, 'xdg')
         self.folder('xdg', 'whisperwriter', 'profiles', names=('mine',))
         code = ('import sys; sys.path.insert(0, "src"); '
-                'from whisperwriter import utils; print(utils.profile_path("mine"))')
+                'from whispernib import utils; print(utils.profile_path("mine"))')
         env = {**self.env, 'XDG_CONFIG_HOME': xdg}
         r = subprocess.run([sys.executable, '-c', code], cwd=REPO, env=env,
                            capture_output=True, text=True, timeout=60)

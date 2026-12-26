@@ -109,7 +109,7 @@ def synthetic_days(today, seed=SEED):
 
 def synthetic_snapshot():
     """The resource figures of a healthy setup: the app and its whisper-server child."""
-    from whisperwriter import resources
+    from whispernib import resources
     app_pid, server_pid = 4100, 4180
     ram = resources.RamUsage(
         total=1_960 * _MIB,
@@ -173,10 +173,10 @@ def _render(lang, scale, out):
 
     app = QApplication.instance() or QApplication(sys.argv)
 
-    from whisperwriter import app_info, i18n, sound_devices
-    from whisperwriter.ui.app_window import AppWindow
-    from whisperwriter.ui.theme import apply_theme
-    from whisperwriter.utils import ConfigManager
+    from whispernib import app_info, i18n, sound_devices
+    from whispernib.ui.app_window import AppWindow
+    from whispernib.ui.theme import apply_theme
+    from whispernib.utils import ConfigManager
 
     # the schema's defaults, never a user's file
     manager = ConfigManager()
@@ -186,8 +186,8 @@ def _render(lang, scale, out):
 
     apply_theme(app)
     loaded = i18n.install(lang, app, [os.path.join(REPO, 'translations')])
-    if 'whisperwriter' not in loaded:
-        raise RuntimeError(f'translations/whisperwriter_{lang}.qm did not load')
+    if 'whispernib' not in loaded:
+        raise RuntimeError(f'translations/whispernib_{lang}.qm did not load')
 
     class Sampler(QObject):
         sampled = Signal(object)

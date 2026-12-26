@@ -21,7 +21,7 @@ import select
 import threading
 import time
 
-from whisperwriter.clipboard_types import LOST, MAX_BYTES, TEXT, worth_keeping
+from whispernib.clipboard_types import LOST, MAX_BYTES, TEXT, worth_keeping
 
 # Why read() last said LOST, for the log line of a paste.
 lost_because = ''

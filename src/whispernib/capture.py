@@ -23,8 +23,8 @@ from typing import NamedTuple
 
 import numpy as np
 
-from whisperwriter import audio_clip
-from whisperwriter.config_models import SAMPLE_RATE
+from whispernib import audio_clip
+from whispernib.config_models import SAMPLE_RATE
 
 log = logging.getLogger('capture')
 

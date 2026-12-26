@@ -33,8 +33,8 @@ def setUpModule():  # noqa: N802
     The sizes are the reference ones (#253; test_label_scale.py has the others)."""
     from label_scale_support import reference_label_size
     reference_label_size()
-    from whisperwriter import seasonal
-    from whisperwriter.ui.rec_indicator import RecIndicator
+    from whispernib import seasonal
+    from whispernib.ui.rec_indicator import RecIndicator
     patcher = mock.patch.object(RecIndicator, '_configured_playful', staticmethod(lambda: False))
     patcher.start()
     _PLAIN.append(patcher)
@@ -57,9 +57,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
-from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.ui import rec_indicator  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
+from whispernib.ui import rec_indicator  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
 
 
 class States(unittest.TestCase):
@@ -163,7 +163,7 @@ class Tokens(unittest.TestCase):
         # rc.4 wave D moved the colours into the theme tokens: none is left in the module, and
         # the ones it imports are the Fomantic palette (control: the sweep finds tokens.py's).
         self.assertEqual(literals, [])
-        from whisperwriter.ui import tokens
+        from whispernib.ui import tokens
         with open(tokens.__file__, encoding='utf-8') as f:
             self.assertIn('#DB2828', re.findall(pattern, f.read()), 'control')
         used = {rec_indicator.RED, rec_indicator.LABEL_BACKGROUND, rec_indicator.LABEL_TEXT,
@@ -195,7 +195,7 @@ class Sizes(unittest.TestCase):
     def test_corner_radius_is_fomantics_4px_absolute_radius_scaled_to_the_base_font(self):
         # site.variables: @absoluteBorderRadius 4px (at the 14 px rem); user 2026-12-05
         from PySide6.QtGui import QFont, QFontInfo
-        from whisperwriter.ui.theme import BASE_FONT_PT
+        from whispernib.ui.theme import BASE_FONT_PT
         base = QFont()
         base.setPointSize(BASE_FONT_PT)
         expected = 4 * QFontInfo(base).pixelSize() / 14
@@ -371,7 +371,7 @@ class LogoCentring(unittest.TestCase):
 
     def test_the_size_hint_holds_the_wider_logo_and_the_text(self):
         from PySide6.QtGui import QFontInfo, QFontMetrics
-        from whisperwriter.ui.theme import LABEL_ICON_GAP_EM, LABEL_PADDING_EM
+        from whispernib.ui.theme import LABEL_ICON_GAP_EM, LABEL_PADDING_EM
         for dpr in self.SCALES:
             badge = self.badge_at(dpr)
             rect = badge.logo_rect()
@@ -508,7 +508,7 @@ class Motion(unittest.TestCase):
     def test_transcribing_holds_still(self):
         # user 2026-12-05: the logo replaces the spinner; no spinning
         from PySide6.QtCore import QAbstractAnimation
-        from whisperwriter.ui.widgets.live_animation import animations_of
+        from whispernib.ui.widgets.live_animation import animations_of
         self.badge.updateStatus('transcribing')
         running = [a for a in animations_of(self.badge) if a.state() == QAbstractAnimation.Running]
         self.assertEqual(running, [])
@@ -536,7 +536,7 @@ class Morph(unittest.TestCase):
     an in-out easing; the text switches at once; the window mask follows every frame."""
 
     def setUp(self):
-        from whisperwriter.ui import tokens
+        from whispernib.ui import tokens
         self.tokens = tokens
         self.badge = RecIndicator()
         self.addCleanup(self.badge.deleteLater)
@@ -576,7 +576,7 @@ class Morph(unittest.TestCase):
         self.assertLess(curve_error(curve, self.tokens.EASE_IN_OUT), 1e-3)
 
     def test_the_first_frame_is_the_recording_label_and_the_last_is_transcribing(self):
-        from whisperwriter.ui.theme import LABEL_BACKGROUND, RED
+        from whispernib.ui.theme import LABEL_BACKGROUND, RED
         self.start()
         self.frame(self.badge, 0)
         self.assertEqual(self.badge.width(), self.rec_width)
@@ -587,7 +587,7 @@ class Morph(unittest.TestCase):
         self.assertEqual(self.badge.height(), self.height)
 
     def test_width_and_colour_move_together_between_the_ends(self):
-        from whisperwriter.ui.theme import LABEL_BACKGROUND, RED
+        from whispernib.ui.theme import LABEL_BACKGROUND, RED
         self.start()
         red, grey = QColor(RED), QColor(LABEL_BACKGROUND)
         widths, greens = [], []
@@ -618,7 +618,7 @@ class Morph(unittest.TestCase):
         self.assertEqual(reddish(self.badge), 0)
 
     def test_the_text_colour_is_the_ease_in_out_blend_of_the_two_labels_text_colours(self):
-        from whisperwriter.ui.theme import LABEL_TEXT
+        from whispernib.ui.theme import LABEL_TEXT
         self.start()
         white, dark = QColor('#FFFFFF'), rec_indicator._rgba(LABEL_TEXT)
         for fraction in (0.0, 0.25, 0.5, 0.75):
@@ -633,7 +633,7 @@ class Morph(unittest.TestCase):
         self.assertNotEqual(self.badge.text_color().name(), dark.name())
 
     def test_the_text_colour_starts_white_and_ends_on_the_transcribing_colour(self):
-        from whisperwriter.ui.theme import LABEL_TEXT
+        from whispernib.ui.theme import LABEL_TEXT
         self.start()
         self.frame(self.badge, 0)
         self.assertEqual(self.badge.text_color().name(), QColor('#FFFFFF').name())
@@ -641,7 +641,7 @@ class Morph(unittest.TestCase):
         self.assertEqual(self.badge.text_color().rgba(), rec_indicator._rgba(LABEL_TEXT).rgba())
 
     def test_text_and_background_share_one_progress(self):
-        from whisperwriter.ui.theme import LABEL_BACKGROUND, LABEL_TEXT, RED
+        from whispernib.ui.theme import LABEL_BACKGROUND, LABEL_TEXT, RED
         self.start()
         red, grey = QColor(RED), QColor(LABEL_BACKGROUND)
         white, dark = QColor('#FFFFFF'), rec_indicator._rgba(LABEL_TEXT)
@@ -653,7 +653,7 @@ class Morph(unittest.TestCase):
 
     def test_outside_a_morph_the_text_colour_is_the_statuss_own(self):
         from PySide6.QtCore import QAbstractAnimation
-        from whisperwriter.ui.theme import LABEL_TEXT
+        from whispernib.ui.theme import LABEL_TEXT
         for status, want in (('recording', '#FFFFFF'), ('error', '#FFFFFF'), ('transcribing', LABEL_TEXT)):
             self.badge.updateStatus('idle')
             self.badge.updateStatus(status)
@@ -661,7 +661,7 @@ class Morph(unittest.TestCase):
             self.assertEqual(self.badge.text_color().rgba(), rec_indicator._rgba(want).rgba(), status)
 
     def test_the_logo_ink_follows_the_blended_background(self):
-        from whisperwriter.ui.theme import ENGRAVE_INK
+        from whispernib.ui.theme import ENGRAVE_INK
         self.start()
         calls = []
         real = rec_indicator.icons.engraved_logo_pixmap
@@ -713,7 +713,7 @@ class Morph(unittest.TestCase):
 
     def test_only_recording_to_transcribing_animates(self):
         from PySide6.QtCore import QAbstractAnimation
-        from whisperwriter.ui.theme import LABEL_BACKGROUND, RED
+        from whispernib.ui.theme import LABEL_BACKGROUND, RED
         for before, after, colour in (('idle', 'transcribing', LABEL_BACKGROUND),
                                       ('recording', 'error', RED),
                                       ('error', 'transcribing', LABEL_BACKGROUND)):

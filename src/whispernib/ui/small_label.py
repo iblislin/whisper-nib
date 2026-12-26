@@ -16,11 +16,11 @@ from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRect, QRectF, Q
 from PySide6.QtGui import QFontInfo, QFontMetrics, QFontMetricsF, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
-from whisperwriter import icons
-from whisperwriter.ui import motion, tokens
-from whisperwriter.ui.joined_shape import rounded_path, rounded_region
-from whisperwriter.ui.rec_indicator import plain_label_font, playful_label_font
-from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
+from whispernib import icons
+from whispernib.ui import motion, tokens
+from whispernib.ui.joined_shape import rounded_path, rounded_region
+from whispernib.ui.rec_indicator import plain_label_font, playful_label_font
+from whispernib.ui.widgets.live_animation import live_animation, while_alive
 
 SIZE = 0.75             # of the status label; smaller, and the thin strokes of its font fade
 GLIDE_MS = tokens.DURATION_FAST_MS

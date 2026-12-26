@@ -6,7 +6,7 @@ In-app updater of the frozen Windows build (docs/windows-msi.md, "應用程式�
 Releases are prereleases of the public repository iblislin/whisper-nib, tagged
 vX.Y.Z from 0.3.0 and win-vX.Y.Z before (an -rc.N form of either is offered only on the `beta`
 channel, setting updates.channel; #32), each with the full q8_0 MSI, the app-only MSI (rc.5 item 22: no ggml model; models are
-downloaded through src/whisperwriter/models.py by the same client) and SHA256SUMS.txt. The
+downloaded through src/whispernib/models.py by the same client) and SHA256SUMS.txt. The
 repository is public, so no request carries credentials: since 0.2.2 a build embeds no token
 and SOURCES lists the one repository with send_token False (#44).
 
@@ -93,9 +93,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from whisperwriter import install_files
-from whisperwriter import msi_ready
-from whisperwriter.i18n import translate
+from whispernib import install_files
+from whispernib import msi_ready
+from whispernib.i18n import translate
 
 # Where releases are looked up, in order: (repository, send the build's token to it). The first
 # source that answers wins (Updater._first_answer). The repository is public and needs no token,
@@ -127,7 +127,7 @@ BUILD_INFO_FILE = 'build-info.json'     # {"version": "0.1.3" or "0.2.0-rc.1", "
 TOKEN_FILE = 'update-token'             # no build ships it since 0.2.2; token_state() reports it
 VARIANTS = ('q8_0', 'f16', 'app')       # what models/variant.txt of an install can say
 # rc.5 item 22: the in-app updater always fetches the app-only MSI, whatever is installed; a
-# model comes from the models release (src/whisperwriter/models.py), never from the MSI.
+# model comes from the models release (src/whispernib/models.py), never from the MSI.
 APP_VARIANT = 'app'
 # #33: what models/variant.txt of the Linux AppImage says. Not in VARIANTS, which are MSIs: it has
 # one asset of its own name and checksums of their own, uploaded after it, so neither kind of
@@ -536,7 +536,7 @@ def updates_dirs(environ=None):
     writes last-update.json into ITS updates folder, which may be the other one.
     The Linux AppImage (#33) has one, in its own data folder.
     """
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     environ = os.environ if environ is None else environ
     if app_paths.is_appimage_build(environ):
         return [os.path.join(app_paths.user_data_dir(environ), 'updates')]
@@ -565,7 +565,7 @@ def can_update(frozen=None):
     """Whether this program can replace itself (#314: the settings window offers the Updates
     settings then): `from_environment`'s answer, without making an Updater. Reads two small
     files of the bundle. Not run from source, and not the portable package on Windows."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     frozen = app_paths.is_frozen(frozen)
     return availability(frozen, load_build_info(app_paths.bundle_dir(frozen)),
                         installed_variant(app_paths.install_dir(frozen)))[0]
@@ -673,7 +673,7 @@ class Updater:
         failure to reach GitHub at all (logged; `how`, a list, gets 'offline'). An HTTP error
         GitHub did answer with is raised as always: a stored copy does not hide a 404.
         """
-        from whisperwriter import models
+        from whispernib import models
         how = [] if how is None else how
         entry = cache.get(url)
         try:
@@ -742,7 +742,7 @@ class Updater:
         return update, tags
 
     def release_by_tag(self, tag, cache=None, how=None):
-        """The GitHub release JSON of `tag` (the models release, src/whisperwriter/models.py).
+        """The GitHub release JSON of `tag` (the models release, src/whispernib/models.py).
         With a `cache` (#233) a conditional request; see _get_cached."""
         release = self._first_answer(
             lambda s: f'/repos/{s.repo}/releases/tags/{urllib.parse.quote(tag)}', cache, how)
@@ -837,7 +837,7 @@ class Updater:
         """`fetch_verified` for a model (#274): a connection that breaks is taken up again, and
         what came stays beside `final` for the next time. The rules and the other arguments are
         resumable.Download's."""
-        from whisperwriter import resumable
+        from whispernib import resumable
         return resumable.Download(self, asset, sums_asset, final, slack, **kw).run()
 
     def download(self, update, dest_dir, progress=None, cancel=None, disk_usage=shutil.disk_usage):
@@ -887,7 +887,7 @@ def prune(dest_dir, keep):
 
 def from_environment(log=print, frozen=None, channel=DEFAULT_CHANNEL):
     """(Updater or None, reason) for this process, from the bundle's own files."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     frozen = app_paths.is_frozen(frozen)
     bundle = app_paths.bundle_dir(frozen)
     info = load_build_info(bundle)
@@ -916,7 +916,7 @@ def client_from_environment(log=print, frozen=None):
     stays shut on a source run: `from_environment` / `availability` still say 'not a frozen
     build', and nothing hands this client to the update controller.
     """
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     frozen = app_paths.is_frozen(frozen)
     info = load_build_info(app_paths.bundle_dir(frozen))
     return Updater(None, info.get('version') or '0.0.0', installed_variant(
@@ -927,7 +927,7 @@ def client_from_environment(log=print, frozen=None):
 def token_state(frozen=None):
     """'present' / 'absent' for --selftest; never the value. No build ships a token since
     0.2.2, and nothing reads one: CI asserts 'absent' so a token file cannot slip back in."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     return 'present' if load_token(app_paths.bundle_dir(frozen)) else 'absent'
 
 
@@ -978,7 +978,7 @@ def installer_needs_elevation(frozen=None, platform=None, executable=None, syste
     for anyway."""
     if (platform or sys.platform) != 'win32' or not (getattr(sys, 'frozen', False) if frozen is None else frozen):
         return False
-    from whisperwriter import run_as_admin
+    from whispernib import run_as_admin
     system = system if system is not None else run_as_admin.default_system()
     if system is None:
         return False
@@ -1060,7 +1060,7 @@ def check_installer_allowed(elevated=None, platform=None, winreg=None, frozen=No
         return
     if elevated is None:
         try:
-            from whisperwriter import run_as_admin
+            from whispernib import run_as_admin
             system = system if system is not None else run_as_admin.default_system()
             elevated = (system is None or bool(system.own_elevated())
                         or installer_needs_elevation(frozen=True, platform='win32',
@@ -1106,11 +1106,11 @@ def launch_installer(argv, popen=None, elevate=False, system=None):
     """
     import subprocess
     if elevate:
-        from whisperwriter import run_as_admin
+        from whispernib import run_as_admin
         system = system if system is not None else run_as_admin.default_system()
         return system.shell_start(argv[0], subprocess.list2cmdline(argv[1:]), None,
                                   verb='runas') or _ShellStarted()
-    from whisperwriter.process_priority import NORMAL_PRIORITY_CLASS
+    from whispernib.process_priority import NORMAL_PRIORITY_CLASS
     base = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) | NORMAL_PRIORITY_CLASS
     breakaway = 0x01000000   # CREATE_BREAKAWAY_FROM_JOB: survive a job the app may sit in
     popen = popen or subprocess.Popen
@@ -1375,7 +1375,7 @@ def install_never_began(proc, msi_log, limit=SEQUENCE_WAIT_S):
 def start_after_no_install(dest_dir, code, start_again=None):
     """Nothing was installed: record why, and start this version again as the package does after a
     failed update. Whether it started."""
-    from whisperwriter import run_as_admin
+    from whispernib import run_as_admin
     try:
         note_exit_code(dest_dir, code)
     except (OSError, ValueError) as e:      # the log may still say it
@@ -1433,7 +1433,7 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     that itself (`start_again(args)`, for tests; #211) and then ends. When that start fails,
     on_launch_failed gets the reason.
     """
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     step = on_step or (lambda _step, _programs=(): None)
     times = times or StepTimes(log=log)
     log_dir = log_dir or app_paths.log_dir()
@@ -1722,7 +1722,7 @@ def cli_install_main(argv, exit_=hard_exit, popen=None):
     msiexec starts; exit 2 when verification or the launch failed.
     """
     import argparse
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     ap = argparse.ArgumentParser(prog=f'WhisperNib {CLI_INSTALL_FLAG}')
     ap.add_argument(CLI_INSTALL_FLAG, dest='msi', required=True)
     ap.add_argument('--sums', required=True)
@@ -1752,7 +1752,7 @@ def cli_install_main(argv, exit_=hard_exit, popen=None):
                      argv=install_command(msi, os.path.join(app_paths.log_dir(), MSIEXEC_LOG_FILE)))
         # the notification too (#250), so that the test covers what the tray's update does; the
         # program this ends in takes it away again
-        from whisperwriter import update_toast
+        from whispernib import update_toast
         notice = update_toast.Notice(f'Updating to {args.version}', 'CI', 'Close',
                                      os.path.dirname(msi))
         install_and_exit(msi, args.version, installed, os.path.dirname(msi),

@@ -34,31 +34,31 @@ from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QMenu, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from whisperwriter import app_paths
-from whisperwriter import config_models
-from whisperwriter import icons
-from whisperwriter import input_method_words
-from whisperwriter import personal_dictionary as pd
-from whisperwriter import prompt_budget
-from whisperwriter import server_details
-from whisperwriter import word_lists
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.lock_rests import beside_a_window
-from whisperwriter.ui import theme
-from whisperwriter.ui.settings_widgets import make_list_editor, validate_comma_item
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui.widgets.buttons import Button, ButtonGroup, app_icon
-from whisperwriter.ui.widgets.field_row import FieldRow
-from whisperwriter.ui.widgets.flow_layout import FlowLayout
-from whisperwriter.ui.widgets.inputs import TextInput
-from whisperwriter.ui.widgets.left_click_menu import left_click_only
-from whisperwriter.ui.widgets.message import Message
-from whisperwriter.ui.widgets.tab_menu import TabMenu
-from whisperwriter.ui.widgets.table import Table
-from whisperwriter.ui.widgets.toggle import InkColumn, InkRoom, Toggle, toggle_ink_margins
-from whisperwriter.ui.widgets.usage_bar import UsageBar
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
-from whisperwriter.utils import (
+from whispernib import app_paths
+from whispernib import config_models
+from whispernib import icons
+from whispernib import input_method_words
+from whispernib import personal_dictionary as pd
+from whispernib import prompt_budget
+from whispernib import server_details
+from whispernib import word_lists
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.lock_rests import beside_a_window
+from whispernib.ui import theme
+from whispernib.ui.settings_widgets import make_list_editor, validate_comma_item
+from whispernib.ui.stylesheet import ROLE
+from whispernib.ui.widgets.buttons import Button, ButtonGroup, app_icon
+from whispernib.ui.widgets.field_row import FieldRow
+from whispernib.ui.widgets.flow_layout import FlowLayout
+from whispernib.ui.widgets.inputs import TextInput
+from whispernib.ui.widgets.left_click_menu import left_click_only
+from whispernib.ui.widgets.message import Message
+from whispernib.ui.widgets.tab_menu import TabMenu
+from whispernib.ui.widgets.table import Table
+from whispernib.ui.widgets.toggle import InkColumn, InkRoom, Toggle, toggle_ink_margins
+from whispernib.ui.widgets.usage_bar import UsageBar
+from whispernib.ui.widgets.worker_relay import WorkerRelay
+from whispernib.utils import (
     ConfigManager, ConfigReadOnlyError, ConfigUnreadableError, ProfileListError)
 
 log = logging.getLogger('dictionary_page')

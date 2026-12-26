@@ -220,7 +220,7 @@ class TheExclusionsFile(unittest.TestCase):
     def test_the_check_and_the_app_read_the_same_set(self):
         """The skill copies the app's reader (it runs outside the repository, so it cannot import
         the module); this holds the copy to the app's answer on one shared fixture."""
-        from whisperwriter import training_exclusion as app
+        from whispernib import training_exclusion as app
         self.f.exclude('b.wav')
         self.f.exclude('x.wav')
         self.f.exclude('x.wav', False)
@@ -410,8 +410,8 @@ class ParityWithTheBuildStep(unittest.TestCase):
         root = f.flush()
         report = check_data.check(root)
         rows, _n, _bad = build.last_rows_by_wav(os.path.join(root, 'corrections.jsonl'))
-        from whisperwriter.evalset import store
-        from whisperwriter import training_exclusion
+        from whispernib.evalset import store
+        from whispernib import training_exclusion
         entries, _counts = build.select(rows, root, store.eval_wavs(root, strict=True),
                                         excluded=training_exclusion.excluded_wavs(root))
         training = [e for e in entries if not e.get('silence')]

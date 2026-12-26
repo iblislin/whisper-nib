@@ -4,7 +4,7 @@
 
 **Goal:** Drop a meeting recording (MP4, MKV, M4A …) into a 「逐字稿」 window, get a correctable timed transcript stored by the app, and export all of it or a Shift-selected range as SRT / WebVTT / ASS / TXT, while dictation keeps priority over the shared engine (issue #14, milestone 0.3.0).
 
-**Architecture:** A new `src/whisperwriter/transcripts/` package holds the pure parts (FFmpeg wrapper, sentence cutter, subtitle formats, transcript store) and the job pipeline. A new `engine_gate.py` is the one priority lock in front of the local engine: dictation, the transcriber and an engine rebuild all pass through it. The UI reuses `CorrectionPanel` through a data-source interface extracted from `CorrectionState`, so the dictation implementation keeps writing `corrections*.jsonl` and the transcript implementation never does. Windows ships a decode-only LGPL FFmpeg that CI builds from a pinned tarball; Linux uses the system `ffmpeg` on `PATH`.
+**Architecture:** A new `src/whispernib/transcripts/` package holds the pure parts (FFmpeg wrapper, sentence cutter, subtitle formats, transcript store) and the job pipeline. A new `engine_gate.py` is the one priority lock in front of the local engine: dictation, the transcriber and an engine rebuild all pass through it. The UI reuses `CorrectionPanel` through a data-source interface extracted from `CorrectionState`, so the dictation implementation keeps writing `corrections*.jsonl` and the transcript implementation never does. Windows ships a decode-only LGPL FFmpeg that CI builds from a pinned tarball; Linux uses the system `ffmpeg` on `PATH`.
 
 **Tech Stack:** Python 3.12, PySide6 (Qt 6), numpy, the existing whisper.cpp (`whisper-server`, `response_format=verbose_json`) and faster-whisper engines, FFmpeg (subprocess, `-f s16le`), unittest, GitHub Actions (`.github/workflows/windows-msi.yml`), WiX 5.
 
@@ -22,8 +22,8 @@
 - Post-processing for transcripts: content steps only — U+FFFD drop + strip, OpenCC with the keep list, replacements, exclamation-to-period, collapse punctuation, CJK–Latin spacing. Never `add_trailing_space`, `remove_trailing_period`, `remove_capitalization` (§5.4.1).
 - One sentence ≤ 10 s; one cue ≤ 7 s; ≤ 2 lines of ≈20 full-width characters; export times are absolute times in the source file; TXT has no times (§5.3, §5.4, §5.4.1).
 - UI: `.claude/rules/ui-design.md` — theme tokens only (no literal colours / px / ms), Phosphor icons only, Fomantic `ui table` for tabular data, framed window via `ui/window_base.Window`, every string through `translate()` / `QT_TRANSLATE_NOOP()` with a zh-TW entry. Names: zh-TW 「逐字稿」, English "Transcripts" (§9).
-- Startup: nothing from `whisperwriter.transcripts` or the new window is imported at the top of `main.py`; the window is built lazily (`.claude/rules/startup-fast-paths.md`).
-- Repo layout: code in `src/whisperwriter/`, tests in `tests/`, fixtures in `tests/fixtures/transcripts/`, developer scripts in `tools/` (`.claude/rules/repo-layout.md`). Every new source file starts with the two-line Apache-2.0 header (`tests/test_licensing.py`).
+- Startup: nothing from `whispernib.transcripts` or the new window is imported at the top of `main.py`; the window is built lazily (`.claude/rules/startup-fast-paths.md`).
+- Repo layout: code in `src/whispernib/`, tests in `tests/`, fixtures in `tests/fixtures/transcripts/`, developer scripts in `tools/` (`.claude/rules/repo-layout.md`). Every new source file starts with the two-line Apache-2.0 header (`tests/test_licensing.py`).
 - Public repository: no host names, home paths, employer names or real recordings in code, tests, fixtures or docs. Fixtures are synthetic (tones, silence) or public-domain (`jfk.wav` from whisper.cpp's `samples/`, never committed).
 - Commits: `<area>: <imperative description>` as in `git log` (e.g. `transcripts: add the sentence cutter`).
 - Test commands: `PY` below is the development venv's interpreter (`docs/dev-setup.md`). Single module: `QT_QPA_PLATFORM=offscreen $PY -m unittest tests.<module> -v`. Whole suite: `$PY tools/run_tests_parallel.py` (wrapped as `docs/dev-setup.md` says). Each task ends with the whole suite green.
@@ -42,21 +42,21 @@
 
 | File | Responsibility | Task |
 |---|---|---|
-| `src/whisperwriter/transcripts/__init__.py` | package marker (empty but for the header) | 1 |
-| `src/whisperwriter/transcripts/subtitles.py` | `Cue`, cue shaping (≤7 s, line wrap), SRT/VTT/ASS/TXT writers, default export name | 1 |
-| `src/whisperwriter/transcripts/segmenter.py` | energy-based sentence cutter over 16 kHz int16 PCM | 2 |
-| `src/whisperwriter/transcripts/media.py` | find FFmpeg, probe duration, decode to temp raw PCM with progress/cancel, decode a clip, sweep temp | 3 |
-| `src/whisperwriter/transcripts/store.py` | transcript JSON model, `transcripts_dir()`, `TranscriptStore` (create/list/load/save/delete/relocate) | 4 |
-| `src/whisperwriter/engine_gate.py` | priority lock: dictation > rebuild > transcript; pause while recording | 5 |
-| `src/whisperwriter/transcription.py` | `post_process_content`, `transcribe_timed` | 6, 9 |
-| `src/whisperwriter/whispercpp_backend.py` | `verbose_json` request, `segments_from_verbose_json`, `transcribe_segments` | 6 |
-| `src/whisperwriter/ui/correction_panel.py`, `src/whisperwriter/audio_player.py` | data-source interface; `AudioPlayer.setPcm` | 7 |
-| `src/whisperwriter/transcripts/job.py`, `src/whisperwriter/transcripts/queue.py` | the per-file pipeline and the sequential queue | 8 |
-| `src/whisperwriter/main.py` | gate wiring (Task 9); window, tray, exit, progress (Task 11) | 9, 11 |
-| `src/whisperwriter/ui/transcript_source.py`, `src/whisperwriter/ui/transcripts_window.py`, `src/whisperwriter/ui/export_dialog.py` | the 「逐字稿」 window | 10 |
-| `src/whisperwriter/tray.py`, `src/whisperwriter/ui/app_window.py`, `translations/*.ts` | entry points | 11 |
+| `src/whispernib/transcripts/__init__.py` | package marker (empty but for the header) | 1 |
+| `src/whispernib/transcripts/subtitles.py` | `Cue`, cue shaping (≤7 s, line wrap), SRT/VTT/ASS/TXT writers, default export name | 1 |
+| `src/whispernib/transcripts/segmenter.py` | energy-based sentence cutter over 16 kHz int16 PCM | 2 |
+| `src/whispernib/transcripts/media.py` | find FFmpeg, probe duration, decode to temp raw PCM with progress/cancel, decode a clip, sweep temp | 3 |
+| `src/whispernib/transcripts/store.py` | transcript JSON model, `transcripts_dir()`, `TranscriptStore` (create/list/load/save/delete/relocate) | 4 |
+| `src/whispernib/engine_gate.py` | priority lock: dictation > rebuild > transcript; pause while recording | 5 |
+| `src/whispernib/transcription.py` | `post_process_content`, `transcribe_timed` | 6, 9 |
+| `src/whispernib/whispercpp_backend.py` | `verbose_json` request, `segments_from_verbose_json`, `transcribe_segments` | 6 |
+| `src/whispernib/ui/correction_panel.py`, `src/whispernib/audio_player.py` | data-source interface; `AudioPlayer.setPcm` | 7 |
+| `src/whispernib/transcripts/job.py`, `src/whispernib/transcripts/queue.py` | the per-file pipeline and the sequential queue | 8 |
+| `src/whispernib/main.py` | gate wiring (Task 9); window, tray, exit, progress (Task 11) | 9, 11 |
+| `src/whispernib/ui/transcript_source.py`, `src/whispernib/ui/transcripts_window.py`, `src/whispernib/ui/export_dialog.py` | the 「逐字稿」 window | 10 |
+| `src/whispernib/tray.py`, `src/whispernib/ui/app_window.py`, `translations/*.ts` | entry points | 11 |
 | `packaging/windows/build-ffmpeg.sh`, `packaging/windows/ci.py`, `packaging/windows/notices.py`, `.github/workflows/windows-msi.yml`, `LICENSING.md` | decode-only LGPL FFmpeg | P1 |
-| `src/whisperwriter/selftest.py`, `packaging/windows/ci.py`, workflow | CI decode smoke of the frozen app | P2 |
+| `src/whispernib/selftest.py`, `packaging/windows/ci.py`, workflow | CI decode smoke of the frozen app | P2 |
 | `tests/fixtures/transcripts/`, `tools/make_transcript_fixtures.py` | synthetic media fixtures | 3 |
 | `docs/transcriber-report.md`, `CHANGELOG.md`, `README.md`, `README.en.md` | measurements and user docs | 12 |
 
@@ -75,7 +75,7 @@ Shared-file notes: `transcription.py` is touched by T6 then T9 (sequenced). `ci.
 ### Task 1: Subtitle cues and the four export formats
 
 **Files:**
-- Create: `src/whisperwriter/transcripts/__init__.py`, `src/whisperwriter/transcripts/subtitles.py`
+- Create: `src/whispernib/transcripts/__init__.py`, `src/whispernib/transcripts/subtitles.py`
 - Test: `tests/test_transcript_subtitles.py`
 
 **Interfaces:**
@@ -145,7 +145,7 @@ def test_encode_bom_per_format(self):
 ### Task 2: Sentence cutter
 
 **Files:**
-- Create: `src/whisperwriter/transcripts/segmenter.py`
+- Create: `src/whispernib/transcripts/segmenter.py`
 - Test: `tests/test_transcript_segmenter.py`
 
 **Interfaces:**
@@ -207,7 +207,7 @@ def test_memmap_input(self):   # write the signal to a temp .pcm, np.memmap it, 
 ### Task 3: FFmpeg wrapper and media fixtures
 
 **Files:**
-- Create: `src/whisperwriter/transcripts/media.py`, `tools/make_transcript_fixtures.py`, `tests/fixtures/transcripts/` (committed outputs: `tones.mp4` (AAC), `tones.mkv` (Opus or Vorbis, whichever the generating FFmpeg can encode), `tones.m4a`, `tones.mp3` if the generating FFmpeg has an MP3 encoder, `tones.wav`, `tones.flac`, `tones.ogg`, `two-tracks.mkv` (track 0 = tones, track 1 = silence), `video-no-audio.mp4`; each ≤ 100 KB, 6 s, pattern = 1 s tone / 1 s silence / 2 s tone / 2 s silence), `tests/fake_ffmpeg.py`
+- Create: `src/whispernib/transcripts/media.py`, `tools/make_transcript_fixtures.py`, `tests/fixtures/transcripts/` (committed outputs: `tones.mp4` (AAC), `tones.mkv` (Opus or Vorbis, whichever the generating FFmpeg can encode), `tones.m4a`, `tones.mp3` if the generating FFmpeg has an MP3 encoder, `tones.wav`, `tones.flac`, `tones.ogg`, `two-tracks.mkv` (track 0 = tones, track 1 = silence), `video-no-audio.mp4`; each ≤ 100 KB, 6 s, pattern = 1 s tone / 1 s silence / 2 s tone / 2 s silence), `tests/fake_ffmpeg.py`
 - Test: `tests/test_transcript_media.py`
 
 **Interfaces:**
@@ -236,7 +236,7 @@ def test_memmap_input(self):   # write the signal to a temp .pcm, np.memmap it, 
 ### Task 4: Transcript store
 
 **Files:**
-- Create: `src/whisperwriter/transcripts/store.py`
+- Create: `src/whispernib/transcripts/store.py`
 - Test: `tests/test_transcript_store.py`
 
 **Interfaces:**
@@ -260,7 +260,7 @@ def test_memmap_input(self):   # write the signal to a temp .pcm, np.memmap it, 
 ### Task 5: Engine priority gate
 
 **Files:**
-- Create: `src/whisperwriter/engine_gate.py`
+- Create: `src/whispernib/engine_gate.py`
 - Test: `tests/test_engine_gate.py`
 
 **Interfaces:**
@@ -284,7 +284,7 @@ def test_memmap_input(self):   # write the signal to a temp .pcm, np.memmap it, 
 ### Task 6: Timed transcription from both engines
 
 **Files:**
-- Modify: `src/whisperwriter/whispercpp_backend.py` (`build_request_fields`, `WhisperCppBackend.transcribe`; new `segments_from_verbose_json`, `WhisperCppBackend.transcribe_segments`), `src/whisperwriter/transcription.py` (split `post_process_transcription`; refactor `transcribe_local`; new `transcribe_timed`), `tests/fake_whisper_server.py` (answer `response_format=verbose_json`)
+- Modify: `src/whispernib/whispercpp_backend.py` (`build_request_fields`, `WhisperCppBackend.transcribe`; new `segments_from_verbose_json`, `WhisperCppBackend.transcribe_segments`), `src/whispernib/transcription.py` (split `post_process_transcription`; refactor `transcribe_local`; new `transcribe_timed`), `tests/fake_whisper_server.py` (answer `response_format=verbose_json`)
 - Test: `tests/test_whispercpp_backend.py` (extend), `tests/test_transcribe_timed.py` (new)
 
 **Interfaces:**
@@ -315,7 +315,7 @@ def test_memmap_input(self):   # write the signal to a temp .pcm, np.memmap it, 
 ### Task 7: Correction panel data-source interface
 
 **Files:**
-- Modify: `src/whisperwriter/ui/correction_panel.py`, `src/whisperwriter/audio_player.py`
+- Modify: `src/whispernib/ui/correction_panel.py`, `src/whispernib/audio_player.py`
 - Test: `tests/test_correction_panel.py` (extend), `tests/test_audio_player.py` (extend); `tests/test_correction_popup.py`, `tests/test_correction_history.py`, `tests/test_correction_sessions.py` must pass unchanged.
 
 **Interfaces:**
@@ -342,7 +342,7 @@ def test_memmap_input(self):   # write the signal to a temp .pcm, np.memmap it, 
 ### Task 8: Job pipeline and queue
 
 **Files:**
-- Create: `src/whisperwriter/transcripts/job.py`, `src/whisperwriter/transcripts/queue.py`
+- Create: `src/whispernib/transcripts/job.py`, `src/whispernib/transcripts/queue.py`
 - Test: `tests/test_transcript_job.py`, `tests/test_transcript_queue.py`
 
 **Interfaces:**
@@ -378,7 +378,7 @@ def test_memmap_input(self):   # write the signal to a temp .pcm, np.memmap it, 
 ### Task 9: Wire the gate into dictation and engine rebuilds
 
 **Files:**
-- Modify: `src/whisperwriter/transcription.py` (`transcribe`: the engine call — `transcribe_api` / `transcribe_local` — runs inside `engine_gate.GATE.dictation()`), `src/whisperwriter/main.py` (`note_status`: `GATE.set_paused('dictation', status in ('recording', 'transcribing'))`; `_build_engine`: `close()` of the old engine runs inside `GATE.exclusive()`)
+- Modify: `src/whispernib/transcription.py` (`transcribe`: the engine call — `transcribe_api` / `transcribe_local` — runs inside `engine_gate.GATE.dictation()`), `src/whispernib/main.py` (`note_status`: `GATE.set_paused('dictation', status in ('recording', 'transcribing'))`; `_build_engine`: `close()` of the old engine runs inside `GATE.exclusive()`)
 - Test: `tests/test_engine_gate_wiring.py`
 
 **Interfaces:**
@@ -396,8 +396,8 @@ def test_memmap_input(self):   # write the signal to a temp .pcm, np.memmap it, 
 ### Task 10: The 「逐字稿」 window
 
 **Files:**
-- Create: `src/whisperwriter/ui/transcript_source.py`, `src/whisperwriter/ui/transcripts_window.py`, `src/whisperwriter/ui/export_dialog.py`
-- Modify: `translations/whisperwriter_zh_TW.ts`, `translations/whisperwriter_en.ts` (via `tools/update_translations.py`), `docs/ui-theme.md` only if a new token is needed
+- Create: `src/whispernib/ui/transcript_source.py`, `src/whispernib/ui/transcripts_window.py`, `src/whispernib/ui/export_dialog.py`
+- Modify: `translations/whispernib_zh_TW.ts`, `translations/whispernib_en.ts` (via `tools/update_translations.py`), `docs/ui-theme.md` only if a new token is needed
 - Test: `tests/test_transcripts_window.py`, `tests/test_export_dialog.py`; `tests/test_theme_coverage.py`, `tests/test_i18n_coverage.py`, `tests/test_easing.py` must pass
 
 **Interfaces:**
@@ -422,7 +422,7 @@ def test_memmap_input(self):   # write the signal to a temp .pcm, np.memmap it, 
 
 **Files:**
 - Create: `assets/phosphor/subtitles.svg` and `assets/phosphor/subtitles-thin.svg` (Phosphor 2.1.1 Regular and Thin, copied from the same release as the other files there; `tests/test_assets.py` / `tests/test_icons.py` must pass)
-- Modify: `src/whisperwriter/tray.py` (new item and progress line), `src/whisperwriter/main.py` (`_ensure_transcripts_window`, engine provider, `exit_app` prompt, start-up temp sweep), `src/whisperwriter/ui/app_window.py` (tab), `translations/*.ts`, `tests/test_tray.py`
+- Modify: `src/whispernib/tray.py` (new item and progress line), `src/whispernib/main.py` (`_ensure_transcripts_window`, engine provider, `exit_app` prompt, start-up temp sweep), `src/whispernib/ui/app_window.py` (tab), `translations/*.ts`, `tests/test_tray.py`
 - Test: `tests/test_transcripts_wiring.py`, extend `tests/test_tray.py`, `tests/test_deferred_window.py` must pass
 
 **Interfaces:**
@@ -435,7 +435,7 @@ def test_memmap_input(self):   # write the signal to a temp .pcm, np.memmap it, 
   - `exit_app` / `restart_app`: when `queue.active()`, a `semantic_qt.Modal` 「逐字稿還在轉寫，要取消並結束嗎？」 with 「取消轉寫並結束」 / 「繼續轉寫」 (§5.5 proposal); cancel → `cancel_all()` (the transcript keeps its cues and becomes 「已中斷」) then quit.
   - Start-up: `media.sweep_stale_temp()` runs once on a worker after the first engine is ready.
 
-- [ ] **Step 1: Failing tests:** `test_tray_has_transcripts_item`, `test_extra_line_survives_status_change`, `test_window_built_lazily_not_at_startup` (no `whisperwriter.transcripts` module in `sys.modules` after `initialize_components` on a stub app), `test_unavailable_reasons`, `test_exit_with_active_queue_asks`, `test_finish_notifies`.
+- [ ] **Step 1: Failing tests:** `test_tray_has_transcripts_item`, `test_extra_line_survives_status_change`, `test_window_built_lazily_not_at_startup` (no `whispernib.transcripts` module in `sys.modules` after `initialize_components` on a stub app), `test_unavailable_reasons`, `test_exit_with_active_queue_asks`, `test_finish_notifies`.
 - [ ] **Step 2:** Run `QT_QPA_PLATFORM=offscreen $PY -m unittest tests.test_transcripts_wiring tests.test_tray tests.test_deferred_window tests.test_single_instance -v` — new FAIL.
 - [ ] **Step 3:** Implement; update translations.
 - [ ] **Step 4:** PASS; whole suite PASS; run the app from `bin/whispernib` on Linux and transcribe `tests/fixtures/transcripts/tones.mp4` end to end (record what the window showed).
@@ -470,7 +470,7 @@ def test_memmap_input(self):   # write the signal to a temp .pcm, np.memmap it, 
 ### Task P2: CI decode smoke of the frozen app
 
 **Files:**
-- Modify: `src/whisperwriter/selftest.py` (`--decode-media <file>`: resolve `media.ffmpeg_path()` in the frozen layout, decode, report `ffmpeg_path`, `samples`, `duration_s`, no transcription), `packaging/windows/ci.py` (`smoke-decode`), `.github/workflows/windows-msi.yml` (one step after "Smoke - frozen app selftest", on the staged app and on the installed app-only MSI), `packaging/windows/whisperwriter.spec` only if `whisperwriter.transcripts` needs a hidden import
+- Modify: `src/whispernib/selftest.py` (`--decode-media <file>`: resolve `media.ffmpeg_path()` in the frozen layout, decode, report `ffmpeg_path`, `samples`, `duration_s`, no transcription), `packaging/windows/ci.py` (`smoke-decode`), `.github/workflows/windows-msi.yml` (one step after "Smoke - frozen app selftest", on the staged app and on the installed app-only MSI), `packaging/windows/whisperwriter.spec` only if `whispernib.transcripts` needs a hidden import
 - Test: `tests/test_selftest_decode.py`, extend `tests/test_windows_ci.py`
 
 - [ ] **Step 1: Failing tests:** `test_selftest_decode_media_report` (Linux, system ffmpeg), `test_smoke_decode_checks_sample_count`.
@@ -485,7 +485,7 @@ def test_memmap_input(self):   # write the signal to a temp .pcm, np.memmap it, 
 
 **Files:**
 - Create: `docs/transcriber-report.md`
-- Modify: `src/whisperwriter/transcripts/segmenter.py` / `subtitles.py` constants only if the measurements say so (each change with the number that justified it), `CHANGELOG.md`, `README.md`, `README.en.md`, the spec's §6 link to the report
+- Modify: `src/whispernib/transcripts/segmenter.py` / `subtitles.py` constants only if the measurements say so (each change with the number that justified it), `CHANGELOG.md`, `README.md`, `README.en.md`, the spec's §6 link to the report
 
 - [ ] **Step 1: Timing accuracy (§6 整合).** Build `jfk-x3.mp4` locally from whisper.cpp's public-domain `samples/jfk.wav` (jfk, 3 s silence, jfk, 3 s silence, jfk) with a full FFmpeg (not committed); the onset of "ask not" in each copy is known by construction. Transcribe with whisper.cpp (VAD on and off) and with faster-whisper; assert cue times monotonic, ≤ duration, every cue ≤ 7 s, and each "ask not" cue start within 1 s of its known onset. Record the numbers.
 - [ ] **Step 2: Real meeting file (§6 真實檔案).** On the maintainer's GTX 1650 machine (the maintainer runs it; no recording leaves that machine): total time for a one-hour meeting, dictation wait while a sentence is in flight (GPU and CPU), and the segmenter's sentence-length distribution. Tune `SILENCE_MS` within 400–600 ms if cues visibly split mid-phrase. Record numbers only, never transcript text.

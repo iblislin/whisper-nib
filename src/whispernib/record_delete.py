@@ -48,7 +48,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from whisperwriter import audio_clip, decode_log, line_files, simulate, training_exclusion, unfinished
+from whispernib import audio_clip, decode_log, line_files, simulate, training_exclusion, unfinished
 
 WRITE_LOCK = threading.RLock()
 

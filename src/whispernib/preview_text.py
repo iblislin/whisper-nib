@@ -43,10 +43,10 @@ characters. `PreviewText.partial()` runs the same steps on the end of their text
 import os
 import re
 
-from whisperwriter import numerals
-from whisperwriter import postprocess
-from whisperwriter import taiwan_script
-from whisperwriter import transcription
+from whispernib import numerals
+from whispernib import postprocess
+from whispernib import taiwan_script
+from whispernib import transcription
 
 SCRIPT_REACH = 4        # OpenCC: characters after a character that can still change it (measured, #238)
 NUMERAL_REACH = 8       # the same after a Chinese numeral (三點 -> 三點到三點半)

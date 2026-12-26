@@ -25,8 +25,8 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.widgets.waveform import AudioTimeline, Waveform, format_time, peaks_for_bars  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.widgets.waveform import AudioTimeline, Waveform, format_time, peaks_for_bars  # noqa: E402
 
 
 def icon(colour):
@@ -48,7 +48,7 @@ class WaveformCase(unittest.TestCase):
         """The waveform is the app's own widget (#16, Task A2 moved it to ui/widgets): it may use
         the app's tokens, stylesheet and motion, and must not lean on the in-repo Semantic UI package, which is
         being replaced."""
-        path = os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'widgets', 'waveform.py')
+        path = os.path.join(REPO, 'src', 'whispernib', 'ui', 'widgets', 'waveform.py')
         with open(path, encoding='utf-8') as f:
             tree = ast.parse(f.read())
         modules = set()
@@ -59,8 +59,8 @@ class WaveformCase(unittest.TestCase):
                 modules.add(node.module)
         self.assertTrue(modules, 'control: imports were found')
         self.assertIn('PySide6.QtCore', modules)
-        self.assertEqual({m for m in modules if m.startswith('whisperwriter')},
-                         {'whisperwriter.ui', 'whisperwriter.ui.tokens'})
+        self.assertEqual({m for m in modules if m.startswith('whispernib')},
+                         {'whispernib.ui', 'whispernib.ui.tokens'})
 
     def test_click_seeks_to_the_time_under_the_pointer(self):
         QTest.mouseClick(self.wave, Qt.LeftButton, Qt.NoModifier, QPoint(100, 20))

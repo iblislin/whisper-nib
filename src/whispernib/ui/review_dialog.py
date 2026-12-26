@@ -18,16 +18,16 @@ from PySide6.QtWidgets import (
     QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter import config_models
-from whisperwriter import config_review
-from whisperwriter import model_recommendations
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui import label_place
-from whisperwriter.ui.widgets.modal import Modal
-from whisperwriter.ui.widgets.table import Table
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui import theme
+from whispernib.ui.widgets.buttons import Button
+from whispernib import config_models
+from whispernib import config_review
+from whispernib import model_recommendations
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui import label_place
+from whispernib.ui.widgets.modal import Modal
+from whispernib.ui.widgets.table import Table
+from whispernib.ui.stylesheet import ROLE
+from whispernib.ui import theme
 
 CONTEXT = 'review_dialog'
 MODEL_TITLE = QT_TRANSLATE_NOOP('review_dialog', 'Review recommended settings: {model}')

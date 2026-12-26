@@ -52,7 +52,7 @@ RECORDINGS_DIR_NAME = 'recordings'
 RECORDINGS_ENV = 'WHISPER_RECORDINGS_DIR'   # read by transcription and ui.correction_popup
 DEV_CONFIG_PATH = os.path.join('src', 'config.yaml')
 
-# src/whisperwriter/app_paths.py -> the repository root, three levels up
+# src/whispernib/app_paths.py -> the repository root, three levels up
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
@@ -356,7 +356,7 @@ def folder_problem(path):
     not exist yet is fine when it can be created (it is created on first use)."""
     if not path:
         return None
-    from whisperwriter.i18n import translate    # lazily: this module runs before anything imports Qt
+    from whispernib.i18n import translate    # lazily: this module runs before anything imports Qt
     path = os.path.expanduser(os.path.expandvars(path))
     if os.path.exists(path):
         if not os.path.isdir(path):
@@ -380,10 +380,10 @@ def file_problem(path):
     """Why a configured file cannot be used (interface language), or None."""
     if not path:
         return None
-    from whisperwriter.i18n import translate
+    from whispernib.i18n import translate
     resolved = resolve_install_path(path)
     if not os.path.isfile(resolved):
-        from whisperwriter import models
+        from whispernib import models
         if models.is_default_path(path) and models.resolve_model(path).path is not None:
             return None      # #158: the shipped default is "not set", and a model is in use
         return translate('app_paths', 'File not found')
@@ -427,7 +427,7 @@ def prepare_frozen_environment():
     os.makedirs(data, exist_ok=True)
     if sys.stdout is None or sys.stderr is None:
         # one stream for both, kept small (#310); imported here: only a windowed build needs it
-        from whisperwriter.rotating_log import RotatingTextLog
+        from whispernib.rotating_log import RotatingTextLog
         log = RotatingTextLog(os.path.join(data, LOG_FILE))
         if sys.stdout is None:
             sys.stdout = log
@@ -437,7 +437,7 @@ def prepare_frozen_environment():
     if sys.platform == 'linux':
         # #33, the AppImage: xdg-open and the like must not load the bundle's libraries, nor keep
         # the image mounted after this program ended
-        from whisperwriter import appimage
+        from whispernib import appimage
         appimage.clean_child_environment(bundle_dir(), os.environ)
         appimage.close_files_in_children()
         # which file this is, while it still surely is: the updater replaces that one and no other

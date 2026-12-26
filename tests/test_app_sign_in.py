@@ -36,10 +36,10 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import fake_keyring  # noqa: E402
-from whisperwriter import app_sign_in  # noqa: E402
-from whisperwriter import credentials  # noqa: E402
-from whisperwriter import server_version  # noqa: E402
-from whisperwriter import sign_in_loopback  # noqa: E402
+from whispernib import app_sign_in  # noqa: E402
+from whispernib import credentials  # noqa: E402
+from whispernib import server_version  # noqa: E402
+from whispernib import sign_in_loopback  # noqa: E402
 
 BASE = 'https://whisper.example.com/v1'
 ACCOUNTS = {'url': 'https://whisper.example.com', 'app_sign_in': True}
@@ -527,7 +527,7 @@ class NothingLeaksTest(SignInCase):
         with contextlib.redirect_stderr(captured), contextlib.redirect_stdout(captured), \
                 self.assertLogs(level='DEBUG') as logs:
             import logging
-            logging.getLogger('whisperwriter').debug('probe')
+            logging.getLogger('whispernib').debug('probe')
             attempt = self.attempt()
             self.callback(attempt)
             app_sign_in.finish(attempt, http=self.server.client())

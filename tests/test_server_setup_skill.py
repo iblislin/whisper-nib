@@ -329,7 +329,7 @@ class SidecarIsPartOfTheExportedSkillTests(unittest.TestCase):
         sys.path.insert(0, os.path.join(REPO, 'src'))
         import tempfile
         import zipfile
-        from whisperwriter import skill_export
+        from whispernib import skill_export
         self.assertIn(SIDECAR_REL, skill_export.skill_files())
         with tempfile.TemporaryDirectory() as tmp:
             dest = os.path.join(tmp, 'skill.zip')

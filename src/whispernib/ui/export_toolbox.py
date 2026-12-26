@@ -41,20 +41,20 @@ from PySide6.QtWidgets import (
     QFileDialog, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from whisperwriter.ui.widgets.buttons import Button, ButtonGroup, Buttons
-from whisperwriter import ui_state
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
-from whisperwriter.ui.widgets.modal import Modal
-from whisperwriter.transcripts import audio_export, subtitles
-from whisperwriter.transcripts.subtitles import Style
-from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui.widgets.colour import qcolor
-from whisperwriter.ui.widgets.colour_swatches import ColourSwatches
-from whisperwriter.ui.widgets.flow_layout import FlowLayout
-from whisperwriter.ui.widgets.slider import LabeledSlider
-from whisperwriter.ui.widgets.toggle import InkRoom, Toggle
+from whispernib.ui.widgets.buttons import Button, ButtonGroup, Buttons
+from whispernib import ui_state
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.labelled_progress import LabelledProgress
+from whispernib.ui.widgets.modal import Modal
+from whispernib.transcripts import audio_export, subtitles
+from whispernib.transcripts.subtitles import Style
+from whispernib.ui import tokens
+from whispernib.ui.stylesheet import ROLE
+from whispernib.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.colour_swatches import ColourSwatches
+from whispernib.ui.widgets.flow_layout import FlowLayout
+from whispernib.ui.widgets.slider import LabeledSlider
+from whispernib.ui.widgets.toggle import InkRoom, Toggle
 
 CONTEXT = 'transcripts'
 

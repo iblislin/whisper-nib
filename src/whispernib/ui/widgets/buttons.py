@@ -33,8 +33,8 @@ from fomantic_qt.button import LabeledButton as FomanticLabeledButton
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLayout, QSizePolicy, QWidget
 
-from whisperwriter import app_paths
-from whisperwriter.ui.widgets.equal_columns_layout import RowOrStackLayout
+from whispernib import app_paths
+from whispernib.ui.widgets.equal_columns_layout import RowOrStackLayout
 
 __all__ = ['Button', 'ButtonGroup', 'Buttons', 'LabeledButtonGroup', 'app_icon', 'is_loading',
            'set_loading']

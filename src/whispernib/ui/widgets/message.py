@@ -22,7 +22,7 @@ The options the program chose (the defaults of fomantic-qt are Fomantic's)
 from fomantic_qt.message import Message as FomanticMessage
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
-from whisperwriter.ui import tokens
+from whispernib.ui import tokens
 
 VARIANTS = (None, 'info', 'warning', 'positive')
 

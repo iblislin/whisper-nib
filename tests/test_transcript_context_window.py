@@ -18,7 +18,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter.transcripts.context_window import ContextWindowError, context_window_s  # noqa: E402
+from whispernib.transcripts.context_window import ContextWindowError, context_window_s  # noqa: E402
 
 # whisper_model_load: n_vocab, n_audio_ctx, n_audio_state, n_audio_head, n_audio_layer,
 # n_text_ctx, n_text_state, n_text_head, n_text_layer, n_mels, ftype. All different, so that

@@ -10,9 +10,9 @@ the place is still the default, it takes the place of the fixed position in forc
 """
 from PySide6.QtCore import Signal
 
-from whisperwriter.i18n import translate
-from whisperwriter.ui.label_place import CUSTOM, DEFAULT_PLACE, PLACES, read_place
-from whisperwriter.ui.widgets.buttons import Button
+from whispernib.i18n import translate
+from whispernib.ui.label_place import CUSTOM, DEFAULT_PLACE, PLACES, read_place
+from whispernib.ui.widgets.buttons import Button
 
 CONTEXT = 'place_button'
 

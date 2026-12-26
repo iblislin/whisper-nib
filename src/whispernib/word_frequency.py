@@ -15,8 +15,8 @@ REACH and WEIGHT were chosen on the development part of tools/candidate_measure.
 """
 import math
 
-from whisperwriter.homophone_candidates import Ranker
-from whisperwriter.word_cutting import is_han
+from whispernib.homophone_candidates import Ranker
+from whispernib.word_cutting import is_han
 
 
 class FrequencyRanker(Ranker):

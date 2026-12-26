@@ -47,9 +47,9 @@ from PySide6.QtWidgets import QApplication, QGridLayout  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import models  # noqa: E402
-from whisperwriter import update_ui  # noqa: E402
-from whisperwriter import updater  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib import update_ui  # noqa: E402
+from whispernib import updater  # noqa: E402
 from test_models import F16, Q8, SENTINEL, FakeModelsRelease  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 
@@ -234,7 +234,7 @@ class Checks(ControllerCase):
                            os.path.join(install, 'models'))
         with open(os.path.join(install, 'models', 'variant.txt'), 'w') as f:
             f.write('q8_0\n')
-        with mock.patch('whisperwriter.app_paths.install_dir', lambda frozen=None, executable=None: install), \
+        with mock.patch('whispernib.app_paths.install_dir', lambda frozen=None, executable=None: install), \
                 mock.patch.object(models, 'bundled_model_path', lambda frozen=None, executable=None: bundled), \
                 mock.patch.object(models, 'bundled_model_paths', lambda frozen=None, executable=None: [bundled]):
             self.listed()
@@ -388,7 +388,7 @@ class PreviewAfterApply(ListCase):
     engine that follows from them is built."""
 
     def test_the_row_follows_what_a_later_listener_changed(self):
-        from whisperwriter import model_delete
+        from whispernib import model_delete
         adapter = models.adapter_asset('r7.1')
         path = os.path.join(self.ctl.models_dir(), adapter.file)
         os.makedirs(self.ctl.models_dir(), exist_ok=True)
@@ -407,7 +407,7 @@ class PreviewAfterApply(ListCase):
 
 class Placement(ListCase):
     def test_the_list_sits_in_the_model_path_field_with_one_row_per_catalogue_model(self):
-        from whisperwriter.ui.model_list import ModelList
+        from whispernib.ui.model_list import ModelList
         self.assertIsInstance(self.list, ModelList)
         self.assertEqual([k for k in self.list.keys() if not k.endswith('-preview')],
                          [s.key for s in models.MODEL_ASSETS])
@@ -460,7 +460,7 @@ class Placement(ListCase):
     def test_only_the_two_model_paths_declare_a_list(self):
         # the whisper.cpp model file (0.2.1 #65) and the CT2 model folder (#54); the other panel
         # is the account block under the API key (#48, ui/api_account.py)
-        from whisperwriter import config_models
+        from whispernib import config_models
         found = {k: config_models.field_meta(k)['panel'] for k in config_models.setting_paths()
                  if config_models.field_meta(k).get('panel')}
         self.assertEqual(found, {MODEL_PATH: 'model_list',
@@ -475,14 +475,14 @@ class Placement(ListCase):
         self.assertEqual(label.full_text(), f'下載位置：{self.dir}')
         self.assertEqual(label.toolTip(), self.dir)
         self.assertEqual(self.list.open_button.text(), '開啟資料夾')
-        from whisperwriter.ui import model_list
+        from whispernib.ui import model_list
         with mock.patch.object(model_list.QDesktopServices, 'openUrl', return_value=True) as open_url:
             self.list.open_button.click()
         self.assertEqual(open_url.call_args.args[0].toLocalFile(), self.dir)
         self.assertTrue(os.path.isdir(self.dir), 'created before it is opened')
 
     def test_a_long_folder_is_elided_in_the_middle_never_wrapped(self):
-        from whisperwriter.ui.model_list import MiddleElidedLabel
+        from whispernib.ui.model_list import MiddleElidedLabel
         self.assertIsInstance(self.list.folder_label, MiddleElidedLabel)
         self.assertFalse(self.list.folder_label.wordWrap())
         label = MiddleElidedLabel(self.list.folder_label.full_text())
@@ -602,7 +602,7 @@ class States(ListCase):
             self.assertEqual(table.cell_rect(r, 0).right(), last.right())
 
     def test_every_round_offered_beside_says_when_to_take_it(self):
-        from whisperwriter.ui import model_list
+        from whispernib.ui import model_list
         self.assertEqual(set(model_list.BESIDE_NOTES), set(models.BESIDE))
 
     def test_a_long_group_title_wraps_and_never_widens_the_table(self):
@@ -637,14 +637,14 @@ class States(ListCase):
         self.assertNotIn('r7.1-q6_k', self.list.hidden_keys)
 
     def test_only_the_recommended_row_gets_the_primary_download_button(self):
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         primary = {k for k in self.list.keys()
                    if self.list.button(k).kind == theme.PRIMARY_VARIANT}
         self.assertEqual(primary, {'r7.1-q8_0'})
 
     def test_without_a_discrete_card_q6_k_gets_the_primary_button(self):
         # #272
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         self.addCleanup(models.note_server_device, False)
         models.note_server_device(True)
         self.list.refresh()
@@ -952,7 +952,7 @@ class FoldedOlder(ControllerCase):
 
     def make(self, path=None):
         """A list whose model path field holds `path` (a mutable cell: panel.field['path'])."""
-        from whisperwriter.ui.model_list import ModelList
+        from whispernib.ui.model_list import ModelList
         field = {'path': path}
         panel = ModelList(path_value=lambda: field['path'])
         panel.field = field
@@ -1122,7 +1122,7 @@ class FoldedOlder(ControllerCase):
         self.assertEqual(self.title_summary(panel), '6 個模型，0 個已下載')
 
     def test_the_summary_in_english_reads_a_singular_and_a_plural(self):
-        from whisperwriter import i18n
+        from whispernib import i18n
         text = i18n.translate_in('en', 'model_list', '%n model(s), {downloaded} downloaded')
         self.assertIn('{downloaded} downloaded', text)
         self.assertEqual(text.split(',')[0], '%n model')     # the singular form; "%n models" follows
@@ -1291,7 +1291,7 @@ class Use(ListCase):
         self.list.refresh()
 
     def test_use_fills_the_field_and_writes_nothing_before_apply(self):
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         self.list.button('f16').click()
         self.assertEqual(self.setting.value(), self.f16)
         self.assertIsNone(ConfigManager.get_config_value(*MODEL_PATH))
@@ -1300,8 +1300,8 @@ class Use(ListCase):
         self.assertEqual(self.state('q8_0'), 'downloaded')
 
     def test_apply_stores_it_and_rebuilds_the_engine_once(self):
-        from whisperwriter.utils import ConfigManager
-        from whisperwriter.ui import settings_window as sw
+        from whispernib.utils import ConfigManager
+        from whispernib.ui import settings_window as sw
         applied = []
         self.window.settings_applied.connect(lambda level, paths: applied.append((level, paths)))
         self.list.button('f16').click()

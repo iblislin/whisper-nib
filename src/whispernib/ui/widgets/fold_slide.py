@@ -32,8 +32,8 @@ from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, QRe
 from PySide6.QtGui import QContextMenuEvent, QPainter, QPainterPath, QRegion
 from PySide6.QtWidgets import QApplication, QWidget
 
-from whisperwriter import pace_watch
-from whisperwriter.ui import motion, tokens
+from whispernib import pace_watch
+from whispernib.ui import motion, tokens
 from .live_animation import live_animation, while_alive
 from .page_picture import WindowPicture, to_window_pixels
 

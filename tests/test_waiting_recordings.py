@@ -20,8 +20,8 @@ from label_writes import workers_done  # noqa: E402
 from test_correction_panel import APP, REPO, Case, cpn, write_wav, zh_tw_module  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from whisperwriter import late_transcription  # noqa: E402
-from whisperwriter.ui import waiting_note  # noqa: E402
+from whispernib import late_transcription  # noqa: E402
+from whispernib.ui import waiting_note  # noqa: E402
 
 zh_tw_module(globals())
 
@@ -585,13 +585,13 @@ repo, language = sys.argv[1:]
 sys.path[:0] = [os.path.join(repo, 'src'), os.path.join(repo, 'tests')]
 from PySide6.QtWidgets import QApplication, QFrame, QScrollArea
 app = QApplication(sys.argv[:1])
-from whisperwriter.ui import theme
+from whispernib.ui import theme
 theme.apply_theme(app)
 from i18n_support import use_language
 if language != 'en':
     use_language(language)
-from whisperwriter.ui import correction_panel as cpn, correction_popup as cp, waiting_note
-from whisperwriter.ui.app_window import CorrectionPage
+from whispernib.ui import correction_panel as cpn, correction_popup as cp, waiting_note
+from whispernib.ui.app_window import CorrectionPage
 from test_correction_popup import make_recordings, write_wav
 tmp = sys.stdin.readline().strip()
 os.environ[cpn.RECORDINGS_DIR_ENV], os.environ['APPDATA'] = tmp, os.path.join(tmp, 'appdata')

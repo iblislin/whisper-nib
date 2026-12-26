@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.join(REPO, 'tools'))
 import make_token_table  # noqa: E402
 import test_whispercpp_tokens as recorded  # noqa: E402
 from test_token_count_stall import BUNDLED, texts  # noqa: E402
-from whisperwriter import app_paths, prompt_budget, token_table, whispercpp_tokens as wt  # noqa: E402
+from whispernib import app_paths, prompt_budget, token_table, whispercpp_tokens as wt  # noqa: E402
 
 # the vocabulary block (508,089 bytes) of every multilingual ggml model that was looked at
 BLOCK = '358bdf83c2253dea'

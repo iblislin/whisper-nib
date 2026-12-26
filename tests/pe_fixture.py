@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-A minimal PE32+ image with a resource section, for tests of whisperwriter.pe_resources and of
+A minimal PE32+ image with a resource section, for tests of whispernib.pe_resources and of
 the CI steps that read a manifest (#79). Not a runnable executable: headers and one section,
 nothing else.
 """

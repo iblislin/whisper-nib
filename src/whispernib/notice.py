@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """A message for the status label, with the short sentence that stands beside it during a take (#434)."""
-from whisperwriter.i18n import QT_TRANSLATE_NOOP
+from whispernib.i18n import QT_TRANSLATE_NOOP
 
 # What a failed paste says, of a dictation (error_log.entry_label) and, short, of a correction
 # (correction_paste.MESSAGES). In the context of the corrections: the label's font is made from it.

@@ -20,7 +20,7 @@
 * `noisy-manifest` copies a manifest with background noise mixed into every clip at one SNR (dB),
   with the release's own mixer (`tools/gpu-train/noise_mix.py`, `--release` is the cloned source),
   so the same `decode` and `score` lines then measure the noisy-speech result of both models. The
-  clips and the noise file may have any sample rate (the release's `whisperwriter.audio_clip` reads
+  clips and the noise file may have any sample rate (the release's `whispernib.audio_clip` reads
   them as 16 kHz mono, as the app does); the noise offset is the same for every clip, so both models hear the same mix. Needs numpy and soundfile (the training
   environment has them). The noisy clips hold the user's voice: private, mode 600, shredded
   afterwards.
@@ -28,7 +28,7 @@
   beam 5, language zh, no VAD (`--hotwords` adds the user's hotwords, as the app does). It writes
   {"id", "hyp"} per line, mode 600.
 * `score` computes the CER of both hypothesis files against the manifest's text with the app's
-  own metric (whisperwriter.evalset.metrics from the release's source, `--src`: NFKC, lower case,
+  own metric (whispernib.evalset.metrics from the release's source, `--src`: NFKC, lower case,
   punctuation and spaces removed; `--fillers` also removes filler words, as the app scores its
   evaluation set), applies OpenCC s2twp to both sides when the `opencc` package is there (the
   model cards do), and a paired bootstrap of the difference (2,000 resamples by clip, seed 0).

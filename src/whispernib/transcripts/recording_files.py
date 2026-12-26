@@ -23,10 +23,10 @@ import threading
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-from whisperwriter import audio_clip, gui_thread
-from whisperwriter.transcripts import priority, session_audio
-from whisperwriter.transcripts import store as transcript_store
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib import audio_clip, gui_thread
+from whispernib.transcripts import priority, session_audio
+from whispernib.transcripts import store as transcript_store
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 WAV, FLAC = 'audio.wav', 'audio.flac'
 NO_AUDIO = 'no_audio'           # the error of a recording without any sound, as media.MediaError's

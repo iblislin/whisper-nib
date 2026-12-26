@@ -28,8 +28,8 @@ the model list (ui/model_list.py).
 
 Importing needs the standard library, models and ui_state.
 """
-from whisperwriter import models
-from whisperwriter import ui_state
+from whispernib import models
+from whispernib import ui_state
 
 STATE_KEY = 'model_notice_dismissed'
 

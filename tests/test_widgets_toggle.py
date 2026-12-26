@@ -34,8 +34,8 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_fomantic_theme import run_probe  # noqa: E402
-from whisperwriter.ui.widgets.list_editor import Column, ListEditor, TOGGLE  # noqa: E402
-from whisperwriter.ui.widgets.toggle import Toggle, paint_toggle, toggle_size  # noqa: E402
+from whispernib.ui.widgets.list_editor import Column, ListEditor, TOGGLE  # noqa: E402
+from whispernib.ui.widgets.toggle import Toggle, paint_toggle, toggle_size  # noqa: E402
 
 
 class ToggleCase(unittest.TestCase):
@@ -235,7 +235,7 @@ class TheAppFont(unittest.TestCase):
     PROBE = '''
         {setup}
         from PySide6.QtGui import QFontMetricsF
-        from whisperwriter.ui.widgets.toggle import Toggle
+        from whispernib.ui.widgets.toggle import Toggle
         text = {text!r}
         toggle = Toggle(text)
         hint = toggle.sizeHint()
@@ -246,7 +246,7 @@ class TheAppFont(unittest.TestCase):
     '''
 
     def probe(self, themed, text):
-        setup = 'from whisperwriter.ui import theme; theme.apply_theme(app)' if themed else ''
+        setup = 'from whispernib.ui import theme; theme.apply_theme(app)' if themed else ''
         out = run_probe(self.PROBE.format(setup=setup, text=text))
         return [float(v) for v in out[-1].split()]
 
@@ -330,8 +330,8 @@ class InkMargin(unittest.TestCase):
         self.assertEqual(toggle.minimumSizeHint(), toggle.sizeHint())
 
     def test_the_label_box_lines_up_with_the_inputs_above_and_below(self):
-        from whisperwriter.ui.widgets.inputs import TextInput
-        from whisperwriter.ui.widgets.form import Field
+        from whispernib.ui.widgets.inputs import TextInput
+        from whispernib.ui.widgets.form import Field
         toggle = Toggle('Use api', True)
         upper, lower = Field('Name', TextInput('abc')), Field('Address', TextInput('x'))
         row = Field(None, toggle)

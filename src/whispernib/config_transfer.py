@@ -16,9 +16,9 @@ docs/model-settings-design.md section 7).
 """
 import yaml
 
-from whisperwriter import config_models
-from whisperwriter import config_review
-from whisperwriter import config_upgrade
+from whispernib import config_models
+from whispernib import config_review
+from whispernib import config_upgrade
 
 
 class ImportError_(Exception):

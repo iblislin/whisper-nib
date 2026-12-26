@@ -104,7 +104,7 @@ def load_manifest(path):
 def app_decoder(args, vad):
     """A function int16 audio -> (raw text, typed text) through the app's own code."""
     import make_windows_default_config as shipped
-    from whisperwriter import postprocess, whispercpp_backend
+    from whispernib import postprocess, whispercpp_backend
 
     config = shipped.build_config()
     model_options = config['model_options']
@@ -131,7 +131,7 @@ def ct2_decoder(args):
     import make_windows_default_config as shipped
     import numpy as np
     from faster_whisper import WhisperModel
-    from whisperwriter import postprocess
+    from whispernib import postprocess
 
     model = WhisperModel(args.ct2_dir, device=args.device_ct2, compute_type='float16')
     post = shipped.build_config()['post_processing']
@@ -148,7 +148,7 @@ def ct2_decoder(args):
 
 
 def run(args):
-    from whisperwriter import audio_clip
+    from whispernib import audio_clip
     manifest = load_manifest(args.manifest)
     if args.arm == 'app':
         decode = app_decoder(args, vad=True)

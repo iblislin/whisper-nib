@@ -2,11 +2,11 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#85, Windows TEST machines only: the program's own module (whisperwriter.accessibility) on real
+#85, Windows TEST machines only: the program's own module (whispernib.accessibility) on real
 programs. The programs, the keyboard and all the safety of uia_matrix.py, whose docstring says how to
 run it; the calls are those replacer.py asks the paste code to make.
 
-  python uia_module.py --src FOLDER_WITH_whisperwriter --out results.jsonl [--repeat 30] [--only ...]
+  python uia_module.py --src FOLDER_WITH_whispernib --out results.jsonl [--repeat 30] [--only ...]
 
 It never touches the clipboard: the text goes in, and over the selection, as Unicode key events.
 """
@@ -101,14 +101,14 @@ class Run(matrix.Run):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('--src', required=True, help='the folder that holds the package whisperwriter')
+    parser.add_argument('--src', required=True, help='the folder that holds the package whispernib')
     parser.add_argument('--out', required=True)
     parser.add_argument('--only', default='')
     parser.add_argument('--repeat', type=int, default=30)
     parser.add_argument('--idle', type=float, default=600, help='see uia_matrix.py')
     options = parser.parse_args()
     sys.path.insert(0, options.src)
-    from whisperwriter.accessibility import replacer, rules
+    from whispernib.accessibility import replacer, rules
 
     def say(result):
         with open(options.out, 'a', encoding='utf-8') as out:

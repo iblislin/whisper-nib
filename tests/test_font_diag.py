@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import font_diag  # noqa: E402
+from whispernib import font_diag  # noqa: E402
 
 
 class Collect(unittest.TestCase):

@@ -3,7 +3,7 @@
 """
 The user interface's language (rc.4 wave F).
 
-Source strings are English; `translations/whisperwriter_zh_TW.ts` carries the zh_TW
+Source strings are English; `translations/whispernib_zh_TW.ts` carries the zh_TW
 translation (maintained with pyside6-lupdate, compiled to .qm by pyside6-lrelease, both
 through tools/update_translations.py). Every user-visible string goes through `translate()`
 (or `QT_TRANSLATE_NOOP()` where it is defined before a translator can exist, translated where
@@ -19,10 +19,10 @@ import os
 from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QTranslator
 
 # The rule itself lives where the second launch's early notification can reach it without Qt (#138).
-from whisperwriter.language_tags import is_traditional_chinese  # noqa: F401 -- re-exported
+from whispernib.language_tags import is_traditional_chinese  # noqa: F401 -- re-exported
 
 LANGUAGES = ('zh_TW', 'en')
-CATALOG = 'whisperwriter'
+CATALOG = 'whispernib'
 
 
 def translate(context, text, disambiguation=None, n=-1):
@@ -49,7 +49,7 @@ def choose_language(setting, ui_languages=None):
 
 def translations_dirs():
     """Where our .qm files (and the bundled qtbase_*.qm) are: <bundle>/translations."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     return [os.path.join(app_paths.bundle_dir(), 'translations')]
 
 
@@ -84,7 +84,7 @@ def translate_in(language, context, text, directories=None):
 def install(language, app=None, directories=None):
     """Install the translators for `language` ('zh_TW' / 'en') on the application.
 
-    Ours (whisperwriter_<lang>.qm: the translation, or for English only the plural forms) and
+    Ours (whispernib_<lang>.qm: the translation, or for English only the plural forms) and
     Qt's own qtbase_<lang>.qm for the standard texts of Qt's widgets (from our translations
     folder, which the MSI ships, else Qt's). Replaces whatever an earlier call installed.
     Returns the names of the catalogues that loaded.

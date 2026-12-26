@@ -30,8 +30,8 @@ import check_report  # noqa: E402
 import ci  # noqa: E402
 import fetch_candidate_model as fetcher  # noqa: E402
 import notices  # noqa: E402
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter.word_frequency import FrequencyRanker  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib.word_frequency import FrequencyRanker  # noqa: E402
 import build_char_ngram  # noqa: E402
 import test_char_ngram  # noqa: E402  (the module: its tests do not run here again)
 
@@ -123,9 +123,9 @@ class TheProgramTakesIt(Case):
         self.assertIsInstance(engine.ranker, hc.NgramRanker)
 
     def test_it_lies_beside_the_module_and_git_ignores_it(self):
-        self.assertEqual(hc.model_path(), os.path.join(REPO, 'src', 'whisperwriter', hc.MODEL_FILE))
+        self.assertEqual(hc.model_path(), os.path.join(REPO, 'src', 'whispernib', hc.MODEL_FILE))
         for name in (hc.MODEL_FILE, hc.MODEL_FILE + '.part'):
-            done = subprocess.run(['git', '-C', REPO, 'check-ignore', '-q', f'src/whisperwriter/{name}'])
+            done = subprocess.run(['git', '-C', REPO, 'check-ignore', '-q', f'src/whispernib/{name}'])
             self.assertEqual(done.returncode, 0, name)
 
 
@@ -181,12 +181,12 @@ class OneFileEverywhere(unittest.TestCase):
         self.assertTrue(url.startswith('https://github.com/iblislin/whisper-nib/releases/download/'), url)
         self.assertEqual(url.rsplit('/', 1)[1], hc.MODEL_FILE)
         self.assertEqual((ci.candidate_model_pin(), check_report.candidate_model_pin()), (digest, digest))
-        self.assertIn('_internal/whisperwriter/' + hc.MODEL_FILE, check_bundle.REQUIRED)
+        self.assertIn('_internal/whispernib/' + hc.MODEL_FILE, check_bundle.REQUIRED)
 
     def test_both_builds_fetch_it_before_the_freeze(self):
         spec = read('packaging', 'windows', 'whisperwriter.spec')
         self.assertIn("candidate_model = os.environ['WW_CANDIDATE_MODEL']", spec)
-        self.assertIn("(candidate_model, 'whisperwriter'),", spec)
+        self.assertIn("(candidate_model, 'whispernib'),", spec)
         for text, fetch, freeze in (
                 (read('.github', 'workflows', 'windows-msi.yml'),
                  '$env:WW_CANDIDATE_MODEL = (Resolve-Path (python tools/fetch_candidate_model.py --out build/cfg)).Path',
@@ -197,7 +197,7 @@ class OneFileEverywhere(unittest.TestCase):
         self.assertIn('WW_CANDIDATE_MODEL="$candidate_model"', read('packaging', 'linux', 'build-app.sh'))
 
     def test_the_self_test_says_which_one_the_build_has(self):
-        from whisperwriter import selftest
+        from whispernib import selftest
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, 'model')
             for data in (b'a model', None):

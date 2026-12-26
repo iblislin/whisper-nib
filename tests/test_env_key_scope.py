@@ -35,11 +35,11 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import fake_keyring  # noqa: E402
-from whisperwriter import credentials  # noqa: E402
-from whisperwriter import error_log  # noqa: E402
-from whisperwriter import server_version  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import credentials  # noqa: E402
+from whispernib import error_log  # noqa: E402
+from whispernib import server_version  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 AUDIO = np.zeros(1600, dtype=np.int16)
 

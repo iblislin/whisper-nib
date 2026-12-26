@@ -20,7 +20,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import legacy_install as li  # noqa: E402
+from whispernib import legacy_install as li  # noqa: E402
 
 PROGRAMS = r'C:\Users\u\AppData\Local\Programs'
 NEW_DIR = PROGRAMS + r'\WhisperNib'
@@ -125,7 +125,7 @@ class Wiring(unittest.TestCase):
         self.assertTrue(logged and 'not carried over' in logged[0], logged)
 
     def test_main_calls_it_after_the_claim_for_the_frozen_windows_app_only(self):
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'main.py'), encoding='utf-8') as f:
             text = f.read()
         claim = text.index('_CLAIM = single_instance.claim_at_entry')
         prepared = text.index('frozen_paths = app_paths.prepare_frozen_environment()')
@@ -143,7 +143,7 @@ class Wiring(unittest.TestCase):
 
     def test_the_spec_bundles_the_module(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
-            self.assertIn("'whisperwriter.legacy_install'", f.read())
+            self.assertIn("'whispernib.legacy_install'", f.read())
 
 
 if __name__ == '__main__':

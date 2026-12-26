@@ -54,13 +54,13 @@ TOKEN_PROBE = 'Claude Code, glab snippet, MCP'
 
 
 def _read_wav(path):
-    from whisperwriter import audio_clip
+    from whispernib import audio_clip
     return audio_clip.read_model(path)
 
 
 def _variant():
     try:
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         with open(os.path.join(app_paths.install_dir(), 'models', 'variant.txt'), encoding='utf-8') as f:
             return f.read().strip()
     except OSError:
@@ -117,7 +117,7 @@ def model_state(options):
     """(source, file name, missing) of the whisper.cpp model for these model_options: source is
     the rule models.resolve_model used ('configured' / 'models_dir' / 'bundled'), None with
     no model, and (None, None, False) when this run needs none (API mode, another backend)."""
-    from whisperwriter import models
+    from whispernib import models
     options = options or {}
     if options.get('use_api') or (options.get('local') or {}).get('backend') != 'whispercpp':
         return None, None, False
@@ -140,7 +140,7 @@ def server_children():
 def add_chime(report):
     """rc.6 item 14: the completion chime must be found in the bundle (a path from the assets
     dir, not the working directory); CI fails a build whose selftest says it was not."""
-    from whisperwriter import audio_player
+    from whispernib import audio_player
     info = audio_player.chime_info()
     report['chime_file'] = info['file']
     report['chime_found'] = info['found']
@@ -185,7 +185,7 @@ def skill_export_probe(skill=None):
     the server one (#68: skill_export.TRAINING)."""
     import tempfile
     import zipfile
-    from whisperwriter import skill_export
+    from whispernib import skill_export
     skill = skill or skill_export.SERVER
     result = {'ok': False, 'error': None, 'entries': 0, 'cr': 0, 'stamped': False}
     try:
@@ -211,7 +211,7 @@ def add_skill(report):
     (`<bundle>/server/skill/whisper-server-setup`). A build whose spec forgot the skill finds 0
     and the button saves an empty zip; CI compares the count with the repository's
     (ci.check_skill). #126: and whether a real export of it works (`skill_export_probe`)."""
-    from whisperwriter import skill_export
+    from whispernib import skill_export
     try:
         report['skill_files'] = len(skill_export.skill_files()) if os.path.isdir(
             skill_export.skill_dir()) else 0
@@ -296,8 +296,8 @@ def add_accessibility(report):
     frozen app, and nothing was generated for it: `comtypes.client` would write modules into
     `_internal/comtypes/gen`, inside the install folder. Names no window and reads no text. CI fails
     a build whose backend does not start or that generated something (ci.check_accessibility)."""
-    from whisperwriter import app_paths
-    from whisperwriter.accessibility.replacer import Replacer
+    from whispernib import app_paths
+    from whispernib.accessibility.replacer import Replacer
     replacer = Replacer()
     try:
         starts = replacer.starts()
@@ -315,7 +315,7 @@ def packed_model_problems():
     without `compression.zstd`, its C part `_zstd` or numpy would download every model in the plain,
     larger form and say so only in the log."""
     try:
-        from whisperwriter import packed_model
+        from whispernib import packed_model
         plain = bytes(range(256)) * 32
         head = packed_model.Head('selftest', len(plain), '0' * 64)
         chunk = packed_model.encode_chunk(plain, 2, 2)
@@ -342,7 +342,7 @@ def add_dictionary(report):
     with the pin. A build without the first would download CC-CEDICT on the user's computer, one without the
     second would order the list worse, and nobody would see why."""
     import hashlib
-    from whisperwriter import homophone_candidates as hc
+    from whispernib import homophone_candidates as hc
     for key, path in (('dictionary', hc.shipped_lexicon_path()), ('candidate_model', hc.model_path())):
         try:
             with open(path, 'rb') as f:
@@ -356,8 +356,8 @@ def add_library_held(report):
     """#130: whether this process keeps base_library.zip open. It must not: Windows Installer can
     then replace it only at a restart (install_files.py). Called after add_keyring, which
     asks for entry points, one of the things that can open it. None where it cannot be told (not frozen, not Windows)."""
-    from whisperwriter import app_paths
-    from whisperwriter import install_files
+    from whispernib import app_paths
+    from whispernib import install_files
     report['library_held'] = None
     if app_paths.is_frozen() and sys.platform == 'win32':
         library = os.path.join(app_paths.bundle_dir(), install_files.LIBRARY)
@@ -373,7 +373,7 @@ def add_tokenizer(report):
     number, or the reason there is none; CI compares it with packaging/windows/smoke-expect.json.
     `token_probe_table`: whether it counted with the table (#381), which says nothing by itself when it
     cannot be used."""
-    from whisperwriter import prompt_budget
+    from whispernib import prompt_budget
     report['token_probe'] = TOKEN_PROBE
     report['token_probe_count'] = None
     report['token_probe_reason'] = None
@@ -391,9 +391,9 @@ def add_tokenizer(report):
 
 def run_no_model(report, options):
     """The no-model case: nothing is started, and the report proves it."""
-    from whisperwriter import models
-    from whisperwriter import resources
-    from whisperwriter import transcription
+    from whispernib import models
+    from whispernib import resources
+    from whispernib import transcription
     engine = transcription.create_local_model()
     children = server_children()
     report.update(no_model=True, engine_started=engine is not None,
@@ -429,11 +429,11 @@ def run_no_model(report, options):
 
 
 def run(args):
-    from whisperwriter.utils import ConfigManager
-    from whisperwriter import app_paths
-    from whisperwriter import transcription
+    from whispernib.utils import ConfigManager
+    from whispernib import app_paths
+    from whispernib import transcription
 
-    from whisperwriter import updater
+    from whispernib import updater
     report = {'frozen': app_paths.is_frozen(), 'config_path': app_paths.user_config_path(),
               # #44 Q3: CI starts the old exe path (the shim) and checks the NEW exe ran
               'executable': sys.executable,
@@ -473,7 +473,7 @@ def run(args):
     report['load_s'] = round(time.monotonic() - t0, 2)
     server = getattr(model, 'server', None)
     if server is not None:
-        from whisperwriter import win_job
+        from whispernib import win_job
         report['server_pid'] = server.proc.pid
         report['server_in_job'] = server.in_job
         report['server_in_job_checked'] = win_job.in_app_job(server.proc)
@@ -503,7 +503,7 @@ def run(args):
               f'post-processed {report["post_chars"]} chars', flush=True)
 
     # rc.5 item 21: the 「狀態」 page's measurements, with the server up and just used
-    from whisperwriter import resources
+    from whispernib import resources
     meter = resources.ResourceMeter()
     try:
         summary, problems = check_resources(

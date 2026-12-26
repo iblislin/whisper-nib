@@ -21,7 +21,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 
-from whisperwriter import pe_resources  # noqa: E402
+from whispernib import pe_resources  # noqa: E402
 import pe_fixture  # noqa: E402
 
 

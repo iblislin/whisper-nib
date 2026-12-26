@@ -38,11 +38,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import config_models, error_log, model_delete, models, simulate, update_ui  # noqa: E402
-from whisperwriter.ui import model_list  # noqa: E402
-from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import config_models, error_log, model_delete, models, simulate, update_ui  # noqa: E402
+from whispernib.ui import model_list  # noqa: E402
+from whispernib.ui.widgets.modal import Modal  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 
 R6_Q8, R6_F16, R6_PREVIEW = (models.asset_by_key(k) for k in ('r6-q8_0', 'r6-f16', 'r6-preview'))
@@ -61,10 +61,10 @@ class Folders(unittest.TestCase):
         self.install = os.path.join(self.root, 'install')
         self.profiles = os.path.join(self.root, 'profiles')
         for target, value in (
-                ('whisperwriter.models.model_dirs', lambda environ=None: [self.dir, self.second]),
-                ('whisperwriter.app_paths.install_dir',
+                ('whispernib.models.model_dirs', lambda environ=None: [self.dir, self.second]),
+                ('whispernib.app_paths.install_dir',
                  lambda frozen=None, executable=None: self.install),
-                ('whisperwriter.utils.profile_dirs', lambda: [self.profiles])):
+                ('whispernib.utils.profile_dirs', lambda: [self.profiles])):
             patcher = mock.patch(target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -595,7 +595,7 @@ class Dialog(ListCase):
 class Wiring(unittest.TestCase):
     def test_main_tells_the_list_what_it_holds(self):
         import inspect
-        from whisperwriter import main
+        from whispernib import main
         source = inspect.getsource(main.WhisperWriterApp.setup_model_download)
         self.assertIn('self.model_controller.held = self.held_model_files', source)
 

@@ -33,17 +33,17 @@ from typing import Callable, NamedTuple, Optional
 import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
-from whisperwriter import session_lock, simulate, win_clipboard, x11_clipboard, x11_keys, x11_loan
-from whisperwriter.click_place import X11Desktop
-from whisperwriter.clipboard_types import LOST, TEXT
-from whisperwriter.entry_windows import EntryWindow, EntryWindows
-from whisperwriter.key_listener import KeyCode
-from whisperwriter.last_paste import LastPaste
-from whisperwriter.utils import ConfigManager
-from whisperwriter.wayland import data_control, remote_keys, session as wayland_session
-from whisperwriter.wayland.compositor import Compositor
-from whisperwriter.wayland.data_control import CLIPBOARD, PRIMARY
-from whisperwriter.wayland.virtual_keys import KeyboardFailed
+from whispernib import session_lock, simulate, win_clipboard, x11_clipboard, x11_keys, x11_loan
+from whispernib.click_place import X11Desktop
+from whispernib.clipboard_types import LOST, TEXT
+from whispernib.entry_windows import EntryWindow, EntryWindows
+from whispernib.key_listener import KeyCode
+from whispernib.last_paste import LastPaste
+from whispernib.utils import ConfigManager
+from whispernib.wayland import data_control, remote_keys, session as wayland_session
+from whispernib.wayland.compositor import Compositor
+from whispernib.wayland.data_control import CLIPBOARD, PRIMARY
+from whispernib.wayland.virtual_keys import KeyboardFailed
 
 # Windows API handle; only resolved on Windows so that no Win32 symbol is touched elsewhere.
 _user32 = ctypes.windll.user32 if sys.platform == 'win32' else None
@@ -2220,7 +2220,7 @@ class InputSimulator:
             if simulate.take('clipboard-not-kept'):
                 self._report_paste(ClipboardNotKept())
 
-    # -- the exact replacement of a correction (#85, whisperwriter/accessibility) ------------------
+    # -- the exact replacement of a correction (#85, whispernib/accessibility) ------------------
 
     _replacer = None
 
@@ -2242,7 +2242,7 @@ class InputSimulator:
             if replacer is not None:
                 replacer.close()
         elif self._replacer is None:
-            from whisperwriter.accessibility.replacer import Replacer
+            from whispernib.accessibility.replacer import Replacer
             self._replacer = Replacer()
         return self._replacer
 
@@ -2250,7 +2250,7 @@ class InputSimulator:
         """Select the old text where it is, and paste `text` over it. Returns (result, replace, reason):
         a PasteResult when that is the end of it; else None, the ReplaceRequest the ordinary paste may
         still honour (None: no BackSpace may be sent), and why the exact way was not taken."""
-        from whisperwriter.accessibility import rules
+        from whispernib.accessibility import rules
         if not target or active_window_id() != target:
             return None, replace, None                  # _replace_plan() says the same
         try:
@@ -2309,7 +2309,7 @@ class InputSimulator:
     def _report_paste(self, error):
         """What typewrite() does not raise (any thread): a PasteNotRead or ClipboardBusy that became known
         after it had returned, or a ClipboardNotKept, after which the paste is as good as any."""
-        from whisperwriter import error_log
+        from whispernib import error_log
         if isinstance(error, (PasteNotRead, PasteOvertaken, ClipboardBusy)):
             self.last_paste.disarm('no program read the pasted text')
         error_log.report(error, stage='paste')

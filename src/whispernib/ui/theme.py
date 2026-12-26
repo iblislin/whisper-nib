@@ -18,19 +18,19 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFontInfo, QFontMetrics, QPalette
 from PySide6.QtWidgets import QApplication
 
-from whisperwriter import app_paths
-from whisperwriter.ui import stylesheet as _sheet
-from whisperwriter.ui.widgets.colour import qcolor
-from whisperwriter.ui.widgets.theme_helpers import (  # noqa: F401  (re-exported)
+from whispernib import app_paths
+from whispernib.ui import stylesheet as _sheet
+from whispernib.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.theme_helpers import (  # noqa: F401  (re-exported)
     install_theme_helpers, remove_theme_helpers, theme_helpers,
 )
-from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # GC-safe (#119)
-from whisperwriter.ui.stylesheet import (  # noqa: F401  (re-exported)
+from whispernib.ui.widgets.widget_lists import set_style, set_style_sheet  # GC-safe (#119)
+from whispernib.ui.stylesheet import (  # noqa: F401  (re-exported)
     ERROR, GROUP_FOCUS, GROUP_POSITION, ICON_VARIANT, PRIMARY_VARIANT, ROLE, SECONDARY_VARIANT,
     VARIANT,
 )
-from whisperwriter.ui.tokens import *  # noqa: F401,F403  (re-exported Semantic UI tokens)
-from whisperwriter.ui.tokens import INPUT_PADDING_EM, px
+from whispernib.ui.tokens import *  # noqa: F401,F403  (re-exported Semantic UI tokens)
+from whispernib.ui.tokens import INPUT_PADDING_EM, px
 
 # One font size for the whole application. 13 pt is what the correction popup has used
 # since 2026-10-23 (the size the user asked for there); the settings window and the other
@@ -77,7 +77,7 @@ def _describe_fonts():
     """What this process looks like (`font_diag.collect`: Qt platform, environment, session,
     whether Qt takes the bundled font files from path and from memory), said in the log when a
     load failed."""
-    from whisperwriter import font_diag
+    from whispernib import font_diag
     return font_diag.collect()
 
 
@@ -91,7 +91,7 @@ def latin_family(load=None, log=print, report=None, diagnose=None):
         return _latin
     if load is None:
         from fomantic_qt import load_fonts
-        from whisperwriter import simulate
+        from whispernib import simulate
         simulated = simulate.take('font')       # `--simulate-error font`: the load fails
 
         def load():
@@ -117,7 +117,7 @@ def latin_family(load=None, log=print, report=None, diagnose=None):
             for line in diagnose():
                 log(f'fonts: {line}')
         if report is None:
-            from whisperwriter import error_log
+            from whispernib import error_log
             report = error_log.report
         report(error, stage='font')
     except Exception as e:      # the diagnosis must not turn one failure into a crash

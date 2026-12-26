@@ -28,10 +28,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import correction_ipc  # noqa: E402
-from whisperwriter import early_notice  # noqa: E402
-from whisperwriter import single_instance  # noqa: E402
-from whisperwriter.single_instance import (  # noqa: E402
+from whispernib import correction_ipc  # noqa: E402
+from whispernib import early_notice  # noqa: E402
+from whispernib import single_instance  # noqa: E402
+from whispernib.single_instance import (  # noqa: E402
     NOT_RESPONDING, PRIMARY, STILL_STARTING, WAITING, WOKE)
 from wait_support import assert_within, sleep_pump, wait_for  # noqa: E402
 
@@ -279,7 +279,7 @@ class InstancePathSpec(unittest.TestCase):
 
     def test_every_variable_correction_ipc_reads_is_shown_on_the_diagnostics_page(self):
         # Round 4, n5: a seam left set by accident must be visible where users look.
-        from whisperwriter import diagnostics
+        from whispernib import diagnostics
         for name in (correction_ipc.IPC_NAME_ENV, correction_ipc.TEST_PASSWD_HOME_ENV,
                      correction_ipc.TEST_HOST_ID_ENV):
             self.assertIn(name, diagnostics.ENV_ALLOW)
@@ -981,7 +981,7 @@ class EntryClaimSpec(unittest.TestCase):
             self.assertFalse(single_instance.guarded(argv), argv)
 
     def test_the_guest_flag_is_debug_traces(self):
-        from whisperwriter import debug_trace
+        from whispernib import debug_trace
         self.assertEqual(single_instance.GUEST_FLAG, debug_trace.REPLAY_FLAG)
 
     def test_an_unguarded_launch_never_claims(self):
@@ -1450,11 +1450,11 @@ class NoticeClaimSpec(ClaimSpec):
 
     def test_the_default_factory_is_the_real_one_and_a_launch_that_never_waits_never_loads_it(self):
         with mock.patch.dict(sys.modules):
-            sys.modules.pop('whisperwriter.early_notice', None)
+            sys.modules.pop('whispernib.early_notice', None)
             single_instance.claim(timeout_s=1.0, lock=FakeLock(free_after=0), waker=FakeWaker(),
                                   clock=lambda: self.now, sleep=lambda s: None,
                                   log=self.lines.append)         # primary at once
-            self.assertNotIn('whisperwriter.early_notice', sys.modules)
+            self.assertNotIn('whispernib.early_notice', sys.modules)
         made = []
         with mock.patch.object(early_notice, 'make_notice',
                                lambda now: made.append(now)):    # the default path
@@ -1925,25 +1925,25 @@ class ProcessSpec(unittest.TestCase):
         self.assertEqual(self.outcome(c)[0], NOT_RESPONDING)       # A holds and never serves
 
 
-# The real entry point, `python -m whisperwriter` (#18: whisperwriter/__main__.py runs
-# whisperwriter.main as __main__): a second launch must wake the primary BEFORE the heavy imports
+# The real entry point, `python -m whispernib` (#18: whispernib/__main__.py runs
+# whispernib.main as __main__): a second launch must wake the primary BEFORE the heavy imports
 # (#57; on Windows they took 3.9 s of a 3.9 s wake). run_module(..., alter_sys=True) on the
 # package is what `python -m` itself does, so the package's __init__ is part of what is measured.
 ENTRY_PROBE = r'''
 import json, runpy, sys
 sys.path.insert(0, sys.argv[1])
-sys.argv = ['whisperwriter']
+sys.argv = ['whispernib']
 code = 'returned'
 try:
-    runpy.run_module('whisperwriter', run_name='__main__', alter_sys=True)
+    runpy.run_module('whispernib', run_name='__main__', alter_sys=True)
 except SystemExit as e:
     code = e.code
 print(json.dumps({'code': code, 'modules': sorted(sys.modules)}))
 '''
 
 # What the wake path must not load: the engine, the UI, the widget toolkit.
-HEAVY_MODULES = ('whisperwriter.transcription', 'whisperwriter.ui.app_window', 'PySide6.QtWidgets',
-                 'ctranslate2', 'faster_whisper', 'whisperwriter.ui.widgets')
+HEAVY_MODULES = ('whispernib.transcription', 'whispernib.ui.app_window', 'PySide6.QtWidgets',
+                 'ctranslate2', 'faster_whisper', 'whispernib.ui.widgets')
 
 
 @unittest.skipUnless(POSIX, 'a POSIX lock directory and a fake primary on a Unix socket')
@@ -1951,7 +1951,7 @@ class EntryWakeSpec(ProcessSpec):
     """Reuses ProcessSpec's fake primary (spawn/env); its own tests are not re-run here."""
 
     def launch_main(self, tag):
-        """`python -m whisperwriter` in a fresh interpreter, with a temporary HOME and the test
+        """`python -m whispernib` in a fresh interpreter, with a temporary HOME and the test
         socket; prints its exit status and the modules it had loaded."""
         import json
         env = self.env(tag)
@@ -1973,7 +1973,7 @@ class EntryWakeSpec(ProcessSpec):
         result = self.launch_main('entry')
         self.assertEqual(result['code'], 0)                 # WOKE ends the launch with 0
         # control: the probe really ran the claim, so the list below is not empty by accident
-        self.assertIn('whisperwriter.single_instance', result['modules'])
+        self.assertIn('whispernib.single_instance', result['modules'])
         loaded = [m for m in HEAVY_MODULES if m in result['modules']]
         self.assertEqual(loaded, [])
         self.assertIsNone(primary.poll())
@@ -1987,7 +1987,7 @@ class EntryWakeSpec(ProcessSpec):
         probe = r'''
 import sys
 sys.path.insert(0, sys.argv[1])
-from whisperwriter import single_instance
+from whispernib import single_instance
 outcome = single_instance.claim(timeout_s=8.0)
 from PySide6.QtCore import QCoreApplication
 left = QCoreApplication.instance()

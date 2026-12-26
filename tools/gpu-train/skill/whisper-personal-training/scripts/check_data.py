@@ -15,7 +15,7 @@ DIR is WhisperNib's recordings folder (the app's Diagnostics page lists it; the 
   `corrected`; the audio is recordings/labeled/<wav>.
 * excluded records are never counted as training data (the user's "Exclude from training", #186):
   a last action `exclude`, or the record's name in recordings/training-exclusions.jsonl, read with
-  the app's rule (whisperwriter.training_exclusion: the last line per wav wins).
+  the app's rule (whispernib.training_exclusion: the last line per wav wins).
 * a last action `silence` (the correction window's "no speech" label, #186) is an empty-target
   example: it is counted apart, as `silence`, and is not training text.
 * the held-out evaluation set: recordings/evalset/evalset.jsonl (latest version of each clip;
@@ -75,14 +75,14 @@ _LATIN = re.compile(r'[A-Za-z]')
 # -- the exclusion hook (#186) ---------------------------------------------------------------------
 
 def _is_bare_wav(name):
-    """The same test as whisperwriter.training_exclusion._is_bare_wav."""
+    """The same test as whispernib.training_exclusion._is_bare_wav."""
     return isinstance(name, str) and bool(name) and os.path.basename(name) == name \
         and name not in ('.', '..')
 
 
 def excluded_wavs(rec_dir):
     """The wav names the user excluded from training in `rec_dir`. This copies the rule of
-    whisperwriter.training_exclusion.excluded_wavs (tests/test_training_data_check.py holds the
+    whispernib.training_exclusion.excluded_wavs (tests/test_training_data_check.py holds the
     two to the same answer on one fixture): an append-only JSONL file, the LAST line per wav wins,
     and a line that is not an object, has no bare wav name or has no boolean `excluded` is
     ignored. A missing file excludes nothing."""

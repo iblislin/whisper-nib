@@ -11,7 +11,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QFrame, QLabel, QLineEdit, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget
 
-from whisperwriter.ui.widgets.table import Table, group
+from whispernib.ui.widgets.table import Table, group
 
 
 class FoldPage:

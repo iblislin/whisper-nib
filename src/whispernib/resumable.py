@@ -35,9 +35,9 @@ import shutil
 import threading
 import time
 
-from whisperwriter import packed_model
-from whisperwriter import updater
-from whisperwriter.i18n import translate
+from whispernib import packed_model
+from whispernib import updater
+from whispernib.i18n import translate
 
 PART_SUFFIX = '.part'
 NOTE_SUFFIX = PART_SUFFIX + '.json'

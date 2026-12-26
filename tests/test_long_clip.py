@@ -29,10 +29,10 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from wait_support import assert_within
 from widget_support import close_and_delete
-from whisperwriter import audio_clip
-from whisperwriter.audio_player import AudioPlayer
-from whisperwriter.ui import correction_panel as cpn
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib import audio_clip
+from whispernib.audio_player import AudioPlayer
+from whispernib.ui import correction_panel as cpn
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 GATE_LIMIT_S = 20
 RATE = 48000

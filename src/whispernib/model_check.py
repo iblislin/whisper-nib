@@ -18,7 +18,7 @@ Importing needs the standard library and models (which needs nothing else at imp
 import collections
 import os
 
-from whisperwriter import models
+from whispernib import models
 
 CORRUPT = 'corrupt'              # a catalogue model whose checksum is not the release's
 LOAD_FAILED = 'load_failed'      # a catalogue model whose checksum IS the release's: not the file
@@ -118,7 +118,7 @@ def can_redownload(diagnosis):
 
 def failure_text(diagnosis):
     """The notice and status-page text of a Diagnosis, in the interface language."""
-    from whisperwriter.i18n import translate
+    from whispernib.i18n import translate
     name, error = diagnosis.name, diagnosis.error
     if diagnosis.kind == CORRUPT:
         return translate('model_check', 'Model file {name} is corrupt (checksum mismatch)').format(

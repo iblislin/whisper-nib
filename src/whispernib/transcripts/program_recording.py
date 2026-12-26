@@ -23,9 +23,9 @@ from typing import NamedTuple
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-from whisperwriter import gui_thread
-from whisperwriter.transcripts import live_session, session_audio
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib import gui_thread
+from whispernib.transcripts import live_session, session_audio
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 LOOK_EVERY_S = 1.0              # how often the programs that play are asked for
 RATE, CHANNELS = 48000, 2       # what the captures give

@@ -24,10 +24,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from PySide6.QtWidgets import QApplication  # noqa: E402
 from fake_windows_clipboard import MANAGER, WORD, FakeWindows  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import input_simulation, win_clipboard  # noqa: E402
-from whisperwriter.ui.widgets import clipboard_calls  # noqa: E402
-from whisperwriter.win_clipboard import CF_UNICODETEXT, Clipboard, encode  # noqa: E402
-from whisperwriter.win_clipboard_formats import Content  # noqa: E402
+from whispernib import input_simulation, win_clipboard  # noqa: E402
+from whispernib.ui.widgets import clipboard_calls  # noqa: E402
+from whispernib.win_clipboard import CF_UNICODETEXT, Clipboard, encode  # noqa: E402
+from whispernib.win_clipboard_formats import Content  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 RTF, EXCLUDE, PRIVATE = 0xC101, 0xC109, 0x201

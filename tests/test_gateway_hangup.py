@@ -545,7 +545,7 @@ class RealBackendsTest(HangUpCase):
 
 class HealthBesideADecodeTest(HangUpCase):
     """The app asks /health while it waits for its text, and takes a server that needs 2 s for one
-    that is gone (src/whisperwriter/api_watch.py)."""
+    that is gone (src/whispernib/api_watch.py)."""
 
     def health(self):
         with socket.create_connection(('127.0.0.1', self.port), timeout=WAIT) as sock:

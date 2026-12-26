@@ -29,9 +29,9 @@ import sys
 import threading
 from collections import namedtuple
 
-from whisperwriter.lock_rests import with_rests
-from whisperwriter.terms import Term, TermSource
-from whisperwriter.word_cutting import is_han
+from whispernib.lock_rests import with_rests
+from whispernib.terms import Term, TermSource
+from whispernib.word_cutting import is_han
 
 LENGTHS = 2, 3, 4               # Han characters: what the row can offer (homophone_candidates.TAUGHT_LENGTHS)
 MAX_BYTES = 20_000_000          # 5,000 words are 0.2 MB
@@ -259,6 +259,6 @@ _DEFAULT = []
 def default_words():
     """The app's one source: the engine and the page share it."""
     if not _DEFAULT:
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         _DEFAULT.append(ChewingWords(lambda: bool(ConfigManager.get_config_value(*SETTING))))
     return _DEFAULT[0]

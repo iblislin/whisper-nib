@@ -29,7 +29,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui import correction_panel as cpn  # noqa: E402
+from whispernib.ui import correction_panel as cpn  # noqa: E402
 from label_writes import workers_done  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from test_homophone_candidates import CEDICT_LINES  # noqa: E402

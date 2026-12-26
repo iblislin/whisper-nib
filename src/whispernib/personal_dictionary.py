@@ -26,12 +26,12 @@ import time
 from collections import Counter, defaultdict, namedtuple
 from datetime import datetime, timezone
 
-from whisperwriter import text_words
-from whisperwriter.learned_corrections import (
+from whispernib import text_words
+from whispernib.learned_corrections import (
     DAY_S, HALF_LIFE_DAYS, MAX_NEW, LearnedFile, changed_spans, pairs_of, read_rows, timestamp)
-from whisperwriter.lock_rests import with_rests
-from whisperwriter.terms import Term, TermSource
-from whisperwriter.word_cutting import is_han
+from whispernib.lock_rests import with_rests
+from whispernib.terms import Term, TermSource
+from whispernib.word_cutting import is_han
 
 FORMAT = 1
 ADDED, REMOVED, BLOCKED = STATES = ('added', 'removed', 'blocked')
@@ -521,10 +521,10 @@ _DEFAULT = []
 def default_dictionary():
     """The app's one dictionary: every reader and the page share it."""
     if not _DEFAULT:
-        from whisperwriter import app_paths
-        from whisperwriter.homophone_candidates import InstalledLexicon
-        from whisperwriter.transcripts.store import transcripts_dir
-        from whisperwriter.utils import ConfigManager
+        from whispernib import app_paths
+        from whispernib.homophone_candidates import InstalledLexicon
+        from whispernib.transcripts.store import transcripts_dir
+        from whispernib.utils import ConfigManager
         _DEFAULT.append(PersonalDictionary(
             app_paths.personal_dictionary_path, app_paths.recordings_dir, transcripts_dir,
             lambda: ConfigManager.get_config_value('model_options', 'common', 'hotwords'),

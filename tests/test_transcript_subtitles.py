@@ -16,8 +16,8 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter.transcripts import subtitles  # noqa: E402
-from whisperwriter.transcripts.subtitles import Cue  # noqa: E402
+from whispernib.transcripts import subtitles  # noqa: E402
+from whispernib.transcripts.subtitles import Cue  # noqa: E402
 
 
 class SubtitleTests(unittest.TestCase):

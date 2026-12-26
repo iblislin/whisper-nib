@@ -30,7 +30,7 @@ import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PACKAGE = os.path.join(REPO, 'src', 'whisperwriter')
+PACKAGE = os.path.join(REPO, 'src', 'whispernib')
 ROLE_NAME = 'field-hint'
 
 # (file, widget) -> why: the schema-driven field code itself, where the role belongs.

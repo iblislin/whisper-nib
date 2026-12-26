@@ -17,7 +17,7 @@ import re
 import subprocess
 import sys
 
-SHELL_MODULE = 'whisperwriter.run_as_admin'
+SHELL_MODULE = 'whispernib.run_as_admin'
 INSTALLER = re.compile(r'(^|[\\/"\s])msiexec(\.exe)?($|["\s])', re.IGNORECASE)
 
 

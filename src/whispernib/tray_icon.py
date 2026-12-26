@@ -36,8 +36,8 @@ the stated exception in that rule.
 import os
 import re
 
-from whisperwriter import app_paths
-from whisperwriter import icons
+from whispernib import app_paths
+from whispernib import icons
 
 ACTIVE_STATES = ('recording', 'transcribing')   # idle is `tray.logo_icon`, not drawn here (#124)
 
@@ -73,7 +73,7 @@ def _check_state(state):
 def state_colour(state):
     """The square's colour: red while recording, Fomantic's primary blue while transcribing."""
     from PySide6.QtGui import QColor
-    from whisperwriter.ui import tokens
+    from whispernib.ui import tokens
     _check_state(state)
     return QColor(tokens.RED if state == 'recording' else tokens.PRIMARY)
 
@@ -85,7 +85,7 @@ def line_colour():
 
 def corner_radius(physical):
     """Fomantic's 4 px at a 16 px icon, as a quarter of the side."""
-    from whisperwriter.ui import tokens
+    from whispernib.ui import tokens
     return physical * tokens.RADIUS_PX / 16
 
 

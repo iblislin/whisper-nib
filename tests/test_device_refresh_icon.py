@@ -26,9 +26,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import sound_devices  # noqa: E402
-from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+from whispernib import sound_devices  # noqa: E402
+from whispernib.ui import settings_widgets as widgets  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
 
 class RefreshButton(unittest.TestCase):
@@ -52,7 +52,7 @@ class RefreshButton(unittest.TestCase):
 
     def test_the_icon_is_the_apps_phosphor_file_in_both_weights(self):
         # the weight follows the physical size (ui-design.md): fomantic-qt's rule is the app's
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         import os
         for name in ('arrows-clockwise.svg', 'arrows-clockwise-thin.svg'):
             self.assertTrue(os.path.isfile(os.path.join(app_paths.bundle_dir(), 'assets', 'phosphor', name)))

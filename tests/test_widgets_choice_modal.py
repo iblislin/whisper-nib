@@ -23,11 +23,11 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
-from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
-from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
-from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.widgets.buttons import ButtonGroup  # noqa: E402
+from whispernib.ui.stylesheet import ROLE  # noqa: E402
+from whispernib.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
+from whispernib.ui.widgets.modal import Modal  # noqa: E402
 
 
 class Base(unittest.TestCase):

@@ -38,10 +38,10 @@ def run(checks, app, qwait, xdo):
     gives its output."""
     from PySide6.QtCore import QPoint, QRect
     from Xlib import X, display, error
-    from whisperwriter.ui.label_editor import LabelEditor, Start
-    from whisperwriter.ui.label_place import DEFAULT_PLACE, Place, place_near, spot
-    from whisperwriter.ui.label_style import STYLES
-    from whisperwriter.ui.tokens import SNAP_PX
+    from whispernib.ui.label_editor import LabelEditor, Start
+    from whispernib.ui.label_place import DEFAULT_PLACE, Place, place_near, spot
+    from whispernib.ui.label_style import STYLES
+    from whispernib.ui.tokens import SNAP_PX
 
     server = display.Display()
     root = server.screen().root

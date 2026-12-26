@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-API mode asks beside the request whether the server is there (#357, src/whisperwriter/api_watch.py).
+API mode asks beside the request whether the server is there (#357, src/whispernib/api_watch.py).
 
 Two seconds decide that a server does not answer, not how long it may decode. `transcribe_api` runs
 here with the real openai library against servers on real sockets of 127.0.0.1; the seconds of the
@@ -29,9 +29,9 @@ from wait_support import assert_within, sleep_pump
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import api_watch, error_log, server_version  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import api_watch, error_log, server_version  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 WAIT = 20
 HEALTH = {'status': 'ok', 'version': '0.4.1', 'capabilities': [], 'quick': True}

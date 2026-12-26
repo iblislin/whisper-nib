@@ -14,7 +14,7 @@ simulate.py). Nothing here imports Qt.
 import datetime
 import random
 
-from whisperwriter import simulate
+from whispernib import simulate
 
 # (month, day) of the first and the last day of the window, both inside it
 FIRST_DAY = (12, 20)

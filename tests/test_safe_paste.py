@@ -35,16 +35,16 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import error_log, main, session_lock, simulate, update_blockers  # noqa: E402
-from whisperwriter import input_simulation as sim_mod  # noqa: E402
-from whisperwriter.input_simulation import (InputSimulator, PasteNotSent, ReplaceRequest,  # noqa: E402
+from whispernib import error_log, main, session_lock, simulate, update_blockers  # noqa: E402
+from whispernib import input_simulation as sim_mod  # noqa: E402
+from whispernib.input_simulation import (InputSimulator, PasteNotSent, ReplaceRequest,  # noqa: E402
                                             TargetWindowGone)
-from whisperwriter.wayland import data_control  # noqa: E402
-from whisperwriter.wayland.compositor import Unsupported  # noqa: E402
-from whisperwriter.key_listener import PynputBackend  # noqa: E402
-from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
-from whisperwriter.ui import correction_popup as cp  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.wayland import data_control  # noqa: E402
+from whispernib.wayland.compositor import Unsupported  # noqa: E402
+from whispernib.key_listener import PynputBackend  # noqa: E402
+from whispernib.typing_worker import OrderedWorker  # noqa: E402
+from whispernib.ui import correction_popup as cp  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 from wait_support import assert_within, sleep_pump, wait_out_timers  # noqa: E402
 from fake_windows_clipboard import RecordingClipboard  # noqa: E402
 import fake_x11_keys  # noqa: E402
@@ -680,7 +680,7 @@ class TheUserIsTold(PasteCase):
         self.locked = [True]
         typist = OrderedWorker('test', on_error=lambda e: error_log.report(e, stage='paste'))
         self.addCleanup(typist.close)
-        with mock.patch('whisperwriter.typing_worker.traceback.print_exc'):
+        with mock.patch('whispernib.typing_worker.traceback.print_exc'):
             typist.submit(self.sim.typewrite, '你好')
             self.assertTrue(typist.drain(20))
         self.assertEqual(self.entry(), ('paste', 'screen-locked', 'paste'))
@@ -696,7 +696,7 @@ class TheUserIsTold(PasteCase):
             if answers:
                 raise answers.pop()
             return run(command, **named)
-        with mock.patch('whisperwriter.typing_worker.traceback.print_exc'), \
+        with mock.patch('whispernib.typing_worker.traceback.print_exc'), \
                 mock.patch.object(sim_mod.subprocess, 'run', fails_once):
             typist.submit(self.sim.typewrite, '你好')
             typist.submit(self.sim.typewrite, '再來')

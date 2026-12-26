@@ -29,8 +29,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-from whisperwriter.ui import motion, rec_indicator  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui import motion, rec_indicator  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
 
 RATIOS = (1.0, 1.25, 1.5, 2.0)
 

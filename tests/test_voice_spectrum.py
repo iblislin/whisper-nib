@@ -36,16 +36,16 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication([])
 
 import test_continuous_recording as recording  # noqa: E402
-from whisperwriter import result_thread as rt_mod  # noqa: E402
-from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
-from whisperwriter.ui.label_style import (  # noqa: E402
+from whispernib import result_thread as rt_mod  # noqa: E402
+from whispernib.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
+from whispernib.ui.label_style import (  # noqa: E402
     SPECTRUM_BANDS, STYLES, USUAL_BANDS, LabelStyle, evened_bands, mirrored_bands)
-from whisperwriter.ui.preview_wave import (  # noqa: E402
+from whispernib.ui.preview_wave import (  # noqa: E402
     InventedBands, speech_like_stream, stressed_speech_stream)
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter.ui.round_label import WAVE_BASE  # noqa: E402
-from whisperwriter.ui.style_cards import PaintedLabel  # noqa: E402
-from whisperwriter.voice_spectrum import BANDS, BandMeter  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui.round_label import WAVE_BASE  # noqa: E402
+from whispernib.ui.style_cards import PaintedLabel  # noqa: E402
+from whispernib.voice_spectrum import BANDS, BandMeter  # noqa: E402
 
 FRAME = 480
 SPECTRUM_BAR = LabelStyle(spectrum=True)
@@ -131,7 +131,7 @@ class Recording(recording.Base):
         self.assertTrue(all(len(bands) == BANDS for _, bands in heard))
 
     def test_nothing_is_measured_unless_the_label_shows_it(self):
-        with mock.patch('whisperwriter.voice_spectrum.BandMeter', side_effect=AssertionError('made')):
+        with mock.patch('whispernib.voice_spectrum.BandMeter', side_effect=AssertionError('made')):
             heard, _take = self.one_take(False)
         self.assertEqual(heard, [])
         self.assertEqual((ResultThread.wants_bands, ContinuousRecorder.wants_bands), (False, False))

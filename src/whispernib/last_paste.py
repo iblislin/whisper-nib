@@ -25,8 +25,8 @@ import time
 import unicodedata
 from contextlib import contextmanager
 
-from whisperwriter.click_place import OWN, TASKBAR, UnknownDesktop
-from whisperwriter.key_listener import KeyCode
+from whispernib.click_place import OWN, TASKBAR, UnknownDesktop
+from whispernib.key_listener import KeyCode
 
 # How long after one of OUR OWN xdotool sends (paste key, BackSpace burst) keystrokes are
 # still taken to be echoes of it. XRecord delivers synthetic keys to pynput just like real

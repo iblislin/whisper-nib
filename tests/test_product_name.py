@@ -26,10 +26,10 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import app_info, tray, updater, update_ui  # noqa: E402
-from whisperwriter.ui import app_window, correction_popup, status_page  # noqa: E402
+from whispernib import app_info, tray, updater, update_ui  # noqa: E402
+from whispernib.ui import app_window, correction_popup, status_page  # noqa: E402
 
-PACKAGE = os.path.join(REPO, 'src', 'whisperwriter')
+PACKAGE = os.path.join(REPO, 'src', 'whispernib')
 OLD, NEW = 'WhisperWriter', 'WhisperNib'
 
 # (file, the start of the literal) -> why the old name is still there. A literal that is
@@ -105,7 +105,7 @@ class SourceSweep(unittest.TestCase):
 
 class Catalogue(unittest.TestCase):
     def test_the_old_name_is_in_the_zh_tw_catalogue_only_as_the_upstream_credit(self):
-        path = os.path.join(REPO, 'translations', 'whisperwriter_zh_TW.ts')
+        path = os.path.join(REPO, 'translations', 'whispernib_zh_TW.ts')
         with open(path, encoding='utf-8') as f:
             text = f.read()
         self.assertGreater(text.count(NEW), 10, 'the catalogue was read and names the product')

@@ -148,7 +148,7 @@ def cli_main(argv):
     from PySide6.QtWidgets import QApplication
     path = argv[argv.index('--font-diag') + 1]
     app = QApplication.instance() or QApplication(sys.argv)
-    from whisperwriter.ui import theme
+    from whispernib.ui import theme
     lines = [f'font-diag: argv {app.arguments()!r}']
     lines.extend(collect())
     family = theme.latin_family(log=lines.append)

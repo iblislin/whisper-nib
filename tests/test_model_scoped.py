@@ -18,7 +18,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import config_models  # noqa: E402
+from whispernib import config_models  # noqa: E402
 
 # (a sixth, `without_timestamps`, went with faster-whisper, #272)
 THE_FIVE = [

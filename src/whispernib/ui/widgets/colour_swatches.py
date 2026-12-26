@@ -15,8 +15,8 @@ from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSizePolicy, QWidget
 
-from whisperwriter.ui import tokens
-from whisperwriter.ui.widgets.colour import qcolor
+from whispernib.ui import tokens
+from whispernib.ui.widgets.colour import qcolor
 
 
 class _Swatch(QPushButton):

@@ -29,8 +29,8 @@ import time
 import numpy as np
 from PySide6.QtCore import QObject, Signal
 
-from whisperwriter import audio_clip
-from whisperwriter.ui.widgets.screen_beat import ScreenBeat
+from whispernib import audio_clip
+from whispernib.ui.widgets.screen_beat import ScreenBeat
 
 SAMPLE_WIDTH = 2        # int16, as result_thread.py records
 
@@ -247,7 +247,7 @@ CHIME_FILE = 'chime.wav'      # made by tools/make_chime.py; bundled into assets
 def chime_path():
     """The chime in the app's assets dir (the bundle when frozen, the repo otherwise) -- an
     absolute path, never one relative to the working directory."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     return os.path.join(app_paths.bundle_dir(), 'assets', CHIME_FILE)
 
 

@@ -6,11 +6,11 @@
 !server/requirements.txt
 !server/keyauth.py
 !server/gateway
-!src/whisperwriter/__init__.py
-!src/whisperwriter/postprocess.py
-!src/whisperwriter/numerals.py
-!src/whisperwriter/taiwan_script.py
-!src/whisperwriter/opencc_tables.json
-!src/whisperwriter/opencc_builtin_keep.json
+!src/whispernib/__init__.py
+!src/whispernib/postprocess.py
+!src/whispernib/numerals.py
+!src/whispernib/taiwan_script.py
+!src/whispernib/opencc_tables.json
+!src/whispernib/opencc_builtin_keep.json
 **/__pycache__
 **/*.pyc

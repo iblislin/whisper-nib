@@ -31,9 +31,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import error_log  # noqa: E402
-from whisperwriter.ui import error_toast  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
+from whispernib import error_log  # noqa: E402
+from whispernib.ui import error_toast  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
 from test_theme import themed  # noqa: E402
 
 SCREEN = QRect(0, 0, 1920, 1080)

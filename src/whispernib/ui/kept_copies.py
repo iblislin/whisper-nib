@@ -17,13 +17,13 @@ shown before the answer is in, and nothing when there is no such copy.
 import os
 import threading
 
-from whisperwriter import error_log
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.transcripts import unsaved_copies
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.message import Message
-from whisperwriter.ui.widgets.modal import Modal
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib import error_log
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.transcripts import unsaved_copies
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.message import Message
+from whispernib.ui.widgets.modal import Modal
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'transcripts'
 

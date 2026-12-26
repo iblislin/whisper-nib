@@ -25,7 +25,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
 
 def dispose(widget):
@@ -36,7 +36,7 @@ def dispose(widget):
     widget.deleteLater()
     APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
-from whisperwriter import i18n  # noqa: E402
+from whispernib import i18n  # noqa: E402
 
 
 class LanguageChoice(unittest.TestCase):
@@ -78,8 +78,8 @@ class LanguageChoice(unittest.TestCase):
 
 
 TRANSLATIONS = os.path.join(REPO, 'translations')
-ZH_TS = os.path.join(TRANSLATIONS, 'whisperwriter_zh_TW.ts')
-EN_TS = os.path.join(TRANSLATIONS, 'whisperwriter_en.ts')
+ZH_TS = os.path.join(TRANSLATIONS, 'whispernib_zh_TW.ts')
+EN_TS = os.path.join(TRANSLATIONS, 'whispernib_en.ts')
 PLACEHOLDER = re.compile(r'\{[a-z_]+\}|%n|%\d')
 
 
@@ -154,7 +154,7 @@ class A_Catalogue(unittest.TestCase):
         # #52: model_options.local.condition_on_previous_text (in a take) and
         # recording_options.use_previous_context (continuous mode, previous segment) are one
         # idea at two scopes, so their titles differ only in the parenthesised scope.
-        from whisperwriter import config_models
+        from whispernib import config_models
         paths = (('model_options', 'local', 'condition_on_previous_text'),
                  ('recording_options', 'use_previous_context'))
         catalogue = {(c, s): forms for c, s, forms, _a in ts_messages(ZH_TS)}
@@ -174,7 +174,7 @@ class A_Catalogue(unittest.TestCase):
             self.assertNotEqual(titles[0], titles[1])
 
     def test_every_config_field_title_and_description_is_translated(self):
-        from whisperwriter import config_models
+        from whispernib import config_models
         contexts = {c for c, *_ in ts_messages(ZH_TS)}
         shown = [k for k in config_models.setting_paths()
                  if (config_models.field_meta(k).get('in_window') is not False)]
@@ -193,7 +193,7 @@ class D_RenderedLanguage(unittest.TestCase):
     def build(self, language):
         from i18n_support import use_language
         from test_settings_widgets import patched_config
-        from whisperwriter.ui import app_window as aw
+        from whispernib.ui import app_window as aw
         use_language(language)
         patched_config(self)
         w = aw.AppWindow()
@@ -272,7 +272,7 @@ class E_Plurals(unittest.TestCase):
 
     def test_a_list_editor_shows_its_count(self):
         from i18n_support import use_language
-        from whisperwriter.ui.settings_widgets import make_list_editor
+        from whispernib.ui.settings_widgets import make_list_editor
         use_language('en')
         editor = make_list_editor('ordered')
         editor.set_text('alpha')

@@ -34,7 +34,7 @@ sys.dont_write_bytecode = True
 import ci  # noqa: E402
 import windows_workflow  # noqa: E402
 
-from whisperwriter import app_paths, models, updater  # noqa: E402
+from whispernib import app_paths, models, updater  # noqa: E402
 
 BIG = (1 << 24) + 1          # above the size at which a .bin is stored, not deflated
 ADAPTER = b'fake preview adapter'

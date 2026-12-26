@@ -23,8 +23,8 @@ import json
 import os
 import threading
 
-from whisperwriter.wayland import portal as portal_module
-from whisperwriter.wayland.portal import CANCELLED, PortalError, Refused
+from whispernib.wayland import portal as portal_module
+from whispernib.wayland.portal import CANCELLED, PortalError, Refused
 
 UNSUPPORTED, NOT_ASKED, ASKING = 'unsupported', 'not_asked', 'asking'
 ALLOWED, ALLOWED_ONCE, REFUSED = 'allowed', 'allowed_once', 'refused'
@@ -59,7 +59,7 @@ def shared(environ=None):
     global _shared
     with _shared_guard:
         if _shared is None:
-            from whisperwriter import app_paths
+            from whispernib import app_paths
             environ = os.environ if environ is None else environ
             desktops = (environ.get('XDG_CURRENT_DESKTOP') or '').upper().split(':')
             _shared = RemoteKeys(os.path.join(app_paths.user_data_dir(environ), FILE_NAME),
@@ -124,7 +124,7 @@ class RemoteKeys:
             except FileNotFoundError:
                 pass
             return
-        from whisperwriter.credentials import write_private_json
+        from whispernib.credentials import write_private_json
         write_private_json(self.path, data)
 
     # -- what the desktop offers -----------------------------------------------------------------

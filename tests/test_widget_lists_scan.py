@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #116: `QApplication.allWidgets()` and `topLevelWidgets()` are called only through the GC-safe
-helpers in `src/whisperwriter/ui/widgets/widget_lists.py` (`all_widgets`, `top_level_widgets`).
+helpers in `src/whispernib/ui/widgets/widget_lists.py` (`all_widgets`, `top_level_widgets`).
 A bare call can read a widget the cycle collector freed half-way through the list (#115:
 SIGSEGV in QObject::property under PySide::getWrapperForQObject).
 
@@ -34,7 +34,7 @@ ROOTS = ('src', 'tests', 'tools')
 NAMES = frozenset({'allWidgets', 'topLevelWidgets'})
 APP_NAMES = frozenset({'setStyle', 'setStyleSheet'})      # only on an application receiver
 APP_RECEIVERS = frozenset({'app', 'APP', 'QApplication', 'qApp'})
-HELPER = 'src/whisperwriter/ui/widgets/widget_lists.py'
+HELPER = 'src/whispernib/ui/widgets/widget_lists.py'
 ALLOWED = {
     HELPER: 'the helpers themselves',
     'tests/test_all_widgets_gc.py': "the oracle: the helpers' result equals Qt's own call",
@@ -99,7 +99,7 @@ class BareWidgetListCalls(unittest.TestCase):
     def test_no_bare_call_outside_the_allow_list(self):
         outside = {path: found for path, found in self.hits.items() if path not in ALLOWED}
         self.assertEqual(outside, {}, 'use all_widgets() / top_level_widgets() / set_style() / '
-                         'set_style_sheet() from whisperwriter.ui.widgets.widget_lists '
+                         'set_style_sheet() from whispernib.ui.widgets.widget_lists '
                          '(#115, #116, #119)')
 
     def test_control_the_helper_itself_is_found(self):

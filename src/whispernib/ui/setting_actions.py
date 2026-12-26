@@ -96,16 +96,16 @@ from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QWidget
 
-from whisperwriter import connection_file, error_log, skill_export, skill_install
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.modal import Modal
-from whisperwriter.ui.tokens import ACTION_GAP_EM, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, px
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.flow_layout import FlowLayout
-from whisperwriter.ui import skill_buttons
-from whisperwriter.ui.label_style import BAR, configured_style, style_from
-from whisperwriter.ui.preview_wave import SpeechFeed
-from whisperwriter.ui.rec_indicator import RecIndicator
+from whispernib import connection_file, error_log, skill_export, skill_install
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.modal import Modal
+from whispernib.ui.tokens import ACTION_GAP_EM, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, px
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.flow_layout import FlowLayout
+from whispernib.ui import skill_buttons
+from whispernib.ui.label_style import BAR, configured_style, style_from
+from whispernib.ui.preview_wave import SpeechFeed
+from whispernib.ui.rec_indicator import RecIndicator
 
 CONTEXT = 'setting_actions'
 PREVIEW_SOUND = 'preview_sound'
@@ -141,7 +141,7 @@ def preview_chime():
     """The shared Chime of the previews (a Chime owns an AudioPlayer, so it needs the app)."""
     global _chime
     if _chime is None:
-        from whisperwriter.audio_player import Chime
+        from whispernib.audio_player import Chime
         _chime = Chime()
     return _chime
 

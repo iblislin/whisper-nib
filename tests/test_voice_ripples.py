@@ -21,9 +21,9 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
-from whisperwriter import result_thread  # noqa: E402
-from whisperwriter.ui import voice_ripples  # noqa: E402
-from whisperwriter.ui.voice_ripples import (  # noqa: E402
+from whispernib import result_thread  # noqa: E402
+from whispernib.ui import voice_ripples  # noqa: E402
+from whispernib.ui.voice_ripples import (  # noqa: E402
     CALM_S, CALM_START, LEVEL_S, LIFE_S, MIN_GAP_S, POINTS, WAVE_SHARE, Ripple, RippleTrigger, Start,
     irregularity_of, reach,
 )

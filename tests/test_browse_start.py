@@ -32,11 +32,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import models  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import models  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
 
 DECLARED = {
     ('model_options', 'whispercpp', 'model_path'): 'models_dir',
@@ -108,7 +108,7 @@ class EnsureModelsDir(TempDirs):
 
     def test_main_creates_it_at_start_up(self):
         import inspect
-        from whisperwriter import main
+        from whispernib import main
         source = inspect.getsource(main.WhisperWriterApp.__init__)
         self.assertIn('models.ensure_models_dir()', source)
 

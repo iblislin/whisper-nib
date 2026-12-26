@@ -298,7 +298,7 @@ class X11Desktop:
 
 
 def this_desktop():
-    from whisperwriter.wayland.session import is_wayland
+    from whispernib.wayland.session import is_wayland
     if sys.platform == 'win32':
         try:
             return WindowsDesktop()

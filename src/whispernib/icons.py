@@ -13,7 +13,7 @@ import logging
 import math
 import os
 
-from whisperwriter import app_paths
+from whispernib import app_paths
 
 log = logging.getLogger('icons')
 
@@ -75,8 +75,8 @@ def menu_icon(name, menu, colour=None):
     every other icon (Regular at 100 % scaling).
     """
     from PySide6.QtWidgets import QStyle
-    from whisperwriter.ui import tokens
-    from whisperwriter.ui.widgets.colour import qcolor
+    from whispernib.ui import tokens
+    from whispernib.ui.widgets.colour import qcolor
     side = max(1, menu.style().pixelMetric(QStyle.PM_SmallIconSize, None, menu))
     return icon(name, side, qcolor(colour or tokens.TEXT))
 
@@ -114,7 +114,7 @@ def engraved_logo_size(height_px, dpr):
     """(glyph width, glyph height, highlight rows) of `engraved_logo_pixmap(height_px, dpr, ...)`
     in LOGICAL px, without rendering it: the pixmap is the glyph plus the highlight row(s) below
     it, so its own height is the sum of both. Callers lay a label out from this."""
-    from whisperwriter.ui.widgets import soft_shade
+    from whispernib.ui.widgets import soft_shade
     glyph_h = max(1, round(height_px * dpr))
     glyph_w = max(1, round(glyph_h * _logo_glyph_aspect()))
     return glyph_w / dpr, glyph_h / dpr, soft_shade.reach(max(1, round(dpr))) / dpr
@@ -131,7 +131,7 @@ def letterpress_image(width, height, offset, fg, highlight, draw_glyph, steps):
     result is `height + soft_shade.reach(offset)` tall with a transparent background."""
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtGui import QColor, QImage, QPainter
-    from whisperwriter.ui.widgets import soft_shade
+    from whispernib.ui.widgets import soft_shade
     below = soft_shade.reach(offset)
 
     def tinted(color, room=0, down=0.0):
@@ -182,7 +182,7 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
     """
     from PySide6.QtCore import QByteArray, QRectF
     from PySide6.QtGui import QPixmap
-    from whisperwriter.ui.widgets import soft_shade
+    from whispernib.ui.widgets import soft_shade
     try:
         from PySide6.QtSvg import QSvgRenderer
     except ImportError:
@@ -223,8 +223,8 @@ def round_engraved_tones(disc):
     floor is ENGRAVE_INK over it, as in the bar label, the shadow black at
     ROUND_ENGRAVED_SHADOW_ALPHA over it. Both opaque."""
     from PySide6.QtGui import QColor
-    from whisperwriter.ui import tokens
-    from whisperwriter.ui.widgets.colour import qcolor
+    from whispernib.ui import tokens
+    from whispernib.ui.widgets.colour import qcolor
     under, ink = QColor(disc), qcolor(tokens.ENGRAVE_INK)
 
     def over(colour, alpha):
@@ -333,7 +333,7 @@ def round_engraved_logo_pixmap(height_px, dpr, tones, rim_px):
     (ui/widgets/soft_shade.py). The pixmap has room for the rim above and below alike, so centring it
     centres the glyph. `tones`: (floor, shadow), from round_engraved_tones or groove_tones."""
     from PySide6.QtGui import QPainter, QPixmap
-    from whisperwriter.ui.widgets import soft_shade
+    from whispernib.ui.widgets import soft_shade
     rim = rim_px * dpr * LOGO_SUPERSAMPLE
     made = _round_line(height_px, dpr, 0, soft_shade.reach(rim))
     if made is None:
@@ -556,7 +556,7 @@ def _logo_image(physical, nib_angle=0.0, light=None):
     from PySide6.QtCore import QByteArray, QRectF, Qt
     from PySide6.QtGui import QColor, QImage, QPainter
     from PySide6.QtSvg import QSvgRenderer
-    from whisperwriter.ui.widgets import soft_shade
+    from whispernib.ui.widgets import soft_shade
     hi = physical * LOGO_SUPERSAMPLE
 
     def blank():
@@ -725,7 +725,7 @@ def engraved_glyph_image(physical, offset, nib_angle, fg, highlight):
     own heavier flat artwork, which a line-high spinner never reaches)."""
     from PySide6.QtCore import QRectF
     from PySide6.QtGui import QPainter
-    from whisperwriter.ui.widgets import soft_shade
+    from whispernib.ui.widgets import soft_shade
     mic_renderer, nib_renderer, (cx, cy), bounds = _glyph_parts()
     glyph_h = max(1, physical - soft_shade.reach(offset))
     scale = glyph_h / bounds.height()

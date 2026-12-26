@@ -24,8 +24,8 @@ import re
 from collections.abc import Mapping
 from typing import NamedTuple, Optional
 
-from whisperwriter import models
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib import models
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 DEFAULT_PRECISION = 'q8_0'      # of the setting model_options.whispercpp.stream_precision
 SMALL = ('q8_0', 'q6_k')        # the files that value stands for, q8_0 first

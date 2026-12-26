@@ -1,7 +1,7 @@
-# Behavioural specification: `src/whisperwriter/ui/settings_window.py`
+# Behavioural specification: `src/whispernib/ui/settings_window.py`
 
-Module names in this document are relative to the `whisperwriter` package since #18 (the
-module `x` is `whisperwriter.x`, and tests patch `whisperwriter.x.<name>`).
+Module names in this document are relative to the `whispernib` package since #18 (the
+module `x` is `whispernib.x`, and tests patch `whispernib.x.<name>`).
 
 Status: written 2026-12-06 for the clean-room rewrite (GitHub issue #2). This document describes
 what the module must do, in our own words, so that a new implementation can be written without
@@ -772,7 +772,7 @@ variant)`, `win_letter()`, `in_use_as_configured()`, `letter_freed()`, `free_let
 
 ## 12. Strings and translation contexts
 
-English is the source language; zh-TW lives in `translations/whisperwriter_zh_TW.ts`.
+English is the source language; zh-TW lives in `translations/whispernib_zh_TW.ts`.
 
 Context `settings_window` (all are looked up with `translate('settings_window', …)` or are
 `QT_TRANSLATE_NOOP` marks; the `{…}` fields are filled with `str.format` after translating):
@@ -801,7 +801,7 @@ Other contexts the window reads (their texts are defined elsewhere):
 
 - `config:<dotted path>`: one context per setting for its title, description, `option_labels` and
   `option_help` (the same English title can read differently per setting). The marks live in the
-  generated `src/whisperwriter/i18n_config_strings.py` (`tools/update_translations.py`); that tool derives a tab's
+  generated `src/whispernib/i18n_config_strings.py` (`tools/update_translations.py`); that tool derives a tab's
   English title as `setting_label(category)`.
 - `config:tabs`: the tab titles (`Model options` → 模型, `Recording options` → 錄音, `Post
   processing` → 後處理, ...).
@@ -835,14 +835,14 @@ setting.
 
 ## 14. Dependents (call sites, 2026-12-06)
 
-- `src/whisperwriter/ui/app_window.py`: `AppWindow(SettingsWindow)`; imports `SettingsWindow` and `tab_icon`;
+- `src/whispernib/ui/app_window.py`: `AppWindow(SettingsWindow)`; imports `SettingsWindow` and `tab_icon`;
   uses `tabs`, `tab_categories`, `tab_pages`, `main_layout`, `refresh_tabs`, `fit_to_screen`,
   overrides `tab_has_extra`; its pages use the `settings` dict for the activation key.
-- `src/whisperwriter/main.py`: builds `AppWindow()` as `self.settings_window`; connects `settings_closed`,
+- `src/whispernib/main.py`: builds `AppWindow()` as `self.settings_window`; connects `settings_closed`,
   `settings_applied(level, paths)` (acts on `'reload_backend'` and on the activation key / status
   indicator paths) and `restart_requested`; calls `set_capture_source`, `set_hotkey_controller` and
   `bring_to_front`.
-- `src/whisperwriter/i18n_config_strings.py`, `tools/update_translations.py`: refer to `setting_text`,
+- `src/whispernib/i18n_config_strings.py`, `tools/update_translations.py`: refer to `setting_text`,
   `tab_title`, `setting_label` in comments; the tool re-implements `setting_label`'s rule.
 - `packaging/windows/whisperwriter.spec`: lists `ui.settings_window` as a hidden import.
 - Tests that use the module today: `test_apply_bar`, `test_window_lifecycle`, `test_settings_widgets`,

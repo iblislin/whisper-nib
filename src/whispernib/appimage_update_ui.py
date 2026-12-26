@@ -12,13 +12,13 @@ import os
 
 from PySide6.QtCore import QTimer
 
-from whisperwriter import appimage
-from whisperwriter import appimage_update
-from whisperwriter import single_instance
-from whisperwriter import updater
-from whisperwriter import update_ui
-from whisperwriter.i18n import translate
-from whisperwriter.ui.widgets.modal import Modal
+from whispernib import appimage
+from whispernib import appimage_update
+from whispernib import single_instance
+from whispernib import updater
+from whispernib import update_ui
+from whispernib.i18n import translate
+from whispernib.ui.widgets.modal import Modal
 
 WATCH_INTERVAL_MS = 200
 

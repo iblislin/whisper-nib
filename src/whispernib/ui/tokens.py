@@ -10,9 +10,9 @@ against the application's base font pixel size by `px()`, so the proportions sta
 Semantic's at any font size.
 
 One group is not Semantic's: the floating label's progress bar takes the LOGO's colours
-(PROGRESS_GROOVE_*), imported from `whisperwriter.icons`, the module that draws the logo.
+(PROGRESS_GROOVE_*), imported from `whispernib.icons`, the module that draws the logo.
 """
-from whisperwriter import icons as _icons
+from whispernib import icons as _icons
 
 # Semantic UI sizes everything against html { font-size: 14px }; 1rem is 14 px there.
 SEMANTIC_REM_PX = 14

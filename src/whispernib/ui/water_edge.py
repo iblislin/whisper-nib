@@ -26,7 +26,7 @@ import math
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QBrush, QImage, QPainter, QTransform
 
-from whisperwriter.ui.tokens import (
+from whispernib.ui.tokens import (
     WATER_BAND_FRACTION, WATER_PERIODS_S, WATER_PHASES, WATER_RUNON_FRACTION, WATER_SWING_FRACTION,
     WATER_WAVELENGTHS,
 )

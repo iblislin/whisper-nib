@@ -35,11 +35,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import result_thread as rt_mod  # noqa: E402
-from whisperwriter.result_thread import ContinuousRecorder, ResultThread, peak_level  # noqa: E402
-from whisperwriter.ui import rec_indicator  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import result_thread as rt_mod  # noqa: E402
+from whispernib.result_thread import ContinuousRecorder, ResultThread, peak_level  # noqa: E402
+from whispernib.ui import rec_indicator  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 FRAME = 480            # 30 ms at 16 kHz
 WAIT = 5.0
@@ -190,7 +190,7 @@ class IndicatorCase(unittest.TestCase):
 
     def text_only_size(self):
         """The label's size without a waveform: padding + icon + text, from the font alone."""
-        from whisperwriter.ui.theme import LABEL_ICON_GAP_EM, LABEL_PADDING_EM
+        from whispernib.ui.theme import LABEL_ICON_GAP_EM, LABEL_PADDING_EM
         em = QFontInfo(self.badge.font()).pixelSize()
         metrics = QFontMetrics(self.badge.font())
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
@@ -391,13 +391,13 @@ class Coalescing(IndicatorCase):
 
 class Tokens(unittest.TestCase):
     def test_the_sizes_are_em_tokens_not_pixels(self):
-        from whisperwriter.ui import tokens
+        from whispernib.ui import tokens
         for name in ('REC_WAVE_BAR_EM', 'REC_WAVE_GAP_EM', 'REC_WAVE_INSET_EM'):
             self.assertIsInstance(getattr(tokens, name), float, name)
 
     def test_the_shared_helper_leaves_the_audio_timeline_waveform_alone(self):
         import inspect
-        from whisperwriter.ui.widgets import waveform
+        from whispernib.ui.widgets import waveform
         self.assertTrue(callable(waveform.paint_peak_bars))
         self.assertIn('peaks_for_bars(self._peaks, count)', inspect.getsource(waveform.Waveform.paintEvent))
 

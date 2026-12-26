@@ -20,13 +20,13 @@ from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 from PySide6.QtCore import QObject
 
-from whisperwriter import app_paths
-from whisperwriter import gui_thread
-from whisperwriter import icons
-from whisperwriter import tray_icon
-from whisperwriter import win_tray_select
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.left_click_menu import left_click_only
+from whispernib import app_paths
+from whispernib import gui_thread
+from whispernib import icons
+from whispernib import tray_icon
+from whispernib import win_tray_select
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.left_click_menu import left_click_only
 
 # English source texts (context 'main', where they were before the tray moved out of it).
 OPEN_LOGS_LABEL = QT_TRANSLATE_NOOP('main', 'Open log folder')
@@ -79,7 +79,7 @@ def version_text():
     """'WhisperNib 0.4.1', the version as 「關於」 has it but without the tag's 'v'; the name alone
     when nothing knows the version."""
     try:
-        from whisperwriter import app_info
+        from whispernib import app_info
         version = app_info.current_build().get('version') or ''
     except Exception:   # noqa: BLE001 - a missing build-info or git must not cost the tray
         version = ''

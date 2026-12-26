@@ -35,14 +35,14 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import prompt_budget, result_thread, transcription_timing  # noqa: E402
-from whisperwriter.ui import audio_export_job  # noqa: E402
-from whisperwriter.ui import label_stats as ls  # noqa: E402
-from whisperwriter.ui import preview_needs  # noqa: E402
-from whisperwriter.ui import status_page as sp  # noqa: E402
-from whisperwriter.ui import token_budget  # noqa: E402
-from whisperwriter.ui.widgets import worker_relay  # noqa: E402
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit  # noqa: E402
+from whispernib import prompt_budget, result_thread, transcription_timing  # noqa: E402
+from whispernib.ui import audio_export_job  # noqa: E402
+from whispernib.ui import label_stats as ls  # noqa: E402
+from whispernib.ui import preview_needs  # noqa: E402
+from whispernib.ui import status_page as sp  # noqa: E402
+from whispernib.ui import token_budget  # noqa: E402
+from whispernib.ui.widgets import worker_relay  # noqa: E402
+from whispernib.ui.widgets.worker_relay import WorkerRelay, reemit  # noqa: E402
 
 # Rounds of build / read / delete in the probe: a few seconds; at 1000 rounds every run crashed
 # before the fix (10 of 10 for both sites, 2026-12-14, PySide6 6.12, Python 3.14).
@@ -380,7 +380,7 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
         self.assertTrue(self.dropped_during_work(build))
 
     def test_the_message_of_kept_copies_dropped_while_it_looks_is_destroyed_at_once(self):     # #369
-        from whisperwriter.ui import kept_copies
+        from whispernib.ui import kept_copies
 
         def build(work):
             patcher = mock.patch.object(kept_copies.unsaved_copies, 'kept', work)
@@ -415,7 +415,7 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
 
 
     def test_a_run_as_admin_block_dropped_during_its_read_is_destroyed_at_once(self):  # #159
-        from whisperwriter.ui import run_as_admin_block
+        from whispernib.ui import run_as_admin_block
 
         class System:
             def is_admin_account(self):
@@ -438,7 +438,7 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
         # A CorrectionPanel is not freed by dropping it even without a worker (the control below),
         # so `dropped_during_work` cannot judge it: the hand-off is checked instead.
         import gc as _gc
-        from whisperwriter.ui import correction_panel as cpn
+        from whispernib.ui import correction_panel as cpn
 
         class Engine:
             source = 'test'
@@ -669,12 +669,12 @@ class TheProgramExitsWhileWorkersReport(unittest.TestCase):
     def test_no_worker_emits_ready_itself(self):
         # every delivery goes through deliver() / send(), the two places the close can stop
         found, control = [], 0
-        for folder, _dirs, files in os.walk(os.path.join(REPO, 'src', 'whisperwriter')):
+        for folder, _dirs, files in os.walk(os.path.join(REPO, 'src', 'whispernib')):
             for name in files:
                 if not name.endswith('.py'):
                     continue
                 path = os.path.join(folder, name)
-                rel = os.path.relpath(path, os.path.join(REPO, 'src', 'whisperwriter'))
+                rel = os.path.relpath(path, os.path.join(REPO, 'src', 'whispernib'))
                 with open(path, encoding='utf-8') as f:
                     for number, line in enumerate(f, 1):
                         if '.ready.emit(' not in line:

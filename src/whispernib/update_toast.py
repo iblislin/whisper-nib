@@ -216,7 +216,7 @@ class Notice:
             print(f'updater: no notification: {type(error).__name__}: {error}')
 
     def _copy_icon(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         target = os.path.join(self.folder, ICON_FILE)
         try:
             shutil.copyfile(os.path.join(app_paths.bundle_dir(), 'assets', 'whispernib-logo.png'),

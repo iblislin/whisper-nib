@@ -121,10 +121,10 @@ def main():
     app = QApplication([])
     import tab_switch_probe as probe
 
-    from whisperwriter import i18n
-    from whisperwriter.ui import capture_label
-    from whisperwriter.ui.rec_indicator import RecIndicator
-    from whisperwriter.ui.theme import apply_theme
+    from whispernib import i18n
+    from whispernib.ui import capture_label
+    from whispernib.ui.rec_indicator import RecIndicator
+    from whispernib.ui.theme import apply_theme
     apply_theme(app)
     i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
 

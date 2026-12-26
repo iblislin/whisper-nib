@@ -25,7 +25,7 @@ import copy
 import dataclasses
 import typing
 
-from whisperwriter import config_models
+from whispernib import config_models
 
 # The key of the stored version. It is never part of the settings: the loader takes it out of
 # the file's dict and the saver puts the program's version back.

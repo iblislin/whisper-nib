@@ -32,9 +32,9 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from fomantic_qt import number_input as fomantic_number_input  # noqa: E402
 from test_fomantic_theme import run_probe  # noqa: E402
-from whisperwriter.ui.widgets.form import Field  # noqa: E402
-from whisperwriter.ui.widgets.form_state import has_error_state, set_error_state  # noqa: E402
-from whisperwriter.ui.widgets.number_input import (  # noqa: E402
+from whispernib.ui.widgets.form import Field  # noqa: E402
+from whispernib.ui.widgets.form_state import has_error_state, set_error_state  # noqa: E402
+from whispernib.ui.widgets.number_input import (  # noqa: E402
     DecimalInput, NumberInput, number_with_unit,
 )
 
@@ -163,7 +163,7 @@ class ReviewFocus(unittest.TestCase):
                 font = app.font()
                 font.setPixelSize({em})
                 app.setFont(font)
-                from whisperwriter.ui.widgets.number_input import number_with_unit
+                from whispernib.ui.widgets.number_input import number_with_unit
                 n = number_with_unit(0, 600, 1, 30, 'ms')
                 print(n.sizeHint().width(), n.sizeHint().height())
             ''')

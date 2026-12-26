@@ -14,7 +14,7 @@ Pure functions of texts and a `lexicon.Words`; nothing here is stored or logged.
 import math
 from collections import Counter, namedtuple
 
-from whisperwriter.word_cutting import is_han, segment
+from whispernib.word_cutting import is_han, segment
 
 MAX_LENGTH = 4              # characters of a word, and of a row of characters that may be a name
 # How many times more often than the language a word must be used, at the least, to be one of the user's

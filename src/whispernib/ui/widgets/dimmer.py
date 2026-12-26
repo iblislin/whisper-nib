@@ -27,8 +27,8 @@ from PySide6.QtCore import QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QPainter
 from shiboken6 import isValid
 
-from whisperwriter.ui.widgets.detach import detach
-from whisperwriter.ui.widgets.page_picture import fade_over_picture
+from whispernib.ui.widgets.detach import detach
+from whispernib.ui.widgets.page_picture import fade_over_picture
 
 
 class Dimmer(fomantic_dimmer.Dimmer):

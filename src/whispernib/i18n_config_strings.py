@@ -8,7 +8,7 @@ The config models' English titles and descriptions marked for pyside6-lupdate: e
 translated in its own context, 'config:<dotted path>' (ui.settings_window.setting_text), the
 settings tabs in 'config:tabs' (ui.settings_window.tab_title). Never imported by the app.
 """
-from whisperwriter.i18n import QT_TRANSLATE_NOOP
+from whispernib.i18n import QT_TRANSLATE_NOOP
 
 TABS = (
     QT_TRANSLATE_NOOP('config:tabs', 'Model options'),

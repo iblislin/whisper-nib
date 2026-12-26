@@ -28,14 +28,14 @@ import threading
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout
 
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter import run_as_admin
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.message import Message
-from whisperwriter.ui.widgets.header import DividingHeader
-from whisperwriter.ui import theme
-from whisperwriter.ui.widgets.toggle import InkColumn, InkRoom, Toggle
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib.ui.widgets.buttons import Button
+from whispernib import run_as_admin
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.message import Message
+from whispernib.ui.widgets.header import DividingHeader
+from whispernib.ui import theme
+from whispernib.ui.widgets.toggle import InkColumn, InkRoom, Toggle
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'run_as_admin_block'
 HEADER = QT_TRANSLATE_NOOP('run_as_admin_block', 'Compatibility')

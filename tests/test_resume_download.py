@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#274: a model download that breaks goes on where it stopped (src/whisperwriter/resumable.py), through
+#274: a model download that breaks goes on where it stopped (src/whispernib/resumable.py), through
 models.download_model, against a release on 127.0.0.1 whose storage answers as the real one does:
 206 with Content-Range and ETag, 416 past the end, `If-Range` ignored. `plan` makes single answers
 go wrong. No test waits: `resumable._wait` is replaced by one that notes the seconds.
@@ -38,11 +38,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import model_delete  # noqa: E402
-from whisperwriter import models  # noqa: E402
-from whisperwriter import resumable  # noqa: E402
-from whisperwriter import updater  # noqa: E402
-from whisperwriter.ui import model_list  # noqa: E402
+from whispernib import model_delete  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib import resumable  # noqa: E402
+from whispernib import updater  # noqa: E402
+from whispernib.ui import model_list  # noqa: E402
 from test_model_list import ControllerCase  # noqa: E402
 from test_models import F16, Q8, FakeModelsRelease  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
@@ -258,7 +258,7 @@ class TakenUpAgain(Case):
         self.addCleanup(go_on.set)
         self.gh.plan = [{'cut': 3 * CHUNK, 'stall': go_on}]
         code = ('import sys\n'
-                'from whisperwriter import models, resumable, updater\n'
+                'from whispernib import models, resumable, updater\n'
                 'resumable.SAVE_EVERY_S = 0\n'
                 'client = updater.Updater(None, "0.4.0", "app", api_base=sys.argv[1])\n'
                 'listing = models.fetch_listing(client)\n'

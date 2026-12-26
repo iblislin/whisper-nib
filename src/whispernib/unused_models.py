@@ -27,13 +27,13 @@ from types import SimpleNamespace
 
 from PySide6.QtCore import QObject, Signal
 
-from whisperwriter import error_log
-from whisperwriter import model_delete
-from whisperwriter import model_use
-from whisperwriter import models
-from whisperwriter import updater
-from whisperwriter.i18n import translate
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
+from whispernib import error_log
+from whispernib import model_delete
+from whispernib import model_use
+from whispernib import models
+from whispernib import updater
+from whispernib.i18n import translate
+from whispernib.ui.widgets.worker_relay import WorkerRelay, reemit
 
 # What 「刪除」 did: the bytes freed, whether something is still there, and whether the files can be
 # downloaded again from the list.

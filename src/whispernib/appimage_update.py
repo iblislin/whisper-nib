@@ -41,9 +41,9 @@ import stat
 import subprocess
 import time
 
-from whisperwriter import appimage
-from whisperwriter import updater
-from whisperwriter.i18n import translate
+from whispernib import appimage
+from whispernib import updater
+from whispernib.i18n import translate
 
 BACKUP_SUFFIX = '.previous'
 NEW_SUFFIX = '.update'
@@ -174,7 +174,7 @@ def cli_install_main(argv, environ=None, sleep=time.sleep):
     The program it starts (the new one, or the old one again) keeps running.
     """
     import argparse
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     ap = argparse.ArgumentParser(prog='WhisperNib ' + updater.CLI_INSTALL_FLAG)
     ap.add_argument(updater.CLI_INSTALL_FLAG, dest='file', required=True)
     for name in ('--sums', '--version', '--report'):

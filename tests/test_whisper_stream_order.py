@@ -35,11 +35,11 @@ import test_whisper_stream_wcpp as tws  # noqa: E402
 import test_whispercpp_backend as twb  # noqa: E402
 import test_whispercpp_preview as twp  # noqa: E402
 from rewrite_specs.test_result_thread_spec import AudioScript  # noqa: E402
-from whisperwriter import result_thread as rt_mod  # noqa: E402
-from whisperwriter import streaming_partials, transcription  # noqa: E402
-from whisperwriter import whisper_stream_wcpp as wsw  # noqa: E402
-from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
-from whisperwriter import whispercpp_preview as wp  # noqa: E402
+from whispernib import result_thread as rt_mod  # noqa: E402
+from whispernib import streaming_partials, transcription  # noqa: E402
+from whispernib import whisper_stream_wcpp as wsw  # noqa: E402
+from whispernib import whispercpp_backend as wcpp  # noqa: E402
+from whispernib import whispercpp_preview as wp  # noqa: E402
 
 TEXT = ' 第一段 第二段'
 DIRECT = Qt.ConnectionType.DirectConnection     # the recorders run on threads without an event loop

@@ -31,9 +31,9 @@ from PySide6.QtWidgets import (
     QFrame, QListView, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
-from whisperwriter.ui import theme
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui.widgets.colour import qcolor
+from whispernib.ui import theme
+from whispernib.ui.stylesheet import ROLE
+from whispernib.ui.widgets.colour import qcolor
 
 ZERO_WIDTH_SPACE = '\u200b'
 _LONG_WORD = 24

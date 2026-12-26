@@ -31,7 +31,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
+from whispernib import whispercpp_backend as wcpp  # noqa: E402
 
 WIN = 'win32'
 ZH_DIR = 'C:\\ptest\\中文 資料夾'

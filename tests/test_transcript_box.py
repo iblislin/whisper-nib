@@ -50,15 +50,15 @@ import shiboken6  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui import rec_indicator  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter.ui import transcript_box  # noqa: E402
-from whisperwriter.ui.transcript_box import TranscriptBox  # noqa: E402
-from whisperwriter.ui.theme import LABEL_BACKGROUND, LABEL_TEXT, RED, SESSION_TEXT_MAX_LINES  # noqa: E402
-from whisperwriter.ui.tokens import TYPING_CATCH_UP_MS, TYPING_CHAR_MS  # noqa: E402
-from whisperwriter.ui.water_edge import Geometry  # noqa: E402
-from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui import rec_indicator  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui import transcript_box  # noqa: E402
+from whispernib.ui.transcript_box import TranscriptBox  # noqa: E402
+from whispernib.ui.theme import LABEL_BACKGROUND, LABEL_TEXT, RED, SESSION_TEXT_MAX_LINES  # noqa: E402
+from whispernib.ui.tokens import TYPING_CATCH_UP_MS, TYPING_CHAR_MS  # noqa: E402
+from whispernib.ui.water_edge import Geometry  # noqa: E402
+from whispernib.ui.widgets.colour import qcolor  # noqa: E402
 
 HAN = '今天天氣很好我們一起去公園散步順便買一些水果回家做沙拉。' * 12
 SHORT = '今天天氣很好'
@@ -379,7 +379,7 @@ class E_Font(Case):
         self.assertEqual(self.family(), LABEL_FAMILY)
 
     def test_the_default_source_is_the_setting(self):
-        with mock.patch('whisperwriter.utils.ConfigManager.get_config_value',
+        with mock.patch('whispernib.utils.ConfigManager.get_config_value',
                         side_effect=lambda section, key: 'interface' if key == 'transcript_font' else True):
             badge = RecIndicator(position_source=lambda: 'top')
             self.addCleanup(badge.deleteLater)
@@ -460,7 +460,7 @@ class G_TheSetting(unittest.TestCase):
         self.assertEqual({c['setting'] for c in conditions}, {'misc.status_indicator'})
 
     def test_a_new_key_with_a_default_needs_no_schema_step(self):
-        from whisperwriter import config_upgrade
+        from whispernib import config_upgrade
         config = {'schema_version': config_models.SCHEMA_VERSION, 'misc': {}}
         config_upgrade.upgrade(config)
         self.assertEqual(config, {'misc': {}})
@@ -505,7 +505,7 @@ class G_TypingSetting(unittest.TestCase):
         self.assertEqual({c['setting'] for c in conditions}, {'misc.status_indicator'})
 
     def test_a_new_key_with_a_default_needs_no_schema_step(self):
-        from whisperwriter import config_upgrade
+        from whispernib import config_upgrade
         config = {'schema_version': config_models.SCHEMA_VERSION, 'misc': {}}
         config_upgrade.upgrade(config)
         self.assertEqual(config, {'misc': {}})
@@ -513,7 +513,7 @@ class G_TypingSetting(unittest.TestCase):
 
     def test_the_window_shows_a_number_input_from_0_to_1000_in_steps_of_10(self):
         from test_settings_conformance import ENVIRONMENTS, env_window
-        from whisperwriter.ui.widgets.number_input import NumberInput
+        from whispernib.ui.widgets.number_input import NumberInput
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
         setting = w.settings['misc.transcript_typing_ms']
         self.assertIsInstance(setting.widget, NumberInput)

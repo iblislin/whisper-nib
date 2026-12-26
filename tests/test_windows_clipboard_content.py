@@ -21,10 +21,10 @@ from fake_windows_clipboard import ERROR_CLIPBOARD_NOT_OPEN, WORD, FakeWindows  
 from test_windows_clipboard_bounded import RETURNS_WITHIN_S  # noqa: E402
 from test_windows_clipboard_bounded import Case as RouteCase  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import error_log, simulate, win_clipboard, win_clipboard_formats  # noqa: E402
-from whisperwriter.input_simulation import ClipboardBusy, ClipboardNotKept  # noqa: E402
-from whisperwriter.win_clipboard import Clipboard, encode  # noqa: E402
-from whisperwriter.win_clipboard_formats import Content, TooLarge  # noqa: E402
+from whispernib import error_log, simulate, win_clipboard, win_clipboard_formats  # noqa: E402
+from whispernib.input_simulation import ClipboardBusy, ClipboardNotKept  # noqa: E402
+from whispernib.win_clipboard import Clipboard, encode  # noqa: E402
+from whispernib.win_clipboard_formats import Content, TooLarge  # noqa: E402
 
 TEXT, BITMAP, METAFILEPICT, OEMTEXT, DIB, PALETTE, UNICODE, ENHMETAFILE, HDROP, LOCALE, DIBV5 = (
     1, 2, 3, 7, 8, 9, 13, 14, 15, 16, 17)
@@ -476,7 +476,7 @@ class TheWholePaste(RouteCase):
 
 class TheRecordingLabel(unittest.TestCase):
     def test_it_does_not_say_that_the_paste_failed(self):
-        from whisperwriter import main
+        from whispernib import main
         for code, says in (('paste', True), ('clipboard-not-kept', False)):
             with self.subTest(code):
                 app = main.WhisperWriterApp.__new__(main.WhisperWriterApp)

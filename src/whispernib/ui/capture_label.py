@@ -41,17 +41,17 @@ from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QCursor, QFontInfo, QFontMetrics, QGuiApplication, QPainter
 from PySide6.QtWidgets import QApplication
 
-from whisperwriter import icons  # noqa: F401 (the tests count what is read through it)
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui import tokens
-from whisperwriter.ui.capture_block import SILENT_AFTER_S, clock_text, silent_for
-from whisperwriter.ui.label_place import beside, place_for, read_place, spot
-from whisperwriter.ui.label_scale import label_scale
-from whisperwriter.ui.rec_indicator import RecIndicator, needs_mask, x11_compositor_running
-from whisperwriter.ui.small_label import (  # noqa: F401 (GLIDE_MS, SIZE: re-exported)
+from whispernib import icons  # noqa: F401 (the tests count what is read through it)
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui import tokens
+from whispernib.ui.capture_block import SILENT_AFTER_S, clock_text, silent_for
+from whispernib.ui.label_place import beside, place_for, read_place, spot
+from whispernib.ui.label_scale import label_scale
+from whispernib.ui.rec_indicator import RecIndicator, needs_mask, x11_compositor_running
+from whispernib.ui.small_label import (  # noqa: F401 (GLIDE_MS, SIZE: re-exported)
     GLIDE_MS, SIZE, Line, SmallLabel, icon_and_text, measures,
 )
-from whisperwriter.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.colour import qcolor
 
 NAME_EM = 12            # a longer name is cut; the page has it whole
 RETURN_MS = tokens.DURATION_SLOW_MS

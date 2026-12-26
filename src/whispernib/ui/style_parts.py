@@ -16,12 +16,12 @@ It only edits the form; nothing is stored before 套用, like every edit there.
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.label_style import (
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.label_style import (
     CUSTOM, PARTS, STYLE, parts_of, style_from, style_named,
 )
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui.widgets.buttons import Button
+from whispernib.ui.stylesheet import ROLE
+from whispernib.ui.widgets.buttons import Button
 
 NO_PARTS = QT_TRANSLATE_NOOP(
     'style_parts', 'The bar has no ripples; only its waveform can be changed.')

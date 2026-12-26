@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The values a model recommends for its model-scoped settings (0.2.1 #13, design section 5,
-option A): src/whisperwriter/model_recommendations.yaml, shipped with the app (the PyInstaller spec puts it next
+option A): src/whispernib/model_recommendations.yaml, shipped with the app (the PyInstaller spec puts it next
 to the modules).
 
 A recommendation is never applied by itself: it is only an input of the review
@@ -14,9 +14,9 @@ import typing
 
 import yaml
 
-from whisperwriter import config_models
-from whisperwriter import i18n
-from whisperwriter import model_ids
+from whispernib import config_models
+from whispernib import i18n
+from whispernib import model_ids
 
 FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model_recommendations.yaml')
 

@@ -83,7 +83,7 @@ def read_durations(path):
 
 def norm_text(text):
     """NFKC, lower case, no punctuation or white space: what a CER is computed on (the same rule
-    as whisperwriter.evalset.metrics.normalise)."""
+    as whispernib.evalset.metrics.normalise)."""
     folded = unicodedata.normalize("NFKC", text).lower()
     return "".join(ch for ch in folded if not ch.isspace() and not unicodedata.category(ch).startswith("P"))
 

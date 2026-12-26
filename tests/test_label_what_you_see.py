@@ -31,12 +31,12 @@ from test_label_editor import FakeApplication, FakeScreen, flush  # noqa: E402
 from test_label_sample import dispose  # noqa: E402
 from test_place_editor_ways_out import LINUX, PLACE, POSITION, WIDTH  # noqa: E402
 from test_settings_conformance import env_window  # noqa: E402
-from whisperwriter.i18n import translate  # noqa: E402
-from whisperwriter.ui import label_editor  # noqa: E402
-from whisperwriter.ui.label_style import STYLES  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter.ui.setting_actions import SAMPLE_CONTEXT, SAMPLE_TEXT  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.i18n import translate  # noqa: E402
+from whispernib.ui import label_editor  # noqa: E402
+from whispernib.ui.label_style import STYLES  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui.setting_actions import SAMPLE_CONTEXT, SAMPLE_TEXT  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 # where the pointer lets go, as shares of the screen; the last one is near the middle and snaps
 DROPS = ((0.98, 0.97), (0.22, 0.31), (0.503, 0.498))

@@ -130,7 +130,7 @@ def quiet(size, stopped, psutil=None):
 def options(engine, use_gpu):
     """The options of a server that measures: as the real one's would be on that device, with nothing that
     goes by the sound."""
-    from whisperwriter import whispercpp_backend as backend
+    from whispernib import whispercpp_backend as backend
     flash = engine.flash_attn if use_gpu else backend.resolve_flash_attn(engine.opts['flash_attn'], 'cpu')
     return dict(engine.opts, model_path=engine.model, vad_model_path=None, vad=False, stream_adapter=None,
                 hotwords='', initial_prompt='', temperature=0.0, use_gpu=use_gpu, flash_attn=flash)
@@ -139,7 +139,7 @@ def options(engine, use_gpu):
 def request(opts):
     """(fields, WAV) of one pass: a second of silence, decoded once."""
     import numpy as np
-    from whisperwriter import whispercpp_backend as backend
+    from whispernib import whispercpp_backend as backend
     fields = [(name, '0.00' if name == 'temperature_inc' else value)
               for name, value in backend.build_request_fields(opts, 0)]
     return fields, backend.wav_bytes(np.zeros(16000, dtype=np.int16), 16000)
@@ -166,7 +166,7 @@ class Measurement:
 
     def run(self):
         """The speed, or None when it was stopped or could not be measured. Raises nothing."""
-        from whisperwriter import whispercpp_backend as backend
+        from whispernib import whispercpp_backend as backend
         begun = self._clock()
         try:
             gpu = self._time(backend, True, lambda passes: len(passes) < PASSES)

@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from whisperwriter.transcripts.live_session import AudioFormat, AudioSource, CaptureEvents
+from whispernib.transcripts.live_session import AudioFormat, AudioSource, CaptureEvents
 
 FORMAT = AudioFormat(48000, 2)
 BLOCK_S = 0.1

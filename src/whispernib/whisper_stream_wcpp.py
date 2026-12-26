@@ -33,7 +33,7 @@ import threading
 
 import numpy as np
 
-from whisperwriter import whispercpp_preview
+from whispernib import whispercpp_preview
 
 log = logging.getLogger('whisper_stream')
 
@@ -279,7 +279,7 @@ def _need(step):
 def state(engine):
     """The whispercpp_preview.State for the recording about to start with `engine`. Never raises."""
     try:
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         if not ConfigManager.get_config_value('misc', 'whisper_stream_preview'):
             return whispercpp_preview.State(False, whispercpp_preview.OFF)
         return whispercpp_preview.state(ConfigManager.get_config_section('model_options'), True, engine)
@@ -292,7 +292,7 @@ def start_for_take(engine, emit):
     """A worker for the recording about to start, for an `engine` whose state() is ready.
     `emit(take, committed, provisional)`: `take` is the app's own take id, which the label checks
     (streaming_partials.begin_take), not the server's number."""
-    from whisperwriter import streaming_partials
+    from whispernib import streaming_partials
     take = streaming_partials.begin_take()
     return ServerPreviewWorker(
         engine, lambda committed, provisional: emit(take, committed, provisional))

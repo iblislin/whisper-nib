@@ -36,10 +36,10 @@ from typing import NamedTuple, Protocol
 import numpy as np
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 
-from whisperwriter import error_log, gui_thread
-from whisperwriter.transcripts import failure, live_job, priority, segmenter, session_audio, store
-from whisperwriter.transcripts.context_window import ContextWindowError
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib import error_log, gui_thread
+from whispernib.transcripts import failure, live_job, priority, segmenter, session_audio, store
+from whispernib.transcripts.context_window import ContextWindowError
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 MAX_SESSION_S = 4 * 3600.0      # the longest recording, when the settings say nothing; None: no limit
 
@@ -701,7 +701,7 @@ class LiveSession(QObject):
                 self._log('recording: the window of the model is unknown: no second pass')
         second = None
         if self._wants_second_pass and window_s is not None:
-            from whisperwriter.transcripts.second_pass import SecondPass
+            from whispernib.transcripts.second_pass import SecondPass
             second = SecondPass(window_s)
         self._reviewing = second is not None
         self._text_running = True
@@ -748,7 +748,7 @@ class LiveSession(QObject):
 
 
 def _console(line):
-    from whisperwriter.utils import ConfigManager
+    from whispernib.utils import ConfigManager
     ConfigManager.console_print(line)
 
 

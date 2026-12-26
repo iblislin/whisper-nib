@@ -343,7 +343,7 @@ RTX 5060 Ti，同時有其他工作（load average 7–30，所以絕對值會�
 - **顯示卡記憶體 4 GB 以下用 q8_0**：f16 含離線 pass 在 GTX 1650 的峰值 3.44–3.52 GiB，加上 app 自己、其他程式與桌面就沒有餘裕；q8_0 是
   2.69–2.76 GiB。代價：每步 p90 524 ms 對 499 ms（超過 0.5 s 約 24 ms）、離線重算差不多快，CER 與 f16 的差在雜訊內
   （A：CV300 5.29 對 5.25、聽寫集 3.40 對 3.40）[M]。
-- **這個規則在本分支還沒有程式**：搜過 `src/whisperwriter/`（`models.py`、`model_recommendations.yaml`、`whispercpp_backend.py`、
+- **這個規則在本分支還沒有程式**：搜過 `src/whispernib/`（`models.py`、`model_recommendations.yaml`、`whispercpp_backend.py`、
   `whisper_stream_engine.py`），沒有依顯示卡記憶體選 f16 或 q8_0 的程式，也沒有載入 adapter 的程式（app 目前仍是 M3 以前的引擎，
   M4 才接 fork 的串流 API）。要做的是 follow-up，不在這次的範圍。（這一條寫的是 #189 當時的狀態；#208 已加上
   載入 adapter 與上面的現行規則。）

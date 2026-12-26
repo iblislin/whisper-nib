@@ -107,7 +107,7 @@ def synthetic_days(today=None, count=HEATMAP_DAYS):
     """{iso date: counters} for `count` days ending today, every day with a dictation: the
     provider shape of `daily_stats.DailyStats.snapshot`, so the 狀態 page's heatmap is full."""
     import datetime
-    from whisperwriter import daily_stats
+    from whispernib import daily_stats
     today = today or datetime.date.today()
     days = {}
     for n in range(count):
@@ -128,7 +128,7 @@ def synthetic_rates(count=TOKEN_RATES):
 
 def rates_longest():
     """The longest chart the 狀態 page offers (`token_rate.LENGTHS`), the one that holds the most."""
-    from whisperwriter import token_rate
+    from whispernib import token_rate
     return max(token_rate.LENGTHS)
 
 
@@ -191,7 +191,7 @@ def synthetic_transcripts(root, past=PAST_TRANSCRIPTS, queued=QUEUED_TRANSCRIPTS
     """A real `TranscriptStore` under `root` holding `past` transcripts for the list (done, with
     cues; failed; interrupted) and `queued` more that a `FakeQueue` runs or holds waiting; returns
     (store, queue). The source files are 100-byte stubs under `root`."""
-    from whisperwriter.transcripts import store as tstore
+    from whispernib.transcripts import store as tstore
     store = tstore.TranscriptStore(root=os.path.join(root, 'transcripts'))
     made = []
     for n in range(past + queued):
@@ -217,7 +217,7 @@ def still_recording(names=PROGRAM_NAMES, live=False, silent_s=None, elapsed_s=75
     without sound. Its `level` is the level it says next, after a `changed`."""
     from PySide6.QtCore import QObject, Signal
 
-    from whisperwriter.transcripts import live_session
+    from whispernib.transcripts import live_session
 
     class StillRecording(QObject):
         changed = Signal()
@@ -260,7 +260,7 @@ def synthetic_dictionary(root, count=DICTIONARY_WORDS):
     """A personal dictionary (#224) of `count` invented words added by hand, over an empty
     recordings folder."""
     import json
-    from whisperwriter import personal_dictionary
+    from whispernib import personal_dictionary
     folder = os.path.join(root, 'dictionary')
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, 'personal-dictionary.json')
@@ -277,7 +277,7 @@ def apply_full_data(app, window, scenes, root):
     the transcript view of 逐字稿 (built on its first visit, as main.py does). The recent errors
     of 診斷 are placed by `place_errors` before the window is built. Returns the objects that must
     stay alive for as long as the window does."""
-    from whisperwriter.ui.transcripts_view import TranscriptsView
+    from whispernib.ui.transcripts_view import TranscriptsView
     days, rates = synthetic_days(), synthetic_rates()
     window.set_activity_source(lambda: days)
     window.set_token_rate_source(lambda n: rates[-n:])
@@ -348,7 +348,7 @@ def measure_expand(app, window, clock=time.perf_counter):
     """Open the first of the 診斷 page's recent errors, as a click on its 「詳細」 does:
     (sync_ms, until_painted_ms, widgets_created), the last from the toggle to a grab of the
     window (everything now visible painted). Returns None when the page has no error."""
-    from whisperwriter.ui.widgets.widget_lists import all_widgets
+    from whispernib.ui.widgets.widget_lists import all_widgets
     tabs = window.tabs
     tabs.setCurrentIndex(window.diagnostics_index)
     settle(app)
@@ -400,7 +400,7 @@ def switch_and_wait(app, tabs, index, clock=time.perf_counter):
 
 def build_window(app, scenes):
     """The real AppWindow, shown, settled on its first tab."""
-    from whisperwriter.ui.app_window import AppWindow
+    from whispernib.ui.app_window import AppWindow
     window = AppWindow()
     scenes.keep.append(window)
     window.setWindowTitle('WhisperNib')
@@ -480,8 +480,8 @@ def _run(scale, rounds, profile, profile_tab=None, errors='none', full=False, ro
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
 
-    from whisperwriter import i18n
-    from whisperwriter.ui import app_window, theme
+    from whispernib import i18n
+    from whispernib.ui import app_window, theme
     import semantic_gap as gap
 
     i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
@@ -504,7 +504,7 @@ def _run(scale, rounds, profile, profile_tab=None, errors='none', full=False, ro
         patch.start()
     try:
         # after the patches: they move APPDATA, which is where the default error log lives
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         count = place_errors(errors, app_paths.error_log_path())
         print(f'platform {app.platformName()}  scale {scale}  rounds {rounds}  '
               f'recent errors {count}')

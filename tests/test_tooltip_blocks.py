@@ -35,7 +35,7 @@ from fomantic_qt import popup as fomantic_popup  # noqa: E402
 
 from test_theme import dispose, themed  # noqa: E402
 from test_tooltip_popup import hover, shown  # noqa: E402
-from whisperwriter.ui.widgets.tip_body import (  # noqa: E402
+from whispernib.ui.widgets.tip_body import (  # noqa: E402
     BULLET, ParagraphBlock, TipBody, parse_tip)
 
 P, UL = 'p', 'ul'

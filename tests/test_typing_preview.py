@@ -30,12 +30,12 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.number_input import NumberInput  # noqa: E402
-from whisperwriter.ui.widgets.form import Field  # noqa: E402
+from whispernib.ui.widgets.number_input import NumberInput  # noqa: E402
+from whispernib.ui.widgets.form import Field  # noqa: E402
 
-from whisperwriter.ui import typing_preview  # noqa: E402
-from whisperwriter.ui.transcript_box import grapheme_ends  # noqa: E402
-from whisperwriter.ui.typing_preview import TypingPreview  # noqa: E402
+from whispernib.ui import typing_preview  # noqa: E402
+from whispernib.ui.transcript_box import grapheme_ends  # noqa: E402
+from whispernib.ui.typing_preview import TypingPreview  # noqa: E402
 
 
 def preview_at(ms):

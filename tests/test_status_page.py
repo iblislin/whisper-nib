@@ -29,10 +29,10 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import resources  # noqa: E402
+from whispernib import resources  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter.ui.widgets.tiny_progress import TinyProgress as Progress  # noqa: E402
-from whisperwriter.ui import status_page as sp  # noqa: E402
+from whispernib.ui.widgets.tiny_progress import TinyProgress as Progress  # noqa: E402
+from whispernib.ui import status_page as sp  # noqa: E402
 
 MB = 2 ** 20
 

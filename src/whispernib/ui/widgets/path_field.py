@@ -18,10 +18,10 @@ import os
 from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, Qt, Signal
 from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
 
-from whisperwriter.ui.widgets.form_state import PromptLabel, has_error_state, set_error_state
-from whisperwriter.ui import tokens
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.inputs import TextInput
+from whispernib.ui.widgets.form_state import PromptLabel, has_error_state, set_error_state
+from whispernib.ui import tokens
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.inputs import TextInput
 
 DIRECTORY = 'directory'
 FILE = 'file'

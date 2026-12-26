@@ -26,8 +26,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from test_model_overrides import HOTWORDS, Case  # noqa: E402
-from whisperwriter import main, utils  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import main, utils  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 POSIX = unittest.skipIf(os.name == 'nt', 'POSIX links, rights and folders')
 NOT_ROOT = unittest.skipIf(hasattr(os, 'geteuid') and os.geteuid() == 0, 'root may write everywhere')

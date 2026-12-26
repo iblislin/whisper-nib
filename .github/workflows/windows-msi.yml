@@ -7,7 +7,7 @@
 # the program alone and the program with the q8_0 model (see the "portable zips" steps).
 #
 # Two MSIs per version (rc.5 item 22): the FULL one carries the q8_0 model, the APP-ONLY one
-# carries none (the app downloads a model from the models release, src/whisperwriter/models.py, into the
+# carries none (the app downloads a model from the models release, src/whispernib/models.py, into the
 # user's models folder; the in-app updater always fetches the app-only MSI). All share one
 # UpgradeCode, so each upgrades the others, and a downloaded model (outside the install
 # folder) survives either way. So does the full MSIs' own model (rc.6 item 1): it is installed
@@ -411,7 +411,7 @@ jobs:
       - name: Check the launcher imports no COMCTL32 (#148)
         run: python packaging/windows/ci.py check-no-comctl32 build/dist/WhisperNib/WhisperNib.exe
 
-      # The models release and its file names come from src/whisperwriter/models.py, the constant the app
+      # The models release and its file names come from src/whispernib/models.py, the constant the app
       # shares (rc.5 item 22); nothing here spells them out. #78: that is the NEWEST round's release
       # (r7.1), so the MSIs bundle r7.1; the older rounds are listed in the app but no package carries
       # them. The downloaded files are verified against that release's SHA256SUMS.txt here, and the
@@ -570,7 +570,7 @@ jobs:
           $shim = (Resolve-Path build/shim/WhisperWriter.exe).Path
           $app = (Resolve-Path build/stage).Path
           # the model is installed into the user's models folder under its catalogue name, as a
-          # permanent component (rc.6 item 1); src/whisperwriter/models.py names the file
+          # permanent component (rc.6 item 1); src/whispernib/models.py names the file
           $modelFile = python packaging/windows/ci.py model-file --variant q8_0
           # #208: the live preview's adapter, installed beside the model in the same way
           $adapterFile = python packaging/windows/ci.py model-file --adapter

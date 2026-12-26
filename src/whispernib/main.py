@@ -44,7 +44,7 @@ if hasattr(signal, 'SIGUSR1'):
 # claim also comes before prepare_frozen_environment(): seeding config.yaml and opening the log
 # are first-run writes that only the primary may make. None when this module is imported, and for
 # the headless modes and a --replay guest, which never take the lock (the __main__ block).
-from whisperwriter import single_instance  # noqa: E402
+from whispernib import single_instance  # noqa: E402
 
 _CLAIM = single_instance.claim_at_entry(sys.argv[1:]) if __name__ == '__main__' else None
 if _CLAIM in (single_instance.WOKE, single_instance.WAITING):
@@ -56,7 +56,7 @@ if _CLAIM in (single_instance.WOKE, single_instance.WAITING):
 # The start-up priority guard (#100): a launch below normal priority (Task Scheduler starts a task at
 # BelowNormal by default, and a child inherits its parent's class) is lifted to normal here, before
 # any heavy import and before whisper-server exists. Its INFO line is printed once the log is open.
-from whisperwriter import process_priority  # noqa: E402
+from whispernib import process_priority  # noqa: E402
 _PRIORITY_NOTE = process_priority.raise_startup_priority() if __name__ == '__main__' else None
 
 from PySide6.QtCore import (  # noqa: E402
@@ -65,69 +65,69 @@ from PySide6.QtGui import QDesktopServices, QIcon, QWindow  # noqa: E402
 from PySide6.QtNetwork import QLocalServer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from whisperwriter import api_watch  # noqa: E402
-from whisperwriter import app_logging  # noqa: E402
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import click_place  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import credentials  # noqa: E402
-from whisperwriter import daily_stats  # noqa: E402
-from whisperwriter import error_log  # noqa: E402
-from whisperwriter import simulate  # noqa: E402
-from whisperwriter import token_rate  # noqa: E402
-from whisperwriter import debug_trace  # noqa: E402
-from whisperwriter import gui_thread  # noqa: E402
-from whisperwriter import tls  # noqa: E402
-from whisperwriter import i18n  # noqa: E402
-from whisperwriter import key_health  # noqa: E402
-from whisperwriter import load_progress  # noqa: E402
-from whisperwriter import load_times  # noqa: E402
-from whisperwriter import model_check  # noqa: E402
-from whisperwriter import mic_noise  # noqa: E402
-from whisperwriter import models  # noqa: E402
-from whisperwriter import idle_queue  # noqa: E402
-from whisperwriter import pace_watch  # noqa: E402
-from whisperwriter import pause_watch  # noqa: E402
-from whisperwriter import record_delete  # noqa: E402
-from whisperwriter import server_details  # noqa: E402
-from whisperwriter import server_version  # noqa: E402
-from whisperwriter import session_lock  # noqa: E402
-from whisperwriter import shipped_files  # noqa: E402
-from whisperwriter import signal_wakeup  # noqa: E402
-from whisperwriter import sigterm  # noqa: E402
-from whisperwriter import unfinished  # noqa: E402
-from whisperwriter import update_blockers  # noqa: E402
-from whisperwriter import win_cursor  # noqa: E402
-from whisperwriter import win_tray_select  # noqa: E402
-from whisperwriter.wayland import session as wayland_session  # noqa: E402
-from whisperwriter.audio_player import Chime  # noqa: E402
-from whisperwriter.correction_ipc import ipc_name  # noqa: E402
-from whisperwriter.correction_paste import paste_correction  # noqa: E402
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
-from whisperwriter.continuous_session import OfSession, SessionBuffer  # noqa: E402
-from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TakeText, TargetWindowGone  # noqa: E402
-from whisperwriter.late_transcription import LateTranscriber  # noqa: E402
-from whisperwriter.key_listener import InputEvent, KeyCode, KeyListener, parse_key_names  # noqa: E402
-from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
-from whisperwriter.ui.widgets.modal import REJECT, Modal  # noqa: E402
-from whisperwriter.transcription import (create_local_model, finish_recordings,  # noqa: E402
+from whispernib import api_watch  # noqa: E402
+from whispernib import app_logging  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import click_place  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import credentials  # noqa: E402
+from whispernib import daily_stats  # noqa: E402
+from whispernib import error_log  # noqa: E402
+from whispernib import simulate  # noqa: E402
+from whispernib import token_rate  # noqa: E402
+from whispernib import debug_trace  # noqa: E402
+from whispernib import gui_thread  # noqa: E402
+from whispernib import tls  # noqa: E402
+from whispernib import i18n  # noqa: E402
+from whispernib import key_health  # noqa: E402
+from whispernib import load_progress  # noqa: E402
+from whispernib import load_times  # noqa: E402
+from whispernib import model_check  # noqa: E402
+from whispernib import mic_noise  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib import idle_queue  # noqa: E402
+from whispernib import pace_watch  # noqa: E402
+from whispernib import pause_watch  # noqa: E402
+from whispernib import record_delete  # noqa: E402
+from whispernib import server_details  # noqa: E402
+from whispernib import server_version  # noqa: E402
+from whispernib import session_lock  # noqa: E402
+from whispernib import shipped_files  # noqa: E402
+from whispernib import signal_wakeup  # noqa: E402
+from whispernib import sigterm  # noqa: E402
+from whispernib import unfinished  # noqa: E402
+from whispernib import update_blockers  # noqa: E402
+from whispernib import win_cursor  # noqa: E402
+from whispernib import win_tray_select  # noqa: E402
+from whispernib.wayland import session as wayland_session  # noqa: E402
+from whispernib.audio_player import Chime  # noqa: E402
+from whispernib.correction_ipc import ipc_name  # noqa: E402
+from whispernib.correction_paste import paste_correction  # noqa: E402
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
+from whispernib.continuous_session import OfSession, SessionBuffer  # noqa: E402
+from whispernib.input_simulation import InputSimulator, PasteNotSent, TakeText, TargetWindowGone  # noqa: E402
+from whispernib.late_transcription import LateTranscriber  # noqa: E402
+from whispernib.key_listener import InputEvent, KeyCode, KeyListener, parse_key_names  # noqa: E402
+from whispernib.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
+from whispernib.ui.widgets.modal import REJECT, Modal  # noqa: E402
+from whispernib.transcription import (create_local_model, finish_recordings,  # noqa: E402
                                          opencc_uses_package, warm_opencc)
-from whisperwriter.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL,  # noqa: E402, F401
+from whispernib.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL,  # noqa: E402, F401
                   TRAY_STATES, Tray, message_tooltip, tray_tooltip)
-from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.ui.app_window import AppWindow  # noqa: E402
-from whisperwriter.ui import correction_panel  # noqa: E402
-from whisperwriter.ui.correction_panel import CorrectionState  # noqa: E402
-from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
-from whisperwriter.ui.error_toast import ErrorToaster  # noqa: E402
-from whisperwriter.ui import label_style  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter.ui.status_page import ResourceSampler  # noqa: E402
-from whisperwriter.ui.theme import apply_theme  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
-from whisperwriter.utils import SAVE_ERRORS, ConfigManager  # noqa: E402
-from whisperwriter.utils import sweep_settings_temp  # noqa: E402
+from whispernib.typing_worker import OrderedWorker  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.ui.app_window import AppWindow  # noqa: E402
+from whispernib.ui import correction_panel  # noqa: E402
+from whispernib.ui.correction_panel import CorrectionState  # noqa: E402
+from whispernib.ui.correction_popup import CorrectionPopup  # noqa: E402
+from whispernib.ui.error_toast import ErrorToaster  # noqa: E402
+from whispernib.ui import label_style  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui.status_page import ResourceSampler  # noqa: E402
+from whispernib.ui.theme import apply_theme  # noqa: E402
+from whispernib.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
+from whispernib.utils import SAVE_ERRORS, ConfigManager  # noqa: E402
+from whispernib.utils import sweep_settings_temp  # noqa: E402
 
 # A second activation this soon after an accepted one is a bouncing pedal, not a new request.
 ACTIVATION_GRACE_S = 0.5
@@ -479,7 +479,7 @@ def _start_cursor_trace_if_asked(host, argv=None):
     if '--trace-cursor' not in argv:
         return None
     try:
-        from whisperwriter import cursor_trace
+        from whispernib import cursor_trace
         tracer = cursor_trace.default()
         tracer.start()
         about_to_quit = getattr(getattr(host, 'app', None), 'aboutToQuit', None)
@@ -554,7 +554,7 @@ def _sweep_transcript_temp():
     process still uses is kept). Imported here so that start-up pays for `transcripts.media`
     only, and only on this worker. Never raises: housekeeping must not reach the user."""
     try:
-        from whisperwriter.transcripts import media
+        from whispernib.transcripts import media
         media.sweep_stale_temp()
     except Exception as error:  # noqa: BLE001
         print(f'Startup: the transcript temp sweep failed: {error!r}')
@@ -583,7 +583,7 @@ def _finish_deletions(host):
     except Exception as error:  # noqa: BLE001
         print(f'Startup: the look for cut off dictations failed: {type(error).__name__}')
     try:
-        from whisperwriter.transcripts import folders, unsaved_copies
+        from whispernib.transcripts import folders, unsaved_copies
         root = folders.transcripts_dir()
         folders.finish(root, unsaved_copies.places(root), at_start=True)
     except Exception as error:  # noqa: BLE001
@@ -694,7 +694,7 @@ def _start_transcript_sweep(host=None):
 def _model_client():
     """The updater's (client or None, reason) for the models release; imported where it is
     used, like the other updater call sites."""
-    from whisperwriter import updater
+    from whispernib import updater
     return updater.client_from_environment()
 
 
@@ -820,8 +820,8 @@ def _offer_new_model(host):
     if (getattr(host, 'guest', False) or getattr(host, '_shutting_down', False)
             or getattr(host, '_engine_error', None) is not None):
         return
-    from whisperwriter import model_notice
-    from whisperwriter import update_ui
+    from whispernib import model_notice
+    from whispernib import update_ui
     # #156: the 「模型」 tab's blue dot, on every start; the notice below stays once per round
     # (kept on the host for a window built later: _ensure_settings_window)
     host.model_news = model_notice.newer_round(_model_options())
@@ -850,7 +850,7 @@ def _announce_update(host):
     controller = getattr(host, 'update_controller', None)
     if controller is None:
         return
-    from whisperwriter import update_toast
+    from whispernib import update_toast
     update_toast.clear_old()
     loading = not ConfigManager.get_config_value('model_options', 'use_api')
     host._say_ready = controller.announce_outcome(loading=loading) and loading
@@ -862,7 +862,7 @@ def _show_wayland_notice(host):
     the source install, whose user set the input up by hand, is never asked."""
     if getattr(host, '_shutting_down', False) or not app_paths.is_appimage_build():
         return
-    from whisperwriter import wayland_notice
+    from whispernib import wayland_notice
     if not wayland_notice.pending():
         return
     wayland_notice.dismiss()
@@ -875,7 +875,7 @@ def _show_missing_files_notice(host):
     is missing with no shipped one to stand in is said once (shipped_files.notice_due)."""
     if getattr(host, '_shutting_down', False):
         return
-    from whisperwriter import engine_notice
+    from whispernib import engine_notice
     if engine_notice.pending():         # once (#272); it names what is missing as well
         text = engine_notice.text(_model_options())
         if host.notify(TRAY_HINT_TITLE, text, lambda: host._ensure_settings_window().show_model_settings()):
@@ -891,7 +891,7 @@ def _show_missing_files_notice(host):
 def _show_engine_notice_line(host):
     """The notice about the new engine that no balloon could show, on the 「狀態」 page until it was read
     there (the page records that). Again for a window that is built later."""
-    from whisperwriter import engine_notice
+    from whispernib import engine_notice
     text, window = getattr(host, 'engine_notice', None), getattr(host, 'settings_window', None)
     if text and window is not None and engine_notice.pending():
         window.set_engine_notice(text)
@@ -899,7 +899,7 @@ def _show_engine_notice_line(host):
 
 def _notify_missing_files(host, keys):
     """One notification naming the missing files; a click opens 「診斷」."""
-    from whisperwriter import diagnostics
+    from whispernib import diagnostics
     texts = {'server_path': diagnostics.server_missing(),
              'vad_model_path': diagnostics.tr(diagnostics.VAD_MISSING)}
     host.notify(TRAY_HINT_TITLE, ' '.join(texts[key] for key in keys),
@@ -910,7 +910,7 @@ def _notify_engine_failure(host, error):
     """The one notification of a failed engine build. With whisper-server missing (#252) it
     says that, which helps more than the error of trying to start it; nothing when the notice about the
     new engine (#272), which comes next, will say it."""
-    from whisperwriter import engine_notice
+    from whispernib import engine_notice
     try:
         keys = shipped_files.missing(_model_options())
     except Exception as problem:  # noqa: BLE001 -- the failure must still be said
@@ -1035,7 +1035,7 @@ def _relaunch_windows(args, exe=None, system=None, winreg=None, run=None):
     RUNASADMIN layer of 「以系統管理員身分執行」 applies; unelevated when this process is elevated
     and nothing asks for it any more; without elevation when the UAC prompt is refused
     (run_as_admin.relaunch). True when it started, False to fall back to a plain start."""
-    from whisperwriter import run_as_admin
+    from whispernib import run_as_admin
     return run_as_admin.start_again(args, exe=exe, system=system, winreg=winreg, run=run)
 
 
@@ -1190,7 +1190,7 @@ def _end_after_sigterm(host):
     - child processes: cleanup() ends whisper-server; the kernel ends it and FFmpeg with us in any case
       (pdeathsig)
     - lines of the log: hard_exit() flushes them itself"""
-    from whisperwriter import updater
+    from whispernib import updater
     try:
         finish = lambda: _run_logged('the recordings', _finish_recordings)  # noqa: E731 -- without cleanup()
         try:
@@ -1255,7 +1255,7 @@ def _preview_changes_engine(host):
     if not isinstance(opts, Mapping):       # being built, perhaps with the old value; or none at all
         return bool(getattr(host, '_engine_loading', False)
                     or getattr(host, '_backend_reloading', False))
-    from whisperwriter import transcription
+    from whispernib import transcription
     try:
         wanted = transcription.whispercpp_options()
     except models.NoModel:
@@ -1271,7 +1271,7 @@ def _preview_problem(options, engine):
     computer without a GPU or an API, is said under the switch alone. Named here are a reason a click
     can help with (whispercpp_preview.need gives a fix) and a preview that was tried and failed, which
     is an error nobody would look for under the switch. No model at all has its own notice here."""
-    from whisperwriter import whispercpp_preview
+    from whispernib import whispercpp_preview
     needed = whispercpp_preview.need(
         options, ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True,
         ConfigManager.get_config_value('misc', 'status_indicator') is not False, engine)
@@ -1293,7 +1293,7 @@ def _preview_sentence(host, options, engine):
     """`_preview_problem` for the Status page, which asks every second on the GUI thread. The
     preview is on by default (#235), so the answer often needs a look at the disk: a worker looks,
     and the last answer is returned meanwhile ('' before the first)."""
-    from whisperwriter import whispercpp_preview
+    from whispernib import whispercpp_preview
     off_gui = getattr(host, '_run_off_gui', None)       # a bare host (a test's) has none
     if off_gui is None or ConfigManager.get_config_value('misc', 'whisper_stream_preview') is not True:
         host._preview_kept = None
@@ -1318,7 +1318,7 @@ def _preview_sentence(host, options, engine):
 def _brings_the_preview(host, path):
     """Whether the file at `path`, just downloaded, is what the live preview was waiting for, so
     that the engine has to start again with it (#235)."""
-    from whisperwriter import whispercpp_preview
+    from whispernib import whispercpp_preview
     if ConfigManager.get_config_value('misc', 'whisper_stream_preview') is not True:
         return False
     name = os.path.basename(path)
@@ -1361,7 +1361,7 @@ def _look_at_the_device(host):
         on_cpu = isinstance(opts, dict) and opts.get('use_gpu') is False
         if getattr(engine, 'integrated', False) is not True and not on_cpu:
             return
-        from whisperwriter import device_advice
+        from whispernib import device_advice
         if not device_advice.concerns(engine):
             return
         advice = host.device_advice = device_advice.DeviceAdvice(
@@ -1382,7 +1382,7 @@ def _refresh_status_page(host):
 
 def _nothing_to_do(host):
     """Whether nothing is recorded, transcribed, loaded or waiting."""
-    from whisperwriter import engine_gate
+    from whispernib import engine_gate
     gate, queue = engine_gate.GATE.state(), getattr(host, 'transcripts_queue', None)
     recording = getattr(host, 'program_recording', None)
     return not (gate['holder'] or gate['waiting_dictation'] or gate['paused_reasons']
@@ -2164,7 +2164,7 @@ class WhisperWriterApp(QObject):
         if callable(close):
             # Same priority as a dictation, but never in the middle of a sentence: the gate
             # hands this thread the engine only after the holder in flight has let go (#14).
-            from whisperwriter import engine_gate
+            from whispernib import engine_gate
             with engine_gate.GATE.exclusive():
                 close()
         _warm_opencc_in_background()
@@ -2172,7 +2172,7 @@ class WhisperWriterApp(QObject):
         if not ConfigManager.get_config_value('model_options', 'use_api'):
             engine = create_local_model()       # notes the day of its files itself (#309)
         if engine is None:
-            from whisperwriter import model_use
+            from whispernib import model_use
             model_use.note_no_engine()
         return engine
 
@@ -2217,7 +2217,7 @@ class WhisperWriterApp(QObject):
                 show()
 
     def model_review_rows(self):
-        from whisperwriter import config_review
+        from whispernib import config_review
         return config_review.rows_for_model(ConfigManager._require())
 
     def refresh_model_review(self):
@@ -2233,11 +2233,11 @@ class WhisperWriterApp(QObject):
     def open_model_review(self):
         """「檢視」: the shared review dialog; Apply writes the ticked rows into the model's
         override and saves, Later records nothing."""
-        from whisperwriter import config_review
-        from whisperwriter.ui.review_dialog import MODEL, ReviewDialog
-        from whisperwriter.ui.widgets.modal import Modal
-        from whisperwriter.ui.review_dialog import MODEL_TITLE
-        from whisperwriter.i18n import translate as _translate
+        from whispernib import config_review
+        from whispernib.ui.review_dialog import MODEL, ReviewDialog
+        from whispernib.ui.widgets.modal import Modal
+        from whispernib.ui.review_dialog import MODEL_TITLE
+        from whispernib.i18n import translate as _translate
         manager = ConfigManager._require()
         model = manager.current_model_id()
         rows = self.model_review_rows()
@@ -2264,7 +2264,7 @@ class WhisperWriterApp(QObject):
         dialog.dispose()
         self.refresh_model_review()
         if failed is not None:
-            from whisperwriter.ui.settings_window import cannot_save
+            from whispernib.ui.settings_window import cannot_save
             cannot_save(self.settings_window, failed)
 
     def _show_reloading(self, reloading, last_seconds=None, first=False):
@@ -2313,8 +2313,8 @@ class WhisperWriterApp(QObject):
     # facts for the window
     # ----------------------------------------------------------------------------------
     def status_facts(self):
-        from whisperwriter import app_info
-        from whisperwriter import diagnostics
+        from whispernib import app_info
+        from whispernib import diagnostics
         options = _model_options() or {}
         engine = getattr(self, 'local_model', None)
         missing = False
@@ -2361,8 +2361,8 @@ class WhisperWriterApp(QObject):
 
     def runtime_facts(self):
         """What the diagnostics page shows about this process (never a secret)."""
-        from whisperwriter import app_info
-        from whisperwriter import sound_devices
+        from whispernib import app_info
+        from whispernib import sound_devices
         backend = getattr(getattr(self, 'key_listener', None), 'active_backend', None)
         controller = getattr(self, 'hotkey_controller', None)
         engine = getattr(self, 'local_model', None)
@@ -2407,7 +2407,7 @@ class WhisperWriterApp(QObject):
     def note_status(self, status):
         # A transcript sentence starts no new request while a dictation records or transcribes;
         # 'idle' and 'error' (and anything else) release it (#14).
-        from whisperwriter import engine_gate
+        from whispernib import engine_gate
         engine_gate.GATE.set_paused('dictation', status in ('recording', 'transcribing'))
         if status == 'recording':
             # #254: a dictation has priority over the view that places the label. This runs on the
@@ -2445,7 +2445,7 @@ class WhisperWriterApp(QObject):
     # ----------------------------------------------------------------------------------
     def attach_key_capture(self):
         """Let the window's recording buttons capture through the app's own key listener."""
-        from whisperwriter.key_capture import ListenerCaptureSource
+        from whispernib.key_capture import ListenerCaptureSource
         if sys.platform == 'win32':
             before, after = [self.suspend_correction_hotkey], [self.resume_correction_hotkey]
         else:
@@ -2470,7 +2470,7 @@ class WhisperWriterApp(QObject):
         """Windows only (#159): Windows keeps the keys from the hotkey's hook while a program run
         as administrator is in front and this app is not; say so once per such program
         (elevated_window.Watcher, looked at every POLL_MS on the GUI thread)."""
-        from whisperwriter import elevated_window, run_as_admin
+        from whispernib import elevated_window, run_as_admin
         offer = self.offer_run_as_admin if run_as_admin.installed_exe() else None
         watcher = elevated_window.Watcher(self.notify, system=elevated_window.default_system(),
                                           offer=offer)
@@ -2484,7 +2484,7 @@ class WhisperWriterApp(QObject):
         """A click on the elevated-window notice (#159): ask, then turn 「以系統管理員身分執行」 on
         (the same layer the settings toggle writes) and offer the restart. `exe`, `winreg` and `ask`
         (Modal.confirm's signature) are the tests' stand-ins."""
-        from whisperwriter import run_as_admin
+        from whispernib import run_as_admin
         ask = ask or Modal.confirm
         exe = exe or run_as_admin.installed_exe()
         if not exe:
@@ -2507,8 +2507,8 @@ class WhisperWriterApp(QObject):
 
     def setup_correction_hotkey(self):
         """Windows only: register the popup's global hotkey and announce a fallback or failure."""
-        from whisperwriter import win_hotkey
-        from whisperwriter.ui import correction_popup as popup_module
+        from whispernib import win_hotkey
+        from whispernib.ui import correction_popup as popup_module
         self.win_hotkey = win_hotkey.WinHotkey(self.toggle_correction_popup)
         controller = win_hotkey.HotkeyController(self.win_hotkey, app=self.app, parent=self)
         self.hotkey_controller = controller
@@ -2535,8 +2535,8 @@ class WhisperWriterApp(QObject):
         self.update_controller = None
         if not app_paths.is_frozen():
             return
-        from whisperwriter import update_ui
-        from whisperwriter import updater
+        from whispernib import update_ui
+        from whispernib import updater
         upd, reason = updater.from_environment(
             channel=ConfigManager.get_config_value('updates', 'channel'))
         self.update_reason = reason
@@ -2548,7 +2548,7 @@ class WhisperWriterApp(QObject):
             installed=updater.load_build_info(app_paths.bundle_dir()).get('version'))
         if app_paths.is_appimage_build():
             # #33: one file that replaces itself; the models are never inside it
-            from whisperwriter import appimage_update_ui
+            from whispernib import appimage_update_ui
             self.update_controller = appimage_update_ui.controller(
                 self.notify, self.exit_app, start_args=sys.argv[1:],
                 prepare_exit=self.prepare_appimage_exit, **common)
@@ -2588,10 +2588,10 @@ class WhisperWriterApp(QObject):
                                       log=ConfigManager.console_print)
 
     def setup_model_download(self):
-        from whisperwriter import update_ui
-        from whisperwriter import updater
+        from whispernib import update_ui
+        from whispernib import updater
         # The client factory is handed over uncalled; the controller calls it when needed.
-        from whisperwriter.download_queue import DownloadQueue
+        from whispernib.download_queue import DownloadQueue
         self.download_queue = DownloadQueue()      # #246: one download at a time
         self.model_controller = update_ui.ModelController(
             updater.client_from_environment, self.notify, self.on_model_installed, parent=self,
@@ -2599,7 +2599,7 @@ class WhisperWriterApp(QObject):
         # #232: what the program is using, which the list does not delete
         self.model_controller.held = self.held_model_files
         # #309: what nobody has used for a long time; it looks when a page that says so is shown
-        from whisperwriter import unused_models
+        from whispernib import unused_models
         self.unused_models = unused_models.UnusedModels(
             self.model_controller, self.unused_model_facts, parent=self)
 
@@ -2610,7 +2610,7 @@ class WhisperWriterApp(QObject):
                 getattr(self, 'local_model', None))
 
     def held_model_files(self):
-        from whisperwriter import model_delete
+        from whispernib import model_delete
         return model_delete.in_use(*self._models_in_use())
 
     def unused_model_facts(self):
@@ -2853,17 +2853,17 @@ class WhisperWriterApp(QObject):
             raise
 
     def _transcripts_in_pieces(self):
-        from whisperwriter import app_capture
+        from whispernib import app_capture
         yield
-        from whisperwriter.transcripts import media, recording_files
+        from whispernib.transcripts import media, recording_files
         yield
-        from whisperwriter.transcripts import store as transcript_store
+        from whispernib.transcripts import store as transcript_store
         yield
-        from whisperwriter.transcripts import queue as transcript_queue
+        from whispernib.transcripts import queue as transcript_queue
         yield
-        from whisperwriter.transcripts.program_recording import ProgramRecording
+        from whispernib.transcripts.program_recording import ProgramRecording
         yield
-        from whisperwriter.ui.transcripts_view import TranscriptsView
+        from whispernib.ui.transcripts_view import TranscriptsView
         yield
         parts = self._transcripts_parts = {}
         store = parts['store'] = transcript_store.TranscriptStore(parent=self)
@@ -2906,7 +2906,7 @@ class WhisperWriterApp(QObject):
         steps = StartupSteps(min_s=0)
         while self._make_transcripts():
             pass
-        from whisperwriter.transcripts import recording_files
+        from whispernib.transcripts import recording_files
         parts = self._transcripts_parts
         store = self.transcripts_store = parts['store']
         # #376: what a recording left behind when the program died, before anything resumes or converts
@@ -2918,7 +2918,7 @@ class WhisperWriterApp(QObject):
         _run_logged('the sound of finished recordings',
                     lambda: [keeper.keep(tid) for tid in recording_files.unkept(store)])
         if self.program_recording.available():
-            from whisperwriter.ui.capture_label import CaptureLabel
+            from whispernib.ui.capture_label import CaptureLabel
             self.capture_label = CaptureLabel(self.program_recording, getattr(self, 'rec_indicator', None))
             self.capture_label.clicked.connect(self.open_transcripts_page)
             self.program_recording.changed.connect(self._show_recording_in_tray)
@@ -2995,7 +2995,7 @@ class WhisperWriterApp(QObject):
     @Slot(str, str)
     def _on_recording_ended(self, tid, reason):
         """#376: a notice for an end that the user did not ask for; the page may be closed."""
-        from whisperwriter.ui.failure_words import recording_end
+        from whispernib.ui.failure_words import recording_end
         words = recording_end(self.transcripts_store, tid, reason)
         if words is not None:
             self.notify(words.header, words.text, self.open_transcripts_page)
@@ -3019,7 +3019,7 @@ class WhisperWriterApp(QObject):
         if status == 'done':
             self.notify(TRAY_HINT_TITLE, tr(TRANSCRIPT_DONE).format(name=name))
         elif status == 'failed':
-            from whisperwriter.ui.failure_words import failure_text
+            from whispernib.ui.failure_words import failure_text
             reason = failure_text(self.transcripts_store.head(tid).error)
             self.notify(TRAY_HINT_TITLE, tr(TRANSCRIPT_FAILED).format(name=name, reason=reason))
 
@@ -3068,7 +3068,7 @@ class WhisperWriterApp(QObject):
         store = getattr(self, 'transcripts_store', None)
         if store is None:
             return True
-        from whisperwriter.ui.transcripts_view import joined        # loaded with the store
+        from whispernib.ui.transcripts_view import joined        # loaded with the store
         _write_open_text(self)
         while store.unsaved():
             view = getattr(self, 'transcripts_view', None)
@@ -3224,17 +3224,17 @@ class WhisperWriterApp(QObject):
         self.cleanup()
         QApplication.quit()
         # A frozen executable is its own interpreter; from source the package is started again
-        # with `-m whisperwriter` (#18), src/ still on the path through the inherited
+        # with `-m whispernib` (#18), src/ still on the path through the inherited
         # PYTHONPATH that bin/whisperwriter sets. sys.argv[0] is main.py's own path there, and
-        # running that file as a script would not find the whisperwriter package.
+        # running that file as a script would not find the whispernib package.
         if getattr(sys, 'frozen', False):
             args = sys.argv[1:]
         else:
-            args = ['-m', 'whisperwriter', *sys.argv[1:]]
+            args = ['-m', 'whispernib', *sys.argv[1:]]
         if getattr(sys, 'frozen', False) and sys.platform == 'linux':
             # #33: an AppImage is restarted through its file; sys.executable is on a mount that
             # goes away with this process
-            from whisperwriter import appimage
+            from whispernib import appimage
             if appimage.current_file(sys.executable, os.environ):
                 program, args, folder, extra = appimage.restart_command(
                     sys.executable, args, os.environ)
@@ -3279,7 +3279,7 @@ class WhisperWriterApp(QObject):
         if sigterm.received() and not getattr(self, '_shutting_down', False):
             _end_after_sigterm(self)
         if not dictation_ended:
-            from whisperwriter import updater
+            from whispernib import updater
             _run_logged('the recordings', _finish_recordings)
             updater.hard_exit(code)
         sys.exit(code)
@@ -3358,8 +3358,8 @@ class WhisperWriterApp(QObject):
         self.shortcut_keys = None
         if sys.platform != 'linux' or getattr(self, 'guest', False) or not wayland_session.is_wayland():
             return
-        from whisperwriter.key_listener import EvdevBackend
-        from whisperwriter.wayland import remote_keys, shortcut
+        from whispernib.key_listener import EvdevBackend
+        from whispernib.wayland import remote_keys, shortcut
         listener = self.key_listener
         # Presses run on a worker, in their order: starting a recording takes a moment, and the
         # portal's thread must see a repeating key when it repeats.
@@ -3698,25 +3698,25 @@ if __name__ == '__main__':
     # #44 Q3: the renamed install keeps the GPU choice Windows had for the old exe paths
     # (registry only, microseconds; before the selftest branch so CI exercises it too).
     if frozen_paths is not None and sys.platform == 'win32' and not guest:
-        from whisperwriter import legacy_install
+        from whispernib import legacy_install
         legacy_install.carry_over(app_paths.install_dir(), sys.executable)
     # The debug flags (docs/debug-trace.md): without --debug-trace / --replay / the environment
     # variable both calls return at once and the program is exactly what it was.
     debug_trace.install_log_stamps()
     if '--selftest' in sys.argv:
-        from whisperwriter import selftest
+        from whispernib import selftest
         sys.exit(selftest.main(sys.argv[1:]))
     elif '--update-check' in sys.argv:
-        from whisperwriter import updater
+        from whispernib import updater
         sys.exit(updater.cli_main(sys.argv[1:]))
     elif '--update-from-file' in sys.argv:      # CI only (#77): updater.cli_install_main
         if app_paths.is_appimage_build():       # #33
-            from whisperwriter import appimage_update
+            from whispernib import appimage_update
             sys.exit(appimage_update.cli_install_main(sys.argv[1:]))
-        from whisperwriter import updater
+        from whispernib import updater
         sys.exit(updater.cli_install_main(sys.argv[1:]))
     elif '--font-diag' in sys.argv:             # CI only: font_diag.cli_main
-        from whisperwriter import font_diag
+        from whispernib import font_diag
         sys.exit(font_diag.cli_main(sys.argv[1:]))
     else:
         # the dev switch (#69): one simulated failure for the next take, read before the app starts

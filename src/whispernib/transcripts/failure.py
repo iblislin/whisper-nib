@@ -20,7 +20,7 @@ import os
 import re
 import traceback
 
-from whisperwriter.transcripts import store as transcript_store
+from whispernib.transcripts import store as transcript_store
 
 ENGINE_LOST = 'engine_lost'
 SOURCE_CHANGED = 'source_changed'       # while it waited to go on (#359); it is interrupted, not failed
@@ -52,7 +52,7 @@ class Stored(str):
 
 def error_of(exc):
     """What the store keeps of an exception that ended a job."""
-    from whisperwriter.whispercpp_backend import ServerLost
+    from whispernib.whispercpp_backend import ServerLost
     if isinstance(exc, ServerLost):
         return Stored(ENGINE_LOST, exc)
     return Stored(f'{type(exc).__name__}: {exc}', exc)

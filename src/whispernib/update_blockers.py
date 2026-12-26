@@ -14,10 +14,10 @@ import time
 
 from PySide6.QtWidgets import QApplication
 
-from whisperwriter import error_log
-from whisperwriter import session_lock
-from whisperwriter import transcription
-from whisperwriter.ui.widgets.modal import Modal
+from whispernib import error_log
+from whispernib import session_lock
+from whispernib import transcription
+from whispernib.ui.widgets.modal import Modal
 
 # The failures that leave a text on the clipboard instead of pasting it (input_simulation.py).
 LEFT_ON_THE_CLIPBOARD = (error_log.SCREEN_LOCKED, error_log.OWN_WINDOW, error_log.NO_PASTE_KEY,

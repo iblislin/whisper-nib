@@ -52,15 +52,15 @@ from PySide6.QtCore import QSize
 from PySide6.QtGui import QCursor, QFontInfo, QGuiApplication, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import QApplication, QStyle, QVBoxLayout, QWidget
 
-from whisperwriter import app_paths
-from whisperwriter.i18n import QT_TRANSLATE_NOOP
-from whisperwriter.input_simulation import MODIFIER_RELEASE_TIMEOUT_S, active_window_id
-from whisperwriter.ui import theme
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.wayland.session import is_wayland
+from whispernib import app_paths
+from whispernib.i18n import QT_TRANSLATE_NOOP
+from whispernib.input_simulation import MODIFIER_RELEASE_TIMEOUT_S, active_window_id
+from whispernib.ui import theme
+from whispernib.ui.widgets.buttons import Button
+from whispernib.wayland.session import is_wayland
 # The content of the window is the correction panel (rc.5 item 5); everything that used to
 # be defined here for it stays importable from here (tests, main.py, tools).
-from whisperwriter.ui.correction_panel import (  # noqa: F401
+from whispernib.ui.correction_panel import (  # noqa: F401
     BODY_BACKGROUND, BODY_SPACING_EM, BOX_EXTRA_EM, CELL_PADDING_EM, COMMITTED_LINES, EDIT_LINES,
     FONT_POINT_SIZE, HOTKEY, KEYCAP_FONT_EM, KEYCAP_PADDING_EM, LIGHT_TEXT,
     MAX_ENTRIES, MIN_VISIBLE_ROWS, MISSING_AUDIO, NO_AUDIO_OUTPUT, PEAK_COUNT,

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-"""The character n-gram file of the candidate list (#275; the layout: whisperwriter/char_ngram.py).
+"""The character n-gram file of the candidate list (#275; the layout: whispernib/char_ngram.py).
 
     python tools/build_char_ngram.py build lm.arpa model.ngram --dump YYYYMMDD [--bits 32]
     python tools/build_char_ngram.py check lm.arpa model.ngram --text corpus.txt [--units 1000000]
@@ -36,7 +36,7 @@ import kept_out
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
-from whisperwriter import char_ngram as fmt  # noqa: E402
+from whispernib import char_ngram as fmt  # noqa: E402
 
 MOST_UNITS = 65535
 TOLERANCE = 1e-5

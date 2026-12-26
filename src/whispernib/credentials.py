@@ -44,8 +44,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from whisperwriter import app_paths
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib import app_paths
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 _log = logging.getLogger(__name__)
 
@@ -546,7 +546,7 @@ def env_key_applies(base_url, environ=None):
     """True when OPENAI_API_KEY is set and `base_url` is the OpenAI API (#132): the one case in
     which the environment's key is used. Every page that says where the key comes from asks
     this, so they cannot disagree with `effective_key`."""
-    from whisperwriter import server_version     # lazy: it imports httpx
+    from whispernib import server_version     # lazy: it imports httpx
     return _env_key(environ) is not None and server_version.is_openai(base_url)
 
 

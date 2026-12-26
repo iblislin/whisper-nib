@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 
-from whisperwriter import config_models  # noqa: E402
+from whispernib import config_models  # noqa: E402
 
 # Acronyms and names with a fixed spelling: a title word that matches one of these
 # case-insensitively must be spelled exactly so ('Use api' -> 'Use API').
@@ -115,7 +115,7 @@ class S3AlwaysSixteenKilohertz(FacadeCase):
         import numpy as np
         import soundfile as sf
         from unittest import mock
-        from whisperwriter import transcription
+        from whispernib import transcription
         self.load({'recording_options': {'sample_rate': 44100}})
         with mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': self.tmp}):
             name = transcription.save_recording(np.zeros(1600, dtype=np.int16), 3)
@@ -124,7 +124,7 @@ class S3AlwaysSixteenKilohertz(FacadeCase):
     def test_no_reader_takes_the_rate_from_the_config(self):
         # the readers (recording, saving, the API upload, whisper.cpp) use SAMPLE_RATE
         hits = []
-        for rel in ('src/whisperwriter/result_thread.py', 'src/whisperwriter/transcription.py'):
+        for rel in ('src/whispernib/result_thread.py', 'src/whispernib/transcription.py'):
             with open(os.path.join(REPO, rel), encoding='utf-8') as f:
                 text = f.read()
             self.assertIn('SAMPLE_RATE', text, f'control: {rel} uses the constant')
@@ -289,7 +289,7 @@ class F8HandEditedFolderIsChecked(FacadeCase):
 
 class F2Precedence(unittest.TestCase):
     def test_recordings_env_beats_config_beats_default(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         env = {'WHISPER_RECORDINGS_DIR': '/env/rec', 'APPDATA': '/appdata'}
         self.assertEqual(app_paths.recordings_dir('/cfg/rec', env, frozen=True), '/env/rec')
         self.assertEqual(app_paths.recordings_dir_source('/cfg/rec', env), 'env')
@@ -301,18 +301,18 @@ class F2Precedence(unittest.TestCase):
         self.assertEqual(app_paths.recordings_dir_source(None, env), 'default')
 
     def test_development_default_is_the_repo_recordings_folder(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         self.assertEqual(app_paths.recordings_dir(None, {}, frozen=False),
                          os.path.join(REPO, 'recordings'))
 
     def test_log_folder_config_beats_default(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         env = {'APPDATA': '/appdata'}
         self.assertEqual(app_paths.log_dir(env, configured='/cfg/logs'), '/cfg/logs')
         self.assertEqual(app_paths.log_dir(env), os.path.join('/appdata', 'WhisperNib', 'logs'))
 
     def test_configure_sets_what_the_argumentless_calls_return(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         self.addCleanup(app_paths.configure)
         from unittest import mock
         with mock.patch.dict(os.environ, {}, clear=False):
@@ -326,9 +326,9 @@ class F2Precedence(unittest.TestCase):
 
 class F6ReadersUseTheResolver(unittest.TestCase):
     def test_transcription_and_the_popup_follow_the_configured_folder(self):
-        from whisperwriter import app_paths
-        from whisperwriter import transcription
-        from whisperwriter.ui import correction_popup as cp
+        from whispernib import app_paths
+        from whispernib import transcription
+        from whispernib.ui import correction_popup as cp
         from unittest import mock
         self.addCleanup(app_paths.configure)
         with mock.patch.dict(os.environ, {}, clear=False):
@@ -344,7 +344,7 @@ class F6ReadersUseTheResolver(unittest.TestCase):
 class F7FrozenDoesNotPresetTheVariable(unittest.TestCase):
     def test_prepare_frozen_environment_leaves_the_variable_unset(self):
         import tempfile
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         from unittest import mock
         tmp = tempfile.mkdtemp()
         with open(os.path.join(tmp, app_paths.DEFAULT_CONFIG_FILE), 'w') as f:
@@ -445,7 +445,7 @@ class R1DescriptionsInOurOwnWords(unittest.TestCase):
                                      digests), [])
 
     def test_the_file_carries_the_apache_header(self):
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'config_models.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'config_models.py'), encoding='utf-8') as f:
             head = f.read().split('\n')[:2]
         self.assertEqual(head, ['# Copyright 2026 Iblis Lin <iblis@apache.org>',
                                 '# SPDX-License-Identifier: Apache-2.0'])

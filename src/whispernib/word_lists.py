@@ -11,9 +11,9 @@ by hand, imported) is cut by the engine: whisper.cpp keeps its tail.
 """
 from collections import namedtuple
 
-from whisperwriter import config_models
-from whisperwriter.personal_dictionary import key_of
-from whisperwriter.utils import ConfigManager
+from whispernib import config_models
+from whispernib.personal_dictionary import key_of
+from whispernib.utils import ConfigManager
 
 HOTWORDS = ('model_options', 'common', 'hotwords')
 REPLACEMENTS = ('post_processing', 'replacements')

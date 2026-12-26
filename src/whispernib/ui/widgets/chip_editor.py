@@ -24,10 +24,10 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from whisperwriter.ui.widgets.detach import detach
-from whisperwriter.ui.widgets.form_state import FocusFade, PromptLabel, set_error_state
-from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import ERROR, ROLE
+from whispernib.ui.widgets.detach import detach
+from whispernib.ui.widgets.form_state import FocusFade, PromptLabel, set_error_state
+from whispernib.ui import tokens
+from whispernib.ui.stylesheet import ERROR, ROLE
 from .flow_layout import FlowLayout
 from .buttons import Button
 from .icons import line_icon

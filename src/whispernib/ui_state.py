@@ -16,7 +16,7 @@ import json
 import os
 import tempfile
 
-from whisperwriter import app_paths
+from whispernib import app_paths
 
 
 def _load(path):

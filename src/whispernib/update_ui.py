@@ -32,7 +32,7 @@ All download sizes are written by `format_size` / `format_progress` of fomantic-
 
 rc.5 item 22 added the model download; since 0.2.1 #65 it is the settings' model list
 (ui/model_list.py) over ModelController, below: the list fetches the models release
-(src/whisperwriter/models.py), each row downloads in place with its own progress and 「取消」, and no dialog
+(src/whispernib/models.py), each row downloads in place with its own progress and 「取消」, and no dialog
 opens. The updater itself always fetches the app-only MSI, and copies the model in use into the
 models folder first when it is the one the full MSI bundles (UpdateController's
 `before_install`).
@@ -47,18 +47,18 @@ import threading
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QTimer, Signal
 from PySide6.QtGui import QAction
 
-from whisperwriter import icons
-from whisperwriter import install_files
-from whisperwriter import model_delete
-from whisperwriter import models
-from whisperwriter import msi_ready
-from whisperwriter import resumable
-from whisperwriter import update_toast
-from whisperwriter import updater
-from whisperwriter.download_queue import DownloadQueue
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
+from whispernib import icons
+from whispernib import install_files
+from whispernib import model_delete
+from whispernib import models
+from whispernib import msi_ready
+from whispernib import resumable
+from whispernib import update_toast
+from whispernib import updater
+from whispernib.download_queue import DownloadQueue
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.modal import ACCEPT, REJECT, Modal
+from whispernib.ui.widgets.worker_relay import WorkerRelay, reemit
 
 # English source texts (context 'update_ui'), translated where they are shown.
 CHECK_LABEL = QT_TRANSLATE_NOOP('update_ui', 'Check for updates')

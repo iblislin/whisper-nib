@@ -23,7 +23,7 @@ from PySide6.QtCore import QPoint, QRect, QSize, Qt
 from PySide6.QtGui import QMoveEvent, QResizeEvent
 from PySide6.QtWidgets import QApplication, QWidget
 
-from whisperwriter.ui.widgets.vertical_tabs import bar_from_the_start
+from whispernib.ui.widgets.vertical_tabs import bar_from_the_start
 
 PIECE_S = 0.015         # a piece ends with the first widget after this; one widget cannot be cut
 STRIP_PX = 150          # what is painted in one piece

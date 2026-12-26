@@ -16,18 +16,18 @@ WhisperWriter-specific settings widgets, composed from the generic `ui.widgets` 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
-from whisperwriter import config_models
-from whisperwriter import sound_devices
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.key_capture import (
+from whispernib import config_models
+from whispernib import sound_devices
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.key_capture import (
     ChordRecorder, chord_labels, chord_name, chord_text, unknown_key_names, win_hotkey_name,
 )
-from whisperwriter.ui.widgets.message import Message
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.inputs import Dropdown, TextInput
-from whisperwriter.ui.widgets.chip_editor import ChipEditor
-from whisperwriter.ui.widgets.list_editor import Column, ListEditor, TOGGLE
-from whisperwriter.ui.widgets.path_field import PathField
+from whispernib.ui.widgets.message import Message
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.inputs import Dropdown, TextInput
+from whispernib.ui.widgets.chip_editor import ChipEditor
+from whispernib.ui.widgets.list_editor import Column, ListEditor, TOGGLE
+from whispernib.ui.widgets.path_field import PathField
 
 # -- plain comma lists (hotwords, opencc_keep) ---------------------------------------------------
 
@@ -63,7 +63,7 @@ def validate_comma_item(row):
 
 def _dsl():
     # Imported lazily: transcription pulls in numpy, soundfile and the OpenAI client.
-    from whisperwriter import transcription
+    from whispernib import transcription
     return transcription
 
 
@@ -267,7 +267,7 @@ class KeyCaptureButton(Button):
 
 def qt_key_to_keycode(event):
     """A Qt key event as a key_listener.KeyCode (fallback capture; modifiers read as left)."""
-    from whisperwriter.key_listener import KeyCode
+    from whispernib.key_listener import KeyCode
     key = event.key()
     special = {
         Qt.Key_Control: KeyCode.CTRL_LEFT, Qt.Key_Shift: KeyCode.SHIFT_LEFT,
@@ -376,7 +376,7 @@ class WinHotkeyInput(QWidget):
     def _shown(name):
         """A stored or recorded hotkey as it reads on the keys ('ctrl+slash' -> 'Ctrl+/'); what
         is not a hotkey (yet) is shown as it is, and the error line says why (#161)."""
-        from whisperwriter.win_hotkey import display_hotkey    # lazily: it imports PySide6
+        from whispernib.win_hotkey import display_hotkey    # lazily: it imports PySide6
         try:
             return display_hotkey(name)
         except ValueError:
@@ -393,7 +393,7 @@ class WinHotkeyInput(QWidget):
             self.changed.emit()
 
     def error(self):
-        from whisperwriter import config_models
+        from whispernib import config_models
         return config_models.win_hotkey_error(self._value)    # the loader's own check
 
 
@@ -476,7 +476,7 @@ class WinHotkeyPanel(QWidget):
         self.restore_button.setVisible(bool(letter) and c.letter_freed())
 
     def free(self):
-        from whisperwriter.ui.widgets.modal import Modal
+        from whispernib.ui.widgets.modal import Modal
         letter = self.controller.win_letter()
         title = translate('settings_widgets', 'Make Win+{letter} available').format(letter=letter)
         text = (win_letter_explanation(letter) + '\n\n'
@@ -491,7 +491,7 @@ class WinHotkeyPanel(QWidget):
                           translate('settings_widgets', 'Could not finish: {error}').format(error=e))
 
     def restore(self):
-        from whisperwriter.ui.widgets.modal import Modal
+        from whispernib.ui.widgets.modal import Modal
         letter = self.controller.win_letter()
         title = translate('settings_widgets', 'Restore Win+{letter}').format(letter=letter)
         text = translate('settings_widgets', RESTORE_TEXT).format(letter=letter)
@@ -594,7 +594,7 @@ class SettingPathField(PathField):
 
     def __init__(self, mode, default_text=None, unset_text=None, env=None, environ=None,
                  start_folder=None, parent=None):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         # `mode` is the setting's `path` metadata: what its picker chooses and how the value
         # is checked.
         check = app_paths.folder_problem if mode == 'directory' else app_paths.file_problem

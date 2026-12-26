@@ -30,9 +30,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import app_paths, engine_notice, main, models, shipped_files  # noqa: E402
-from whisperwriter.ui.status_page import StatusPage  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import app_paths, engine_notice, main, models, shipped_files  # noqa: E402
+from whispernib.ui.status_page import StatusPage  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 CHANGED = '辨識引擎已改成 whisper.cpp。從 0.5.0 起不再提供 faster-whisper。'
 SERVER = '找不到 whisper-server。請改用 AppImage，或執行一次 tools/build-whispercpp-fork.sh。'

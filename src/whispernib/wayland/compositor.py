@@ -14,7 +14,7 @@ import queue
 import select
 import threading
 
-from whisperwriter.wayland import data_control, virtual_keys, wire
+from whispernib.wayland import data_control, virtual_keys, wire
 
 # The longest any request keeps its caller waiting (s); each wait inside has a shorter limit.
 CALL_TIMEOUT_S = 4.0

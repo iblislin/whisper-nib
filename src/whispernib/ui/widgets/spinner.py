@@ -17,13 +17,13 @@ microphone stays, then rests `LOGO_SPIN_PAUSE_MS` before the next turn.
 """
 from PySide6.QtGui import QColor
 
-from whisperwriter import icons
-from whisperwriter.ui import motion
-from whisperwriter.ui.tokens import (
+from whispernib import icons
+from whispernib.ui import motion
+from whispernib.ui.tokens import (
     BUTTON_TEXT_INVERTED, EASE_IN_OUT, ENGRAVE_INK, LABEL_BACKGROUND, LOGO_SPIN_MS,
     LOGO_SPIN_PAUSE_MS,
 )
-from whisperwriter.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.colour import qcolor
 
 
 class SpinnerPainter:

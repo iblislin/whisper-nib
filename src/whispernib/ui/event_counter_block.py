@@ -10,13 +10,13 @@ was measured and the longest pause. 「複製」 copies all rows as plain text; 
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from whisperwriter.event_counter import EventCounter
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui import theme
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.clipboard_calls import copy_text
-from whisperwriter.ui.widgets.table import Table
+from whispernib.event_counter import EventCounter
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui import theme
+from whispernib.ui.stylesheet import ROLE
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.clipboard_calls import copy_text
+from whispernib.ui.widgets.table import Table
 
 CONTEXT = 'event_counter_block'
 SHOWN_ROWS = 20

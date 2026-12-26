@@ -42,13 +42,13 @@ APP = QApplication.instance() or QApplication(sys.argv)
 import transcript_job_support as support  # noqa: E402
 from shown_windows_support import ShownWindows  # noqa: E402
 from test_theme import themed  # noqa: E402
-from whisperwriter import engine_gate, gui_thread  # noqa: E402
-from whisperwriter.transcription import TimedText  # noqa: E402
-from whisperwriter.transcripts import job  # noqa: E402
-from whisperwriter.transcripts import queue as tqueue  # noqa: E402
-from whisperwriter.transcripts.store import TranscriptStore  # noqa: E402
-from whisperwriter.ui import export_toolbox  # noqa: E402
-from whisperwriter.ui import transcripts_view as tw  # noqa: E402
+from whispernib import engine_gate, gui_thread  # noqa: E402
+from whispernib.transcription import TimedText  # noqa: E402
+from whispernib.transcripts import job  # noqa: E402
+from whispernib.transcripts import queue as tqueue  # noqa: E402
+from whispernib.transcripts.store import TranscriptStore  # noqa: E402
+from whispernib.ui import export_toolbox  # noqa: E402
+from whispernib.ui import transcripts_view as tw  # noqa: E402
 
 class Blocker:
     """A FakeTranscribe answer that stops the engine at call number `at` until released."""

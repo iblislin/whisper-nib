@@ -134,7 +134,7 @@ class DeleteIsRed(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.chinese = scan.catalogue_translations(
-            os.path.join(scan.TRANSLATIONS, 'whisperwriter_zh_TW.ts'))
+            os.path.join(scan.TRANSLATIONS, 'whispernib_zh_TW.ts'))
         cls.found = deleting(buttons(scan.package_trees()), cls.chinese)
 
     def test_every_one_is_red(self):

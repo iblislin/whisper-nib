@@ -36,14 +36,14 @@ APP = QApplication.instance() or QApplication([])
 from test_label_sample import running  # noqa: E402
 from test_label_scale import SCREENS, TASKBAR  # noqa: E402
 from test_theme import themed  # noqa: E402
-from whisperwriter import icons  # noqa: E402
-from whisperwriter.ui import label_editor, label_place, transcript_box  # noqa: E402
-from whisperwriter.ui.label_editor import LabelEditor, Start, Toolbar  # noqa: E402
-from whisperwriter.ui.label_place import DEFAULT_PLACE, Place  # noqa: E402
-from whisperwriter.ui.label_sample import SampleBox, SampleLabel  # noqa: E402
-from whisperwriter.ui.label_style import STYLES  # noqa: E402
-from whisperwriter.ui.tokens import SNAP_PX  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import (  # noqa: E402
+from whispernib import icons  # noqa: E402
+from whispernib.ui import label_editor, label_place, transcript_box  # noqa: E402
+from whispernib.ui.label_editor import LabelEditor, Start, Toolbar  # noqa: E402
+from whispernib.ui.label_place import DEFAULT_PLACE, Place  # noqa: E402
+from whispernib.ui.label_sample import SampleBox, SampleLabel  # noqa: E402
+from whispernib.ui.label_style import STYLES  # noqa: E402
+from whispernib.ui.tokens import SNAP_PX  # noqa: E402
+from whispernib.ui.widgets.widget_lists import (  # noqa: E402
     set_style_sheet, top_level_widgets,
 )
 

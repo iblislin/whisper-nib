@@ -10,9 +10,9 @@ shown as the reason: `detail` gives it to the page, which has it as a tooltip, f
 import sys
 from typing import NamedTuple
 
-from whisperwriter import error_log
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.transcripts import failure
+from whispernib import error_log
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.transcripts import failure
 
 CONTEXT = 'transcripts'
 

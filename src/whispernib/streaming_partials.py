@@ -45,7 +45,7 @@ _STOP = object()
 
 
 def model_dir(environ=None):
-    from whisperwriter import models
+    from whispernib import models
     return os.path.join(models.models_dir(environ), MODEL_FOLDER)
 
 
@@ -73,7 +73,7 @@ def available(environ=None):
 
 
 def setting_on():
-    from whisperwriter.utils import ConfigManager
+    from whispernib.utils import ConfigManager
     return bool(ConfigManager.get_config_value('misc', 'streaming_partials'))
 
 

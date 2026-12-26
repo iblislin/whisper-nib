@@ -60,7 +60,7 @@ not contradict each other. They have different denominators:
 
 ## Parts
 
-New modules are in `src/whisperwriter/`. "Order" is the order to build them.
+New modules are in `src/whispernib/`. "Order" is the order to build them.
 
 | Part | Module | On disk | In memory | Order |
 |---|---|---:|---:|---:|
@@ -113,7 +113,7 @@ of (d) are not in it: they follow from the text of the syllable. The questions a
 - **Time** [M]. Opened in 0.7 ms. One question: is it a word 0.8 µs (0.2 in the dict), its readings 2.0 µs (0.4), the words of a sound 9.4
   µs (0.3). A whole list: see (b).
 - **Memory** [M]. 2.4 MB after opening and 3.3 MB after three lists, against 82 MB.
-- **It ships** (2026-12-26, #373): `src/whisperwriter/lexicon-1.bin`, with the frequencies of the mixed `s2tw` counts, 2,353,904 bytes. `lexicon.SHIPPED` names the file
+- **It ships** (2026-12-26, #373): `src/whispernib/lexicon-1.bin`, with the frequencies of the mixed `s2tw` counts, 2,353,904 bytes. `lexicon.SHIPPED` names the file
   and the CC-CEDICT it was made from; the same input gave the same bytes again. `homophone_candidates.lexicon_path` is the one place that says where the file lies. Only when
   the shipped one is missing or damaged does the program make one from a downloaded CC-CEDICT, without frequencies.
 - **Tests.** Over the whole CC-CEDICT, `tools/build_lexicon.py check`: 0 answers differ for every word, reading, line count, one neighbour
@@ -593,7 +593,7 @@ a missing or damaged file. Built after 0.4.0 is final and after the two verdicts
 
 | | Trigram, 49.6 MB | Dictionary, 2.4 MB |
 |---|---|---|
-| Place at run time | beside `char_ngram.py` in `src/whisperwriter/` (`.gitignore`d) | beside `lexicon.py` in `src/whisperwriter/` |
+| Place at run time | beside `char_ngram.py` in `src/whispernib/` (`.gitignore`d) | beside `lexicon.py` in `src/whispernib/` |
 | Comes from | an asset of a release of this repository; the address and the SHA-256 in `packaging/linux/pins.env`, which both builds read, as for the voice-activity model | git, as a plain file |
 | Why | a clone is 35 MB today: in git it would add 28 MB, and as much again for each new version. Git LFS keeps the clone small, but every CI checkout counts against the traffic of the account, and someone without LFS gets a pointer file that looks like the model | 1.3 MB in a clone, changes hardly ever, and someone who runs from source has it without a network |
 | From source | one command of `docs/dev-setup.md` fetches it by digest; without it the order by frequency | nothing to do |

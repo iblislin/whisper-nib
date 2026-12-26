@@ -49,7 +49,7 @@ import threading
 import time
 import unicodedata
 
-from whisperwriter import token_table
+from whispernib import token_table
 
 GGML_FILE_MAGIC = 0x67676d6c   # "ggml", whisper_model_load
 _HPARAMS = 11                  # int32 values after the magic: n_vocab ... ftype

@@ -37,10 +37,10 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 app = QApplication([])
 
-from whisperwriter.transcripts import live_session  # noqa: E402
-from whisperwriter.ui import app_window, block_glide, capture_label, motion  # noqa: E402
-from whisperwriter.ui import ratio_bar, rec_indicator, theme  # noqa: E402
-from whisperwriter.ui.widgets import (  # noqa: E402
+from whispernib.transcripts import live_session  # noqa: E402
+from whispernib.ui import app_window, block_glide, capture_label, motion  # noqa: E402
+from whispernib.ui import ratio_bar, rec_indicator, theme  # noqa: E402
+from whispernib.ui.widgets import (  # noqa: E402
     fold_slide, form_state, leaving_rows, screen_beat, scrollbar, table, vertical_tabs,
 )
 

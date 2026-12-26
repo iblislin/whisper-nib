@@ -38,9 +38,9 @@ import json
 import os
 import threading
 
-from whisperwriter import app_paths
-from whisperwriter import model_delete
-from whisperwriter import models
+from whispernib import app_paths
+from whispernib import model_delete
+from whispernib import models
 
 UNUSED_DAYS = 30
 FIRST_DAY = datetime.date(2026, 12, 25)     # there was no such record before

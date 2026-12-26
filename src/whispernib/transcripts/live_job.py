@@ -29,9 +29,9 @@ import traceback
 
 from PySide6.QtCore import QObject, Signal
 
-from whisperwriter import engine_gate
-from whisperwriter.transcripts import failure, job, store
-from whisperwriter.transcripts.segmenter import Span
+from whispernib import engine_gate
+from whispernib.transcripts import failure, job, store
+from whispernib.transcripts.segmenter import Span
 
 SAMPLE_RATE = job.SAMPLE_RATE
 READ_POLL_S = 0.2           # how long the job sleeps when the file holds nothing new
@@ -83,18 +83,18 @@ def run_live_job(reader, *, recording_ended, engine, unavailable, events, cancel
         log: gets one line for each error; never recognised text.
     """
     if log is None:
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         log = ConfigManager.console_print
     status, error = store.DONE, None
     try:
         if read_span is None:
             raise ValueError('run_live_job needs read_span')
         if transcribe is None:
-            from whisperwriter import transcription
+            from whispernib import transcription
             transcribe = transcription.transcribe_timed
         start_at = round(resume_after_s * SAMPLE_RATE)      # int() can lose a sample: 1001 / 16000
         if segmenter is None:
-            from whisperwriter.transcripts import live_segmenter
+            from whispernib.transcripts import live_segmenter
             segmenter = live_segmenter.LiveSegmenter(start_at=start_at)
         _LiveJob(reader, recording_ended=recording_ended, events=events, cancelled=cancelled,
                  segmenter=segmenter, read_span=read_span, start_at=start_at,
@@ -152,7 +152,7 @@ class _LiveJob:
         self._second = second_pass
         self._texts = {}                    # {cue index: text} of the lines not reviewed yet
         if second_pass is not None:
-            from whisperwriter.transcripts import second_pass as rules
+            from whispernib.transcripts import second_pass as rules
             self._rules = rules
             self._texts.update(texts)
             for sentence in pending:

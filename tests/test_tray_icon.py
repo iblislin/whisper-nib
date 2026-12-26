@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #77, narrowed by #124: the two ACTIVE tray pictures are white line art on a SOLID rounded square
-with no outer border (transcribing: Fomantic's primary blue; recording: red). src/whisperwriter/
+with no outer border (transcribing: Fomantic's primary blue; recording: red). src/whispernib/
 tray_icon.py draws them and tools/tray_icon_sketches.py renders the same function. The idle
 picture is the 0.3.0 logo icon (tray.logo_icon, pinned in tests/test_tray.py), never a square.
 
@@ -23,9 +23,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import icons  # noqa: E402
-from whisperwriter import tray_icon  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
+from whispernib import icons  # noqa: E402
+from whispernib import tray_icon  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
 
 LOGICAL_SIZES = (16, 20, 24, 32)
 SCALES = (1.0, 1.25, 1.5, 2.0)

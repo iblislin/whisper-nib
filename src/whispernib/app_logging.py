@@ -14,7 +14,7 @@ import sys
 
 # Every logger the application creates, by the name it is given to logging.getLogger. A
 # module that uses __name__ is listed by its dotted name. tests/test_app_logging.py scans
-# src/whisperwriter for those calls and fails when one is missing here. 'whisperwriter.audio'
+# src/whispernib for those calls and fails when one is missing here. 'whispernib.audio'
 # is not listed: audio_stats gives it its own file handler and propagate = False.
 APP_LOGGERS = (
     'app_window',
@@ -29,17 +29,17 @@ APP_LOGGERS = (
     'pause_watch',                 # #332: a page's name, a length and a time
     'pace_watch',                  # #407: a movement's name (from the source) and numbers
     'dictionary_page',             # #224: the type of an error, never a word of the user
-    'whisperwriter.ui.transcript_box',
+    'whispernib.ui.transcript_box',
     # #48: these log only exception type names and states, never a key, code or token.
-    'whisperwriter.app_sign_in',
-    'whisperwriter.credentials',
-    'whisperwriter.key_health',
-    'whisperwriter.mic_noise',     # #150: one traceback, once
-    'whisperwriter.server_details',    # #383: only the type of an error
-    'whisperwriter.elevated_window',   # #159: a file name or a window class, never a title
-    'whisperwriter.run_as_admin',      # #159: the setting turned on or off, how a restart started
-    'whisperwriter.tray',              # #191: each tray activation and its reason
-    'whisperwriter.win_tray_select',   # #191: the click guard installed, each double click kept
+    'whispernib.app_sign_in',
+    'whispernib.credentials',
+    'whispernib.key_health',
+    'whispernib.mic_noise',     # #150: one traceback, once
+    'whispernib.server_details',    # #383: only the type of an error
+    'whispernib.elevated_window',   # #159: a file name or a window class, never a title
+    'whispernib.run_as_admin',      # #159: the setting turned on or off, how a restart started
+    'whispernib.tray',              # #191: each tray activation and its reason
+    'whispernib.win_tray_select',   # #191: the click guard installed, each double click kept
 )
 
 # The one handler configure() attaches; calling configure() again reuses it.

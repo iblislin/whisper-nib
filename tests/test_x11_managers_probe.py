@@ -18,8 +18,8 @@ import sandboxed  # noqa: E402,F401
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'src'))
 
-from whisperwriter import x11_loan  # noqa: E402
-from whisperwriter.clipboard_types import LOST  # noqa: E402
+from whispernib import x11_loan  # noqa: E402
+from whispernib.clipboard_types import LOST  # noqa: E402
 
 PATH = os.path.join(ROOT, 'tools', 'clipboard-probe', 'x11_managers.py')
 WORDS = {word: f'{word}-text1.' for word in ('old', 'dictated', 'second', 'newer')}

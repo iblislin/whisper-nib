@@ -35,7 +35,7 @@ import unittest
 from typing import NamedTuple
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MAIN = os.path.join(REPO, 'src', 'whisperwriter', 'main.py')
+MAIN = os.path.join(REPO, 'src', 'whispernib', 'main.py')
 APP_CLASS = 'WhisperWriterApp'
 
 WIDGET, GUI_ONLY = 'widget', 'gui-only'
@@ -202,7 +202,7 @@ class TheKeyListenerTouchesNoWidget(unittest.TestCase):
         self.assertEqual(GUI_ATTRS - assigned, set())
 
     def test_the_activity_callback_imports_no_qt(self):
-        path = os.path.join(REPO, 'src', 'whisperwriter', 'last_paste.py')
+        path = os.path.join(REPO, 'src', 'whispernib', 'last_paste.py')
         with open(path, encoding='utf-8') as handle:
             tree = ast.parse(handle.read())
         modules = set()

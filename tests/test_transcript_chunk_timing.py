@@ -32,8 +32,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from whisperwriter.transcription import TimedText  # noqa: E402
-from whisperwriter.transcripts import chunk_timing, job, segmenter  # noqa: E402
+from whispernib.transcription import TimedText  # noqa: E402
+from whispernib.transcripts import chunk_timing, job, segmenter  # noqa: E402
 
 import transcript_job_support as support  # noqa: E402
 

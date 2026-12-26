@@ -12,7 +12,7 @@ import os
 import tempfile
 import time
 
-from whisperwriter.wayland.wire import Refused, read_uint, uint
+from whispernib.wayland.wire import Refused, read_uint, uint
 
 INTERFACE = 'zwp_virtual_keyboard_manager_v1'
 

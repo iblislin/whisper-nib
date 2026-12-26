@@ -29,13 +29,13 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import fake_keyring  # noqa: E402
-from whisperwriter import api_watch  # noqa: E402
-from whisperwriter import app_sign_in  # noqa: E402
-from whisperwriter import bounded_http as bh  # noqa: E402
-from whisperwriter import credentials  # noqa: E402
-from whisperwriter import key_health  # noqa: E402
-from whisperwriter import server_details  # noqa: E402
-from whisperwriter import server_version  # noqa: E402
+from whispernib import api_watch  # noqa: E402
+from whispernib import app_sign_in  # noqa: E402
+from whispernib import bounded_http as bh  # noqa: E402
+from whispernib import credentials  # noqa: E402
+from whispernib import key_health  # noqa: E402
+from whispernib import server_details  # noqa: E402
+from whispernib import server_version  # noqa: E402
 
 LARGE = 50_000_000
 PEAK = 10_000_000
@@ -253,7 +253,7 @@ class NoRequestPastTheLimit(unittest.TestCase):
     """The scan of #395: a new request to a server goes through bounded_http, and gets a row in READERS."""
 
     def test_the_program_makes_none(self):
-        folder, asked, found = os.path.join(REPO, 'src', 'whisperwriter'), 0, []
+        folder, asked, found = os.path.join(REPO, 'src', 'whispernib'), 0, []
         for here, _, names in os.walk(folder):
             for name in names:
                 if not name.endswith('.py'):

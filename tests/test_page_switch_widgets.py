@@ -41,8 +41,8 @@ from theme_support import apply_theme_fresh  # noqa: E402
 
 from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
+from whispernib.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402  (GC-safe, #119)
+from whispernib.ui.widgets.widget_lists import all_widgets  # noqa: E402
 
 SETTLE_ROUNDS = 20   # processEvents passes after a switch, the same count the probe uses
 
@@ -58,8 +58,8 @@ class PagesAreBuiltOnce(unittest.TestCase):
         os.environ['QT_QPA_PLATFORM'] = probe.shared.offscreen_platform(1.0, cls.root)
 
         import semantic_gap as gap
-        from whisperwriter import error_log, i18n
-        from whisperwriter.ui import theme
+        from whispernib import error_log, i18n
+        from whispernib.ui import theme
         cls.app = QApplication.instance() or QApplication(sys.argv)
         cls.saved_app = (cls.app.font(), cls.app.palette(), cls.app.styleSheet(),
                          cls.app.style().objectName())
@@ -78,7 +78,7 @@ class PagesAreBuiltOnce(unittest.TestCase):
             patch.start()
         # records every top-level window shown from the build on (#14): the main window itself is
         # the one that may be
-        from whisperwriter.ui.app_window import AppWindow
+        from whispernib.ui.app_window import AppWindow
         cls.shown = ShownWindows(allowed_types=(AppWindow,)).install()
         cls.window = probe.build_window(cls.app, cls.scenes)
         # the other pages' data, and the 逐字稿 view that main.py builds on the first visit (#80)
@@ -86,8 +86,8 @@ class PagesAreBuiltOnce(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        from whisperwriter import i18n
-        from whisperwriter.ui import theme
+        from whispernib import i18n
+        from whispernib.ui import theme
         cls.shown.remove()
         for patch in cls.patches:
             patch.stop()
@@ -164,7 +164,7 @@ class PagesAreBuiltOnce(unittest.TestCase):
     def test_the_check_is_not_fooled_by_an_empty_page(self):
         """The control of the control: a page with no data reports zero, so the test above fails
         for it (a fresh window that nobody filled)."""
-        from whisperwriter.ui.app_window import AppWindow
+        from whispernib.ui.app_window import AppWindow
         empty = AppWindow()
         self.scenes.keep.append(empty)
         report = probe.full_data_report(empty)

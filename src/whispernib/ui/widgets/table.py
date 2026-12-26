@@ -38,9 +38,9 @@ from fomantic_qt.table import Block, RowSpec, Span
 from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QSize, Qt, Signal
 from PySide6.QtWidgets import QLabel, QLayout, QScrollArea, QToolTip, QWidget
 
-from whisperwriter.ui import motion
-from whisperwriter.ui.widgets import tooltip_popup
-from whisperwriter.ui.widgets.fold_slide import FoldSlide, prepare, settle
+from whispernib.ui import motion
+from whispernib.ui.widgets import tooltip_popup
+from whispernib.ui.widgets.fold_slide import FoldSlide, prepare, settle
 
 # Block(widget): a widget cell that fills its cell and wraps with the column (a state text that
 # may break at a space); a plain widget cell keeps its size hint (a button)

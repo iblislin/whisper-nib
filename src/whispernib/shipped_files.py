@@ -30,9 +30,9 @@ import os
 import sys
 import threading
 
-from whisperwriter import app_paths
-from whisperwriter import model_notice
-from whisperwriter import models
+from whispernib import app_paths
+from whispernib import model_notice
+from whispernib import models
 
 # setting key under model_options.whispercpp -> the shipped defaults, relative to the install
 # folder (the Windows MSI's server, then the AppImage's)
@@ -193,7 +193,7 @@ def use(key, automatic=False):
     """Set `key` to its shipped default and save the configuration. `automatic` (start-up)
     leaves alone a file that does not exist yet or still has upgrade questions to ask: saving
     would answer them. A failed save is printed; the value holds for this run."""
-    from whisperwriter.utils import ConfigManager
+    from whispernib.utils import ConfigManager
     relative = shipped(key)
     if relative is None:
         return
@@ -215,7 +215,7 @@ def repair():
     """Once, at start-up: a path into an install folder of this program that is certainly gone
     gets the shipped default, and so does the VAD file an earlier version left here (`left_over`).
     Every other missing path is only stood in for (`used`)."""
-    from whisperwriter.utils import ConfigManager
+    from whispernib.utils import ConfigManager
     section = ConfigManager.get_config_section('model_options', 'whispercpp') or {}
     for key in SHIPPED:
         configured = section.get(key)

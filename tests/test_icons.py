@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-src/whisperwriter/icons.py: Phosphor icons rendered from SVG at the device pixel ratio, with the weight
+src/whispernib/icons.py: Phosphor icons rendered from SVG at the device pixel ratio, with the weight
 picked by PHYSICAL size (.claude/rules/ui-design.md: Thin at >= 24 px, Regular below).
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_icons
@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from whisperwriter import icons  # noqa: E402
+from whispernib import icons  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 

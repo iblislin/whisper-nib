@@ -31,8 +31,8 @@ import time
 import numpy as np
 from PySide6.QtCore import QObject, Signal
 
-from whisperwriter import engine_gate
-from whisperwriter.transcripts import (chunk_timing, failure, media, segmenter, session_audio, store,
+from whispernib import engine_gate
+from whispernib.transcripts import (chunk_timing, failure, media, segmenter, session_audio, store,
                                        subtitles)
 
 SAMPLE_RATE = media.SAMPLE_RATE
@@ -103,7 +103,7 @@ def shape_pieces(pieces, span, last_end):
 def _attempt(audio, engine, unavailable, transcribe, context):
     """One try at a sentence, with the gate held. Returns (pieces, model, None) when it
     worked and (None, None, reason) when the engine is not there."""
-    from whisperwriter import models
+    from whispernib import models
     model = engine()
     if model is None:
         return None, None, unavailable() or 'reloading'
@@ -190,12 +190,12 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
     `<ExceptionName>: <message>` (see `failure`).
     """
     if transcribe is None:
-        from whisperwriter import transcription
+        from whispernib import transcription
         transcribe = transcription.transcribe_timed
     if gate is None:
         gate = engine_gate.GATE
     if log is None:
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         log = ConfigManager.console_print
     timing = chunk_timing.FileTiming(source_path, clock=clock, log=log)
     status, error = store.DONE, None

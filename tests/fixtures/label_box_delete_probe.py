@@ -35,7 +35,7 @@ os.environ['APPDATA'] = tempfile.mkdtemp(prefix='wwbox-probe')      # never a re
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from whisperwriter.ui import rec_indicator  # noqa: E402
+from whispernib.ui import rec_indicator  # noqa: E402
 
 FILLER = 300_000        # events Qt works through, without any Python code, before the box's deletion
 app = QApplication([])

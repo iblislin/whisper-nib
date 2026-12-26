@@ -23,10 +23,10 @@ import functools
 import os
 import stat
 
-from whisperwriter import app_paths
-from whisperwriter import models
-from whisperwriter import resumable
-from whisperwriter import simulate
+from whispernib import app_paths
+from whispernib import models
+from whispernib import resumable
+from whispernib import simulate
 
 # What the list of faster-whisper models downloaded, up to 0.4 (#54): the folders `ct2/<key>`, and
 # every file one of them can hold. model.bin first: when it cannot be removed (a program holds it),
@@ -166,7 +166,7 @@ def delete_parts(spec, environ=None):
 def _profiles():
     """{profile name: its settings, as ConfigManager.apply_profile lays them over} of every profile that
     can be read."""
-    from whisperwriter import config_upgrade, utils
+    from whispernib import config_upgrade, utils
     import yaml
     found = {}
     for directory in utils.profile_dirs():
@@ -203,7 +203,7 @@ Below = collections.namedtuple('Below', 'covered model_options misc')
 
 def below_profile():
     """The Below of the saved settings. For the GUI thread, which changes them."""
-    from whisperwriter.utils import ConfigManager
+    from whispernib.utils import ConfigManager
     try:
         name, settings = ConfigManager.below_profile()
     except RuntimeError:            # no configuration (a list built on its own)
@@ -222,7 +222,7 @@ def _over(below, above):
 
 def _preview_plan(options, selected, environ):
     """What the live preview would start with for the model file `selected`, or None."""
-    from whisperwriter import whispercpp_preview
+    from whispernib import whispercpp_preview
     section = _section(options, 'whispercpp')
     plan = whispercpp_preview.plan(
         selected, section.get('stream_precision') or whispercpp_preview.DEFAULT_PRECISION,
@@ -272,7 +272,7 @@ def profile_selections(environ=None, below=None):
 def in_use(model_options, preview_on, engine=None, environ=None):
     """{normalised path: IN_USE or PREVIEW} of what the saved settings
     `model_options` and the running `engine` (None: none, or still being built) hold."""
-    from whisperwriter import whispercpp_preview
+    from whispernib import whispercpp_preview
     options = model_options or {}
     section = _section(options, 'whispercpp')
     found = {}

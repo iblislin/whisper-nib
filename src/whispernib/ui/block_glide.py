@@ -22,10 +22,10 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QRect, QRe
 from PySide6.QtGui import QPainter, QRegion
 from PySide6.QtWidgets import QApplication, QWidget
 
-from whisperwriter.ui import motion, tokens
-from whisperwriter.ui.widgets.colour import qcolor
-from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
-from whisperwriter.ui.widgets.page_picture import WindowPicture, to_window_pixels
+from whispernib.ui import motion, tokens
+from whispernib.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.live_animation import live_animation, while_alive
+from whispernib.ui.widgets.page_picture import WindowPicture, to_window_pixels
 
 GLIDE_MS = tokens.DURATION_FAST_MS
 

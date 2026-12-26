@@ -36,10 +36,10 @@ from PySide6.QtCore import QPoint, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QCursor, QFontMetricsF, QGuiApplication, QRegion
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
-from whisperwriter import error_log
-from whisperwriter.ui.widgets.detach import detach
-from whisperwriter.ui.rec_indicator import needs_mask, x11_compositor_running
-from whisperwriter.ui.tokens import TOAST_DISPLAY_MS
+from whispernib import error_log
+from whispernib.ui.widgets.detach import detach
+from whispernib.ui.rec_indicator import needs_mask, x11_compositor_running
+from whispernib.ui.tokens import TOAST_DISPLAY_MS
 
 ELLIPSIS = '…'
 TIMES = '×'

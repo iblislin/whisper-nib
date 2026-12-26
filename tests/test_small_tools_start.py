@@ -29,10 +29,10 @@ import soundfile as sf
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import transcription  # noqa: E402
-from whisperwriter.key_listener import KeyCode  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import transcription  # noqa: E402
+from whispernib.key_listener import KeyCode  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 
 def tool(name):

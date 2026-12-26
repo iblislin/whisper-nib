@@ -30,7 +30,7 @@ import os
 import threading
 from typing import NamedTuple
 
-from whisperwriter.i18n import QT_TRANSLATE_NOOP
+from whispernib.i18n import QT_TRANSLATE_NOOP
 
 MAX_LENGTH = 448
 PROMPT_CAP = MAX_LENGTH // 2 - 1
@@ -76,11 +76,11 @@ def context(settings):
 def details_for(use_api, base_url, api_model, model_path):
     """What the model of these settings says about itself (model_details, #383): the server's kept
     answer, or the header of the local file. Reads a file, so not on the GUI thread; asks no server."""
-    from whisperwriter import model_details
+    from whispernib import model_details
     if use_api:
-        from whisperwriter import server_details
+        from whispernib import server_details
         return server_details.details(base_url or '', api_model)
-    from whisperwriter import models
+    from whispernib import models
     path = models.resolve_model(model_path).path
     return model_details.of_whisper_file(path) if path else model_details.unknown('')
 
@@ -95,7 +95,7 @@ def room_for(member, details, use_api):
     kept = 'end' if member == 'prompt' or not use_api else KEPT_BY_SERVER
     if value is None:
         return Room(PROMPT_CAP, kept)
-    from whisperwriter import model_details
+    from whispernib import model_details
     return Room(value.limit, getattr(value, 'keeps', None) or kept,
                 value.unit == model_details.CHARACTERS, said=True)
 
@@ -200,7 +200,7 @@ def bundled_tokenizer_file():
     """The multilingual Whisper tokenizer.json shipped in the app's assets dir (the bundle when
     frozen), or None when the file is not there. The Windows MSI has no Hugging Face cache and
     no CTranslate2 model folder, so this is what counts there (rc.6)."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     path = os.path.join(app_paths.bundle_dir(), 'assets', BUNDLED_TOKENIZER)
     return path if os.path.isfile(path) else None
 
@@ -247,7 +247,7 @@ class FileTokenizer:
 
     def count(self, text):
         """The tokens of `text` as it is; special ones that are written out (`<|zh|>`) are text."""
-        from whisperwriter import whispercpp_tokens
+        from whispernib import whispercpp_tokens
         return whispercpp_tokens.count_tokens(self._vocabulary, text)
 
 
@@ -262,7 +262,7 @@ def load_tokenizer(path):
 
 @functools.lru_cache(maxsize=4)
 def _load(path):
-    from whisperwriter import token_table, whispercpp_tokens
+    from whispernib import token_table, whispercpp_tokens
     try:
         table = token_table.shipped()
         if table is not None and table.is_of_tokenizer(path):

@@ -34,9 +34,9 @@ STYLES = (('bar', '長條'), ('ring', '圓形'))
 
 def messages():
     """name: (text, colour, icon), the texts as the program says them."""
-    from whisperwriter import correction_paste as paste
-    from whisperwriter import error_log
-    from whisperwriter.ui import tokens
+    from whispernib import correction_paste as paste
+    from whispernib import error_log
+    from whispernib.ui import tokens
     return {'green': (paste.notice(paste.REPLACED, count=5), tokens.GREEN, 'arrows-clockwise'),
             'orange': (paste.notice(paste.UNSUPPORTED), tokens.ORANGE, 'copy'),
             'long': (paste.notice(paste.OVERTAKEN, count=12), tokens.ORANGE, 'copy'),
@@ -144,7 +144,7 @@ def sheet(path, columns, size, shown, cells):
 
 def on_its_way(style):
     """A take begins while a message shows: three quarters of the way."""
-    from whisperwriter.ui import motion
+    from whispernib.ui import motion
     with mock.patch.object(motion, 'motion_reduced', return_value=False):
         scene = Scene(style=style, dictate=False).say().dictate()
     glide = scene.status.message_label().glide
@@ -206,9 +206,9 @@ def draw(out):
 
 def failed_paste(out, app):
     """A failed paste, of a dictation and of a correction, in both languages: it says what to do."""
-    from whisperwriter import correction_paste as paste
-    from whisperwriter import error_log, i18n
-    from whisperwriter.ui import tokens
+    from whispernib import correction_paste as paste
+    from whispernib import error_log, i18n
+    from whispernib.ui import tokens
 
     def of(code):
         return lambda: error_log.entry_label({'category': error_log.PASTE, 'code': code})
@@ -243,8 +243,8 @@ def main(argv=None):
         sys.path.insert(0, os.path.join(REPO, 'src'))
         from PySide6.QtWidgets import QApplication
 
-        from whisperwriter import i18n, seasonal
-        from whisperwriter.ui import motion, theme
+        from whispernib import i18n, seasonal
+        from whispernib.ui import motion, theme
         app = QApplication.instance() or QApplication(sys.argv)
         i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
         theme.apply_theme(app)

@@ -31,8 +31,8 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 import fomantic_qt  # noqa: E402
 from fomantic_qt import fonts as fqt_fonts  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.ui import theme  # noqa: E402
+from whispernib.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
+from whispernib.ui import theme  # noqa: E402
 from theme_support import apply_theme_fresh  # noqa: E402
 
 STACK = ['FQT Latin', 'Noto Sans CJK TC', 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC']
@@ -106,7 +106,7 @@ class ApplicationFont(unittest.TestCase):
         self.assertEqual(list(theme.CJK_FALLBACK_FAMILIES), STACK[1:])
         pattern = re.compile(r'FQT Latin|Noto Sans|JhengHei|PingFang')
         found = {}
-        root = os.path.join(REPO, 'src', 'whisperwriter')
+        root = os.path.join(REPO, 'src', 'whispernib')
         for folder, dirs, names in os.walk(root):
             dirs[:] = [d for d in dirs if d != '__pycache__']
             for name in names:
@@ -226,7 +226,7 @@ class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
 
     def test_the_simulate_switch_makes_the_real_loader_fail(self):
-        from whisperwriter import simulate
+        from whispernib import simulate
         simulate.disarm()
         self.addCleanup(simulate.disarm)
         simulate.arm('font')
@@ -240,7 +240,7 @@ class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
         self.assertEqual(simulate.armed(), [])                            # spent: one start only
 
     def test_without_the_switch_the_real_loader_gives_fqt_latin(self):
-        from whisperwriter import simulate
+        from whispernib import simulate
         simulate.disarm()
         self.assertEqual(theme.latin_family(log=self.lines.append,
                                             report=lambda *a, **k: self.reports.append(a)),
@@ -273,7 +273,7 @@ class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
         real = fomantic_qt.load_fonts
         fomantic_qt.load_fonts = self.never()
         self.addCleanup(setattr, fomantic_qt, 'load_fonts', real)
-        from whisperwriter import error_log
+        from whispernib import error_log
         seen = []
         real_report = error_log.report
         error_log.report = lambda exc, stage=None, fallback=None: seen.append((exc, stage))
@@ -288,7 +288,7 @@ class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
 
 class FontFailureInTheErrorLog(unittest.TestCase):
     def test_a_font_failure_is_its_own_category_and_code(self):
-        from whisperwriter import error_log
+        from whispernib import error_log
         self.assertEqual(error_log.classify(RuntimeError('Qt could not load font x.woff2'),
                                             stage='font'), ('font', 'font'))
         self.assertIn('font', error_log.CATEGORIES)

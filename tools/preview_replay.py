@@ -92,7 +92,7 @@ class Frame:
 
 
 def make_indicator(typing_ms, clock):
-    from whisperwriter.ui.rec_indicator import RecIndicator
+    from whispernib.ui.rec_indicator import RecIndicator
     badge = RecIndicator(compositor_probe=lambda: False, position_source=lambda: 'top',
                          playful_source=lambda: False, transcript_font_source=lambda: 'label',
                          transcript_typing_source=lambda: typing_ms, opacity_source=lambda: 100,
@@ -108,8 +108,8 @@ class Replay:
     def __init__(self, timeline, typing_ms=None, frame_ms=50, tail_ms=3000, on_frame=None,
                  less_motion=False, make=make_indicator):
         """`make(typing_ms, clock)` builds the label (tools/readme_demo.py has one of its own size)."""
-        from whisperwriter import streaming_partials
-        from whisperwriter.ui.tokens import TYPING_CHAR_MS
+        from whispernib import streaming_partials
+        from whispernib.ui.tokens import TYPING_CHAR_MS
         QApplication.instance() or QApplication([])
         self.timeline = timeline
         self.frame_ms = frame_ms

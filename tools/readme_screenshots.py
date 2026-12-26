@@ -219,12 +219,12 @@ class Shooter:
     def start(self):
         from PySide6.QtWidgets import QApplication
         self.app = QApplication.instance() or QApplication(sys.argv)
-        from whisperwriter import i18n
-        from whisperwriter.ui.theme import apply_theme
+        from whispernib import i18n
+        from whispernib.ui.theme import apply_theme
         apply_theme(self.app)
         loaded = i18n.install(self.language, self.app, [os.path.join(REPO, 'translations')])
-        if 'whisperwriter' not in loaded:
-            raise RuntimeError(f'translations/whisperwriter_{self.language}.qm did not load')
+        if 'whispernib' not in loaded:
+            raise RuntimeError(f'translations/whispernib_{self.language}.qm did not load')
 
     def pump(self, rounds=5):
         for _ in range(rounds):
@@ -244,8 +244,8 @@ class Shooter:
         """The schema's defaults (never a user's file) with `section={key: value}` laid over them,
         and a fixed list of sound devices, for the duration of the block."""
         from unittest import mock
-        from whisperwriter import sound_devices
-        from whisperwriter.utils import ConfigManager
+        from whispernib import sound_devices
+        from whispernib.utils import ConfigManager
         manager = ConfigManager()
         manager.schema = manager.load_config_schema()
         manager.config = manager.load_default_config()
@@ -263,8 +263,8 @@ class Shooter:
         """The real main window over the synthetic Status data, shown; hidden afterwards. It has
         its natural size, or `width` x `height` logical pixels."""
         from PySide6.QtCore import QObject, Signal
-        from whisperwriter import app_info
-        from whisperwriter.ui.app_window import AppWindow
+        from whispernib import app_info
+        from whispernib.ui.app_window import AppWindow
 
         class Sampler(QObject):
             sampled = Signal(object)
@@ -333,7 +333,7 @@ class Shooter:
             return self.grab(window)
 
     def shot_correction(self):
-        from whisperwriter.ui import correction_panel as cpn
+        from whispernib.ui import correction_panel as cpn
         folder = os.environ[cpn.RECORDINGS_DIR_ENV]
         write_recordings(folder, self.language)
         with self.main_window(height=CORRECTION_HEIGHT) as window:
@@ -362,7 +362,7 @@ class Shooter:
         import keyring.backend
         from unittest import mock
         from PySide6.QtWidgets import QLineEdit
-        from whisperwriter import credentials, server_version
+        from whispernib import credentials, server_version
 
         class MemoryKeyring(keyring.backend.KeyringBackend):
             priority = 5
@@ -418,8 +418,8 @@ class Shooter:
         from PySide6.QtCore import QObject, Signal
         sys.path.insert(0, os.path.join(REPO, 'tests'))
         import transcript_job_support as support
-        from whisperwriter.transcripts import store as tstore
-        from whisperwriter.ui import transcripts_view as tw
+        from whispernib.transcripts import store as tstore
+        from whispernib.ui import transcripts_view as tw
 
         class Queue(QObject):
             """What the page uses of a TranscriptQueue: its signals and a few readers."""
@@ -522,8 +522,8 @@ class Shooter:
         from PySide6.QtGui import QColor, QImage, QPainter
         from PySide6.QtWidgets import QApplication
         from unittest import mock
-        from whisperwriter.ui import rec_indicator
-        from whisperwriter.ui.rec_indicator import RecIndicator, WAVE_PEAKS
+        from whispernib.ui import rec_indicator
+        from whispernib.ui.rec_indicator import RecIndicator, WAVE_PEAKS
 
         # the label at its reference size (#253), not the one of the virtual screen
         with self.configured(misc={'transcript_typing_ms': 0}), \
@@ -581,11 +581,11 @@ class Shooter:
         goes (the program shows no word there)."""
         from PySide6.QtCore import QPoint, Qt
         from PySide6.QtGui import QImage, QPainter
-        from whisperwriter.i18n import translate
-        from whisperwriter.ui import preview_wave
-        from whisperwriter.ui.label_style import SPECTRUM_BANDS, STYLES
-        from whisperwriter.ui.rec_indicator import RecIndicator
-        from whisperwriter.ui.theme import BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
+        from whispernib.i18n import translate
+        from whispernib.ui import preview_wave
+        from whispernib.ui.label_style import SPECTRUM_BANDS, STYLES
+        from whispernib.ui.rec_indicator import RecIndicator
+        from whispernib.ui.theme import BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
 
         now = [100.0]
         captions = {'zh_TW': ('錄音中', translate('rec_indicator', 'Transcribing'), '完成'),

@@ -12,8 +12,8 @@ import html
 from PySide6.QtGui import QColor, QFontInfo, QFontMetrics
 from PySide6.QtWidgets import QToolTip
 
-from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import NOTE_LEVEL, NOTE_LEVELS
+from whispernib.ui import tokens
+from whispernib.ui.stylesheet import NOTE_LEVEL, NOTE_LEVELS
 
 
 def qcolor(css):

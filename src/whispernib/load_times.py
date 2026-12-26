@@ -65,6 +65,6 @@ def model_key(model_options):
     options = model_options or {}
     if options.get('use_api'):
         return None
-    from whisperwriter import models
+    from whispernib import models
     configured = (options.get('whispercpp') or {}).get('model_path')
     return models.resolve_model(configured).path

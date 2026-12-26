@@ -25,9 +25,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from whisperwriter.ui.widgets.form_state import FocusFade, PromptLabel, set_error_state
-from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import ROLE
+from whispernib.ui.widgets.form_state import FocusFade, PromptLabel, set_error_state
+from whispernib.ui import tokens
+from whispernib.ui.stylesheet import ROLE
 from .buttons import Button
 from .colour import qcolor
 from .fonts import pin_base_font

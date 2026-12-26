@@ -8,7 +8,7 @@ the button has both, also when either comes later. An icon alone stays `ui icon 
 Three layers:
 
 - the widget: every order in which a button gets and loses its icon and its text;
-- the SOURCE (`src/whisperwriter/`): no sign (▶ ● ■) in the text of a button in place of an icon,
+- the SOURCE (`src/whispernib/`): no sign (▶ ● ■) in the text of a button in place of an icon,
   no `labeled=False` without its reason beside it, and no other way to make a button with an icon;
 - the BUILT widgets (`wrong_forms`): tests/test_window_min_width.py walks the main window with it,
   tests/test_evalset_ui.py and tests/test_correction_popup.py their windows.
@@ -35,7 +35,7 @@ from button_form import has_square, is_labeled, sign_in, wrong_forms  # noqa: E4
 from test_no_ellipsis_in_buttons import (catalogue_translations, callee,  # noqa: E402
                                          package_trees)
 from theme_support import apply_theme_fresh  # noqa: E402
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
 TRANSLATIONS = os.path.join(REPO, 'translations')
 
@@ -51,8 +51,8 @@ def setUpModule():
     saved = APP.font(), APP.palette(), APP.styleSheet()
 
     def restore():
-        from whisperwriter.ui import theme
-        from whisperwriter.ui.widgets.widget_lists import set_style_sheet
+        from whispernib.ui import theme
+        from whispernib.ui.widgets.widget_lists import set_style_sheet
         theme.remove_theme_helpers(APP)
         set_style_sheet(APP, saved[2])
         APP.setPalette(saved[1])
@@ -278,7 +278,7 @@ class NoOtherWay(unittest.TestCase):
             sources |= {text for _line, text in visitor.found}
         for language in ('zh_TW', 'en'):
             catalogue = catalogue_translations(
-                os.path.join(TRANSLATIONS, f'whisperwriter_{language}.ts'))
+                os.path.join(TRANSLATIONS, f'whispernib_{language}.ts'))
             offending = [(s, t) for s in sources for t in catalogue.get(s, []) if sign_in(t)]
             self.assertEqual(sorted(offending), [], language)
 
@@ -291,7 +291,7 @@ class NoOtherWay(unittest.TestCase):
     def test_every_exception_has_its_reason(self):
         found = []
         for rel in self.trees:
-            with open(os.path.join(REPO, 'src', 'whisperwriter', rel), encoding='utf-8') as f:
+            with open(os.path.join(REPO, 'src', 'whispernib', rel), encoding='utf-8') as f:
                 found += [(rel, line) for line in quiet_exceptions(f.read())]
         self.assertEqual(found, [])
 

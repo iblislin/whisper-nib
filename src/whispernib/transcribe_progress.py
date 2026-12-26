@@ -22,7 +22,7 @@ changes (a run with no progress bound, or a short take, costs nothing).
 import threading
 import time
 
-from whisperwriter import transcription_timing
+from whispernib import transcription_timing
 
 # A take of up to this many seconds shows no bar (one Whisper window).
 SHOW_ABOVE_S = transcription_timing.WINDOW_S

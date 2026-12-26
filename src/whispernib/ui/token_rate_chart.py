@@ -35,15 +35,15 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QLabel, QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
-from whisperwriter import token_rate
-from whisperwriter import ui_state
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.action_row import ActionRowLayout
-from whisperwriter.ui.widgets.buttons import ButtonGroup
-from whisperwriter.ui.widgets.header import DividingHeader
-from whisperwriter.ui.widgets.colour import popup_text, qcolor
-from whisperwriter.ui.widgets.tooltip_popup import hide_tip, show_tip
-from whisperwriter.ui import theme
+from whispernib import token_rate
+from whispernib import ui_state
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.action_row import ActionRowLayout
+from whispernib.ui.widgets.buttons import ButtonGroup
+from whispernib.ui.widgets.header import DividingHeader
+from whispernib.ui.widgets.colour import popup_text, qcolor
+from whispernib.ui.widgets.tooltip_popup import hide_tip, show_tip
+from whispernib.ui import theme
 
 CONTEXT = 'token_rate_chart'
 LENGTHS = token_rate.LENGTHS

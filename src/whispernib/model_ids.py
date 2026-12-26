@@ -4,7 +4,7 @@
 The id of the model in use (0.2.1 #13, docs/model-settings-design.md section 5).
 
 The id is the key of a per-model override (`model_overrides` in the configuration file) and of a
-model's recommendations (src/whisperwriter/model_recommendations.yaml). It is derived from what the
+model's recommendations (src/whispernib/model_recommendations.yaml). It is derived from what the
 configuration says is in use, never from a hash (a re-quantised file would change it) and never
 from a path (a path is machine data and cannot be exported):
 
@@ -26,7 +26,7 @@ Importing this module needs nothing but the standard library and `models`.
 import re
 import typing
 
-from whisperwriter import models
+from whispernib import models
 
 # Quantisation / precision suffixes whisper.cpp model files carry.
 _QUANT = re.compile(r'-(f32|f16|bf16|q[2-8]_[01]|q[2-8]_k(?:_[sml])?)$', re.IGNORECASE)

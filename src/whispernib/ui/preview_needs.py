@@ -36,12 +36,12 @@ from fomantic_qt.contrib.download import DownloadRow, format_size
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from whisperwriter import models
-from whisperwriter import whispercpp_preview as preview
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.message import Message
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib import models
+from whispernib import whispercpp_preview as preview
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.message import Message
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 log = logging.getLogger('whisper_stream')
 

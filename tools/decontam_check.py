@@ -25,7 +25,7 @@ Audio hash: sha256 of the decoded 16-bit samples of the first channel, the same 
 tools/gpu-train/build_train_mix_r6.py's audio_digest, so a FLAC and a WAV of one clip are equal and
 a hash printed there is comparable. A clip at another rate than 16 kHz (a recording kept in its
 original quality, #247) is hashed as the 16 kHz mono sound a model gets, so it equals its own 16 kHz
-copy; that needs this checkout's src/whisperwriter/audio_clip.py, with numpy and soundfile.
+copy; that needs this checkout's src/whispernib/audio_clip.py, with numpy and soundfile.
 
 Text key: NFKC, then OpenCC s2twp, then casefold, then every character that is not a letter or a digit
 dropped (punctuation, spaces, symbols). "Exact" is key equality. "Near" is key similarity
@@ -70,9 +70,9 @@ def model_digest(path):
     if src not in sys.path:
         sys.path.append(src)
     try:
-        from whisperwriter import audio_clip
+        from whispernib import audio_clip
     except ImportError as error:
-        raise SystemExit('a clip is not 16 kHz, and comparing it needs src/whisperwriter/audio_clip.py '
+        raise SystemExit('a clip is not 16 kHz, and comparing it needs src/whispernib/audio_clip.py '
                          'of this checkout, numpy and soundfile (%s)' % error)
     try:
         return hashlib.sha256(audio_clip.read_model(path).tobytes()).hexdigest()

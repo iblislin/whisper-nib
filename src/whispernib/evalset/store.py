@@ -32,7 +32,7 @@ import time
 import numpy as np
 import soundfile as sf
 
-from whisperwriter import audio_clip, line_files, training_exclusion
+from whispernib import audio_clip, line_files, training_exclusion
 
 EVAL_SUBDIR = 'evalset'
 QUOTA = {'short': 15, 'mid': 12, 'long': 8}

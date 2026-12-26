@@ -29,8 +29,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from wait_support import assert_within
-from whisperwriter import audio_player
-from whisperwriter.audio_player import AudioPlayer
+from whispernib import audio_player
+from whispernib.audio_player import AudioPlayer
 
 APP = QApplication.instance() or QApplication(sys.argv)
 

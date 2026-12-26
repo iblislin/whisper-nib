@@ -30,9 +30,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import models  # noqa: E402
-from whisperwriter.download_queue import DownloadQueue  # noqa: E402
-from whisperwriter.ui import model_list  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib.download_queue import DownloadQueue  # noqa: E402
+from whispernib.ui import model_list  # noqa: E402
 from test_model_list import ControllerCase, pump  # noqa: E402
 from test_models import F16, Q8  # noqa: E402
 
@@ -247,7 +247,7 @@ class List(TwoFiles):
 class Wiring(unittest.TestCase):
     def test_main_gives_the_queue_and_closes_it_on_the_way_out(self):
         import inspect
-        from whisperwriter import main
+        from whispernib import main
         setup = inspect.getsource(main.WhisperWriterApp.setup_model_download)
         self.assertEqual(setup.count('queue=self.download_queue'), 1)
         self.assertIn('queue.close()', inspect.getsource(main.WhisperWriterApp.begin_cleanup))

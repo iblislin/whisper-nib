@@ -21,11 +21,11 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
 
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter import app_paths, cursor_trace
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui import theme
-from whisperwriter.ui.widgets.toggle import InkRoom, Toggle
+from whispernib.ui.widgets.buttons import Button
+from whispernib import app_paths, cursor_trace
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui import theme
+from whispernib.ui.widgets.toggle import InkRoom, Toggle
 
 CONTEXT = 'cursor_trace_block'
 SWITCH = QT_TRANSLATE_NOOP('cursor_trace_block', 'Record the mouse cursor (for debugging)')

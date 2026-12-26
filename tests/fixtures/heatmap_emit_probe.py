@@ -36,7 +36,7 @@ from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication([])
-from whisperwriter.ui import activity_heatmap as ah  # noqa: E402
+from whispernib.ui import activity_heatmap as ah  # noqa: E402
 
 state = tempfile.mkdtemp(prefix='wwheatmap-probe')
 ah.ui_state.app_paths.ui_state_path = lambda *a, **k: os.path.join(state, 'ui-state.json')

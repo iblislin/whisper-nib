@@ -34,8 +34,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import icons  # noqa: E402
-from whisperwriter.ui.widgets import soft_shade  # noqa: E402
+from whispernib import icons  # noqa: E402
+from whispernib.ui.widgets import soft_shade  # noqa: E402
 
 # icons._logo_image(px, angle) before #108 touched icons.py: first 16 hex digits of the SHA-256
 # of its ARGB32-premultiplied pixels.

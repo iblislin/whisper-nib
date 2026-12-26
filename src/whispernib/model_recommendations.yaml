@@ -1,12 +1,12 @@
 # Recommended values of the model-scoped settings, per model id (0.2.1 #13; design:
-# docs/model-settings-design.md section 5, option A). Read by src/whisperwriter/model_recommendations.py.
+# docs/model-settings-design.md section 5, option A). Read by src/whispernib/model_recommendations.py.
 #
 # A recommendation is ONLY a suggestion. It is never a layer of the resolution: nothing here
 # changes a value until the user accepts it in the review (「檢視建議設定」), which writes it into
 # that model's override (`model_overrides` in the user's config.yaml). See design section 6.
 #
 # Shape:
-#   <model id>:                      the canonical id (src/whisperwriter/model_ids.py): a family such as
+#   <model id>:                      the canonical id (src/whispernib/model_ids.py): a family such as
 #                                    whisper-turbo-zhtw-r3.2, or a variant such as
 #                                    whisper-turbo-zhtw-r3.2-q8_0 (the variant's entries win)
 #     <dotted setting path>:         a setting marked ui(model_scoped=True)

@@ -33,49 +33,49 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from whisperwriter import app_sign_in  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import connection_file  # noqa: E402
-from whisperwriter import cpu_threads  # noqa: E402
-from whisperwriter import credentials  # noqa: E402
-from whisperwriter import i18n  # noqa: E402
-from whisperwriter import icons  # noqa: E402
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
-from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput, number_with_unit  # noqa: E402
-from whisperwriter.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
-from whisperwriter.ui.widgets.form import Field  # noqa: E402
-from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
-from whisperwriter.ui.widgets.field_row import FieldRow  # noqa: E402
+from whispernib import app_sign_in  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import connection_file  # noqa: E402
+from whispernib import cpu_threads  # noqa: E402
+from whispernib import credentials  # noqa: E402
+from whispernib import i18n  # noqa: E402
+from whispernib import icons  # noqa: E402
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
+from whispernib.ui.widgets.number_input import DecimalInput, NumberInput, number_with_unit  # noqa: E402
+from whispernib.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
+from whispernib.ui.widgets.form import Field  # noqa: E402
+from whispernib.ui.widgets.text_area import TextArea  # noqa: E402
+from whispernib.ui.widgets.field_row import FieldRow  # noqa: E402
 from fomantic_qt.dropdown import Dropdown as FomanticDropdown  # noqa: E402
-from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
-from whisperwriter.ui.widgets.message import Message  # noqa: E402
-from whisperwriter.ui.widgets.buttons import Button, ButtonGroup, Buttons  # noqa: E402
-from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
-from whisperwriter.ui.widgets.header import DividingHeader
-from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs
-from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
-from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
-from whisperwriter.ui.widgets.modal import REJECT, Modal  # noqa: E402
-from whisperwriter.ui.widgets.tip_body import BULLET  # noqa: E402
-from whisperwriter.ui.widgets.toggle import InkColumn, InkRoom, Toggle  # noqa: E402
-from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
-from whisperwriter.ui import setting_actions  # noqa: E402
-from whisperwriter.ui import thread_help  # noqa: E402
-from whisperwriter.ui import settings_widgets  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.ui.settings_widgets import (  # noqa: E402
+from whispernib.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
+from whispernib.ui.widgets.message import Message  # noqa: E402
+from whispernib.ui.widgets.buttons import Button, ButtonGroup, Buttons  # noqa: E402
+from whispernib.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
+from whispernib.ui.widgets.header import DividingHeader
+from whispernib.ui.widgets.vertical_tabs import VerticalTabs
+from whispernib.ui.widgets.colour import qcolor  # noqa: E402
+from whispernib.ui.widgets.slider import LabeledSlider  # noqa: E402
+from whispernib.ui.widgets.modal import REJECT, Modal  # noqa: E402
+from whispernib.ui.widgets.tip_body import BULLET  # noqa: E402
+from whispernib.ui.widgets.toggle import InkColumn, InkRoom, Toggle  # noqa: E402
+from whispernib.ui.stylesheet import ROLE  # noqa: E402
+from whispernib.ui import setting_actions  # noqa: E402
+from whispernib.ui import thread_help  # noqa: E402
+from whispernib.ui import settings_widgets  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.ui.settings_widgets import (  # noqa: E402
     HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, WinHotkeyPanel,
 )
-from whisperwriter.ui.label_editor import LabelEditor, Start  # noqa: E402
-from whisperwriter.ui.label_place import read_place  # noqa: E402
-from whisperwriter.ui.label_style import style_from  # noqa: E402
-from whisperwriter.ui.place_button import PlaceButton  # noqa: E402
-from whisperwriter.ui.rec_indicator import composited, transcript_font  # noqa: E402
-from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
-from whisperwriter.ui.token_budget import TokenBudget  # noqa: E402
-from whisperwriter.ui.typing_preview import TypingPreview  # noqa: E402
-from whisperwriter.ui.window_base import Window  # noqa: E402
-from whisperwriter.utils import SAVE_ERRORS, ConfigManager  # noqa: E402
+from whispernib.ui.label_editor import LabelEditor, Start  # noqa: E402
+from whispernib.ui.label_place import read_place  # noqa: E402
+from whispernib.ui.label_style import style_from  # noqa: E402
+from whispernib.ui.place_button import PlaceButton  # noqa: E402
+from whispernib.ui.rec_indicator import composited, transcript_font  # noqa: E402
+from whispernib.ui.style_cards import StyleCards  # noqa: E402
+from whispernib.ui.token_budget import TokenBudget  # noqa: E402
+from whispernib.ui.typing_preview import TypingPreview  # noqa: E402
+from whispernib.ui.window_base import Window  # noqa: E402
+from whispernib.utils import SAVE_ERRORS, ConfigManager  # noqa: E402
 
 # No load_dotenv() any more (#48): a `.env` key is moved to the credential store at start-up
 # (credentials.migrate_dotenv), and os.environ must hold only what the user really set, or an old
@@ -258,25 +258,25 @@ def widget_kind(meta, offered=None, fits_one_row=None):
 def options_from(name):
     """[(value, label)] of a computed option list."""
     if name == 'whisper_languages':
-        from whisperwriter.whisper_languages import language_options
+        from whispernib.whisper_languages import language_options
         return language_options()
     raise ValueError(f'unknown option provider: {name}')
 
 
 def path_default(meta):
     """A callable giving the folder a null path setting resolves to, or None."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     return {'recordings_dir': app_paths.default_recordings_dir,
             'log_dir': app_paths.default_log_dir}.get(meta.get('default_from'))
 
 
 def _install_folder(name):
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     return os.path.join(app_paths.install_dir(), name)
 
 
 def _models_dir():
-    from whisperwriter import models
+    from whispernib import models
     return models.ensure_models_dir()
 
 
@@ -570,7 +570,7 @@ class Setting:
             self.build_typing_sample()
         self.panel = None
         if meta.get('panel'):       # 0.2.1 #65: a block right after the field, from ui(panel=...)
-            from whisperwriter.ui import model_list
+            from whispernib.ui import model_list
             self.panel = model_list.attach(meta['panel'], self)
             if self.panel is not None:
                 window.panels.append(self.panel)
@@ -2067,11 +2067,11 @@ class SettingsWindow(Window):
         on Linux; the block hides itself until the desktop has said what it offers."""
         self.wayland_block = None
         page = self.tab_pages.get(WAYLAND_TAB)
-        from whisperwriter.wayland.session import is_wayland
+        from whispernib.wayland.session import is_wayland
         if page is None or self.environment.platform != 'linux' or not is_wayland():
             return
-        from whisperwriter.ui.wayland_block import WaylandBlock
-        from whisperwriter.wayland import remote_keys, shortcut
+        from whispernib.ui.wayland_block import WaylandBlock
+        from whispernib.wayland import remote_keys, shortcut
         self.wayland_block = WaylandBlock(remote_keys.shared(), keys=shortcut.shared())
         page.widget().layout().insertWidget(0, self.wayland_block)
 
@@ -2084,8 +2084,8 @@ class SettingsWindow(Window):
         if page is None or self.environment.platform != 'win32':
             return
         import subprocess
-        from whisperwriter import run_as_admin
-        from whisperwriter.ui.run_as_admin_block import RunAsAdminBlock
+        from whispernib import run_as_admin
+        from whispernib.ui.run_as_admin_block import RunAsAdminBlock
         block = RunAsAdminBlock(run_as_admin.installed_exe() if exe is None else exe,
                                 run_as_admin.default_system() if system is None else system,
                                 winreg=winreg, run=run or subprocess.run,
@@ -2096,7 +2096,7 @@ class SettingsWindow(Window):
         layout.insertWidget(layout.count() - 1, block)       # before the page's closing spacer
 
     def export_settings(self):
-        from whisperwriter import config_transfer
+        from whispernib import config_transfer
         from PySide6.QtWidgets import QFileDialog
         path, _ = QFileDialog.getSaveFileName(
             self, translate('settings_window', EXPORT_TITLE), 'whisperwriter-settings.yaml',
@@ -2112,8 +2112,8 @@ class SettingsWindow(Window):
 
     def import_settings(self, path=None):
         """Pick a file, review its differences (ui.review_dialog), apply the ticked ones."""
-        from whisperwriter import config_transfer
-        from whisperwriter.ui.review_dialog import IMPORT, ReviewDialog
+        from whispernib import config_transfer
+        from whispernib.ui.review_dialog import IMPORT, ReviewDialog
         title = translate('settings_window', IMPORT_TITLE)
         if self.is_read_only():
             return
@@ -2459,7 +2459,7 @@ class SettingsWindow(Window):
 
     def model_list(self):
         """The model list (ui/model_list.py), or None when no setting declares one."""
-        from whisperwriter.ui.model_list import ModelList
+        from whispernib.ui.model_list import ModelList
         return next((p for p in self.panels if isinstance(p, ModelList)), None)
 
     def show_model_settings(self):

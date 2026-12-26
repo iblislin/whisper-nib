@@ -18,12 +18,12 @@ builds nothing (ui-design.md, 'Pages are built once').
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import QBoxLayout, QFrame, QLabel, QSizePolicy
 
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter import icons
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.buttons import Button
+from whispernib import icons
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui import tokens
+from whispernib.ui.stylesheet import ROLE
+from whispernib.ui.widgets.colour import qcolor
 
 CONTEXT = 'transcripts'
 

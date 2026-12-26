@@ -34,7 +34,7 @@ from r6_engines import edits, norm  # noqa: E402
 
 # the shared MER / per-script / term metrics (#176), pure stdlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'src'))
-from whisperwriter.evalset import mixed_errors  # noqa: E402
+from whispernib.evalset import mixed_errors  # noqa: E402
 
 
 def final_texts(path, ref):

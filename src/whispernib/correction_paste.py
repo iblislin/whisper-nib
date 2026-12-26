@@ -8,11 +8,11 @@ the real simulator and the `announce` callback that shows the user what happened
 """
 import functools
 
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.input_simulation import (EXACT_CARET_BEHIND, EXACT_DONE, EXACT_UNKNOWN,
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.input_simulation import (EXACT_CARET_BEHIND, EXACT_DONE, EXACT_UNKNOWN,
                                             INTERRUPTED, NO_WINDOW, PasteOvertaken, ReplaceRequest)
-from whisperwriter.last_paste import NOT_SUPPORTED, SESSION_MISMATCH, TEXT_MISMATCH
-from whisperwriter.notice import PRESS_CTRL_V, Notice
+from whispernib.last_paste import NOT_SUPPORTED, SESSION_MISMATCH, TEXT_MISMATCH
+from whispernib.notice import PRESS_CTRL_V, Notice
 
 PART_MISSING = QT_TRANSLATE_NOOP(
     'correction_paste', 'a part of this continuous recording is missing; the rest was pasted')

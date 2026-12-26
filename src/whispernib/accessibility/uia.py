@@ -20,8 +20,8 @@ import functools
 import time
 from dataclasses import dataclass, field
 
-from whisperwriter.accessibility import programs
-from whisperwriter.accessibility.rules import CARET_BEHIND, Refused, core, settled, wanted
+from whispernib.accessibility import programs
+from whispernib.accessibility.rules import CARET_BEHIND, Refused, core, settled, wanted
 
 # UIAutomationClient.h
 START, END, CHARACTER = 0, 1, 0
@@ -45,7 +45,7 @@ class System:
     """The calls into Windows. Made and used on one thread."""
 
     def __init__(self):
-        from whisperwriter.accessibility import uia_com
+        from whispernib.accessibility import uia_com
         self._com, self._types = uia_com.load()
         self._automation = self._com.CoCreateInstance(
             self._com.GUID(uia_com.CUIAUTOMATION8), interface=self._types['IUIAutomation2'],

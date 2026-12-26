@@ -129,8 +129,8 @@ def main():
         os.environ.pop(name, None)
     os.environ.update(DISPLAY=display, XDG_SESSION_TYPE='x11', QT_QPA_PLATFORM='offscreen')
     sys.path.insert(0, os.path.abspath(options.src))
-    from whisperwriter import input_simulation
-    from whisperwriter.utils import ConfigManager
+    from whispernib import input_simulation
+    from whispernib.utils import ConfigManager
     ConfigManager.get_config_value = classmethod(
         lambda cls, *keys: {'input_method': 'clipboard'}.get(keys[-1], 0))
     ConfigManager.console_print = classmethod(lambda cls, line: print('   ', line))

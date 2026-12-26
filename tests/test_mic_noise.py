@@ -30,15 +30,15 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from wait_support import assert_within, sleep_pump  # noqa: E402
-from whisperwriter import diagnostics  # noqa: E402
-from whisperwriter import i18n  # noqa: E402
-from whisperwriter import main  # noqa: E402
-from whisperwriter import mic_clicks  # noqa: E402
-from whisperwriter import mic_noise  # noqa: E402
-from whisperwriter import result_thread as rt_mod  # noqa: E402
-from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
-from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import diagnostics  # noqa: E402
+from whispernib import i18n  # noqa: E402
+from whispernib import main  # noqa: E402
+from whispernib import mic_clicks  # noqa: E402
+from whispernib import mic_noise  # noqa: E402
+from whispernib import result_thread as rt_mod  # noqa: E402
+from whispernib.continuous_session import SessionBuffer  # noqa: E402
+from whispernib.typing_worker import OrderedWorker  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 NOISY, CLEAN, UNCHECKED = 'noisy', 'clean', 'unchecked'
 AUDIO = np.zeros(16000 * 3, dtype=np.int16)
@@ -215,7 +215,7 @@ class AnErrorStaysInTheCheck(unittest.TestCase):
         warnings = []
         watch = mic_noise.MicNoiseWatch(on_warning=warnings.append, analyse=script)
         self.addCleanup(watch.close)
-        with self.assertLogs('whisperwriter.mic_noise', level='ERROR') as logged:
+        with self.assertLogs('whispernib.mic_noise', level='ERROR') as logged:
             for _ in range(5):
                 watch.submit(AUDIO, 16000)       # none of them raises here
             watch.wait()
@@ -227,7 +227,7 @@ class AnErrorStaysInTheCheck(unittest.TestCase):
             raise RuntimeError('the notification failed')
         watch = mic_noise.MicNoiseWatch(on_warning=explode, analyse=Script(*[NOISY] * 6))
         self.addCleanup(watch.close)
-        with self.assertLogs('whisperwriter.mic_noise', level='ERROR') as logged:
+        with self.assertLogs('whispernib.mic_noise', level='ERROR') as logged:
             for _ in range(6):
                 watch.submit(AUDIO, 16000)
             watch.wait()
@@ -411,7 +411,7 @@ class AfterTheText(HostCase):
     def test_a_failing_detector_leaves_every_dictation_intact(self):
         host = self.host(None)
         watch = self.watch_for(host, RuntimeError('detector'), RuntimeError('again'), CLEAN)
-        with self.assertLogs('whisperwriter.mic_noise', level='ERROR') as logged:
+        with self.assertLogs('whispernib.mic_noise', level='ERROR') as logged:
             for number in range(3):
                 self.dictate(host, f'take {number}')
             self.assertTrue(self.typist.drain(20))

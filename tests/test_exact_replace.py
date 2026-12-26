@@ -3,7 +3,7 @@
 """
 #85: Shift+Enter finds the pasted text in its field and replaces exactly that. From correction_paste.py
 through the Windows route to a program with a text field, on the fake Windows of
-fake_windows_clipboard.py. The module that asks the program (whisperwriter/accessibility) has its own
+fake_windows_clipboard.py. The module that asks the program (whispernib/accessibility) has its own
 tests, tests/test_accessibility.py; here a stand-in gives each of its answers.
 
 Run:  python -m unittest tests.test_exact_replace -v
@@ -22,13 +22,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from fake_windows_clipboard import WORD  # noqa: E402
 from test_windows_clipboard_bounded import RETURNS_WITHIN_S  # noqa: E402
 from test_windows_clipboard_bounded import Case as RouteCase  # noqa: E402
-from whisperwriter import input_simulation, main  # noqa: E402
-from whisperwriter.accessibility.rules import CARET_BEHIND, Answer, core  # noqa: E402
-from whisperwriter.correction_paste import paste_correction  # noqa: E402
-from whisperwriter.input_simulation import InputSimulator, Key  # noqa: E402
-from whisperwriter.key_listener import KeyCode  # noqa: E402
-from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
-from whisperwriter.ui.correction_panel import Submission  # noqa: E402
+from whispernib import input_simulation, main  # noqa: E402
+from whispernib.accessibility.rules import CARET_BEHIND, Answer, core  # noqa: E402
+from whispernib.correction_paste import paste_correction  # noqa: E402
+from whispernib.input_simulation import InputSimulator, Key  # noqa: E402
+from whispernib.key_listener import KeyCode  # noqa: E402
+from whispernib.typing_worker import OrderedWorker  # noqa: E402
+from whispernib.ui.correction_panel import Submission  # noqa: E402
 
 SAID, FIXED = 'the dictated text ', 'the corrected text '
 
@@ -404,7 +404,7 @@ class TheSetting(unittest.TestCase):
 
     def test_off_nothing_of_it_is_imported(self):
         import subprocess
-        code = ('import sys; from whisperwriter import input_simulation, correction_paste; '
+        code = ('import sys; from whispernib import input_simulation, correction_paste; '
                 'print([m for m in sys.modules if "accessibility" in m or "comtypes" in m])')
         done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=120,
                               env={**os.environ, 'PYTHONPATH': os.path.join(

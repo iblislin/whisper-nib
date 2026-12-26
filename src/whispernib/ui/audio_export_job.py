@@ -17,8 +17,8 @@ from typing import NamedTuple
 
 from PySide6.QtCore import QObject, Signal
 
-from whisperwriter.transcripts import media, priority
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
+from whispernib.transcripts import media, priority
+from whispernib.ui.widgets.worker_relay import WorkerRelay, reemit
 
 DONE = 'done'
 CANCELLED = 'cancelled'

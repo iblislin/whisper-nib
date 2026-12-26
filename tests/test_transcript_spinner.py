@@ -36,11 +36,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from easing_support import reference_bezier  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator, transcript_font  # noqa: E402
-from whisperwriter.ui.transcript_box import TranscriptBox, wrap_lines, wrap_lines_reserving  # noqa: E402
-from whisperwriter.ui.widgets.spinner import NibSpinnerPainter, SpinnerPainter, over  # noqa: E402
-from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator, transcript_font  # noqa: E402
+from whispernib.ui.transcript_box import TranscriptBox, wrap_lines, wrap_lines_reserving  # noqa: E402
+from whispernib.ui.widgets.spinner import NibSpinnerPainter, SpinnerPainter, over  # noqa: E402
+from whispernib.ui.widgets.colour import qcolor  # noqa: E402
 
 HAN = '今天天氣很好我們一起去公園散步順便買一些水果回家做沙拉。' * 12
 SHORT = '今天天氣'

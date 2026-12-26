@@ -28,8 +28,8 @@ from PySide6.QtWidgets import QWidget  # noqa: E402
 from test_app_window import APP, dispose  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from test_theme import themed  # noqa: E402
-from whisperwriter.ui import app_window as aw  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
+from whispernib.ui import app_window as aw  # noqa: E402
+from whispernib.ui.widgets.widget_lists import all_widgets  # noqa: E402
 
 MOST_WIDGETS = 90       # in one piece; the page of 「修正」 is the largest
 

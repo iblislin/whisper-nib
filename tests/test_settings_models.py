@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The settings window against the pydantic config models (src/whisperwriter/config_models.py): saving through
+The settings window against the pydantic config models (src/whispernib/config_models.py): saving through
 the validating facade, the window generated from the models, and loader/UI consistency.
 Entries G4, H* and I* of docs/config-pydantic-test-list.md.
 
@@ -30,10 +30,10 @@ from shiboken6 import isValid  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from theme_support import flush_deferred_deletes  # noqa: E402
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
-from whisperwriter.utils import ConfigManager  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
 
 
 def window(case, environment=None, **overrides):
@@ -57,7 +57,7 @@ def window(case, environment=None, **overrides):
 
 
 def windows_environment():
-    from whisperwriter.config_models import Environment
+    from whispernib.config_models import Environment
     return Environment('win32', frozenset({'updater'}))
 
 
@@ -265,7 +265,7 @@ CONTROLLERS = {
 class I1EnabledStateIsApplicability(unittest.TestCase):
     def test_every_field_is_shown_and_enabled_exactly_as_applicability_says(self):
         import itertools
-        from whisperwriter.config_models import applicability, conditions_of, setting_paths
+        from whispernib.config_models import applicability, conditions_of, setting_paths
         targets = {c['setting'] for k in setting_paths() for c in conditions_of(k)}
         self.assertEqual(targets, set(CONTROLLERS))   # control: every controller is driven
         w = window(self)
@@ -335,7 +335,7 @@ class I2UiAcceptsWhatTheModelAccepts(unittest.TestCase):
         return out
 
     def test_ui_and_model_agree_on_every_sample(self):
-        from whisperwriter.config_models import field_error
+        from whispernib.config_models import field_error
         # the model's own range: the field stops at what the computer has (#435), here 64
         patch = mock.patch.object(sw.cpu_threads, 'known_limit', return_value=64)
         patch.start()
@@ -398,7 +398,7 @@ class I3UiErrorsAreLoaderErrors(unittest.TestCase):
     def test_blocking_errors_equal_the_loaders_errors_after_every_edit(self):
         # On both platforms (rc.4 wave D): on Linux the popup hotkey does not apply, so its
         # conflict with an activation key is a warning on both sides.
-        from whisperwriter.config_models import Environment, problems
+        from whispernib.config_models import Environment, problems
         from test_settings_widgets import patched_config
         for environment in (Environment('win32', frozenset({'updater'})),
                             Environment('linux', frozenset())):

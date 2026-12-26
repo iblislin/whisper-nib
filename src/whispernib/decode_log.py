@@ -27,7 +27,7 @@ import json
 import os
 import threading
 
-from whisperwriter import line_files
+from whispernib import line_files
 
 DECODE_FILE = 'decode.jsonl'
 PROMPTS_FILE = 'prompts.jsonl'

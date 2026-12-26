@@ -36,7 +36,7 @@ def beside(root):
 
 def places(root, environ=None):
     """In the order they are tried."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     user = os.getuid() if hasattr(os, 'getuid') else 'user'
     return [beside(root), Place(os.path.join(app_paths.user_data_dir(environ), FOLDER), True),
             Place(os.path.join(tempfile.gettempdir(), f'whispernib-{user}-{FOLDER}'), False)]

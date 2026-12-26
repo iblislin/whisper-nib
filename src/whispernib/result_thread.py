@@ -35,23 +35,23 @@ import numpy as np
 import webrtcvad
 from PySide6.QtCore import QMutex, QThread, Signal
 
-from whisperwriter import api_timing
-from whisperwriter import api_watch
-from whisperwriter import audio_stats
-from whisperwriter import error_log
-from whisperwriter import record_delete
-from whisperwriter import simulate
-from whisperwriter import streaming_partials
-from whisperwriter import transcription_timing
-from whisperwriter import whisper_stream_wcpp
-from whisperwriter.capture import FRAME_MS, Microphone, TakeSound
-from whisperwriter.config_models import SAMPLE_RATE
-from whisperwriter.preview_text import PreviewText
-from whisperwriter.sound_devices import original_rate, resolve_input_device
-from whisperwriter.transcribe_progress import Progress
-from whisperwriter.transcription import (SessionSegment, is_only_punctuation, keep_recording,
+from whispernib import api_timing
+from whispernib import api_watch
+from whispernib import audio_stats
+from whispernib import error_log
+from whispernib import record_delete
+from whispernib import simulate
+from whispernib import streaming_partials
+from whispernib import transcription_timing
+from whispernib import whisper_stream_wcpp
+from whispernib.capture import FRAME_MS, Microphone, TakeSound
+from whispernib.config_models import SAMPLE_RATE
+from whispernib.preview_text import PreviewText
+from whispernib.sound_devices import original_rate, resolve_input_device
+from whispernib.transcribe_progress import Progress
+from whispernib.transcription import (SessionSegment, is_only_punctuation, keep_recording,
                                          recordings_dir, transcribe)
-from whisperwriter.utils import ConfigManager
+from whispernib.utils import ConfigManager
 
 log = logging.getLogger('result_thread')
 
@@ -184,7 +184,7 @@ def start_spectrum(recorder):
     `bandsSignal` and nowhere else: it is never logged or stored."""
     if not recorder.wants_bands:
         return None
-    from whisperwriter.voice_spectrum import BandMeter
+    from whispernib.voice_spectrum import BandMeter
     return BandMeter()
 
 

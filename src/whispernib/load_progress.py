@@ -25,7 +25,7 @@ import os
 import re
 import threading
 
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 STAGE_READ = 'read'
 STAGE_START = 'start'

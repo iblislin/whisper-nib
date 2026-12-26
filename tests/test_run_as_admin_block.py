@@ -38,11 +38,11 @@ zh_tw_module(globals())
 from test_run_as_admin import EXE, FakeSystem, FakeWinreg, winerror  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import run_as_admin as ra  # noqa: E402
-from whisperwriter.ui.widgets.header import DividingHeader  # noqa: E402
-from whisperwriter.ui import run_as_admin_block as rab  # noqa: E402
-from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
+from whispernib import run_as_admin as ra  # noqa: E402
+from whispernib.ui.widgets.header import DividingHeader  # noqa: E402
+from whispernib.ui import run_as_admin_block as rab  # noqa: E402
+from whispernib.ui.stylesheet import ROLE  # noqa: E402
+from whispernib.ui.widgets.widget_lists import all_widgets  # noqa: E402
 
 
 class FakeRun:
@@ -357,7 +357,7 @@ class TheNoticeClick(unittest.TestCase):
     """main.offer_run_as_admin: the elevated-window notice's click handler."""
 
     def offer(self, answers):
-        from whisperwriter import main
+        from whispernib import main
         app = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         self.restarts = []
         app.restart_app = lambda: self.restarts.append(1)
@@ -393,7 +393,7 @@ class TheRestart(unittest.TestCase):
     with the logon task read from schtasks."""
 
     def relaunch(self, system, layer=False, task=False):
-        from whisperwriter import main
+        from whispernib import main
         reg = FakeWinreg({EXE: ('~ RUNASADMIN', 1)} if layer else {})
         return main._relaunch_windows(['--x'], exe=EXE, system=system, winreg=reg,
                                       run=FakeRun(task))
@@ -414,8 +414,8 @@ class TheRestart(unittest.TestCase):
         self.assertFalse(self.relaunch(system, layer=True))
 
     def test_without_the_win32_calls_falls_back(self):
-        from whisperwriter import main
-        with mock.patch('whisperwriter.run_as_admin.default_system', return_value=None):
+        from whispernib import main
+        with mock.patch('whispernib.run_as_admin.default_system', return_value=None):
             self.assertFalse(main._relaunch_windows([], exe=EXE))
 
 

@@ -36,12 +36,12 @@ from test_replace_paste import BACKSPACE, PASTE, FakeClock, Rig  # noqa: E402,F4
 from wait_support import assert_within  # noqa: E402
 from widget_support import close_and_delete  # noqa: E402
 import test_paste_target as paste_target  # noqa: E402
-from whisperwriter import debug_trace, error_log, input_simulation, main, result_thread  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.audio_player import AudioPlayer  # noqa: E402
-from whisperwriter.correction_paste import paste_correction  # noqa: E402
-from whisperwriter.ui import correction_panel as cpn  # noqa: E402
-from whisperwriter.ui import correction_popup as cp  # noqa: E402
+from whispernib import debug_trace, error_log, input_simulation, main, result_thread  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.audio_player import AudioPlayer  # noqa: E402
+from whispernib.correction_paste import paste_correction  # noqa: E402
+from whispernib.ui import correction_panel as cpn  # noqa: E402
+from whispernib.ui import correction_popup as cp  # noqa: E402
 
 A, B, C = '111', '222', '333'       # windows
 

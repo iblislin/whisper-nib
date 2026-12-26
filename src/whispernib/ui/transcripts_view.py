@@ -49,30 +49,30 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from whisperwriter.ui.widgets.buttons import Button, Buttons
-from whisperwriter import config_models, error_log
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.field_row import FieldRow
-from whisperwriter.ui.widgets.message import Message
-from whisperwriter.ui.widgets.header import DividingHeader
-from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
-from whisperwriter.ui.widgets.table import Table, scroll_area_of
-from whisperwriter.ui.widgets.modal import Modal
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.transcripts import audio_export, failure, media, store as transcript_store
-from whisperwriter.ui import audio_export_job, drop_zone, motion, theme
-from whisperwriter.ui.audio_export_job import AudioExportJob
-from whisperwriter.ui.block_glide import BlockGlide, ClickGuard
-from whisperwriter.ui.capture_block import CaptureBlock
-from whisperwriter.ui.correction_panel import CorrectionPanel
-from whisperwriter.ui.drop_zone import DropZone
-from whisperwriter.ui.export_toolbox import ExportToolbox, open_in_file_manager
-from whisperwriter.ui.failure_words import (
+from whispernib.ui.widgets.buttons import Button, Buttons
+from whispernib import config_models, error_log
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.field_row import FieldRow
+from whispernib.ui.widgets.message import Message
+from whispernib.ui.widgets.header import DividingHeader
+from whispernib.ui.widgets.labelled_progress import LabelledProgress
+from whispernib.ui.widgets.table import Table, scroll_area_of
+from whispernib.ui.widgets.modal import Modal
+from whispernib.ui.stylesheet import ROLE
+from whispernib.transcripts import audio_export, failure, media, store as transcript_store
+from whispernib.ui import audio_export_job, drop_zone, motion, theme
+from whispernib.ui.audio_export_job import AudioExportJob
+from whispernib.ui.block_glide import BlockGlide, ClickGuard
+from whispernib.ui.capture_block import CaptureBlock
+from whispernib.ui.correction_panel import CorrectionPanel
+from whispernib.ui.drop_zone import DropZone
+from whispernib.ui.export_toolbox import ExportToolbox, open_in_file_manager
+from whispernib.ui.failure_words import (
     DETAIL_HINT, FAILED_DETAIL_HINT, detail, failure_text, no_ffmpeg_text, recording_end,
 )
-from whisperwriter.ui.kept_copies import KeptCopies
-from whisperwriter.ui.transcript_source import TranscriptSource, is_another_file, source_problem
-from whisperwriter.ui.window_base import em
+from whispernib.ui.kept_copies import KeptCopies
+from whispernib.ui.transcript_source import TranscriptSource, is_another_file, source_problem
+from whispernib.ui.window_base import em
 
 CONTEXT = 'transcripts'
 

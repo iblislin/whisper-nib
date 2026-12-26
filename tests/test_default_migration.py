@@ -36,10 +36,10 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import config_defaults  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import diagnostics  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_defaults  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import diagnostics  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 FIXTURES = os.path.join(REPO, 'tests', 'fixtures')
 MAX_DURATION = ('recording_options', 'max_duration')
@@ -77,7 +77,7 @@ class Case(unittest.TestCase):
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
         ConfigManager._instance = cm
-        patcher = mock.patch('whisperwriter.app_paths.user_config_path', return_value=path)
+        patcher = mock.patch('whispernib.app_paths.user_config_path', return_value=path)
         patcher.start()
         self.addCleanup(patcher.stop)
         out = io.StringIO()
@@ -178,7 +178,7 @@ class AnOldDefaultFollowsTheNewOne(Case):
         profile = os.path.join(self.tmp, 'long.yaml')
         with open(profile, 'w', encoding='utf-8') as f:
             yaml.safe_dump({'recording_options': {'max_duration': 120000}}, f)
-        with mock.patch('whisperwriter.utils.profile_path', return_value=profile), \
+        with mock.patch('whispernib.utils.profile_path', return_value=profile), \
                 mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': 'long'}):
             cm, _ = self.load(self.path())
         self.assertEqual(cm.get_config_value(*MAX_DURATION), 120000)
@@ -340,7 +340,7 @@ class TheUserIsToldWhatMoved(Case):
         self.assertIn('Max duration', rows['Default updated'])
 
     def test_the_translated_texts_exist_in_the_catalogue(self):
-        with open(os.path.join(REPO, 'translations', 'whisperwriter_zh_TW.ts'),
+        with open(os.path.join(REPO, 'translations', 'whispernib_zh_TW.ts'),
                   encoding='utf-8') as f:
             catalogue = f.read()
         for text in (config_defaults.MIGRATED_TEXT, config_defaults.MIGRATED_OVERRIDE_TEXT):

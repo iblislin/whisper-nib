@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(repo, 'src'))
 
 def program_key_map(keyboard, mouse):
     """The program's own map for pynput's two modules, built as PynputBackend.start() builds it."""
-    from whisperwriter.key_listener import PynputBackend
+    from whispernib.key_listener import PynputBackend
     backend = PynputBackend()
     backend.keyboard, backend.mouse = keyboard, mouse
     return backend._build_key_map()

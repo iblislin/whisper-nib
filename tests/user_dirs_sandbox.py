@@ -26,7 +26,7 @@ KEYRING_BACKEND = 'keyring.backends.fail.Keyring'
 # #142: a paste asks logind whether the screen is locked; a test must not get the developer's answer
 SYSTEM_BUS_ENV = 'DBUS_SYSTEM_BUS_ADDRESS'
 NO_SYSTEM_BUS = 'unix:path=/nonexistent/no-system-bus-in-tests'
-# #49: nor the desktop's portal on the session bus (whisperwriter/wayland/portal.py); a test of it
+# #49: nor the desktop's portal on the session bus (whispernib/wayland/portal.py); a test of it
 # gives the code a fake
 SESSION_BUS_ENV = 'DBUS_SESSION_BUS_ADDRESS'
 NO_SESSION_BUS = 'unix:path=/nonexistent/no-session-bus-in-tests'

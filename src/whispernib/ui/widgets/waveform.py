@@ -22,13 +22,13 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QSizePolicy, QStackedWidget, QWidget,
 )
 
-from whisperwriter.ui import motion, tokens
+from whispernib.ui import motion, tokens
 from .buttons import Button
 from .colour import qcolor
 
 # The unplayed bars' colour and the bar / gap / playhead widths (px at the 14 px rem, scaled)
 # are theme tokens; their sources are in ui/tokens.py and docs/ui-theme.md.
-from whisperwriter.ui.tokens import WAVE_BAR_PX, WAVE_GAP_PX, WAVE_PLAYHEAD_PX, WAVE_UNPLAYED  # noqa: E402
+from whispernib.ui.tokens import WAVE_BAR_PX, WAVE_GAP_PX, WAVE_PLAYHEAD_PX, WAVE_UNPLAYED  # noqa: E402
 
 SEEK_STEP_MS = 1000
 PLAY_ICON, PAUSE_ICON = 'play', 'pause'      # the app's Phosphor icons (assets/phosphor/)

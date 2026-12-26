@@ -43,8 +43,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 import preview_replay  # noqa: E402
-from whisperwriter import streaming_partials as sp  # noqa: E402
-from whisperwriter.ui import rec_indicator, transcript_box  # noqa: E402
+from whispernib import streaming_partials as sp  # noqa: E402
+from whispernib.ui import rec_indicator, transcript_box  # noqa: E402
 
 FIXTURES = sorted(glob.glob(os.path.join(REPO, 'tests', 'fixtures', 'preview_emits', '*.json')))
 

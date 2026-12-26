@@ -7,9 +7,9 @@ window's `typing_sample` companion (maintainer request 2026-12-14).
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtWidgets import QLabel
 
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.tokens import TYPING_CHAR_MS, TYPING_PREVIEW_PAUSE_MS
-from whisperwriter.ui.transcript_box import grapheme_ends
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.tokens import TYPING_CHAR_MS, TYPING_PREVIEW_PAUSE_MS
+from whispernib.ui.transcript_box import grapheme_ends
 
 # The sample sentences the preview rotates through: dictation in Chinese with the English terms a
 # user really says, each at most 20 characters. A specimen, like the font sample's line: they are

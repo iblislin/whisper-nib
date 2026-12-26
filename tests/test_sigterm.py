@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#282: SIGTERM ends the program through its event loop, and always ends it (src/whisperwriter/sigterm.py).
+#282: SIGTERM ends the program through its event loop, and always ends it (src/whispernib/sigterm.py).
 That nothing is lost on the way is in tests/test_ended_from_outside.py. Every case is a small program in
 a process of its own.
 
@@ -23,7 +23,7 @@ PROGRAM = textwrap.dedent('''
     import atexit, ctypes, glob, hashlib, os, signal, sys, threading, time
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication, QWidget
-    from whisperwriter import signal_wakeup, sigterm
+    from whispernib import signal_wakeup, sigterm
     case, sigterm.LIMIT_S = sys.argv[1], int(sys.argv[2])
     said = lambda *words: print(*words, flush=True)
     term = lambda: (said('sent'), os.kill(os.getpid(), signal.SIGTERM))
@@ -159,7 +159,7 @@ class Sigterm(unittest.TestCase):
         self.assertLess(took, 60, 'not by the end of what it hangs on')
 
     def test_the_program_installs_it_before_it_makes_its_key_listener(self):
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'main.py'), encoding='utf-8') as f:
             entry = f.read().split("if __name__ == '__main__':")[-1]
         self.assertEqual(entry.count('sigterm.install()'), 1)
         self.assertLess(entry.index('sigterm.install()'), entry.index('WhisperWriterApp('))

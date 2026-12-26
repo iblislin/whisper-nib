@@ -34,7 +34,7 @@ DUMP = r'''
 import json, sys
 sys.path.insert(0, sys.argv[1])
 try:
-    from whisperwriter import config_models as m
+    from whispernib import config_models as m
 except ImportError:
     import config_models as m
 dumped = m.Config().model_dump()

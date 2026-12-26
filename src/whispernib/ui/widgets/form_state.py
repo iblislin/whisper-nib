@@ -15,10 +15,10 @@ from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QVariant
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QLineEdit, QSizePolicy, QWidget
 
-from whisperwriter.ui import motion, tokens
-from whisperwriter.ui.stylesheet import ERROR
-from whisperwriter.ui.widgets.colour import css_color, qcolor
-from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
+from whispernib.ui import motion, tokens
+from whispernib.ui.stylesheet import ERROR
+from whispernib.ui.widgets.colour import css_color, qcolor
+from whispernib.ui.widgets.live_animation import live_animation, while_alive
 
 __all__ = ['FocusFade', 'PromptLabel', 'has_error_state', 'set_error_state']
 

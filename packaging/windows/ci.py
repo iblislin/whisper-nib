@@ -10,7 +10,7 @@ Subcommands:
     f16-wanted --version V           print true/false: does this version also get an f16 MSI?
                                      (every version below 0.2.1 does; see F16_UNTIL)
     fetch-models                     download a full MSI's model (q8_0, or --variant f16), the VAD
-                                     and the checksums from the models release (src/whisperwriter/models.py
+                                     and the checksums from the models release (src/whispernib/models.py
                                      names them), verified, and the same bytes as the legacy
                                      release (#42)
     check-legacy-models              read-only: the legacy models release 0.2.0 reads (models-r32)
@@ -116,10 +116,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import models  # noqa: E402  (stdlib only; the models release and its files are named THERE)
-from whisperwriter import app_paths  # noqa: E402  (stdlib only; the folder rule, #44 Q4)
+from whispernib import models  # noqa: E402  (stdlib only; the models release and its files are named THERE)
+from whispernib import app_paths  # noqa: E402  (stdlib only; the folder rule, #44 Q4)
 
-# rc.5 item 22: the models release name and its asset list are one constant, src/whisperwriter/models.py,
+# rc.5 item 22: the models release name and its asset list are one constant, src/whispernib/models.py,
 # shared by this script and the app.
 # #78: the full MSI bundles the NEWEST round (models.MODELS_TAG): its file names by variant. The
 # older rounds are still listed in the app and still recognised, but no package carries them.
@@ -142,7 +142,7 @@ INSTALLED_MODEL_NAME = models.BUNDLED_FILE           # see tools/make_windows_de
 APP_VARIANT = models.APP_VARIANT                     # the app-only MSI: no ggml model
 FULL_VARIANT = models.FULL_VARIANT                   # the full MSI's model
 # #208: the full packages (the q8_0 MSI and the full portable zip) also carry the live preview's
-# adapter of the bundled round, under its catalogue name (src/whisperwriter/models.py
+# adapter of the bundled round, under its catalogue name (src/whispernib/models.py
 # ADAPTER_ASSETS, where the app looks for it). The adapter has a release of its own; its tag and the
 # SHA-256 of the published file are pinned here, so a new newest round fails until it is pinned.
 ADAPTER_PINS = {
@@ -278,7 +278,7 @@ def cmd_verify_sha256(args):
 
 def fetch_models(out, variant=FULL_VARIANT, repo=None, runner=subprocess.run):
     """Download the models the full MSI needs from the models release (tag, file names and
-    the checksums file all from src/whisperwriter/models.py) and the pinned VAD file with `gh`, and
+    the checksums file all from src/whispernib/models.py) and the pinned VAD file with `gh`, and
     verify them. Returns the paths."""
     repo = repo or os.environ.get('GITHUB_REPOSITORY')
     if not repo:
@@ -452,7 +452,7 @@ STAGE_DROPPED_CPU_VARIANTS = ('ggml-cpu-cannonlake.dll', 'ggml-cpu-cascadelake.d
 CPU_BASELINE = 'ggml-cpu-x64.dll'
 
 # #14: the decode-only LGPL FFmpeg (packaging/windows/build-ffmpeg.sh), staged as <install>\ffmpeg\,
-# the folder src/whisperwriter/transcripts/media.py (BUNDLED_FFMPEG) opens in the frozen app.
+# the folder src/whispernib/transcripts/media.py (BUNDLED_FFMPEG) opens in the frozen app.
 FFMPEG_DIR = 'ffmpeg'
 FFMPEG_EXE = 'ffmpeg.exe'
 FFMPEG_LIBS = ('avcodec', 'avformat', 'avutil', 'swresample', 'avfilter')   # <name>-<major>.dll
@@ -568,7 +568,7 @@ def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
     with open(os.path.join(mdir, 'variant.txt'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(variant + '\n')
     if ffmpeg:
-        # where src/whisperwriter/transcripts/media.py looks in the frozen app (BUNDLED_FFMPEG)
+        # where src/whispernib/transcripts/media.py looks in the frozen app (BUNDLED_FFMPEG)
         shutil.copytree(ffmpeg, os.path.join(out, FFMPEG_DIR))
     ldir = os.path.join(out, 'licenses')
     os.makedirs(ldir)
@@ -596,7 +596,7 @@ def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
 def pe_imports(data):
     """
     The DLL names a PE image (`data`, bytes) imports, from its import table and its delay-load
-    table, in file order. Standard library only, like src/whisperwriter/pe_resources.py.
+    table, in file order. Standard library only, like src/whispernib/pe_resources.py.
 
     Raises ValueError when `data` is not a PE image or a table points outside it.
     """
@@ -659,7 +659,7 @@ def _run_text(runner, cmd):
 def decode_file(path, exe):
     """Decode `path` with `exe` through the app's own code path (media.decode_to_pcm); the
     sample count. Raises media.MediaError as the app would see it."""
-    from whisperwriter.transcripts import media
+    from whispernib.transcripts import media
     with tempfile.TemporaryDirectory() as tmp:
         return media.decode_to_pcm(path, exe, os.path.join(tmp, 'out.pcm'),
                                    lambda _s: None, lambda: False)
@@ -683,7 +683,7 @@ def fixture_decode_problems(exe, decode=None):
     FFMPEG_FIXTURE_SAMPLES +- FFMPEG_SAMPLE_TOLERANCE, and the NO_AUDIO_FIXTURES fail with
     MediaError('no_audio'). `decode(path, exe)` -> samples (default: decode_file).
     """
-    from whisperwriter.transcripts import media
+    from whispernib.transcripts import media
     decode = decode or decode_file
     problems, results = [], []
     with tempfile.TemporaryDirectory() as tmp:
@@ -735,7 +735,7 @@ def queue_repair_problems(library, root, later, link):
     operation for the next restart, `link(folder, link)` makes a junction. Returns [problem].
     """
     import zipfile
-    from whisperwriter import install_files as files
+    from whispernib import install_files as files
     folder = os.path.join(root, '非 ASCII 路徑', 'WhisperNib')
     internal = os.path.join(folder, '_internal')
     os.makedirs(internal)
@@ -795,7 +795,7 @@ def cmd_queue_repair_test(args):
     import ctypes
     import winreg
     from ctypes import wintypes
-    from whisperwriter import install_files as files
+    from whispernib import install_files as files
     name = files.QUEUE_VALUES[0]
     move = ctypes.WinDLL('kernel32', use_last_error=True).MoveFileExW
     move.argtypes, move.restype = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD], wintypes.BOOL
@@ -854,7 +854,7 @@ def audio_file_info(path, fmt):
 def cut_fixture(path, exe, fmt, out_path):
     """Cut FFMPEG_CLIP_LENGTH_S seconds of `path` into `out_path` through the app's own code path
     (media.cut_clip); raises media.MediaError as the app would see it."""
-    from whisperwriter.transcripts import media
+    from whispernib.transcripts import media
     media.cut_clip(path, exe, FFMPEG_CLIP_START_S, FFMPEG_CLIP_LENGTH_S, out_path, fmt)
 
 
@@ -866,7 +866,7 @@ def clip_problems(exe, cut=None, info=None):
     FFMPEG_CLIP_LENGTH_S long (+- FFMPEG_CLIP_TOLERANCE_S). `cut(path, exe, fmt, out)` and
     `info(path, fmt)` default to cut_fixture and audio_file_info.
     """
-    from whisperwriter.transcripts import media
+    from whispernib.transcripts import media
     cut, info = cut or cut_fixture, info or audio_file_info
     problems, results = [], []
     with tempfile.TemporaryDirectory() as tmp:
@@ -1170,7 +1170,7 @@ def _wait_healthy(proc, port, log_path, seconds):
 def cmd_smoke_stream(args):
     """#208: the bundled whisper-server, started with the bundled model and preview adapter on the
     CPU, makes its stream at start-up and answers one take of jfk.wav on /stream/* with text."""
-    from whisperwriter import whispercpp_backend as wcpp
+    from whispernib import whispercpp_backend as wcpp
     with wave.open(args.wav, 'rb') as w:
         if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (16000, 1, 2):
             fail(f'{args.wav} is not 16 kHz mono 16 bit')
@@ -1221,7 +1221,7 @@ def cmd_smoke_server(args):
     """Start the bundled whisper-server on the CPU and transcribe jfk.wav in English. With
     --health-only it stops once /health answers 200: the binary, its DLLs and the model load,
     without the 47 s request (#12; the one full transcription is the installed MSI's)."""
-    from whisperwriter import whispercpp_backend as wcpp
+    from whispernib import whispercpp_backend as wcpp
     with open(args.wav, 'rb') as f:
         wav = f.read()
     port = wcpp.free_port()
@@ -1320,7 +1320,7 @@ def repo_skill_files(relative=('server', 'skill', 'whisper-server-setup')):
 
 def repo_dictionary():
     """The SHA-256 of the pronunciation dictionary in the checkout."""
-    with open(os.path.join(REPO, 'src', 'whisperwriter', 'lexicon-1.bin'), 'rb') as f:
+    with open(os.path.join(REPO, 'src', 'whispernib', 'lexicon-1.bin'), 'rb') as f:
         return hashlib.sha256(f.read()).hexdigest()
 
 
@@ -1455,10 +1455,10 @@ def check_accessibility(rep):
     found = rep.get('accessibility') or {}
     if found.get('starts') is not True:
         fail(f"the accessibility backend does not start in the frozen app: {found!r} "
-             '(comtypes or whisperwriter.accessibility.* missing from whisperwriter.spec?)')
+             '(comtypes or whispernib.accessibility.* missing from whisperwriter.spec?)')
     if found.get('generated') != []:
         fail(f"comtypes generated modules at run time: {found.get('generated')!r}; "
-             'comtypes.client must stay out (src/whisperwriter/accessibility/uia_com.py)')
+             'comtypes.client must stay out (src/whispernib/accessibility/uia_com.py)')
     ok('accessibility: the backend starts, nothing generated')
 
 
@@ -1671,9 +1671,9 @@ NON_ASCII_UTF8 = 'as UTF-8'      # ... and the part of it that says the manifest
 def check_server_manifest(path):
     """#79: whisper-server.exe carries a manifest with activeCodePage UTF-8, which is what lets
     it open a model whose path has Chinese characters. Reads the RT_MANIFEST resource (standard
-    library only, src/whisperwriter/pe_resources.py); a build without it fails here instead of
+    library only, src/whispernib/pe_resources.py); a build without it fails here instead of
     shipping."""
-    from whisperwriter import pe_resources
+    from whispernib import pe_resources
     try:
         with open(path, 'rb') as f:
             texts = pe_resources.manifests(f.read())
@@ -2621,7 +2621,7 @@ def cmd_models_dir_test(args):
 
 
 def legacy_msi_name(version, variant=FULL_VARIANT):
-    """The asset name of an older release's MSI (src/whisperwriter/updater.py msi_asset_name);
+    """The asset name of an older release's MSI (src/whispernib/updater.py msi_asset_name);
     also the name 0.1.3-0.2.1 updaters look for, hence the copy of the app MSI (#44 Q6)."""
     return f'WhisperWriter-zhTW-{version}-{variant}.msi'
 
@@ -3349,7 +3349,7 @@ def check_update_log(text, app_exit_clock):
     AFTER the app process had ended; no file was in use; the final status is 0 (not 3010, a
     file replaced at the next reboot). Returns the margin in seconds (update_margin).
     """
-    from whisperwriter import updater
+    from whispernib import updater
     margin = update_margin(text, app_exit_clock)
     hits = [line.strip() for line in text.splitlines()
             if any(marker in line for marker in FILES_IN_USE_MARKERS)]
@@ -3497,7 +3497,7 @@ def run_install_step(exe, msi, sums, version, report):
     """The installed program's own install step (`--update-from-file`): (the ended process, the time
     of its end, msiexec's command line)."""
     import datetime
-    from whisperwriter import updater
+    from whispernib import updater
     cmd = [exe, updater.CLI_INSTALL_FLAG, msi, '--sums', sums, '--version', version, '--report', report]
     print('$', ' '.join(cmd), flush=True)
     app = subprocess.Popen(cmd)
@@ -3522,7 +3522,7 @@ def run_install_step(exe, msi, sums, version, report):
 
 def finished_log(path):
     """The text of msiexec's log once it has a final status, else None."""
-    from whisperwriter import updater
+    from whispernib import updater
     if not os.path.exists(path):
         return None
     with open(path, 'rb') as f:
@@ -3560,7 +3560,7 @@ def check_failed_after_removal(text):
     older version was done. 'Doing action: RemoveExistingProducts' says that it began. Its end is
     'Return value 1'; the removal's own log, which stands inside this one, ends that action with 0.
     """
-    from whisperwriter import updater
+    from whispernib import updater
     status = updater.msiexec_log_status_text(text)
     about = [line.strip()[:300] for line in text.splitlines()
              if os.path.basename(UPDATE_ONLY_FILE) in line or re.search(r'\bError 1\d{3}\b', line)]
@@ -3585,7 +3585,7 @@ def check_failed_update(args, exe, msi, sums, app_log):
     Asserted: msiexec ends with 1603 after the removal; the older version is back, file by file, and
     registered; msiexec started it again; it says once that the update failed.
     """
-    from whisperwriter import updater
+    from whispernib import updater
     install, products, version = install_dir(), installed_products(), bundle_version(install_dir())
     before = tree_digest(install)
     log_start = os.path.getsize(app_log) if os.path.exists(app_log) else 0
@@ -3665,7 +3665,7 @@ def refused_by_msiexec(msi, log, *expected):
     asked about it at the same time. Returns the seconds msiexec took, None when it did not end (it is
     stopped then). WWRELAUNCH is left out.
     """
-    from whisperwriter import updater
+    from whispernib import updater
     argv = updater.install_command(msi, os.path.abspath(log))[:-1]
     print('$', ' '.join(argv), flush=True)
     begin = time.monotonic()
@@ -3694,7 +3694,7 @@ def refused_by_msiexec(msi, log, *expected):
 def refusal_problems(code, expected, took, seen, asked, text):
     """What is wrong with refused_by_msiexec's figures: a list of sentences. `code` None: it did not end,
     which is Windows' affair; the program must have left it all the same."""
-    from whisperwriter import updater
+    from whispernib import updater
     wrong = []
     if code not in (None, expected):
         wrong.append(f'msiexec ended with {code}, not {expected}')
@@ -3718,7 +3718,7 @@ def check_refused_report(text, version, code):
 @contextlib.contextmanager
 def another_installation(msi, log):
     """busy-installation.msi is under way; afterwards it is ended (it fails and leaves nothing)."""
-    from whisperwriter import msi_ready
+    from whispernib import msi_ready
     cmd = ['msiexec', '/i', os.path.abspath(msi), '/qn', '/norestart', '/l*v', os.path.abspath(log)]
     print('$', ' '.join(cmd), flush=True)
 
@@ -3749,7 +3749,7 @@ def another_installation(msi, log):
 
 def print_busy(when):
     """Windows' own answer about the mutex, and the program's reading of it."""
-    from whisperwriter import msi_ready
+    from whispernib import msi_ready
     raw, busy = msi_ready._Win32().open_mutex(msi_ready.MUTEX), msi_ready.installer_busy()
     print(f'{when}: OpenMutex gave {raw} (0 it exists, 5 no access, 2 there is none); busy: {busy}', flush=True)
     return busy
@@ -3764,7 +3764,7 @@ def check_update_while_busy(args, exe, msi, sums, app_log):
     needs longer to refuse than the program waits, that is printed and the program is not run: such an
     update is not covered, and its msiexec could still install once the other one is over.
     """
-    from whisperwriter import updater
+    from whispernib import updater
     log_dir, version, products = os.path.abspath(args.log_dir), bundle_version(install_dir()), installed_products()
     busy_msi = os.path.join(os.path.dirname(os.path.abspath(args.new_msi)), BUSY_MSI)
     pending = updater.pending_path(updater.updates_dir())
@@ -3811,7 +3811,7 @@ def check_update_no_package(args, exe, msi):
     released, so the program refuses and starts nothing; the good package passes; the real msiexec
     refuses the file too, without our sequence in its log.
     """
-    from whisperwriter import msi_ready, updater
+    from whispernib import msi_ready, updater
     log_dir = os.path.abspath(args.log_dir)
     broken = os.path.join(updater.updates_dir(), 'WhisperNib-broken-app.msi')
     with open(broken, 'w', encoding='utf-8') as f:
@@ -3863,7 +3863,7 @@ def cmd_update_test(args):
     installation under way (check_update_while_busy), and a failure in the second half
     (check_failed_update).
     """
-    from whisperwriter import updater
+    from whispernib import updater
 
     os.makedirs(args.log_dir, exist_ok=True)
     enable_process_audit()

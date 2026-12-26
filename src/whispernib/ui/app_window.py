@@ -27,43 +27,43 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from whisperwriter import app_info
-from whisperwriter import app_paths
-from whisperwriter import diagnostics
-from whisperwriter import icons
-from whisperwriter import input_method_words
-from whisperwriter import personal_dictionary
-from whisperwriter import prompt_budget
-from whisperwriter import shipped_files
-from whisperwriter import simulate
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui import logo_light
-from whisperwriter.ui import prepared_page
-from whisperwriter.ui.widgets.clipboard_calls import copy_text
-from whisperwriter.ui.widgets.message import Message
-from whisperwriter.ui.widgets.dimmer import Dimmer
-from whisperwriter.ui.widgets.loader import Loader
-from whisperwriter.ui.widgets.table import Table
-from whisperwriter.ui.widgets.detach import detach
-from whisperwriter.ui.widgets.flow_layout import FlowLayout
-from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
-from whisperwriter.ui.tokens import ACTION_GAP_EM, px
-from whisperwriter.ui import motion
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.toggle import Toggle
-from whisperwriter.ui import theme
-from whisperwriter.ui.settings_window import SettingsWindow, tab_icon
-from whisperwriter.ui.correction_panel import CorrectionPanel, CorrectionState, candidates_enabled
-from whisperwriter.ui.cursor_trace_block import CursorTraceBlock
-from whisperwriter.ui.dictionary_page import DictionaryPage
-from whisperwriter.ui.event_counter_block import EventCounterBlock
-from whisperwriter.ui.label_stats import LabelStats
-from whisperwriter.ui.recent_errors import RecentErrorsBlock
-from whisperwriter.ui.status_page import StatusPage, TITLE as STATUS_TITLE
-from whisperwriter.ui.training_skill_row import TrainingSkillRow
-from whisperwriter.ui.updates_block import UpdatesBlock
-from whisperwriter.utils import ConfigManager
+from whispernib import app_info
+from whispernib import app_paths
+from whispernib import diagnostics
+from whispernib import icons
+from whispernib import input_method_words
+from whispernib import personal_dictionary
+from whispernib import prompt_budget
+from whispernib import shipped_files
+from whispernib import simulate
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui import logo_light
+from whispernib.ui import prepared_page
+from whispernib.ui.widgets.clipboard_calls import copy_text
+from whispernib.ui.widgets.message import Message
+from whispernib.ui.widgets.dimmer import Dimmer
+from whispernib.ui.widgets.loader import Loader
+from whispernib.ui.widgets.table import Table
+from whispernib.ui.widgets.detach import detach
+from whispernib.ui.widgets.flow_layout import FlowLayout
+from whispernib.ui.widgets.live_animation import live_animation, while_alive
+from whispernib.ui.tokens import ACTION_GAP_EM, px
+from whispernib.ui import motion
+from whispernib.ui.stylesheet import ROLE
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.toggle import Toggle
+from whispernib.ui import theme
+from whispernib.ui.settings_window import SettingsWindow, tab_icon
+from whispernib.ui.correction_panel import CorrectionPanel, CorrectionState, candidates_enabled
+from whispernib.ui.cursor_trace_block import CursorTraceBlock
+from whispernib.ui.dictionary_page import DictionaryPage
+from whispernib.ui.event_counter_block import EventCounterBlock
+from whispernib.ui.label_stats import LabelStats
+from whispernib.ui.recent_errors import RecentErrorsBlock
+from whispernib.ui.status_page import StatusPage, TITLE as STATUS_TITLE
+from whispernib.ui.training_skill_row import TrainingSkillRow
+from whispernib.ui.updates_block import UpdatesBlock
+from whispernib.utils import ConfigManager
 
 # English source texts (context 'app_window'); shown through tr().
 WINDOW_TITLE = 'WhisperNib'
@@ -445,7 +445,7 @@ class DiagnosticsPage(QWidget):
         if self._open_logs is not None:
             self._open_logs()
         else:
-            from whisperwriter import app_paths
+            from whispernib import app_paths
             import os
             path = app_paths.log_dir()
             os.makedirs(path, exist_ok=True)

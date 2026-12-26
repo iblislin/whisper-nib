@@ -27,20 +27,20 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QFontInfo, QFontMetrics, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from whisperwriter.i18n import translate
-from whisperwriter.ui.joined_shape import rounded_path, rounded_region
-from whisperwriter.ui.label_place import (
+from whispernib.i18n import translate
+from whispernib.ui.joined_shape import rounded_path, rounded_region
+from whispernib.ui.label_place import (
     DEFAULT_PLACE, MIN_PERCENT, Place, box_above, place_near, spot, stepped,
 )
-from whisperwriter.ui.label_sample import Sample, SampleLabel
-from whisperwriter.ui.label_style import LabelStyle
-from whisperwriter.ui.rec_indicator import _delete_later
-from whisperwriter.ui.tokens import (
+from whispernib.ui.label_sample import Sample, SampleLabel
+from whispernib.ui.label_style import LabelStyle
+from whispernib.ui.rec_indicator import _delete_later
+from whispernib.ui.tokens import (
     ABSOLUTE_RADIUS_PX, BORDER_SEGMENT, EDITOR_GAP_EM, EDITOR_PADDING_EM, KEY_LONG_STEP_PX, KEY_STEP_PX,
     PAGE_BACKGROUND, SNAP_PX, px, scaled,
 )
-from whisperwriter.ui.widgets.buttons import Button, Buttons
-from whisperwriter.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.buttons import Button, Buttons
+from whispernib.ui.widgets.colour import qcolor
 
 MIDDLE = Place(.5, .5)
 STEPS = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1)}

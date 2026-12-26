@@ -16,11 +16,11 @@ import traceback
 
 from PySide6.QtCore import QRunnable, QThreadPool, QTimer, Slot
 
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.transcripts import audio_export, media
-from whisperwriter.transcripts.store import KIND_RECORDING
-from whisperwriter.ui.correction_panel import CorrectionSource
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.transcripts import audio_export, media
+from whispernib.transcripts.store import KIND_RECORDING
+from whispernib.ui.correction_panel import CorrectionSource
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'transcripts'
 DRAFT_DEBOUNCE_MS = 1000    # a draft is saved this long after the last keystroke

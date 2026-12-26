@@ -19,8 +19,8 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter.transcripts import context_window, second_pass  # noqa: E402
-from whisperwriter.transcripts.second_pass import SecondPass, Sentence  # noqa: E402
+from whispernib.transcripts import context_window, second_pass  # noqa: E402
+from whispernib.transcripts.second_pass import SecondPass, Sentence  # noqa: E402
 
 
 def sentences(*times):

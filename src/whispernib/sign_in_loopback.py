@@ -31,7 +31,7 @@ import time
 from collections import namedtuple
 from urllib.parse import parse_qs, urlsplit
 
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 HOST = '127.0.0.1'
 CALLBACK_PATH = '/callback'
@@ -123,7 +123,7 @@ class _Server(http.server.ThreadingHTTPServer):
         worth a line in the log, and a stray exception must not be the way a code escapes."""
 
     def done_page(self):
-        from whisperwriter import i18n
+        from whispernib import i18n
         return PAGE.format(lang='zh-TW' if i18n.current_language() == 'zh_TW' else 'en',
                            title=translate('sign_in', DONE_PAGE_TITLE),
                            text=translate('sign_in', DONE_PAGE_TEXT))

@@ -16,8 +16,8 @@ names it produces are therefore exactly the config format (`ctrl_right`, `f13`,
 - ListenerCaptureSource: routes a live KeyListener's events to a recorder (on the backend's
   thread) and suspends the live hotkeys meanwhile.
 """
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.key_listener import KeyCode, parse_key_names
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.key_listener import KeyCode, parse_key_names
 
 # Display / storage order of modifiers, matching the shipped default 'ctrl+shift+space'
 # (sided: ctrl_left+shift_left+space).
@@ -170,7 +170,7 @@ class ListenerCaptureSource:
         self.resume = list(resume)
 
     def begin(self, callback):
-        from whisperwriter.key_listener import InputEvent
+        from whispernib.key_listener import InputEvent
 
         def hook(key, event_type):
             if event_type == InputEvent.KEY_PRESS:

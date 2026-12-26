@@ -37,8 +37,8 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
-from whisperwriter.ui import tokens
-from whisperwriter.ui.rec_indicator import needs_mask, x11_compositor_running
+from whispernib.ui import tokens
+from whispernib.ui.rec_indicator import needs_mask, x11_compositor_running
 from .anchored_popup import AnchoredPopup
 from .colour import qcolor
 

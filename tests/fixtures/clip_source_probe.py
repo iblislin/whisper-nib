@@ -40,8 +40,8 @@ from PySide6.QtCore import QEvent, QObject  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import transcript_job_support as support  # noqa: E402
-from whisperwriter.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
-from whisperwriter.ui.transcript_source import TranscriptSource  # noqa: E402
+from whispernib.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
+from whispernib.ui.transcript_source import TranscriptSource  # noqa: E402
 
 app = QApplication([])
 state = tempfile.mkdtemp(prefix='wwclip-probe')

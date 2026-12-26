@@ -36,10 +36,10 @@ from PySide6.QtCore import QPoint, QRect  # noqa: E402
 from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 
 app = QApplication(sys.argv)
-from whisperwriter import app_paths, i18n, models  # noqa: E402
-from whisperwriter import update_ui  # noqa: E402
-from whisperwriter.ui.theme import apply_theme  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import app_paths, i18n, models  # noqa: E402
+from whispernib import update_ui  # noqa: E402
+from whispernib.ui.theme import apply_theme  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 apply_theme(app)
 i18n.install(language, app, [os.path.join(repo, 'translations')])
@@ -51,8 +51,8 @@ for patcher in (mock.patch.object(models, 'model_dirs', lambda environ=None: [fo
     patcher.start()
 os.chdir(repo)
 ConfigManager.initialize()
-from whisperwriter.ui import model_list  # noqa: E402
-from whisperwriter.ui.app_window import AppWindow  # noqa: E402
+from whispernib.ui import model_list  # noqa: E402
+from whispernib.ui.app_window import AppWindow  # noqa: E402
 
 
 def put(relative, size):

@@ -34,11 +34,11 @@ import time
 
 import httpx
 
-from whisperwriter import app_sign_in
-from whisperwriter import bounded_http
-from whisperwriter import credentials
-from whisperwriter import server_version
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib import app_sign_in
+from whispernib import bounded_http
+from whispernib import credentials
+from whispernib import server_version
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 _log = logging.getLogger(__name__)
 

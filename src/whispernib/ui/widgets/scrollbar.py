@@ -21,7 +21,7 @@ from PySide6.QtCore import QEvent, QObject, Qt, QVariantAnimation
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QStyle, QStyleOptionSlider
 
-from whisperwriter.ui import motion, tokens
+from whispernib.ui import motion, tokens
 from .colour import css_color, qcolor
 from .live_animation import live_animation, while_alive
 

@@ -295,7 +295,7 @@ def collect(root, python):
     library = python_files(fomantic, '')
     ours = [p for paths in files.values() for p in paths] + [os.path.join(root, PLANTED)]
     classes, defined = read_names(ours + library)
-    modules = {'whisperwriter', 'fomantic_qt', *(os.path.splitext(os.path.basename(p))[0] for p in ours)}
+    modules = {'whispernib', 'fomantic_qt', *(os.path.splitext(os.path.basename(p))[0] for p in ours)}
     names = Names(classes, set(read_names(library)[0]), defined, qt_names(pyside), modules)
     found = list(ruff(os.path.join(tools, 'ruff' + suffix), root, [*TREES, PLANTED]))
     jobs = [(tree, search, len(files[tree])) for tree, search in TREES.items()] + [(PLANTED, ['src'], 1)]

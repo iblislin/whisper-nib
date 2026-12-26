@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Put the language model of the list of candidates (#275) where the program looks for it.
 
-    python tools/fetch_candidate_model.py                 # download it (50 MB) into src/whisperwriter/
+    python tools/fetch_candidate_model.py                 # download it (50 MB) into src/whispernib/
     python tools/fetch_candidate_model.py --from FILE     # take a file that is on this computer
     python tools/fetch_candidate_model.py --out DIR       # another folder: the package builds
 
@@ -21,7 +21,7 @@ import urllib.request
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PINS = os.path.join(REPO, 'packaging', 'linux', 'pins.env')
-FOLDER = os.path.join(REPO, 'src', 'whisperwriter')
+FOLDER = os.path.join(REPO, 'src', 'whispernib')
 
 
 def pin(path=PINS):

@@ -31,17 +31,17 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 app = QApplication.instance() or QApplication([])
 
 from soft_shade_support import far_apart, groove_rows  # noqa: E402
-from whisperwriter import transcribe_progress  # noqa: E402
-from whisperwriter.ui import rec_indicator  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter import icons  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.theme import (  # noqa: E402
+from whispernib import transcribe_progress  # noqa: E402
+from whispernib.ui import rec_indicator  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib import icons  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.theme import (  # noqa: E402
     LABEL_HOVER_OPACITY, LABEL_PADDING_EM, PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM,
     PROGRESS_GROOVE_TRACK_INK, PROGRESS_GROOVE_WALL,
 )
-from whisperwriter.ui.widgets import groove  # noqa: E402
-from whisperwriter.ui.widgets.live_animation import animations_of  # noqa: E402
+from whispernib.ui.widgets import groove  # noqa: E402
+from whispernib.ui.widgets.live_animation import animations_of  # noqa: E402
 
 SCALES = (1.0, 1.5)
 FAR_AWAY = QPoint(-5000, -5000)

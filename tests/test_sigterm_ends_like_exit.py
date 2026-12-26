@@ -28,8 +28,8 @@ PROGRAM = textwrap.dedent('''
     from concurrent.futures import ThreadPoolExecutor
     from unittest import mock
     from PySide6.QtCore import QTimer
-    from whisperwriter import main, sigterm, single_instance, transcription
-    from whisperwriter import whispercpp_backend as wcpp
+    from whispernib import main, sigterm, single_instance, transcription
+    from whispernib import whispercpp_backend as wcpp
     way, root = sys.argv[1:]
     there = lambda name: os.path.join(root, name)
     said = lambda *words: print(*words, flush=True)

@@ -2,7 +2,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Make assets/whisper-tokens.bin of assets/whisper-tokenizer.json (src/whisperwriter/token_table.py, #381).
+Make assets/whisper-tokens.bin of assets/whisper-tokenizer.json (src/whispernib/token_table.py, #381).
 
     python tools/make_token_table.py            # write it
     python tools/make_token_table.py --check    # exit 1 when the file is not what would be written
@@ -17,8 +17,8 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import token_table  # noqa: E402
-from whisperwriter.whispercpp_tokens import _BYTE_OF  # noqa: E402
+from whispernib import token_table  # noqa: E402
+from whispernib.whispercpp_tokens import _BYTE_OF  # noqa: E402
 
 SOURCE = os.path.join(REPO, 'assets', 'whisper-tokenizer.json')
 TARGET = os.path.join(REPO, 'assets', token_table.FILE)

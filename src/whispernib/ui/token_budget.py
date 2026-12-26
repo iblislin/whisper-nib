@@ -16,12 +16,12 @@ import time
 
 from PySide6.QtCore import QCoreApplication, QObject, QTimer, Signal
 
-from whisperwriter import config_models
-from whisperwriter import prompt_budget
-from whisperwriter import server_details
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.colour import set_note
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
+from whispernib import config_models
+from whispernib import prompt_budget
+from whispernib import server_details
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.colour import set_note
+from whispernib.ui.widgets.worker_relay import WorkerRelay, reemit
 
 COUNT_DEBOUNCE_MS = 250       # how long after the last keystroke the counters are recomputed
 START_PROMPT = 'start_prompt'       # the feature of whisper-server that reads the initial prompt (#315)

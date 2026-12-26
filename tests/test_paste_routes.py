@@ -21,13 +21,13 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from fake_loan import AtOnce, FakeLoan, no_threads  # noqa: E402
 from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
-from whisperwriter import input_simulation as sim_mod  # noqa: E402
-from whisperwriter import x11_loan  # noqa: E402
-from whisperwriter.input_simulation import InputSimulator, PasteNotSent  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
-from whisperwriter.wayland.compositor import Unsupported  # noqa: E402
-from whisperwriter.wayland.data_control import text_content  # noqa: E402
-from whisperwriter.wayland.virtual_keys import KeyboardFailed  # noqa: E402
+from whispernib import input_simulation as sim_mod  # noqa: E402
+from whispernib import x11_loan  # noqa: E402
+from whispernib.input_simulation import InputSimulator, PasteNotSent  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
+from whispernib.wayland.compositor import Unsupported  # noqa: E402
+from whispernib.wayland.data_control import text_content  # noqa: E402
+from whispernib.wayland.virtual_keys import KeyboardFailed  # noqa: E402
 
 
 class RouteCase(unittest.TestCase):

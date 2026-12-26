@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#224: the 「詞庫」 page (whisperwriter.ui.dictionary_page): the words with the switch that puts them into the
+#224: the 「詞庫」 page (whispernib.ui.dictionary_page): the words with the switch that puts them into the
 hotwords, the replacements, that each change is stored at once and can be undone, that every button
 does something or says why not, and that the page fits the narrowest window in both languages.
 
@@ -38,12 +38,12 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_model_overrides import HOTWORDS, MODEL_PATH, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
 from wait_support import assert_within, picture_at_rest  # noqa: E402
-from whisperwriter import config_models, i18n  # noqa: E402
-from whisperwriter import input_method_words as imw  # noqa: E402
-from whisperwriter import personal_dictionary as pd  # noqa: E402
-from whisperwriter import model_details, prompt_budget, server_details, utils, word_lists  # noqa: E402
-from whisperwriter.ui import app_window, dictionary_page as dp  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models, i18n  # noqa: E402
+from whispernib import input_method_words as imw  # noqa: E402
+from whispernib import personal_dictionary as pd  # noqa: E402
+from whispernib import model_details, prompt_budget, server_details, utils, word_lists  # noqa: E402
+from whispernib.ui import app_window, dictionary_page as dp  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 TRANSLATIONS = [os.path.join(REPO, 'translations')]
 RULES = word_lists.REPLACEMENTS
@@ -1696,7 +1696,7 @@ class InTheWindow(Case):
         self.switch(page, 'Kafka').click()
         self.assertTrue(window.has_unsaved_changes())
         self.assertNotEqual(at(self.saved(), ('misc', 'print_to_terminal')), toggle.isChecked())
-        with mock.patch('whisperwriter.ui.settings_window.credentials'):
+        with mock.patch('whispernib.ui.settings_window.credentials'):
             window.apply_settings()
         self.assertEqual(at(self.saved(), ('misc', 'print_to_terminal')), toggle.isChecked())
         self.assertEqual(self.told(), [])

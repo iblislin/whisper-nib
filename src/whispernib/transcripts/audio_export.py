@@ -30,7 +30,7 @@ import csv
 import os
 from typing import NamedTuple
 
-from whisperwriter.transcripts import media
+from whispernib.transcripts import media
 
 FORMATS = ('wav', 'flac')
 DEFAULT_FORMAT = 'wav'

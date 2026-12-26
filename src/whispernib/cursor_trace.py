@@ -50,8 +50,8 @@ from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication
 
-from whisperwriter import app_paths
-from whisperwriter.ui.widgets.widget_lists import top_level_widgets
+from whispernib import app_paths
+from whispernib.ui.widgets.widget_lists import top_level_widgets
 
 FLAG = '--trace-cursor'
 LOG_FILE = 'cursor-trace.log'

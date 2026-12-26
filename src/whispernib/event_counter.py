@@ -27,7 +27,7 @@ import weakref
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
-from whisperwriter.cursor_trace import describe
+from whispernib.cursor_trace import describe
 
 HEARTBEAT_MS = 16               # as the stall detector of --debug-trace
 

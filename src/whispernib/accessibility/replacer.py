@@ -40,7 +40,7 @@ import queue
 import sys
 import threading
 
-from whisperwriter.accessibility.rules import Answer, Refused
+from whispernib.accessibility.rules import Answer, Refused
 
 # More than the longest wait of the backend plus one unanswered call.
 CALL_S = 5.0
@@ -49,7 +49,7 @@ CALL_S = 5.0
 def _default_backend():
     if sys.platform != 'win32':
         raise Refused('not-available')
-    from whisperwriter.accessibility.uia import Backend
+    from whispernib.accessibility.uia import Backend
     return Backend()
 
 

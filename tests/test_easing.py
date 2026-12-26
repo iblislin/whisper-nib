@@ -40,15 +40,15 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from easing_support import curve_error, reference_bezier  # noqa: E402
 from theme_support import configure_fomantic_fresh, reset_for_theme  # noqa: E402
-from whisperwriter.ui import motion, tokens  # noqa: E402
-from whisperwriter.ui.widgets.form_state import FocusFade  # noqa: E402
-from whisperwriter.ui.widgets.labelled_progress import LabelledProgress  # noqa: E402
-from whisperwriter.ui.widgets.live_animation import animations_of  # noqa: E402
-from whisperwriter.ui.widgets.scrollbar import ScrollbarFade  # noqa: E402
-from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
-from whisperwriter.ui.widgets.waveform import LevelEnvelope  # noqa: E402
-from whisperwriter.ui import rec_indicator  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui import motion, tokens  # noqa: E402
+from whispernib.ui.widgets.form_state import FocusFade  # noqa: E402
+from whispernib.ui.widgets.labelled_progress import LabelledProgress  # noqa: E402
+from whispernib.ui.widgets.live_animation import animations_of  # noqa: E402
+from whispernib.ui.widgets.scrollbar import ScrollbarFade  # noqa: E402
+from whispernib.ui.widgets.toggle import Toggle  # noqa: E402
+from whispernib.ui.widgets.waveform import LevelEnvelope  # noqa: E402
+from whispernib.ui import rec_indicator  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
 
 TOLERANCE = 1e-3
 
@@ -60,7 +60,7 @@ class Tokens(unittest.TestCase):
         self.assertEqual(tokens.EASE_OUT, (0.0, 0.0, 0.58, 1.0))
 
     def test_the_theme_re_exports_them(self):
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         self.assertEqual((theme.EASE_IN_OUT, theme.EASE, theme.EASE_OUT),
                          (tokens.EASE_IN_OUT, tokens.EASE, tokens.EASE_OUT))
 
@@ -110,7 +110,7 @@ class FomanticAnimationsUseEaseInOut(CurveCase):
         self.assert_curve(track.anim)
 
     def test_the_border_of_a_form_field(self):
-        from whisperwriter.ui.widgets.inputs import TextInput
+        from whispernib.ui.widgets.inputs import TextInput
         box = TextInput('x')
         self.addCleanup(box.deleteLater)
         track = next(t for t in box.tracks() if t.prop == 'border-color')
@@ -133,7 +133,7 @@ class FomanticAnimationsUseEaseInOut(CurveCase):
         self.assert_curve(progress.track('background-color').anim)      # control: only the width
 
     def test_a_loading_ring_stays_linear(self):
-        from whisperwriter.ui.widgets.loader import Loader
+        from whispernib.ui.widgets.loader import Loader
         host = QWidget()
         self.addCleanup(host.deleteLater)
         ring = Loader(host, 'x').animations()[0]
@@ -161,7 +161,7 @@ class OurOwnAnimationsUseEaseInOut(CurveCase):
         self.assert_curve(FocusFade.install(edit).animation)
 
     def test_ratio_bar(self):
-        from whisperwriter.ui.ratio_bar import RatioBar
+        from whispernib.ui.ratio_bar import RatioBar
         bar = RatioBar((tokens.BLUE, tokens.GREEN))
         self.addCleanup(bar.deleteLater)
         (animation,) = animations_of(bar)
@@ -292,7 +292,7 @@ class IndicatorWaveform(unittest.TestCase):
         self.assertFalse(self.badge._level_timer.moving())      # WAVE_FPS: levels come no faster
 
     def test_the_envelope_owns_no_timer(self):
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'widgets', 'waveform.py'),
+        with open(os.path.join(REPO, 'src', 'whispernib', 'ui', 'widgets', 'waveform.py'),
                   encoding='utf-8') as source:
             text = source.read()
         body = text[text.index('class LevelEnvelope'):text.index('class Waveform')]

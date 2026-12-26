@@ -16,9 +16,9 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
-from whisperwriter import cpu_threads
-from whisperwriter.cpu_threads import Facts
-from whisperwriter.ui import thread_help
+from whispernib import cpu_threads
+from whispernib.cpu_threads import Facts
+from whispernib.ui import thread_help
 
 
 class TheRule(unittest.TestCase):

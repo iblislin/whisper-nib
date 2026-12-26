@@ -30,8 +30,8 @@ import threading
 import time
 from collections import namedtuple
 
-from whisperwriter.wayland import portal as portal_module
-from whisperwriter.wayland.portal import APP_ID, PortalError, Refused
+from whispernib.wayland import portal as portal_module
+from whispernib.wayland.portal import APP_ID, PortalError, Refused
 
 INTERFACE = 'GlobalShortcuts'
 FILE_NAME = 'wayland-shortcut.json'
@@ -209,7 +209,7 @@ def shared():
 def start(environ=None, **arguments):
     """Make the shared ShortcutKeys and let it ask the desktop, on its own thread."""
     global _shared
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     environ = os.environ if environ is None else environ
     _shared = ShortcutKeys(os.path.join(app_paths.user_data_dir(environ), FILE_NAME),
                            desktop_of(environ), **arguments)
@@ -226,7 +226,7 @@ class ShortcutKeys:
         entry: desktop_entry's install and refresh. on_new_name: the desktop knows the program
         by a name it did not have before, so permissions given without one are gone."""
         if entry is None:
-            from whisperwriter import desktop_entry as entry
+            from whispernib import desktop_entry as entry
         self.path, self.desktop = path, desktop
         self.on_press, self.on_release = on_press, on_release
         self.on_held, self.on_new_name = on_held, on_new_name
@@ -385,7 +385,7 @@ class ShortcutKeys:
             return {}
 
     def _write(self, **data):
-        from whisperwriter.credentials import write_private_json
+        from whispernib.credentials import write_private_json
         try:
             write_private_json(self.path, data)
         except OSError as error:            # asked again after a restart, nothing worse

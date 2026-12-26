@@ -24,11 +24,11 @@ import shiboken6
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QFontInfo, QFontMetrics, QPainter, QRegion
 
-from whisperwriter.notice import short_form
-from whisperwriter.ui import motion, tokens
-from whisperwriter.ui.label_place import beside, small_label_below
-from whisperwriter.ui.small_label import Line, SmallLabel, icon_and_text, measures
-from whisperwriter.ui.widgets.colour import qcolor
+from whispernib.notice import short_form
+from whispernib.ui import motion, tokens
+from whispernib.ui.label_place import beside, small_label_below
+from whispernib.ui.small_label import Line, SmallLabel, icon_and_text, measures
+from whispernib.ui.widgets.colour import qcolor
 
 
 def lay_out(text, font, height, room=None):

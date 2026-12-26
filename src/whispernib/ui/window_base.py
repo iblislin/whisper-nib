@@ -21,9 +21,9 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFontInfo, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QToolButton, QVBoxLayout, QWidget
 
-from whisperwriter import icons
-from whisperwriter.i18n import translate
-from whisperwriter.ui import theme
+from whispernib import icons
+from whispernib.i18n import translate
+from whispernib.ui import theme
 
 # The close button's icon, in em of the base font (Semantic's icon size is 1em).
 CLOSE_ICON_EM = 1.0

@@ -17,7 +17,7 @@ from fomantic_qt.progress import Progress
 from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QSizePolicy
 
-from whisperwriter.ui import tokens
+from whispernib.ui import tokens
 
 
 class TinyProgress(Progress):

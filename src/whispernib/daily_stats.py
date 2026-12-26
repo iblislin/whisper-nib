@@ -55,7 +55,7 @@ def legacy_tsv_path(environ=None, platform=None):
     on any other platform."""
     environ = os.environ if environ is None else environ
     platform = sys.platform if platform is None else platform
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     if not platform.startswith('linux') or app_paths.is_appimage_build(environ):
         return None         # (the AppImage, #33, takes nothing over from a source install)
     return environ.get(LEGACY_TSV_ENV) or os.path.expanduser(
@@ -69,7 +69,7 @@ def count_text(text, tokenizer=None):
     tokens = 0
     if tokenizer is not None:
         try:
-            from whisperwriter import prompt_budget
+            from whispernib import prompt_budget
             tokens = prompt_budget.token_length(text, tokenizer)
         except Exception:
             tokens = 0
@@ -261,7 +261,7 @@ def default():
     global _default
     with _default_lock:
         if _default is None:
-            from whisperwriter import app_paths
+            from whispernib import app_paths
             _default = DailyStats(app_paths.daily_stats_path(), legacy_tsv_path())
         return _default
 
@@ -269,6 +269,6 @@ def default():
 def tokenizer_source(model_dir=None, model_name=None):
     """A callable for `record_async`: the Whisper tokenizer the app counts its prompts with."""
     def source():
-        from whisperwriter import prompt_budget
+        from whispernib import prompt_budget
         return prompt_budget.tokenizer_for(model_dir, model_name)
     return source

@@ -22,8 +22,8 @@ from itertools import islice
 
 from PySide6.QtCore import QTimer
 
-from whisperwriter.ui.label_style import SPECTRUM_BANDS, USUAL_BANDS
-from whisperwriter.ui.rec_indicator import WAVE_PEAK_MS, WAVE_PEAKS
+from whispernib.ui.label_style import SPECTRUM_BANDS, USUAL_BANDS
+from whispernib.ui.rec_indicator import WAVE_PEAK_MS, WAVE_PEAKS
 
 SYLLABLE_HZ = 4.5
 PHRASE_HZ = 0.5

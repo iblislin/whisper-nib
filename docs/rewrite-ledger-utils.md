@@ -2,14 +2,14 @@
 
 > Paths in this record are the ones the files had at the time and are kept as written, since
 > the record states which paths were or were not examined. Since #18 (2026-12-08) the modules
-> live in the package `src/whisperwriter/` (`src/X.py` is now `src/whisperwriter/X.py`).
+> live in the package `src/whispernib/` (`src/X.py` is now `src/whispernib/X.py`).
 
 The old file was removed with `git rm` without being opened (afdf1a6); the new one was written
 from `docs/rewrite-specs/utils.md` and `tests/rewrite_specs/test_utils_spec.py`; the rc.7 tests
 (`tests/test_config_schema_version.py`, `tests/test_settings_upgrade.py`,
 `tests/test_config_upgrade.py`, `tests/test_diagnostics.py`) were not opened, they are run as
 part of the full suite; `src/config_upgrade.py` (this fork's own),
-`src/config_models.py`, `src/app_paths.py`, `src/i18n.py`, `translations/whisperwriter_zh_TW.ts`
+`src/config_models.py`, `src/app_paths.py`, `src/i18n.py`, `translations/whispernib_zh_TW.ts`
 (for the two catalogue keys), `tests/test_licensing.py`, and the call sites of `utils` in the
 rest of the repository. `src/main.py`, `run.py` and `requirements.txt` were never opened,
 printed or grepped (every search excluded them). Library docs used: PyYAML (`safe_load`, `dump`),

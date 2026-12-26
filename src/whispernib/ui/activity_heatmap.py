@@ -30,13 +30,13 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
-from whisperwriter import ui_state
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.buttons import LabeledButtonGroup
-from whisperwriter.ui.widgets.colour import popup_text, qcolor
-from whisperwriter.ui.widgets.tooltip_popup import hide_tip, show_tip
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
-from whisperwriter.ui import theme
+from whispernib import ui_state
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.buttons import LabeledButtonGroup
+from whispernib.ui.widgets.colour import popup_text, qcolor
+from whispernib.ui.widgets.tooltip_popup import hide_tip, show_tip
+from whispernib.ui.widgets.worker_relay import WorkerRelay
+from whispernib.ui import theme
 
 CONTEXT = 'activity_heatmap'
 WEEKS = 53                  # 365 days always span 53 Monday-first week columns

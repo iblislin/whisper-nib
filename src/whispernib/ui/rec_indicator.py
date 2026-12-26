@@ -113,37 +113,37 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QWidget
 import shiboken6
 
-from whisperwriter import app_paths
-from whisperwriter import gui_thread
-from whisperwriter import icons
-from whisperwriter import pace_watch
-from whisperwriter import seasonal
-from whisperwriter import streaming_partials
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui import motion
-from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
-from whisperwriter.ui.label_place import (
+from whispernib import app_paths
+from whispernib import gui_thread
+from whispernib import icons
+from whispernib import pace_watch
+from whispernib import seasonal
+from whispernib import streaming_partials
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui import motion
+from whispernib.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
+from whispernib.ui.label_place import (
     CUSTOM, DEFAULT_PLACE, box_above, place_for, read_place, small_label_below, spot,
 )
-from whisperwriter.ui.label_scale import label_scale
-from whisperwriter.ui.label_style import (BAR, SPECTRUM_BANDS as BANDS, configured_style,
+from whispernib.ui.label_scale import label_scale
+from whispernib.ui.label_style import (BAR, SPECTRUM_BANDS as BANDS, configured_style,
                                         mirrored_bands)
-from whisperwriter.ui.round_label import (
+from whispernib.ui.round_label import (
     DIAMETER_EM, RoundFace, centre_of, lay_out, text_room,
 )
-from whisperwriter.ui.tokens import (
+from whispernib.ui.tokens import (
     DURATION_FAST_MS, EASE, EASE_IN_OUT, LOGO_SPIN_MS, TYPING_CHAR_MS, WATER_FPS, px, scaled,
 )
-from whisperwriter.ui.widgets import groove
-from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
-from whisperwriter.ui.widgets.screen_beat import ScreenBeat
-from whisperwriter.ui.widgets.waveform import LevelEnvelope, paint_peak_bars
-from whisperwriter.ui import status_phrases
-from whisperwriter.ui.transcript_box import (  # noqa: F401 (wrap_lines is re-exported)
+from whispernib.ui.widgets import groove
+from whispernib.ui.widgets.live_animation import live_animation, while_alive
+from whispernib.ui.widgets.screen_beat import ScreenBeat
+from whispernib.ui.widgets.waveform import LevelEnvelope, paint_peak_bars
+from whispernib.ui import status_phrases
+from whispernib.ui.transcript_box import (  # noqa: F401 (wrap_lines is re-exported)
     CLOSE_DWELL_MS, TranscriptBox, wrap_lines,
 )
-from whisperwriter.ui.water_edge import WaterEdge, band_rect
-from whisperwriter.ui.theme import (
+from whispernib.ui.water_edge import WaterEdge, band_rect
+from whispernib.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, BADGE_MARGIN_EM, BASE_FONT_PT,
     BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND,
     LABEL_HOVER_OPACITY, LABEL_ICON_GAP_EM, LABEL_PADDING_EM, LABEL_TEXT, PARTIAL_MAX_CHARS,
@@ -694,7 +694,7 @@ class RecIndicator(QWidget):
     def _messages(self):
         """The label of the messages, made with the first one."""
         if self._message is None:
-            from whisperwriter.ui.message_label import MessageLabel     # (it imports this module)
+            from whispernib.ui.message_label import MessageLabel     # (it imports this module)
             self._message = MessageLabel(self)
             message = weakref.ref(self._message)        # it goes with this label, as the box does
             self.destroyed.connect(lambda *_: _delete_later(message()))
@@ -1029,7 +1029,7 @@ class RecIndicator(QWidget):
 
     @staticmethod
     def _configured_transcript_font():
-        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        from whispernib.utils import ConfigManager     # not at import time: the model layer is heavy
         try:
             return ConfigManager.get_config_value('misc', 'transcript_font')
         except RuntimeError:        # no configuration loaded (a bare widget in a test): the default
@@ -1037,7 +1037,7 @@ class RecIndicator(QWidget):
 
     @staticmethod
     def _configured_box_width():
-        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        from whispernib.utils import ConfigManager     # not at import time: the model layer is heavy
         try:
             return ConfigManager.get_config_value('misc', 'transcript_box_width')
         except RuntimeError:        # no configuration loaded (a bare widget in a test): the default
@@ -1045,7 +1045,7 @@ class RecIndicator(QWidget):
 
     @staticmethod
     def _configured_transcript_typing():
-        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        from whispernib.utils import ConfigManager     # not at import time: the model layer is heavy
         try:
             return ConfigManager.get_config_value('misc', 'transcript_typing_ms')
         except RuntimeError:        # no configuration loaded (a bare widget in a test): the default
@@ -1858,7 +1858,7 @@ class RecIndicator(QWidget):
 
     @staticmethod
     def _configured_place():
-        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        from whispernib.utils import ConfigManager     # not at import time: the model layer is heavy
         try:
             return ConfigManager.get_config_value('misc', 'status_place')
         except RuntimeError:        # no configuration loaded (a bare widget in a test)
@@ -1866,7 +1866,7 @@ class RecIndicator(QWidget):
 
     @staticmethod
     def _configured_position():
-        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        from whispernib.utils import ConfigManager     # not at import time: the model layer is heavy
         try:
             return ConfigManager.get_config_value('misc', 'status_position')
         except RuntimeError:        # no configuration loaded (a bare widget in a test)
@@ -1887,7 +1887,7 @@ class RecIndicator(QWidget):
 
     @staticmethod
     def _configured_opacity():
-        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        from whispernib.utils import ConfigManager     # not at import time: the model layer is heavy
         try:
             return ConfigManager.get_config_value('misc', 'status_opacity')
         except RuntimeError:        # no configuration loaded (a bare widget in a test): the default
@@ -1895,7 +1895,7 @@ class RecIndicator(QWidget):
 
     @staticmethod
     def _configured_playful():
-        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        from whispernib.utils import ConfigManager     # not at import time: the model layer is heavy
         try:
             return bool(ConfigManager.get_config_value('misc', 'playful_status_text'))
         except RuntimeError:        # no configuration loaded (a bare widget in a test): plain text

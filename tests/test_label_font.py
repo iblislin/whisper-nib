@@ -42,9 +42,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.ui import rec_indicator, status_phrases  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
+from whispernib.ui import rec_indicator, status_phrases  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
 
 try:
     from fontTools import subset as font_subset
@@ -295,7 +295,7 @@ class NoEllipsis(unittest.TestCase):
     def test_the_other_texts_the_label_flashes_have_none_in_their_source(self):
         # the diagnostics last_paste.py puts in a notice are free text, written in code
         for name in ('last_paste.py', 'correction_paste.py', os.path.join('ui', 'status_phrases.py')):
-            with open(os.path.join(REPO, 'src', 'whisperwriter', name), encoding='utf-8') as f:
+            with open(os.path.join(REPO, 'src', 'whispernib', name), encoding='utf-8') as f:
                 source = f.read()
             self.assertGreater(len(source), 500, name)
             for line in source.splitlines():
@@ -424,7 +424,7 @@ class TheLabel(unittest.TestCase):
         # playful one was a pixel shorter. The test above ran on whatever font the process had,
         # so it passed or failed with the order of the modules (after test_keycap_fit, which
         # applies the theme at import, it failed): this one applies the theme itself.
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
 
         def restore():
@@ -459,12 +459,12 @@ class TheLabel(unittest.TestCase):
         self.assertEqual(self.badge.sizeHint().width(), self.badge.width())
 
     def test_the_default_source_is_the_setting(self):
-        with mock.patch('whisperwriter.utils.ConfigManager.get_config_value', return_value=True):
+        with mock.patch('whispernib.utils.ConfigManager.get_config_value', return_value=True):
             badge = RecIndicator()
             self.addCleanup(badge.deleteLater)
             badge.updateStatus('recording')
             self.assertEqual(QFontInfo(badge.font()).family(), 'WhisperNib Label')
-        with mock.patch('whisperwriter.utils.ConfigManager.get_config_value', return_value=False):
+        with mock.patch('whispernib.utils.ConfigManager.get_config_value', return_value=False):
             badge.updateStatus('recording')
             self.assertNotEqual(QFontInfo(badge.font()).family(), 'WhisperNib Label')
             self.assertTrue(badge.font().bold())

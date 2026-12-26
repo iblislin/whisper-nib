@@ -13,7 +13,7 @@ to look at now and then. Without it the beat always has the screen's pace.
 """
 from PySide6.QtCore import QAbstractAnimation, QObject, Qt, QTimer, Signal
 
-from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
+from whispernib.ui.widgets.live_animation import live_animation, while_alive
 
 
 class ScreenBeat(QObject):

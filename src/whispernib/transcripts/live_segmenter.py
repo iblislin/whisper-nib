@@ -25,7 +25,7 @@ from collections import deque
 
 import numpy as np
 
-from whisperwriter.transcripts import segmenter
+from whispernib.transcripts import segmenter
 
 # provisional, all of them: chosen on synthetic noise and read speech, not on real meetings
 FLOOR_WINDOW_S = 60.0        # the noise floor comes from this much recent sound

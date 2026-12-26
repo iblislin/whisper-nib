@@ -11,8 +11,8 @@ are those of the other entries: it is the same style drawing the same option.
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QMenu, QStyle, QStyleOptionMenuItem
 
-from whisperwriter.ui import tokens
-from whisperwriter.ui.widgets.left_click_menu import left_click_only
+from whispernib.ui import tokens
+from whispernib.ui.widgets.left_click_menu import left_click_only
 
 
 class DangerMenu(QMenu):

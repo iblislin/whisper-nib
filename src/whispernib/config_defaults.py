@@ -25,8 +25,8 @@ a file: utils.ConfigManager does that.
 import copy
 import typing
 
-from whisperwriter import config_models
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib import config_models
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 # dotted setting path -> every earlier default of that setting (never the current one), oldest
 # first. Append only: a value stays listed after the release that dropped it, because a file

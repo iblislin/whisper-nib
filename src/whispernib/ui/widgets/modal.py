@@ -54,10 +54,10 @@ from PySide6.QtGui import Qt as QtGuiNamespace      # `mightBeRichText` is in th
 from PySide6.QtWidgets import QWidget
 from shiboken6 import isValid
 
-from whisperwriter.ui import motion
-from whisperwriter.ui.rec_indicator import needs_mask, x11_compositor_running
-from whisperwriter.ui.widgets.colour import qcolor
-from whisperwriter.ui.widgets.page_picture import WindowPicture, fade_over_picture, to_window_pixels
+from whispernib.ui import motion
+from whispernib.ui.rec_indicator import needs_mask, x11_compositor_running
+from whispernib.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.page_picture import WindowPicture, fade_over_picture, to_window_pixels
 
 ACCEPT = 'accept'
 REJECT = 'reject'

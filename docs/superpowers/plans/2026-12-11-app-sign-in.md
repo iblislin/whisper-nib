@@ -131,7 +131,7 @@ API: `AppCodes(db_path, clock)` with `issue(owner, challenge, redirect_uri, devi
 
 ### Task A1: `credentials` module
 
-**Files:** Create `src/whisperwriter/credentials.py`; Modify `pyproject.toml` (add `keyring`; run `poetry lock` and commit the lock change); Test: create `tests/test_credentials.py`.
+**Files:** Create `src/whispernib/credentials.py`; Modify `pyproject.toml` (add `keyring`; run `poetry lock` and commit the lock change); Test: create `tests/test_credentials.py`.
 
 API: `origin(base_url)` (lowercase scheme and host, default port dropped, path dropped); `get(base_url) -> str | None`; `store(base_url, key) -> Backend`; `delete(base_url)`; `backend() -> Backend` (`name` is one of `'windows'`, `'secret_service'`, `'file'`, and `path` is set for the file); `effective_key(base_url, environ) -> (key, source)` (order: a real `OPENAI_API_KEY` in `environ`, then the store, then none). Service name `WhisperNib`, user name `api:<origin>`.
 
@@ -148,7 +148,7 @@ API: `origin(base_url)` (lowercase scheme and host, default port dropped, path d
 
 ### Task A2: Move the key out of `.env`
 
-**Files:** Modify `src/whisperwriter/ui/settings_window.py` (drop `load_dotenv()` at import; Apply writes through `credentials.store()`), `src/whisperwriter/transcription.py:686` (`credentials.effective_key(base_url)`), `src/whisperwriter/diagnostics.py` (report the source: `windows` / `secret_service` / `file` / `env`, value redacted as today), `src/whisperwriter/credentials.py` (`migrate_dotenv()`), `src/whisperwriter/main.py` (call `migrate_dotenv()` before the configuration is read), `src/whisperwriter/config_models.py` and `src/whisperwriter/i18n_config_strings.py` (the api_key description), `docs/rewrite-specs/settings_window.md` §8; Test `tests/test_credentials.py`, `tests/rewrite_specs/test_settings_window_spec.py`, `tests/test_diagnostics.py`.
+**Files:** Modify `src/whispernib/ui/settings_window.py` (drop `load_dotenv()` at import; Apply writes through `credentials.store()`), `src/whispernib/transcription.py:686` (`credentials.effective_key(base_url)`), `src/whispernib/diagnostics.py` (report the source: `windows` / `secret_service` / `file` / `env`, value redacted as today), `src/whispernib/credentials.py` (`migrate_dotenv()`), `src/whispernib/main.py` (call `migrate_dotenv()` before the configuration is read), `src/whispernib/config_models.py` and `src/whispernib/i18n_config_strings.py` (the api_key description), `docs/rewrite-specs/settings_window.md` §8; Test `tests/test_credentials.py`, `tests/rewrite_specs/test_settings_window_spec.py`, `tests/test_diagnostics.py`.
 
 Context: today `set_key('.env', …)` uses a path relative to the cwd. The frozen app `chdir`s to the bundle dir (`app_paths.py:374`), so the MSI's key is in `%LOCALAPPDATA%\Programs\WhisperNib\.env`; in development it is in the repo root. `load_dotenv()` copies it into `os.environ`, which is why the environment override must now read the REAL environment only.
 
@@ -163,7 +163,7 @@ Context: today `set_key('.env', …)` uses a path relative to the cwd. The froze
 
 ### Task A3: Loopback callback listener
 
-**Files:** Create `src/whisperwriter/sign_in_loopback.py`; Test: create `tests/test_sign_in_loopback.py`.
+**Files:** Create `src/whispernib/sign_in_loopback.py`; Test: create `tests/test_sign_in_loopback.py`.
 
 API: `Listener(expected_state, timeout_s=300)` with `.redirect_uri` (`http://127.0.0.1:<port>/callback`), `.wait() -> Result` (`code` or `error`; it blocks, so callers run it on a worker thread), and `.cancel()`.
 
@@ -179,7 +179,7 @@ API: `Listener(expected_state, timeout_s=300)` with `.redirect_uri` (`http://127
 
 ### Task A4: Sign-in client
 
-**Files:** Create `src/whisperwriter/app_sign_in.py`; Modify `src/whisperwriter/server_version.py` (keep the parsed `accounts` object of `/health` beside `capabilities`; expose `accounts(base_url) -> dict | None`); Test: create `tests/test_app_sign_in.py`, extend `tests/test_server_version.py`.
+**Files:** Create `src/whispernib/app_sign_in.py`; Modify `src/whispernib/server_version.py` (keep the parsed `accounts` object of `/health` beside `capabilities`; expose `accounts(base_url) -> dict | None`); Test: create `tests/test_app_sign_in.py`, extend `tests/test_server_version.py`.
 
 API: `sign_in_url(base_url, device_name) -> Attempt` (holds `state`, `verifier = secrets.token_urlsafe(64)`, the listener and the URL to open); `finish(attempt, http) -> Account` (waits, redeems, stores, then revokes the previous app key of this origin); `sign_out(base_url, revoke_on_server=True, http)`. Account metadata (`key_id`, `prefix`, `expires`, `via='app'`) is kept in the configuration under a non-secret section; the key itself is never in it.
 
@@ -194,7 +194,7 @@ API: `sign_in_url(base_url, device_name) -> Attempt` (holds `state`, `verifier =
 
 ### Task A5: Settings › API account panel
 
-**Files:** Create `src/whisperwriter/ui/api_account.py` (the panel); Modify `src/whisperwriter/ui/setting_actions.py` (a new action `api_account`, attached through `ui(action='api_account')` on `Api.api_key` in `config_models.py`; the settings window keeps not naming settings), `translations/` (zh-TW strings); Test: create `tests/test_settings_api_account.py`.
+**Files:** Create `src/whispernib/ui/api_account.py` (the panel); Modify `src/whispernib/ui/setting_actions.py` (a new action `api_account`, attached through `ui(action='api_account')` on `Api.api_key` in `config_models.py`; the settings window keeps not naming settings), `translations/` (zh-TW strings); Test: create `tests/test_settings_api_account.py`.
 
 The UI texts and states are in the design's 〈設定 › API 頁的介面草稿〉 section; use those strings as the zh-TW translations of English source strings marked with `QT_TRANSLATE_NOOP`.
 
@@ -210,7 +210,7 @@ The UI texts and states are in the design's 〈設定 › API 頁的介面草稿
 
 ### Task A6: Expired or revoked key; expiry reminder
 
-**Files:** Modify `src/whisperwriter/transcription.py` (classify a 401 from our server), `src/whisperwriter/ui/api_account.py`, `src/whisperwriter/tray.py`; Test `tests/test_app_sign_in.py`, `tests/test_settings_api_account.py`.
+**Files:** Modify `src/whispernib/transcription.py` (classify a 401 from our server), `src/whispernib/ui/api_account.py`, `src/whispernib/tray.py`; Test `tests/test_app_sign_in.py`, `tests/test_settings_api_account.py`.
 
 - [ ] Test: a 401 from the server first triggers one fresh `/health` probe. Only when the server answers and the key still gets 401 is the account marked invalid: the panel says 「這把金鑰已失效（被撤銷或已到期），請重新登入。」 and the tray notifies once per invalidation. The browser is never opened automatically.
 - [ ] Test: when an app key expires within 7 days (decision 7), the panel shows the date in a warning style and the tray notifies once per day at most. Use an injected clock.
@@ -219,7 +219,7 @@ The UI texts and states are in the design's 〈設定 › API 頁的介面草稿
 
 ### Task P1: Packaging, licences, MSI keyring smoke
 
-**Files:** Modify `packaging/windows/requirements.txt` (hash-pinned `keyring`, `pywin32-ctypes`, `jaraco.classes`, `jaraco.functools`, `jaraco.context`; regenerate it the way its header says), `packaging/windows/whisperwriter.spec` (`copy_metadata('keyring')` and `hiddenimports` for `keyring.backends.Windows`), `packaging/windows/licenses/` and `packaging/windows/notices.py`, `src/whisperwriter/selftest.py`, `packaging/windows/smoke-expect.json`, `packaging/windows/ci.py` (`check_selftest_report`); Test `tests/test_selftest_*.py` as fits, and the licence tests.
+**Files:** Modify `packaging/windows/requirements.txt` (hash-pinned `keyring`, `pywin32-ctypes`, `jaraco.classes`, `jaraco.functools`, `jaraco.context`; regenerate it the way its header says), `packaging/windows/whisperwriter.spec` (`copy_metadata('keyring')` and `hiddenimports` for `keyring.backends.Windows`), `packaging/windows/licenses/` and `packaging/windows/notices.py`, `src/whispernib/selftest.py`, `packaging/windows/smoke-expect.json`, `packaging/windows/ci.py` (`check_selftest_report`); Test `tests/test_selftest_*.py` as fits, and the licence tests.
 
 Why this task exists: keyring finds its backends through entry-point metadata. When PyInstaller leaves that metadata out, the frozen app falls back to the `fail` backend **without any error**, and our module then quietly uses the 0600 file. Only an assertion on the backend name catches it.
 

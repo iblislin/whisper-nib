@@ -26,7 +26,7 @@ from pydantic import (
     model_validator,
 )
 
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 
 def ui(**meta):
@@ -398,7 +398,7 @@ def replacements_error(spec):
     """
     if not spec:
         return None
-    from whisperwriter import transcription
+    from whispernib import transcription
     _rules, problems = transcription.parse_replacement_rules(spec)
     for item, reason in problems:
         if not item:
@@ -457,7 +457,7 @@ def activation_keys_error(spec):
     key_capture), so every name it produces is accepted. Imported lazily: key_listener
     imports utils.
     """
-    from whisperwriter.key_capture import unknown_key_names
+    from whispernib.key_capture import unknown_key_names
     chords = list_items(spec)
     if not chords:
         return no_hotkey_error()
@@ -477,7 +477,7 @@ def activation_keys_error(spec):
 
 def win_hotkey_error(spec):
     """Why a Windows RegisterHotKey spec ('win+q') is invalid (interface language), or None."""
-    from whisperwriter.win_hotkey import parse_hotkey    # lazily: it imports PySide6
+    from whispernib.win_hotkey import parse_hotkey    # lazily: it imports PySide6
     if not spec:
         return translate('config_models', 'Press "Record" to set a hotkey')
     try:
@@ -491,7 +491,7 @@ def win_hotkey_error(spec):
 
 def language_error(code):
     """Why `code` is not a language Whisper knows (None = auto-detect), or None."""
-    from whisperwriter.whisper_languages import language_options
+    from whispernib.whisper_languages import language_options
     if code in {value for value, _label in language_options()}:
         return None
     return option_error(code)
@@ -499,7 +499,7 @@ def language_error(code):
 
 def place_error(value):
     """Why `value` is no place on the screen ({x, y}, ui/label_place.py), or None."""
-    from whisperwriter.ui import label_place        # a module without widgets
+    from whispernib.ui import label_place        # a module without widgets
     if label_place.is_place(value):
         return None
     return translate('config_models',
@@ -653,7 +653,7 @@ def migrate_stored(config):
     misc.hide_status_window and misc.recording_indicator into misc.status_indicator; rc.6 item 6
     turned model_options.whispercpp.use_gpu into `device`. A dict without `schema_version` is
     version 1, so both run; they are harmless on a file already in the newer shape."""
-    from whisperwriter import config_upgrade
+    from whispernib import config_upgrade
     config_upgrade.upgrade(config)
     return config
 
@@ -767,19 +767,19 @@ class Environment(typing.NamedTuple):
 def detect_capabilities():
     """The CAPABILITIES present in this process (cheap checks only: no import, no subprocess)."""
     import shutil
-    from whisperwriter import app_paths
-    from whisperwriter.wayland import session as wayland_session
+    from whispernib import app_paths
+    from whispernib.wayland import session as wayland_session
     found = set()
     if wayland_session.can_place_windows():     # main has chosen XWayland before this is asked
         found.add('placed_windows')
     if app_paths.is_frozen():
-        from whisperwriter import updater
+        from whispernib import updater
         if updater.can_update():
             found.add('updater')
     for tool in ('ydotool', 'dotool'):
         if shutil.which(tool):
             found.add(tool)
-    from whisperwriter import app_capture, streaming_partials
+    from whispernib import app_capture, streaming_partials
     if streaming_partials.available():      # find_spec and a few stat calls, no import
         found.add('streaming_partials')
     if app_capture.available():
@@ -947,7 +947,7 @@ _WIN_TO_LISTENER = {'win': 'meta', 'super': 'meta', 'windows': 'meta', 'cmd': 'm
 
 def chord_keys(chord):
     """An activation-key chord as a comparable key set (key_listener's own parse)."""
-    from whisperwriter.key_listener import parse_key_names
+    from whispernib.key_listener import parse_key_names
     return frozenset(parse_key_names(chord)[0])
 
 

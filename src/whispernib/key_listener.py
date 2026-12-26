@@ -22,9 +22,9 @@ import sys
 import threading
 from abc import ABC, abstractmethod
 
-from whisperwriter import config_models
-from whisperwriter.utils import ConfigManager
-from whisperwriter.wayland.session import is_wayland
+from whispernib import config_models
+from whispernib.utils import ConfigManager
+from whispernib.wayland.session import is_wayland
 
 
 class InputEvent(enum.Enum):

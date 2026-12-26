@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-src/whisperwriter/resources.py (rc.5 item 21): the live memory of THIS program -- the app process and its
+src/whispernib/resources.py (rc.5 item 21): the live memory of THIS program -- the app process and its
 whisper-server child, summed. RAM through psutil, GPU memory through PDH on Windows and NVML
 on Linux; every external library is faked here, so the tests run anywhere and pin the
 arithmetic, the instance-name parsing and the three GPU outcomes (a number, 「未使用 GPU」,
@@ -20,7 +20,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import resources  # noqa: E402
+from whispernib import resources  # noqa: E402
 
 MB = 2 ** 20
 

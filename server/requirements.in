@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 # What the gateway (server/gateway/) needs at run time. Not the app's dependencies: the gateway
-# runs in its own venv or image and imports only src/whisperwriter/postprocess.py of the app.
+# runs in its own venv or image and imports only src/whispernib/postprocess.py of the app.
 # requirements.txt is the hash-pinned lock compiled from this file; after editing, run (from
 # the repository root):
 #   uv pip compile --python-version 3.12 --generate-hashes \

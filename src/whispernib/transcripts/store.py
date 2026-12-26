@@ -30,10 +30,10 @@ from dataclasses import dataclass, field
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
-from whisperwriter import gui_thread, simulate
-from whisperwriter.transcripts import folders, unsaved_copies
-from whisperwriter.transcripts.folders import FILE_NAME, transcripts_dir
-from whisperwriter.transcripts.folders import ID_PATTERN as _ID_PATTERN
+from whispernib import gui_thread, simulate
+from whispernib.transcripts import folders, unsaved_copies
+from whispernib.transcripts.folders import FILE_NAME, transcripts_dir
+from whispernib.transcripts.folders import ID_PATTERN as _ID_PATTERN
 
 FORMAT = 1                     # a file transcript: written as before format 2 existed
 RECORDING_FORMAT = 2
@@ -106,7 +106,7 @@ class TranscriptCue:
         return self.edited if self.edited is not None else self.recognized
 
     def as_cue(self):
-        from whisperwriter.transcripts.subtitles import Cue
+        from whispernib.transcripts.subtitles import Cue
         return Cue(self.start, self.end, self.text)
 
 

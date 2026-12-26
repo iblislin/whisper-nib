@@ -33,34 +33,34 @@ from datetime import datetime, timedelta
 import numpy as np
 import soundfile as sf
 
-from whisperwriter import api_timing
-from whisperwriter import api_watch
-from whisperwriter import audio_clip
-from whisperwriter import audio_gain
-from whisperwriter import config_models
-from whisperwriter import credentials
-from whisperwriter import decode_log
-from whisperwriter import engine_gate
-from whisperwriter import error_log
-from whisperwriter import key_health
-from whisperwriter import line_files
-from whisperwriter import local_http
-from whisperwriter import model_details
-from whisperwriter import postprocess
-from whisperwriter import record_delete
-from whisperwriter import server_details
-from whisperwriter import server_version
-from whisperwriter import simulate
-from whisperwriter import transcribe_progress
-from whisperwriter import unfinished
-from whisperwriter.config_models import SAMPLE_RATE
-from whisperwriter.postprocess import (  # noqa: F401
+from whispernib import api_timing
+from whispernib import api_watch
+from whispernib import audio_clip
+from whispernib import audio_gain
+from whispernib import config_models
+from whispernib import credentials
+from whispernib import decode_log
+from whispernib import engine_gate
+from whispernib import error_log
+from whispernib import key_health
+from whispernib import line_files
+from whispernib import local_http
+from whispernib import model_details
+from whispernib import postprocess
+from whispernib import record_delete
+from whispernib import server_details
+from whispernib import server_version
+from whispernib import simulate
+from whispernib import transcribe_progress
+from whispernib import unfinished
+from whispernib.config_models import SAMPLE_RATE
+from whispernib.postprocess import (  # noqa: F401
     OPENCC_CLI_TIMEOUT_SECONDS, REPLACEMENT_LOOSE_NON_ASCII, REPLACEMENT_MALFORMED,
     _clear_opencc_converters, _convert_with_opencc_package, _opencc_converter,
     _simplified_form, apply_replacements, cjk_latin_spacing, collapse_punctuation,
     convert_keeping, convert_with_opencc, drop_unmatched_close_paren, exclamation_to_period,
     fullwidth_comma, opencc_uses_package, parse_replacement_rules, replacement_items)
-from whisperwriter.utils import ConfigManager
+from whispernib.utils import ConfigManager
 
 TEMPERATURE_FALLBACK_STEP = 0.2
 TEMPERATURE_FALLBACK_MAX = 1.0
@@ -292,7 +292,7 @@ def temperature_ladder(base_temperature):
 # Content steps (moved to postprocess.py, which the server shares)
 # ---------------------------------------------------------------------------------------------
 
-# The passes live in whisperwriter.postprocess, a module with no application imports. They are
+# The passes live in whispernib.postprocess, a module with no application imports. They are
 # re-exported by the import at the top because selftest, evalset, config validation and the
 # tests call them as transcription.<name>.
 
@@ -422,10 +422,10 @@ def whispercpp_options(model_options=None, running_path=None, running=None):
     of the engine a take is about to use, its files stay while the selected model is the same, so
     neither the setting nor a download restarts the server in the middle of a take
     (main.on_settings_applied rebuilds the engine for the setting)."""
-    from whisperwriter import models
-    from whisperwriter import shipped_files
-    from whisperwriter import whispercpp_backend
-    from whisperwriter import whispercpp_preview
+    from whispernib import models
+    from whispernib import shipped_files
+    from whispernib import whispercpp_backend
+    from whispernib import whispercpp_preview
     if model_options is None:
         model_options = ConfigManager.get_config_section('model_options')
     section = dict(model_options.get('whispercpp') or {})
@@ -459,12 +459,12 @@ def whispercpp_options(model_options=None, running_path=None, running=None):
 
 
 def _start_whispercpp_server():
-    from whisperwriter import whispercpp_backend
+    from whispernib import whispercpp_backend
     _say('Starting whisper.cpp server...')
     opts = whispercpp_options()
     # The first load only (a reporter is set): read the model into the OS cache before the
     # server opens it, showing the percentage (#51). It never stops the engine being built.
-    from whisperwriter import load_progress
+    from whispernib import load_progress
     load_progress.preread(opts.get('model_path'))
     simulate.fire('model-load')         # #69: the dev switch
     return whispercpp_backend.WhisperCppBackend(opts, log=ConfigManager.console_print)
@@ -479,7 +479,7 @@ def create_local_model():
     """Create the resident local engine: a WhisperCppBackend (it starts and supervises the server
     itself), or None when there is no model to load (an app-only install before the first download,
     rc.5 item 22): no server is started and nothing is raised."""
-    from whisperwriter import models
+    from whispernib import models
     try:
         return _start_whispercpp_server()
     except models.NoModel:
@@ -537,7 +537,7 @@ def _whispercpp_token_counter(model, bpe=True):
     """text -> whisper.cpp's tokens of it, counted as the backend counts for max_context (the
     string as sent, whispercpp_tokens); _byte_bound when the model file has no readable
     vocabulary. No request to the server either way."""
-    from whisperwriter import whispercpp_tokens
+    from whispernib import whispercpp_tokens
     vocabulary = whispercpp_tokens.vocabulary_for(model)
     if vocabulary is None:
         return _byte_bound
@@ -559,7 +559,7 @@ def _server_context(prompt, context, details=None, hotwords=None):
         return ''
     if not (prompt and context):
         return context_to_send(prompt, context)
-    from whisperwriter import prompt_budget
+    from whispernib import prompt_budget
     room = prompt_budget.room_for('prompt', details, True) if said else None
     if room is not None and room.characters:
         length = len
@@ -612,7 +612,7 @@ def transcribe_local(audio_data, local_model=None, context=None):
     if local_model is None:
         local_model = create_local_model()
         if local_model is None:      # no model on disk
-            from whisperwriter import models
+            from whispernib import models
             raise models.NoModel(models.no_model_notice())
     model_options = ConfigManager.get_config_section('model_options')
     audio_data = levelled(audio_data)
@@ -668,7 +668,7 @@ def _prompt_needs_the_server(local_model, opts):
     """True when the backend counts prompt tokens by asking the server (the model file's
     vocabulary is unreadable): the backend says so, or the file itself cannot be read (which
     covers a backend that has no prompt yet and so still reports 'none')."""
-    from whisperwriter import whispercpp_tokens
+    from whispernib import whispercpp_tokens
     return (getattr(local_model, 'prompt_source', None) == 'server probe'
             or whispercpp_tokens.vocabulary_for(opts.get('model_path')) is None)
 
@@ -702,7 +702,7 @@ def transcribe_timed(audio_data, local_model, context=None):
     if ConfigManager.get_config_value('model_options', 'use_api'):
         raise RuntimeError('transcripts need the local engine')
     if local_model is None:
-        from whisperwriter import models
+        from whispernib import models
         raise models.NoModel(models.no_model_notice())
     if audio_data is None or len(audio_data) == 0:
         return []
@@ -1007,7 +1007,7 @@ SessionSegment = namedtuple('SessionSegment', 'session_id number')
 
 def recordings_dir():
     """Where recordings go: $WHISPER_RECORDINGS_DIR, else the configured folder, else default."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     return app_paths.recordings_dir()
 
 
@@ -1275,7 +1275,7 @@ _APP_VERSION = []       # [version or None], looked up once: it may run git
 def _app_version():
     if not _APP_VERSION:
         try:
-            from whisperwriter import app_info
+            from whispernib import app_info
             _APP_VERSION.append(app_info.current_build().get('version') or None)
         except Exception:        # a missing build-info or git is not a reason to lose the row
             _APP_VERSION.append(None)
@@ -1283,7 +1283,7 @@ def _app_version():
 
 
 def log_decode(name, decoded_with):
-    """Append the decode row of a saved recording (issue #46, src/whisperwriter/decode_log.py).
+    """Append the decode row of a saved recording (issue #46, src/whispernib/decode_log.py).
 
     `decoded_with` is what the engine noted: the options it passed to the decoder, with the
     hotwords and initial prompt as `_hotwords` / `_initial_prompt` (stored by hash). The

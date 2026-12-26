@@ -47,7 +47,7 @@ try:
 
     from gateway import app as gateway_app
     from gateway import backends, config, keys, limits
-    from whisperwriter import api_timing
+    from whispernib import api_timing
 except ImportError as _missing:
     if os.environ.get('REQUIRE_GATEWAY_DEPS') == '1':
         raise

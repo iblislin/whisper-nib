@@ -38,17 +38,17 @@ from collections import namedtuple
 from PySide6.QtCore import QLineF, QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPixmap, QRegion, QTransform
 
-from whisperwriter import icons
-from whisperwriter.ui.label_place import spot, text_on_left
-from whisperwriter.ui.label_style import evened_bands
-from whisperwriter.ui.voice_ripples import (
+from whispernib import icons
+from whispernib.ui.label_place import spot, text_on_left
+from whispernib.ui.label_style import evened_bands
+from whispernib.ui.voice_ripples import (
     MIN_GAP_S, Ripple, RippleTrigger, irregularity_of, reach,
 )
-from whisperwriter.ui.theme import (
+from whispernib.ui.theme import (
     BUTTON_TEXT_INVERTED, PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM, PROGRESS_GROOVE_WALL, RED,
 )
-from whisperwriter.ui.widgets import groove
-from whisperwriter.ui.widgets.colour import qcolor
+from whispernib.ui.widgets import groove
+from whispernib.ui.widgets.colour import qcolor
 
 DIAMETER_EM = 10                # of the base font: 170 px on the reference screen
 LOGO_HEIGHT = 0.62              # shares of the diameter: the logo alone ...

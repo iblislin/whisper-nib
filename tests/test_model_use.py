@@ -26,8 +26,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import app_paths, model_delete, model_use, models  # noqa: E402
-from whisperwriter import main, resumable  # noqa: E402
+from whispernib import app_paths, model_delete, model_use, models  # noqa: E402
+from whispernib import main, resumable  # noqa: E402
 import test_model_delete  # noqa: E402  (the module, so that its tests do not run here again)
 
 R6, R6_F16, R7, R7_Q6, R4 = (models.asset_by_key(k) for k in

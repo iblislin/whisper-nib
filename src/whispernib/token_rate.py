@@ -24,7 +24,7 @@ import struct
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from whisperwriter import transcription_timing
+from whispernib import transcription_timing
 
 MAGIC = b'WNTR'
 VERSION = 1
@@ -169,6 +169,6 @@ def default():
     global _default
     with _default_lock:
         if _default is None:
-            from whisperwriter import app_paths
+            from whispernib import app_paths
             _default = TokenRateStore(app_paths.token_rate_path())
         return _default

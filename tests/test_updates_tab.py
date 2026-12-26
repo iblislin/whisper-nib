@@ -38,28 +38,28 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from fomantic_qt.contrib.centered_progress import CenteredProgress  # noqa: E402
 from updater_support import end_controller, end_worker  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
-from whisperwriter import app_info  # noqa: E402
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import error_log  # noqa: E402
-from whisperwriter import main  # noqa: E402
-from whisperwriter import msi_ready  # noqa: E402
-from whisperwriter import update_blockers  # noqa: E402
-from whisperwriter import update_ui  # noqa: E402
-from whisperwriter import update_toast  # noqa: E402
-from whisperwriter import updater  # noqa: E402
-from whisperwriter.input_simulation import (  # noqa: E402
+from whispernib import app_info  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import error_log  # noqa: E402
+from whispernib import main  # noqa: E402
+from whispernib import msi_ready  # noqa: E402
+from whispernib import update_blockers  # noqa: E402
+from whispernib import update_ui  # noqa: E402
+from whispernib import update_toast  # noqa: E402
+from whispernib import updater  # noqa: E402
+from whispernib.input_simulation import (  # noqa: E402
     OWN_WINDOW, SCREEN_LOCKED, TYPING_STOPPED, PasteNotSent,
 )
-from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
-from whisperwriter.ui.widgets.table import Table  # noqa: E402
-from whisperwriter.tray import Tray  # noqa: E402
-from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
-from whisperwriter.ui import app_window as aw  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
-from whisperwriter.ui.updates_block import UpdatesBlock  # noqa: E402
+from whispernib.ui.widgets.modal import Modal  # noqa: E402
+from whispernib.ui.widgets.table import Table  # noqa: E402
+from whispernib.tray import Tray  # noqa: E402
+from whispernib.typing_worker import OrderedWorker  # noqa: E402
+from whispernib.ui import app_window as aw  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.ui.correction_popup import CorrectionPopup  # noqa: E402
+from whispernib.ui.updates_block import UpdatesBlock  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 NOTES = 'https://example.invalid/releases/v0.3.4'
 SIZE = 109_800_000
@@ -209,7 +209,7 @@ class TheTab(Case):
         w = self.window
         w.set_update_controller(self.ctl, '')
         w.tabs.setCurrentIndex(0)
-        with mock.patch('whisperwriter.updater.Worker') as worker:
+        with mock.patch('whispernib.updater.Worker') as worker:
             w.about_page.check_button.click()
         self.assertIs(w.tabs.currentWidget(), w.tab_pages['updates'])
         worker.assert_called_once()
@@ -222,7 +222,7 @@ class TheTab(Case):
         # #244: a check already running means the About button only switches to this page
         w = self.window
         w.set_update_controller(self.ctl, '')
-        with mock.patch('whisperwriter.updater.Worker') as worker:
+        with mock.patch('whispernib.updater.Worker') as worker:
             w.about_page.check_button.click()
             w.about_page.check_button.click()
         worker.assert_called_once()
@@ -240,7 +240,7 @@ class TheCheck(Case):
 
     def test_the_button_asks_for_a_manual_check_and_waits_for_it(self):
         self.assertFalse(self.block.message.isVisible(), 'nothing is said before a check')
-        with mock.patch('whisperwriter.updater.Worker') as worker:
+        with mock.patch('whispernib.updater.Worker') as worker:
             self.block.check_button.click()
         worker.assert_called_once()
         self.assertEqual(self.ctl.state, 'checking')
@@ -278,7 +278,7 @@ class TheCheck(Case):
     def test_a_manual_check_clears_the_failure_shown(self):
         self.available()
         self.ctl._fail('x')
-        with mock.patch('whisperwriter.updater.Worker'):
+        with mock.patch('whispernib.updater.Worker'):
             self.ctl.check(manual=False)
             self.assertEqual(self.ctl.state, 'failed', 'a check nobody asked for leaves it alone')
             self.ctl.on_check_finished(offer(), None, False)
@@ -925,7 +925,7 @@ class WhatCountsAsBusy(Case):
         self.app.correction_popup = popup
         pasted = []
         popup.paste_requested.connect(lambda text, _target: pasted.append((text, popup.pastes_pending)))
-        with mock.patch('whisperwriter.ui.correction_popup.is_wayland', return_value=False):
+        with mock.patch('whispernib.ui.correction_popup.is_wayland', return_value=False):
             popup._submitted('甲', None)
             popup._submitted('乙', None)
         self.assertEqual(self.found(), ['dictation'])
@@ -1166,7 +1166,7 @@ class AppliedLive(Case):
             lambda _t, _m: None, lambda: None, auto_check=False, upd=self.upd,
             updates_dir=self.upd.folder)
         self.addCleanup(end_controller, ctl)
-        with mock.patch('whisperwriter.updater.Worker') as worker:
+        with mock.patch('whispernib.updater.Worker') as worker:
             ctl.apply_settings(True, 'beta')
         worker.assert_not_called()
         self.assertIsNone(ctl.timer)
@@ -1182,7 +1182,7 @@ class AppliedLive(Case):
     # -- channel --------------------------------------------------------------------------
 
     def switch(self, channel, auto_check=False):
-        with mock.patch('whisperwriter.updater.Worker') as worker:
+        with mock.patch('whispernib.updater.Worker') as worker:
             self.ctl.apply_settings(auto_check, channel)
         return worker
 
@@ -1253,7 +1253,7 @@ class AppliedLive(Case):
 
     def test_a_check_running_for_the_old_channel_is_asked_again(self):
         self.upd.channel = 'beta'
-        with mock.patch('whisperwriter.updater.Worker') as worker:
+        with mock.patch('whispernib.updater.Worker') as worker:
             self.ctl.check(manual=False)
             self.ctl.apply_settings(False, 'stable')
             worker.assert_called_once()                   # not a second one beside it

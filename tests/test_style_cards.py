@@ -29,11 +29,11 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-from whisperwriter.ui import motion, style_cards  # noqa: E402
-from whisperwriter.ui.label_style import STYLES, LabelStyle  # noqa: E402
-from whisperwriter.ui.preview_wave import InventedBands, stressed_speech_stream  # noqa: E402
-from whisperwriter.ui.style_cards import PaintedLabel, StyleCards  # noqa: E402
-from whisperwriter.ui.voice_ripples import CALM_START, RippleTrigger  # noqa: E402
+from whispernib.ui import motion, style_cards  # noqa: E402
+from whispernib.ui.label_style import STYLES, LabelStyle  # noqa: E402
+from whispernib.ui.preview_wave import InventedBands, stressed_speech_stream  # noqa: E402
+from whispernib.ui.style_cards import PaintedLabel, StyleCards  # noqa: E402
+from whispernib.ui.voice_ripples import CALM_START, RippleTrigger  # noqa: E402
 
 OPTIONS = [(name, name.title(), f'What {name} looks like, in one or two lines.') for name in STYLES]
 

@@ -31,15 +31,15 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import QEvent, QSize, QTimer, Qt
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from whisperwriter import audio_clip
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui import theme
-from whisperwriter.ui.correction_panel import (STATUS_ICONS, audio_path, label_statuses,
+from whispernib import audio_clip
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui import theme
+from whispernib.ui.correction_panel import (STATUS_ICONS, audio_path, label_statuses,
                                                phosphor_icon, status_icon)
-from whisperwriter.ui.ratio_bar import RatioBar
-from whisperwriter.ui.widgets.equal_columns_layout import EqualColumnsLayout
-from whisperwriter.ui.widgets.stat_input import StatInput
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib.ui.ratio_bar import RatioBar
+from whispernib.ui.widgets.equal_columns_layout import EqualColumnsLayout
+from whispernib.ui.widgets.stat_input import StatInput
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 log = logging.getLogger('label_stats')
 

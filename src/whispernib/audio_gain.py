@@ -19,7 +19,7 @@ original audio (transcription.transcribe saves before any engine function runs).
 """
 import numpy as np
 
-from whisperwriter.config_models import SAMPLE_RATE
+from whispernib.config_models import SAMPLE_RATE
 
 TARGET_DBFS = -1.0
 MAX_GAIN_DB = 30.0

@@ -38,8 +38,8 @@ import threading
 import time
 import traceback
 
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.notice import PART_TYPED, PRESS_CTRL_V, TEXT_IN_THE_WINDOW
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.notice import PART_TYPED, PRESS_CTRL_V, TEXT_IN_THE_WINDOW
 
 LIMIT = 50                     # failures kept
 MERGE_WINDOW_S = 60            # the same category within this is one toast (x N)
@@ -568,7 +568,7 @@ def entry_title(entry):
 
 def entry_summary(entry):
     if entry['code'] == TRANSCRIPT:
-        from whisperwriter.ui.failure_words import failure_text    # it imports this module
+        from whispernib.ui.failure_words import failure_text    # it imports this module
         return failure_text(entry.get('message'))
     return code_summary(entry['code'], entry.get('device'), entry.get('name'))
 
@@ -835,7 +835,7 @@ def default():
     global _default
     with _default_lock:
         if _default is None:
-            from whisperwriter import app_paths
+            from whispernib import app_paths
             _default = ErrorLog(app_paths.error_log_path())
         return _default
 

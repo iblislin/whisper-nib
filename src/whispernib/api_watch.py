@@ -54,9 +54,9 @@ import time
 
 import httpx
 
-from whisperwriter import bounded_http
-from whisperwriter import local_http
-from whisperwriter import server_version
+from whispernib import bounded_http
+from whispernib import local_http
+from whispernib import server_version
 
 CONNECT_S = 2.0             # for one address of the server's name
 ADDRESSES = 2               # so many are waited for

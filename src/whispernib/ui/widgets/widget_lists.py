@@ -27,11 +27,11 @@ imports nothing of the app but gc_hold (no imports of its own), so tests and too
 """
 from PySide6.QtWidgets import QApplication
 
-from whisperwriter.gc_hold import collector_held
+from whispernib.gc_hold import collector_held
 
 
 def _collector_held(take):
-    """`take()` with the collector off (whisperwriter/gc_hold.py)."""
+    """`take()` with the collector off (whispernib/gc_hold.py)."""
     with collector_held():
         return take()
 

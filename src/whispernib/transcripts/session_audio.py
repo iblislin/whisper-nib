@@ -39,7 +39,7 @@ from typing import NamedTuple
 import numpy as np
 import soundfile as sf
 
-from whisperwriter import audio_clip
+from whispernib import audio_clip
 
 SYNC_EVERY_S = 5.0
 MIN_FREE_BYTES = 500_000_000            # less than this free on the disk ends a recording

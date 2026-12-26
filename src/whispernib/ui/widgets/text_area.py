@@ -10,10 +10,10 @@ the in-repo Semantic UI package that held the number inputs (#207).
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QPlainTextEdit
 
-from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui.widgets.form_state import FocusFade
-from whisperwriter.ui.widgets.scroll_after_drag import stop_scrolling_after_a_drag
+from whispernib.ui import tokens
+from whispernib.ui.stylesheet import ROLE
+from whispernib.ui.widgets.form_state import FocusFade
+from whispernib.ui.widgets.scroll_after_drag import stop_scrolling_after_a_drag
 
 
 class TextArea(QPlainTextEdit):

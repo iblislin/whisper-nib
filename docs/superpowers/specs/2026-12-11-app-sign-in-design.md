@@ -63,7 +63,7 @@
 
 ## 現況（讀程式碼得到的）
 
-- 金鑰的存放：`src/whisperwriter/ui/settings_window.py:1371-1375` 在套用設定時呼叫
+- 金鑰的存放：`src/whispernib/ui/settings_window.py:1371-1375` 在套用設定時呼叫
   `set_key('.env', 'OPENAI_API_KEY', key)`，並寫進 `os.environ`；模組載入時（`:58`）呼叫
   `load_dotenv()`。路徑 `.env` 是**相對於目前工作目錄**：開發時是 repo 根目錄；打包版的
   `prepare_frozen_environment()`（`app_paths.py:374`）會 `chdir` 到 bundle 目錄，所以金鑰其實寫在

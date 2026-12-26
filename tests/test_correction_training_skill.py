@@ -38,13 +38,13 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
 from test_app_window import build  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import error_log, skill_export, skill_install  # noqa: E402
-from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
-from whisperwriter.ui import setting_actions  # noqa: E402
+from whispernib import error_log, skill_export, skill_install  # noqa: E402
+from whispernib.ui.widgets.modal import Modal  # noqa: E402
+from whispernib.ui import setting_actions  # noqa: E402
 
 TOP = 'whisper-personal-training'
 

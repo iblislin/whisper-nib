@@ -68,7 +68,7 @@ def output_tokens(text, model_options):
         return None
     stripped = (text or '').strip()
     try:
-        from whisperwriter import whispercpp_tokens
+        from whispernib import whispercpp_tokens
         vocabulary = whispercpp_tokens.vocabulary_for(
             (options.get('whispercpp') or {}).get('model_path'), gently=True)
         if vocabulary is None:

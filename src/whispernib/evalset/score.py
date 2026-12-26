@@ -21,8 +21,8 @@ import time
 
 import yaml
 
-from whisperwriter import app_paths, label_rules
-from whisperwriter.evalset import metrics, mixed_errors, store
+from whispernib import app_paths, label_rules
+from whispernib.evalset import metrics, mixed_errors, store
 
 DEFAULT_REPO = os.path.expanduser('~/git/whisper-writer')
 MIN_FREE_VRAM_MIB = 2500
@@ -35,7 +35,7 @@ KINDS = ('free', 'read', 'all')
 SUBSETS = ('blind', 'assisted')
 ROWS = KINDS + SUBSETS
 
-# src/whisperwriter/evalset/score.py -> the repository root, four levels up
+# src/whispernib/evalset/score.py -> the repository root, four levels up
 _CODE_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.realpath(__file__)))))
 _WORKER_SCRIPT = os.path.join(_CODE_REPO, 'bin', 'whisper-evalset-score')
@@ -300,7 +300,7 @@ def transcribe_clips(rec_dir, records, model, out_path):
     A clip whose recording is deleted meanwhile (#354) is left out, and the file is opened for each
     line: the deletion replaces it, and what follows has to go into the new one.
     """
-    from whisperwriter import audio_clip, line_files, transcription
+    from whispernib import audio_clip, line_files, transcription
 
     os.close(os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
     n = 0
@@ -325,8 +325,8 @@ def worker_main(profile, rec_dir, repo, out_path):
     # ConfigManager reads src/config.yaml and profiles/ relative to the cwd.
     os.chdir(repo)
     sys.path.insert(0, os.path.join(_CODE_REPO, 'src'))
-    from whisperwriter import transcription
-    from whisperwriter.utils import ConfigManager
+    from whispernib import transcription
+    from whispernib.utils import ConfigManager
 
     ConfigManager.initialize()
     # post-processing prints "replaced 'X' -> 'Y'" lines derived from the hypotheses.

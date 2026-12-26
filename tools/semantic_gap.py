@@ -11,7 +11,7 @@ Two independent passes find the elements:
       at its minimum size in zh-TW, and every widget in it is listed with its class, object
       name, the app widget it is (if any), its dynamic properties and the states the
       stylesheet gives it (hover / pressed / focus / disabled / checked);
-  (b) a SOURCE scan (AST) for raw Qt widgets created outside src/whisperwriter/ui/widgets/.
+  (b) a SOURCE scan (AST) for raw Qt widgets created outside src/whispernib/ui/widgets/.
 
 `tools/semantic_gap_elements.py` is the hand-kept registry that says, per element kind, which
 Fomantic component and variation it is, its status (harness / styled / plain) and which states
@@ -38,7 +38,7 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, 'src')
 # the application package (#18): what is walked and what paths are relative to
-PACKAGE = os.path.join(SRC, 'whisperwriter')
+PACKAGE = os.path.join(SRC, 'whispernib')
 sys.path.insert(0, SRC)
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -226,7 +226,7 @@ def element_key(row):
         return row.fomantic
     key = row.cls
     # #16 (Task A2): the widgets that moved to ui/widgets keep their registry names
-    if row.module.startswith(('whisperwriter.ui.widgets',)):
+    if row.module.startswith(('whispernib.ui.widgets',)):
         key = f'widgets.{row.cls}'
     if role:
         key += f'[{role}]'
@@ -296,12 +296,12 @@ class Scenes:
         self.tmp.cleanup()
 
     def patches(self):
-        from whisperwriter import sound_devices
-        from whisperwriter.utils import ConfigManager
+        from whispernib import sound_devices
+        from whispernib.utils import ConfigManager
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
-        from whisperwriter.ui import correction_popup as cp
+        from whispernib.ui import correction_popup as cp
         # the popup reads the synthetic recordings folder and remembers its position under
         # APPDATA; both are put back when the walk ends (nothing leaks into a test run)
         env = {cp.RECORDINGS_DIR_ENV: os.path.join(self.tmp.name, 'rec'),
@@ -328,21 +328,21 @@ class Scenes:
         return rec, script
 
     def build(self):
-        from whisperwriter.ui.widgets.number_input import NumberInput
-        from whisperwriter.ui.widgets.chip_editor import ChipEditor
-        from whisperwriter.ui.widgets.form import Field
-        from whisperwriter.ui import correction_popup as cp
-        from whisperwriter import update_ui
-        from whisperwriter import updater
+        from whispernib.ui.widgets.number_input import NumberInput
+        from whispernib.ui.widgets.chip_editor import ChipEditor
+        from whispernib.ui.widgets.form import Field
+        from whispernib.ui import correction_popup as cp
+        from whispernib import update_ui
+        from whispernib import updater
         from PySide6.QtWidgets import QMenu, QVBoxLayout, QWidget
-        from whisperwriter.audio_player import AudioPlayer
-        from whisperwriter.evalset import ui as eval_ui
-        from whisperwriter.ui.app_window import AppWindow
-        from whisperwriter.ui.rec_indicator import RecIndicator
-        from whisperwriter.ui.updates_block import UpdatesBlock
-        from whisperwriter.ui.widgets.tiny_progress import TinyProgress
-        from whisperwriter.ui.widgets.choice_modal import ChoiceModal
-        from whisperwriter.ui.widgets.modal import Modal
+        from whispernib.audio_player import AudioPlayer
+        from whispernib.evalset import ui as eval_ui
+        from whispernib.ui.app_window import AppWindow
+        from whispernib.ui.rec_indicator import RecIndicator
+        from whispernib.ui.updates_block import UpdatesBlock
+        from whispernib.ui.widgets.tiny_progress import TinyProgress
+        from whispernib.ui.widgets.choice_modal import ChoiceModal
+        from whispernib.ui.widgets.modal import Modal
 
         rec, script = self.recordings()
 
@@ -378,8 +378,8 @@ class Scenes:
 
         # the other shapes of the same family (#203): three actions, one action with a long
         # text, the several-questions modal, and the notice with a link
-        from whisperwriter.i18n import translate
-        from whisperwriter.ui import settings_window as sw
+        from whispernib.i18n import translate
+        from whispernib.ui import settings_window as sw
         three = Modal(translate('settings_window', sw.UNAPPLIED_TITLE),
                          translate('settings_window', sw.UNAPPLIED_QUESTION))
         three.add_action(translate('settings_window', 'Discard changes'), 'discard')
@@ -407,7 +407,7 @@ class Scenes:
         self.keep.append(choice)
         yield 'modal / settings upgrade (choices)', choice.window(), (), ()
 
-        from whisperwriter import models
+        from whispernib import models
         prompt = update_ui.new_model_modal(
             models.ModelRound('r9', 'whisper-turbo-zhtw r9', 'models-r9', 'https://example.invalid/card'))
         prompt.show_modal()
@@ -486,8 +486,8 @@ def walk_everything():
     """[Row] of every scene, plus {scene: window class name}."""
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
-    from whisperwriter import i18n
-    from whisperwriter.ui import theme
+    from whispernib import i18n
+    from whispernib.ui import theme
     i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
     theme.apply_theme(app)
     app_rules = parse_rules(app.styleSheet())
@@ -566,7 +566,7 @@ def enclosing_scopes(tree):
 
 
 def raw_widgets_in_source(package=PACKAGE):
-    """[(file, scope, class)] of every QtWidgets widget class CALLED outside src/whisperwriter/ui/widgets/
+    """[(file, scope, class)] of every QtWidgets widget class CALLED outside src/whispernib/ui/widgets/
     (a call is a creation; an isinstance check or an import is not). The scope names the class or
     function the call sits in (see enclosing_scopes), so the document does not depend on line numbers.
 

@@ -45,9 +45,9 @@ import select
 import threading
 import time
 
-from whisperwriter import x11_clipboard
-from whisperwriter.clipboard_types import LOST
-from whisperwriter.win_clipboard import READ, UNREAD, UNSURE, Busy, Target, _Answer
+from whispernib import x11_clipboard
+from whispernib.clipboard_types import LOST
+from whispernib.win_clipboard import READ, UNREAD, UNSURE, Busy, Target, _Answer
 
 # The longest a caller waits for the thread.
 ANSWER_S = 2.0

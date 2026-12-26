@@ -32,7 +32,7 @@ def load_wav(path, rate=SAMPLE_RATE):
     Any sample rate or channel count is accepted (`audio_clip.read_model`). With the file's own
     `rate` its first channel is returned as it is: a microphone that gives that rate (#247).
     """
-    from whisperwriter import audio_clip
+    from whispernib import audio_clip
     audio = audio_clip.read_model(path) if rate == SAMPLE_RATE \
         else audio_clip.read_original(path).samples[:, 0]
     if audio.size == 0:

@@ -35,15 +35,15 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui.widgets.message import Message  # noqa: E402
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui.widgets.message import Message  # noqa: E402
+from whispernib.ui.stylesheet import PRIMARY_VARIANT  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 LIVE_KEY = 'misc.print_to_terminal'            # apply: live
 RELOAD_KEY = 'model_options.use_api'           # apply: reload_backend
@@ -413,7 +413,7 @@ class Reset(Base):
 
 class TheAppWindow(Base):
     def test_the_status_page_shows_the_new_activation_keys_after_an_apply(self):
-        from whisperwriter.ui.app_window import AppWindow
+        from whispernib.ui.app_window import AppWindow
         window = AppWindow()
         self.addCleanup(self.dispose, window)
         caps = lambda: [label.text() for label in window.status_page.keys.findChildren(QLabel)]  # noqa: E731
@@ -425,7 +425,7 @@ class TheAppWindow(Base):
         self.assertEqual(caps(), ['F13'])
 
     def test_it_has_the_same_action_bar(self):
-        from whisperwriter.ui.app_window import AppWindow
+        from whispernib.ui.app_window import AppWindow
         window = AppWindow()
         self.addCleanup(self.dispose, window)
         self.assertEqual(window.findChild(Button, 'settings_ok_button').text(), '確定')

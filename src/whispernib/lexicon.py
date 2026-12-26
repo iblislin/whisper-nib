@@ -56,7 +56,7 @@ import sys
 import zlib
 from collections import defaultdict, namedtuple
 
-from whisperwriter.word_cutting import is_han
+from whispernib.word_cutting import is_han
 
 # -- readings and the Taiwan-accent mergers ---------------------------------------------------
 

@@ -22,9 +22,9 @@ sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 import fake_bare_backend  # noqa: E402
-from whisperwriter import model_details as md  # noqa: E402
-from whisperwriter import models  # noqa: E402
-from whisperwriter.transcripts import context_window  # noqa: E402
+from whispernib import model_details as md  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib.transcripts import context_window  # noqa: E402
 
 GOOD = {
     'aliases': (['old'], ('old',)),
@@ -245,9 +245,9 @@ class TheBareBackend(unittest.TestCase):
 class TheModuleIsSmall(unittest.TestCase):
     def test_it_needs_the_standard_library_only(self):
         """The server's image is to take a copy of it (#305)."""
-        code = ('import sys, json; from whisperwriter import model_details; '
+        code = ('import sys, json; from whispernib import model_details; '
                 'print(json.dumps(sorted({m.partition(".")[0] for m in sys.modules} - '
-                'set(sys.stdlib_module_names) - {"whisperwriter", "__main__"})))')
+                'set(sys.stdlib_module_names) - {"whispernib", "__main__"})))')
         done = subprocess.run([sys.executable, '-S', '-c', code], capture_output=True, text=True,
                               check=True, env={**os.environ, 'PYTHONPATH': os.path.join(REPO, 'src')})
         self.assertEqual([m for m in json.loads(done.stdout) if not m.startswith('_')], [])

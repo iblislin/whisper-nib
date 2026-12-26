@@ -44,23 +44,23 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
-from whisperwriter.ui import motion
-from whisperwriter.ui.label_place import box_left, widest_box
-from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
-from whisperwriter.ui.theme import (
+from whispernib.ui import motion
+from whispernib.ui.label_place import box_left, widest_box
+from whispernib.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
+from whispernib.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_MARGIN_EM, BASE_FONT_PT, LABEL_BACKGROUND, LABEL_PADDING_EM,
     PARTIAL_TEXT_OPACITY, SEMANTIC_REM_PX, SESSION_TEXT_MAX_LINES, TRANSCRIPT_BOX_TEXT,
 )
-from whisperwriter.ui.tokens import (
+from whispernib.ui.tokens import (
     DURATION_BASE_MS, TRANSCRIPT_SPINNER_GAP_EM, TYPING_CATCH_UP_MS, TYPING_CHAR_MS,
 )
 
 # #234 round 3: how long a take's final text stays whole after its last step before the box
 # closes. WhisperNib's own choice (the scale's base step), so the last settled character is seen.
 CLOSE_DWELL_MS = DURATION_BASE_MS
-from whisperwriter.ui.widgets.colour import qcolor
-from whisperwriter.ui.widgets.screen_beat import ScreenBeat
-from whisperwriter.ui.widgets.spinner import NibSpinnerPainter
+from whispernib.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.screen_beat import ScreenBeat
+from whispernib.ui.widgets.spinner import NibSpinnerPainter
 
 
 def wrap_lines_reserving(text, font, width, reserve):

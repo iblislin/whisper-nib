@@ -5,11 +5,11 @@ The content steps of the post-processing pipeline, as pure functions of (text, o
 
 Content steps are the ones that depend on the language and not on how the text is inserted:
 drop U+FFFD and strip, OpenCC conversion with a keep list (into the characters of Taiwan by
-whisperwriter.taiwan_script), numerals to digits (its rules live in whisperwriter.numerals; both
+whispernib.taiwan_script), numerals to digits (its rules live in whispernib.numerals; both
 are as pure as this module), replacements, exclamation-to-period,
 punctuation collapse, CJK-Latin spacing. The typing steps (remove the trailing period, add a
 trailing space, lower case) depend on the insertion target and stay in
-whisperwriter.transcription.
+whispernib.transcription.
 
 The module is shared by the app and by a server that post-processes for its clients, so it
 imports nothing from the application: no Qt, no ConfigManager, no config_models. The options
@@ -34,8 +34,8 @@ import subprocess
 import sys
 import threading
 
-from whisperwriter import numerals
-from whisperwriter import taiwan_script
+from whispernib import numerals
+from whispernib import taiwan_script
 
 REPLACEMENT_MALFORMED = 'malformed'
 REPLACEMENT_LOOSE_NON_ASCII = 'loose_non_ascii'

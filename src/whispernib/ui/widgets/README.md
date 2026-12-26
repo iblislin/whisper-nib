@@ -22,9 +22,9 @@ font size.
 ## Using it
 
 ```python
-from whisperwriter.ui.stylesheet import build_stylesheet
-from whisperwriter.ui.widgets.form import Field
-from whisperwriter.ui.widgets.toggle import Toggle   # #198: fomantic-qt's toggle (Checkbox)
+from whispernib.ui.stylesheet import build_stylesheet
+from whispernib.ui.widgets.form import Field
+from whispernib.ui.widgets.toggle import Toggle   # #198: fomantic-qt's toggle (Checkbox)
 from PySide6.QtGui import QFontInfo
 
 app.setStyle('Fusion')                       # native styles ignore parts of a stylesheet
@@ -42,11 +42,11 @@ as a PNG path.
 | Component | Semantic UI counterpart | Notes |
 |---|---|---|
 | `build_stylesheet` | `button` (the plain rule of the few raw `QPushButton`s left: the colour swatches), `input`, `form`, `dropdown`, `menu`, `checkbox`, `tabular menu` + `segment`, `popup`, selectable `table` row | One QSS for the app; variants and states via dynamic properties (`stylesheet.VARIANT`, `ERROR`, `ROLE`, `GROUP_POSITION`) |
-| ~~`Table`~~ | moved to `whisperwriter.ui.widgets.table` (#205) | the app's table over fomantic-qt's `fomantic_qt.table.Table`, every cell painted by it; group rows, collapsible ones (#188), cell tooltips, row activation |
-| ~~`Buttons` / `ButtonGroup` / `LabeledButtonGroup` / `set_loading`~~ | moved to `whisperwriter.ui.widgets.buttons` (#199) | fomantic-qt's `Button` (every variant, the icon forms, the loading ring) and `LabeledButton` behind the app's call shapes; the chosen member of a group is primary, the group is one tab stop |
-| ~~`AttachedSegment`~~ | moved to `whisperwriter.ui.widgets.attached_segment` (#207) | fomantic-qt's `Segment(attached='bottom', follows_attached=True, flush=True)`; contents go into `content_layout` |
-| ~~`Dropdown`~~ | moved to `whisperwriter.ui.widgets.inputs` (#200): `Dropdown` over fomantic-qt's `Dropdown`; the editable one is `EditableDropdown` there, and the icon label of a dropdown is `Dropdown(label_icon=...)` | (value, label) items; `value()` returns the value; wheel only when focused |
-| ~~`NumberInput` / `DecimalInput`~~ | moved to `whisperwriter.ui.widgets.number_input` (#207) | fomantic-qt's `number_input.NumberInput` behind the names of a `QSpinBox`; the unit is its right label (`number_with_unit`); the wheel edits only while focused |
+| ~~`Table`~~ | moved to `whispernib.ui.widgets.table` (#205) | the app's table over fomantic-qt's `fomantic_qt.table.Table`, every cell painted by it; group rows, collapsible ones (#188), cell tooltips, row activation |
+| ~~`Buttons` / `ButtonGroup` / `LabeledButtonGroup` / `set_loading`~~ | moved to `whispernib.ui.widgets.buttons` (#199) | fomantic-qt's `Button` (every variant, the icon forms, the loading ring) and `LabeledButton` behind the app's call shapes; the chosen member of a group is primary, the group is one tab stop |
+| ~~`AttachedSegment`~~ | moved to `whispernib.ui.widgets.attached_segment` (#207) | fomantic-qt's `Segment(attached='bottom', follows_attached=True, flush=True)`; contents go into `content_layout` |
+| ~~`Dropdown`~~ | moved to `whispernib.ui.widgets.inputs` (#200): `Dropdown` over fomantic-qt's `Dropdown`; the editable one is `EditableDropdown` there, and the icon label of a dropdown is `Dropdown(label_icon=...)` | (value, label) items; `value()` returns the value; wheel only when focused |
+| ~~`NumberInput` / `DecimalInput`~~ | moved to `whispernib.ui.widgets.number_input` (#207) | fomantic-qt's `number_input.NumberInput` behind the names of a `QSpinBox`; the unit is its right label (`number_with_unit`); the wheel edits only while focused |
 | `TextArea` | `ui form textarea` | Semantic padding and line height, `rows` lines tall; Tab moves focus on |
 | `ListEditor` | selectable `ui table` rows + `ui action input` | A list stored as one string: add (Enter), delete (×, Delete key), drag or Alt+Up/Down to reorder, item count; `parse`/`serialise`/`validate_row` supplied by the caller; returns the original string byte for byte while unchanged. Columns can be text or toggle (pair lists) |
 | `Field` | `ui form .field` (stacked) | Bold label above, full-width control, error prompt below; the whole field is one hover target (`table.css` selectable row background); minimum control height strut; disable with a reason in the tooltip |
@@ -60,7 +60,7 @@ as a PNG path.
 | `popup_text` | `ui popup` | Tooltip text wrapped at the popup's max width (250 px at 14 px rem, scaled) |
 | `ChipEditor` / `Chip` | `ui labels` (removable `.ui.label`), keycap variant `.ui.basic.label` | Single-value lists as chips in 3 equal columns: delete x, drag (or Alt+arrows) to reorder, Delete key, `plus` icon button / Enter to add, item count; `keycap=True` with a caller-supplied add action (a key-capture button), and with `parts=` (value -> key labels) one `small basic label` keycap per key of a chord; a key never clips: the keys wrap (`FlowLayout`) and the chip grid uses fewer columns when a chord does not fit one line. Same API as `ListEditor` |
 | `FlowLayout` | CSS `flex-wrap: wrap` | Items at their size hints, left to right, wrapping to a new line; minimum width = the widest item, height depends on width (`heightForWidth`). No look of its own |
-| ~~`LabeledInput`~~ | moved to `whisperwriter.ui.widgets.stat_input` (#207) | `StatInput(unit, icon)`: fomantic-qt's `Input` with an icon label and a unit label, the read-only number between them |
+| ~~`LabeledInput`~~ | moved to `whispernib.ui.widgets.stat_input` (#207) | `StatInput(unit, icon)`: fomantic-qt's `Input` with an icon label and a unit label, the read-only number between them |
 | `FieldRow` / `RowLayout` | `ui equal width fields` + `stackable` | Fields side by side in one row, an equal column each, the label above its control as in a stacked form; where a column would be narrower than the widest field's size hint they stack (Fomantic's media query, here the row's own width). No look of its own |
 | ~~`IconLabel`~~ | the left label of `StatInput` (#207) | fomantic-qt's `Input(label_icon=QIcon)` |
 | `PathField` | `ui action file input` | Read-only path display (「預設（目前：…）」 when null), 「瀏覽」 native picker, 「清除」; never takes a typed path; `validate` shows a problem without dropping the value |

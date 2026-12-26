@@ -28,7 +28,7 @@ from fomantic_qt.slider import Slider as FomanticSlider
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
-from whisperwriter.ui import tokens
+from whispernib.ui import tokens
 
 
 __all__ = ['LabeledSlider', 'Slider']

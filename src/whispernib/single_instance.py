@@ -29,7 +29,7 @@ import os
 import sys
 import time
 
-from whisperwriter.correction_ipc import ipc_name
+from whispernib.correction_ipc import ipc_name
 
 PRIMARY = 'primary'
 WOKE = 'woke'
@@ -104,7 +104,7 @@ def lock_path(environ=None):
     <passwd home>/.config/WhisperWriter/whisperwriter-<uid>-<host tag>.lock. Under the test
     override (an absolute socket path) the lock sits beside that socket. Raises OSError when
     the uid has no home at all; claim() then runs without the guard."""
-    from whisperwriter import correction_ipc
+    from whispernib import correction_ipc
     environ = os.environ if environ is None else environ
     override = environ.get(correction_ipc.IPC_NAME_ENV)
     if override and os.path.isabs(override):
@@ -575,7 +575,7 @@ def _new_notice(factory, now):
     it). None when there is none; never raises, whatever goes wrong is silent."""
     try:
         if factory is None:
-            from whisperwriter import early_notice
+            from whispernib import early_notice
             factory = early_notice.make_notice
         return factory(now)
     except Exception:  # noqa: BLE001 -- best effort
@@ -730,7 +730,7 @@ def guarded(argv):
 
 
 def claim_at_entry(argv, claim_fn=None):
-    """The claim as the first thing src/whisperwriter/main.py does, before its heavy imports (#57): None for
+    """The claim as the first thing src/whispernib/main.py does, before its heavy imports (#57): None for
     a launch outside the guard, else claim()'s outcome. Imports nothing beyond this module,
     correction_ipc and, only while it waits for a primary, QtCore and QtNetwork.
 

@@ -11,11 +11,11 @@ desktop that shows none it is a line on the 「狀態」 page, until 「確定�
 """
 import os
 
-from whisperwriter import model_notice
-from whisperwriter import models
-from whisperwriter import shipped_files
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.utils import ConfigManager
+from whispernib import model_notice
+from whispernib import models
+from whispernib import shipped_files
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.utils import ConfigManager
 
 STATE_KEY = 'engine_notice_shown'
 WHAT = 'faster-whisper'
@@ -39,7 +39,7 @@ def dismiss(environ=None):
 def text(model_options, environ=None):
     """The notice, with one sentence for each thing that keeps the engine from running, and the name of
     the model: it is not the one that the user had, and nobody chose it."""
-    from whisperwriter import diagnostics
+    from whispernib import diagnostics
     parts = [translate('engine_notice', TEXT)]
     if 'server_path' in shipped_files.missing(model_options):
         parts.append(diagnostics.server_missing())

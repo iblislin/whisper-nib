@@ -22,10 +22,10 @@ import os
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from whisperwriter import device_check, engine_gate, ui_state, updater
-from whisperwriter.device_check import CHANGED, KEPT
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
+from whispernib import device_check, engine_gate, ui_state, updater
+from whispernib.device_check import CHANGED, KEPT
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.worker_relay import WorkerRelay, reemit
 
 KEY = 'device_check'
 TRIES = 3                           # a day, in one run of the program

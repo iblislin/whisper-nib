@@ -20,7 +20,7 @@ twice, and no phrase of either language carries an ellipsis.
 """
 import random
 
-from whisperwriter import i18n
+from whispernib import i18n
 
 # The longest Chinese phrase, 「中」 included.
 MAX_ZH_CHARS = 6

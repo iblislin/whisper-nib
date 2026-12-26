@@ -16,7 +16,7 @@ import os
 import re
 import threading
 
-from whisperwriter.transcripts import unsaved_copies
+from whispernib.transcripts import unsaved_copies
 
 FILE_NAME = 'transcript.json'
 MARK = '.deleting'
@@ -30,7 +30,7 @@ def transcripts_dir(environ=None):
     folder the rename rule picks (WhisperWriter on an upgraded machine, WhisperNib on a new
     one; app_paths.app_dir_candidates, #44). Chosen exactly as the models folder is, so the
     two never end up in different folders. Never created here."""
-    from whisperwriter import models
+    from whispernib import models
     return os.path.join(os.path.dirname(models.models_dir(environ)), 'transcripts')
 
 

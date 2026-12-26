@@ -41,7 +41,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # the page the browser shows is in the interface language
 
-from whisperwriter import sign_in_loopback as loopback  # noqa: E402
+from whispernib import sign_in_loopback as loopback  # noqa: E402
 
 STATE = 'state-SENTINEL-0123456789abcdef'
 CODE = 'code-SENTINEL-do-not-log-9876543210'

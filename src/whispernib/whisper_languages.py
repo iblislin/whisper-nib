@@ -12,7 +12,7 @@ The four languages this app is used for come first with their own names; the res
 code order under their English names, each with the stored code in brackets. None is
 auto-detect.
 """
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 PREFERRED = (
     ('zh', '中文'),

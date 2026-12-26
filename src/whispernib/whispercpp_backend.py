@@ -91,23 +91,23 @@ import wave
 
 import numpy as np
 
-from whisperwriter import api_watch
-from whisperwriter import app_paths
-from whisperwriter import config_models
-from whisperwriter import cpu_threads
-from whisperwriter import load_progress
-from whisperwriter import local_http
-from whisperwriter import model_details
-from whisperwriter import models
-from whisperwriter import device_check
-from whisperwriter import pdeathsig
-from whisperwriter import pe_resources
-from whisperwriter import shipped_files
-from whisperwriter import transcribe_progress
-from whisperwriter import whispercpp_preview
-from whisperwriter import whispercpp_tokens
-from whisperwriter import win_job
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib import api_watch
+from whispernib import app_paths
+from whispernib import config_models
+from whispernib import cpu_threads
+from whispernib import load_progress
+from whispernib import local_http
+from whispernib import model_details
+from whispernib import models
+from whispernib import device_check
+from whispernib import pdeathsig
+from whispernib import pe_resources
+from whispernib import shipped_files
+from whispernib import transcribe_progress
+from whispernib import whispercpp_preview
+from whispernib import whispercpp_tokens
+from whispernib import win_job
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 # STEP1-EVAL "VAD-C": faster-whisper's VadOptions defaults, threshold as in both engines.
 VAD_FIELDS = (
@@ -1544,7 +1544,7 @@ class WhisperCppBackend:
         self.running_model, self.preview = model, state
         self.details = model_details.of_whisper_file(model)
         self.features = server.features
-        from whisperwriter import model_use
+        from whispernib import model_use
         model_use.note_start((model, adapter))      # the day, for the files nobody uses (#309)
         if state is None and self.vendor != 'cpu':
             self.serves_preview = whispercpp_preview.serves_preview(server.stream_info())

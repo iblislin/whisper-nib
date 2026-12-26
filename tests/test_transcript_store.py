@@ -27,8 +27,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')    # a QApplication needs 
 from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from whisperwriter.transcripts import store  # noqa: E402
-from whisperwriter.transcripts.store import TranscriptCue  # noqa: E402
+from whispernib.transcripts import store  # noqa: E402
+from whispernib.transcripts.store import TranscriptCue  # noqa: E402
 
 # A QApplication, never a QCoreApplication: see tests/test_transcript_job.py.
 _APP = QApplication.instance() or QApplication([])
@@ -113,12 +113,12 @@ class Basics(StoreCase):
 
     def test_cue_text_and_as_cue(self):
         try:
-            from whisperwriter.transcripts import subtitles  # noqa: F401
+            from whispernib.transcripts import subtitles  # noqa: F401
         except ImportError:   # Task 1 lives in another branch until the merge
-            module = type(sys)('whisperwriter.transcripts.subtitles')
+            module = type(sys)('whispernib.transcripts.subtitles')
             module.Cue = collections.namedtuple('Cue', 'start end text')
-            sys.modules['whisperwriter.transcripts.subtitles'] = module
-            self.addCleanup(sys.modules.pop, 'whisperwriter.transcripts.subtitles', None)
+            sys.modules['whispernib.transcripts.subtitles'] = module
+            self.addCleanup(sys.modules.pop, 'whispernib.transcripts.subtitles', None)
         c = TranscriptCue(1.0, 2.0, 'raw')
         self.assertEqual(c.text, 'raw')
         c.edited = 'fixed'
@@ -595,7 +595,7 @@ class Dir(unittest.TestCase):
         env = {'APPDATA': os.path.join(self.tmp, 'cfg')}
         self.assertEqual(store.transcripts_dir(env),
                          os.path.join(os.path.dirname(
-                             __import__('whisperwriter.models', fromlist=['x']).models_dir(env)),
+                             __import__('whispernib.models', fromlist=['x']).models_dir(env)),
                              'transcripts'))
         self.assertTrue(store.transcripts_dir(env).startswith(os.path.join(self.tmp, 'cfg')))
         self.assertEqual(os.path.basename(store.transcripts_dir(env)), 'transcripts')

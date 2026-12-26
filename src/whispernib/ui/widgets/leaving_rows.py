@@ -27,8 +27,8 @@ from PySide6.QtCore import QCoreApplication, QEvent, QModelIndex, QPoint, QPoint
 from PySide6.QtGui import QContextMenuEvent, QPainter, QPixmap, QRegion
 from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionViewItem, QWidget
 
-from whisperwriter.ui import motion, tokens
-from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
+from whispernib.ui import motion, tokens
+from whispernib.ui.widgets.live_animation import live_animation, while_alive
 
 SLIDE_ENDS = 0.6        # of the time; the rows are nearly gone when ...
 CLOSE_STARTS = 0.4      # ... the gap begins to close

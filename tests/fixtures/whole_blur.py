@@ -7,7 +7,7 @@ segment's workaround away is not enough to plant the fault. Since 0.23.0 it pain
 that small image, so the fault goes in where painting takes the image: `_box._small_shadow`.
 """
 from fomantic_qt import _box
-from whisperwriter.ui.widgets import attached_segment
+from whispernib.ui.widgets import attached_segment
 
 
 def put_back():

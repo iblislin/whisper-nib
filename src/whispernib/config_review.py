@@ -31,11 +31,11 @@ import typing
 
 import yaml
 
-from whisperwriter import app_paths
-from whisperwriter import config_models
-from whisperwriter import config_upgrade
-from whisperwriter import model_ids
-from whisperwriter import model_recommendations
+from whispernib import app_paths
+from whispernib import config_models
+from whispernib import config_upgrade
+from whispernib import model_ids
+from whispernib import model_recommendations
 
 MISSING = object()   # an absent value: compared by identity, never copied
 

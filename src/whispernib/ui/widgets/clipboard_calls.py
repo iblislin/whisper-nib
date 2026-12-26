@@ -39,7 +39,7 @@ def _with_the_gil_free(slot):
 
 
 def _let_the_paste_arrive():
-    from whisperwriter import input_simulation      # not at the top: it is large, and the widgets are not
+    from whispernib import input_simulation      # not at the top: it is large, and the widgets are not
     input_simulation.let_the_paste_arrive()
 
 

@@ -45,7 +45,7 @@ TITLE = QT_TRANSLATE_NOOP('early_notice', 'WhisperNib is starting')
 TEXT = QT_TRANSLATE_NOOP(
     'early_notice', 'This can take a minute or more right after the computer has started. '
                     'The window opens by itself when it is ready.')
-# The zh-TW texts, copied from translations/whisperwriter_zh_TW.ts: the Qt translator cannot be
+# The zh-TW texts, copied from translations/whispernib_zh_TW.ts: the Qt translator cannot be
 # used here. tests/test_early_notice.py checks that the two agree, so the .ts stays the one source.
 ZH_TW = {
     TITLE: 'WhisperNib 正在啟動',
@@ -68,7 +68,7 @@ def saved_language(path=None):
     one the program writes itself: a top-level `misc:` and an indented `ui_language:` below it)."""
     try:
         if path is None:
-            from whisperwriter import app_paths
+            from whispernib import app_paths
             path = app_paths.user_config_path()
         with open(path, encoding='utf-8') as f:
             lines = f.read(CONFIG_SCAN_LIMIT).splitlines()
@@ -137,7 +137,7 @@ def choose_language(platform=None, environ=None, config_path=None, kernel32=None
         saved = saved_language(config_path)
         if saved:
             return saved
-        from whisperwriter.language_tags import is_traditional_chinese
+        from whispernib.language_tags import is_traditional_chinese
         languages = system_ui_languages(platform, environ, kernel32)
         if languages and is_traditional_chinese(languages[0]):
             return 'zh_TW'
@@ -193,7 +193,7 @@ def notify_icon_data_class():
 def windows_icon_path():
     """The program's own icon: the exe's icon resource when frozen (WhisperNib.exe), else the
     logo .ico of the checkout."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     if app_paths.is_frozen():
         return sys.executable
     return os.path.join(app_paths.bundle_dir(), 'assets', 'whispernib-logo.ico')
@@ -328,7 +328,7 @@ def linux_icon():
     launch waits, which is as long as the notification is up, and the daemon, a program of the
     same user, can read it."""
     try:
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         path = os.path.join(app_paths.bundle_dir(), 'assets', 'whispernib-logo.png')
         if os.path.isfile(path):
             return path
@@ -344,7 +344,7 @@ def host_environment():
     cleaned copy. `appimage` needs nothing but `os`."""
     if not (getattr(sys, 'frozen', False) and sys.platform == 'linux'):
         return None
-    from whisperwriter import app_paths, appimage
+    from whispernib import app_paths, appimage
     environ = dict(os.environ)
     appimage.clean_child_environment(app_paths.bundle_dir(), environ)
     return environ

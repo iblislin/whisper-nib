@@ -26,7 +26,7 @@ from test_correction_history import APP, Shown, cpn, wav_name  # noqa: E402
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
-from whisperwriter.ui.app_window import CorrectionPage  # noqa: E402
+from whispernib.ui.app_window import CorrectionPage  # noqa: E402
 
 
 class Filtered(Shown):
@@ -446,8 +446,8 @@ class TheSwitchOnThePage(Shown):
         self.assertGreaterEqual(count.right(), stats.right() - 2)
 
     def test_the_popup_has_no_switch_and_lists_everything(self):
-        from whisperwriter.ui.correction_popup import CorrectionPopup
-        from whisperwriter.ui.widgets.toggle import Toggle
+        from whispernib.ui.correction_popup import CorrectionPopup
+        from whispernib.ui.widgets.toggle import Toggle
         page = self.page()
         popup = CorrectionPopup(state=page.panel.state)
         self.addCleanup(popup.deleteLater)

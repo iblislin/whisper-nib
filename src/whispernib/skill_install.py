@@ -54,7 +54,7 @@ import os
 import shutil
 from typing import NamedTuple, Optional, Tuple
 
-from whisperwriter import simulate, skill_export
+from whispernib import simulate, skill_export
 
 ENV_VAR = 'CLAUDE_CONFIG_DIR'
 MANIFEST_NAME = '.whispernib-skill.json'
@@ -289,7 +289,7 @@ def compare_versions(left, right):
     """-1, 0 or 1 as release `left` is older than, the same as or newer than `right`
     (0.3.1-rc.2 < 0.3.1-rc.10 < 0.3.1); None when either is not a release. It is the updater's
     own ordering."""
-    from whisperwriter import updater       # imported here: it brings the i18n module (Qt) along
+    from whispernib import updater       # imported here: it brings the i18n module (Qt) along
     a, b = updater.parse_version(left), updater.parse_version(right)
     if a is None or b is None:
         return None

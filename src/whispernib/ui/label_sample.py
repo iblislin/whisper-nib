@@ -22,15 +22,15 @@ from collections import deque
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
 
-from whisperwriter.i18n import translate
-from whisperwriter.ui import motion
-from whisperwriter.ui.label_place import CUSTOM, percent_for_edge
-from whisperwriter.ui.preview_wave import SpeechFeed
-from whisperwriter.ui.rec_indicator import RecIndicator
-from whisperwriter.ui.round_label import inset_of
-from whisperwriter.ui.setting_actions import SAMPLE_CONTEXT, SAMPLE_TEXT
-from whisperwriter.ui.tokens import EDGE_GRAB_EM, px
-from whisperwriter.ui.transcript_box import TranscriptBox
+from whispernib.i18n import translate
+from whispernib.ui import motion
+from whispernib.ui.label_place import CUSTOM, percent_for_edge
+from whispernib.ui.preview_wave import SpeechFeed
+from whispernib.ui.rec_indicator import RecIndicator
+from whispernib.ui.round_label import inset_of
+from whispernib.ui.setting_actions import SAMPLE_CONTEXT, SAMPLE_TEXT
+from whispernib.ui.tokens import EDGE_GRAB_EM, px
+from whispernib.ui.transcript_box import TranscriptBox
 
 SAMPLE_FLAGS = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
 ASK_AGAIN = 2

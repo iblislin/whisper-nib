@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from fake_loan import FakeLoan  # noqa: E402
 from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
-from whisperwriter import input_simulation  # noqa: E402
+from whispernib import input_simulation  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 

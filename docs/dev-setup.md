@@ -68,7 +68,7 @@ POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,lin
 python tools/fetch_candidate_model.py
 ```
 
-- 檔案會放進 `src/whisperwriter/`，git 會忽略它。
+- 檔案會放進 `src/whispernib/`，git 會忽略它。
 - 已經有這個檔案時，加 `--from 檔案`，就不會下載。
 - 沒有它時，清單照詞頻排，比較不準。
 

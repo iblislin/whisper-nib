@@ -33,12 +33,12 @@ import typing
 
 import yaml
 
-from whisperwriter import app_paths
-from whisperwriter import config_defaults
-from whisperwriter import config_models
-from whisperwriter import config_upgrade
-from whisperwriter import model_ids
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib import app_paths
+from whispernib import config_defaults
+from whispernib import config_models
+from whispernib import config_upgrade
+from whispernib import model_ids
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 PROFILE_ENV = 'WHISPERWRITER_PROFILE'
 PROFILES_DIR = 'profiles'
@@ -510,7 +510,7 @@ class ConfigManager:
         `baseline` ({keys: value}) is what a form showed for its model-scoped settings when it
         was loaded: a value equal to it is unchanged and is skipped, even if the model in use
         changed meanwhile (#13). Without one, unchanged means equal to the value in effect."""
-        from whisperwriter.config_review import same
+        from whispernib.config_review import same
         instance = cls._require()
         rollback = instance._snapshot()
         displayed_model = instance._model_id    # the layer a form's values were shown from

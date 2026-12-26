@@ -25,9 +25,9 @@ from PySide6.QtCore import QEvent, QObject, QPointF, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QWidget
 
-from whisperwriter import icons
-from whisperwriter.icons import LOGO_LIGHT_STEP as STEP     # at most 41 pictures for each pixel ratio
-from whisperwriter.ui import motion, tokens
+from whispernib import icons
+from whispernib.icons import LOGO_LIGHT_STEP as STEP     # at most 41 pictures for each pixel ratio
+from whispernib.ui import motion, tokens
 
 FOLLOWS_THE_WINDOW = True
 

@@ -38,7 +38,7 @@ import os
 import sys
 import threading
 
-from whisperwriter.wayland import session as wayland_session
+from whispernib.wayland import session as wayland_session
 
 # The longest is_locked() keeps its caller waiting.
 TIMEOUT_S = 0.3

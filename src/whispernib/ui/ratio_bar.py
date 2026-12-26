@@ -23,10 +23,10 @@ from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QPainter, QPainterPath
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
-from whisperwriter.ui import motion, tokens
-from whisperwriter.ui.widgets.colour import qcolor
-from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
-from whisperwriter.ui.widgets.tooltip_popup import hide_tip, show_tip
+from whispernib.ui import motion, tokens
+from whispernib.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.live_animation import live_animation, while_alive
+from whispernib.ui.widgets.tooltip_popup import hide_tip, show_tip
 
 # Not narrower than this (em of the base font) so the bar stays a bar in a very narrow window.
 MIN_WIDTH_EM = 4.0

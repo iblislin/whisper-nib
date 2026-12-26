@@ -22,15 +22,15 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, Si
 from PySide6.QtGui import QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from whisperwriter.ui import motion, tokens
-from whisperwriter.ui.label_style import BAR, SPECTRUM_BANDS, STYLES
-from whisperwriter.ui.preview_wave import InventedBands, stressed_speech_stream
-from whisperwriter.ui.rec_indicator import WAVE_PEAKS, RecIndicator, _delete_later
-from whisperwriter.ui.round_label import DIAMETER_EM
-from whisperwriter.ui.tokens import px, scaled
-from whisperwriter.ui.voice_ripples import reach
-from whisperwriter.ui.widgets.colour import qcolor
-from whisperwriter.ui.widgets.screen_beat import ScreenBeat
+from whispernib.ui import motion, tokens
+from whispernib.ui.label_style import BAR, SPECTRUM_BANDS, STYLES
+from whispernib.ui.preview_wave import InventedBands, stressed_speech_stream
+from whispernib.ui.rec_indicator import WAVE_PEAKS, RecIndicator, _delete_later
+from whispernib.ui.round_label import DIAMETER_EM
+from whispernib.ui.tokens import px, scaled
+from whispernib.ui.voice_ripples import reach
+from whispernib.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.screen_beat import ScreenBeat
 
 SPEECH_SEED = 5
 LEVEL_MS = 33                   # from one level (30 ms of speech) to the next, as in the maintainer's draft

@@ -29,11 +29,11 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
-from whisperwriter import app_sign_in
-from whisperwriter import bounded_http
-from whisperwriter import credentials
-from whisperwriter import model_details
-from whisperwriter import server_version
+from whispernib import app_sign_in
+from whispernib import bounded_http
+from whispernib import credentials
+from whispernib import model_details
+from whispernib import server_version
 
 _log = logging.getLogger(__name__)
 

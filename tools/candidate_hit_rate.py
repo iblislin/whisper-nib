@@ -49,8 +49,8 @@ import kept_out
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter import learned_corrections  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import learned_corrections  # noqa: E402
 
 TOPS = (1, 3, 5, 9)
 MODES = ('word', 'select', 'loose')

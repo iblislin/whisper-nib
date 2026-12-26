@@ -302,7 +302,7 @@ def model_dirs(environ=None):
     local_candidates, is_installed) goes through all of them; everything that WRITES (a
     download, the bundled-model copy) uses only the first, `models_dir()`.
     """
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     environ = os.environ if environ is None else environ
     local = environ.get('LOCALAPPDATA')
     parents = (app_paths.local_data_dir_candidates(local) if local
@@ -330,7 +330,7 @@ def ensure_models_dir(environ=None):
 def bundled_model_paths(frozen=None, executable=None):
     """Every path a bundled model may have under the install dir: the current BUNDLED_FILE first,
     then the names of LEGACY_BUNDLED_FILES (what an rc.5 full install left there)."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     folder = os.path.join(app_paths.install_dir(frozen, executable), 'models')
     return [os.path.join(folder, name) for name in (BUNDLED_FILE,) + LEGACY_BUNDLED_FILES]
 
@@ -401,7 +401,7 @@ def find_adapter(adapter, environ=None, frozen=None, executable=None, variant=No
     models\\ folder, where the full portable zip keeps it beside its model (#208; a full MSI puts
     it in the models directory). The current file in any of them goes before an older one, and an
     older one counts only for a `variant` it lists (#308; None: any)."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     packaged = os.path.join(app_paths.install_dir(frozen, executable), 'models')
     folders = model_dirs(environ) + [packaged]
     names = [adapter.file] + [older.file for older in adapter.older
@@ -452,7 +452,7 @@ def resolve_model(configured, environ=None, frozen=None, executable=None):
        not the newest file (#158, `_preferred_download`).
     3. 'bundled': the model of the full MSI.
     """
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     if configured:
         path = app_paths.resolve_install_path(configured, frozen, executable)
         if (not any(_same_path(path, b) for b in bundled_model_paths(frozen, executable))
@@ -472,7 +472,7 @@ def is_default_path(configured, frozen=None, executable=None):
     `resolve_model` reads as "not set" (#158)."""
     if not configured:
         return False
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     path = app_paths.resolve_install_path(configured, frozen, executable)
     return any(_same_path(path, b) for b in bundled_model_paths(frozen, executable))
 
@@ -494,7 +494,7 @@ def model_missing(model_options, environ=None, frozen=None, executable=None):
 
 def no_model_notice():
     """The notice an activation shows instead of recording."""
-    from whisperwriter.i18n import translate
+    from whispernib.i18n import translate
     return translate('models', 'Please download a model first, or switch to API mode in Settings')
 
 
@@ -527,7 +527,7 @@ class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size sums pa
     def describe(self, model_options=None, listing=None):
         """The sentence about this file; the arguments are `recommended_asset`'s, which decides
         whether it starts with "Recommended"."""
-        from whisperwriter.i18n import translate
+        from whispernib.i18n import translate
         if is_beside(self.spec):
             return translate('models', 'For people who keep a word list: finds the listed names more '
                                        'often, but may write a listed word that only sounds the '
@@ -573,8 +573,8 @@ class Listing(collections.namedtuple('Listing', 'models sums offline adapters',
 
 def _release_assets(release):
     """{name: asset} of the uploaded assets of a release JSON; UpdateError for a wrong shape."""
-    from whisperwriter import updater
-    from whisperwriter.i18n import translate
+    from whispernib import updater
+    from whispernib.i18n import translate
     if not isinstance(release, dict) or not isinstance(release.get('assets'), list):
         raise updater.UpdateError(translate(
             'models', 'GitHub returned a model release of the wrong shape'))
@@ -594,9 +594,9 @@ def list_models(release, specs=None):
     current name. A release without SHA256SUMS.txt offers nothing (a download that cannot be
     verified is not offered). Raises UpdateError for the wrong shape, no checksums or no model.
     """
-    from whisperwriter import packed_model
-    from whisperwriter import updater
-    from whisperwriter.i18n import translate
+    from whispernib import packed_model
+    from whispernib import updater
+    from whispernib.i18n import translate
     assets = _release_assets(release)
     sums = assets.get(SUMS_FILE)
     if sums is None:
@@ -846,7 +846,7 @@ class DigestCache:
 
 
 def _default_digest_store():
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     return app_paths.model_digests_path()
 
 
@@ -931,7 +931,7 @@ def conditional_headers(entry):
 
 
 def _default_release_store():
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     return app_paths.release_cache_path()
 
 
@@ -954,7 +954,7 @@ def local_candidates(remote, environ=None, frozen=None, executable=None, bundled
     found = []
     folders = model_dirs(environ)
     if is_adapter(remote.spec):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         folders = folders + [os.path.join(app_paths.install_dir(frozen, executable), 'models')]
     for folder in folders:
         for name in asset_names(remote.spec):
@@ -1004,7 +1004,7 @@ def _stored_copy_is_current(entry, asset):
 def _sums_text(client, asset, cache, how):
     """One SHA256SUMS.txt: the stored copy when the release still lists the same one (no
     request), else a conditional request (a 304 reuses it); with no network the stored copy."""
-    from whisperwriter import updater
+    from whispernib import updater
     if cache is None:
         with client.open_asset(asset) as r:
             return r.read(1 << 20).decode('utf-8', 'replace')
@@ -1045,7 +1045,7 @@ def fetch_expected(client, listing, cache=None, how=None):
     client. With a `cache` (#233) a SHA256SUMS.txt is requested only when the release lists a
     different one than the stored copy (`how`, a list, gets 'reused', 'not_modified',
     'fetched' or 'offline' per file)."""
-    from whisperwriter import updater
+    from whispernib import updater
     how = [] if how is None else how
     expected = {}
     for asset in _sums_assets(listing):
@@ -1056,7 +1056,7 @@ def fetch_expected(client, listing, cache=None, how=None):
 def stored_expected(cache):
     """{file name: sha256} from every SHA256SUMS.txt the cache holds: what the list compares
     with before (or without) the network answering (#233). {} when it holds none."""
-    from whisperwriter import updater
+    from whispernib import updater
     expected = {}
     for entry in cache.entries().values():
         if entry.get('kind') == SUMS_KIND:
@@ -1149,7 +1149,7 @@ def remove_partial_files(folder, keep=None, digests=None, now=None):
     downloaded, whose part is used now. A part that another download is writing stays, and so does
     one without a note under a name that is not the program's: another program's file.
     """
-    from whisperwriter import resumable
+    from whispernib import resumable
     now = time.time() if now is None else now
     try:
         names = os.listdir(folder)
@@ -1211,7 +1211,7 @@ def download_model(client, listing, remote, dest_dir=None, progress=None, cancel
 # --- the copy made before the app-only MSI replaces a full install ---------------------------
 
 def _bundled_variant(frozen=None, executable=None):
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     folder = os.path.join(app_paths.install_dir(frozen, executable), 'models')
     try:
         with open(os.path.join(folder, 'variant.txt'), encoding='utf-8-sig') as f:
@@ -1271,7 +1271,7 @@ def preserve_bundled_model(configured, environ=None, frozen=None, executable=Non
                 return there
     name = names[0]
     final = os.path.join(folder, name)
-    from whisperwriter import updater
+    from whispernib import updater
     os.makedirs(folder, exist_ok=True)
     updater.check_disk_space(folder, size + DISK_SLACK, disk_usage)
     part = final + PART_SUFFIX
@@ -1281,7 +1281,7 @@ def preserve_bundled_model(configured, environ=None, frozen=None, executable=Non
         os.replace(part, final)
     except OSError as e:
         updater._remove(part)
-        from whisperwriter.i18n import translate
+        from whispernib.i18n import translate
         raise updater.UpdateError(translate(
             'models', 'Could not copy the model to {folder} ({reason})').format(
                 folder=folder, reason=f'{type(e).__name__}: {e}')) from None

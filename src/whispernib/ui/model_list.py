@@ -81,21 +81,21 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
-from whisperwriter import error_log
-from whisperwriter import model_delete
-from whisperwriter import models
-from whisperwriter import whispercpp_preview
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.utils import ConfigManager
-from whisperwriter.ui.widgets.message import Message
-from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
-from whisperwriter.ui.widgets.toggle import InkRoom, Toggle
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.flow_layout import FlowLayout
-from whisperwriter.ui.widgets.table import Block, Table, group
-from whisperwriter.ui.unused_line import UnusedLine
-from whisperwriter.ui import theme
+from whispernib import error_log
+from whispernib import model_delete
+from whispernib import models
+from whispernib import whispercpp_preview
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.utils import ConfigManager
+from whispernib.ui.widgets.message import Message
+from whispernib.ui.widgets.modal import ACCEPT, REJECT, Modal
+from whispernib.ui.widgets.toggle import InkRoom, Toggle
+from whispernib.ui.stylesheet import ROLE
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.flow_layout import FlowLayout
+from whispernib.ui.widgets.table import Block, Table, group
+from whispernib.ui.unused_line import UnusedLine
+from whispernib.ui import theme
 
 CONTEXT = 'model_list'
 TITLE = QT_TRANSLATE_NOOP('model_list', 'Available models')
@@ -1144,19 +1144,19 @@ def attach_model_list(setting):
 
 def attach_api_account(setting):
     """The account block under the API key (#48): sign in / out, where the key is stored."""
-    from whisperwriter.ui import api_account
+    from whispernib.ui import api_account
     return api_account.attach(setting)
 
 
 def attach_preview_needs(setting):
     """What the live preview still needs, under its switch (#235)."""
-    from whisperwriter.ui import preview_needs
+    from whispernib.ui import preview_needs
     return preview_needs.attach(setting)
 
 
 def attach_style_parts(setting):
     """What the parts of the status window's style start from, and the way back (#255)."""
-    from whisperwriter.ui import style_parts
+    from whispernib.ui import style_parts
     return style_parts.attach(setting)
 
 

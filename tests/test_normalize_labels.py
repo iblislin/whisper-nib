@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Tests for tools/normalize_labels.py and src/whisperwriter/label_rules.py.
+Tests for tools/normalize_labels.py and src/whispernib/label_rules.py.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_normalize_labels
 
@@ -26,8 +26,8 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import label_rules  # noqa: E402
-from whisperwriter import postprocess  # noqa: E402
+from whispernib import label_rules  # noqa: E402
+from whispernib import postprocess  # noqa: E402
 
 _SPEC = importlib.util.spec_from_file_location(
     'normalize_labels', os.path.join(REPO, 'tools', 'normalize_labels.py'))
@@ -256,7 +256,7 @@ class Files(unittest.TestCase):
 
 class Readers(unittest.TestCase):
     def test_the_evalset_scorer_uses_ref_normalized_when_present(self):
-        from whisperwriter.evalset import score
+        from whispernib.evalset import score
         base = {'id': 'e1', 'kind': 'free', 'wav': 'e1.wav'}
         with_field = dict(base, ref='這是隻有一個', ref_normalized='這是只有一個')
         only_typed = dict(base, ref='這是隻有一個')

@@ -9,7 +9,7 @@ read from the model's own files and written nowhere in the program.
 import math
 import struct
 
-from whisperwriter.whispercpp_tokens import GGML_FILE_MAGIC
+from whispernib.whispercpp_tokens import GGML_FILE_MAGIC
 
 BACKEND_WHISPERCPP = 'whispercpp'       # the value of model_options.local.backend
 

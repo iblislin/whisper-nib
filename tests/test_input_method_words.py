@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #439: the words that a person has taught Chewing, read for the list of candidates
-(whisperwriter.input_method_words). Every word is made up.
+(whispernib.input_method_words). Every word is made up.
 
 `chewing_dat` writes the form of libchewing's trie.asn1; `REAL` is a file that libchewing 0.13.1 wrote.
 
@@ -28,8 +28,8 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter import input_method_words as imw  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import input_method_words as imw  # noqa: E402
 
 REAL = base64.b64decode(
     'MIIBZAwEQ0hFVwIBADA3DAzmiJHnmoToqZ7luqsMB1Vua25vd24MB1Vua25vd24MBTAuMC4wDA5jaGV3aW5nIDAuMTMuMQSBoAAA'
@@ -342,7 +342,7 @@ class InTheProgram(unittest.TestCase):
         self.assertIsNot(engine._source, imw.default_words())
 
     def test_the_setting(self):
-        from whisperwriter import config_models
+        from whispernib import config_models
         self.assertIs(config_models.Misc().input_method_words, False)
         meta = config_models.field_meta(imw.SETTING)
         self.assertEqual((meta['apply'], meta['portability'], meta['hidden']),

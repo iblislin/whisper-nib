@@ -36,23 +36,23 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from whisperwriter import error_log, input_simulation, win_clipboard
-from whisperwriter import last_paste as lp
-from whisperwriter.ui import correction_popup as cp
-from whisperwriter.ui import motion
-from whisperwriter.click_place import OWN
-from whisperwriter.correction_paste import ReplaceRefused, paste_correction
-from whisperwriter.input_simulation import InputSimulator, PasteNotSent, ReplaceRequest
-from whisperwriter.key_listener import AnyKeyChord, KeyChord, KeyCode, KeyListener, PynputBackend
-from whisperwriter.last_paste import LastPaste
+from whispernib import error_log, input_simulation, win_clipboard
+from whispernib import last_paste as lp
+from whispernib.ui import correction_popup as cp
+from whispernib.ui import motion
+from whispernib.click_place import OWN
+from whispernib.correction_paste import ReplaceRefused, paste_correction
+from whispernib.input_simulation import InputSimulator, PasteNotSent, ReplaceRequest
+from whispernib.key_listener import AnyKeyChord, KeyChord, KeyCode, KeyListener, PynputBackend
+from whispernib.last_paste import LastPaste
 from fake_windows_clipboard import RecordingClipboard
 import fake_x11_keys
 from fake_x11_clipboard import NoX11Clipboard
 from test_correction_popup import make_recordings
 from wait_support import assert_within
 from widget_support import close_and_delete
-from whisperwriter.ui.rec_indicator import RecIndicator
-from whisperwriter.utils import ConfigManager
+from whispernib.ui.rec_indicator import RecIndicator
+from whispernib.utils import ConfigManager
 
 # python-xlib runs `uname -p` at its first import. Inside the Rig, which stands in for subprocess.run, that
 # was recorded as a key of ours, and with the false answer the import failed and came again at each paste.
@@ -607,7 +607,7 @@ class ReplaceSequenceTests(unittest.TestCase):
         self.assertEqual(told, [('one', error), ('two', error), ('late', error)])
 
     def test_x11_how_it_ended_is_told_by_who_read_the_text(self):
-        from whisperwriter import x11_loan
+        from whispernib import x11_loan
         for verdict, ours, wanted in ((x11_loan.READ, False, None), (x11_loan.UNREAD, True, False),
                                       (x11_loan.UNREAD, False, True)):
             with self.subTest(verdict=verdict, ours=ours):
@@ -877,7 +877,7 @@ class BackendTests(unittest.TestCase):
 
     def test_only_pynput_claims_to_report_activity(self):
         self.assertTrue(PynputBackend.reports_activity)
-        from whisperwriter.key_listener import EvdevBackend
+        from whispernib.key_listener import EvdevBackend
         self.assertFalse(EvdevBackend.reports_activity)
 
     def test_it_is_listening_only_while_both_listeners_really_run(self):
@@ -1417,7 +1417,7 @@ class RefusalNoticeTests(unittest.TestCase):
 
     def test_the_chinese_notice_is_natural_wording_now_the_full_font_is_shipped(self):
         from i18n_support import use_language
-        from whisperwriter import i18n
+        from whispernib import i18n
         self.addCleanup(i18n.uninstall)
         use_language('zh_TW')
         self.type_with('ydotool')

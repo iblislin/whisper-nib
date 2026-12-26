@@ -13,7 +13,7 @@ time, so the entry points that carry it also record into gui_thread.violations.
 import threading
 from unittest import mock
 
-from whisperwriter import gui_thread
+from whispernib import gui_thread
 
 
 class GuiThreadGuard:

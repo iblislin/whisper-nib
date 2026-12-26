@@ -25,9 +25,9 @@ import queue
 import threading
 import time
 
-from whisperwriter import app_paths
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.utils import ConfigManager
+from whispernib import app_paths
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.utils import ConfigManager
 
 LOG_FILE = 'audio-input.log'
 LOG_EVERY_UNTIL = 20           # events 1..20 are logged one by one
@@ -51,7 +51,7 @@ _counts = {name: 0 for name in FLAG_NAMES}
 _events = 0                    # blocks that carried at least one flag
 _last_event = None             # time.time() of the latest one
 
-_logger = logging.getLogger('whisperwriter.audio')
+_logger = logging.getLogger('whispernib.audio')
 _logger.setLevel(logging.INFO)
 _logger.propagate = False
 _listener = None

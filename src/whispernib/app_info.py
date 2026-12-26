@@ -11,8 +11,8 @@ asks git (`git describe`, or 「dev (<sha>)」 without a tag, or 「dev」 witho
 import os
 import subprocess
 
-from whisperwriter import app_paths
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib import app_paths
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 # English source texts (context 'app_info'), translated where they are shown.
 UNKNOWN = QT_TRANSLATE_NOOP('app_info', 'Unknown')
@@ -110,7 +110,7 @@ def facts_text(facts):
 
 def current_build(frozen=None):
     """build-info.json of the frozen build, or what git says about the source tree."""
-    from whisperwriter import updater
+    from whispernib import updater
     if app_paths.is_frozen(frozen):
         return updater.load_build_info(app_paths.bundle_dir(frozen))
     return source_build(app_paths.bundle_dir(frozen))
@@ -120,7 +120,7 @@ def current_facts(config, frozen=None):
     """version_facts() for this process."""
     import PySide6
     from PySide6.QtCore import qVersion
-    from whisperwriter import updater
+    from whispernib import updater
     frozen = app_paths.is_frozen(frozen)
     variant = updater.installed_variant(app_paths.install_dir(frozen)) if frozen else None
     return version_facts(config, frozen, current_build(frozen), variant,

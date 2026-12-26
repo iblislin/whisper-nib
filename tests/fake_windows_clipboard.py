@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The clipboard of a Windows computer, for tests on any system (#256): it stands in for
-whisperwriter.win_clipboard.Win32 and plays the other programs.
+whispernib.win_clipboard.Win32 and plays the other programs.
 
 It keeps the rules of the real one that matter: Windows asks the owner's window for an offered text at
 every read until it gets it, and then never again; it says whose window has the clipboard open, if
@@ -14,7 +14,7 @@ import collections
 import threading
 import time
 
-from whisperwriter.win_clipboard import CF_UNICODETEXT, READ, TooLarge, encode
+from whispernib.win_clipboard import CF_UNICODETEXT, READ, TooLarge, encode
 
 OURS, WORD, MANAGER, RDPCLIP, SERVICE = 1, 2, 3, 4, 5
 ERROR_CLIPBOARD_NOT_OPEN = 1418

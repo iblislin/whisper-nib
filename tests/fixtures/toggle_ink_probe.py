@@ -52,9 +52,9 @@ from PySide6.QtWidgets import (  # noqa: E402
     QAbstractScrollArea, QApplication, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 app = QApplication(sys.argv)
-from whisperwriter import i18n  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.ui.widgets import toggle as toggle_module  # noqa: E402
+from whispernib import i18n  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.ui.widgets import toggle as toggle_module  # noqa: E402
 import semantic_gap as gap  # noqa: E402
 
 Toggle = toggle_module.Toggle
@@ -64,7 +64,7 @@ SETTLE = 5      # passes of the event loop: the layouts need them, no timer or t
 def call_sites():
     """'path:line' of every `Toggle(...)` call in the package."""
     found = []
-    for folder, _dirs, files in os.walk(os.path.join(SRC, 'whisperwriter')):
+    for folder, _dirs, files in os.walk(os.path.join(SRC, 'whispernib')):
         for name in files:
             if name.endswith('.py'):
                 path = os.path.join(folder, name)
@@ -102,8 +102,8 @@ Toggle.__init__ = recording_init
 
 
 def scenes(holder):
-    from whisperwriter.ui.api_account import SignOutModal
-    from whisperwriter.ui.transcripts_view import TranscriptsView
+    from whispernib.ui.api_account import SignOutModal
+    from whispernib.ui.transcripts_view import TranscriptsView
     for name, window, _extra, pages in holder.build():
         if pages:
             window.resize(1100, 800)
@@ -128,7 +128,7 @@ def scenes(holder):
     modal.show_modal()
     keep.append(modal)
     yield 'modal / sign out', modal.window(), ()
-    from whisperwriter.ui.model_list import delete_dialog
+    from whispernib.ui.model_list import delete_dialog
     modal, _toggle = delete_dialog(None, 'r6 q8_0', 874_000_000, True, ('r6', 47_000_000))
     modal.show_modal()
     keep.append(modal)

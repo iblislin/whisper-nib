@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import fake_keyring  # noqa: E402
-from whisperwriter import credentials  # noqa: E402
+from whispernib import credentials  # noqa: E402
 
 SERVER = 'https://whisper.example.com/v1'
 OPENAI = 'https://api.openai.com/v1'
@@ -711,7 +711,7 @@ class NeverLogsTest(CredentialsCase):
         credentials.delete(SERVER)
 
     def test_no_log_line_carries_a_key(self):
-        with self.assertLogs('whisperwriter.credentials', level='DEBUG') as logs:
+        with self.assertLogs('whispernib.credentials', level='DEBUG') as logs:
             credentials._log.debug('probe')
             self.run_everything()
         text = '\n'.join(logs.output)
@@ -828,7 +828,7 @@ class MigrateDotenvTest(CredentialsCase):
 
     def test_the_log_says_that_a_key_moved_and_never_what_it_was(self):
         path = self.dotenv()
-        with self.assertLogs('whisperwriter.credentials', level='DEBUG') as logs:
+        with self.assertLogs('whispernib.credentials', level='DEBUG') as logs:
             credentials.migrate_dotenv([path], SERVER)
         text = '\n'.join(logs.output)
         self.assertIn('moved 1 key', text)
@@ -853,8 +853,8 @@ class StartupTest(CredentialsCase):
         super().setUp()
         from PySide6.QtWidgets import QApplication
         self.app = QApplication.instance() or QApplication(sys.argv)
-        from whisperwriter import main
-        from whisperwriter.utils import ConfigManager
+        from whispernib import main
+        from whispernib.utils import ConfigManager
         self.main = main
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()

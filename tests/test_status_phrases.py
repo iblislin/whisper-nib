@@ -35,9 +35,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui import status_phrases  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui import status_phrases  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
 
 PATH = 'misc.playful_status_text'
 
@@ -230,7 +230,7 @@ class TheLabel(unittest.TestCase):
 
     def test_the_default_reads_the_setting(self):
         from test_settings_widgets import patched_config
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         patched_config(self, **{PATH: True})
         badge = RecIndicator(phrase_chooser=first)
         self.addCleanup(badge.deleteLater)
@@ -243,7 +243,7 @@ class TheLabel(unittest.TestCase):
         self.assertEqual(badge.text(), '轉寫中')
 
     def test_without_a_loaded_configuration_it_is_the_plain_text(self):
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         with mock.patch.object(ConfigManager, '_instance', None):
             badge = RecIndicator()
             self.addCleanup(badge.deleteLater)
@@ -298,7 +298,7 @@ class TheSetting(unittest.TestCase):
                          {'misc.status_indicator': [True], 'misc.status_style': ['bar']})    # #255
 
     def test_a_new_key_with_a_default_needs_no_schema_step(self):
-        from whisperwriter import config_upgrade
+        from whispernib import config_upgrade
         config = {'schema_version': config_models.SCHEMA_VERSION, 'misc': {}}
         config_upgrade.upgrade(config)
         self.assertEqual(config, {'misc': {}})

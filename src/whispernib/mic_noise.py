@@ -25,15 +25,15 @@ thread itself (main.py `_run_on_gui`).
 import logging
 import threading
 
-from whisperwriter import mic_clicks
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.typing_worker import OrderedWorker
+from whispernib import mic_clicks
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.typing_worker import OrderedWorker
 
-LOGGER = logging.getLogger('whisperwriter.mic_noise')
+LOGGER = logging.getLogger('whispernib.mic_noise')
 
 TAKES_NEEDED = 3
 
-# The notification (zh_TW in translations/whisperwriter_zh_TW.ts).
+# The notification (zh_TW in translations/whispernib_zh_TW.ts).
 WARNING_TITLE = QT_TRANSLATE_NOOP('mic_noise', 'The microphone has a regular noise')
 WARNING_TEXT = QT_TRANSLATE_NOOP(
     'mic_noise',

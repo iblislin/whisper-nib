@@ -118,7 +118,7 @@ class TheRunner(Folder):
         self.addCleanup(data.close)
         self.assertIn(1, map(bool, map(data.lines, data.measured_files())))
         # a file that nobody imported is there too, so that the report can show it with 0 %
-        self.assertEqual(data.lines(os.path.join(REPO, 'src', 'whisperwriter', 'record_delete.py')), [])
+        self.assertEqual(data.lines(os.path.join(REPO, 'src', 'whispernib', 'record_delete.py')), [])
 
     def test_a_folder_that_is_not_empty_is_refused(self):
         os.makedirs(self.path('cov', 'old'))
@@ -197,7 +197,7 @@ class Joining(Folder):
 
 
 class TheReport(Folder):
-    PROGRAM = os.path.join(REPO, 'src', 'whisperwriter', 'numerals.py')
+    PROGRAM = os.path.join(REPO, 'src', 'whispernib', 'numerals.py')
 
     def job(self, name, control=None, program=True, at=REPO, failed=()):
         """A job's data: the control as it must be, without the lines of `control[0]`, with those of `control[1]`."""
@@ -229,7 +229,7 @@ class TheReport(Folder):
         self.assertIn('2 jobs, 10 Python programs; 4 ended without', done.stdout)
         with open(self.path('out', 'summary.md'), encoding='utf-8') as f:
             summary = f.read()
-        self.assertRegex(summary, r'\| src/whisperwriter/numerals\.py +\| .* [1-9]\d*% \|.*2\d\d-\d+ ')     # with its lines
+        self.assertRegex(summary, r'\| src/whispernib/numerals\.py +\| .* [1-9]\d*% \|.*2\d\d-\d+ ')     # with its lines
         self.assertEqual(summary.count('numerals.py'), 1)
         self.assertNotIn('coverage\\_control', summary)
         self.assertTrue(os.path.isfile(self.path('out', 'html', 'index.html')))
@@ -243,7 +243,7 @@ class TheReport(Folder):
             summary = f.read()
         self.assertIn('- 1 tests failed', summary)
         self.assertIn('- FAILED: test_x.T.test_red\n', summary)
-        self.assertIn('src/whisperwriter/numerals.py', summary)
+        self.assertIn('src/whispernib/numerals.py', summary)
         os.remove(self.path('jobs', 'two', coverage_report.FAILED))
         done = self.report()
         self.assertEqual(done.returncode, 1)
@@ -264,12 +264,12 @@ class TheReport(Folder):
         from coverage import CoverageData
         data = CoverageData(basename=self.path('jobs', 'one', coverage_report.DATA))
         data.read()
-        data.add_arcs({os.path.join(REPO, 'src', 'whisperwriter', 'gone.py'): {(-1, 1)}})
+        data.add_arcs({os.path.join(REPO, 'src', 'whispernib', 'gone.py'): {(-1, 1)}})
         data.write()
         data.close()
         done = self.report()
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn('1 recorded files are not in this checkout: src/whisperwriter/gone.py', done.stdout)
+        self.assertIn('1 recorded files are not in this checkout: src/whispernib/gone.py', done.stdout)
 
     def test_a_known_line_that_is_missing_fails(self):
         self.job('one', control=(('in_a_child',), ()))

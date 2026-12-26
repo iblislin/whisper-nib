@@ -56,12 +56,12 @@ import time
 import zlib
 from collections import namedtuple
 
-from whisperwriter import close_sounds
-from whisperwriter.lexicon import (  # noqa: F401  (some only for the tools and the tests)
+from whispernib import close_sounds
+from whispernib.lexicon import (  # noqa: F401  (some only for the tools and the tests)
     CEDICT_LINE, CompactLexicon, Lexicon, LexiconError, Reading, accent_key, build, fusable, fuse,
     load_cedict, parse_cedict, split_syllable, split_tone, word_key, write_lexicon)
-from whisperwriter.own_terms import OwnTerms
-from whisperwriter.word_cutting import (  # noqa: F401
+from whispernib.own_terms import OwnTerms
+from whispernib.word_cutting import (  # noqa: F401
     CONTEXT_REACH, LATIN, MEASURED, dictionary_word, is_han, segment, unit_at)
 
 # -- spans --------------------------------------------------------------------------------------
@@ -342,7 +342,7 @@ class NgramRanker(_UnitRanker):
     name = 'char-ngram'
 
     def __init__(self, path):
-        from whisperwriter import char_ngram
+        from whispernib import char_ngram
         self.model = char_ngram.CharNgram(path)
         self.order = self.model.order
 
@@ -711,7 +711,7 @@ LM_ENV = 'WHISPERNIB_CANDIDATE_LM'      # an n-gram file (ours or KenLM's) in th
 
 
 def dictionary_dir():
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     return os.path.join(app_paths.user_data_dir(), 'dictionaries')
 
 
@@ -837,14 +837,14 @@ def without_model(lexicon):
     words are, when the dictionary file says it; else by the sound."""
     if lexicon.frequency('') is None:
         return PriorRanker()
-    from whisperwriter.word_frequency import FrequencyRanker
+    from whispernib.word_frequency import FrequencyRanker
     return FrequencyRanker(lexicon)
 
 
 def load_ranker(path):
     """The ranker for a model file: a file of our format says so in its first bytes, any other one
     is KenLM's."""
-    from whisperwriter import char_ngram
+    from whispernib import char_ngram
     return NgramRanker(path) if char_ngram.is_char_ngram(path) else KenLMRanker(path)
 
 
@@ -871,7 +871,7 @@ def default_engine():
     """The app's engine: the compact dictionary and the trigram of the program, the
     corrections in the recordings folder, the personal dictionary, and the words of the input method
     while the setting for them is on."""
-    from whisperwriter import app_paths, input_method_words, learned_corrections, personal_dictionary
+    from whispernib import app_paths, input_method_words, learned_corrections, personal_dictionary
     engine = CandidateEngine(
         load_lexicon, lambda: default_ranker(engine.lexicon),
         learned_corrections.LearnedFile(app_paths.recordings_dir).get,

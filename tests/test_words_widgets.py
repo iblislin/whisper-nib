@@ -28,11 +28,11 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from fomantic_qt.contrib.centered_progress import WHITE  # noqa: E402
-from whisperwriter.ui.widgets import tooltip_popup, usage_bar  # noqa: E402
-from whisperwriter.ui.widgets.list_editor import Column, ListEditor  # noqa: E402
-from whisperwriter.ui.widgets.tab_menu import TabMenu  # noqa: E402
-from whisperwriter.ui.widgets.table import Table, group  # noqa: E402
-from whisperwriter.ui.widgets.usage_bar import UsageBar  # noqa: E402
+from whispernib.ui.widgets import tooltip_popup, usage_bar  # noqa: E402
+from whispernib.ui.widgets.list_editor import Column, ListEditor  # noqa: E402
+from whispernib.ui.widgets.tab_menu import TabMenu  # noqa: E402
+from whispernib.ui.widgets.table import Table, group  # noqa: E402
+from whispernib.ui.widgets.usage_bar import UsageBar  # noqa: E402
 
 
 def setUpModule():

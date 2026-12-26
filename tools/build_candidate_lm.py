@@ -28,7 +28,7 @@ import kept_out
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
-from whisperwriter.homophone_candidates import is_han, ngram_tokens  # noqa: E402
+from whispernib.homophone_candidates import is_han, ngram_tokens  # noqa: E402
 
 SENTENCE = re.compile(r'(?<=[。！？!?；])')
 MIN_HAN = 4

@@ -43,7 +43,7 @@ def source(round_, number):
 
 def record(folder, round_, seed):
     from PySide6.QtCore import QCoreApplication
-    from whisperwriter.transcripts import session_audio, store
+    from whispernib.transcripts import session_audio, store
 
     app = QCoreApplication([])
     store.RECORDING_SAVE_INTERVAL_S = 0.01      # the kill must meet writes of the transcript too
@@ -85,7 +85,7 @@ def record(folder, round_, seed):
 def kill(base, seed, rounds):
     # everything is imported once, here: a kill then costs a fork
     from PySide6 import QtCore  # noqa: F401
-    from whisperwriter.transcripts import session_audio, store  # noqa: F401
+    from whispernib.transcripts import session_audio, store  # noqa: F401
     rng = random.Random(seed)
     signals = []
     for round_ in range(rounds):
@@ -115,7 +115,7 @@ def kill(base, seed, rounds):
 
 def recover(base):
     from PySide6.QtCore import QCoreApplication
-    from whisperwriter.transcripts import recording_files, store
+    from whispernib.transcripts import recording_files, store
     app = QCoreApplication([])
     answers = {}
     for round_ in sorted(os.listdir(base), key=int):

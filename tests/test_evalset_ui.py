@@ -38,9 +38,9 @@ from PySide6.QtWidgets import QApplication, QPlainTextEdit, QWidget
 from button_form import is_labeled, wrong_forms
 from wait_support import assert_within
 from widget_support import close_and_delete
-from whisperwriter.audio_player import AudioPlayer
-from whisperwriter.evalset import store
-from whisperwriter.evalset import ui
+from whispernib.audio_player import AudioPlayer
+from whispernib.evalset import store
+from whispernib.evalset import ui
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -1290,7 +1290,7 @@ class ConfiguredDeviceTests(UiTestCase):
                 cls.asked.append(keys)
                 return 'USB Mic'
 
-        with mock.patch('whisperwriter.utils.ConfigManager', FakeConfig):
+        with mock.patch('whispernib.utils.ConfigManager', FakeConfig):
             self.assertEqual(ui.configured_sound_device(), 'USB Mic')
         self.assertEqual(FakeConfig.asked, ['initialize', ('recording_options', 'sound_device')])
 

@@ -31,9 +31,9 @@ from PySide6.QtWidgets import (
     QStyleOptionButton, QStylePainter, QVBoxLayout, QWidget,
 )
 
-from whisperwriter import pace_watch
-from whisperwriter.ui import motion, tokens
-from whisperwriter.ui.stylesheet import ROLE
+from whispernib import pace_watch
+from whispernib.ui import motion, tokens
+from whispernib.ui.stylesheet import ROLE
 
 from .header import DividingHeader
 from .live_animation import live_animation, while_alive

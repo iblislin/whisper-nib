@@ -22,9 +22,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import main  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
+from whispernib import main  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.ui.widgets.toggle import Toggle  # noqa: E402
 from test_window_lifecycle import dispose, patched_config  # noqa: E402
 
 WAYS = ('exit_app', 'restart_app')

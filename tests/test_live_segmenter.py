@@ -21,8 +21,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter.transcripts import live_segmenter, segmenter  # noqa: E402
-from whisperwriter.transcripts.live_segmenter import LiveSegmenter  # noqa: E402
+from whispernib.transcripts import live_segmenter, segmenter  # noqa: E402
+from whispernib.transcripts.live_segmenter import LiveSegmenter  # noqa: E402
 
 RATE = 16000
 FRAME = 480

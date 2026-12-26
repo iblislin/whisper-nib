@@ -41,13 +41,13 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 
-from whisperwriter import app_paths
-from whisperwriter import bounded_http
-from whisperwriter import credentials
-from whisperwriter import local_http
-from whisperwriter import server_version
-from whisperwriter import sign_in_loopback
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib import app_paths
+from whispernib import bounded_http
+from whispernib import credentials
+from whispernib import local_http
+from whispernib import server_version
+from whispernib import sign_in_loopback
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 _log = logging.getLogger(__name__)
 

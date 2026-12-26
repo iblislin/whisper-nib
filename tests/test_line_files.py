@@ -25,8 +25,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.dont_write_bytecode = True
 
-from whisperwriter import decode_log, line_files, record_delete, training_exclusion, transcription  # noqa: E402
-from whisperwriter.evalset import store  # noqa: E402
+from whispernib import decode_log, line_files, record_delete, training_exclusion, transcription  # noqa: E402
+from whispernib.evalset import store  # noqa: E402
 
 A, B = '20261201-100000-001.wav', '20261201-100001-002.wav'
 # cut inside the second character
@@ -76,7 +76,7 @@ class AnotherProcess(Case):
 
         def replace(src, dst):
             code = (f'import sys; sys.path.insert(0, {os.path.join(REPO, "src")!r})\n'
-                    'from whisperwriter import line_files\n'
+                    'from whispernib import line_files\n'
                     'print("here", flush=True)\n'
                     f'line_files.append({dst!r}, "new\\n")')
             started.append(subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE, text=True))
@@ -166,7 +166,7 @@ class EveryWriter(Case):
         self.assertEqual(store._skipped_wavs(self.rec), {B})
 
     def test_a_label_of_the_correction_window(self):
-        from whisperwriter.ui import correction_panel as cpn
+        from whispernib.ui import correction_panel as cpn
         self.check('corrections-weak.jsonl', lambda: cpn.record_weak(B, '草稿'))
         self.check('corrections.jsonl', lambda: cpn.record_edit(B, '草稿', '改好的'))
         self.assertEqual(cpn.label_statuses(), {B: 'edit'})
@@ -176,7 +176,7 @@ class EveryWriter(Case):
         self.assertEqual(cpn.committed_texts([B]), {B: '改好的'})
 
     def test_the_lists_of_the_correction_window(self):
-        from whisperwriter.ui import correction_panel as cpn
+        from whispernib.ui import correction_panel as cpn
         torn = f'{A}\t1.00\t沒說'.encode('utf-8')[:-1]
         self.put('index.tsv', torn)
         self.put('sessions.tsv', f'{A}\ts\t1\t沒說'.encode('utf-8')[:-1])

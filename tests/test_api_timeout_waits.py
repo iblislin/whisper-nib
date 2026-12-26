@@ -27,9 +27,9 @@ import openai
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import error_log, server_version  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import error_log, server_version  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 SERVER = 'https://whisper.example.com/v1'
 HANGS, BUSY, REFUSED, OK = 'hangs', 'busy', 'refused', 'ok'

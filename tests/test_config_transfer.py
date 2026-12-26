@@ -27,10 +27,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from test_model_overrides import as_configured  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import config_review  # noqa: E402
-from whisperwriter import config_transfer  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import config_review  # noqa: E402
+from whispernib import config_transfer  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 R32 = 'whisper-turbo-zhtw-r3.2'
 PROMPT = ('model_options', 'common', 'initial_prompt')
@@ -72,7 +72,7 @@ class Case(unittest.TestCase):
         cm.config = cm.load_default_config()
         ConfigManager._instance = cm
         for patcher in (mock.patch.object(ConfigManager, 'model_resolver', staticmethod(as_configured)),
-                        mock.patch('whisperwriter.app_paths.user_config_path', return_value=path),
+                        mock.patch('whispernib.app_paths.user_config_path', return_value=path),
                         mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': ''})):
             patcher.start()
             self.addCleanup(patcher.stop)

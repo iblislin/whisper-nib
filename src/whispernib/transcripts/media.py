@@ -34,10 +34,10 @@ import uuid
 
 import numpy as np
 
-from whisperwriter import app_paths
-from whisperwriter import pdeathsig
-from whisperwriter import win_job
-from whisperwriter.transcripts import priority
+from whispernib import app_paths
+from whispernib import pdeathsig
+from whispernib import win_job
+from whispernib.transcripts import priority
 FFMPEG_ENV = 'WHISPERNIB_FFMPEG'
 BUNDLED_FFMPEG = ('ffmpeg', 'ffmpeg.exe')   # relative to the install dir, frozen build only
 

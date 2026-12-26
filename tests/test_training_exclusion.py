@@ -4,7 +4,7 @@
 #186: a record excluded from training never becomes a label anywhere, and a deleted record
 leaves no copy of its audio or text in the recordings folder.
 
-Covers whisperwriter.training_exclusion and whisperwriter.record_delete, and every label path
+Covers whispernib.training_exclusion and whispernib.record_delete, and every label path
 that asks the first: tools/build_r4_user_set.py, tools/normalize_labels.py, evalset.store,
 bin/whisper-review, bin/whisper-review-web. The correction window's own guards (no label
 written, the status shown, the menu) are in tests/test_correction_record_menu.py.
@@ -31,8 +31,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.dont_write_bytecode = True
 
-from whisperwriter import decode_log, record_delete, training_exclusion  # noqa: E402
-from whisperwriter.evalset import store  # noqa: E402
+from whispernib import decode_log, record_delete, training_exclusion  # noqa: E402
+from whispernib.evalset import store  # noqa: E402
 
 
 def load_path(name, path):
@@ -107,7 +107,7 @@ class TheExclusionList(Case):
         training_exclusion.set_excluded(self.rec, A, True)
         # a "restart": a fresh interpreter-level read of the same folder, nothing cached
         fresh = load_path('training_exclusion_fresh',
-                          os.path.join(REPO, 'src', 'whisperwriter', 'training_exclusion.py'))
+                          os.path.join(REPO, 'src', 'whispernib', 'training_exclusion.py'))
         self.assertEqual(fresh.excluded_wavs(self.rec), {A})
 
     def test_the_file_holds_names_and_never_text(self):
@@ -420,7 +420,7 @@ class Delete(Case):
 
     def test_an_append_while_the_lock_is_held_waits_and_is_kept(self):
         import threading
-        from whisperwriter import transcription
+        from whispernib import transcription
         os.environ['WHISPER_RECORDINGS_DIR'] = self.rec
         self.addCleanup(os.environ.pop, 'WHISPER_RECORDINGS_DIR', None)
         appended = threading.Event()

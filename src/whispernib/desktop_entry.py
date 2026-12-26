@@ -13,8 +13,8 @@ import os
 import shutil
 import sys
 
-from whisperwriter import app_paths
-from whisperwriter.wayland.portal import APP_ID
+from whispernib import app_paths
+from whispernib.wayland.portal import APP_ID
 
 FILE_NAME = APP_ID + '.desktop'
 # what development builds before 0.4.0 wrote; removed (when it is ours) as the new one is written
@@ -30,7 +30,7 @@ def program_file(executable=None, environ=None, frozen=None):
     """What starts this program again: the .AppImage file, or bin/whispernib of the source tree.
     None when neither is there (an AppImage that was unpacked by hand, or deleted)."""
     if app_paths.is_frozen(frozen):
-        from whisperwriter import appimage
+        from whispernib import appimage
         return appimage.current_file(executable or sys.executable,
                                      os.environ if environ is None else environ)
     path = os.path.join(app_paths.bundle_dir(frozen), 'bin', 'whispernib')

@@ -19,7 +19,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtWidgets import QWidget
 
-from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
+from whispernib.ui.widgets.live_animation import live_animation, while_alive
 
 
 def cubic_bezier_curve(x1, y1, x2, y2):

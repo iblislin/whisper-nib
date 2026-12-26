@@ -29,8 +29,8 @@ from pydantic import BaseModel
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 FIXTURE = os.path.join(REPO, 'tests', 'fixtures', 'config_win_v0.1.4.windows.yaml')
 LIST_SETTINGS = ('model_options.common.hotwords', 'recording_options.activation_key',

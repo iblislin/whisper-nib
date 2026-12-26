@@ -31,8 +31,8 @@ from shiboken6 import isValid  # noqa: E402
 from subpixel_text import coloured_pixels, environment  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
-from whisperwriter.ui import motion, tokens  # noqa: E402
-from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
+from whispernib.ui import motion, tokens  # noqa: E402
+from whispernib.ui.widgets.modal import Modal  # noqa: E402
 
 CORNER = 5      # the list's round corners, which the pictures do not have
 TEXT_EDGES = 'WW_TEST_TEXT_EDGES'       # set for a child process: 'coloured' or 'grey'

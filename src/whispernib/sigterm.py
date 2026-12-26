@@ -25,7 +25,7 @@ import sys
 
 from PySide6.QtCore import QCoreApplication, QThread, QTimer
 
-from whisperwriter import end_watch
+from whispernib import end_watch
 
 # A recording still being written gets as long at an ordinary exit (main.RECORDINGS_EXIT_WAIT_S).
 LIMIT_S = 5

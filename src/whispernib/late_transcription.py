@@ -16,8 +16,8 @@ and is sent again after that.
 import threading
 import traceback
 
-from whisperwriter import api_watch, error_log, transcription, unfinished
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib import api_watch, error_log, transcription, unfinished
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 DONE, SILENT, FAILED, GONE, LEFT = 'done', 'silent', 'failed', 'gone', 'left'
 

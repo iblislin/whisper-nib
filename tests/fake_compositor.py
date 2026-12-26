@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-A compositor for the tests of `whisperwriter.wayland`: it listens on a real socket and knows the
+A compositor for the tests of `whispernib.wayland`: it listens on a real socket and knows the
 data-control and the virtual-keyboard protocol as far as the program uses them, and it closes the
 connection with an error on a request that makes no sense, as the real ones do.
 

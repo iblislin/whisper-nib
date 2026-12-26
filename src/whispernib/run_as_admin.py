@@ -494,7 +494,7 @@ def default_system():
 def installed_exe(frozen=None, executable=None):
     """The program the settings apply to: this frozen WhisperNib.exe, or None when running from
     source (the layer would then name python.exe)."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     if not app_paths.is_frozen(frozen):
         return None
     return os.path.abspath(executable or sys.executable)

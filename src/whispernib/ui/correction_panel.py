@@ -28,10 +28,10 @@ A record's right-click menu (#186) adds three things a submission cannot say:
   record's previous strong label (copied as a new row), else appends a "clear" row, which
   reads as "no strong label" (the weak file shows through again).
 - 「不要用於訓練」 / 「用於訓練」: the record's name in training-exclusions.jsonl
-  (whisperwriter.training_exclusion, the one module every label path asks); nothing else is
+  (whispernib.training_exclusion, the one module every label path asks); nothing else is
   rewritten, so un-excluding restores every label the record had. An excluded record is
   never given a new label here and is shown with the exclude icon.
-- 「刪除這筆的聲音與文字」: after a confirmation, whisperwriter.record_delete removes its
+- 「刪除這筆的聲音與文字」: after a confirmation, whispernib.record_delete removes its
   audio and every stored copy of its text. Not undoable.
 
 A continuous recording of several segments was pasted in one piece, so where the panel pastes, Enter
@@ -64,27 +64,27 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter import app_paths
-from whisperwriter import audio_clip
-from whisperwriter import (
+from whispernib.ui.widgets.buttons import Button
+from whispernib import app_paths
+from whispernib import audio_clip
+from whispernib import (
     error_log, late_transcription, line_files, pace_watch, record_delete, simulate, training_exclusion, unfinished,
 )
-from whisperwriter.audio_player import AudioPlayer
-from whisperwriter.continuous_session import stitch
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.lock_rests import beside_a_window
-from whisperwriter import text_diff
-from whisperwriter.ui.widgets.clipboard_calls import clipboard_key
-from whisperwriter.ui.widgets.detach import detach
-from whisperwriter.ui.widgets.colour import qcolor
-from whisperwriter.ui.widgets.diff_highlight import DiffPlainTextEdit
-from whisperwriter.ui.widgets.fonts import base_font
-from whisperwriter.ui.widgets.leaving_rows import LeavingRows
-from whisperwriter.ui.widgets.waveform import AudioTimeline
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
-from whisperwriter.ui import motion, theme, waiting_note
-from whisperwriter.ui.waiting_note import WaitingNote
+from whispernib.audio_player import AudioPlayer
+from whispernib.continuous_session import stitch
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.lock_rests import beside_a_window
+from whispernib import text_diff
+from whispernib.ui.widgets.clipboard_calls import clipboard_key
+from whispernib.ui.widgets.detach import detach
+from whispernib.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.diff_highlight import DiffPlainTextEdit
+from whispernib.ui.widgets.fonts import base_font
+from whispernib.ui.widgets.leaving_rows import LeavingRows
+from whispernib.ui.widgets.waveform import AudioTimeline
+from whispernib.ui.widgets.worker_relay import WorkerRelay
+from whispernib.ui import motion, theme, waiting_note
+from whispernib.ui.waiting_note import WaitingNote
 
 log = logging.getLogger('correction_panel')
 
@@ -112,7 +112,7 @@ BOX_MIN_LINES = (COMMITTED_LINES + EDIT_LINES) / 2
 # drops the outer left/right padding), the keycaps (KEYCAP_*, `.ui.small.basic.label`; small,
 # because the default label made the table too tall for a 720 px high screen) and the light
 # "+" between them (LIGHT_TEXT).
-from whisperwriter.ui.theme import (  # noqa: E402
+from whispernib.ui.theme import (  # noqa: E402
     BODY_BACKGROUND, CELL_PADDING_EM, KEYCAP_FONT_EM, KEYCAP_PADDING_EM, LIGHT_TEXT, ROLE,  # noqa: F401
     READONLY_BACKGROUND, READONLY_TEXT, TABLE_ROW_BORDER,
 )
@@ -240,7 +240,7 @@ def panel_font():
 def recordings_dir():
     """Resolved on every call, not at import, so a test can point it at a temp dir:
     $WHISPER_RECORDINGS_DIR > misc.recordings_dir > the default (app_paths)."""
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     return app_paths.recordings_dir()
 
 
@@ -249,7 +249,7 @@ def history_length():
     to the next reload; the default when the configuration is not loaded or the value is not a
     usable count (tests, tools, a hand-edited file)."""
     try:
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         value = ConfigManager.get_config_value('correction_popup', 'history_length')
     except Exception:       # no ConfigManager (tests, tools)
         return MAX_ENTRIES
@@ -873,11 +873,11 @@ def popup_hotkey_keys():
     """The open/close hotkey as key names, e.g. ['Win', 'Q']: the one registered when main.py
     has said so, else the configured one (the default when the configuration is not loaded or
     the value does not parse)."""
-    from whisperwriter.win_hotkey import DEFAULT_HOTKEY, display_hotkey
+    from whispernib.win_hotkey import DEFAULT_HOTKEY, display_hotkey
     spec = _active_hotkey[0]
     if spec is None:
         try:
-            from whisperwriter.utils import ConfigManager
+            from whispernib.utils import ConfigManager
             spec = ConfigManager.get_config_value('correction_popup', 'hotkey')
         except Exception:       # no ConfigManager (tests, tools): show the default
             spec = None
@@ -1816,7 +1816,7 @@ def _with_label(shown, row):
 def candidates_enabled():
     """The list of candidates (#242) is there only in dev mode (`--dev`, WHISPERNIB_DEV=1;
     simulate.dev_mode)."""
-    from whisperwriter import simulate
+    from whispernib import simulate
     return simulate.dev_mode()
 
 
@@ -1849,7 +1849,7 @@ _LISTS_WAITED_FOR = []      # one entry for each list that was asked for and is 
 def default_candidate_engine():
     """One engine for every panel (the dictionary is read once, on the first request)."""
     if not _CANDIDATE_ENGINE:
-        from whisperwriter import homophone_candidates
+        from whispernib import homophone_candidates
         _CANDIDATE_ENGINE.append(homophone_candidates.default_engine())
     return _CANDIDATE_ENGINE[0]
 
@@ -2858,7 +2858,7 @@ class CorrectionPanel(QWidget):
         文字」. Its texts follow the record it is opened on (_prepare_record_menu). Opened by a
         right click on a row, or by the keyboard's menu key / Shift+F10 on the selected one."""
         from PySide6.QtGui import QAction
-        from whisperwriter.ui.widgets.danger_menu import DangerMenu
+        from whispernib.ui.widgets.danger_menu import DangerMenu
         self._menu_icons = {}
         menu = DangerMenu(self)
         menu.setObjectName('correction_record_menu')
@@ -2884,7 +2884,7 @@ class CorrectionPanel(QWidget):
     def _menu_icon(self, kind):
         """The menu entry's Phosphor icon (icons.menu_icon: the menu's size and text colour)."""
         if kind not in self._menu_icons:
-            from whisperwriter import icons
+            from whispernib import icons
             self._menu_icons[kind] = icons.menu_icon(
                 MENU_ICONS[kind], self.record_menu,
                 theme.ERROR_TEXT if kind == 'delete' else None)
@@ -2972,7 +2972,7 @@ class CorrectionPanel(QWidget):
 
     def ask_delete(self):
         """The confirmation before a delete; True to go on. A themed Modal (ui-design.md)."""
-        from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
+        from whispernib.ui.widgets.modal import ACCEPT, REJECT, Modal
         box = Modal(tr(DELETE_TITLE), tr(DELETE_TEXT), self.window())
         box.add_action(tr(DELETE_NO), REJECT)
         box.add_action(tr(DELETE_YES), ACCEPT, primary=True, variant='red')
@@ -3198,7 +3198,7 @@ class CorrectionPanel(QWidget):
         start, end = cursor.selectionStart(), cursor.selectionEnd()
         text = self.edit.toPlainText()
         if position is None and start != end:
-            from whisperwriter.homophone_candidates import snap_span
+            from whispernib.homophone_candidates import snap_span
             if snap_span(text, text_index(text, start), text_index(text, end)) is None:
                 self._close_candidates()    # only marks, or too much to be a word
                 return
@@ -3262,7 +3262,7 @@ class CorrectionPanel(QWidget):
     def _wants_a_word(self):
         """Whether the user pointed at something the list could have had an answer for: a double
         click on a word, or a selection that is not a whole sentence."""
-        from whisperwriter.homophone_candidates import is_whole_sentence
+        from whispernib.homophone_candidates import is_whole_sentence
         cursor, text = self.edit.textCursor(), self.edit.toPlainText()
         return cursor.hasSelection() and (self._asked_at is not None or not is_whole_sentence(
             text, text_index(text, cursor.selectionStart()),
@@ -3275,7 +3275,7 @@ class CorrectionPanel(QWidget):
         if apart is not None:
             apart = apart.text, tr(CANDIDATE_SOUNDS[apart.sound]), tr(candidate_keys(close=True))
         if self.candidate_popup is None:
-            from whisperwriter.ui.widgets.candidate_popup import CandidatePopup
+            from whispernib.ui.widgets.candidate_popup import CandidatePopup
             self.candidate_popup = CandidatePopup(self.edit.viewport(), self._font)
             self.candidate_popup.chosen.connect(self.choose_candidate)
         ends = []
@@ -3315,7 +3315,7 @@ class CorrectionPanel(QWidget):
 
     def _word_position(self, position):
         """`position` when there is a word at it, else None."""
-        from whisperwriter.homophone_candidates import unit_at
+        from whispernib.homophone_candidates import unit_at
         text = self.edit.toPlainText()
         return None if unit_at(text, text_index(text, position)) is None else position
 
@@ -3349,7 +3349,7 @@ class CorrectionPanel(QWidget):
         if kind == 'line':
             block = self.edit.document().findBlock(position)
             return block.position(), block.position() + block.length() - 1
-        from whisperwriter.homophone_candidates import dictionary_word
+        from whispernib.homophone_candidates import dictionary_word
         text = self.edit.toPlainText()
         at = text_index(text, position)
         start, end = dictionary_word(self.candidates.lexicon, text, at) or (

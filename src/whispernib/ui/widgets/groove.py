@@ -29,7 +29,7 @@ from functools import lru_cache
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 
-from whisperwriter.ui.widgets import soft_shade
+from whispernib.ui.widgets import soft_shade
 
 # The groove's depth as a share of its height, rounded up to whole device pixels (#225). It was
 # one half (0.3.0 #60); a Fraction keeps the rounding exact.

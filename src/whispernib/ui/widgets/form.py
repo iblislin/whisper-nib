@@ -32,12 +32,12 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
 
-from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import NOTE_LEVEL, ROLE
-from whisperwriter.ui.widgets.action_row import ActionRowLayout
-from whisperwriter.ui.widgets.detach import detach
-from whisperwriter.ui.widgets.form_state import set_error_state
-from whisperwriter.ui.widgets.toggle import InkOverhang, InkRoom, Toggle, toggle_ink_margins
+from whispernib.ui import tokens
+from whispernib.ui.stylesheet import NOTE_LEVEL, ROLE
+from whispernib.ui.widgets.action_row import ActionRowLayout
+from whispernib.ui.widgets.detach import detach
+from whispernib.ui.widgets.form_state import set_error_state
+from whispernib.ui.widgets.toggle import InkOverhang, InkRoom, Toggle, toggle_ink_margins
 
 __all__ = ['Field']
 

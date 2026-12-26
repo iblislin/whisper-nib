@@ -35,7 +35,7 @@ from ctypes import wintypes
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Signal
 
-from whisperwriter.i18n import translate
+from whispernib.i18n import translate
 
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002

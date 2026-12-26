@@ -39,11 +39,11 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import main  # noqa: E402
-from whisperwriter import model_check  # noqa: E402
-from whisperwriter import models  # noqa: E402
-from whisperwriter import update_ui  # noqa: E402
-from whisperwriter import updater  # noqa: E402
+from whispernib import main  # noqa: E402
+from whispernib import model_check  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib import update_ui  # noqa: E402
+from whispernib import updater  # noqa: E402
 from test_models import Q8, SENTINEL, FakeModelsRelease  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
 

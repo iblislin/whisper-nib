@@ -40,8 +40,8 @@ from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from label_writes import workers_done  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from widget_support import close_and_delete  # noqa: E402
-from whisperwriter import audio_clip, error_log, main, record_delete, training_exclusion  # noqa: E402
-from whisperwriter.ui.app_window import CorrectionPage  # noqa: E402
+from whispernib import audio_clip, error_log, main, record_delete, training_exclusion  # noqa: E402
+from whispernib.ui.app_window import CorrectionPage  # noqa: E402
 
 DELAY_S = 0.05
 LIMIT_MS = 50

@@ -97,7 +97,7 @@ def set_excluded(rec_dir, wav, excluded=True):
         raise ValueError(f'not a record name: {wav!r}')
     row = {'wav': wav, 'excluded': bool(excluded),
            'ts': datetime.now(timezone.utc).isoformat(timespec='seconds')}
-    from whisperwriter import line_files
+    from whispernib import line_files
     with _LOCK:
         os.makedirs(rec_dir, exist_ok=True)
         line_files.append(exclusions_path(rec_dir), json.dumps(row, ensure_ascii=False) + '\n')

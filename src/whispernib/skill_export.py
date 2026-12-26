@@ -34,7 +34,7 @@ import stat
 import zipfile
 from typing import NamedTuple, Tuple
 
-from whisperwriter import app_paths, simulate
+from whispernib import app_paths, simulate
 
 
 
@@ -98,7 +98,7 @@ def release_version(raw):
 def app_version():
     """The version of this app as a release spells it, or None when this is not a release."""
     try:
-        from whisperwriter import app_info
+        from whispernib import app_info
         return release_version((app_info.current_build() or {}).get('version'))
     except Exception:
         return None

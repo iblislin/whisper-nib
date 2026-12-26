@@ -104,7 +104,7 @@ import queue
 import threading
 import time
 
-from whisperwriter.win_clipboard_formats import CF_ENHMETAFILE, CF_UNICODETEXT, OURS, Content, TooLarge
+from whispernib.win_clipboard_formats import CF_ENHMETAFILE, CF_UNICODETEXT, OURS, Content, TooLarge
 
 # How long the thread tries to open a clipboard that somebody else has open (as pyperclip does).
 OPEN_S = 0.5

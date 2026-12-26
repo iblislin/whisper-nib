@@ -50,19 +50,19 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from whisperwriter import audio_clip, sound_devices
-from whisperwriter.audio_player import AudioPlayer
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.clipboard_calls import clipboard_key
-from whisperwriter.evalset import metrics, store
-from whisperwriter.ui.widgets.modal import Modal
-from whisperwriter.ui.widgets.table import Table
-from whisperwriter.ui.tokens import (
+from whispernib import audio_clip, sound_devices
+from whispernib.audio_player import AudioPlayer
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.clipboard_calls import clipboard_key
+from whispernib.evalset import metrics, store
+from whispernib.ui.widgets.modal import Modal
+from whispernib.ui.widgets.table import Table
+from whispernib.ui.tokens import (
     BODY_BACKGROUND, ERROR_TEXT, LABEL_TEXT, PAGE_BACKGROUND, TEXT, px,
 )
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
-# Same size as the correction popup (src/whisperwriter/ui/correction_popup.py).
+# Same size as the correction popup (src/whispernib/ui/correction_popup.py).
 FONT_POINT_SIZE = 13
 SEEK_SECONDS = 3.0
 PAUSE_SHORTCUT = 'Ctrl+P'
@@ -70,7 +70,7 @@ DRAFT_TEXT = '草稿：原版 large-v3-turbo（請改到正確）'
 DRAFT_FONT_EM = 0.85
 PAUSE_TEXT = '暫停 (Ctrl+P)'
 RESUME_TEXT = '繼續 (Ctrl+P)'
-SAMPLE_RATE = 16000  # what src/whisperwriter/result_thread.py records at
+SAMPLE_RATE = 16000  # what src/whispernib/result_thread.py records at
 TMP_PREFIX = '.tmp-'
 FILLER_HINT = '贅詞（嗯、呃…）不用打'
 # Saving a clip longer than this with the draft left within this many edits of itself asks
@@ -155,13 +155,13 @@ def configured_device(value):
 def configured_sound_device():
     """The stored ``recording_options.sound_device`` (None: the system default). The launcher
     reads it once when a read window is made; tests pass the value in instead."""
-    from whisperwriter.utils import ConfigManager
+    from whispernib.utils import ConfigManager
     ConfigManager.initialize()
     return ConfigManager.get_config_value('recording_options', 'sound_device')
 
 
 class Recorder:
-    """Microphone capture, 16 kHz mono int16 (same as src/whisperwriter/result_thread.py).
+    """Microphone capture, 16 kHz mono int16 (same as src/whispernib/result_thread.py).
 
     ``device`` is the sounddevice index to open (from ``configured_device``); None is the system
     default input. ``self.device`` is the device the stream really opened, once ``start()`` has

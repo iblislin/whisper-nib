@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Tests for the whisper.cpp backend (src/whisperwriter/whispercpp_backend.py) and its wiring in transcription.
+Tests for the whisper.cpp backend (src/whispernib/whispercpp_backend.py) and its wiring in transcription.
 
 Run:  QT_QPA_PLATFORM=offscreen \
           ~/venv/whisper-nib-314/bin/python -m unittest tests.test_whispercpp_backend
@@ -37,12 +37,12 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from wait_support import assert_within, sleep_pump  # noqa: E402
-from whisperwriter import api_watch  # noqa: E402
-from whisperwriter import transcription  # noqa: E402
-from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
-from whisperwriter import whispercpp_tokens  # noqa: E402
+from whispernib import api_watch  # noqa: E402
+from whispernib import transcription  # noqa: E402
+from whispernib import whispercpp_backend as wcpp  # noqa: E402
+from whispernib import whispercpp_tokens  # noqa: E402
 from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 FAKE = os.path.join(REPO, 'tests', 'fake_whisper_server.py')
 SILENCE = np.zeros(16000, dtype=np.int16)
@@ -529,7 +529,7 @@ class WithoutADiscreteCard(FakeServerCase):
             self.assertFalse(said(*unknown), unknown)
 
     def test_a_started_server_says_it_and_a_closed_one_takes_it_back(self):
-        from whisperwriter import models
+        from whispernib import models
         self.addCleanup(models.note_server_device, False)
         backend = self.backend(device_lines=[
             'ggml_vulkan: 0 = Some Chip (driver) | uma: 1 | fp16: 1',
@@ -656,7 +656,7 @@ class LocalPromptCount(FakeServerCase):
     def test_the_count_is_of_the_cutting_the_running_server_has(self):
         # #294: the fork says at load time that it cuts by byte pair encoding; a server that says
         # nothing takes the longest entry. With ' Kaf' and no steps to it the two differ.
-        from whisperwriter import transcription
+        from whispernib import transcription
         path = self.model(small_vocabulary_tokens(b'Kaf'))
         for lines, tokens in (([], 3), (['whisper_model_load: prompt tokenizer = bpe'], 5)):
             b = self.backend(whispercpp={'model_path': path}, device_lines=lines)

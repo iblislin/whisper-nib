@@ -27,10 +27,10 @@ import threading
 
 from PySide6.QtWidgets import QSizePolicy
 
-from whisperwriter import skill_install
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.buttons import Button, Buttons
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib import skill_install
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.buttons import Button, Buttons
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'setting_actions:install_server_skill'
 MAIN_BUTTON = 'install_server_skill_button'

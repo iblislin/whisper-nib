@@ -28,7 +28,7 @@ import ntpath
 import os
 import sys
 
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 _log = logging.getLogger(__name__)
 

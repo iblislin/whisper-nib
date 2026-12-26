@@ -17,7 +17,7 @@ a voice's spectrum says something about what was said, so they are never logged 
 """
 import numpy as np
 
-from whisperwriter.ui.label_style import SPECTRUM_BANDS as BANDS
+from whispernib.ui.label_style import SPECTRUM_BANDS as BANDS
 
 LOW_HZ, HIGH_HZ = 80.0, 8000.0
 SAMPLE_RATE = 16000

@@ -18,12 +18,12 @@ import os
 import re
 import sys
 
-from whisperwriter import app_paths
-from whisperwriter import audio_stats
-from whisperwriter import credentials
-from whisperwriter import mic_noise
-from whisperwriter import shipped_files
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib import app_paths
+from whispernib import audio_stats
+from whispernib import credentials
+from whispernib import mic_noise
+from whispernib import shipped_files
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 # Section titles stay English source texts inside the collected sections (they are the keys
 # precedence() and the tests look sections up by); section_title() translates them for display.
@@ -152,7 +152,7 @@ def precedence_rows(config, environ, frozen=None):
     else:
         rows.append(('API key', tr(UNSET), NO_SOURCE))
 
-    from whisperwriter.whispercpp_backend import (DEVICE_FLAGS, extra_flag_value,
+    from whispernib.whispercpp_backend import (DEVICE_FLAGS, extra_flag_value,
                                                   gpu_device_index, threads_in_use)
     opts = _section(config, 'model_options', 'whispercpp') or {}
     if extra_flag_value(opts.get('extra_args'), DEVICE_FLAGS) is not None:
@@ -367,7 +367,7 @@ def schema_rows(schema, environ=None, frozen=None, migrations=()):
     elif file_version is None:
         state = translate('diagnostics', 'No configuration file yet (defaults in use)')
     elif file_version < schema.program_version:
-        from whisperwriter.utils import backup_for
+        from whispernib.utils import backup_for
         path, _ = backup_for(app_paths.user_config_path(frozen, environ), file_version)
         backup = os.path.basename(path)
         state = translate('diagnostics', 'Older version; saving upgrades it and keeps the old '
@@ -380,7 +380,7 @@ def schema_rows(schema, environ=None, frozen=None, migrations=()):
         (translate('diagnostics', 'Version of this program'), str(schema.program_version)),
         (translate('diagnostics', 'State'), state),
     ]
-    from whisperwriter import config_defaults
+    from whispernib import config_defaults
     label = translate('diagnostics', 'Default updated')
     rows += [(label, config_defaults.migration_text(migration)) for migration in migrations]
     return rows
@@ -403,8 +403,8 @@ def collect(config, environ, environment, runtime, frozen=None, schema=None, mig
 
 def collect_current(config, runtime, environment=None):
     """collect() for this process: os.environ is read here only through the allow-list."""
-    from whisperwriter import config_models
-    from whisperwriter.utils import ConfigManager
+    from whispernib import config_models
+    from whispernib.utils import ConfigManager
     # The audio callback's overflow counts are this process's own, so they are read here.
     runtime = {'audio_input': audio_stats.snapshot(), 'mic_noise': mic_noise.snapshot(),
                **(runtime or {})}

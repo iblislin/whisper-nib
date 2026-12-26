@@ -3,7 +3,7 @@
 """For tests that start main.WhisperWriterApp: what waits for a quiet moment (#409) comes at once."""
 from unittest import mock
 
-from whisperwriter import idle_queue, update_blockers
+from whispernib import idle_queue, update_blockers
 
 
 def no_waiting(case):

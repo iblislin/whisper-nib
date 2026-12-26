@@ -119,7 +119,7 @@ def shipped():
     before)."""
     with _lock:
         if not _shipped:
-            from whisperwriter import app_paths
+            from whispernib import app_paths
             try:
                 with open(os.path.join(app_paths.bundle_dir(), 'assets', FILE), 'rb') as f:
                     _shipped.append(TokenTable(f.read()))

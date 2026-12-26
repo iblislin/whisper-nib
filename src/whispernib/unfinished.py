@@ -19,7 +19,7 @@ No Qt: transcription.py, record_delete.py and the start use it.
 import json
 import os
 
-from whisperwriter import audio_clip
+from whispernib import audio_clip
 
 PREFIX, SUFFIX = '.transcribing-', '.open'
 FAILED_LINE = '\nfailed'
@@ -113,7 +113,7 @@ def look(folder):
     run left without a text, the oldest first. A sign whose recording has its line, or is gone, is removed.
     One of this run belongs to a dictation that is being worked on; one with an open deletion that could not
     be finished waits for that. OSError when index.tsv cannot be read: then nothing is known, and all stays."""
-    from whisperwriter import record_delete     # not at the top: it asks `has`
+    from whispernib import record_delete     # not at the top: it asks `has`
     left = [wav for wav in signs(folder)
             if audio_clip.is_clip_name(wav) and record_delete._is_left_over(path(folder, wav))]
     if not left:

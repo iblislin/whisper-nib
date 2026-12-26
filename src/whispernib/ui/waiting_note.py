@@ -14,9 +14,9 @@ from collections import namedtuple
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.message import Message
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.message import Message
 
 NOT_YET, RUNNING, FAILED, SILENT = 'not yet', 'running', 'failed', 'silent'
 # `state`: one of the four; `refusal`: why the button cannot be pressed now ('' when it can); `failed`: the

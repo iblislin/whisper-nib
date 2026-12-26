@@ -32,8 +32,8 @@ import time
 from fomantic_qt.frames import screen_rate
 from PySide6.QtCore import QAbstractAnimation, QEvent, QObject
 
-from whisperwriter import pause_watch
-from whisperwriter.ui.widgets.live_animation import while_alive
+from whispernib import pause_watch
+from whispernib.ui.widgets.live_animation import while_alive
 
 log = logging.getLogger('pace_watch')
 

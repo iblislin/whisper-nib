@@ -5,8 +5,8 @@ What the tooltip of 「執行緒數」 says about this computer (#435): its core
 why, the most that the field takes, and a stored number that is over it. One sentence a line, only
 what is known. No Qt widgets, so that a test gives it facts.
 """
-from whisperwriter import cpu_threads
-from whisperwriter.i18n import translate
+from whispernib import cpu_threads
+from whispernib.i18n import translate
 
 
 def sentences(facts, limit, stored=None):

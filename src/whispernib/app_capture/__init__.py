@@ -11,7 +11,7 @@ No system has one yet: Linux (PipeWire, #214) and Windows (the helper, #213) com
 """
 import sys
 
-from whisperwriter import simulate
+from whispernib import simulate
 
 FAKE_FLAG = '--fake-capture'
 
@@ -24,6 +24,6 @@ def available(argv=None, environ=None):
 
 def backend(argv=None, environ=None):
     if available(argv, environ):
-        from whisperwriter.app_capture.fake import FakeCapture
+        from whispernib.app_capture.fake import FakeCapture
         return FakeCapture()
     return None

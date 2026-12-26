@@ -31,12 +31,12 @@ from PySide6.QtWidgets import QApplication, QLabel, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter.ui import app_window as aw  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.ui import transcripts_view as tv  # noqa: E402
+from whispernib.ui import app_window as aw  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.ui import transcripts_view as tv  # noqa: E402
 
 SENTINEL = 'sk-SENTINEL-4d1e-app-window'
 
@@ -64,7 +64,7 @@ def tab_titles(w):
 def texts(widget):
     """Every label's text and every table cell's text under `widget` (#205: a table paints its
     cells, so they are no QLabels)."""
-    from whisperwriter.ui.widgets.table import Table
+    from whispernib.ui.widgets.table import Table
     cells = [str(t.cell(r, c)) for t in widget.findChildren(Table)
              for r in range(t.row_count()) for c in range(t.column_count())
              if isinstance(t.cell(r, c), str)]
@@ -129,7 +129,7 @@ class StatusGroup(unittest.TestCase):
         self.assertLess(first.geometry().top(), header.geometry().top())     # nothing above it
 
     def test_show_activation_keys_follows_the_key_into_the_status_page(self):
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         ConfigManager.set_config_value('f14', 'recording_options', 'activation_key')
         self.w.show_activation_keys()
         caps = [c.text() for c in self.w.status_page.keys.findChildren(QLabel)
@@ -164,7 +164,7 @@ class CorrectionPage(unittest.TestCase):
         self.assertFalse(self.w.tabs.tab_button(1).icon().isNull())
 
     def test_it_holds_a_panel_over_the_windows_shared_state(self):
-        from whisperwriter.ui.correction_panel import CorrectionPanel
+        from whispernib.ui.correction_panel import CorrectionPanel
         panel = self.w.correction_page.panel
         self.assertIsInstance(panel, CorrectionPanel)
         self.assertIs(panel.state, self.w.correction_state)
@@ -238,7 +238,7 @@ class TranscriptsPage(unittest.TestCase):
     def test_a_recording_shows_on_the_tab_from_every_page(self):
         """#376: the red dot of a window's sound that is being recorded; a page that comes while one
         runs has it at once, and handing the same page over again connects nothing twice."""
-        from whisperwriter.ui.tokens import RED
+        from whispernib.ui.tokens import RED
         tab = self.w.tabs.tab_button(self.w.transcripts_index)
         view = self.view()
         for _ in range(2):
@@ -252,7 +252,7 @@ class TranscriptsPage(unittest.TestCase):
         self.assertIsNone(tab._mark)
 
     def test_a_recording_that_runs_already_shows_at_once(self):
-        from whisperwriter.ui.tokens import RED
+        from whispernib.ui.tokens import RED
         view = self.view()
         with mock.patch.object(view, 'records', return_value=True):
             self.w.set_transcripts_view(view)
@@ -275,7 +275,7 @@ class TranscriptsPage(unittest.TestCase):
         """The page in one column with two files in the queue, the detail under the fold:
         (view, the page's scroll area, the two ids)."""
         from unittest import mock
-        from whisperwriter.ui import motion
+        from whispernib.ui import motion
         patcher = mock.patch.object(motion, 'motion_reduced', return_value=reduced)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -319,7 +319,7 @@ class TranscriptsPage(unittest.TestCase):
         QTest.mouseClick(view.queue_item(tid).name_label, Qt.LeftButton)
 
     def test_in_one_column_opening_an_item_glides_the_page_to_its_detail(self):
-        from whisperwriter.ui import motion
+        from whispernib.ui import motion
         from wait_support import assert_within
         view, area, ids = self.narrow_page(reduced=False)
         bar, seen = area.verticalScrollBar(), []
@@ -340,7 +340,7 @@ class TranscriptsPage(unittest.TestCase):
         self.assert_at_the_first_line(view, area)
 
     def test_opening_another_transcript_on_the_way_goes_to_its_lines(self):
-        from whisperwriter.ui import motion
+        from whispernib.ui import motion
         from wait_support import assert_within
         view, area, ids = self.narrow_page(reduced=False)
         self.click(view, ids[0])
@@ -353,7 +353,7 @@ class TranscriptsPage(unittest.TestCase):
         self.assert_at_the_first_line(view, area)
 
     def test_with_less_motion_the_page_jumps_to_the_detail(self):
-        from whisperwriter.ui import motion
+        from whispernib.ui import motion
         view, area, ids = self.narrow_page(reduced=True)
         self.click(view, ids[0])
         for _ in range(5):
@@ -363,7 +363,7 @@ class TranscriptsPage(unittest.TestCase):
         self.assert_at_the_first_line(view, area)
 
     def test_the_view_deleted_on_the_way(self):
-        from whisperwriter.ui import motion
+        from whispernib.ui import motion
         from wait_support import assert_within
         view, area, ids = self.narrow_page(reduced=False)
         self.click(view, ids[0])
@@ -375,8 +375,8 @@ class TranscriptsPage(unittest.TestCase):
     def view(self):
         from test_correction_popup import FakeStream
         from test_transcripts_view import FakeQueue
-        from whisperwriter.audio_player import AudioPlayer
-        from whisperwriter.transcripts.store import TranscriptStore
+        from whispernib.audio_player import AudioPlayer
+        from whispernib.transcripts.store import TranscriptStore
         import tempfile
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -397,12 +397,12 @@ class VerticalColumn(unittest.TestCase):
         self.w = build(self)
 
     def test_the_tabs_are_a_vertical_tabs_column(self):
-        from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs
+        from whispernib.ui.widgets.vertical_tabs import VerticalTabs
         self.assertIsInstance(self.w.tabs, VerticalTabs)
 
     def test_every_item_has_a_phosphor_icon_that_exists_in_both_weights(self):
         from PySide6.QtWidgets import QPushButton
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         names = []
         for i in range(self.w.tabs.count()):
             button = self.w.tabs.tab_button(i)
@@ -451,7 +451,7 @@ class Sections(unittest.TestCase):
     def test_the_about_facts_are_a_ui_table(self):
         # #9 (ui-design.md: tabular data is a `ui table`, never label lines): the same
         # app table (fomantic-qt's, #205) as the diagnostics and status pages, one row per fact
-        from whisperwriter.ui.widgets.table import Table
+        from whispernib.ui.widgets.table import Table
         about = self.w.about_page
         tables = about.findChildren(Table)
         self.assertEqual(len(tables), 1)
@@ -469,7 +469,7 @@ class Sections(unittest.TestCase):
         self.assertEqual([label.text() for label in outside], [])
 
     def test_the_updates_tab_version_block_is_a_ui_table(self):
-        from whisperwriter.ui.widgets.table import Table
+        from whispernib.ui.widgets.table import Table
         block = self.w.updates_block
         self.assertIsInstance(block.table, Table)
         self.assertEqual(block.table.column_count(), 2)
@@ -523,7 +523,7 @@ class Diagnostics(unittest.TestCase):
 
     def table_rows(self, w):
         """[(title, [(name, value, source)])] of the tables on the page."""
-        from whisperwriter.ui.widgets.table import Table
+        from whispernib.ui.widgets.table import Table
         out = []
         for table in w.diagnostics_page.findChildren(Table):
             if table is w.diagnostics_page.errors.table:
@@ -573,7 +573,7 @@ class Diagnostics(unittest.TestCase):
             w.diagnostics_page.refresh()
 
     def test_88_an_unchanged_refresh_keeps_every_widget_and_rewrites_nothing(self):
-        from whisperwriter.ui.widgets.table import Table
+        from whispernib.ui.widgets.table import Table
         w = build(self)
         page = w.diagnostics_page
         self.refresh_with(w, self.sections())
@@ -590,7 +590,7 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual([t.tooltip(0, 1) for t in before], cells)
 
     def sections_tables(self, page):
-        from whisperwriter.ui.widgets.table import Table
+        from whispernib.ui.widgets.table import Table
         return [(None, t) for t in page.findChildren(Table) if t is not page.errors.table]
 
     def test_88_a_changed_value_updates_the_cell_in_place(self):
@@ -650,7 +650,7 @@ class PageSwitchTimerSpec(unittest.TestCase):
     visit (the maintainer measures this on Windows, where the probe cannot run)."""
 
     def setUp(self):
-        from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs
+        from whispernib.ui.widgets.vertical_tabs import VerticalTabs
         self.tabs = VerticalTabs()
         self.addCleanup(dispose, self.tabs)
         for name in ('One', 'Two', 'Three'):

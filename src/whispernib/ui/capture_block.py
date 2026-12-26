@@ -24,16 +24,16 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from fomantic_qt.contrib.download import format_size
 
-from whisperwriter import icons, ui_state
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.transcripts import live_session
-from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.colour import qcolor, set_note
-from whisperwriter.ui.widgets.inputs import Dropdown
-from whisperwriter.ui.widgets.message import Message
-from whisperwriter.ui.widgets.waveform import paint_peak_bars
+from whispernib import icons, ui_state
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.transcripts import live_session
+from whispernib.ui import tokens
+from whispernib.ui.stylesheet import ROLE
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.colour import qcolor, set_note
+from whispernib.ui.widgets.inputs import Dropdown
+from whispernib.ui.widgets.message import Message
+from whispernib.ui.widgets.waveform import paint_peak_bars
 
 CONTEXT = 'transcripts'
 STATE_KEY = 'capture_notice_seen'

@@ -5,10 +5,10 @@
 section 7), only in a Wayland session on Linux:
 
 - the recording hotkey: whether it is seen in front of every program on THIS desktop, what does not
-  work, and what to do about it (whisperwriter/wayland/shortcut.py);
+  work, and what to do about it (whispernib/wayland/shortcut.py);
 - the paste permission of the RemoteDesktop portal, its state, and the button that asks for it. This
   half shows only where the desktop offers the portal (GNOME, KDE): elsewhere the paste needs no
-  permission (sway, Hyprland) or cannot have one (whisperwriter/wayland/remote_keys.py).
+  permission (sway, Hyprland) or cannot have one (whispernib/wayland/remote_keys.py).
 
 The block only shows the states and starts set_up(). Before one of the desktop's dialogs opens, the
 tooltip of the button says what it will look like, in the desktop's own words (GNOME's dialog may not
@@ -19,15 +19,15 @@ import os
 
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from whisperwriter import key_capture
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.clipboard_calls import copy_text
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.flow_layout import FlowLayout
-from whisperwriter.ui.widgets.header import DividingHeader
-from whisperwriter.ui.widgets.inputs import TextInput
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
-from whisperwriter.wayland import remote_keys, shortcut
+from whispernib import key_capture
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.clipboard_calls import copy_text
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.flow_layout import FlowLayout
+from whispernib.ui.widgets.header import DividingHeader
+from whispernib.ui.widgets.inputs import TextInput
+from whispernib.ui.widgets.worker_relay import WorkerRelay
+from whispernib.wayland import remote_keys, shortcut
 
 CONTEXT = 'wayland_block'
 HEADER = QT_TRANSLATE_NOOP('wayland_block', 'Wayland')
@@ -151,7 +151,7 @@ class WaylandBlock(QWidget):
         self.setObjectName('wayland_block')
         self.remote, self.keys = remote, keys
         if program is None:
-            from whisperwriter.desktop_entry import program_file as program
+            from whispernib.desktop_entry import program_file as program
         self._program = program
         gnome = is_gnome() if gnome is None else gnome
         layout = QVBoxLayout(self)

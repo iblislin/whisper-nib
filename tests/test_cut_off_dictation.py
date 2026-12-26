@@ -22,8 +22,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from test_kept_recordings import AUDIO, ORIGINAL, WAIT, Folder  # noqa: E402
-from whisperwriter import audio_clip, main, record_delete, training_exclusion, unfinished  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
+from whispernib import audio_clip, main, record_delete, training_exclusion, unfinished  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
 
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'cut_off_kill_probe.py')
 DELETION_PROBE = os.path.join(REPO, 'tests', 'fixtures', 'deletion_kill_probe.py')

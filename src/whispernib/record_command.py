@@ -25,7 +25,7 @@ def main(arguments):
     if len(arguments) != 1 or arguments[0] not in COMMANDS:
         print(f"whispernib: --record {'|'.join(COMMANDS)}", file=sys.stderr)
         return 2
-    from whisperwriter.correction_ipc import ipc_name
+    from whispernib.correction_ipc import ipc_name
     path = ipc_name()
     try:
         if path is None:

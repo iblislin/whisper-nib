@@ -104,7 +104,7 @@ def parts_of(style):
 
 def configured_style():
     """The style the configuration asks for; the bar when none is loaded (a bare widget in a test)."""
-    from whisperwriter.utils import ConfigManager       # not at import time: the model layer is heavy
+    from whispernib.utils import ConfigManager       # not at import time: the model layer is heavy
     try:
         return style_from(lambda path: ConfigManager.get_config_value(*path.split('.')))
     except RuntimeError:

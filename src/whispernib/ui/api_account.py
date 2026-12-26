@@ -37,20 +37,20 @@ from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from whisperwriter import app_sign_in
-from whisperwriter import credentials
-from whisperwriter import key_health
-from whisperwriter import server_version
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui.widgets.message import Message
-from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
-from whisperwriter.ui import theme
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter.ui.widgets.clipboard_calls import copy_text
-from whisperwriter.ui.widgets.flow_layout import FlowLayout
-from whisperwriter.ui.widgets.toggle import Toggle
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib import app_sign_in
+from whispernib import credentials
+from whispernib import key_health
+from whispernib import server_version
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.message import Message
+from whispernib.ui.widgets.modal import ACCEPT, REJECT, Modal
+from whispernib.ui import theme
+from whispernib.ui.stylesheet import ROLE
+from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.clipboard_calls import copy_text
+from whispernib.ui.widgets.flow_layout import FlowLayout
+from whispernib.ui.widgets.toggle import Toggle
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'api_account'
 EDIT_DEBOUNCE_MS = 400   # after the last keystroke in the Base URL field
@@ -250,7 +250,7 @@ class ApiAccountPanel(QWidget):
         """The key field's placeholder (「已儲存…」 / the environment override) follows the key."""
         widget = getattr(self.setting, 'widget', None)
         if widget is not None and hasattr(widget, 'setPlaceholderText'):
-            from whisperwriter.ui import settings_window
+            from whispernib.ui import settings_window
             widget.setPlaceholderText(settings_window.key_placeholder(base_url))
 
     def _show(self, base_url, reason, backend, account):

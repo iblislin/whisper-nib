@@ -30,11 +30,11 @@ from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.form_state import has_error_state, set_error_state  # noqa: E402
-from whisperwriter.ui.widgets.path_field import PathField  # noqa: E402
-from whisperwriter.ui.widgets import path_field as pf  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
+from whispernib.ui.widgets.form_state import has_error_state, set_error_state  # noqa: E402
+from whispernib.ui.widgets.path_field import PathField  # noqa: E402
+from whispernib.ui.widgets import path_field as pf  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.stylesheet import ROLE  # noqa: E402
 from wait_support import wait_for  # noqa: E402
 
 

@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#275: the order of the list of candidates by how common the words are (whisperwriter.word_frequency), for
+#275: the order of the list of candidates by how common the words are (whispernib.word_frequency), for
 a user without a language model.
 
 The dictionary, the counts and the sentences are made up.
@@ -21,9 +21,9 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter import lexicon as lx  # noqa: E402
-from whisperwriter.word_frequency import FrequencyRanker  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import lexicon as lx  # noqa: E402
+from whispernib.word_frequency import FrequencyRanker  # noqa: E402
 
 LINES = """\
 是 是 [shi4] /to be/

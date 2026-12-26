@@ -27,14 +27,14 @@ import test_config_schema_version as schema_version  # noqa: E402
 import test_model_overrides as overrides  # noqa: E402
 import test_review_dialog as reviews  # noqa: E402
 from rewrite_specs import test_settings_window_spec as spec  # noqa: E402
-from whisperwriter import credentials, word_lists  # noqa: E402
-from whisperwriter.ui import dictionary_page  # noqa: E402
-from whisperwriter.ui.review_dialog import ReviewDialog  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import credentials, word_lists  # noqa: E402
+from whispernib.ui import dictionary_page  # noqa: E402
+from whispernib.ui.review_dialog import ReviewDialog  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 KEEP = 'misc.save_recordings'
 FULL = OSError(28, 'No space left on device')
-MESSAGE = 'whisperwriter.ui.widgets.modal.Modal.message'
+MESSAGE = 'whispernib.ui.widgets.modal.Modal.message'
 
 
 def kept():

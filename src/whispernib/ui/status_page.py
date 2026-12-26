@@ -7,7 +7,7 @@ Two Fomantic tables (0.2.1 #53). The general one has two columns (item, value): 
 key (the keycaps that used to sit in the window header), the recognition mode, the model, the
 device it computes on and the last transcription's duration. Under a 「Memory」 heading the
 memory table has three (item, value, share): the live memory of THIS program
-(src/whisperwriter/resources.py) and the GPU memory (dedicated and shared in separate rows). The item column
+(src/whispernib/resources.py) and the GPU memory (dedicated and shared in separate rows). The item column
 is as wide in both, so the value columns start at one x.
 
 Memory is a tree (0.2.1 #8): a total row, then one indented row per process (WhisperWriter and
@@ -29,23 +29,23 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from whisperwriter.ui.widgets.buttons import Button
-from whisperwriter import config_models
-from whisperwriter import resources
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.key_capture import chord_labels
-from whisperwriter import transcription_timing
-from whisperwriter.ui.widgets.message import Message
-from whisperwriter.ui.widgets.header import DividingHeader
-from whisperwriter.ui.widgets.table import Block, Table
-from whisperwriter.ui.widgets.tiny_progress import TinyProgress
-from whisperwriter.ui.widgets.detach import detach
-from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui import theme
-from whisperwriter.ui.activity_heatmap import ActivityHeatmap
-from whisperwriter.ui.token_rate_chart import TokenRateChart
-from whisperwriter.ui.unused_line import UnusedLine
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib.ui.widgets.buttons import Button
+from whispernib import config_models
+from whispernib import resources
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.key_capture import chord_labels
+from whispernib import transcription_timing
+from whispernib.ui.widgets.message import Message
+from whispernib.ui.widgets.header import DividingHeader
+from whispernib.ui.widgets.table import Block, Table
+from whispernib.ui.widgets.tiny_progress import TinyProgress
+from whispernib.ui.widgets.detach import detach
+from whispernib.ui.stylesheet import ROLE
+from whispernib.ui import theme
+from whispernib.ui.activity_heatmap import ActivityHeatmap
+from whispernib.ui.token_rate_chart import TokenRateChart
+from whispernib.ui.unused_line import UnusedLine
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 # The refresh interval: decided with the user (rc.5 item 21), not a Fomantic animation.
 REFRESH_MS = 2000
@@ -498,7 +498,7 @@ class StatusPage(QWidget):
         self.engine_message.show()
 
     def _engine_notice_read(self):
-        from whisperwriter import engine_notice
+        from whispernib import engine_notice
         engine_notice.dismiss()
         self.engine_message.hide()
 

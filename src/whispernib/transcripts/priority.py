@@ -19,7 +19,7 @@ first" rule (engine_gate.py) is for. A whisper.cpp server is its own process and
 priority; the worker thread's nice covers the Python-side work (decoding, cutting).
 
 The start-up guard that lifts the whole program to normal priority (#100) is in
-whisperwriter.process_priority, which holds the constants and the Windows helper shared here.
+whispernib.process_priority, which holds the constants and the Windows helper shared here.
 
 Every platform argument and call is injectable so the tests assert the exact flags without
 touching a real scheduler.
@@ -28,7 +28,7 @@ import os
 import sys
 import threading
 
-from whisperwriter.process_priority import (BELOW_NORMAL_PRIORITY_CLASS, PRIO_PROCESS,
+from whispernib.process_priority import (BELOW_NORMAL_PRIORITY_CLASS, PRIO_PROCESS,
                                             win_kernel32)
 
 LINUX_NICE = 10

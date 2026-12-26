@@ -26,14 +26,14 @@ APP = QApplication.instance() or QApplication([])
 
 from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui import setting_actions, settings_window  # noqa: E402
-from whisperwriter.ui.label_style import (  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui import setting_actions, settings_window  # noqa: E402
+from whispernib.ui.label_style import (  # noqa: E402
     BAR, CUSTOM, FOLLOW, PARTS, RIPPLES, STYLE, STYLES, WAVEFORM, WAVES, LabelStyle, parts_of,
     style_from,
 )
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 LINUX = ENVIRONMENTS['linux (all tools)']
 # a combination that is none of the four styles

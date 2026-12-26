@@ -27,9 +27,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
-from whisperwriter import bounded_http
-from whisperwriter import local_http
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib import bounded_http
+from whispernib import local_http
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 SUPPORTED = 'supported'
 SERVER_OLDER = 'server_older'
@@ -198,7 +198,7 @@ def app_version():
     """This build's version (build-info.json, or git for a source tree); None when unknown.
     May run git, so only the probe thread calls it."""
     try:
-        from whisperwriter import app_info
+        from whispernib import app_info
         return app_info.current_build().get('version') or None
     except Exception:        # a missing build-info or git is not a reason to fail a probe
         return None

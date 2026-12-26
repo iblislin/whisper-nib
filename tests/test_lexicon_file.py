@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#373: the pronunciation dictionary that comes with the program, src/whisperwriter/lexicon-1.bin: it is the file
+#373: the pronunciation dictionary that comes with the program, src/whispernib/lexicon-1.bin: it is the file
 that lexicon.SHIPPED names, made from the CC-CEDICT named there, the program uses it without making or
 downloading anything, and every package carries it with its licence.
 
@@ -27,11 +27,11 @@ sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 
 import ci  # noqa: E402
 import notices  # noqa: E402
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter import lexicon as lx  # noqa: E402
-from whisperwriter.word_frequency import FrequencyRanker  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import lexicon as lx  # noqa: E402
+from whispernib.word_frequency import FrequencyRanker  # noqa: E402
 
-FILE = os.path.join(REPO, 'src', 'whisperwriter', 'lexicon-1.bin')
+FILE = os.path.join(REPO, 'src', 'whispernib', 'lexicon-1.bin')
 
 
 def read(*parts):
@@ -120,10 +120,10 @@ class TheProgramUsesIt(unittest.TestCase):
 class EveryPackageHasIt(unittest.TestCase):
     def test_the_specs_and_the_checks_of_both_packages(self):
         # the Linux spec takes the list of the Windows one
-        self.assertIn("(os.path.join(SRC, 'whisperwriter', 'lexicon-1.bin'), 'whisperwriter'),",
+        self.assertIn("(os.path.join(SRC, 'whispernib', 'lexicon-1.bin'), 'whispernib'),",
                       read('packaging', 'windows', 'whisperwriter.spec'))
         self.assertIn("datas=_shared['datas']", read('packaging', 'linux', 'whispernib.spec'))
-        self.assertIn('_internal/whisperwriter/lexicon-1.bin', read('packaging', 'linux', 'check_bundle.py'))
+        self.assertIn('_internal/whispernib/lexicon-1.bin', read('packaging', 'linux', 'check_bundle.py'))
         self.assertEqual(ci.repo_dictionary(), lx.SHIPPED['sha256'])
         with redirect_stdout(io.StringIO()):
             good = {'dictionary': lx.SHIPPED['sha256'], 'candidate_model': ci.candidate_model_pin()}
@@ -136,7 +136,7 @@ class EveryPackageHasIt(unittest.TestCase):
                 ci.check_dictionary({})
 
     def test_the_self_test_says_which_one_it_has(self):
-        from whisperwriter import selftest
+        from whispernib import selftest
         for path, wanted in ((FILE, lx.SHIPPED['sha256']), (FILE + '.none', None)):
             report = {}
             with mock.patch.object(hc, 'shipped_lexicon_path', lambda: path), redirect_stdout(io.StringIO()):
@@ -165,7 +165,7 @@ class EveryPackageHasIt(unittest.TestCase):
         for row in rows:
             self.assertIn('CC BY-SA 4.0', row)
             self.assertIn(lx.SHIPPED['date'], row)
-        self.assertIn('src/whisperwriter/lexicon-1.bin binary', read('.gitattributes'))
+        self.assertIn('src/whispernib/lexicon-1.bin binary', read('.gitattributes'))
 
 
 if __name__ == '__main__':

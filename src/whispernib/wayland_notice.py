@@ -14,9 +14,9 @@ the same as this notice. The quoted buttons are the desktops' own texts in that 
 pending() is True until dismiss() was called, which is when the notice is SHOWN: it never comes
 back, however it was closed. Kept like the new-model notice (model_notice.py), in ui-state.json.
 """
-from whisperwriter import model_notice
-from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.wayland.session import is_wayland
+from whispernib import model_notice
+from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.wayland.session import is_wayland
 
 STATE_KEY = 'wayland_notice_shown'
 WHAT = 'limits'         # another notice about Wayland would get another word
@@ -52,7 +52,7 @@ def dismiss(environ=None):
 
 def modal(parent=None):
     """The notice: it does not block the program, and 「OK」, Esc or closing it end it."""
-    from whisperwriter.ui.widgets.modal import Modal
+    from whispernib.ui.widgets.modal import Modal
     notice = Modal(translate('wayland_notice', TITLE),
                    translate('wayland_notice', TEXT).format(url=MORE_URL), parent,
                    rich=True, blocking=False)

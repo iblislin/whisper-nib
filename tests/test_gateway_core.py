@@ -579,7 +579,7 @@ class ServerTimingTest(GatewayCase):
                              r'^queue;dur=\d+\.\d, decode;dur=\d+\.\d$', fmt)
 
     def test_the_header_parses_the_way_the_app_reads_it(self):
-        from whisperwriter import api_timing
+        from whispernib import api_timing
         client = self.client(backends.FakeBackend(text=JFK))
         parsed = api_timing.parse_server_timing(post(client).headers['server-timing'])
         self.assertEqual(sorted(parsed), ['decode', 'queue'])
