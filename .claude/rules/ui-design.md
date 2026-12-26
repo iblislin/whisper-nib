@@ -409,6 +409,9 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   a design smell and is rejected in review — whoever proposes the design (the maintainer, an
   agent, a subagent). Found 2026-12-14 on the 修正 page's statistics, where a first version put
   each Phosphor icon in front of its number as a separate label.
+- **A button that belongs to one input is joined to it: `ui action input`** (#276, #460), one bar
+  without a gap: `TextInput.set_action(button)`. So stand the word field with its add button (詞庫, the
+  chip editor of 「OpenCC 保留詞」), the path fields, and the shortcut's box with 「錄製」.
 - **Tabular data is a Fomantic `ui table`** (decided 2026-12-06): `compact celled striped
   selectable` — a header row, zebra striping, and the `selectable` hover highlight
   (rgba(0,0,0,.05), table.css) on the WHOLE row so the eye can follow it across columns. Never

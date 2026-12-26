@@ -3,7 +3,8 @@
 """
 A chip-grid editor for a list of single values stored as one delimited string: each value is a
 Fomantic `.ui.label` chip in a grid of equal columns, with a delete x; chips are dragged to
-reorder; a `plus` icon button (or Enter) adds; the item count sits at the bottom right.
+reorder; a `plus` icon button joined to the field (`ui action input`, #460) or Enter adds; the item
+count sits at the bottom right.
 
 The keycap variant (`keycap=True`) draws each chip as a key (a `.ui.basic.label` with the
 button's darker bottom edge) and shows a chord's keys as `ctrl + shift + space`. Its add
@@ -20,17 +21,18 @@ string byte for byte while the items are unchanged.
 from PySide6.QtCore import QByteArray, QCoreApplication, QMimeData, QSize, Qt, Signal
 from PySide6.QtGui import QDrag, QPainter
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy,
-    QVBoxLayout, QWidget,
+    QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
+    QWidget,
 )
 
 from whispernib.ui.widgets.detach import detach
-from whispernib.ui.widgets.form_state import FocusFade, PromptLabel, set_error_state
+from whispernib.ui.widgets.form_state import PromptLabel, set_error_state
 from whispernib.ui import tokens
 from whispernib.ui.stylesheet import ERROR, ROLE
 from .flow_layout import FlowLayout
 from .buttons import Button
 from .icons import line_icon
+from .inputs import TextInput
 
 CHIP_MIME = 'application/x-semantic-qt-chip'
 
@@ -292,17 +294,17 @@ class ChipEditor(QWidget):
         self.add_inputs = []
         self.add_button = None
         if adder:
-            edit = QLineEdit()
-            edit.setPlaceholderText(placeholder)
+            edit = TextInput(placeholder=placeholder)
+            edit.field.setAccessibleName(placeholder)
             edit.returnPressed.connect(self.add_from_inputs)
             edit.textChanged.connect(lambda _t: self.set_add_error(''))
-            FocusFade.install(edit)
-            self.tools.addWidget(edit, 1)
             self.add_inputs.append((0, edit))
             self.add_button = Button(icon='plus')
             self.add_button.setToolTip(add_tooltip)
+            self.add_button.setAccessibleName(add_tooltip)
             self.add_button.clicked.connect(self.add_from_inputs)
-            self.tools.addWidget(self.add_button, 0)
+            edit.set_action(self.add_button)        # `ui action input`: one bar, no gap (#460)
+            self.tools.addWidget(edit, 1)
         if add_widget is not None:
             self.tools.addWidget(add_widget, 0)
         if not adder:
@@ -399,8 +401,8 @@ class ChipEditor(QWidget):
         if message:
             self.set_add_error(message)
             return
-        edit.clear()
-        edit.setFocus()
+        edit.field.clear()
+        edit.field.setFocus()
 
     def set_add_error(self, message):
         for _c, edit in self.add_inputs:

@@ -132,14 +132,13 @@ ELEMENTS = [
                   'of the 修正 page, fomantic-qt 0.14.0). Fomantic\'s input has no '
                   'hover rule (the stylesheet input darkened its border under the pointer); '
                   '`:active` is overridden by `:focus` (later in input.css) and a pressed input '
-                  'is always focused, so it is never visible. The path field and 詞庫\'s field for a '
-                  'new word are `ui action input`: the same `Input` with `Button`s attached '
-                  '(`set_action`, #276)'),
-    element('Plain line edit (list and chip editors)', ['QLineEdit'], 'elements/input: ui input',
+                  'is always focused, so it is never visible. The path field, 詞庫\'s field for a '
+                  'new word (#276) and the chip editor\'s (#460) are `ui action input`: the same '
+                  '`Input` with `Button`s attached (`set_action`)'),
+    element('Plain line edit (list editor)', ['QLineEdit'], 'elements/input: ui input',
             STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
-            notes='the add row of a list editor and the chip editor\'s edit box stay on the '
-                  'stylesheet (fomantic-qt\'s `Input` has no icon-and-button row to put in a '
-                  'table cell)',
+            notes='the add row of a list editor stays on the stylesheet (fomantic-qt\'s `Input` '
+                  'has no icon-and-button row to put in a table cell)',
             fixed='hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`)',
             was={'states': {'hover': N}}),
     element('Number input', ['fomantic_qt.number_input.NumberInput',
@@ -433,7 +432,7 @@ NON_TREE = [
 # table. A class that is only a layout widget maps to None.
 RAW_CLASS_ELEMENT = {
     'QLabel': 'Plain text (a label takes its look from its role: field label, keycap, ...)',
-    'QLineEdit': 'Plain line edit (list and chip editors)',
+    'QLineEdit': 'Plain line edit (list editor)',
     'QListWidget': 'History list',
     'QMenu': 'Tray menu',
     'QPlainTextEdit': 'Plain text box',
