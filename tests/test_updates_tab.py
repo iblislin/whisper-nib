@@ -751,7 +751,7 @@ class TheInstallation(Case):
         assert_within(self, lambda: self.quits, 'the program to quit')
         self.assertEqual(self.cleared, [1])
         # said in a window: the tray icon, which shows the notifications, is gone (#130)
-        self.assertEqual(self.said, ['更新失敗：refused。仍使用目前的版本。'])
+        self.assertEqual(self.said, ['更新沒有完成，WhisperNib 即將結束。請再開啟一次。\n\n原因：refused'])
 
     def test_the_notification_says_what_to_do_when_the_program_does_not_come_back(self):
         """A failed msiexec shows no error and starts nothing: this text is all that is left."""

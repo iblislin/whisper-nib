@@ -195,6 +195,7 @@ class NoRawCall(unittest.TestCase):
     # file -> why it may
     CLIPBOARD = {
         'input_simulation.py': 'X11 and Wayland only (test_the_reads_of_input_simulation_are_not_for_windows)',
+        'personal_dictionary.py': 'no clipboard: Cutter.cut() cuts a text into words; the module has no widget',
         'ui/correction_panel.py': 'the selection of X11 (supportsSelection() is False on Windows)',
     }
     RAW = re.compile(r'\.clipboard\(\)|\.(?:cut|paste|canPaste|createStandardContextMenu)\('

@@ -91,7 +91,7 @@ ROUNDS = (
                CARD_BASE + 'whisper-turbo-zhtw-r3.2.md'),
 )
 LEGACY_ROUND = 'r3.2'           # the round that went by the names of LEGACY_* below
-BESIDE = ('r8.1',)              # offered as another choice, see above
+BESIDE = ('r8.1',)              # offered as another choice, see above; ui/model_list.py says when to take it
 NEWEST = ROUNDS[0]              # the newest RECOMMENDED round
 MODELS_TAG = NEWEST.tag         # the newest round's release: what the MSI bundles and CI fetches
 

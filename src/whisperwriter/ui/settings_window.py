@@ -1174,9 +1174,31 @@ class SettingsWindow(Window):
     # #254: the ids of the editing view's windows while it is open, [] when it has ended
     place_windows_changed = Signal(object)
 
-    def __init__(self, environment=None):
+    def __init__(self, environment=None, at_once=True):
+        """at_once False: the window is made in short pieces (#409), because all of it takes 1 to 4 s and
+        nothing else gets the GUI thread meanwhile. Whoever makes it calls `build_piece()` until that says
+        False, or `finish()` for all the rest, and nobody else sees the window before."""
         super().__init__(translate('settings_window', 'Settings'), *PREFERRED_SIZE)
         self.environment = environment or config_models.current_environment()
+        self.unfinished = []        # generators that end what a Setting has begun (the model list)
+        self._building = self._build()
+        if at_once:
+            self.finish()
+
+    def build_piece(self):
+        """One piece; False when the window is complete."""
+        try:
+            next(self._building)
+        except StopIteration:
+            return False
+        return True
+
+    def finish(self):
+        while self.build_piece():
+            pass
+
+    def _build(self):
+        """A subclass goes on after `yield from super()._build()`."""
         self.schema = ConfigManager.get_schema()
         self.capture_source = None
         self.hotkey_controller = None
@@ -1205,22 +1227,33 @@ class SettingsWindow(Window):
         self._place_return = 'front'    # ... and how
         self._hinted_field = None   # the field that says why the view did not open
         self.recording_provider = None  # () -> bool: a dictation is under way (main.py)
+        yield
         self.build_schema_notice()
-        self.build_tabs()
+        yield
+        yield from self.build_tabs()
         self.running_engine = lambda: None      # set_engine_provider
         self.token_budget = TokenBudget(self)
+        yield
         self.build_restart_message()
         self.build_action_bar()
+        yield
         self.wire_conditions()
+        yield
+        self.apply_conditions()
+        yield
+        self.refresh_tabs()
+        yield
         self.wire_validation()
+        yield
         self.build_transfer_block()
         self.build_wayland_block()
         self.build_run_as_admin_block()
+        yield
         self.fit_to_screen()
         self.mark_clean()
         self.refresh_scopes()
 
-    # building ------------------------------------------------------------------------------
+    # building (generators: each `yield` ends a piece) -------------------------------------------
     def build_tabs(self):
         self.tabs = VerticalTabs()
         self.main_layout.addWidget(self.tabs, 1)
@@ -1231,7 +1264,7 @@ class SettingsWindow(Window):
             self.tabs.addTab(page, tab_title(category), tab_icon(category, base))
             self.tab_categories.append(category)
             self.tab_pages[category] = page
-            self.fill_tab(category, layout)
+            yield from self.fill_tab(category, layout)
             layout.addItem(QSpacerItem(0, theme.px(theme.FIELD_MARGIN_EM * 2, base),
                                        QSizePolicy.Minimum, QSizePolicy.Expanding))
 
@@ -1259,6 +1292,9 @@ class SettingsWindow(Window):
         # `ui(beside=...)`: after the others, so that the field it stands in exists
         entries.sort(key=lambda entry: bool(entry[3].get('beside')))
         for category, sub_category, key, meta in entries:
+            yield
+            while self.unfinished:
+                yield from self.unfinished.pop(0)
             keys = tuple(part for part in (category, sub_category, key) if part)
             if meta.get('beside'):      # nothing of its own on the page: no field, no header
                 setting = Setting(self, category, sub_category, key, meta)
@@ -1312,7 +1348,10 @@ class SettingsWindow(Window):
                 self.win_hotkey_panel = WinHotkeyPanel()
                 self.win_hotkey_setting = setting
                 target.append(self.win_hotkey_panel)
+        while self.unfinished:
+            yield from self.unfinished.pop(0)
         for container, widgets in items.items():
+            yield
             target = layout if container is None else self.mode_segments[container].content_layout
             for widget in widgets:
                 target.addWidget(widget)
@@ -1491,7 +1530,6 @@ class SettingsWindow(Window):
         for panel in self.panels:       # a panel that follows settings of any tab (#235)
             if hasattr(panel, 'wire'):
                 panel.wire()
-        self.refresh_conditions()
 
     def wire_follower(self, setting):
         def follow(*_):
@@ -1527,6 +1565,11 @@ class SettingsWindow(Window):
 
     # applicability ---------------------------------------------------------------------------
     def refresh_conditions(self, *_):
+        self.apply_conditions()
+        self.refresh_tabs()
+        self.refresh_validation()
+
+    def apply_conditions(self):
         for setting in getattr(self, 'option_ruled', ()):
             setting.refresh_options()
         for setting in self.ruled:
@@ -1541,8 +1584,6 @@ class SettingsWindow(Window):
             setting.field.setVisible(not verdict.hidden)
             setting.field.set_enabled_with_reason(verdict.applies or verdict.hidden,
                                                   reason_text(verdict.reason))
-        self.refresh_tabs()
-        self.refresh_validation()
 
     def refresh_tabs(self):
         """Hide section headers and tabs none of whose settings is shown; show the hotkey panel

@@ -128,6 +128,29 @@ class Rows(Case):
         self.assertEqual(t.cell_rect(0, 0).left(), t.cell_rect(1, 0).left())
         self.assertEqual(t.cell_rect(0, 2).right(), t.cell_rect(1, 2).right())
 
+    def test_the_note_of_a_group_wraps_in_its_row_and_moves_no_column(self):
+        note = 'a sentence that is longer than the table is wide, ' * 4
+        rows = [group('Another choice'), ('a', 'b', 'c')]
+        plain = self.make(rows=rows, width=420)
+        t = self.make(rows=[group('Another choice', note=note), rows[1]], width=420)
+        self.assertTrue(t.is_group(0))
+        self.assertEqual(t.layout().col_w, plain.layout().col_w)
+        self.assertEqual(t.minimumSizeHint().width(), plain.minimumSizeHint().width())
+        label = t.cell_widget(0, 0)
+        self.assertGreater(t.layout().rows[0].height(), 2 * plain.layout().rows[0].height())
+        self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
+        self.assertLessEqual(label.geometry().right(), t.width())
+        # a short one leaves the row as high as the others
+        t.set_rows([group('Another choice', note='short'), rows[1]])
+        self.assertAlmostEqual(t.layout().rows[0].height(), plain.layout().rows[0].height(), delta=1)
+
+    def test_the_note_is_text_and_no_markup(self):
+        t = self.make(rows=[group('A <b>title</b>', note='x < y & z'), ('a', 'b', 'c')])
+        label = t.cell_widget(0, 0)
+        self.assertIn('A &lt;b&gt;title&lt;/b&gt;', label.text())
+        self.assertIn('x &lt; y &amp; z', label.text())
+        self.assertEqual(label.accessibleName(), 'A <b>title</b> x < y & z')
+
 
 class Tooltips(Case):
     def test_a_text_cell_says_its_text_unless_told_otherwise(self):

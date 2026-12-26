@@ -34,6 +34,7 @@ from whisperwriter import gui_thread  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import tray as tray_module  # noqa: E402
 from app_timer_support import stop_timers  # noqa: E402
+from idle_queue_support import no_waiting  # noqa: E402
 from gui_thread_support import GuiThreadGuard  # noqa: E402
 from widget_support import close_and_delete  # noqa: E402
 from test_window_lifecycle import patched_config  # noqa: E402
@@ -181,6 +182,7 @@ class FakeContinuousRecorder(FakeResultThread):
 class Base(unittest.TestCase):
     def setUp(self):
         self.cm = patched_config(self)
+        no_waiting(self)
         self.guard = GuiThreadGuard(self)
         FakeResultThread.instances = []
         patches = [mock.patch.object(main, name) for name in (
@@ -202,7 +204,7 @@ class Base(unittest.TestCase):
         host.app = APP
         host.initialize_components()
         self.assertTrue(pump(lambda: not host._engine_loading), 'the engine was never handed over')
-        # #69: the popup is built once the engine has arrived; drain it while CorrectionPopup is
+        # #69, #409: the popup is built once the engine has arrived, in a quiet moment; drain it while CorrectionPopup is
         # still patched, and let nothing queued outlive the test
         self.assertTrue(pump(lambda: getattr(host, 'correction_popup', None) is not None))
         self.addCleanup(setattr, host, '_shutting_down', True)

@@ -25,6 +25,10 @@ to the word.
 - While it is open it stays on its side, whatever its length becomes.
 - One column, never a row of words: words of different length with a note do not line up in a row,
   and nine of them would be as wide as the window.
+
+**The row apart** (#406, maintainer 2026-12-26): a tenth row with the number 0, for one word that may be meant
+although it sounds different. It stands behind the others, farthest from the word, with a thin line between, so
+that the nine rows look and stand as they do without it. With too little room it is the first to go.
 """
 from fomantic_qt import popup as fomantic_popup
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
@@ -38,13 +42,14 @@ from whisperwriter.ui.rec_indicator import needs_mask, x11_compositor_running
 from .anchored_popup import AnchoredPopup
 from .colour import qcolor
 
-MAX_ROWS = 9        # the digits
+MAX_ROWS = 9        # the digits 1 to 9; 0 is the row apart
 MIN_ROWS = 3        # with less room than this there is no list
 
 # In em of the list's font. The row's height is the correction view's own history row.
 ROW_EXTRA_EM = 0.3
 ROW_PADDING_EM = 0.5
 COLUMN_GAP_EM = 0.7
+APART_EM = 0.4      # between the rows and the row apart; the line is in the middle of it
 
 
 class CandidateList(QWidget):
@@ -58,9 +63,11 @@ class CandidateList(QWidget):
         self.setFocusPolicy(Qt.NoFocus)
         self.setMouseTracking(True)
         self._rows = []         # [(text, note)]
+        self._apart = None      # (text, note, the hint while it is shown), or None
         self._message = ''
         self._hint = ''
         self._shown = 0
+        self._apart_shown = False
         self._upwards = False
         self._active = 0
         self._pressed = None
@@ -68,26 +75,37 @@ class CandidateList(QWidget):
         self._note_font = QFont(font)
         self._note_font.setPixelSize(max(1, round(self._base_px * tokens.KEYCAP_FONT_EM)))
         self.row_px = QFontMetrics(font).lineSpacing() + tokens.px(ROW_EXTRA_EM, self._base_px)
+        self._gap_px = tokens.px(APART_EM, self._base_px)
 
     # -- content -----------------------------------------------------------------------
-    def set_rows(self, rows, message='', hint=''):
-        self._rows, self._message, self._hint = list(rows), message, hint
+    def set_rows(self, rows, message='', hint='', apart=None):
+        self._rows, self._message, self._hint, self._apart = list(rows), message, hint, apart
         self._active, self._pressed = 0, None
         self.update()
 
-    def set_shape(self, count, upwards):
-        """Show the first `count` rows, the first one on top or (`upwards`) at the bottom."""
+    def set_shape(self, count, upwards, apart=True):
+        """Show the first `count` rows, the first one on top or (`upwards`) at the bottom, and the row
+        apart, if there is one, when `apart`."""
         self._shown, self._upwards = min(count, len(self._rows)), upwards
+        self._apart_shown = apart and self._apart is not None
         self.update()
 
     def rows(self):
-        return self._rows[:self._shown]
+        """[(text, note)] of the rows on show, the row apart last."""
+        return self._rows[:self._shown] + ([self._apart[:2]] if self._apart_shown else [])
+
+    def number(self, row):
+        """The digit of a row."""
+        return 0 if self.is_apart(row) else row + 1
+
+    def is_apart(self, row):
+        return self._apart_shown and row == self._shown
 
     def message(self):
         return self._message
 
     def hint(self):
-        return self._hint
+        return self._apart[2] if self._apart_shown else self._hint
 
     def upwards(self):
         return self._upwards
@@ -96,31 +114,46 @@ class CandidateList(QWidget):
         return self._active
 
     def set_active(self, row):
-        if row != self._active and 0 <= row < self._shown:
+        if row != self._active and 0 <= row < len(self.rows()):
             self._active = row
             self.update()
 
     def hint_px(self):
-        return self.row_px if self._hint and not self._message else 0
+        return self.row_px if self.hint() and not self._message else 0
+
+    def apart_px(self):
+        """The height that the row apart adds."""
+        return self.row_px + (self._gap_px if self._shown else 0) if self._apart_shown else 0
+
+    def rows_px(self):
+        return self._shown * self.row_px + self.apart_px()
+
+    def plain_rows(self):
+        """How many rows are on show without the row apart."""
+        return self._shown
+
+    def most_px(self):
+        """The height of the longest list there can be."""
+        return (MAX_ROWS + 1) * self.row_px + self._gap_px
 
     def row_rect(self, row):
-        place = self._shown - 1 - row if self._upwards else row
-        top = self.hint_px() if self._upwards else 0
-        return QRect(0, top + place * self.row_px, self.width(), self.row_px)
+        away = self.rows_px() - self.row_px if self.is_apart(row) else row * self.row_px    # from the word's end
+        top = self.hint_px() + self.rows_px() - self.row_px - away if self._upwards else away
+        return QRect(0, top, self.width(), self.row_px)
 
     def hint_rect(self):
-        top = 0 if self._upwards else self._shown * self.row_px
+        top = 0 if self._upwards else self.rows_px()
         return QRect(0, top, self.width(), self.hint_px())
 
     def row_at(self, point):
-        return next((row for row in range(self._shown) if self.row_rect(row).contains(point)),
+        return next((row for row in range(len(self.rows())) if self.row_rect(row).contains(point)),
                     None)
 
     # -- the popup's content protocol ----------------------------------------------------
     def _columns(self):
         """(width of the numbers, of the texts, of the notes), px."""
         text, note = QFontMetrics(self.font()), QFontMetrics(self._note_font)
-        return (text.horizontalAdvance('9'),
+        return (max(text.horizontalAdvance(digit) for digit in '09'),
                 max((text.horizontalAdvance(t) for t, _ in self.rows()), default=0),
                 max((note.horizontalAdvance(n) for _, n in self.rows()), default=0))
 
@@ -130,12 +163,12 @@ class CandidateList(QWidget):
             return float(padding + QFontMetrics(self.font()).horizontalAdvance(self._message))
         rows = sum(self._columns()) + 2 * tokens.px(COLUMN_GAP_EM, self._base_px)
         return float(padding + max(rows, QFontMetrics(self._note_font).horizontalAdvance(
-            self._hint)))
+            self.hint())))
 
     minimum_width = preferred_width
 
     def height_for_width(self, _width):
-        return float(self.row_px * (1 if self._message else self._shown) + self.hint_px())
+        return float((self.row_px if self._message else self.rows_px()) + self.hint_px())
 
     def sizeHint(self):  # noqa: N802
         return QSize(round(self.preferred_width()), round(self.height_for_width(0)))
@@ -183,18 +216,25 @@ class CandidateList(QWidget):
             inner = rect.adjusted(padding, 0, -padding, 0)
             painter.setFont(self.font())
             painter.setPen(qcolor(tokens.HINT_TEXT))
-            painter.drawText(inner, Qt.AlignLeft | Qt.AlignVCenter, str(row + 1))
+            painter.drawText(inner, Qt.AlignLeft | Qt.AlignVCenter, str(self.number(row)))
             painter.setPen(qcolor(tokens.TEXT))
             painter.drawText(inner.adjusted(number_width + gap, 0, 0, 0),
                              Qt.AlignLeft | Qt.AlignVCenter, text)
             painter.setFont(self._note_font)
             painter.setPen(qcolor(tokens.HINT_TEXT))
             painter.drawText(inner, Qt.AlignRight | Qt.AlignVCenter, note)
-        if self._hint and self.hint_rect().intersects(event.rect()):
+        if self._apart_shown and self._shown:
+            rect = self.row_rect(self._shown)
+            middle = rect.bottom() + 1 + self._gap_px / 2 if self._upwards else rect.top() - self._gap_px / 2
+            ratio = self.devicePixelRatioF()
+            line = max(1, round(ratio)) / ratio         # whole device pixels, on their grid
+            painter.fillRect(QRectF(padding, round((middle - line / 2) * ratio) / ratio,
+                                    self.width() - 2 * padding, line), qcolor(tokens.MENU_DIVIDER))
+        if self.hint() and self.hint_rect().intersects(event.rect()):
             painter.setFont(self._note_font)
             painter.setPen(qcolor(tokens.HINT_TEXT))
             painter.drawText(self.hint_rect().adjusted(padding, 0, -padding, 0),
-                             Qt.AlignLeft | Qt.AlignVCenter, self._hint)
+                             Qt.AlignLeft | Qt.AlignVCenter, self.hint())
         painter.end()
 
 
@@ -235,6 +275,10 @@ class CandidatePopup(AnchoredPopup):
     def rows(self):
         return self._list.rows()
 
+    def has_apart(self):
+        """Whether the last of the rows on show is the row apart, the key 0."""
+        return bool(self.count()) and self._list.is_apart(self.count() - 1)
+
     def message(self):
         return self._list.message()
 
@@ -273,23 +317,22 @@ class CandidatePopup(AnchoredPopup):
         when not even MIN_ROWS fit."""
         target, area = self.target_rect(), self.boundary()
         self._list.set_shape(MAX_ROWS, False)
-        rows = self._list.rows()
-        wanted = len(rows) or 1
+        row_px, full = self._list.row_px, self._list.rows_px() or self._list.row_px
+        wanted = self._list.plain_rows()
         style, _width, height = self.measure('bottom left')
-        chrome = height - wanted * self._list.row_px
+        chrome = height - full
         space = {'bottom': area.bottom() - target.bottom(), 'top': target.top() - area.top()}
-        fits = {side: int((room - style.distance - chrome) // self._list.row_px)
-                for side, room in space.items()}
-        least = min(MIN_ROWS, wanted)
+        room = {side: px - style.distance - chrome for side, px in space.items()}
+        least = min(MIN_ROWS, wanted or 1) * row_px
         side = self._place[0].split()[0] if self.is_open() and self._place else None
-        if side is None or fits[side] < least:
+        if side is None or room[side] < least:
             # a message is followed by a list, which must find its room on the same side
-            full = wanted if rows else MAX_ROWS
-            side = next((s for s in ('bottom', 'top') if fits[s] >= full),
-                        max(('bottom', 'top'), key=fits.get))
-        if fits[side] < least:
+            need = full if self._list.rows() else self._list.most_px()
+            side = next((s for s in ('bottom', 'top') if room[s] >= need),
+                        max(('bottom', 'top'), key=room.get))
+        if room[side] < least:
             return False
-        self._list.set_shape(min(wanted, fits[side]), side == 'top')
+        self._list.set_shape(min(wanted, int(room[side] // row_px)), side == 'top', room[side] >= full)
         _style, width, height = self.measure('bottom left')      # with the rows it shows now
         position = f'{side} left'
         box = fomantic_popup.place(position, target, width, height, style.distance)
@@ -318,19 +361,20 @@ class CandidatePopup(AnchoredPopup):
         for animation in self.animations():
             animation.setCurrentTime(animation.duration())
 
-    def open_list(self, anchor, rows, message='', hint=''):
+    def open_list(self, anchor, rows, message='', hint='', apart=None):
         """Show `rows` ([(text, note)], at most MAX_ROWS) with `hint` under them, or one line
         `message`, at `anchor`, a QRect in the target's coordinates; a list that is up is changed
-        in place. False when not even MIN_ROWS of them fit."""
+        in place. `apart`: the row apart, (text, note, the hint that is there with it). False when not
+        even MIN_ROWS of the rows fit."""
         if self.phase() == 'out':       # the last one is still fading: end that now
             self._finish_fading()
         self._anchor = QRect(anchor)
-        self._list.set_rows(rows, message, hint)
+        self._list.set_rows(rows, message, hint, apart)
         if not self._arrange():
             self.close_list()
             return False
         self.setAccessibleDescription(message or ', '.join(
-            f'{number} {text}' for number, (text, _) in enumerate(self._list.rows(), 1)))
+            f'{self._list.number(row)} {text}' for row, (text, _) in enumerate(self._list.rows())))
         if self.is_open():
             self.relayout_popup()
             self._list.update()

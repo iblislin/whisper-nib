@@ -23,7 +23,7 @@ for folder in ('src', 'tests', 'tools'):
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
-from PySide6.QtGui import QKeyEvent  # noqa: E402
+from PySide6.QtGui import QKeyEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -89,7 +89,8 @@ class TheCopy(unittest.TestCase):
         def open_list():
             panel.edit.setPlainText('我問提好')
             cursor = panel.edit.textCursor()
-            cursor.setPosition(2)
+            cursor.setPosition(1)       # both characters: without a model a click takes only its word
+            cursor.setPosition(3, QTextCursor.KeepAnchor)
             panel.edit.setTextCursor(cursor)
             panel.ask_candidates()
             assert_within(self, lambda: panel._suggestions, 'the list opens')

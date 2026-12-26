@@ -2319,12 +2319,16 @@ This cannot be undone.</source>
         <translation>Alt+1-9，非注音輸入時 1-9</translation>
     </message>
     <message>
-        <source>Loading the pronunciation dictionary</source>
-        <translation>正在載入讀音字典</translation>
+        <source>0-9 or Alt+0-9</source>
+        <translation>0-9 或 Alt+0-9</translation>
     </message>
     <message>
-        <source>No pronunciation dictionary: the download failed</source>
-        <translation>沒有讀音字典：下載失敗</translation>
+        <source>Alt+0-9; 0-9 when not in Zhuyin</source>
+        <translation>Alt+0-9，非注音輸入時 0-9</translation>
+    </message>
+    <message>
+        <source>Loading the pronunciation dictionary</source>
+        <translation>正在載入讀音字典</translation>
     </message>
     <message>
         <source>No suggestions; just type</source>
@@ -2389,6 +2393,14 @@ This cannot be undone.</source>
     <message>
         <source>Label only: no paste, the window stays open</source>
         <translation>只標註，不貼上、不關閉</translation>
+    </message>
+    <message>
+        <source>The dictionary cannot be downloaded. Check the network. Try again in one minute.</source>
+        <translation>讀音字典下載失敗。請檢查網路，一分鐘後再試。</translation>
+    </message>
+    <message>
+        <source>The dictionary cannot be read. Install WhisperNib again.</source>
+        <translation>讀音字典打不開。請重新安裝 WhisperNib。</translation>
     </message>
     <message>
         <source>everything here has a label</source>
@@ -4506,12 +4518,16 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>無法從這裡下載模型</translation>
     </message>
     <message>
-        <source>Newest</source>
-        <translation>最新</translation>
+        <source>Recommended</source>
+        <translation>建議</translation>
     </message>
     <message>
         <source>Another choice</source>
         <translation>另一種選擇</translation>
+    </message>
+    <message>
+        <source>Better with the words of your dictionary, more often wrong with words that sound alike; no live preview</source>
+        <translation>詞庫裡的詞更準，但同音字較常選錯；沒有即時預覽</translation>
     </message>
     <message>
         <source>Older</source>
@@ -6647,6 +6663,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>程式結束時，逐字稿存不了檔，所以另外存了副本。裡面可能有逐字稿沒有的文字。</translation>
     </message>
     <message>
+        <source>Open the folders</source>
+        <translation>開啟資料夾</translation>
+    </message>
+    <message>
         <source>Delete</source>
         <translation>刪除</translation>
     </message>
@@ -6655,8 +6675,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>刪除副本</translation>
     </message>
     <message>
-        <source>Delete the kept copies ({count})? Text that is only in them is lost. This cannot be undone.</source>
-        <translation>要刪除留下的 {count} 份副本嗎？只在副本裡的文字會不見，無法復原。</translation>
+        <source>Delete the kept copies ({count})? Some may hold text that is nowhere else, even if their transcript is still in the list. That text is lost. This cannot be undone.</source>
+        <translation>要刪除留下的 {count} 份副本嗎？有些副本可能有別處沒有的文字，逐字稿還在清單上的也一樣。這些文字會不見，無法復原。</translation>
     </message>
     <message>
         <source>Delete transcripts</source>
@@ -7338,6 +7358,14 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Could not start the installer ({error})</source>
         <translation>無法啟動安裝程式（{error}）</translation>
+    </message>
+    <message>
+        <source>The update did not finish. WhisperNib ends now. Please start it again.
+
+Reason: {error}</source>
+        <translation>更新沒有完成，WhisperNib 即將結束。請再開啟一次。
+
+原因：{error}</translation>
     </message>
     <message>
         <source>Updating to {version}</source>

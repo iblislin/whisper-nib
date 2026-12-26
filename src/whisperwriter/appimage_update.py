@@ -22,8 +22,10 @@ somewhere, so an update is a rename in that folder. The steps, and what each is 
          tray icon there and its engine loaded or failed (finish); then the old program ends
       7. a new version that ends with an error before that is taken back: <name>.previous is renamed
          over <name> and started, and says so. When that rename is refused, <name>.previous is
-         started under that name and says where it is (#401). One that neither reports nor ends is
-         left alone after REPORT_TIMEOUT_S: killing it could hit a slow computer, and
+         started under that name and says where it is (#401). The program that updates stays until
+         the old one has come up, or has not ended for OLD_VERSION_WATCH_S; when it does not come
+         up either, it says so in a box before it ends. A new version that neither reports nor ends
+         is left alone after REPORT_TIMEOUT_S: killing it could hit a slow computer, and
          <name>.previous stays
 
 The file keeps its NAME, also when a version number is in it: menu entries, autostart entries,
@@ -47,6 +49,7 @@ BACKUP_SUFFIX = '.previous'
 NEW_SUFFIX = '.update'
 PREFLIGHT_TIMEOUT_S = 180       # without FUSE it unpacks 300 MB first
 REPORT_TIMEOUT_S = 180
+OLD_VERSION_WATCH_S = 20        # an old version started again that does not come up ends within seconds
 # The exit status of a start that found a WhisperNib already running (0: it brought that one to the
 # front; 3: single_instance.EXIT_NOT_RESPONDING). Neither says that the new file is broken.
 NOT_A_FAILURE = (0, 3)
@@ -189,14 +192,19 @@ def cli_install_main(argv, environ=None, sleep=time.sleep):
         finish_download(new, running.path(), args.version, environ)
         image = replace(running, new, args.version, installed, dest_dir)
         report.update(image=image, replaced=True)
-        process = start(image, [], environ)
-        watch = Watch(process, dest_dir)
-        while (state := watch.state()) == WAITING:
-            sleep(0.2)
+        try:
+            process = start(image, [], environ)
+        except OSError as error:        # taken back, as the tray does it (#401)
+            state, status = FAILED, _reason(error)
+        else:
+            watch = Watch(process, dest_dir)
+            while (state := watch.state()) == WAITING:
+                sleep(0.2)
+            status = process.returncode
         code = 1 if state == FAILED else 0
-        report.update(state=state, status=process.returncode)
+        report.update(state=state, status=status)
         if state == FAILED:
-            old = put_back(image, dest_dir, process.returncode)
+            old = put_back(image, dest_dir, status)
             report.update(put_back=old == image, started_again=old)
             if old is not None:
                 start(old, [], environ)
@@ -271,13 +279,13 @@ def put_back(image, dest_dir, status):
         _sync_folder(image)
     except OSError as error:
         old = backup_path(image)
-        print(f'updater: could not put {old} back: {_reason(error)}')
+        updater.say(f'updater: could not put {old} back: {_reason(error)}')
         if not (os.path.isfile(old) and os.access(old, os.X_OK)):
             old = None
     try:
         _write_pending(dest_dir, {**record, 'failed': status})
     except OSError as error:
-        print(f'updater: could not record the failed update: {_reason(error)}')
+        updater.say(f'updater: could not record the failed update: {_reason(error)}')
     return old
 
 
@@ -324,10 +332,10 @@ class Watch:
     """Whether the version just started has come up; state() is asked again until it is not
     WAITING. UNKNOWN: it runs, but did not report in time, or another WhisperNib answered."""
 
-    def __init__(self, process, dest_dir, clock=time.monotonic):
+    def __init__(self, process, dest_dir, clock=time.monotonic, timeout_s=None):
         self.process, self._clock = process, clock
         self._pending = updater.pending_path(dest_dir)
-        self._deadline = clock() + REPORT_TIMEOUT_S
+        self._deadline = clock() + (REPORT_TIMEOUT_S if timeout_s is None else timeout_s)
 
     def state(self):
         status = self.process.poll()        # before the file: one that reports and ends has started

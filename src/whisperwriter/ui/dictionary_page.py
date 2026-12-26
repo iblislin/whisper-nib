@@ -42,6 +42,7 @@ from whisperwriter import prompt_budget
 from whisperwriter import server_details
 from whisperwriter import word_lists
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.lock_rests import beside_a_window
 from whisperwriter.ui import theme
 from whisperwriter.ui.settings_widgets import make_list_editor, validate_comma_item
 from whisperwriter.ui.stylesheet import ROLE
@@ -625,7 +626,8 @@ class DictionaryPage(QWidget):
                         done = change._replace(before=getattr(dictionary, what)(change.word))
                 except pd.HandFileError as error:
                     failed = change, error.reason
-            entries = dictionary.entries()
+            with beside_a_window():         # Python on a worker makes the window wait (#373)
+                entries = dictionary.entries()
             room = prompt_budget.room_for('word_list', prompt_budget.details_for(**context['model']),
                                           context['model']['use_api'])
             tokenizer, uncounted = None, ''

@@ -14,6 +14,8 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import gzip
+import pathlib
 import tempfile
 import threading
 import unittest
@@ -163,6 +165,34 @@ class Case(unittest.TestCase):
 
     def rows(self, name='corrections.jsonl'):
         return read_jsonl(os.path.join(self.tmp, name))
+
+
+class BeforeTheIdleQueue(Case):
+    """#373: a list that is opened before the idle queue came to read the dictionary."""
+    dictionary_is_read = False
+
+    def make_engine(self):
+        self.read = []
+
+        def lexicon():
+            self.read.append(1)
+            return hc.Lexicon(hc.parse_cedict(CEDICT_LINES))
+        return hc.CandidateEngine(lexicon, lambda: FakeRanker(('問題',)), None)
+
+    def test_it_opens_and_the_queue_changes_nothing_on_it(self):
+        self.select(3, 5)
+        self.panel.ask_candidates()
+        rows = self.list_open().rows()
+        self.assertEqual(rows[0], ('問題', cpn.tr('same sound')))
+        with mock.patch.object(cpn, 'candidates_enabled', lambda: True), \
+                mock.patch.object(cpn, 'default_candidate_engine', lambda: self.panel.candidates):
+            cpn.prepare_candidates()
+        self.settle()
+        self.assertTrue(self.is_open())
+        self.assertEqual(self.panel.candidate_popup.rows(), rows)
+        self.assertEqual(self.read, [1], 'the dictionary is read once')
+        self.key(Qt.Key_1)
+        self.assertEqual(self.edit.toPlainText(), FIXED)
 
 
 class Opening(Case):
@@ -320,8 +350,10 @@ class TypingGoesOn(Case):
         QApplication.sendEvent(self.edit, commit)
         self.assertEqual(self.edit.toPlainText(), '我覺得文題不好')
 
-    def test_a_digit_beyond_the_list_is_typed(self):
+    def test_a_digit_beyond_the_list_closes_it_and_the_next_one_is_typed(self):
         self.assertLess(self.popup.count(), 9)
+        self.key(Qt.Key_9)
+        self.assertEqual((self.edit.toPlainText(), self.selected(), self.is_open()), (DRAFT, '問提', False))
         self.key(Qt.Key_9)
         self.assertEqual(self.edit.toPlainText(), '我覺得9不好')
 
@@ -443,6 +475,143 @@ class Recording(Case):
         self.panel.submit()
         self.assertEqual(self.rows()[-1]['action'], 'edit')
         self.assertNotIn('choices', self.rows()[-1])
+
+
+class CloseSound(Case):
+    """The row apart, the key 0 (#406): one word that sounds different and fits clearly better."""
+    fits = 9.0          # nats of the sentence for it
+
+    def make_engine(self):
+        fits = self.fits
+
+        class Ranker(FakeRanker):
+            def score(self, texts):
+                return [n + fits * ('問低' in t) for n, t in zip(super().score(texts), texts)]
+        lines = CEDICT_LINES + ['低 低 [di1] /low/']
+        return hc.CandidateEngine(lambda: hc.Lexicon(hc.parse_cedict(lines)), lambda: Ranker(('問題',)),
+                                  close={('initial', 'd', 't'): -1.0}, narrow={})
+
+    def setUp(self):
+        super().setUp()
+        self.drag(3, 5)
+        self.popup = self.list_open()
+
+    def test_zero_picks_it_with_alt_and_on_the_keypad_too(self):
+        self.assertTrue(self.popup.has_apart())
+        self.assertEqual(self.popup.rows()[-1], ('問低', cpn.tr('near sound')))
+        self.assertEqual(self.popup.rows()[0][0], '問題', 'the other rows are as they were')
+        for modifiers in (Qt.NoModifier, Qt.AltModifier, Qt.KeypadModifier):
+            self.key(Qt.Key_0, modifiers)
+            self.assertEqual(self.edit.toPlainText(), '我覺得問低不好')
+            self.assertFalse(self.is_open())
+            self.edit.undo()
+            self.drag(3, 5)
+            self.list_open()
+
+    def test_its_place_in_the_list_is_no_digit_of_the_others(self):
+        others = self.popup.count() - 1
+        self.assertLess(others, 9)
+        self.key(Qt.Key_1 + others)
+        self.assertEqual((self.edit.toPlainText(), self.is_open()), (DRAFT, False), 'as beyond every list')
+
+    def test_the_arrows_enter_and_a_click_reach_it(self):
+        self.key(Qt.Key_Up)
+        self.assertEqual(self.popup.active(), self.popup.count() - 1)
+        self.key(Qt.Key_Return)
+        self.assertEqual(self.edit.toPlainText(), '我覺得問低不好')
+        self.edit.undo()
+        self.drag(3, 5)
+        self.list_open()
+        assert_within(self, lambda: self.popup.phase() == 'shown', 'the list has come in')
+        rows = self.popup.widget()
+        QTest.mouseClick(rows, Qt.LeftButton, Qt.NoModifier, rows.row_rect(self.popup.count() - 1).center())
+        self.assertEqual(self.edit.toPlainText(), '我覺得問低不好')
+
+    def test_the_record_says_which_row_it_was_and_how_many_there_were(self):
+        shown = self.popup.count()
+        self.key(Qt.Key_0)
+        self.key(Qt.Key_Return)
+        (choice,) = self.rows()[-1]['choices']
+        self.assertEqual({k: choice[k] for k in ('old', 'new', 'rank', 'shown', 'sound', 'learned')},
+                         {'old': '問提', 'new': '問低', 'rank': 10, 'shown': shown, 'sound': 'close',
+                          'learned': False})
+
+    def test_the_hint_names_the_key(self):
+        self.key(Qt.Key_Escape)
+        for locale, keys in (('en_US', '0-9 or Alt+0-9'), ('zh_TW', 'Alt+0-9; 0-9 when not in Zhuyin')):
+            method = mock.Mock()
+            method.locale.return_value.name.return_value = locale
+            self.select(0, 0)       # a press on the selection would drag the text away
+            with mock.patch('PySide6.QtGui.QGuiApplication.inputMethod', lambda: method):
+                self.drag(3, 5)
+                self.assertEqual(self.list_open().hint(), cpn.tr(keys), locale)
+            self.key(Qt.Key_Escape)
+
+    def test_an_input_methods_zero_goes_its_own_way(self):
+        # as with the other digits: what a Zhuyin input method takes never comes as a key
+        QApplication.sendEvent(self.edit, QInputMethodEvent('ㄢ', []))
+        self.assertFalse(self.is_open())
+
+
+class NoCloseSound(CloseSound):
+    """The same list without a word that is clearly better."""
+    fits = 2.0
+    test_zero_picks_it_with_alt_and_on_the_keypad_too = None
+    test_its_place_in_the_list_is_no_digit_of_the_others = None
+    test_the_arrows_enter_and_a_click_reach_it = None
+    test_the_record_says_which_row_it_was_and_how_many_there_were = None
+    test_the_hint_names_the_key = None
+
+    def test_ctrl_0_is_not_the_lists(self):
+        event = QKeyEvent(QEvent.KeyPress, Qt.Key_0, Qt.ControlModifier)
+        self.assertFalse(self.panel._candidate_key(event))
+        self.assertTrue(self.is_open())
+
+
+class ADigitWithoutARow(Case):
+    """The user looked for a row that is not there: the list closes and nothing is typed over the word. The next
+    digit is text again."""
+
+    def open_with(self, rows):
+        found = [hc.Suggestion(3, 5, f'字{n}', n, 'homophone', '', 1.0, False) for n in range(1, rows + 1)]
+        patch = mock.patch.object(self.panel.candidates, 'suggest', lambda *_a, **_k: found)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.select(0, 0)
+        self.drag(3, 5)
+        popup = self.list_open()
+        self.assertEqual((popup.count(), popup.has_apart()), (rows, False))
+        self.assertNotIn('0', popup.hint(), 'the hint names 0 only with a tenth row')
+
+    def check(self, key, digit):
+        for modifiers in (Qt.NoModifier, Qt.KeypadModifier, Qt.AltModifier):
+            with self.subTest(modifiers):
+                event = QKeyEvent(QEvent.KeyPress, key, modifiers, digit)
+                self.assertTrue(self.panel.eventFilter(self.edit, event), 'taken: nobody else gets it')
+                self.assertEqual((self.edit.toPlainText(), self.selected(), self.is_open()), (DRAFT, '問提', False))
+                held = QKeyEvent(QEvent.KeyPress, key, modifiers, digit, True)
+                self.assertTrue(self.panel.eventFilter(self.edit, held), 'a held key is still the same press')
+                self.select(0, 0)
+                self.drag(3, 5)
+                self.list_open()
+        self.key(key)
+        self.key(key)
+        self.assertEqual(self.edit.toPlainText(), f'我覺得{digit}不好')
+
+    def test_nine_rows_and_0(self):
+        self.open_with(9)
+        self.check(Qt.Key_0, '0')
+
+    def test_five_rows_and_7(self):
+        self.open_with(5)
+        self.check(Qt.Key_7, '7')
+
+    def test_the_last_row_has_its_digit(self):
+        for rows, key in ((9, Qt.Key_9), (5, Qt.Key_5)):
+            self.open_with(rows)
+            self.key(key)
+            self.assertEqual(self.edit.toPlainText(), f'我覺得字{rows}不好')
+            self.edit.undo()
 
 
 class LearnsFromTheUser(Case):
@@ -787,7 +956,9 @@ class SlowAnswers(Case):
 
 
 class NoDictionary(Case):
+    """It cannot be read, and a network would not help."""
     dictionary_is_read = False
+    error, says = OSError, cpn.CANDIDATES_FAILED
 
     def make_engine(self):
         self.release = threading.Event()
@@ -795,7 +966,7 @@ class NoDictionary(Case):
 
         def download():
             self.release.wait(10)
-            raise OSError('offline')
+            raise self.error('no file')
         return hc.CandidateEngine(download, can_warm=lambda: False)
 
     def test_the_wait_and_the_failure_are_said_and_typing_goes_on(self):
@@ -805,11 +976,81 @@ class NoDictionary(Case):
         self.assertEqual(popup().message(), cpn.tr(cpn.CANDIDATES_LOADING))
         with mock.patch('builtins.print'):
             self.release.set()
-            assert_within(self, lambda: popup().message() == cpn.tr(cpn.CANDIDATES_FAILED),
-                          'the failure is said')
-        self.key(Qt.Key_1)
-        self.assertEqual(self.edit.toPlainText(), '我覺得問1不好')
-        self.assertFalse(popup().is_open())
+            assert_within(self, lambda: popup().message() == cpn.tr(self.says), 'the failure is said')
+            self.key(Qt.Key_1)
+            self.assertEqual(self.edit.toPlainText(), '我覺得問1不好')
+            self.assertFalse(popup().is_open())
+            self.double_click(1)        # within the minute it is not asked for again, and says the same
+            assert_within(self, lambda: popup().is_open() and popup().message() == cpn.tr(self.says),
+                          'the same reason again')
+
+
+class NoDownload(NoDictionary):
+    """The program's file is missing or damaged, and the network does not give another one."""
+    error, says = hc.DownloadFailed, cpn.CANDIDATES_NO_DOWNLOAD
+
+    def test_the_two_reasons_have_two_texts(self):
+        self.assertNotEqual(cpn.tr(cpn.CANDIDATES_NO_DOWNLOAD), cpn.tr(cpn.CANDIDATES_FAILED))
+
+
+class TheProgramsDictionaryIsRefused(Case):
+    """In this order: another one is made from the download, and nobody is told; without a network the text says
+    so; "install again" comes only when the way out cannot be tried."""
+    dictionary_is_read = False
+
+    def make_engine(self):
+        self.folder = os.path.join(self.tmp, 'dictionaries')
+        damaged = os.path.join(self.tmp, 'damaged.bin')
+        with open(hc.shipped_lexicon_path(), 'rb') as f:
+            data = bytearray(f.read())
+        data[-1] ^= 1           # the head is right
+        with open(damaged, 'wb') as f:
+            f.write(data)
+        self.page = os.path.join(self.tmp, 'cedict.txt.gz')     # what the network gives, when it is there
+        for name, value in (('shipped_lexicon_path', lambda: damaged), ('dictionary_dir', lambda: self.folder)):
+            patch = mock.patch.object(hc, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        fetch = hc.ensure_cedict
+        self.said = []
+        said = mock.patch('builtins.print', lambda *words, **_: self.said.append(' '.join(map(str, words))))
+        said.start()
+        self.addCleanup(said.stop)
+        return hc.CandidateEngine(
+            lambda: hc.load_lexicon(cedict=lambda: fetch(url=pathlib.Path(self.page).as_uri())),
+            can_warm=lambda: False)
+
+    def network(self):
+        with gzip.open(self.page, 'wt', encoding='utf-8') as f:
+            f.write('\n'.join(CEDICT_LINES) + '\n')
+
+    def messages(self):
+        """Double-click, wait for the answer; every message that was shown on the way."""
+        shown, open_list = [], self.panel._open_candidates
+
+        def note(rows, message='', **more):
+            shown.append(message)
+            return open_list(rows, message, **more)
+        with mock.patch.object(self.panel, '_open_candidates', note):
+            self.drag(3, 5)
+            self.settle()
+        self.assertTrue(any('cannot be read' in line for line in self.said), 'control: it was refused')
+        return [m for m in shown if m and m != cpn.tr(cpn.CANDIDATES_LOADING)]
+
+    def test_the_download_works_a_list_and_no_message(self):
+        self.network()
+        self.assertEqual(self.messages(), [])
+        self.assertIn('問題', [text for text, _ in self.list_open().rows()])
+        self.assertIn(hc.LEXICON_FILE, os.listdir(self.folder))
+
+    def test_the_download_fails_the_text_is_about_the_network(self):
+        self.assertEqual(self.messages(), [cpn.tr(cpn.CANDIDATES_NO_DOWNLOAD)])
+
+    def test_it_cannot_be_tried_the_text_is_about_the_installation(self):
+        self.network()
+        with open(self.folder, 'w'):        # a file where the folder has to be
+            pass
+        self.assertEqual(self.messages(), [cpn.tr(cpn.CANDIDATES_FAILED)])
 
 
 class InTheCorrectionWindow(Case):
@@ -1043,6 +1284,57 @@ class Room(unittest.TestCase):
             hint = popup.widget().hint_rect()
             self.assertFalse(any(hint.intersects(popup.widget().row_rect(r)) for r in range(9)))
             self.assertEqual(hint.top() > popup.widget().row_rect(8).top(), y == 100)
+            popup.close_list()
+
+    APART = ('住', 'near sound', 'all keys')
+
+    def test_the_row_apart_is_the_farthest_and_moves_none_of_the_others(self):
+        _window, popup = self.window()
+        for y in (100, 900):
+            word = QRect(440, y, 34, 24)
+            places = []
+            for apart in (None, self.APART):
+                self.assertTrue(self.open(popup, word, self.SCREEN, hint='keys', apart=apart))
+                self.assert_next_to(popup, word, self.SCREEN, below=y == 100)
+                self.assertEqual((popup.count(), popup.has_apart()), (10, True) if apart else (9, False))
+                self.assertEqual(popup.hint(), 'all keys' if apart else 'keys')
+                places.append([popup.mapToGlobal(popup.row_rect(row).topLeft()).y() for row in range(9)])
+                rows = popup.widget()
+                rects = [rows.row_rect(row) for row in range(popup.count())] + [rows.hint_rect()]
+                self.assertFalse(any(a.intersects(b) for i, a in enumerate(rects) for b in rects[:i]))
+                self.assertTrue(all(rows.rect().contains(rect) for rect in rects))
+                if apart:
+                    ninth, tenth = rects[8], rects[9]
+                    gap = max(tenth.top() - ninth.bottom(), ninth.top() - tenth.bottom()) - 1
+                    self.assertGreater(gap, rows.row_px / 8, 'it stands a little apart')
+                    self.assertEqual([rows.number(r) for r in range(10)], [1, 2, 3, 4, 5, 6, 7, 8, 9, 0])
+                    self.assertIn('9 字8, 0 住', popup.accessibleDescription())
+                popup.close_list()
+            self.assertEqual(places[0], places[1])
+
+    def test_with_too_little_room_the_row_apart_goes_first(self):
+        _window, popup = self.window()
+        word = QRect(40, 40, 34, 24)
+        seen = set()
+        for height in range(200, 520, 4):
+            screen = QRect(0, 0, 900, height)
+            if self.open(popup, word, screen, hint='keys', apart=self.APART):
+                self.assert_next_to(popup, word, screen, below=True)
+                if popup.has_apart():
+                    self.assertEqual(popup.count(), 10, height)
+                self.assertEqual(popup.hint(), 'all keys' if popup.has_apart() else 'keys')
+                seen.add((popup.count(), popup.has_apart()))
+            popup.close_list()
+        self.assertTrue({(3, False), (9, False), (10, True)} <= seen, seen)
+
+    def test_the_row_apart_alone(self):
+        _window, popup = self.window()
+        for y in (100, 1000):
+            word = QRect(440, y, 34, 20)
+            self.assertTrue(self.open(popup, word, self.SCREEN, [], apart=self.APART))
+            self.assertEqual((popup.count(), popup.rows(), popup.has_apart()), (1, [self.APART[:2]], True))
+            self.assertEqual(popup.widget().number(0), 0)
+            self.assertEqual(popup.widget().row_rect(0).height(), popup.widget().row_px)
             popup.close_list()
 
     def test_without_a_compositor_it_is_cut_to_its_box_and_does_not_fade(self):

@@ -1318,6 +1318,31 @@ def repo_skill_files(relative=('server', 'skill', 'whisper-server-setup')):
     return count
 
 
+def repo_dictionary():
+    """The SHA-256 of the pronunciation dictionary in the checkout."""
+    with open(os.path.join(REPO, 'src', 'whisperwriter', 'lexicon-1.bin'), 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def candidate_model_pin():
+    """The SHA-256 of the language model of the list of candidates (#275)."""
+    with open(os.path.join(REPO, 'packaging', 'linux', 'pins.env'), encoding='utf-8') as f:
+        return re.search(r'(?m)^CANDIDATE_MODEL_SHA256=(\S+)$', f.read()).group(1)
+
+
+def check_dictionary(rep):
+    """#373, #275: the frozen app carries the pronunciation dictionary and the language model of the list of
+    candidates, byte for byte (selftest.add_dictionary)."""
+    if rep.get('dictionary') != repo_dictionary():
+        fail(f'the frozen app has the pronunciation dictionary {rep.get("dictionary")!r}, the repository '
+             f'{repo_dictionary()}: lexicon-1.bin (whisperwriter.spec datas)')
+    ok('pronunciation dictionary: as in the repository')
+    if rep.get('candidate_model') != candidate_model_pin():
+        fail(f'the frozen app has the language model {rep.get("candidate_model")!r} for the list of candidates, '
+             f'pinned {candidate_model_pin()} (packaging/linux/pins.env, whisperwriter.spec datas)')
+    ok('language model of the list of candidates: the pinned one')
+
+
 def check_skill(rep):
     """#67: the frozen app finds as many files of the server setup skill as the repository has,
     so Settings > API saves the whole skill offline. A spec that forgot the folder finds 0, one
@@ -1483,6 +1508,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     check_keyring(rep)
     check_accessibility(rep)
     check_packed_model(rep)
+    check_dictionary(rep)
     check_library_not_held(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
@@ -1558,6 +1584,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
     check_keyring(rep)
     check_accessibility(rep)
     check_packed_model(rep)
+    check_dictionary(rep)
     check_library_not_held(rep)
     if rep.get('no_model') is not True:
         fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "

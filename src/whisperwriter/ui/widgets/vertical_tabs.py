@@ -20,8 +20,10 @@ leaving a focus ring); Up / Down move the selection among the visible items.
 The selected item's box glides from the old item to the new one (`_Highlight`, #147) while the
 page itself changes at once; with less motion asked for, it is simply at the new item.
 """
+import contextlib
 import math
 
+import shiboken6
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (
@@ -39,6 +41,33 @@ from .live_animation import live_animation, while_alive
 
 def _base(widget):
     return max(1, widget.fontInfo().pixelSize())
+
+
+@contextlib.contextmanager
+def bar_from_the_start(area, room):
+    """Show the page `area` in `room` (a QSize) with its scroll bar from the first moment, if it needs one
+    (#409). A page that was never shown may not know its height yet: Qt then lays it out over the whole
+    width, finds that it is too high, shows the bar, and lays all of it out again for the width that is
+    left. The rule is Qt's own (QScrollAreaPrivate::updateScrollBars): too high at the whole width."""
+    policy = Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    body = area.widget() if isinstance(area, QScrollArea) else None
+    if (body is None or area.isVisible() or not area.widgetResizable()
+            or area.verticalScrollBarPolicy() != policy or area.verticalScrollBar().maximum() > 0):
+        yield
+        return
+    frame = 2 * area.frameWidth()
+    height = body.minimumSizeHint().height()
+    if body.sizePolicy().hasHeightForWidth() or body.hasHeightForWidth():
+        height = max(height, body.heightForWidth(room.width() - frame))
+    if height <= room.height() - frame:
+        yield
+        return
+    area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+    try:
+        yield
+    finally:
+        if shiboken6.isValid(area):
+            area.setVerticalScrollBarPolicy(policy)     # (by now the bar has something to scroll)
 
 
 def _with_gap(icon, side, gap, dpr):
@@ -382,6 +411,16 @@ class VerticalTabs(QWidget):
         if 0 <= index < self.count():
             self._select(index)
 
+    def page_room(self):
+        """The size a page gets (a QSize), also while the window was never shown: its layouts hand their
+        sizes down only when they are asked to."""
+        if not self.isVisible():
+            for widget in (self.window(), self, self._pane):
+                layout = QWidget.layout(widget)
+                if layout is not None:
+                    layout.activate()
+        return self._stack.size()
+
     def setTabVisible(self, index, visible):
         button = self._tabs()[index][2]
         button.setVisible(bool(visible))
@@ -532,7 +571,8 @@ class VerticalTabs(QWidget):
         if changed:
             self.switching.emit(index)
         self._current = index
-        self._stack.setCurrentIndex(index)
+        with bar_from_the_start(self._stack.widget(index), self._stack.size()):
+            self._stack.setCurrentIndex(index)
         self._sync_checks()
         if changed:
             self._highlight.go(old_top, glide)

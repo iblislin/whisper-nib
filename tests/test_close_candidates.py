@@ -1,0 +1,282 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#406: behind its rows the candidate list offers ONE word whose sound is only close
+(whisperwriter.close_sounds and CandidateEngine), when that is clearly better than the text as it is.
+
+The dictionary is a handful of lines written for these tests, and every sentence is synthetic. Most tests
+bring their own table of exchanges, so that they do not depend on what the count found.
+
+Run: python -m unittest tests.test_close_candidates
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+
+from whisperwriter import close_sounds as cs  # noqa: E402
+from whisperwriter import homophone_candidates as hc  # noqa: E402
+from whisperwriter import learned_corrections as lc  # noqa: E402
+from whisperwriter.terms import Term, TermSource  # noqa: E402
+
+CEDICT = """\
+卡 卡 [ka3] /card/
+咖 咖 [ka1] /coffee/
+卡住 卡住 [ka3 zhu4] /to jam/
+住 住 [zhu4] /to live/
+注 注 [zhu4] /to pour/
+出 出 [chu1] /to go out/
+初 初 [chu1] /beginning/
+除 除 [chu2] /to remove/
+處 处 [chu4] /place/
+楚 楚 [chu3] /clear/
+男 男 [nan2] /male/
+藍 蓝 [lan2] /blue/
+籃 篮 [lan2] /basket/
+難 难 [nan2] /hard/
+球 球 [qiu2] /ball/
+流 流 [liu2] /to flow/
+門 门 [men2] /door/
+了 了 [le5] /particle/
+男難 男难 [nan2 nan2] /made up/
+男藍 男蓝 [nan2 nan2] /made up, read in another way than its characters/
+卡除 卡除 [ka3 chu2] /made up/
+這 这 [zhe4] /this/
+次 次 [ci4] /time/
+刺 刺 [ci4] /thorn/
+這字 这字 [zhe4 zi4] /made up/
+"""
+STOP = ('initial', 'z', 'c')            # said zh, written ch
+STUCK = {STOP: -2.0}
+
+
+def lexicon():
+    return hc.Lexicon(hc.parse_cedict(CEDICT.splitlines()))
+
+
+class Likes(hc.Ranker):
+    """Some nats for each text that holds a word."""
+    name = 'likes'
+
+    def __init__(self, **words):
+        self.words, self.calls = words, []
+
+    def score(self, texts):
+        self.calls.append(texts)
+        return [sum(n for w, n in self.words.items() if w in t) for t in texts]
+
+
+def engine(ranker=None, close=STUCK, narrow=None, **more):
+    return hc.CandidateEngine(lexicon, lambda: ranker or Likes(), close=close, narrow=narrow or {}, **more)
+
+
+def texts(found):
+    return [s.text for s in found]
+
+
+class Near(unittest.TestCase):
+    def test_a_written_sound_leads_to_what_may_have_been_said(self):
+        self.assertEqual(cs.near('c|u', STUCK), [('z|u', -2.0)])
+
+    def test_never_the_other_way_round(self):
+        self.assertEqual(cs.near('z|u', STUCK), [])
+
+    def test_a_rime_changes_behind_every_medial(self):
+        table = {('rime', 'an', 'en'): -2.4}
+        self.assertEqual([cs.near(key, table)[0][0] for key in ('b|en', 'x|in', 'g|uen', 'q|vn')],
+                         ['b|an', 'x|ian', 'g|uan', 'q|van'])
+
+    def test_the_table_that_ships_has_the_prices_of_the_count(self):
+        for (part, said, written), price in cs.PRICES.items():
+            self.assertIn(part, ('initial', 'medial', 'rime'))
+            self.assertNotEqual(said, written)
+            self.assertLessEqual(price, hc.PRIOR['tw-near'])
+
+    def test_the_count_did_not_find_the_exchange_of_the_issue(self):
+        # 1 case in 6,723 for r7.1 and for r8.1, no more than chance: only the narrow case offers 卡住 for 卡出
+        self.assertNotIn(STOP, cs.PRICES)
+
+
+class List(unittest.TestCase):
+    SENTENCE = '門卡出了'
+    CLEAR = 2.0 + hc.CLOSE_MARGIN + 0.1     # above the price of STUCK and the margin
+
+    def both(self, ranker, start, end, close=STUCK, **more):
+        """(the list without close sounds, with them)."""
+        return [engine(ranker, table, **more).suggest(self.SENTENCE, start, end) for table in ({}, close)]
+
+    def test_the_rows_are_the_same_and_the_close_word_stands_behind_them(self):
+        for start, end, word in ((2, 3, '住'), (2, 2, '住'), (1, 3, '卡住')):
+            with self.subTest(word=word, start=start):
+                before, now = self.both(Likes(卡住=20.0), start, end)
+                self.assertTrue(before)
+                self.assertEqual(now[:-1], before)
+                self.assertEqual((now[-1].text, now[-1].rank, now[-1].sound, now[-1].kind, now[-1].learned),
+                                 (word, hc.CLOSE_RANK, 'close', 'same', False))
+                self.assertEqual(self.SENTENCE[:now[-1].start] + now[-1].text + self.SENTENCE[now[-1].end:],
+                                 '門卡住了')
+
+    def test_it_has_the_same_rank_whatever_the_limit_is(self):
+        for limit in (1, 9, 1000):
+            found = engine(Likes(卡住=20.0)).suggest(self.SENTENCE, 2, 3, limit=limit)
+            self.assertEqual((found[-1].text, found[-1].rank), ('住', 10))
+            self.assertEqual(len(found), min(limit, 4) + 1)
+
+    def test_only_a_word_that_is_clearly_better_than_the_text(self):
+        # its price counts too: 2.0 of the 4.1 nats
+        for nats, there in ((0.0, False), (2.1, False), (self.CLEAR - 0.2, False), (self.CLEAR, True)):
+            before, now = self.both(Likes(卡住=nats), 2, 3)
+            self.assertEqual(len(now) - len(before), there, nats)
+
+    def test_a_text_that_is_right_gets_none(self):
+        # what the sentence likes is the text as it is, and a close word gains nothing over it
+        before, now = self.both(Likes(卡出=9.0, 卡住=9.0), 2, 3)
+        self.assertEqual(now, before)
+
+    def test_never_more_than_one(self):
+        found = engine(Likes(卡住=20.0, 卡注=30.0)).suggest(self.SENTENCE, 2, 3)
+        self.assertEqual([s.text for s in found if s.sound == 'close'], ['注'])
+
+    def test_what_the_user_writes_often_counts(self):
+        class Often(lc.Learned):
+            def used(self, text):
+                return 15 if text == '住' else 0
+        likes = Likes(卡住=self.CLEAR - 0.5)
+        self.assertNotIn('住', texts(engine(likes, learned=lambda: lc.Learned()).suggest(self.SENTENCE, 2, 3)))
+        self.assertIn('住', texts(engine(likes, learned=Often).suggest(self.SENTENCE, 2, 3)))
+
+    def test_an_order_that_knows_nothing_of_the_text_has_no_such_row(self):
+        made = hc.CandidateEngine(lexicon, close={('initial', 'z', 'c'): 100.0}, narrow=cs.NARROW)
+        for start, end in ((2, 3), (1, 3)):
+            found = made.suggest(self.SENTENCE, start, end)
+            self.assertTrue(found)
+            self.assertNotIn('close', {s.sound for s in found})
+        self.assertFalse(made.ranker.uses_context, 'control: this is that order')
+
+    def test_it_can_be_the_only_row(self):
+        likes = Likes(球=20.0)
+        self.assertEqual(engine(likes, {}).suggest('流', 0, 1), [], 'control: nothing sounds like it')
+        found = engine(likes, {('initial', 'q', 'l'): -1.0}).suggest('流', 0, 1)
+        self.assertEqual([(s.text, s.rank) for s in found], [('球', hc.CLOSE_RANK)])
+
+    def test_only_one_sound_of_a_word_differs(self):
+        table = {('initial', 'n', 'l'): -2.0}
+        for word, there in (('男籃', True), ('藍難', True), ('男難', False)):
+            found = texts(engine(Likes(**{word: 20.0}), table).suggest('藍籃', 0, 2, limit=1000))
+            self.assertEqual(word in found, there, word)
+
+    def test_a_word_of_the_same_sound_is_never_called_close(self):
+        # 處 sounds like 出 already; a table that also leads there changes nothing about it
+        table = {('initial', 'c', 'c'): -2.0}
+        found = engine(Likes(卡處=20.0), table).suggest(self.SENTENCE, 2, 3, limit=1000)
+        self.assertEqual({s.sound for s in found}, {'homophone'})
+
+    def test_a_text_that_both_ways_lead_to_is_offered_once(self):
+        # the whole word sounds the same, and its second character alone is close
+        found = engine(Likes(男難=20.0), {('initial', 'n', 'l'): -2.0}).suggest('男藍', 0, 2, limit=1000)
+        self.assertEqual([s.sound for s in found if s.text == '男難'], ['homophone'])
+
+    def test_a_click_selects_what_it_selected_before(self):
+        for position in range(len(self.SENTENCE)):
+            spans = {engine(Likes(卡住=50.0), close=table).word_at(self.SENTENCE, position)
+                     for table in (STUCK, {})}
+            self.assertEqual(len(spans), 1, position)
+
+    def test_what_the_user_replaced_before_stays_learned(self):
+        class Before(lc.Learned):
+            def bonuses(self, span, now=None):
+                return {'住': 4.0} if span == '出' else {}
+        found = engine(Likes(卡住=20.0), learned=Before).suggest(self.SENTENCE, 2, 3)
+        self.assertEqual((found[0].text, found[0].sound, found[0].learned), ('住', 'learned', True))
+        self.assertEqual(texts(found).count('住'), 1)
+
+    def test_a_blocked_word_is_not_offered(self):
+        class Blocked(TermSource):
+            def terms(self):
+                return ()
+
+            def blocked(self):
+                return frozenset({'住'})
+        likes = Likes(卡住=20.0)
+        self.assertIn('住', texts(engine(likes).suggest(self.SENTENCE, 2, 3)), 'control')
+        self.assertNotIn('住', texts(engine(likes, own=Blocked()).suggest(self.SENTENCE, 2, 3)))
+
+    def test_the_model_gets_a_bounded_number_and_no_word_of_the_same_sound_is_cut_for_a_close_one(self):
+        for same, close in ((4, 1), (2, 1), (400, 1), (4, 0)):
+            with self.subTest(same=same, close=close), mock.patch.object(hc, 'MAX_CANDIDATES', same), \
+                    mock.patch.object(hc, 'MAX_CLOSE', close):
+                likes = Likes()
+                sounds = [s.sound for s in engine(likes).suggest(self.SENTENCE, 2, 3, limit=1000)]
+                self.assertEqual(sounds, ['homophone'] * min(same, 4))
+                self.assertEqual(len(likes.calls[-1]), 1 + min(same, 4) + close)
+
+    def test_the_app_offers_both_kinds(self):
+        app = hc.CandidateEngine(lexicon)
+        self.assertEqual((app.close, app.narrow), (cs.PRICES, cs.NARROW))
+
+
+class NoWordSelected(unittest.TestCase):
+    """The narrow case: what is selected is no word, a word that differs only in aspiration is one."""
+
+    def ask(self, text, start, end, narrow=cs.NARROW, close=None, likes=None, **more):
+        likes = likes or Likes(卡住=30.0, 這字=30.0)
+        return engine(likes, close or {}, narrow, **more).suggest(text, start, end, limit=1000)
+
+    def test_a_selection_that_is_no_word_finds_the_word(self):
+        for text in ('印表機的紙卡出了', '我的車門又卡出了', '拉鍊卡出拉不動'):
+            at = text.index('卡出')
+            found = self.ask(text, at, at + 2)
+            self.assertEqual((found[-1].text, found[-1].rank, found[-1].sound), ('卡住', hc.CLOSE_RANK, 'close'), text)
+            self.assertNotIn('卡住', texts(self.ask(text, at, at + 2, {})), 'control: without the narrow case')
+
+    def test_it_goes_before_a_counted_exchange_that_the_sentence_likes_better(self):
+        table = STUCK          # 卡注 is no word, but the text with 出 changed alone
+        likes = Likes(卡住=10.0, 卡注=40.0)
+        self.assertEqual(self.ask('門卡出了', 1, 3, {}, table, likes)[-1].text, '卡注', 'control')
+        self.assertEqual(self.ask('門卡出了', 1, 3, cs.NARROW, table, likes)[-1].text, '卡住')
+
+    def test_a_counted_exchange_has_the_row_when_the_narrow_case_is_not_clear(self):
+        likes = Likes(卡住=1.0, 卡注=40.0)
+        self.assertEqual(self.ask('門卡出了', 1, 3, cs.NARROW, STUCK, likes)[-1].text, '卡注')
+
+    def test_silent_when_the_selection_is_a_word(self):
+        self.assertNotIn('卡住', texts(self.ask('門卡除了', 1, 3)))
+        self.assertNotIn('這字', texts(self.ask('看這次了', 1, 3)), 'a measured word')
+        self.assertIn('這字', texts(self.ask('看這刺了', 1, 3)), 'control: the same sound, no word')
+
+    def test_silent_when_the_selection_is_a_term_of_the_user(self):
+        class Own(TermSource):
+            def terms(self):
+                return (Term('卡出', 1.0, (), 'user'),)
+        self.assertNotIn('卡住', texts(self.ask('門卡出了', 1, 3, own=Own())))
+
+    def test_only_the_whole_selection_counts(self):
+        # a word and one more character is no word, and no word of three characters sounds like it
+        self.assertNotIn('卡住了', texts(self.ask('門卡出了', 1, 4)))
+
+    def test_a_click_takes_one_character_and_the_case_is_silent(self):
+        for at in (1, 2):
+            found = self.ask('門卡出了', at, at)
+            self.assertEqual({(s.start, s.end) for s in found}, {(at, at + 1)})
+            self.assertEqual([s for s in found if s.sound == 'close'], [])
+
+    def test_the_pairs_go_both_ways_at_the_highest_price_of_the_counted_ones(self):
+        self.assertEqual({(said, wrote) for _, said, wrote in cs.NARROW},
+                         {p for pair in ('zc', 'jq', 'bp', 'dt', 'gk') for p in (tuple(pair), tuple(pair[::-1]))})
+        self.assertEqual(set(cs.NARROW.values()), {min(cs.PRICES.values())})
+        self.assertEqual(set(cs.NARROW) & set(cs.PRICES), set())
+
+
+class Panel(unittest.TestCase):
+    def test_the_window_has_a_word_for_it(self):
+        from whisperwriter.ui.correction_panel import CANDIDATE_SOUNDS
+        self.assertIn('close', CANDIDATE_SOUNDS)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1187,6 +1187,36 @@ class ShardEndToEndTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 1, proc.stdout)
         self.assertIn('FAILURES: test_b.T.test_a (module test_b)', proc.stdout)
 
+    def attempts(self, first, second):
+        """The timing job twice, as after "Re-run failed jobs" (#422); True: its test passes."""
+        for spec in ('1/2', '2/2'):
+            self.run_job(spec)
+            name = os.path.join(self.reports, 'logs-' + spec.replace('/', '-of-'))
+            os.rename(name, name + '-attempt-1')
+        for number, passes in ((9, first), (10, second)):       # 10 is newer than 9
+            write(os.path.join(self.tests, 'test_t.py'),
+                  'import unittest\nPARALLEL_SAFE = False\nclass T(unittest.TestCase):\n'
+                  f'    def test_a(self): self.assertTrue({passes})\n')
+            logs = os.path.join(self.reports, f'logs-timing-attempt-{number}')
+            self.run_runner('--shard', 'timing', '--log-dir', logs, '--shard-durations', self.durations)
+        return self.verify('--expect-artifacts', '3')
+
+    def test_the_newest_attempt_counts_and_what_was_red_before_is_named(self):
+        proc = self.attempts(False, True)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn('module list: 6, run: 6', proc.stdout)
+        self.assertIn('RED IN AN EARLIER ATTEMPT: test_t.T.test_a (failures)', proc.stdout)
+        self.assertTrue(proc.stdout.rstrip().endswith('OK'))
+
+    def test_a_newest_attempt_that_is_red_fails(self):
+        for first in (True, False):
+            with self.subTest(first=first):
+                proc = self.attempts(first, False)
+                self.assertEqual(proc.returncode, 1, proc.stdout)
+                self.assertIn('FAILURES: test_t.T.test_a', proc.stdout)
+                self.assertNotIn('RED IN AN EARLIER ATTEMPT', proc.stdout)
+                shutil.rmtree(self.reports)
+
     def test_an_empty_directory_is_a_failure_not_a_pass(self):
         os.makedirs(self.reports)
         proc = self.verify()

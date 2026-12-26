@@ -336,6 +336,22 @@ def add_packed_model(report):
     print(f'selftest: packed models: {"; ".join(report["packed_model_problems"]) or "ok"}', flush=True)
 
 
+def add_dictionary(report):
+    """#373, #275: the SHA-256 of the pronunciation dictionary and of the language model of the list of
+    candidates that this build carries, None without one; CI compares them with the repository's file and
+    with the pin. A build without the first would download CC-CEDICT on the user's computer, one without the
+    second would order the list worse, and nobody would see why."""
+    import hashlib
+    from whisperwriter import homophone_candidates as hc
+    for key, path in (('dictionary', hc.shipped_lexicon_path()), ('candidate_model', hc.model_path())):
+        try:
+            with open(path, 'rb') as f:
+                report[key] = hashlib.sha256(f.read()).hexdigest()
+        except OSError:
+            report[key] = None
+        print(f'selftest: {key}: {report[key]}', flush=True)
+
+
 def add_library_held(report):
     """#130: whether this process keeps base_library.zip open. It must not: Windows Installer can
     then replace it only at a restart (install_files.py). Called after add_keyring, which
@@ -430,6 +446,7 @@ def run(args):
     add_keyring(report)
     add_accessibility(report)
     add_packed_model(report)
+    add_dictionary(report)
     add_library_held(report)
     ConfigManager.initialize()
     if args.no_gpu:

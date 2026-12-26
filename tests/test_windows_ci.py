@@ -446,6 +446,7 @@ class PydanticInTheFrozenApp(unittest.TestCase):
                 'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,
                 'accessibility': {'starts': True, 'generated': []},                     # #85
                 'packed_model_problems': [],                                            # #274
+                'dictionary': ci.repo_dictionary(), 'candidate_model': ci.candidate_model_pin(),    # #373, #275
                 'skill_files': ci.repo_skill_files(), 'skill_export_ok': True,
                 'skill_export_error': None, 'skill_export_entries': ci.repo_skill_files(),
                 'skill_export_cr': 0, 'skill_export_stamped': True, 'library_held': False,

@@ -32,6 +32,28 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'work_budget_probe.py')
 
 BUDGETS = {
+    # #409: the first opening of a page after a start, without the idle queue (idle_queue.py), so what a
+    # click costs that comes before it; eight runs in the suite's container. 「逐字稿」 makes its content then,
+    # and 「診斷」 its tables
+    'first 修正': {'file_calls': 5, 'layouts': 11, 'list_layouts': 1, 'painted_px': 9378658, 'paints': 256,
+                 'refreshes': 1, 'resizes': 4},
+    'first 詞庫': {'file_calls': 1, 'layouts': 15, 'painted_px': 10269070, 'paints': 224, 'polishes': 1,
+                 'refreshes': 1, 'resizes': 342, 'table_layouts': 2},
+    'first 逐字稿': {'file_calls': 111, 'layouts': 53, 'painted_px': 19695203, 'paints': 265, 'polishes': 634,
+                  'refreshes': 1, 'resizes': 632, 'table_layouts': 2},
+    'first 診斷': {'file_calls': 24, 'layouts': 26, 'painted_px': 28279505, 'paints': 264, 'polishes': 40,
+                 'refreshes': 2, 'resizes': 134, 'rows_made': 46, 'table_layouts': 21},
+    'first 關於': {'layouts': 8, 'painted_px': 9109083, 'paints': 200, 'resizes': 15, 'table_layouts': 1},
+    # (one painting of the page more than with the late scroll bar, but a third fewer resizes; the 28 file
+    # calls are those of 'open 模型')
+    'first 模型': {'blurred_px': 2590, 'field_heights': 114, 'file_calls': 28, 'layouts': 124,
+                 'painted_px': 18313816, 'paints': 287, 'polishes': 1, 'refreshes': 1, 'resizes': 184,
+                 'table_layouts': 1},
+    'first 錄音': {'field_heights': 273, 'layouts': 179, 'painted_px': 17652792, 'paints': 355, 'polishes': 1,
+                 'resizes': 222},
+    'first 後處理': {'field_heights': 224, 'layouts': 86, 'painted_px': 12229430, 'paints': 291, 'resizes': 133},
+    'first 其他': {'field_heights': 86, 'layouts': 57, 'painted_px': 8852592, 'paints': 235, 'resizes': 51},
+    'first 更新': {'layouts': 10, 'painted_px': 7756742, 'paints': 195, 'resizes': 8, 'table_layouts': 1},
     # another page and back; the marker of the tab column glides for about 20 frames
     'open 狀態': {'layouts': 7, 'painted_px': 9142868, 'paints': 226, 'refreshes': 1},
     'open 修正': {'file_calls': 5, 'layouts': 11, 'painted_px': 9257826, 'paints': 250, 'refreshes': 1,
@@ -101,6 +123,11 @@ GROWS = {
     ('scroll_transcripts', 'paints'): 'the queue has widgets for each file, in view or not',
     ('resize_transcripts', 'paints'): 'the same',
     ('resize_transcripts', 'resizes'): 'the same',
+    ('first 逐字稿', 'resizes'): 'the same: they are made on the first visit',
+    ('first 逐字稿', 'layouts'): 'the same',
+    ('first 逐字稿', 'polishes'): 'the same',
+    ('first 逐字稿', 'file_calls'): 'the page looks for the files of each transcript in its list',
+    ('first 詞庫', 'resizes'): 'the table has a button and a toggle in each row',
 }
 # Growth that need not show in every run. Since #376 a block stands over the queue, so less of the queue is
 # in view and its paints with many rows are only about SLACK above those with few (468 and 516, 395 and
@@ -119,6 +146,7 @@ FAULTS = {      # the name in the probe: (interaction, the kind that must go ove
     'list_layout': ('delete_an_entry', 'list_layouts'),                 # #346, never shipped
     'rows_look_again': ('open 模型', 'file_calls'),                      # #337
     'tokenizer_package': ('first_dictation_is_counted', 'locked_reads'),    # #381
+    'scroll_bar_late': ('first 模型', 'resizes'),                         # #409
 }
 
 

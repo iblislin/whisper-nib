@@ -12,20 +12,35 @@ are the Windows workflow's own, packaging/windows/smoke-expect.json. The keyring
 judged: a container has no Secret Service.
 """
 import argparse
+import hashlib
 import json
 import os
+import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 EXPECT = os.path.join(REPO, 'packaging', 'windows', 'smoke-expect.json')
 SKILL = os.path.join(REPO, 'server', 'skill', 'whisper-server-setup')
 TRAINING_SKILL = os.path.join(REPO, 'tools', 'gpu-train', 'skill', 'whisper-personal-training')  # #68
+DICTIONARY = os.path.join(REPO, 'src', 'whisperwriter', 'lexicon-1.bin')     # #373
+PINS = os.path.join(REPO, 'packaging', 'linux', 'pins.env')
 WORD = 'country'        # of whisper.cpp's samples/jfk.wav
 
 
 def skill_files(folder=SKILL):
     return sum(1 for _d, _s, names in os.walk(folder) for n in names
                if not n.endswith('.pyc'))
+
+
+def digest(path):
+    with open(path, 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def candidate_model_pin():
+    """The SHA-256 of the language model of the list of candidates (#275)."""
+    with open(PINS, encoding='utf-8') as f:
+        return re.search(r'(?m)^CANDIDATE_MODEL_SHA256=(\S+)$', f.read()).group(1)
 
 
 def selftest_problems(report, expected, version):
@@ -38,6 +53,7 @@ def selftest_problems(report, expected, version):
               'training_skill_files': skill_files(TRAINING_SKILL),
               'training_skill_export_ok': True, 'training_skill_export_cr': 0,
               'packed_model_problems': [],      # #274
+              'dictionary': digest(DICTIONARY), 'candidate_model': candidate_model_pin(),
               'opencc_probe': expected['opencc_probe'],
               'token_probe_count': expected['token_probe_count']}
     problems = [f'{key}: {report.get(key)!r}, expected {value!r}'

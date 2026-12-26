@@ -190,6 +190,11 @@ ELEMENTS = [
                   '`Field` (the model list, the choice modal)'),
     element('Field help line', ['QLabel[field-hint]', 'MiddleElidedLabel[field-hint]'],'globals/site: muted text colour', STYLED,
             None, S(NA, NA, NA, Y, NA), 'qss'),
+    element('Table group title with a note', ['widgets._TitleWithNote'],
+            'modules/accordion: the summary of fomantic-qt\'s title (0.875em, muted)', STYLED, None,
+            S(NA, NA, NA, NA, NA), 'the widget\'s rich text',
+            notes='「另一種選擇」 in the model list: fomantic-qt paints a summary only for a row that folds, '
+                  'and cuts it; this one wraps'),
     element('Field note line', ['QLabel[field-note]'],
             'elements/header: ui orange / ui red header text colours', STYLED, None,
             S(NA, NA, NA, Y, NA), 'qss',

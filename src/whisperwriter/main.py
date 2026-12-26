@@ -85,6 +85,7 @@ from whisperwriter import load_times  # noqa: E402
 from whisperwriter import model_check  # noqa: E402
 from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
+from whisperwriter import idle_queue  # noqa: E402
 from whisperwriter import pace_watch  # noqa: E402
 from whisperwriter import pause_watch  # noqa: E402
 from whisperwriter import record_delete  # noqa: E402
@@ -116,6 +117,7 @@ from whisperwriter.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETT
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.app_window import AppWindow  # noqa: E402
+from whisperwriter.ui import correction_panel  # noqa: E402
 from whisperwriter.ui.correction_panel import CorrectionState  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whisperwriter.ui.error_toast import ErrorToaster  # noqa: E402
@@ -494,6 +496,28 @@ def _watch_pace(host):
     watch = pace_watch.PaceWatch().start()
     host.app.aboutToQuit.connect(watch.stop)
     return watch
+
+
+def _start_idle_queue(host):
+    """#409: the settings window, the correction popup and the first layout of the window's pages, each piece
+    only while the user is not in the middle of anything. The window does not wait for a quiet time: before it
+    there is no window of ours that somebody could touch. Last, a worker begins to read what the first list of
+    candidates needs (#373). The host keeps the queue."""
+    def the_popup():
+        host._ensure_correction_popup()
+        pages = getattr(host.settings_window, 'quiet_jobs', None)
+        if pages is not None:           # the window exists only now
+            host.idle_queue.add(pages())
+        host.idle_queue.add([('dictionary of the candidates', correction_panel.prepare_candidates)])
+    jobs = [('settings window', host._settings_window_in_pieces), ('correction popup', the_popup)]
+
+    def busy():
+        if getattr(host, '_shutting_down', False):
+            host.idle_queue.stop()
+            return True
+        return bool(update_blockers.find(host))
+    host.idle_queue = idle_queue.IdleQueue(host.app, busy, jobs, first_at_once=True)
+    return host.idle_queue
 
 
 def _tray_status_if_any(host, status):
@@ -1506,7 +1530,10 @@ class WhisperWriterApp(QObject):
         if window is not None:
             return window
         steps = StartupSteps(min_s=0)
-        window = self.settings_window = AppWindow()
+        begun, self._begun_window = getattr(self, '_begun_window', None), None
+        if begun is not None:
+            begun.finish()              # #409: the idle queue was at it
+        window = self.settings_window = begun if begun is not None else AppWindow()
         # #120: Windows only, a no-op elsewhere; the host keeps the filter alive.
         self.client_cursor = win_cursor.install(window, getattr(self, 'app', None))
         steps.mark('settings window')
@@ -1518,6 +1545,23 @@ class WhisperWriterApp(QObject):
         steps.mark('wiring')
         log_startup_phase('settings window ready', steps.detail())
         return window
+
+    def _settings_window_in_pieces(self):
+        """For the idle queue (#409): all of the window at once keeps the GUI thread for 1 to 4 s, and the
+        label of a dictation and the tray wait (the recording does not, see on_activation). Nobody sees it
+        before it is complete: `settings_window` stays None, and `_ensure_settings_window()` ends what was
+        begun."""
+        if getattr(self, 'settings_window', None) is not None:
+            return
+        window = self._begun_window = AppWindow(at_once=False)
+        try:
+            yield
+            while self._begun_window is window and window.build_piece():
+                yield
+        except Exception:
+            self._begun_window = None       # half a window is of no use: the next one is built anew
+            raise
+        self._ensure_settings_window()
 
     def _ensure_correction_popup(self):
         """The correction popup, built now when it does not exist yet (after the settings
@@ -1538,15 +1582,14 @@ class WhisperWriterApp(QObject):
         return popup
 
     def _build_deferred(self):
-        """What start-up leaves until after the tray and the first engine: the window and the
-        popup (#69)."""
+        """What start-up leaves until after the tray and the first engine (#69), for quiet moments (#409):
+        the window, the correction popup and the pages of the window."""
         if getattr(self, '_shutting_down', False):
             return
-        self._ensure_settings_window()
-        self._ensure_correction_popup()
-        # last: what the start needs is not a pause of the window
+        # not before: what the start itself needs is not a pause of the window
         _run_logged('the watch for pauses', lambda: _watch_pauses(self))
         _run_logged('the watch for the pace', lambda: _watch_pace(self))
+        _run_logged('the work for a quiet moment', lambda: _start_idle_queue(self))
 
     def _attach_built_window(self):
         """Everything the window is given once it and the components both exist: the providers

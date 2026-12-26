@@ -27,7 +27,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -298,6 +298,51 @@ class WhatEndsIt(Sliding):
         QApplication.sendPostedEvents(None, 0)
         for _ in range(30):
             self.clock.frame()
+
+
+class ThePageChangesMeanwhile(Sliding):
+    """A line that comes to the page or goes while a group slides: the count of the tokens comes from a
+    worker, and on a slow computer it ended the slide after its first frame."""
+
+    def with_a_line(self, on_top, shown, **arguments):
+        page = self.page(**arguments)
+        line = QLabel('a line of its own')
+        line.setVisible(shown)
+        page.area.widget().layout().insertWidget(0 if on_top else -1, line)
+        self.clock.settle(6)
+        return page, line
+
+    def test_below_the_table_it_slides_on(self):
+        for comes in (True, False):
+            for closes in (False, True):
+                for scrolled in (0, 10 ** 6):
+                    with self.subTest(comes=comes, closes=closes, scrolled=scrolled):
+                        # (scrolled to its end the title has to be in sight still)
+                        size = {'rows': 3, 'above': 8, 'below': 3} if scrolled else {}
+                        page, line = self.with_a_line(False, not comes, **size)
+                        if closes:
+                            page.table.open_group(page.row, animate=False)
+                            self.clock.settle()
+                        page.bar.setValue(scrolled)
+                        height = page.area.widget().height()
+                        self.halfway(page)
+                        shown = page.table.slide()._part
+                        line.setVisible(comes)
+                        self.clock.settle()
+                        self.assertNotEqual(page.area.widget().height(), height, 'control')
+                        self.clock.frame()
+                        self.assertIsNotNone(page.table.slide(), 'it slides on')
+                        self.assertNotEqual(page.table.slide()._part, shown)
+                        self.clock.run()
+                        self.assert_ended(page, 'closed' if closes else 'open')
+
+    def test_above_the_table_it_ends(self):
+        page, line = self.with_a_line(True, False)
+        self.halfway(page)
+        line.show()
+        self.clock.settle()
+        self.clock.frame()
+        self.assert_ended(page)
 
 
 class TheOtherWay(Sliding):

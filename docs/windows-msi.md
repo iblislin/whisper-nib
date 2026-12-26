@@ -154,6 +154,18 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
   - 看不出來（記錄讀不到、舊記錄刪不掉、拿不到行程）：立刻結束，和以前一樣。
   - 無論如何，啟動 msiexec 之後最多留 5 秒（真的 1618 在 CI 的 Windows 上要 3.07 秒才回來；看到 `INSTALL` 就馬上結束，不會等到 5 秒）。從 `INSTALL` 到檢查檔案的 `InstallValidate`，在一台電腦上量到 0.95 到 1.16 秒；CI 每次建置都印出程式結束到 `InstallValidate` 的時間，少於 0.3 秒就失敗。msiexec 若 5 秒之後才以 1618 之類結束，沒有人重新開啟，和以前一樣，下次啟動時才說。
   - CI 的 `update-test` 用真的 msiexec 做兩種：一個文字檔取名 `.msi`（1620），程式要拒絕、什麼都不啟動；另一個安裝（`packaging/windows/busy-installation.wxs`，只等待、最後一定失敗）進行到一半時更新（1618），程式要由自己重新開啟剛好一次、說一次原因。msiexec 要多久才以 1618 結束，也在那裡量；若比程式等的時間長，會印出 `NOT COVERED`。
+- **更新後 WhisperNib 沒有回來（#401）**。請從開始功能表自己開啟它。還是打不開，就重新安裝。
+
+  這幾種情況沒有程式會替你重新開啟：
+
+  | 情況 | 你會看到什麼 |
+  |---|---|
+  | msiexec 超過 5 秒才放棄，安裝沒有開始 | 只有「正在更新到 X」的通知。下次開啟時會說更新沒有成功 |
+  | 安裝程式以系統管理員身分執行，安裝沒有開始 | 同上 |
+  | 新版裝好了，但一啟動就當掉 | 只有「正在更新到 X」的通知 |
+  | 上面任何一種，而且通知顯示不出來 | 什麼都沒有 |
+
+  通知裡也寫了要怎麼做。要補上這幾種，得有一個在程式結束後還活著的輔助程式。它曾被防毒軟體當成木馬，所以拿掉了（#77）。
 - **版本變低的檔案會在更新時不見**：新版的某個 DLL 或 EXE 的檔案版本比已安裝的低時，Windows Installer 在移除舊版之前就決定保留舊檔，接著舊檔跟著舊版一起被移除，更新卻回報成功（量過，兩種設定都一樣）。`previous-upgrade-test` 會逐檔比對上一個正式版，有檔案的版本變低或不見就失敗。0.2.2 到 0.3.6 更新到 0.4.0-rc.1 都沒有這種檔案。
 - **記錄**：每一步都 `print`（進 `whisperwriter.log`）；從下載的最後一個位元組起，每一步花的時間各記一行 `updater: step: …`（下載已核對、最後檢查、可以安裝、檔案已釋放、沒有其他程式使用檔案、msiexec 已啟動，#250）；token 不會出現在任何記錄、例外訊息或 `repr` 中（`test_token_never_logged` 用一個哨兵 token 跑過成功、401、連不上、未預期的例外各條路徑後檢查輸出）。
 - **CI**：`--selftest` 的報告多了 `version` 與 `update_token: present|absent`（不含值），`smoke-selftest` 核對兩者，而且 `update_token` 必須是 `absent`（0.2.2 起 bundle 裡沒有 token 檔）。新步驟「Updater check (dry run, no download)」跑 `WhisperNib.exe --update-check --report …`：用凍結後的程式、不帶 token 查真正的 API，印出會提供的版本或 up to date，並確認 updater 是啟用的。

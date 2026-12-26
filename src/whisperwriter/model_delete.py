@@ -299,7 +299,9 @@ def in_use(model_options, preview_on, engine=None, environ=None):
     return found
 
 
-def why_not(spec, held, environ=None):
+def why_not(spec, held, environ=None, paths=None):
     """Why the row of `spec` may not be deleted (one of the reasons above), or None.
-    `held` is `in_use()` and `profile_selections()` merged."""
-    return next((held[_norm(p)] for p in files_of(spec, environ) if _norm(p) in held), None)
+    `held` is `in_use()` and `profile_selections()` merged. `paths`: the files asked about
+    instead of `files_of` (#427: with a copy in the package, which is never deleted)."""
+    paths = files_of(spec, environ) if paths is None else paths
+    return next((held[_norm(p)] for p in paths if _norm(p) in held), None)

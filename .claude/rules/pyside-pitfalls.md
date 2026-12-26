@@ -144,6 +144,21 @@ The underlying facts:
       2026-12-24 with an owner that needs 1200 ms; `win_clipboard.py`, "WHAT is kept").
     - A measurement of the GIL needs its control: the tests' modal guard turned Qt's `exec()` into a Python
       function, which frees the GIL, and every raw call looked harmless until the control failed.
+12. **A thread of ours that computes in Python makes the window wait, although it is not the window's
+    thread** (#373). It holds the interpreter lock, the window's thread needs that lock anew for each event, and
+    Python hands it over only after the switch interval (5 ms). Measured at the first opening of 「修正」 with a
+    dictionary read by a worker (Linux, the machine of the remote suite, 9 runs each): the window waited 899 ms and
+    computed almost nothing meanwhile. With an interval of 1 ms: 414. With 20 ms: 2,030. The same reading in
+    another process: nothing. So:
+    - a worker is right for waiting (files, network) and for C code that gives the lock away;
+    - for more than about 50 ms of Python: a form that needs no reading (the compact dictionary), another
+      process, or pieces with rests: `lock_rests.with_rests(items)` in the loop and `with beside_a_window():`
+      in the worker's job. With the compact dictionary, reading the user's words went from 214 ms of waiting to 34
+      (median of 9), and the worker took 726 ms instead of 273. `tests/test_lock_rests.py` pins who rests;
+    - measure the window's wait (the length of a standstill minus the thread's own computing), not the
+      worker's time;
+    - do not lower the switch interval for the whole program: it lessens the wait and does not end it. (This
+      last point is a judgement, not a measurement: no other effect of the interval was looked at.)
 
 ## When a test shard dies with -11
 

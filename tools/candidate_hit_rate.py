@@ -45,6 +45,8 @@ import statistics
 import subprocess
 import sys
 
+import kept_out
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
 from whisperwriter import homophone_candidates as hc  # noqa: E402
@@ -225,6 +227,7 @@ def main(argv=None):
     parser.add_argument('--node', help='also compare a double click with ICU, through this Node.js')
     parser.add_argument('--json', help='also write the result here')
     a = parser.parse_args(argv)
+    kept_out.check(a)
     rows, lexicon = learned_corrections.read_rows(a.recordings), hc.load_cedict(a.cedict)
     ranker = hc.KenLMRanker(a.lm) if a.lm else hc.PriorRanker()
     result = measure(rows, lexicon, ranker, not a.no_learning,

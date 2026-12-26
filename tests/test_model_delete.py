@@ -376,6 +376,95 @@ class Buttons(ListCase):
             self.assertFalse(panel.delete_button('r6-q8_0').isEnabled())
 
 
+class PreviewState(ListCase):
+    """#427: the preview file's row says what its trash button says."""
+
+    def setUp(self):
+        super().setUp()
+        self.configured = self.put(R6_Q8.file)
+        self.adapter = self.put(R6_PREVIEW.file)
+        self.preview_on = True
+        self.ctl.held = lambda: model_delete.in_use(
+            {'whispercpp': {'model_path': self.configured},
+             'local': {'backend': 'whispercpp'}, 'common': {}}, self.preview_on)
+
+    def assert_row(self, panel, state, text, deletable):
+        self.assertEqual((panel.row_state('r6-preview'), panel.status_text('r6-preview'),
+                          panel.delete_button('r6-preview').isEnabled()),
+                         (state, text, deletable))
+        self.assertTrue(panel.button('r6-preview').isHidden())
+
+    def test_in_use_while_the_live_preview_uses_it(self):
+        panel = self.list()
+        self.assert_row(panel, 'in_use', '使用中', False)
+        tip = panel.delete_button('r6-preview').toolTip()
+        self.assertIn('即時預覽正在使用', tip)
+        self.assertNotIn('正在使用這個模型', tip)
+
+    def test_downloaded_with_the_preview_off_or_another_rounds_model(self):
+        self.preview_on = False
+        panel = self.list()
+        self.assert_row(panel, 'downloaded', '已下載', True)
+        self.preview_on = True
+        self.configured = self.put(R7_Q8.file)
+        panel.refresh()
+        self.assert_row(panel, 'downloaded', '已下載', True)
+
+    def test_it_follows_the_engine(self):
+        panel = self.list()
+        self.preview_on = False
+        panel.engine_changed()
+        self.assert_row(panel, 'downloaded', '已下載', True)
+        self.preview_on = True
+        panel.engine_changed()
+        self.assert_row(panel, 'in_use', '使用中', False)
+
+    def test_the_copy_in_the_package_is_in_use_too(self):
+        os.remove(self.adapter)
+        shipped = self.put(R6_PREVIEW.file, os.path.join(self.install, 'models'))
+        self.ctl.held = lambda: ({model_delete._norm(shipped): model_delete.PREVIEW}
+                                 if self.preview_on else {})
+        panel = self.list()
+        self.assertEqual(panel.status_text('r6-preview'), '使用中')
+        self.assertTrue(panel.delete_button('r6-preview').isHidden())   # not ours to delete
+        self.preview_on = False
+        panel.engine_changed()
+        self.assertEqual(panel.status_text('r6-preview'), '已下載')
+
+    def test_what_the_program_holds_is_asked_once_a_refresh(self):
+        panel = self.list()
+        held = self.ctl.held
+        with mock.patch.object(self.ctl, 'held', side_effect=held) as asked:
+            panel.refresh()
+        self.assertEqual(asked.call_count, 1)
+
+    def test_the_states_before_it_stay(self):
+        panel = self.list()
+        with mock.patch.object(self.ctl, 'check', return_value='verifying'):
+            panel.refresh()
+            self.assertEqual(panel.row_state('r6-preview'), 'verifying')
+        with mock.patch.object(self.ctl, 'check', return_value='queued'):
+            panel.refresh()
+            self.assertEqual(panel.row_state('r6-preview'), 'queued')
+        with mock.patch.object(panel, '_outdated', return_value=True):
+            panel.refresh()
+            self.assertEqual(panel.row_state('r6-preview'), 'outdated')
+        self.ctl.download_key = 'r6-preview'
+        self.addCleanup(setattr, self.ctl, 'download_key', None)
+        panel.refresh()
+        self.assertEqual(panel.row_state('r6-preview'), 'downloading')
+        self.ctl.download_key = None
+        os.remove(self.adapter)
+        panel.refresh()
+        self.assertEqual(panel.row_state('r6-preview'), 'absent')
+
+    def test_a_check_that_starts_while_it_is_in_use_is_shown(self):
+        panel = self.list()
+        with mock.patch.object(self.ctl, 'check', return_value='verifying'):
+            self.ctl.rowChanged.emit('r6-preview')
+            self.assertEqual(panel.row_state('r6-preview'), 'verifying')
+
+
 class Flow(ListCase):
     def setUp(self):
         super().setUp()

@@ -20,7 +20,7 @@ Press a hotkey and speak. The text goes into the window that you are using.
 
 <p align="center"><sub>The speech is Chinese: “The new version is on GitHub, please test it this afternoon, and email me if there is a problem.”</sub></p>
 
-<p align="center"><sub>The voice in this demo is made by AI (BlueMagpie-TTS V2). The delays in the picture were measured on an RTX 5060 Ti.</sub></p>
+<p align="center"><sub>Played at twice the speed</sub></p>
 
 You see the words while you speak. Grey words can still change. When you stop, the program recognizes the whole recording once more.
 

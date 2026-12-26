@@ -21,7 +21,8 @@ page never scrolls sideways. The states, strongest first:
     failed       「下載失敗」, the reason in its tooltip       「下載」
     mismatch     「檢查碼不符」 (the file is not the release's) 「下載」 (replaces it in place)
     in_use       「使用中」: the model the field's path resolves to (models.resolve_model, so
-                 with no path set the newest model of the models folder)   no button
+                 with no path set the newest model of the models folder); no button
+                 for a preview file: the live preview uses it (#427, the trash button's reason)
     verifying    「檢查中… 42%」 while the file is hashed (「檢查中…」 while it waits for the
                  release's checksums)                         「使用」, disabled
     queued       「等待檢查」 while another file is hashed first (#233)   「使用」, disabled
@@ -47,13 +48,13 @@ and the checksums are kept between runs); 「重新檢查」 under the list chec
 any other, stored by 套用 (which rebuilds the engine, the setting's reload_backend level) and
 undone by 還原. The list follows the field, not the stored value.
 
-The whisper.cpp list folds its 「舊版」 group (#188): the newest round's rows come first under the
-「最新」 group row, and the older rounds are under 「舊版」, a collapsible group row of the same table
+The whisper.cpp list folds its 「舊版」 group (#188): the recommended round's rows come first under the
+「建議」 group row, and the older rounds are under 「舊版」, a collapsible group row of the same table
 (fomantic-qt's: the accordion's chevron, the summary 「N 個模型，M 個已下載」, its slide). Its rows
 stay in the same table, so they line up with the columns above, and a closed row still counts for
 the column widths:
 
-     最新
+     建議
      r7.1 q8_0 ...
      > 舊版  6 個模型，1 個已下載
      r6 q8_0 ...          (while open)
@@ -139,8 +140,12 @@ OPEN_FOLDER = QT_TRANSLATE_NOOP('model_list', 'Open folder')
 NO_CONTROLLER = QT_TRANSLATE_NOOP('model_list', 'Models cannot be downloaded from here')
 DASH = '—'
 # a group's title is one bold cell across the whole row (Span): it takes no width of its columns
-GROUP_NEWEST = QT_TRANSLATE_NOOP('model_list', 'Newest')
+GROUP_RECOMMENDED = QT_TRANSLATE_NOOP('model_list', 'Recommended')
 GROUP_BESIDE = QT_TRANSLATE_NOOP('model_list', 'Another choice')     # models.BESIDE (#293)
+# when to take such a round, in grey after that title
+BESIDE_NOTES = {'r8.1': QT_TRANSLATE_NOOP(
+    'model_list', 'Better with the words of your dictionary, more often wrong with words that sound alike; '
+                  'no live preview')}
 GROUP_OLDER = QT_TRANSLATE_NOOP('model_list', 'Older')
 # #235: the live preview's file of a round, a row after the round's models
 PREVIEW_ROW = QT_TRANSLATE_NOOP('model_list', '{round} live preview')
@@ -301,9 +306,17 @@ class ModelList(QWidget):
 
     useRequested = Signal(str)
 
-    def __init__(self, path_value=None, parent=None):
+    def __init__(self, path_value=None, parent=None, at_once=True):
+        """at_once False: whoever makes the list runs `building` to its end before anything else asks the
+        list something (#409: a row at a time, so that the start of the program stands still nowhere)."""
         super().__init__(parent)
         self.path_value = path_value or (lambda: None)
+        self.building = self._build()
+        if at_once:
+            for _ in self.building:
+                pass
+
+    def _build(self):
         self._seen = None           # what one refresh has found on the disk (_once)
         self.controller = None
         self.specs = self.catalogue()
@@ -346,7 +359,9 @@ class ModelList(QWidget):
                 self.group_rows.append(len(rows))
             if title:
                 self.group_members[len(rows)] = [s.key for s in members]
-                rows.append(group(title, collapsible=folded))
+                rounds = {s.round for s in members}
+                note = BESIDE_NOTES.get(rounds.pop()) if len(rounds) == 1 else None
+                rows.append(group(title, collapsible=folded, note=tr(note) if note else ''))
             for spec in members:
                 cell = StateCell(wrap=self.compact)
                 button = self._make_button(spec.key)
@@ -356,7 +371,9 @@ class ModelList(QWidget):
                 # the state fills its cell and wraps at a space in a narrow window (a block)
                 rows.append([self.name_cell(spec), DASH, Block(cell),
                              Block(self._make_actions(spec, button))])
+                yield
         self.table.set_rows(rows)
+        yield
         for column in self.narrow_columns():
             # a width of 1 px: the column is its longest word wide, and gets none of the rest
             self.table.set_column_width(column, 1)
@@ -410,6 +427,7 @@ class ModelList(QWidget):
         folder_row.addWidget(self.recheck_button, 0, Qt.AlignVCenter)
         folder_row.addWidget(self.open_button, 0, Qt.AlignVCenter)
         layout.addLayout(folder_row)
+        yield
         self.refresh()
         self._settled = True
 
@@ -433,8 +451,8 @@ class ModelList(QWidget):
         return (0,)
 
     def groups(self):
-        """[(a title row's text or None, the specs under it)]; the whisper.cpp list has the newest
-        round under 「最新」, one offered beside it under 「另一種選擇」 (#293) and every older one under
+        """[(a title row's text or None, the specs under it)]; the whisper.cpp list has the recommended
+        round under 「建議」, one offered beside it under 「另一種選擇」 (#293) and every older one under
         「舊版」 (#78; the first group only when the catalogue has another round at all, so a one-round
         catalogue stays untitled)."""
         newest = [s for s in self.specs if models.is_newest(s)]
@@ -442,7 +460,7 @@ class ModelList(QWidget):
         older = [s for s in self.specs if s not in newest and s not in beside]
         if not older and not beside:
             return [(None, self.specs)]
-        groups = [(GROUP_NEWEST, newest), (GROUP_BESIDE, beside), (GROUP_OLDER, older)]
+        groups = [(GROUP_RECOMMENDED, newest), (GROUP_BESIDE, beside), (GROUP_OLDER, older)]
         return [(tr(title), specs) for title, specs in groups if specs]
 
     def name_cell(self, spec):
@@ -539,6 +557,14 @@ class ModelList(QWidget):
     def _changed(self, *_):
         self.refresh()
 
+    def engine_changed(self):
+        """What the program holds is another thing now, which a preview file's row says (#427)."""
+        self.refresh()
+
+    def _settings_applied(self, *_):
+        # after every listener: the one that rebuilds the engine was connected after this one
+        QTimer.singleShot(0, self, self.refresh)
+
     def _row_changed(self, key):
         """The controller has news of one row. A report of progress (ten a second while a model
         downloads, one per percent while a file is hashed) changes that row's state cell and
@@ -558,7 +584,9 @@ class ModelList(QWidget):
         if controller.download_key == key:
             return shown == 'downloading'
         # a row in use says so while its file is hashed (it shows no percentage)
+        # a preview file (#427) in use does say it: only a model's row may stay as it is
         return (shown in ('verifying', 'in_use') and controller.check(key) == 'verifying'
+                and not (shown == 'in_use' and models.is_adapter(self._spec(key)))
                 and not controller.error(key))
 
     def _spec(self, key):
@@ -716,16 +744,13 @@ class ModelList(QWidget):
         return model_delete.why_not(spec, self.held_files() if held is None else held)
 
     def _show_deletes(self):
-        held = None             # asked once, and only when some row has a file
         for spec in self.specs:
             trash, state = self._deletes[spec.key], self._states[spec.key]
             if (not self.can_delete() or state in ('downloading', 'waiting')
                     or not model_delete.files_of(spec)):
                 trash.hide()
                 continue
-            if held is None:
-                held = self.held_files()
-            reason = self.why_not(spec, held)
+            reason = self.why_not(spec, self._held())
             if state == 'in_use':
                 reason = reason or model_delete.IN_USE
             if reason == model_delete.IN_USE:
@@ -744,6 +769,10 @@ class ModelList(QWidget):
             trash.setEnabled(not tip)
             trash.setToolTip(tip or tr(DELETE))
             trash.show()
+
+    def _held(self):
+        """`held_files`, asked once in a `refresh`, and only when some row has a file."""
+        return self._once('held', self.held_files)
 
     def _companion(self, spec):
         """The preview file that has no use left once the model `spec` is gone, or None."""
@@ -823,9 +852,15 @@ class ModelList(QWidget):
             return check
         if models.is_adapter(spec) and self._outdated(spec):
             return 'outdated'
-        if self.local_files(spec):
-            return 'downloaded'
-        return 'absent'
+        found = self.local_files(spec)
+        if not found:
+            return 'absent'
+        # #427: a preview file is used when the trash button would say so (one question for
+        # both); asked about every copy, as the package's own has no trash button
+        if (models.is_adapter(spec) and self.can_delete()
+                and model_delete.why_not(spec, self._held(), paths=found) == model_delete.PREVIEW):
+            return 'in_use'
+        return 'downloaded'
 
     def _outdated(self, spec):
         """Whether the preview file row `spec` has only an older file, and the model in the field
@@ -1060,14 +1095,22 @@ def attach_model_list(setting):
     edit, and the list follows every change of the field. The settings window places it right
     after the field, as a block of its own (it is not part of the field, so the field's hover
     and focus highlight stays on the path input), and shows or hides it with the field."""
-    panel = ModelList(path_value=setting.peek)
+    panel = ModelList(path_value=setting.peek, at_once=False)
     panel.setObjectName(f'{setting.prefix}_model_list')
-    margins = setting.field.layout().contentsMargins()
-    panel.layout().setContentsMargins(margins.left(), 0, margins.right(), 0)
-    panel.useRequested.connect(lambda path: setting.widget.set_value(path, user=True))
-    for signal in setting.changed_signals():
-        signal.connect(panel.refresh)
-    panel.set_controller(getattr(setting.window, 'model_controller', None))
+
+    def rest():
+        yield from panel.building
+        margins = setting.field.layout().contentsMargins()
+        panel.layout().setContentsMargins(margins.left(), 0, margins.right(), 0)
+        panel.useRequested.connect(lambda path: setting.widget.set_value(path, user=True))
+        for signal in setting.changed_signals():
+            signal.connect(panel.refresh)
+        applied = getattr(setting.window, 'settings_applied', None)
+        if applied is not None:
+            applied.connect(panel._settings_applied)    # #427: the live preview on or off
+        yield
+        panel.set_controller(getattr(setting.window, 'model_controller', None))
+    setting.window.unfinished.append(rest())
     return panel
 
 

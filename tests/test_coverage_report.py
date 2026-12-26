@@ -249,6 +249,16 @@ class TheReport(Folder):
         self.assertEqual(done.returncode, 1)
         self.assertIn('two does not say which tests failed', done.stdout)
 
+    def test_of_two_attempts_the_newest_is_joined_and_the_red_test_before_is_named(self):
+        self.job('one-attempt-1', failed=['test_x.T.test_red'])
+        self.job('one-attempt-2')
+        self.job('two-attempt-1')
+        done = self.report('--expect-jobs', '2')
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('2 jobs, 10 Python programs', done.stdout)
+        self.assertIn('no test failed', done.stdout)
+        self.assertIn('RED IN AN EARLIER ATTEMPT: test_x.T.test_red', done.stdout)
+
     def test_a_recorded_file_that_is_not_in_the_checkout_is_named_and_left_out(self):
         self.job('one')
         from coverage import CoverageData
@@ -312,6 +322,16 @@ class TheWorkflow(unittest.TestCase):
         shards = self.jobs['shard']['strategy']['matrix']['shard']
         self.assertEqual(shards, tests['jobs']['shard']['strategy']['matrix']['shard'])
         self.assertEqual(shards, list(range(1, int(self.workflow['env']['SHARDS']) + 1)))
+
+    def test_what_the_last_job_joins_has_the_attempt_in_its_name(self):
+        """#422: else a re-run of the failed jobs stays red, with the first attempt's results."""
+        for name, prefixes in (('tests.yml', ('test-logs-',)), ('coverage.yml', ('test-logs-', 'recorded-'))):
+            names = [step['with']['name'] for job in yaml.safe_load(self.read(name))['jobs'].values()
+                     for step in job['steps'] if 'upload-artifact' in step.get('uses', '')]
+            joined = [n for n in names if n.startswith(prefixes)]
+            self.assertGreaterEqual(len(joined), 2)
+            for artifact in joined:
+                self.assertTrue(artifact.endswith('-attempt-${{ github.run_attempt }}'), f'{name}: {artifact}')
 
     def test_every_test_job_records_and_the_report_waits_for_it(self):
         recording = {name for name, job in self.jobs.items()

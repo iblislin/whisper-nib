@@ -133,7 +133,7 @@ jobs:
           set -euo pipefail
           version=1.42.0
           sha256=38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462
-          curl -fsSL -o "$RUNNER_TEMP/oasdiff.tar.gz" \
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/oasdiff.tar.gz" \
             "https://github.com/oasdiff/oasdiff/releases/download/v${version}/oasdiff_${version}_linux_amd64.tar.gz"
           echo "${sha256}  $RUNNER_TEMP/oasdiff.tar.gz" | sha256sum -c -
           mkdir "$RUNNER_TEMP/oasdiff-bin"
@@ -427,7 +427,7 @@ jobs:
       - name: Fetch the test audio (pinned URL and sha256)
         run: |
           set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/jfk.wav" \
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/jfk.wav" \
             https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.6/samples/jfk.wav
           echo "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e  $RUNNER_TEMP/jfk.wav" \
             | sha256sum -c -
@@ -779,7 +779,7 @@ jobs:
       - name: Fetch the test audio (pinned URL and sha256)
         run: |
           set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/jfk.wav" \
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/jfk.wav" \
             https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.6/samples/jfk.wav
           echo "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e  $RUNNER_TEMP/jfk.wav" \
             | sha256sum -c -
