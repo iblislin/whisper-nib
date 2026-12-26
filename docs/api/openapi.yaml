@@ -730,7 +730,7 @@ components:
           description: Collapse a run of the same punctuation mark into one.
         cjk_latin_spacing:
           type: boolean
-          description: Put a space between Chinese characters and adjacent Latin letters or digits, also behind a percentage (10%).
+          description: Put a space between Chinese characters and adjacent Latin letters or digits, also behind a percentage (10%) and before a number with its sign (#420).
     TranscriptionResponse:
       type: object
       required: [text]

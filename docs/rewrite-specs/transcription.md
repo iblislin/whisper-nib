@@ -229,7 +229,9 @@ ASCII parentheses are not touched.
 
 `cjk_latin_spacing(text)` — in this order:
 
-1. insert one space between a Han character and an immediately following ASCII letter or digit;
+1. insert one space between a Han character and an immediately following ASCII letter or digit, or `#`
+   that an ASCII digit directly follows (the `#` since 2026-12-27, #319, the maintainer: `看 #420`;
+   a colour like `#1a2b3c` is treated the same);
 2. insert one space between an ASCII letter or digit, or a `%` that directly follows an ASCII digit, and
    an immediately following Han character (the `%` since 2026-12-27, #319: the maintainer writes a
    percentage as in English, `100% 同意`, `10% 以上`);
@@ -244,7 +246,7 @@ U+FF3B–U+FF40 and U+FF5B–U+FF60 (`，；：？！（）＋～／％` and the
 not punctuation) and `…` (U+2026); the original set `，。、；：？！（）「」『』【】〈〉《》…` is inside it.
 Existing spaces between Han and Latin are left as they are; underscore is not Latin here. Digits
 count as Latin (`第3輪` is `第 3 輪`); no space is added next to any other punctuation mark, ASCII
-included (`中文,abc`, `用%表示` stay). The full-width `％` is a full-width mark and gets none (`10％以上`);
+included (`中文,abc`, `用%表示`, `看#標題`, `看##420` stay). The full-width `％` is a full-width mark and gets none (`10％以上`);
 `numerals_to_digits` writes the ASCII `%`. A second run changes nothing.
 
 `fullwidth_comma(text)` (new 2026-12-10, setting `post_processing.fullwidth_comma`, default on) —
@@ -377,7 +379,7 @@ and the rest in grey. A character shown as settled stays, always.
 | numerals to digits | yes | yes | a numeral until 8 characters or a clause mark follow it (三天 / 三天到五天) |
 | replacements | yes | yes | an end that is the beginning of a rule's left side, wherever the engine's border cuts it |
 | full-width comma, exclamation to period, collapse | yes | yes | marks at the end |
-| CJK-Latin spacing | yes | yes | nothing: a space comes in front of the next character |
+| CJK-Latin spacing | yes | yes | a `#` behind a Han character, until it is known whether a digit follows (`看 #4`); else nothing: a space comes in front of the next character |
 | remove the trailing period | no | yes | the `.` at the end, left out while it is the last character |
 | add a trailing space | no | no | not shown: the box collapses spaces |
 | lower case | yes | yes | nothing |

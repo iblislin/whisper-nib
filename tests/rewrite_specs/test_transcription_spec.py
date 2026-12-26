@@ -409,7 +409,10 @@ class TextPassesSpec(unittest.TestCase):
         self.assertEqual(s('提升10%以上'), '提升 10% 以上')
         self.assertEqual(s('100%，好'), '100%，好')
         self.assertEqual(s('用%表示'), '用%表示')              # no digit before it: a mark like others
-        for text in ('提升10%以上', '第3輪，100%同意。', 'IP ， 好', '10% 以上'):
+        self.assertEqual(s('看#420'), '看 #420')              # and a number with its # (2026-12-27)
+        self.assertEqual(s('（#420）'), '（#420）')
+        self.assertEqual(s('看#標題'), '看#標題')
+        for text in ('提升10%以上', '第3輪，100%同意。', 'IP ， 好', '10% 以上', '看#420先做', '看##420'):
             self.assertEqual(s(s(text)), s(text))             # a second run changes nothing
 
 

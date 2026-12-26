@@ -110,6 +110,10 @@ NUMBERS_WITH_SPACES = (
     ('我百分之百同意', '我 100% 同意'),         # behind the % too, as in English (2026-12-27)
     ('完成百分之百，很好', '完成 100%，很好'),
     ('傳說裡有八百萬神靈', '傳說裡有 800 萬神靈'),
+    ('看井字號四百二', '看 #420'),                # and before the # of a number (2026-12-27)
+    ('看井字號四百二先不要合併', '看 #420 先不要合併'),
+    ('先看#420，再看#421', '先看 #420，再看 #421'),
+    ('看#四零九就好', '看 #409 就好'),
 )
 
 
@@ -188,6 +192,18 @@ class B_WhatWaitsInGrey(Case):
                     self.assertEqual(''.join(made), self.pasted(whole[:end], opencc_config='off',
                                                                 cjk_latin_spacing=False))
                     before = made[0]
+
+    def test_a_number_sign_waits_for_its_digit(self):
+        # #319: 看# becomes 看 #4 when a digit comes, so the # cannot be settled while it is the last one
+        on = {'opencc_config': 'off', 'cjk_latin_spacing': True}
+        for steps, settled in ((('看', '看#', '看#4', '看#420，好'), ('看', '看', '看 #4', '看 #420，好')),
+                               (('看#', '看#標題'), ('看', '看#標題'))):
+            preview, shown = self.preview(**on), ('', '')
+            for committed, expected in zip(steps, settled):
+                shown = preview.update(committed, '') or shown
+                with self.subTest(committed):
+                    self.assertEqual(shown[0], expected)
+                    self.assertEqual(''.join(shown), self.pasted(committed, **on))
 
     def test_a_replacement_cut_by_the_border(self):
         settled = self.assertSettles([
