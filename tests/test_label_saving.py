@@ -504,6 +504,41 @@ class AMark(Saving):
         self.assertEqual(self.rows(), [(wav_name(4), 'edit', '改了')])
         self.assertEqual(self.look(4), ('edit', 'edit'))
 
+    def test_the_same_with_a_dictation_that_comes_in_meanwhile(self):
+        self.click(4, 'exclude')
+        workers_done()
+        self.hold_every_line()
+        self.click(4, 'exclude')
+        self.say(self.view, 4, '改了')
+        self.append(10, '新的')
+        self.state.reload()             # the file still says that it is excluded
+        self.gate.set()
+        workers_done()
+        self.assertEqual(self.look(4), ('edit', 'edit'))
+        self.assertEqual(self.state.committed[wav_name(4)], '改了')
+        self.assertFalse(self.state.is_excluded(wav_name(4)))
+
+    def test_what_is_submitted_after_a_mark_is_taken_back_waits_for_it(self):
+        """The box still shows the recognition: sent or labelled now, it would replace the correction."""
+        for label in ('submit', 'label_only'):
+            with self.subTest(label):
+                self.doCleanups()
+                self.setUp()
+                self.view.pastes = True
+                sent = []
+                self.view.submitted.connect(lambda text, _submission: sent.append(text))
+                self.say(self.view, 4, '改了')
+                self.click(4, 'no_speech')
+                workers_done()
+                self.assertEqual(self.view.edit.toPlainText(), '句子4', 'the control')
+                with self.slow_disk():
+                    self.click(4, 'no_speech')
+                    getattr(self.view, label)()
+                    self.assertTrue(self.state.settle(20))
+                self.assertEqual(sent, ['改了'] if label == 'submit' else [])
+                self.assertEqual({text for _wav, action, text in self.rows() if action != 'silence'}, {'改了'})
+                self.assertEqual(self.state.committed[wav_name(4)], '改了')
+
 
 class ALabelThatCannotBeWritten(Saving):
     def assert_marked(self, panel, i, text):
@@ -681,6 +716,17 @@ class TheProgramEnds(Saving):
         may_end, asked = self.ends(host, ('reject', lambda: None))
         self.assertFalse(may_end)
         self.assertEqual(asked, [main.tr(main.LABELS_EXIT_FAILED).format(count=1)])
+
+    def test_a_mark_that_fails_while_the_program_ends_keeps_it_once(self):
+        """Or its toast would go with the program."""
+        host = self.host()
+        self.shown._menu_key = wav_name(4)
+        with mock.patch.object(cpn.line_files, 'append', side_effect=FULL), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.shown._menu_no_speech()
+            self.assertEqual(self.ends(host), (False, []))
+        self.assertEqual(self.reported, [(FULL, error_log.MARK)])
+        self.assertEqual(self.ends(host), (True, []))
 
     def test_the_end_from_outside_has_a_limit_and_leaves_a_line(self):
         host = self.host()

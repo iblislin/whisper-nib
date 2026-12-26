@@ -1260,6 +1260,9 @@ class CorrectionSource(QObject):
         """The status that the row shows; `statuses` says what it counts as."""
         return self.statuses.get(key)
 
+    def before_submit(self):
+        """The user submits the shown row: called before anything of it is read."""
+
     def is_silent(self, key):
         """Whether the row is marked 「這段沒有說話」."""
         return False
@@ -1339,6 +1342,7 @@ class CorrectionState(CorrectionSource):
         self._late_timer.timeout.connect(self._some_are_late)
         self._stored = {}       # key -> (status, submitted text) in the files, of the keys in `_saves`
         self.unsaved = {}       # the same for each key whose label could not be written
+        self.failed_marks = 0   # how many marks could not be, since the start
         self._handed_over, self._held_ms = None, 0.0    # for the log: see _window_goes_on
         self._save_relay = WorkerRelay()
         # always queued: a write that is over before `_hand_over` asks to be told is told of at once, on this
@@ -1465,6 +1469,12 @@ class CorrectionState(CorrectionSource):
             self.excluded.discard(key)
         if mark in (NO_SPEECH, EXCLUDE):
             self._show_stored(key, _with_mark((self.statuses.get(key), self.committed.get(key)), mark))
+
+    def before_submit(self):
+        """What a record is again when a mark was taken back is known when that is written. Nothing is sent or
+        labelled before (a few ms, unless the disk hangs): its box may still show the mark's text."""
+        if any(save.mark in (SPEECH, INCLUDE) for save in self._saves):
+            self.settle()
 
     def is_silent(self, key):
         """Whether the row is marked 「這段沒有說話」, also while its exclusion hides that status."""
@@ -1678,6 +1688,7 @@ class CorrectionState(CorrectionSource):
                 self._show_stored(key, shown)
         if written.error is not None:
             print(f'correction popup: could not record the mark: {written.error}')
+            self.failed_marks += 1
             error_log.report(written.error, stage=error_log.MARK)
 
     def _labels_answered(self, save, written):
@@ -1704,6 +1715,8 @@ class CorrectionState(CorrectionSource):
                     self.unsaved[key] = stored
                     self._not_saved(key, row, save, (UNSAVED_STATUS, stored[1]), marks)
                     failed.append(key)
+            elif not marks and self.statuses.get(key) == EXCLUDE_ACTION != stored[0]:
+                self._show_stored(key, stored)      # read again before 「用於訓練」 was written (_lay_over)
         if written.error is not None:
             print(f'correction popup: could not record the label: {written.error}')
         if failed:
@@ -2072,7 +2085,7 @@ class CorrectionPanel(QWidget):
         self._render_icons()
 
         self.list.currentRowChanged.connect(self._on_row_changed)
-        self.list.itemSelectionChanged.connect(self._follow_selection)
+        self.list.selectionModel().selectionChanged.connect(self._follow_selection)
         # Enter on the list is taken by eventFilter below. What is left of `itemActivated` is
         # the mouse (a double click on the platforms where that activates).
         self.list.itemActivated.connect(lambda _item: self.submit())
@@ -2526,10 +2539,13 @@ class CorrectionPanel(QWidget):
     def _chosen(self, *_item):
         self._not_chosen = False
 
-    def _follow_selection(self):
+    def _follow_selection(self, added, _removed):
         """The text box, and so the correction, belongs to the row that is marked. A screen reader marks a row
         and leaves the current one where it was (#442); the mouse, the keys and setCurrentRow move that one
-        first, so there is nothing to do for them."""
+        first, so there is nothing to do for them. Nor when rows were only taken out: moving the current row
+        inside a Ctrl+click would mark the clicked one again."""
+        if added.isEmpty() or self.list.signalsBlocked():       # blocked: _rebuild
+            return
         marked = self.list.selectedIndexes()
         if len(marked) == 1 and marked[0].row() != self.list.currentRow():
             self.list.setCurrentRow(marked[0].row())
@@ -2815,6 +2831,7 @@ class CorrectionPanel(QWidget):
         """The 標註 (check) button: record a strong label for the selected row, but neither paste nor
         close — the user may be going through several rows (user, 2026-10-23). Changed
         text is an edit; unchanged text is verified. An emptied box records nothing."""
+        self.state.before_submit()
         row = self._current_entry()
         if self._empty or not self.state.can_verify or not (0 <= row < len(self.state.entries)):
             return
@@ -3568,6 +3585,7 @@ class CorrectionPanel(QWidget):
         if now - self._last_submit < SUBMIT_DEBOUNCE_S:
             return
         self._last_submit = now
+        self.state.before_submit()
         row = self._current_entry()
         if self._empty or not (0 <= row < len(self.state.entries)):
             self.closeRequested.emit()

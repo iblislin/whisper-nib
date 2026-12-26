@@ -611,6 +611,10 @@ class DataSourceInterface(unittest.TestCase):
         self.assertEqual(panel.selected_keys(), ['k1', 'k2', 'k3', 'k4'])
         self.click(2)       # a plain click starts over
         self.assertEqual(panel.selected_keys(), ['k2'])
+        self.click(4, Qt.ControlModifier)
+        self.assertEqual(panel.edit.toPlainText(), 'line 4')
+        self.click(4, Qt.ControlModifier)       # out again
+        self.assertEqual(panel.selected_keys(), ['k2'])
 
     def choose_as_a_screen_reader(self, row, clear=True):
         """It marks a row and leaves Qt's "current" row where it was (#442)."""
