@@ -190,6 +190,8 @@
   {"name": "keep_time_of_a_new_version", "input": "新版本九點三十，大家記得更新", "expected": "新版本九點三十，大家記得更新"},
   {"name": "keep_little_by_little", "input": "新版一點一滴地改", "expected": "新版一點一滴地改"},
   {"name": "keep_version_and_a_count", "input": "新版三點三個人來測", "expected": "新版三點三個人來測"},
+  {"name": "keep_a_range_of_points", "input": "從一分到一百分都有", "expected": "從一分到一百分都有"},
+  {"name": "rule8_one_percent_and_a_noun", "input": "百分之一部分", "expected": "1%部分"},
   {"name": "keep_frozen_shoulder", "input": "五十肩很痛", "expected": "五十肩很痛"},
   {"name": "keep_forty_and_no_doubts", "input": "四十而不惑", "expected": "四十而不惑"},
   {"name": "keep_fifty_and_heaven", "input": "五十而知天命", "expected": "五十而知天命"},

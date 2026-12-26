@@ -296,7 +296,7 @@ def _percent_change(text, start):
     whole = match.group(1)
     value = 100 if whole == '百' else parse_chinese_numeral(whole)
     if (value is None or '萬' in whole or _approximate_or_range(text, match.start(1), match.end(1))
-            or _short_form(text, match.start(1), match.end(1)) or _cuts_a_word(text, match.end())
+            or _short_form(text, match.start(1), match.end(1)) or len(match.group(0)) > 4 and _cuts_a_word(text, match.end())
             or whole[-1] == '十' and text[match.end():match.end() + 1] in ('分', '足', '字')):
         return None
     digits = str(value)
@@ -394,7 +394,7 @@ _AFTER_A_ONE = frozenset('的了都也就已很嗎吧呢啊喔你我他她它您
 # behind 十分 (二十分 or 十分重要) these make it points
 _AFTER_POINTS = frozenset('了都也就以左嗎吧呢啊')
 # A noun may follow a number of 萬 or 億 (五百萬選民), but not these: 萬 + one of them is a word
-_AFTER_WAN = frozenset('丈不世乘事仞代全劫化卷古壑壽夫安家寧山幸念急惡應戶方曆望機歲死民水法流源無物狀用目眾福科種端'
+_AFTER_WAN = frozenset('丈不世乘事仞代全劫化卷古壑壽夫安家寧山幸念急惡應戶方曆望機歲死水法流源無物狀用目眾福科種端'
                        '箭籟紅紫綠維緒緣聖能般花苦華葉言語變象貫載邦里重金鈞隆難靈頃頭馬有分國那把青火')
 # 三千萬不要: 30 million, or a 三 and "by no means"
 _BY_NO_MEANS = re.compile('[一二兩三四五六七八九]千萬')
@@ -510,6 +510,9 @@ def _standing_hold(text, start, end, value, standing):
         return 'a set word'
     if not announced and not _says_what(text, start, end, value):
         return 'nothing says what it counts'
+    counter = next((word for word in _COUNTS_AFTER if text.startswith(word, end)), '')
+    if counter and _counted_enumeration(text, start, end, counter):
+        return 'one end of a range'             # 從一分到一百分
     return _runs_on(text, start, end)
 
 
@@ -582,8 +585,10 @@ def _version_change(text, start, end):
     before = _VERSION_BEFORE.search(text, max(0, start - 4), start)
     behind = _VERSION_AFTER.match(text, stop)
     after = text[stop:stop + 1]
-    if not (before or behind) or text.endswith(_PARTS_OF_DAY, 0, start) or _measure_after(text, stop)[0] and not behind:
+    if not (before or behind) or text.endswith(_PARTS_OF_DAY, 0, start):
         return None
+    if _measure_after(text, stop)[0] and not behind:
+        return None                             # 新版三點三個人來測
     if after and _is_han(after) and not behind:
         weak = before.group(1) == '版' and text[stop - 1] == '一'      # 新版一點一是
         if after not in (_AFTER_A_ONE if weak else _AFTER_A_NUMBER):
@@ -594,10 +599,10 @@ def _version_change(text, start, end):
             and (_MINUTES.fullmatch(runs[1]) and runs[1] != '十' or runs[0] == '兩' and not (
                 before and before.group(1) == '版本'))):
         return None
-    digits = [_version_part(run) for run in [text[start:end], *parts.group(0).split('點')[1:]]]
+    digits = [_version_part(run) for run in runs]
     if None in digits:
         return None
-    return (start, parts.end(), '.'.join(digits), 'version')
+    return (start, stop, '.'.join(digits), 'version')
 
 
 def _mask(words, text):
